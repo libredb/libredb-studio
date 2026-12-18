@@ -1,6 +1,6 @@
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
-import { rowRefusal, rowTextByteLimit, statedConsole, statementLanguageRow } from "@/lib/db/statement-language-row";
+import { rowRefusal, statedConsole, statementLanguageRow } from "@/lib/db/statement-language-row";
 
 /**
  * The browser's readers of an engine's statement language row, the confirmation gate's vocabulary for an engine whose
@@ -89,17 +89,6 @@ function rowOf(engine: ClientEngine | undefined): DestructiveVocabulary | null {
  */
 export function vocabularySendsToModel(engine?: ClientEngine): boolean {
   return rowOf(engine)?.safetyAnalysis !== false;
-}
-
-/**
- * The console text bound `engine` declares, in UTF-8 bytes, or undefined where it declares none: the bound of its row
- * (`rowTextByteLimit`). Undefined for no connection, for every engine with no row, and for every row that declares no
- * bound.
- *
- * @throws {Error} `engineStatementLanguageRow`'s host defect.
- */
-export function consoleTextByteLimit(engine?: ClientEngine): number | undefined {
-  return rowTextByteLimit(rowOf(engine));
 }
 
 /**

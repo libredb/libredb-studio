@@ -9,9 +9,7 @@ import type {
   ObjectEditConsequenceClass,
   ObjectEditOutcome,
   ObjectEditPlan,
-  ObjectEditPosition,
   ObjectEditRefusal,
-  ObjectEditSegment,
   ObjectEditStep,
   ObjectEditUnit,
 } from "@/lib/db/types";
@@ -79,92 +77,6 @@ export const EDIT_PLAN_EXECUTABLE_LIMIT = SDK_EDIT_PLAN_EXECUTABLE_LIMIT;
  * the original too, for the diff" would break both at once.
  */
 export const EDIT_BODY_BYTE_LIMIT = 8_388_608;
-
-/**
- * The sent text, rebuilt from the reader's text and the coordinate map (#789 Phase 3).
- *
- * `ObjectEditStep.text` is AUTHORITATIVE and this is never a second source of the bytes. It
- * exists so that a provider's own suite can assert `renderSegments(userText, step.segments) ===
- * step.text`, which is the invariant that stops the two drifting.
- */
-export function renderSegments(userText: string, segments: readonly ObjectEditSegment[]): string {
-  let rendered = "";
-  for (const segment of segments) {
-    rendered += segment.from === "provider" ? segment.text : userText.slice(segment.start, segment.end);
-  }
-  return rendered;
-}
-
-/**
- * The reader's own text, recovered from a step ALONE (#789 Phase 3).
- *
- * An apply holds the plan and nothing else, by ruling 1a, so a coordinate can only be converted
- * into the reader's line and column if the reader's text can be recovered from the step. It can:
- * every `user` segment names a half-open range of the reader's text and the bytes for that range
- * sit at a computable offset of `step.text`.
- *
- * `undefined` when the user segments leave a GAP, because a text with a hole in it would place a
- * marker on the wrong character. A strategy that sends the reader's text TWICE is fine and is
- * handled: the two copies are the same bytes.
- */
-export function userTextOf(step: ObjectEditStep): string | undefined {
-  const pieces: { readonly start: number; readonly text: string }[] = [];
-  let sent = 0;
-  for (const segment of step.segments) {
-    if (segment.from === "provider") {
-      sent += segment.text.length;
-      continue;
-    }
-    const length = segment.end - segment.start;
-    if (length < 0) return undefined;
-    pieces.push({ start: segment.start, text: step.text.slice(sent, sent + length) });
-    sent += length;
-  }
-  let recovered = "";
-  for (const piece of [...pieces].sort((left, right) => left.start - right.start)) {
-    if (piece.start > recovered.length) return undefined;
-    const overlap = recovered.length - piece.start;
-    if (overlap < piece.text.length) recovered += piece.text.slice(overlap);
-  }
-  return recovered;
-}
-
-/**
- * Where an offset into the SENT text lands in the READER'S text, 1-based on both axes (#789).
- *
- * `outside` rather than a number whenever the offset is in a provider segment, past the end, or
- * in a step whose user text cannot be recovered. MEASURED in a real browser with a control: an
- * out-of-range coordinate handed to `setModelMarkers` did not throw, did not warn and did not
- * look wrong, because Monaco silently CLAMPED it to the end of the model, so nothing in the
- * platform catches a coordinate this function gets wrong. A sentence the reader can act on is the
- * only honest answer for a position that is not in their text.
- *
- * 1-based because that is what `IMarkerData.startLineNumber` and `startColumn` take, while
- * `model.getPositionAt()` is 0-based and one engine's error `position` is a 1-based CHARACTER offset
- * that arrives as a STRING although `QueryError.position` is typed `number`. Callers pass a
- * 0-based offset into `step.text`, so a provider reading a 1-based engine position subtracts one
- * before calling.
- */
-export function userPositionOf(step: ObjectEditStep, sentOffset: number): ObjectEditPosition {
-  if (!Number.isInteger(sentOffset) || sentOffset < 0 || sentOffset >= step.text.length) {
-    return { within: "outside" };
-  }
-  let cursor = 0;
-  for (const segment of step.segments) {
-    const length = segment.from === "provider" ? segment.text.length : segment.end - segment.start;
-    if (sentOffset < cursor + length) {
-      if (segment.from === "provider") return { within: "outside" };
-      const userText = userTextOf(step);
-      if (userText === undefined) return { within: "outside" };
-      const userOffset = segment.start + (sentOffset - cursor);
-      const before = userText.slice(0, userOffset);
-      const lastBreak = before.lastIndexOf("\n");
-      return { within: "user", line: before.split("\n").length, column: userOffset - lastBreak };
-    }
-    cursor += length;
-  }
-  return { within: "outside" };
-}
 
 /**
  * The ranges of the SENT text this product wrote rather than the reader (#789 Phase 3).

@@ -1572,7 +1572,7 @@ function auditDeadlineRefusal(
  * Note which classes are deliberately NOT here, because both look like they belong
  * and both would re-break the repair loop:
  *
- * - **`PermissionDeniedError`**, which `mapDatabaseError` answers for a privilege the
+ * - **`PermissionDeniedError`**, which a provider answers for a privilege the
  *   credential lacks (`src/lib/db/errors.ts`), such as `permission denied for table
  *   secrets`. It is routine on the least-privilege `agentUser` this programme recommends,
  *   whose per-table `SELECT` grants are what bound an agent's reads, so it is the model's
@@ -1586,7 +1586,7 @@ function auditDeadlineRefusal(
  *   the model can make. Since #1145 an engine's own statement timeout - the budget
  *   this layer itself installs through the engine's read-only session, which sets the
  *   timeout inside its transaction (its provider package's session module)
- *   - no longer arrives here: `mapDatabaseError` now recognises `canceling statement
+ *   - no longer arrives here: the provider's error mapping recognises `canceling statement
  *   due to statement timeout` BEFORE its cancellation branch and returns a
  *   `TimeoutError` (`errors.ts`), which is also repairable at this phase, so the
  *   repair loop is unchanged. Both classes stay OUT of `ENVIRONMENT_FAILURES`.
@@ -1594,7 +1594,7 @@ function auditDeadlineRefusal(
  *   persisted state between tool calls, NOT by expecting a driver cancel to
  *   propagate out of this layer — it does not.
  *
- * HONEST LIMIT: this split is only as sharp as `mapDatabaseError`'s classification,
+ * HONEST LIMIT: this split is only as sharp as the provider's error classification,
  * which is SUBSTRING matching on the engine's message, and it is imprecise in BOTH
  * directions. Verified: `no such table: pooled_items` matches `pool` and arrives as
  * `PoolExhaustedError`, so a plainly repairable missing relation propagates and ends
@@ -1629,16 +1629,15 @@ const ENVIRONMENT_FAILURES = [
  * acquisition phase needs no predicate at all.
  *
  * Classified BY EXCLUSION rather than by naming the repairable classes, and that is
- * the load-bearing part. `mapDatabaseError` is what every profiled provider routes a
- * driver error through, and its fall-through is the BASE `DatabaseError` (the final
- * fallback in `mapDatabaseError()` in `src/lib/db/errors.ts`) — so an enumeration of
+ * the load-bearing part. A provider's error classification falls through to the BASE
+ * `DatabaseError` (`src/lib/db/errors.ts`), so an enumeration of
  * `QueryError | TimeoutError` missed the most canonical repairable failure of all:
  * `no such table: ordrs` on one shipped engine, and another's `operator does not exist`,
  * `invalid input syntax for type …`, `function … does not exist` and `division by zero`.
  * Each of those escaped this layer as a raw throw instead of becoming a repairable
  * refusal, which killed the repair loop for exactly the errors it exists to serve.
  *
- * Exclusion also fails in the right direction as `mapDatabaseError` grows: a new
+ * Exclusion also fails in the right direction as a provider's classification grows: a new
  * message pattern that lands on the base class is treated as the model's problem and
  * offered a repair, rather than crashing the run. A new ENVIRONMENT class has to be
  * added to the list above; the reflective test that walks the error module's exports

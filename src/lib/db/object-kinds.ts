@@ -105,9 +105,8 @@ export function findKind<K extends ObjectKindView>(model: ObjectModelView<K>, id
  * (`use-tree-nodes.ts`), the default of `resolveKinds` for the `inventory` and `search` routes, the
  * agent's grounding walk (`readObjectInventoryForGrounding`), and the conformance helper's count
  * guards. A kind only the Keys panel enumerates stays DECLARED and `findKind` keeps resolving it,
- * because `kindHasSource`, `kindAcceptsSourceEdits`, `requireSourceKind` and `requireEditableKind`
- * resolve through `findKind` and the key's Source tab and both edit routes need them. What it never
- * gets is a folder, an inventory listing or a line of plan mode's prompt, any of which would put key
+ * because `kindHasSource`, `kindAcceptsSourceEdits` and `requireEditableKind` resolve through `findKind` and the
+ * key's Source tab and both edit routes need them. What it never gets is a folder, an inventory listing or a line of plan mode's prompt, any of which would put key
  * names where the tree and the agent read them.
  */
 export function enumerableKinds<K extends ObjectKindView>(model: ObjectModelView<K>): readonly K[] {
@@ -517,32 +516,6 @@ export function kindNamesWithheld(kind: ObjectKindView | undefined): boolean {
 }
 
 /**
- * The one sentence every provider reports a CALLER's bulk-read bound with (#789).
- *
- * `ObjectDetailBatch.truncated.reason` is a sentence a person reads beside a partial
- * answer, and once the flat surface is gone it is the ONLY sentence explaining why an
- * answer is short. Eleven implementers wrote three unrelated phrasings for one event
- * ("column read limit reached", "the caller's limit on one <Engine> bulk column read",
- * and this one), so the same bound read three ways depending on which engine was open.
- * This is the shape that won, for two reasons that are not taste: it carries the NUMBER
- * that bit, which the terse spelling drops and a reader cannot recover, and it names no
- * engine, so there is nothing per-provider left to spell differently.
- *
- * It is a function rather than a constant because the number is the caller's and changes
- * per call, and it is here rather than in each provider because fourteen copies of a
- * sentence is how the three phrasings happened.
- *
- * A provider that applies a SECOND bound of its own - a provider that walks a bounded
- * keyspace - names that one in its own words and joins the two, because they are two
- * different bounds rather than two phrasings of one. The shared conformance guard asks
- * only that a caller-bounded batch's reason CONTAIN this sentence, never that it equal
- * it, so a composed sentence satisfies it.
- */
-export function callerBoundTruncationReason(limit: number): string {
-  return `the bulk column read was bounded at ${limit} object${limit === 1 ? "" : "s"} by its caller`;
-}
-
-/**
  * Whether THIS KIND has a readable definition (#789 Phase 2).
  *
  * Absent and undeclared both read as FALSE, and the name says the scope so a caller cannot
@@ -621,71 +594,20 @@ export function isSourcePartStatement(
 }
 
 /**
- * The entry guard every `readObjectSource` opens with, in ONE place (#789 Phase 2).
- *
- * Hoisted in the same spirit as the provider SDK's `applySourceBound` and for the same measured reason
- * standing ruling 5h gives for `comparePaths`: this preamble was written NINE times, verbatim,
- * across nine SQL providers, and SonarCloud's duplication report on PR #820 named one of its copies as a
- * block repeating across five providers at once. The only thing that ever differed between the
- * nine was the engine's display name and its type id, so both are arguments.
- *
- * THREE SEPARATE FACTS, THREE SEPARATE SENTENCES, and collapsing them would lose a distinction
- * a caller acts on. A kind the engine never declared is a caller asking for something that does
- * not exist here; a declared kind with no `hasSource` is the engine having no such text at all;
- * a source-bearing kind with no `sourceLanguage` is a DECLARATION missing half of itself, and
- * it raises rather than defaulting because an unregistered or absent Monaco id degrades to
- * plain text with no throw and nothing observable, so a kind that declared source and forgot
- * its language would ship a Source tab that had quietly stopped highlighting. The wording of
- * all three is carried over unchanged from the nine copies, because the provider suites assert
- * on those sentences and a reworded throw would be a behaviour change hiding inside a hoist.
- *
- * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings: `displayName` and `type` are
- * both strings, a positional pair of them can be swapped silently, and an object at the call
- * site names each one. There is no display-name registry to read either from: `compatibility.ts`
- * holds no such map and `ProviderLabels` carries entity words rather than a product name, so
- * inventing one to serve one message would be a larger change than this one. Each provider
- * already writes its own name as a literal and passes that literal.
- *
- * The return narrows `sourceLanguage` to `string`, which is the whole point of the third throw:
- * the caller reads `spec.sourceLanguage` with no `??` and no second undefined check.
- */
-export function requireSourceKind<K extends ObjectKindView>(
-  model: ObjectModelView<K>,
-  kind: string,
-  engine: { readonly displayName: string; readonly type: string },
-): K & { readonly sourceLanguage: string } {
-  const spec = findKind(model, kind);
-  if (spec === undefined) {
-    throw new QueryError(`${engine.displayName} declares no object kind "${kind}"`, engine.type);
-  }
-  if (spec.hasSource !== true) {
-    throw new QueryError(`${engine.displayName} publishes no definition text for the kind "${kind}"`, engine.type);
-  }
-  const { sourceLanguage } = spec;
-  if (!stated(sourceLanguage)) {
-    throw new QueryError(
-      `${engine.displayName} declares readable source for the kind "${kind}" and no sourceLanguage to render it with`,
-      engine.type,
-    );
-  }
-  return { ...spec, sourceLanguage };
-}
-
-/**
  * The entry guard every `buildObjectEdit` opens with, in ONE place (#789 Phase 3).
  *
  * Hoisted before the first provider is written, rather than after nine copies of it exist:
- * the object path shape assert was written out eight times in this tree (D67) and `requireSourceKind`
- * exists because nine copies of the same preamble tripped the duplication gate on PR #820 (D69).
+ * the object path shape assert was written out eight times in this tree (D67), and nine copies of the read's
+ * preamble tripped the duplication gate on PR #820 (D69).
  * Three providers will call this one on day one and a later phase adds more.
  *
  * THREE SEPARATE FACTS, THREE SEPARATE SENTENCES, and collapsing them would lose a distinction a
  * caller acts on: a kind the engine never declared, a declared kind this engine will not write
  * back, and an editable kind with no `sourceLanguage`, which is a DECLARATION missing half of
- * itself. The third raises rather than defaulting for the reason `requireSourceKind` gives: an
+ * itself. The third raises rather than defaulting because an
  * unregistered or absent Monaco id degrades to plain text with no throw and nothing observable.
  *
- * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings, for `requireSourceKind`'s measured
+ * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings, for a measured
  * reason: both are strings, a positional pair of them can be swapped silently, and an object at
  * the call site names each one. `engine.type` names the refusal's provider, where it is defined; both callers, the
  * edit routes, pass undefined, since they ask a provider package's engine of the opened session's model.

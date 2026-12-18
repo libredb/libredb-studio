@@ -79,7 +79,7 @@ import { forgetHostCore, HOST_CORE_KEY, HostCoreBootOrderError, installHostCore 
 import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
-import { supportsQueryCancel } from "@/lib/db/query-cancel";
+import type { QueryCancelProvider } from "@/lib/db/query-cancel";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { DatabaseConnection } from "@/lib/types";
 import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
@@ -105,6 +105,11 @@ import {
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
 import { withStudioVersion } from "../../../helpers/studio-version";
+
+/** Whether `provider` holds a `cancelQuery` member, as a provider that can cancel a running statement does. */
+function hasCancelQuery(provider: object): provider is QueryCancelProvider {
+  return typeof (provider as { cancelQuery?: unknown }).cancelQuery === "function";
+}
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -1264,8 +1269,8 @@ describe("the published library's session-backed provider", () => {
     const connection = connectionOf(FULL);
     const provider = await createDatabaseProvider(connection);
     expect(provider.getCapabilities().supportsQueryCancel).toBe(true);
-    expect(supportsQueryCancel(provider)).toBe(true);
-    if (!supportsQueryCancel(provider)) throw new Error("the provider has no cancelQuery");
+    expect(hasCancelQuery(provider)).toBe(true);
+    if (!hasCancelQuery(provider)) throw new Error("the provider has no cancelQuery");
     await provider.connect();
 
     // The query blocks in the package's execute until the cancel reaches the package with the run id it was sent.
@@ -1298,7 +1303,7 @@ describe("the published library's session-backed provider", () => {
 
     // Before connect the cancel is refused as not connected, not-sent.
     const unconnected = await createDatabaseProvider(connectionOf(FULL));
-    if (!supportsQueryCancel(unconnected)) throw new Error("the provider has no cancelQuery");
+    if (!hasCancelQuery(unconnected)) throw new Error("the provider has no cancelQuery");
     const refused = await rejection(() => unconnected.cancelQuery(randomUUID()));
     expect(refused).toBeInstanceOf(DatabaseConfigError);
     expect(notSent(refused)).toBe(true);
@@ -1306,7 +1311,7 @@ describe("the published library's session-backed provider", () => {
     // A package that does not offer console.cancel: no member, and supportsQueryCancel false, as getCapabilities says.
     const bare = await createDatabaseProvider(connectionOf(BARE));
     expect(bare.getCapabilities().supportsQueryCancel).toBe(false);
-    expect(supportsQueryCancel(bare)).toBe(false);
+    expect(hasCancelQuery(bare)).toBe(false);
     expect((bare as { cancelQuery?: unknown }).cancelQuery).toBeUndefined();
   });
 
@@ -1325,7 +1330,7 @@ describe("the published library's session-backed provider", () => {
     await provider.connect();
     expect(provider.getCapabilities()).toMatchObject({ supportsQueryCancel: false, blocksServerWhileRunning: true });
     // The member stays, since the provider's shape is fixed when it is built from the record, which offers the cancel.
-    if (!supportsQueryCancel(provider)) throw new Error("the record offers console.cancel, so the member is present");
+    if (!hasCancelQuery(provider)) throw new Error("the record offers console.cancel, so the member is present");
     const refused = await rejection(() => provider.cancelQuery(randomUUID()));
     expect(refused).toBeInstanceOf(FacetNotOfferedError);
     expect((refused as FacetNotOfferedError).facet).toBe("console");
@@ -1784,8 +1789,8 @@ describe("the published library's cached session-backed provider", () => {
     ] as const) {
       expect(first[member]).toBeDefined();
     }
-    expect(supportsQueryCancel(first)).toBe(true);
-    if (!supportsQueryCancel(first)) throw new Error("the provider has no cancelQuery");
+    expect(hasCancelQuery(first)).toBe(true);
+    if (!hasCancelQuery(first)) throw new Error("the provider has no cancelQuery");
     first.validate();
     await first.connect();
     expect(names(seen)).toEqual(["open"]);
@@ -2502,7 +2507,7 @@ function expectMembersOffered(
   expect(provider.previewMaintenance === undefined).toBe(calls.maintenance.preview !== "offered");
   expect(provider.queryReadOnly === undefined).toBe(!engine.offers.readOnlyStatements);
   expect(provider.testConnectionWarnings === undefined).toBe(!engine.offers.testCautions);
-  expect(supportsQueryCancel(provider)).toBe(calls.console.cancel === "offered");
+  expect(hasCancelQuery(provider)).toBe(calls.console.cancel === "offered");
 }
 
 /** Expects each member of connected `provider` of `declared` to reach the call its manifest offers, and only that. */

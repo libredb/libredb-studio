@@ -173,14 +173,10 @@ describe("the confirmation gate's imports", () => {
     ]);
     // No gate module parses or classifies a console text over a route table its own code holds: the last two, a legacy
     // provider's guard and request reader, left with its provider, and the shared console guard, which only they
-    // reached, left the gate's closure with them. A module added here is read for where its table comes from: a route
+    // reached, was deleted. A module added here is read for where its table comes from: a route
     // class stated as data reaches confirmation only through the console-route reader above.
     const consoleReaders = closure.filter(
-      (member) =>
-        /\.tsx?$/.test(member) &&
-        valueImportsOf(member).some(
-          (imported) => imported === "src/lib/db/console/guard.ts" || imported === "src/lib/db/console/parser.ts",
-        ),
+      (member) => /\.tsx?$/.test(member) && valueImportsOf(member).includes("src/lib/db/console/parser.ts"),
     );
     expect(consoleReaders).toEqual([]);
     // Vacuity: the editor, which is no gate module, reaches the reader of a console stated as data.

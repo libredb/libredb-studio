@@ -37,7 +37,6 @@ import {
   kindHasSource,
   isSourcePartUnavailable,
   isSourcePartStatement,
-  requireSourceKind,
   kindAcceptsSourceEdits,
   requireEditableKind,
   renderContainerShapes,
@@ -176,7 +175,6 @@ describe("enumerableKinds and keyBrowserKind", () => {
     expect(findKind(withKeyBrowser, "key")?.enumeratedBy).toBe("key-browser");
     expect(kindHasSource(withKeyBrowser, "key")).toBe(true);
     expect(kindAcceptsSourceEdits(withKeyBrowser, "key")).toBe(true);
-    expect(requireSourceKind(withKeyBrowser, "key", engine).sourceLanguage).toBe("json");
     expect(requireEditableKind(withKeyBrowser, "key", engine).id).toBe("key");
   });
 });
@@ -623,86 +621,6 @@ describe("the source bounds", () => {
   test("the bound sentence names the number and the caller", () => {
     expect(sourceBoundTruncationReason(1_000_000)).toBe(
       "the source read was bounded at 1,000,000 characters by its caller",
-    );
-  });
-});
-
-describe("requireSourceKind", () => {
-  const engine = { displayName: "SQLite", type: "sqlite" } as const;
-
-  const sourceKinds = {
-    ...base,
-    objectKinds: [
-      { id: "table", role: "relation", label: "Table", labelPlural: "Tables", hasSource: true, sourceLanguage: "sql" },
-      { id: "column", role: "relation", label: "Column", labelPlural: "Columns" },
-      { id: "trigger", role: "trigger", label: "Trigger", labelPlural: "Triggers", hasSource: true },
-    ],
-  } as unknown as ProviderCapabilities;
-
-  test("answers the declared kind with its language narrowed to a string", () => {
-    const spec = requireSourceKind(sourceKinds, "table", engine);
-
-    expect(spec.id).toBe("table");
-    // The narrowing is the point: the caller reads `spec.sourceLanguage` with no `??` and no
-    // second undefined check, which is what nine providers each wrote for themselves.
-    const language: string = spec.sourceLanguage;
-    expect(language).toBe("sql");
-  });
-
-  test("a kind the engine never declared raises, naming the engine and the kind", () => {
-    expect(() => requireSourceKind(sourceKinds, "materialized_view", engine)).toThrow(
-      new QueryError('SQLite declares no object kind "materialized_view"', "sqlite"),
-    );
-  });
-
-  test("a declared kind that publishes no definition text raises, and it is a different sentence", () => {
-    expect(() => requireSourceKind(sourceKinds, "column", engine)).toThrow(
-      new QueryError('SQLite publishes no definition text for the kind "column"', "sqlite"),
-    );
-  });
-
-  test("a source-bearing kind with no sourceLanguage raises rather than defaulting to one", () => {
-    expect(() => requireSourceKind(sourceKinds, "trigger", engine)).toThrow(
-      new QueryError(
-        'SQLite declares readable source for the kind "trigger" and no sourceLanguage to render it with',
-        "sqlite",
-      ),
-    );
-  });
-
-  test("every raise is a QueryError carrying the engine's own type id, never a bare Error", () => {
-    // This loop is the only place in the repository that asserts `raised.provider` and
-    // `instanceof QueryError` for all three arms, so a zero-iteration state would let the helper
-    // answer a bare Error with no provider id and leave this file green. The floor therefore counts
-    // the iterations the loop actually ran, over the same named const it iterates. Measured on
-    // 2026-09-13: the previous floor asserted `toHaveLength(3)` on a SECOND freshly written literal,
-    // so replacing the loop's array with `[] as string[]` still reported 35 pass 0 fail, with
-    // expect() calls falling from 60 to 48 as the only trace. With the counter below, the same
-    // emptying fails this test by name.
-    const arms = ["materialized_view", "column", "trigger"];
-    let raisedArms = 0;
-    for (const kind of arms) {
-      let raised: unknown;
-      try {
-        requireSourceKind(sourceKinds, kind, { displayName: "Trino", type: "trino" });
-      } catch (error) {
-        raised = error;
-      }
-      expect(raised).toBeInstanceOf(QueryError);
-      if (!(raised instanceof QueryError)) throw new Error("narrowing");
-      expect(raised.provider).toBe("trino");
-      expect(raised.message).toContain("Trino");
-      expect(raised.message).toContain(`"${kind}"`);
-      raisedArms += 1;
-    }
-    if (raisedArms !== 3) {
-      throw new Error(`requireSourceKind arms: expected 3 iterations, ran ${raisedArms}`);
-    }
-  });
-
-  test("an engine declaring no kinds at all raises the unknown-kind sentence, not a crash", () => {
-    expect(() => requireSourceKind(base, "table", engine)).toThrow(
-      new QueryError('SQLite declares no object kind "table"', "sqlite"),
     );
   });
 });
@@ -1225,7 +1143,6 @@ describe("the object model in either form", () => {
           group: spec === undefined ? undefined : kindGroup(spec),
           columns: kindHasColumns(spec),
           withheld: kindNamesWithheld(spec),
-          requireSource: outcome(() => requireSourceKind(model, id, DISPLAY).sourceLanguage),
           requireEditable: outcome(() => requireEditableKind(model, id, DISPLAY).sourceLanguage),
         };
       }),
@@ -1252,12 +1169,12 @@ describe("the object model in either form", () => {
     expect(fromCapabilities.keyBrowser).toBe("key");
     const byId = Object.fromEntries(fromCapabilities.kinds.map((kind, index) => [IDS[index], kind]));
     expect(byId.entry?.activation).toEqual({ answered: "run" });
-    expect(byId.draft?.requireSource).toEqual({
-      threw: 'Planted declares readable source for the kind "draft" and no sourceLanguage to render it with',
+    expect(byId.draft?.requireEditable).toEqual({
+      threw: 'Planted declares an editable kind "draft" and no sourceLanguage to render it with',
     });
     expect(byId.item?.group).toEqual({ id: "stock", label: "Stock" });
     expect(byId.sealed?.withheld).toBe(true);
-    expect(byId.unstated?.requireSource).toEqual({ threw: 'Planted declares no object kind "unstated"' });
+    expect(byId.unstated?.requireEditable).toEqual({ threw: 'Planted declares no object kind "unstated"' });
     expect(fromCapabilities.shapes).toEqual([1, 2]);
   });
 });

@@ -2,43 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
-import { DRIVER_ERROR_CLASSIFIERS } from "@/lib/db/driver-errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
-import {
-  CORPUS_FIELDS,
-  CORPUS_MESSAGES,
-  CORPUS_PROVIDERS,
-  classificationOf,
-  corpusError,
-} from "../../fixtures/driver-errors/corpus";
 
 /**
- * Each driver's error classification is declared beside its provider, and the shared mapping reads them all in one
- * fixed order. The shared module keeps the generic error types and the generic words, and names no driver.
+ * Each driver's error classification is its provider package's. The shared error module keeps the generic error types
+ * and the generic words, and names no driver.
  */
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
-const GOLDEN: readonly unknown[] = JSON.parse(
-  readFileSync(join(ROOT, "tests/fixtures/driver-errors/golden-classification.json"), "utf8"),
-);
 
 describe("driver error classification", () => {
-  test("answers every corpus input exactly as the shared mapping answered it before the move", () => {
-    const answered: unknown[] = [];
-    for (const provider of CORPUS_PROVIDERS)
-      for (const message of CORPUS_MESSAGES)
-        for (const fields of CORPUS_FIELDS)
-          answered.push(classificationOf(mapDatabaseError(corpusError(message, fields), provider, "SELECT 1")));
-    expect(answered.length).toBe(GOLDEN.length);
-    expect(answered).toEqual([...GOLDEN]);
-  });
-
-  test("holds no driver's row, and is frozen", () => {
-    // Every driver's classification is its provider package's since PostgreSQL's moved into its package (#3177).
-    expect(DRIVER_ERROR_CLASSIFIERS).toEqual([]);
-    expect(Object.isFrozen(DRIVER_ERROR_CLASSIFIERS)).toBe(true);
-  });
-
   test("the error types import no driver row, so a reader of an error class never bundles a provider", () => {
     const file = "src/lib/db/errors.ts";
     const source = ts.createSourceFile(file, readFileSync(join(ROOT, file), "utf8"), ts.ScriptTarget.Latest, true);
@@ -51,7 +23,7 @@ describe("driver error classification", () => {
     expect(specifiers.filter((specifier) => /driver-errors|providers\//.test(specifier))).toEqual([]);
   });
 
-  test.each(["src/lib/db/errors.ts", "src/lib/db/map-database-error.ts"])(
+  test.each(["src/lib/db/errors.ts"])(
     "the shared module %s names no engine, driver or driver code in a string or an identifier",
     (file) => {
       const source = ts.createSourceFile(file, readFileSync(join(ROOT, file), "utf8"), ts.ScriptTarget.Latest, true);

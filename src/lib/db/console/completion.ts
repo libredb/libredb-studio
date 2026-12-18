@@ -1,7 +1,7 @@
-import type { ConsoleDialectSpec, RouteClass, RouteSpec } from "./dialect";
+import type { ConsoleDialectSpec, RouteSpec } from "./dialect";
 
 /**
- * The console's route completions and its route list (vector-family spec 3.4).
+ * The console's route completions (vector-family spec 3.4).
  *
  * A completion inserts the route template as plain text, braces included: one accepted unedited meets the
  * parser's template refusal, "Replace {name} with ...", rather than running against an object literally named
@@ -29,16 +29,4 @@ export function routeCompletions(
       const text = spec.shortForm && route.template !== "" ? route.template : `${spec.pathPrefix}${route.template}`;
       return { label: text, insertText: text, route };
     });
-}
-
-/** The routes of the given classes as `METHOD template`, in table order, for a provider's statement-language sentence. */
-export function routeListText(
-  spec: ConsoleDialectSpec,
-  routes: readonly RouteSpec[],
-  classes: readonly RouteClass[],
-): string {
-  return routes
-    .filter((route) => spec.methods.includes(route.method) && classes.includes(route.class))
-    .map((route) => `${route.method} ${route.template}`)
-    .join(", ");
 }

@@ -239,7 +239,7 @@ describe("providerTextScrub", () => {
     expect(providerTextScrub(connectionWith({ type: "mysql" }), "any").type).toBe("mysql");
   });
 
-  test("matches as serverText does, case-sensitively", () => {
+  test("matches case-sensitively", () => {
     const value = `Upper${crypto.randomUUID()}`;
     const scrub = providerTextScrub(connectionWith({ password: value }), "profiled");
     expect(scrubProviderText(scrub, `rejected ${value.toLowerCase()}`)).toBe(`rejected ${value.toLowerCase()}`);

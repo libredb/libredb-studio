@@ -29,7 +29,7 @@ import {
 } from "@/lib/db/errors";
 import { ERROR_KINDS, type ErrorKind, providerError } from "@libredb/provider-sdk/errors";
 import { type AuditEvent, getServerAuditBuffer } from "@/lib/audit";
-import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
+import { rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import {
@@ -607,7 +607,7 @@ describe("captureContextSnapshot — wide PostgreSQL catalogs (B52)", () => {
     // The byte budget is the backstop the row budget leaves behind: even a
     // 2,000-column table, aggregated into one JSON array, stays under the
     // 262_144-byte cap the read-only profile enforces.
-    expect(measureResultBytes(rows)).toBeLessThan(262_144);
+    expect(Buffer.byteLength(JSON.stringify(rows))).toBeLessThan(262_144);
 
     const h = harness("postgres", async (sql: string) =>
       sql.includes("information_schema.columns") ? result(rows) : result([]),

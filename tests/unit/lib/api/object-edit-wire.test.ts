@@ -386,9 +386,8 @@ describe("the segment map must correspond to the bytes the engine receives", () 
   test("refuses a step whose provider segment is not the text at that offset", () => {
     // Ruling 1a at the only boundary the embedded seam has: `text` is authoritative and the map is
     // what the dialog renders, so a map that renders different bytes is a preview that lies. This
-    // exact value was measured through the committed module and returned TRUE, while
-    // `renderSegments("", segments)` from `src/lib/db/object-edit.ts` answered "SELECT 1" and the
-    // engine would have received "DROP DATABASE prod".
+    // exact value was measured through the committed module and returned TRUE, while its map
+    // rendered "SELECT 1" and the engine would have received "DROP DATABASE prod".
     expect(
       isObjectEditUnitShape({
         medium: "statement",
@@ -412,8 +411,8 @@ describe("the segment map must correspond to the bytes the engine receives", () 
   });
 
   test("refuses a user range that overruns the text it is a map of", () => {
-    // Measured through the committed module: TRUE, and `userPositionOf(step, 5)` then answered a
-    // line and column computed off a map overrunning its own text by 999,965 units.
+    // Measured through the committed module: TRUE, with a map overrunning its own text by 999,965
+    // units.
     expect(
       isObjectEditUnitShape({
         medium: "statement",

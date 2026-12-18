@@ -106,7 +106,7 @@ export const EXECUTION_PROFILE_DENY_CODES = Object.keys(DENY_CODES) as readonly 
 /**
  * Each class's prototype and its kind. A kind is found by walking the thrown value's prototype chain to the first
  * prototype here, so the order of the entries does not matter, and no property of the error is read: a provider class
- * may have an own field of the same name and another meaning, as `TransportError`'s `kind` has.
+ * may have an own field of the same name and another meaning.
  */
 const KIND_OF_PROTOTYPE: ReadonlyMap<object, ErrorKind> = new Map<object, ErrorKind>([
   [DatabaseError.prototype, "database"],

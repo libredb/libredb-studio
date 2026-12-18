@@ -13,7 +13,6 @@ import { logger } from "@/lib/logger";
 import {
   byteBudgetSentence,
   MAX_STATEMENT_TIMEOUT_MS,
-  measureResultBytes,
   measureRowBytes,
   rowBudgetSentence,
   TIME_BUDGET_PREFIX,
@@ -238,7 +237,7 @@ describe("a statement read through runReadOnlyReading", () => {
       type: "postgres",
       scrub: noForms("postgres"),
       statement: "SELECT id FROM t",
-      budget: { ...budget, maxResultBytes: measureResultBytes(rows) },
+      budget: { ...budget, maxResultBytes: Buffer.byteLength(JSON.stringify(rows)) },
     });
     expect(result).toBe(served);
   });

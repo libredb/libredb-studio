@@ -1,10 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import {
-  consoleTextByteLimit,
-  statementRefusal,
-  typeStatementLanguageRow,
-  vocabularySendsToModel,
-} from "../../helpers/browser-gate-by-type";
+import { statementRefusal, typeStatementLanguageRow, vocabularySendsToModel } from "../../helpers/browser-gate-by-type";
 import { consoleTextOverLimit, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
 import * as browserGate from "@/lib/db/destructive-commands";
 import { servedEngine } from "@/lib/catalog/client-catalog";
@@ -122,17 +117,14 @@ describe("vocabularySendsToModel", () => {
  * which runs on the server.
  */
 describe("statementRefusal and the console text bound", () => {
-  test("refuses nothing and reads no bound with no type at all, or on a row that states no bound", () => {
-    expect(consoleTextByteLimit()).toBeUndefined();
+  test("refuses nothing with no type at all, or on a row that states no bound", () => {
     expect(statementRefusal("FLUSHALL")).toBeUndefined();
     const entry = standInEntry();
-    expect(browserGate.consoleTextByteLimit(entry)).toBeUndefined();
     expect(browserGate.statementRefusal("x".repeat(10_000), entry)).toBeUndefined();
   });
 
   test("refuses a text over the row's bound by its size, and sends every text within it", () => {
     const entry = standInEntry({ maxTextBytes: 8 });
-    expect(browserGate.consoleTextByteLimit(entry)).toBe(8);
     expect(browserGate.statementRefusal("123456789", entry)).toBe(
       "The statement is 9 bytes in UTF-8, over the 8-byte limit for this connection type. Shorten it to run it.",
     );
@@ -171,7 +163,6 @@ describe("a type outside the union (FND-1)", () => {
   const READERS: readonly (readonly [string, (databaseType: string | undefined) => unknown])[] = [
     ["typeStatementLanguageRow", (type) => typeStatementLanguageRow(type)],
     ["vocabularySendsToModel", (type) => vocabularySendsToModel(type)],
-    ["consoleTextByteLimit", (type) => consoleTextByteLimit(type)],
     ["statementRefusal", (type) => statementRefusal("FLUSHALL", type)],
   ];
   const ROWS = READERS.flatMap(([reader, read]) =>
@@ -186,7 +177,6 @@ describe("a type outside the union (FND-1)", () => {
     expect(READERS.map(([reader, read]) => [reader, read(undefined)])).toEqual([
       ["typeStatementLanguageRow", null],
       ["vocabularySendsToModel", true],
-      ["consoleTextByteLimit", undefined],
       ["statementRefusal", undefined],
     ]);
   });
@@ -197,7 +187,6 @@ describe("a type outside the union (FND-1)", () => {
     expect(READERS.map(([reader, read]) => [reader, read("postgres")])).toEqual([
       ["typeStatementLanguageRow", null],
       ["vocabularySendsToModel", true],
-      ["consoleTextByteLimit", undefined],
       ["statementRefusal", undefined],
     ]);
     // A row whose reader cannot read the text, which the gate asks about: a package's own reader, which the browser
@@ -243,7 +232,6 @@ describe("the browser's gate on an engine's catalog entry", () => {
       false,
     ]);
     expect(browserGate.statementRefusal(over, entry)).toBe(consoleTextOverLimit(over, 4096));
-    expect(browserGate.consoleTextByteLimit(entry)).toBe(rowTextByteLimit(server.row));
     expect(browserGate.vocabularySendsToModel(entry)).toBe(false);
     expect(server.row?.safetyAnalysis).toBe(false);
   });

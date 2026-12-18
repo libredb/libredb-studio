@@ -70,11 +70,6 @@ export function vocabularySendsToModel(type?: unknown): boolean {
   return rows.vocabularySendsToModel(entryOf(type));
 }
 
-/** `consoleTextByteLimit` on `type`'s entry. */
-export function consoleTextByteLimit(type?: unknown): number | undefined {
-  return rows.consoleTextByteLimit(entryOf(type));
-}
-
 /** `runsAsScript` on `type`'s entry. */
 export function runsAsScript(
   statement: string,

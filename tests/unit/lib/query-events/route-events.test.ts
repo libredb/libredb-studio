@@ -20,7 +20,6 @@ const { queryEventRequest, recordExecutedUnit, recordRefusedRequest, requestedCo
 );
 const { QueryCancelledError, QueryError } = await import("@/lib/db/errors");
 const { withheldErrorMessage } = await import("@/lib/db/operations/provider-text");
-const { mapDatabaseError } = await import("@/lib/db/map-database-error");
 const { queryEventStart } = await import("@/lib/query-events/build");
 
 const session = { role: "user" as const, username: "alice@example.com", idpSubject: "subject-1" };
@@ -90,7 +89,7 @@ describe("recordExecutedUnit", () => {
     const started = queryEventStart();
     const fail = (error: unknown) =>
       recordExecutedUnit(request, { connection, statement: "SELECT x", started, ended: { error } });
-    fail(mapDatabaseError(Object.assign(new Error("column x does not exist"), { code: "42703" }), "libredb"));
+    fail(Object.assign(new QueryError("column x does not exist", "libredb"), { sqlstate: "42703" }));
     fail(new QueryError("column x does not exist", "libredb"));
     fail(Object.assign(new Error("refused"), { code: "SOME_CODE" }));
     fail("a thrown string");
@@ -216,19 +215,5 @@ describe("recordRefusedRequest", () => {
       });
     }
     expect(recorded).toEqual([]);
-  });
-});
-
-describe("mapDatabaseError keeps the driver's SQLSTATE", () => {
-  test("from code, sqlState or sqlstate, and only a five-character one", () => {
-    const sqlstateOf = (fields: Record<string, unknown>) =>
-      mapDatabaseError(Object.assign(new Error("failed"), fields), "postgres").sqlstate;
-    expect(sqlstateOf({ code: "42P01" })).toBe("42P01");
-    expect(sqlstateOf({ sqlState: "42000" })).toBe("42000");
-    expect(sqlstateOf({ sqlstate: "42704" })).toBe("42704");
-    expect(sqlstateOf({ code: "ECONNRESET" })).toBeUndefined();
-    expect(sqlstateOf({ code: "EPIPE" })).toBeUndefined();
-    expect(sqlstateOf({ code: "HY000" })).toBe("HY000");
-    expect(sqlstateOf({})).toBeUndefined();
   });
 });

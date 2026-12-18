@@ -21,15 +21,14 @@ const SOURCES = readdirSync(MCP, { recursive: true, encoding: "utf8" })
   .filter((name) => /\.(c|m)?(t|j)sx?$/.test(name));
 
 /**
- * A static import, a dynamic import() or a require() of the write-reach module, a name it exports, or the name of the
- * engine record's member that holds Studio's grant of the write reach, or the read-only answer derived from the grant. The member's name is matched case-sensitively as a whole word, so `summarizeWriteReach` is matched once, by its
- * own pattern.
+ * A static import, a dynamic import() or a require() of the write-reach module, or the name of the engine record's
+ * member that holds Studio's grant of the write reach, or the read-only answer derived from the grant. The member's
+ * name is matched case-sensitively as a whole word.
  */
 const READS_WRITE_REACH = [
   /(from\s+|import\s*\(\s*|require\s*\(\s*)["'][^"']*write-reach["']/,
   /\bwriteReach\b/,
   /\breadOnlyEnforced\b/,
-  /\bsummarizeWriteReach\b/,
 ];
 
 const readsWriteReach = (text: string): boolean => READS_WRITE_REACH.some((pattern) => pattern.test(text));
@@ -39,7 +38,6 @@ describe("the MCP layer and the write-reach record", () => {
     ["a static import", 'import { summarize } from "@/lib/db/write-reach";'],
     ["a dynamic import", 'const reach = await import("@/lib/db/write-reach");'],
     ["a require", 'const reach = require("../db/write-reach");'],
-    ["the summary's name", "summarizeWriteReach(engine);"],
     ["the read-only answer's name", "const enforced = engine.grants.readOnlyEnforced;"],
     ["the write reach grant's name", "const reach = servedEngineRecord(type).grants.writeReach;"],
   ])("the scan catches %s", (_, text) => {

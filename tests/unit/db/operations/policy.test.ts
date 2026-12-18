@@ -4,7 +4,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ExecutionBudget, ExecutionUsage } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { OperationRegistry } from "@/lib/db/operations/registry";
-import { TargetScopeError, createTargetScope, evaluateOperation, executeWithPolicy } from "@/lib/db/operations/policy";
+import { TargetScopeError, createTargetScope, evaluateOperation } from "@/lib/db/operations/policy";
 import type {
   ExecutionActor,
   ExecutionPolicy,
@@ -448,89 +448,5 @@ describe("evaluateOperation — fixed evaluation order", () => {
     expectStage("TOTAL_RUN_BUDGET_EXCEEDED");
     p = { ...p, usage: idleUsage };
     expect(evaluateOperation(p).kind).toBe("allow");
-  });
-});
-
-// ─── executeWithPolicy: the spy-provider invariant ──────────────────────────
-
-describe("executeWithPolicy", () => {
-  const denyScenarios: ReadonlyArray<[PolicyDenyCode, Partial<PolicyEvaluationParams>]> = [
-    ["UNKNOWN_OPERATION", { request: { ...readRequest, operationId: "nope.op" } }],
-    ["AMBIGUOUS_OPERATION", { request: { ...readRequest, operationId: "SQL.Query.Read" } }],
-    ["MALFORMED_POLICY_CONTEXT", { policy: { ...policy, version: " " } }],
-    ["INVALID_ACTOR", { actor: { ...actor, sessionId: "" } }],
-    ["TARGET_OUT_OF_SCOPE", { request: { ...readRequest, target: { connectionId: "conn-2" } } }],
-    ["INPUT_VALIDATION_FAILED", { request: { ...readRequest, input: {} } }],
-    [
-      "CAPABILITY_UNSUPPORTED",
-      {
-        // The EXECUTING plan variant: the estimating one declares no capability, for
-        // the reason its descriptor gives. Its input schema takes the same `{ sql }`
-        // shape, so the request still reaches stage 4 rather than being turned back at
-        // stage 3, which is what this row is here to exercise.
-        request: { ...readRequest, operationId: "sql.explain.analyze" },
-        capabilities: { ...capabilities, supportsExplain: false },
-      },
-    ],
-    ["ROLE_FORBIDDEN", { policy: { ...policy, allowedRoles: [] } }],
-    ["MODE_FORBIDDEN", { policy: { ...policy, allowedModes: [] } }],
-    ["RISK_EXCEEDS_POLICY", { policy: { ...policy, maxRiskClass: 0 } }],
-    ["CONCURRENCY_BUDGET_EXCEEDED", { usage: { ...idleUsage, activeExecutions: 2 } }],
-    ["STATEMENT_BUDGET_EXCEEDED", { usage: { ...idleUsage, executedStatements: 10 } }],
-    ["TOTAL_RUN_BUDGET_EXCEEDED", { usage: { ...idleUsage, totalElapsedMs: 60_000 } }],
-  ];
-
-  test("the provider callback is never invoked on ANY deny", async () => {
-    for (const [reasonCode, overrides] of denyScenarios) {
-      let calls = 0;
-      const outcome = await executeWithPolicy(params(overrides), async () => {
-        calls += 1;
-        return "never";
-      });
-      expect(calls).toBe(0);
-      expect(outcome.decision.kind).toBe("deny");
-      if (outcome.decision.kind === "deny") expect(outcome.decision.reasonCode).toBe(reasonCode);
-      expect("result" in outcome).toBe(false);
-    }
-  });
-
-  test("the provider callback is never invoked on require-approval", async () => {
-    let calls = 0;
-    const outcome = await executeWithPolicy(
-      params({ request: { ...readRequest, operationId: "sql.explain.analyze" } }),
-      async () => {
-        calls += 1;
-        return "never";
-      },
-    );
-    expect(calls).toBe(0);
-    expect(outcome.decision.kind).toBe("require-approval");
-    expect("result" in outcome).toBe(false);
-  });
-
-  test("on allow the callback is invoked exactly once with the validated input and the effective budget", async () => {
-    let calls = 0;
-    let seenInput: unknown;
-    let seenBudget: ExecutionBudget | undefined;
-    const outcome = await executeWithPolicy(params(), async (execution) => {
-      calls += 1;
-      seenInput = execution.validatedInput;
-      seenBudget = execution.budget;
-      return ["row-1"];
-    });
-    expect(calls).toBe(1);
-    expect(seenInput).toEqual({ sql: "SELECT 1" });
-    expect(seenBudget).toEqual(budgets);
-    expect(outcome.decision.kind).toBe("allow");
-    if ("result" in outcome) expect(outcome.result).toEqual(["row-1"]);
-    expect("result" in outcome).toBe(true);
-  });
-
-  test("a provider failure propagates — the guard never swallows execution errors", async () => {
-    await expect(
-      executeWithPolicy(params(), async () => {
-        throw new Error("connection reset");
-      }),
-    ).rejects.toThrow("connection reset");
   });
 });

@@ -5,7 +5,6 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import { TransportError } from "@/lib/db/http/node-transport";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { logger } from "@/lib/logger";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -314,7 +313,7 @@ describe("POST /api/db/test-connection", () => {
       const sentence =
         "No answer from 10.255.255.1:6443 after 10 seconds: check the address, the port and the network path.";
       (mockProvider.connect as ReturnType<typeof mock>).mockImplementation(async () => {
-        throw new TransportError("unreachable", sentence);
+        throw new ConnectionError(sentence);
       });
       const { res, data } = await post();
       expect(res.status).toBe(503);

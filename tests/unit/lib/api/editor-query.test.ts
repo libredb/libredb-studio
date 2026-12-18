@@ -40,7 +40,8 @@ import { logger } from "@/lib/logger";
 import { PROVIDER_TEXT_WITHHELD, providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
 import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
-import { appendedBoundNote, applyQueryLimit } from "@/lib/db/utils/query-limiter";
+import { appendedBoundNote, applyLimitUnderGrammar } from "@/lib/db/utils/query-limiter";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider, mockProviderImpl } from "../../../helpers/mock-provider";
 import { servingCommittedPackageOver } from "../../../helpers/committed-package-catalog";
@@ -228,7 +229,7 @@ describe("checkEditorQuery", () => {
     const limiting = {
       prepareQuery: (sql: string, options: QueryPrepareOptions = {}): PreparedQuery => {
         const { limit = 500, offset = 0 } = options;
-        const { sql: query, wasLimited } = applyQueryLimit(sql, limit, offset);
+        const { sql: query, wasLimited } = applyLimitUnderGrammar(sql, limit, offset, resolveSqlGrammar());
         return { query, wasLimited, limit, offset };
       },
     };

@@ -17,7 +17,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { holdsSecretForm, secretForms, serverText } from "@/lib/db/utils/server-text";
+import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { withoutDroppedControls } from "@/lib/logged-text";
 import { CORPUS_MESSAGES } from "../../fixtures/driver-errors/corpus";
 
@@ -172,7 +172,7 @@ describe("the shared matching on realistic server text", () => {
       const forms = secretForms([word]);
       const shown = JSON.stringify(text);
       if (forms.some((form) => text.includes(form))) failures.push([word, shown, "holds a form as written"]);
-      if (serverText(text, forms) === text) failures.push([word, shown, "not withheld"]);
+      if (!holdsSecretForm(text, forms)) failures.push([word, shown, "not withheld"]);
       for (const [, added] of addedByReadings([word], [text])) failures.push([word, added, "reported"]);
     }
     expect(failures.slice(0, 5)).toEqual([]);
@@ -228,7 +228,7 @@ describe("the shared matching on realistic server text", () => {
         const explained = offsetForms.some((form) =>
           runs.some((run) => run.includes(form) && holdsWordAtOffset(run, word)),
         );
-        const withheld = serverText(text, secretForms([word])) !== text;
+        const withheld = holdsSecretForm(text, secretForms([word]));
         if (before.some((value) => text.includes(value)) || !explained || !withheld) plantedMissed.push([word, text]);
       }
       const seen = new Set<number>();
@@ -239,7 +239,7 @@ describe("the shared matching on realistic server text", () => {
           seen.add(index);
           const text = texts[index];
           if (before.some((value) => text.includes(value))) continue;
-          expect(serverText(text, secretForms([word]))).not.toBe(text);
+          expect(holdsSecretForm(text, secretForms([word]))).toBe(true);
           const runs = text.match(/[A-Za-z0-9+/]+/g) ?? [];
           if (!runs.some((run) => run.includes(form) && holdsWordAtOffset(run, word))) unexplained.push([word, text]);
         }

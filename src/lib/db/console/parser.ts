@@ -1,12 +1,9 @@
 import {
   type ConsoleRefusalCode,
-  type ConsoleRequest,
   type ConsoleText,
   type ConsoleDialectSpec,
-  type RouteSpec,
   ConsoleRefusal as SdkConsoleRefusal,
   consoleTokens as sdkConsoleTokens,
-  parseConsole as sdkParseConsole,
   readConsoleBody as sdkReadConsoleBody,
 } from "@libredb/provider-sdk/console";
 import type { TaggedObject } from "./tagged-json";
@@ -18,11 +15,11 @@ import { RequestRefusal } from "./dialect";
  * rule it breaks.
  *
  * Core answers an error by class, so a console's refusal must be a `QueryError`. The SDK's
- * `ConsoleRefusal` is a plain `Error`, so each of the three readers here is the SDK's, called inside `raisedAsCore`,
+ * `ConsoleRefusal` is a plain `Error`, so each of the two readers here is the SDK's, called inside `raisedAsCore`,
  * which raises the SDK's refusal as core's `ConsoleRefusal` with the same reason, sentence, place and key, and the
  * SDK's refusal as its `cause`; any other throw passes as it is.
  */
-export type { ConsoleRefusalCode, ConsoleRequest, ConsoleText } from "@libredb/provider-sdk/console";
+export type { ConsoleRefusalCode, ConsoleText } from "@libredb/provider-sdk/console";
 
 /**
  * A console text the grammar refuses, with the rule's code and the 1-based line and column it names.
@@ -66,13 +63,4 @@ export function consoleTokens(spec: ConsoleDialectSpec, text: string, comments =
 /** The SDK's `readConsoleBody`: the body of a text the lexer read, or null when there is none. */
 export function readConsoleBody(spec: ConsoleDialectSpec, text: ConsoleText): TaggedObject | null {
   return raisedAsCore(() => sdkReadConsoleBody(spec, text));
-}
-
-/** The SDK's `parseConsole`: one console text read as one request against the route table. */
-export function parseConsole<Op extends string>(
-  spec: ConsoleDialectSpec,
-  routes: readonly RouteSpec<Op>[],
-  text: string,
-): ConsoleRequest<Op> {
-  return raisedAsCore(() => sdkParseConsole(spec, routes, text));
 }

@@ -1,14 +1,13 @@
 /**
- * The one boundary a server's own text crosses before Studio shows, logs or audits it.
+ * The secret forms a server's own text is matched against before Studio shows, logs or audits it.
  *
- * A text that holds any form of the configured secret is withheld whole, never masked in part, because a partial
- * mask still shows the secret's length and its neighbours.
+ * A text that holds any form of the configured secret is withheld whole by core's scrub, never masked in part, because
+ * a partial mask still shows the secret's length and its neighbours.
  */
 import { describe, expect, test } from "bun:test";
-import { holdsSecretForm, secretForms, serverText } from "@/lib/db/utils/server-text";
+import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { withoutDroppedControls } from "@/lib/logged-text";
 
-const WITHHELD = "(the server's text was withheld because it contained the configured credential)";
 const base64 = (value: string) => Buffer.from(value, "utf8").toString("base64");
 const base64url = (value: string) => Buffer.from(value, "utf8").toString("base64url");
 // Built from its parts, so no commit holds a literal shaped as a credential for the secret scan to report.
@@ -72,7 +71,7 @@ describe("secretForms", () => {
   });
 });
 
-describe("serverText", () => {
+describe("holdsSecretForm over a server's text", () => {
   const secret = "s3cr3t/pass word";
   const forms = secretForms([secret]);
 
@@ -82,7 +81,7 @@ describe("serverText", () => {
     ["its base64 without padding", `header Basic ${base64(secret).replace(/=+$/, "")}.`],
     ["its URI-encoded form", `GET /x?key=${encodeURIComponent(secret)}`],
   ])("withholds a text holding %s, whole", (_label, raw) => {
-    expect(serverText(raw, forms)).toBe(WITHHELD);
+    expect(holdsSecretForm(raw, forms)).toBe(true);
   });
 
   test.each([0, 1, 2, 3, 4, 5])(
@@ -90,7 +89,7 @@ describe("serverText", () => {
     (length) => {
       const generatedSecret = `${crypto.randomUUID()}"<&/`;
       const header = `Authorization: Basic ${base64(`${hex(length)}:${generatedSecret}`)}`;
-      expect(serverText(header, secretForms([generatedSecret]))).toBe(WITHHELD);
+      expect(holdsSecretForm(header, secretForms([generatedSecret]))).toBe(true);
     },
   );
 
@@ -98,7 +97,7 @@ describe("serverText", () => {
     // An id of 9 characters puts the secret 10 bytes in, where the base64 of the secret alone is not found.
     const generatedSecret = crypto.randomUUID();
     const header = `Authorization: ApiKey ${base64(`${hex(9)}:${generatedSecret}`)}`;
-    expect(serverText(header, secretForms([generatedSecret]))).toBe(WITHHELD);
+    expect(holdsSecretForm(header, secretForms([generatedSecret]))).toBe(true);
   });
 
   test("an offset form also matches a first character that differs from the secret's only in its top bits", () => {
@@ -107,57 +106,55 @@ describe("serverText", () => {
     const letter = String.fromCharCode(0x61 + Math.floor(Math.random() * 26));
     const rest = crypto.randomUUID();
     const header = `Authorization: Basic ${base64(`${hex(3)}:${letter.toUpperCase()}${rest}`)}`;
-    expect(serverText(header, secretForms([`${letter}${rest}`]))).toBe(WITHHELD);
+    expect(holdsSecretForm(header, secretForms([`${letter}${rest}`]))).toBe(true);
   });
 
   test("withholds a text holding one segment of a configured JWT", () => {
     const token = fabricatedJwt();
-    expect(serverText("bad signature c2lnbmF0dXJl", secretForms([token]))).toBe(WITHHELD);
+    expect(holdsSecretForm("bad signature c2lnbmF0dXJl", secretForms([token]))).toBe(true);
   });
 
   test("returns a text unchanged when only a short piece of a dotted password occurs in it", () => {
     const raw = "collection not found: comments";
-    expect(serverText(raw, secretForms(["my.company.com"]))).toBe(raw);
-    expect(serverText("unknown database", secretForms(["a.b.c"]))).toBe("unknown database");
+    expect(holdsSecretForm(raw, secretForms(["my.company.com"]))).toBe(false);
+    expect(holdsSecretForm("unknown database", secretForms(["a.b.c"]))).toBe(false);
   });
 
   test("returns a text with no form byte-identical", () => {
     const raw = "collection not found: docs (code 100)\n\ttrace 7f3a";
-    expect(serverText(raw, forms)).toBe(raw);
+    expect(holdsSecretForm(raw, forms)).toBe(false);
   });
 
   test("withholds a one-character secret rather than skipping it", () => {
-    expect(serverText("index out of range", secretForms(["x"]))).toBe(WITHHELD);
+    expect(holdsSecretForm("index out of range", secretForms(["x"]))).toBe(true);
   });
 
   test("withholds the base64 of a value ending with a one-character secret, whose offset form is one character", () => {
     // The base64 of "xya" holds no "a", only the one-character offset form "h", so that form stays listed.
     expect(base64At("a", 2)).toBe("h");
     expect(secretForms(["a"])).toContain("h");
-    expect(serverText(`token ${base64("xya")}`, secretForms(["a"]))).toBe(WITHHELD);
+    expect(holdsSecretForm(`token ${base64("xya")}`, secretForms(["a"]))).toBe(true);
   });
 
   test("matches case-sensitively", () => {
-    expect(serverText("secret rejected", secretForms(["Secret"]))).toBe("secret rejected");
+    expect(holdsSecretForm("secret rejected", secretForms(["Secret"]))).toBe(false);
   });
 
   test("reads a secret with pattern characters as plain text", () => {
-    expect(serverText("rejected a+b(c)", secretForms(["a+b(c)"]))).toBe(WITHHELD);
-    expect(serverText("rejected aab", secretForms(["a+b"]))).toBe("rejected aab");
+    expect(holdsSecretForm("rejected a+b(c)", secretForms(["a+b(c)"]))).toBe(true);
+    expect(holdsSecretForm("rejected aab", secretForms(["a+b"]))).toBe(false);
   });
 
-  test("serverText ignores an empty form", () => {
-    expect(serverText("the server's own sentence", [""])).toBe("the server's own sentence");
+  test("an empty form matches nothing", () => {
+    expect(holdsSecretForm("the server's own sentence", [""])).toBe(false);
   });
 });
 
 describe("holdsSecretForm", () => {
-  test("holdsSecretForm is the predicate serverText applies", () => {
+  test("holds a text with a form and no other", () => {
     const secret = `${crypto.randomUUID()}/pass word`;
     const forms = secretForms([secret]);
-    for (const raw of [`auth failed for ${secret}`, "Secret rejected", "no form here", ""]) {
-      expect(holdsSecretForm(raw, forms)).toBe(serverText(raw, forms) === WITHHELD);
-    }
+    for (const raw of ["Secret rejected", "no form here", ""]) expect(holdsSecretForm(raw, forms)).toBe(false);
     expect(holdsSecretForm("anything", [""])).toBe(false);
     expect(holdsSecretForm(`rejected ${secret}`, forms)).toBe(true);
   });

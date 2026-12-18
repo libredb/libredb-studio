@@ -18,7 +18,6 @@ import {
   QueryCancelledError,
   connectPhase,
 } from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseProvider } from "@/lib/db/types";
@@ -748,7 +747,7 @@ describe("POST /api/db/query", () => {
     // rather than the 499 QUERY_CANCELLED that kept the previous rows on screen and
     // never told the user the statement timed out.
     (mockProvider.query as ReturnType<typeof mock>).mockRejectedValueOnce(
-      mapDatabaseError(new Error("canceling statement due to statement timeout"), "postgres"),
+      new TimeoutError("Query timeout: canceling statement due to statement timeout", "postgres"),
     );
 
     const req = createMockRequest("/api/db/query", {
@@ -2379,11 +2378,7 @@ describe("POST /api/db/query: query events under governance", () => {
 
   test("governance: a failing statement records status error with its SQLSTATE", async () => {
     (mockProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      throw mapDatabaseError(
-        Object.assign(new Error('relation "missing" does not exist'), { code: "42P01" }),
-        "postgres",
-        sql,
-      );
+      throw Object.assign(new QueryError('relation "missing" does not exist', "postgres", sql), { sqlstate: "42P01" });
     });
 
     const res = await run({ connectionId: "seed:orders", sql: "SELECT * FROM missing" });

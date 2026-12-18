@@ -79,6 +79,7 @@ import {
   DatabaseConfigError,
   DatabaseError,
   ExecutionProfileError,
+  PermissionDeniedError,
   PoolExhaustedError,
   QueryError,
   ReadAllowanceExceededError,
@@ -99,7 +100,6 @@ import {
   providerTextScrub,
 } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -3641,36 +3641,42 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
   });
 
   /**
-   * The engine messages below are run through `mapDatabaseError` rather than having
-   * a class picked for them, because that is the function every profiled provider
-   * routes its driver errors through (`postgres.ts`, as SQLite's legacy provider did). Hand-constructing
-   * a `QueryError` — which every other test in this describe does — is precisely the
-   * mock-fidelity gap that hid a real defect: `mapDatabaseError`'s fall-through is
-   * the BASE `DatabaseError`, so the most canonical failing identifier there is
-   * ("no such table") is not a `QueryError` at all.
+   * Each engine message below arrives as the error class a provider's error mapping answers it with, rather than as a
+   * `QueryError`, which every other test in this describe hand-constructs: the mapping's fall-through is the BASE
+   * `DatabaseError`, so the most canonical failing identifier there is ("no such table") is not a `QueryError` at all.
    */
   test.each([
-    ["no such table: ordrs", "sqlite"],
-    ["no such function: median", "sqlite"],
-    ["operator does not exist: text + integer", "postgres"],
-    ['invalid input syntax for type integer: "abc"', "postgres"],
-    ["function nosuch(integer) does not exist", "postgres"],
-    ["division by zero", "postgres"],
-    // The one this layer causes ITSELF via `SET LOCAL statement_timeout`. Since
-    // #1145, PostgreSQL's "canceling statement due to statement timeout" is
-    // recognised by `mapDatabaseError` BEFORE its cancellation branch and arrives as
-    // a `TimeoutError` carrying the engine's text — still repairable at this phase,
-    // because narrowing the read is exactly the repair that helps, so this must not
-    // leave the layer as a throw.
-    ["canceling statement due to statement timeout", "postgres"],
-    // A least-privilege `agentUser` with per-table grants (the deployment
-    // `execution-policy.ts` and postgres.md §12.3 recommend) makes this the model's
-    // routine first probe of an ungranted object. `mapDatabaseError` answers
-    // `PermissionDeniedError` for it, which stays out of `ENVIRONMENT_FAILURES`, so a
-    // run does not die on it every time and can learn to look elsewhere.
-    ["permission denied for table secrets", "postgres"],
-  ] as const)("a statement the engine rejected with %p is repairable, not a raw throw", async (message, dialect) => {
-    const mapped = mapDatabaseError(new Error(message), dialect);
+    ["no such table: ordrs", new DatabaseError("no such table: ordrs", "sqlite")],
+    ["no such function: median", new DatabaseError("no such function: median", "sqlite")],
+    [
+      "operator does not exist: text + integer",
+      new DatabaseError("operator does not exist: text + integer", "postgres"),
+    ],
+    [
+      'invalid input syntax for type integer: "abc"',
+      new DatabaseError('invalid input syntax for type integer: "abc"', "postgres"),
+    ],
+    [
+      "function nosuch(integer) does not exist",
+      new DatabaseError("function nosuch(integer) does not exist", "postgres"),
+    ],
+    ["division by zero", new DatabaseError("division by zero", "postgres")],
+    // The one this layer causes ITSELF via `SET LOCAL statement_timeout`. Since #1145 PostgreSQL's "canceling
+    // statement due to statement timeout" arrives as a `TimeoutError` carrying the engine's text, still repairable at
+    // this phase, because narrowing the read is exactly the repair that helps, so this must not leave the layer as a
+    // throw.
+    [
+      "canceling statement due to statement timeout",
+      new TimeoutError("Query timeout: canceling statement due to statement timeout", "postgres"),
+    ],
+    // A least-privilege `agentUser` with per-table grants (the deployment `execution-policy.ts` recommends) makes this
+    // the model's routine first probe of an ungranted object. It arrives as a `PermissionDeniedError`, which stays out
+    // of `ENVIRONMENT_FAILURES`, so a run does not die on it every time and can learn to look elsewhere.
+    [
+      "permission denied for table secrets",
+      new PermissionDeniedError("Permission denied: permission denied for table secrets", "postgres"),
+    ],
+  ] as const)("a statement the engine rejected with %p is repairable, not a raw throw", async (_message, mapped) => {
     const h = harness({}, async () => {
       throw mapped;
     });
@@ -3680,10 +3686,8 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
       throw new Error(`expected a repairable database error, got ${JSON.stringify(outcome)}`);
     }
-    // The MAPPED message, not the raw engine text: `mapDatabaseError` rewrites some of
-    // them (an operator cancel collapses to "Query was cancelled"), and what the model
-    // sees is the mapped one. A PostgreSQL statement timeout, by contrast, keeps the
-    // engine's own wording since #1145.
+    // The MAPPED message, not the raw engine text: the mapping rewrites some of them, and what the model sees is the
+    // mapped one.
     expect(outcome.refusal.message).toBe(mapped.message);
     expect(outcome.refusal.statementFingerprint).toBe(fingerprintStatement("SELECT * FROM ordrs"));
     // It cost an attempt and is now unrepeatable — the whole point of being repairable.
@@ -3826,7 +3830,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
 
     type ErrorConstructor = new (message: string, provider?: string) => Error;
     // `flatMap` rather than a filter with a type predicate: the module also exports
-    // plain functions (`mapDatabaseError`, the `is*` guards), so a predicate narrowing
+    // plain functions (the `is*` guards), so a predicate narrowing
     // the whole export union to a constructor is not assignable to it (TS2677). The
     // cast sits on the branch where the prototype chain has already been checked.
     const subclasses = Object.entries(errorModule).flatMap<[string, ErrorConstructor]>(([name, value]) =>

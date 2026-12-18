@@ -17,7 +17,7 @@
  * this copy stays beside the stub. It imports nothing at run time, so the Playwright process can load it.
  */
 import { readFileSync } from "node:fs";
-import type { NodeResponse } from "@/lib/db/http/node-transport";
+import type { TextResponse as NodeResponse } from "@libredb/provider-sdk/net";
 
 /** One recorded exchange: the request's method, path and query, Accept and body, and the answer the client read. */
 interface KubernetesExchange {
