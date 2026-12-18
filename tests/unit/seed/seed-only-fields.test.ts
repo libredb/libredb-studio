@@ -19,11 +19,6 @@ import { publishedEngineIds } from "../../helpers/served-subjects";
  * `connection.seedOnly` is the only place that fact lives.
  */
 
-// The refusal of a package engine's seed-only field on a bundled engine's seed, at load and at projection, left with
-// LibreDB's move into its provider package (#3182): no engine is bundled, and a package engine's seed refuses a member
-// its package does not declare by name, whoever's seed-only row names it (tests/unit/seed/types.test.ts). The bundled
-// seed-only rows go with the legacy machinery (backlog PP398).
-
 /**
  * A provider package engine states its seed-only fields in its manifest (`connection.seedOnly`), and the server's
  * catalog carries the row on the engine's record: its own seeds set them, and a connection a browser or a client
@@ -62,9 +57,6 @@ describe("a provider package engine's seed-only fields on another engine's seed"
     expect(loaded.error?.issues).toBeUndefined();
     const [listed] = filterByRoles(loaded.data?.connections ?? [], ["admin"]);
     expect((listed as unknown as Record<string, unknown>).acmePolicy).toBe(policy);
-    // Another engine's seed carrying it was refused at its path in its owner's words by the bundled schema, which parses
-    // no engine since LibreDB's move into its provider package (#3182): a package engine's seed refuses it as a member
-    // its package does not declare (backlog PP398).
     // A connection a browser or a client supplies that sets it is refused by name, in core's one sentence, whatever it
     // holds; an engine that does not declare the name is not refused for it.
     for (const value of [policy, "", null]) {
@@ -90,6 +82,28 @@ describe("a provider package engine's seed-only fields on another engine's seed"
       { role: "admin", username: "test" },
     );
     expect(connection.type).toBe("libredb");
+  });
+  test("another engine's seed carrying them is refused once per field, in the sentence their package declares", () => {
+    installOperatorOnly("acmeoperator", ["acmePolicy", "acmeZone"]);
+    // Its seed-only row is an "each" row: one refusal per field present, at the field, with {field} written as the field.
+    const loaded = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [
+        {
+          id: "app",
+          name: "App",
+          type: "libredb",
+          database: "/data/app.libredb",
+          roles: ["admin"],
+          acmeZone: "z",
+          acmePolicy: "p",
+        },
+      ],
+    });
+    expect(loaded.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
+      ["connections.0.acmeZone", 'Seed connection "app": acmeZone is set only by the operator\'s seed file.'],
+      ["connections.0.acmePolicy", 'Seed connection "app": acmePolicy is set only by the operator\'s seed file.'],
+    ]);
   });
 });
 

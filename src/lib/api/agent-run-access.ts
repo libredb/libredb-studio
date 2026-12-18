@@ -29,8 +29,7 @@ import { sessionPrincipal } from "@/lib/session-principal";
  *    have is refused by the store with the header's persisted actor, so on these
  *    session routes the owner is answered 409 `AGENT_RUN_UNAVAILABLE` with the
  *    refusal's sentence and anyone else the 404 below. Nothing of such a run is
- *    resolved, built or replayed. The drive route has no session: it answers the
- *    same 409 to the holder of the drive credential that names the run.
+ *    resolved, built or replayed.
  */
 
 export type AgentRunAccess =
@@ -47,14 +46,11 @@ function notFound(): NextResponse {
 }
 
 /**
- * The answer to a caller entitled to a run this build cannot read: its owner on the session routes, and the holder of
- * the drive credential that names the run on the drive route. 409 `AGENT_RUN_UNAVAILABLE` with the refusal's sentence,
- * logged once at warn. The log names the field and the reason, not the id, which the ledger keeps.
+ * The answer to a caller entitled to a run this build cannot read: its owner on the session routes. 409
+ * `AGENT_RUN_UNAVAILABLE` with the refusal's sentence, logged once at warn. The log names the field and the reason,
+ * not the id, which the ledger keeps.
  */
-export function agentRunUnavailableResponse(
-  error: AgentRunUnavailableError,
-  route: string,
-): NextResponse<ApiErrorResponse> {
+function agentRunUnavailableResponse(error: AgentRunUnavailableError, route: string): NextResponse<ApiErrorResponse> {
   logger.warn("Agent run unavailable", {
     route,
     runId: error.runId,

@@ -372,7 +372,7 @@ describe("the plan token", () => {
   });
 
   test("fifteen minutes and one second is too late; fourteen fifty-nine is not", async () => {
-    // The clock is INJECTED, the way drive-token.ts already takes one, so a lifetime is asserted
+    // The clock is INJECTED, so a lifetime is asserted
     // rather than waited out.
     const subject = plan();
     const minted = Date.parse("2026-09-13T12:00:00.000Z");

@@ -478,7 +478,6 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   // A provider package's own profile refusal sentence, recorded on the run's ending under its record's grant of its own
   // words (`packageRefusalSentence`), through core's scrub of the run's connection.
   [agent("runtime.ts"), "packageRefusalSentence", "scrubProviderText"],
-  [api("drive", "route.ts"), "driveFailure", "withholdProviderError"],
   [api("runs", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "withScrubbedWarnings"],
@@ -662,9 +661,6 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("bearer.ts")}: authenticateMcpRequest: logger.error(redactError(error))`]: "the token store's own failure",
   [`${mcp("bearer.ts")}: auditMcpDenial: logger.error(auditError)`]: "the audit sink's own failure",
   [`${mcp("account-check.ts")}: mcpTokenOwnerAllowed: logger.error(error)`]: "the account store's own failure",
-  [`${api("drive", "route.ts")}: POST: logger.error(auditError)`]: "the audit sink's own failure",
-  [`${api("drive", "route.ts")}: POST: createErrorResponse(new RateLimitError(decision.retryAfterSeconds))`]:
-    "Studio's rate limit",
   [`${api("classify", "route.ts")}: POST: createErrorResponse(error)`]: "an LLM classification error",
   [`${api("runs", "route.ts")}: GET: createErrorResponse(error)`]: "the run ledger's own failure",
   [`${api("runs", "route.ts")}: POST: gate.refusal.message`]: "the capability gate's own refusal, Studio's",

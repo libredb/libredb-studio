@@ -81,6 +81,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { seedOnlyRefusal } from "@/lib/db/connection-fields";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { canonicalJson } from "@/lib/governance/jcs";
@@ -517,6 +518,45 @@ const packageFieldRefusal =
     };
   };
 
+/** The engine whose bundled provider package states each of these fields seed-only (`connection.seedOnly`). */
+const SEED_ONLY_OWNERS: Readonly<Record<string, string>> = {
+  registerMap: "modbus",
+  hostKeyFingerprint: "netconf",
+  securityMode: "opcua",
+  securityPolicyUri: "opcua",
+  clientCertificatePath: "opcua",
+  clientPrivateKeyPath: "opcua",
+  apiKeyId: "elasticsearch",
+  apiKeySecret: "elasticsearch",
+};
+
+/**
+ * The refusal of a seed of another engine carrying the field at `path`, which a bundled package states seed-only
+ * (`SEED_ONLY_OWNERS`): that package's declared sentence under the connection's name, where the base gave the same
+ * sentence without it and the provider packages' seeds gave core's sentence until the declared one was wired again.
+ */
+const seedOnlyFieldRefusal =
+  (id: string) =>
+  ({ path }: { readonly path: string }) => {
+    const field = path.split(".").at(-1) as string;
+    const row = servedEngineRecord(SEED_ONLY_OWNERS[field] as string).connection.seedOnly;
+    if (row === null) throw new Error(`no bundled package states ${field} seed-only`);
+    return { path, message: `Seed connection "${id}": ${seedOnlyRefusal(row, field)}` };
+  };
+
+/**
+ * Today's refusal of the base's issue of a seed of `type`: another engine's seed-only field in its owner's sentence
+ * (`seedOnlyFieldRefusal`), any other issue of a PostgreSQL seed in its package's words (`packageFieldRefusal`), and
+ * any other issue as the base gave it.
+ */
+const todaysRefusal =
+  (id: string, type: string) =>
+  (issue: { readonly path: string; readonly message: string }): { readonly path: string; readonly message: string } => {
+    const owner = SEED_ONLY_OWNERS[issue.path.split(".").at(-1) as string];
+    if (owner !== undefined && owner !== type) return seedOnlyFieldRefusal(id)(issue);
+    return type === "postgres" ? packageFieldRefusal(id)(issue) : issue;
+  };
+
 /**
  * The OPC UA seed entries whose refusal keeps the base's path in today's sentence: a mode outside the three choices OPC
  * UA declares, or a reference, refused by the declared choice check; a mode that is not text, refused as a declared
@@ -526,9 +566,8 @@ const OPCUA_RESENTENCED_SEEDS: Readonly<Record<string, (id: string) => string>> 
   "plant-mode-unknown": (id) => undeclaredModeSentence(id),
   "plant-mode-reference": (id) => undeclaredModeSentence(id),
   "plant-mode-number": () => "Invalid input: expected string, received number",
-  // PostgreSQL's seed in the words of a field its provider package does not declare since #3177 (the parity ledger's
-  // postgres/seedForeignFieldWords answer change).
-  "pg-mode-unknown": (id) => packageFieldRefusal(id)({ path: "connections.0.securityMode", message: "" }).message,
+  // PostgreSQL's seed in the words OPC UA's package states for its seed-only field, which PostgreSQL's does not declare.
+  "pg-mode-unknown": (id) => seedOnlyFieldRefusal(id)({ path: "connections.0.securityMode" }).message,
 };
 
 /**
@@ -570,7 +609,7 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
         expect<unknown>({
           id,
           issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
-        }).toEqual({ id, issues: base.type === "postgres" ? issues.map(packageFieldRefusal(id as string)) : issues });
+        }).toEqual({ id, issues: issues.map(todaysRefusal(id as string, base.type as string)) });
         continue;
       }
       const resolved = (parsed.data?.connections ?? []).map((connection) =>
@@ -626,10 +665,9 @@ const READ_ROOTS_RESENTENCED_SEEDS: Readonly<
     },
   ],
   "pg-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") }],
-  // The API key pair on PostgreSQL's seed is refused in the words of a field its provider package does not declare
-  // since #3177 (the parity ledger's postgres/seedForeignFieldWords answer change).
+  // The API key pair on PostgreSQL's seed is refused once, in the words Elasticsearch's package states for the pair.
   "pg-roots-and-api-key": (id) => [
-    packageFieldRefusal(id)({ path: "connections.0.apiKeyId", message: "" }),
+    seedOnlyFieldRefusal(id)({ path: "connections.0.apiKeyId" }),
     { path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") },
   ],
   "kafka-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "kafka") }],
@@ -1270,9 +1308,9 @@ describe("the stored-record corpus of the base", () => {
     expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin"]);
   });
 
-  test("the MySQL seed carrying a pin, an OPC UA mode and an API key id is refused at the base's paths, in its provider package's words", () => {
-    // MySQL's package serves the seed now, and a package engine's seed refuses a field its manifest does not declare
-    // with the package's sentence, where the base's legacy engine refused it with each field's seed-only sentence.
+  test("the MySQL seed carrying a pin, an OPC UA mode and an API key id is refused at the base's paths, in the words of the package that states each field", () => {
+    // MySQL's package serves the seed now, and its seed refuses a field another package states seed-only with that
+    // package's sentence, as the base's legacy engine did, now under the connection's name.
     installBundledPackages();
     const id = "mysql-pin-mode-key";
     const [copy] = CORPUS.seedCopies.filter(({ entry }) => entry.id === id);
@@ -1284,10 +1322,7 @@ describe("the stored-record corpus of the base", () => {
     try {
       const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [copy.entry] });
       expect(parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))).toEqual(
-        fields.map((field) => ({
-          path: `connections.0.${field}`,
-          message: `Seed connection "${id}": ${field} is refused: the mysql engine's provider package declares no such connection field, so its provider would never read it. Remove ${field} from this connection.`,
-        })),
+        fields.map((field) => seedOnlyFieldRefusal(id)({ path: `connections.0.${field}` })),
       );
     } finally {
       delete process.env[PIN_VARIABLE];
@@ -1320,7 +1355,7 @@ describe("the stored-record corpus of the base", () => {
     ]);
   });
 
-  test("a provider package engine's seed that carries an OPC UA host path is refused as a member its engine does not declare", () => {
+  test("a provider package engine's seed that carries an OPC UA host path is refused in the sentence OPC UA's package states", () => {
     installBundledPackages();
     const parsed = SeedConfigSchema.safeParse({
       version: "1",
@@ -1337,11 +1372,7 @@ describe("the stored-record corpus of the base", () => {
       ],
     });
     expect(parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))).toEqual([
-      {
-        path: "connections.0.clientCertificatePath",
-        message:
-          'Seed connection "events-path": clientCertificatePath is refused: the kafka engine\'s provider package declares no such connection field, so its provider would never read it. Remove clientCertificatePath from this connection.',
-      },
+      seedOnlyFieldRefusal("events-path")({ path: "connections.0.clientCertificatePath" }),
     ]);
   });
 
@@ -1771,14 +1802,14 @@ describe("the stored records of the eleven connection field names one engine sta
       expect({ field, value: opened[field] }).toEqual({ field, value: values[field] });
   });
 
-  test("each seed copy of a seed of the nine engines is the base's, and each refusal of a Kafka seed carrying one of the eleven names keeps its path and sentence", () => {
+  test("each seed copy of a seed of the nine engines is the base's, and each refusal of a Kafka seed carrying one of the eleven names keeps its path, and its sentence where no other package states the name seed-only", () => {
     // A seed file is read once boot admission has installed the catalog, so each engine's package is served here.
     installBundledPackages();
     expectSeedCopiesOfTheBase(SINGLE_ENGINE_SEED_IDS);
     expectSeedCopiesOfTheBase(SINGLE_ENGINE_KAFKA_SEED_IDS.filter((id) => !MOVED_NUMBER_SEED_IDS.includes(id)));
   });
 
-  test("a Kafka seed carrying a moved name as a number is refused by name, at the base's path, where the base refused the number's type (A7)", () => {
+  test("a Kafka seed carrying a moved name as a number is refused at the base's path, by name or in the sentence of the package that states it seed-only, where the base refused the number's type (A7)", () => {
     installBundledPackages();
     const copies = CORPUS.seedCopies.filter(({ entry }) => MOVED_NUMBER_SEED_IDS.includes(entry.id as string));
     expect(copies.map(({ entry }) => entry.id)).toEqual(MOVED_NUMBER_SEED_IDS);
@@ -1797,10 +1828,13 @@ describe("the stored records of the eleven connection field names one engine sta
       }).toEqual({
         id,
         issues: [
-          {
+          todaysRefusal(
+            id,
+            "kafka",
+          )({
             path: `connections.0.${field}`,
             message: `Seed connection "${id}": ${field} is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove ${field} from this connection.`,
-          },
+          }),
         ],
       });
     }

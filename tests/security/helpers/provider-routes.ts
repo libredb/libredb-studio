@@ -31,13 +31,11 @@ export const ALL_ROUTES = discoverRoutes(API_ROOT_DIR);
  * unexplained addition here is exactly the hand-maintained-inventory drift this enumeration exists
  * to prevent, and the sanity check there fails if a key does not match a route that actually exists.
  *
- * Two entries (`agent/drive` and `mcp`) are NOT in that category and say so in their own reasons:
- * each does reach a provider, and each is exempt from THIS enumeration only because the
- * enumeration probes with a POST carrying no credential and asserts guardRoute's exact 401 body.
- * Neither takes a user session. `agent/drive` is the durable transport's callback and verifies a
- * server-minted single-purpose credential, proven in tests/api/agent/drive.test.ts; `mcp` is
- * called by an MCP client of the user's own and verifies a scoped bearer token, because a session
- * cookie must not open a machine API, proven in tests/security/mcp-auth.test.ts. An exemption
+ * One entry (`mcp`) is NOT in that category and says so in its own reason: it does reach a
+ * provider, and it is exempt from THIS enumeration only because the enumeration probes with a
+ * POST carrying no credential and asserts guardRoute's exact 401 body. It takes no user session:
+ * it is called by an MCP client of the user's own and verifies a scoped bearer token, because a
+ * session cookie must not open a machine API, proven in tests/security/mcp-auth.test.ts. An exemption
  * whose reason is a different verified control is the only kind allowed here; "it has no auth"
  * never is.
  */
@@ -69,8 +67,6 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "lists and decides who the storage rows of earlier releases belong to, in the app's own storage backend (STORAGE_PROVIDER), not a user database or LLM provider. It calls guardRoute with the query bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/storage-owners.test.ts)",
   "agent/config":
     "answers whether the agent runtime is enabled, from process.env alone; no database or LLM provider (GET, no POST export). It still requires a session — a bare getSession() like connections/managed, because metering a visibility probe out of the ai bucket would spend a run's budget on rendering a panel — and tests/api/agent/config.test.ts proves an unauthenticated caller learns nothing about the flag",
-  "agent/drive":
-    "reaches a provider, but is the durable transport's callback and can have no user session: it verifies a server-minted single-purpose credential and its 401 body differs from guardRoute's on purpose (tests/api/agent/drive.test.ts)",
   "agent/runs/[runId]":
     "reads, cancels, pauses and resumes one run's own durable ledger; the resume action drives the run in-process, which reaches a provider, but the route still requires a session (guardRoute, through src/lib/api/agent-run-access.ts)",
   "agent/runs/[runId]/artifacts/[correlationId]":

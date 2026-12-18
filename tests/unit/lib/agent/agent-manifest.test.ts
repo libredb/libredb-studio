@@ -21,7 +21,7 @@ import {
 import { CLOSED_ENGINE, closedAgentEngine } from "../../../helpers/closed-agent-engine";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
-import { AGENT_WORKFLOW_GOALS } from "@/lib/agent/goal-verifier";
+import { hasGoalRule } from "@/lib/agent/goal-verifier";
 import { agentToolDefinition } from "@/lib/agent/tools";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
@@ -153,8 +153,10 @@ const WORKFLOWS = [
 ] as const;
 
 describe("the SQL variants", () => {
-  test.each([...WORKFLOWS])("%s exists, and its verifier is the workflow's goal", (workflow) => {
-    expect(AGENT_WORKFLOW_VARIANTS.sql[workflow]?.verifier).toBe(AGENT_WORKFLOW_GOALS[workflow].verifier);
+  test.each([...WORKFLOWS])("%s exists, and its verifier names a goal rule", (workflow) => {
+    const verifier = AGENT_WORKFLOW_VARIANTS.sql[workflow]?.verifier;
+    expect(verifier).toBeString();
+    expect(hasGoalRule(verifier as string)).toBe(true);
   });
 
   test.each([...WORKFLOWS])("%s may auto-execute exactly where it presents an answer", (workflow) => {

@@ -179,7 +179,7 @@ A `data-analysis` run may last 900 seconds, far past a common proxy read timeout
 
 ## HTTP surface
 
-Every route needs a signed-in session except the drive route.
+Every route needs a signed-in session.
 
 | Route | Method | What it does |
 | --- | --- | --- |
@@ -193,7 +193,6 @@ Every route needs a signed-in session except the drive route.
 | `/api/agent/runs/<runId>/stream` | GET | The run's timeline as newline-delimited JSON, until the run ends. |
 | `/api/agent/runs/<runId>/artifacts/<correlationId>` | GET | The rows of one result the run cited. |
 | `/api/agent/runs/<runId>/handover` | POST | Replays the answer's statement, as above. |
-| `/api/agent/drive` | POST | Drives a run again; it takes a credential this server minted for that run, never a session. |
 
 ## Operations and the audit stream
 

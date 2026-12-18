@@ -210,7 +210,7 @@ function workflowBudget(input: {
  * shape: the workflow axis already decides the tool set (each variant's `tools` in
  * `agent-manifest.ts`), what the model is told (the variant's `objective` and
  * its language pack's `workflowToolRules`) and the verdict rule
- * (`AGENT_WORKFLOW_GOALS`). A new workflow therefore stops the build until somebody
+ * (each variant's `verifier`). A new workflow therefore stops the build until somebody
  * decides what it may spend, rather than inheriting a ceiling meant for another
  * workload.
  *

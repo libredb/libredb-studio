@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  AGENT_PLANNING_VERIFIER,
-  AGENT_WORKFLOW_GOALS,
-  type AgentGoalVerifierId,
-  verifyRunGoal,
-} from "@/lib/agent/goal-verifier";
+import { AGENT_PLANNING_VERIFIER, type AgentGoalVerifierId, verifyRunGoal } from "@/lib/agent/goal-verifier";
 import type {
   AgentArtifactReference,
   AgentEvidenceReference,
@@ -801,10 +796,9 @@ describe("an operations run answers on what the ENGINE said about itself", () =>
   });
 
   test("one cited reading is enough, beside as many inventory citations as the report likes", () => {
-    expect(AGENT_WORKFLOW_GOALS.operations.verifier).toBe("agent-operations.2");
-    expect(operations([contextCaptured, reading(READING, 6), reportCiting(SNAPSHOT, ARTIFACT(READING))]).unmet).toEqual(
-      [],
-    );
+    const verdict = operations([contextCaptured, reading(READING, 6), reportCiting(SNAPSHOT, ARTIFACT(READING))]);
+    expect(verdict.verifier).toBe("agent-operations.2");
+    expect(verdict.unmet).toEqual([]);
   });
 
   test("an EMPTY reading is an answer, not an absence of evidence — the #356 arm", () => {
@@ -966,33 +960,22 @@ describe("a data-analysis run answers when it also produced something to show", 
   });
 });
 
-describe("the verifier registry", () => {
-  test("names one rule per workflow type, so a new workflow cannot inherit another one's bar", () => {
-    expect(Object.keys(AGENT_WORKFLOW_GOALS).sort()).toEqual([
-      "data-analysis",
-      "database-assessment",
-      "investigation",
-      "operations",
-      "query-optimization",
-    ]);
-  });
+/** The rule each workflow's SQL variant names, one per workflow type, so a new workflow cannot inherit another one's bar. */
+const WORKFLOW_VERIFIERS: Readonly<Record<AgentRunWorkflowType, AgentGoalVerifierId>> = {
+  investigation: "agent-investigation.1",
+  "query-optimization": "agent-query-optimization.3",
+  "database-assessment": "agent-database-assessment.1",
+  operations: "agent-operations.2",
+  "data-analysis": "agent-data-analysis.1",
+};
 
+describe("the verifier registry", () => {
   test("every workflow identifies the rule that judged it, so a reader knows what the verdict measured", () => {
-    for (const [workflowType, goal] of Object.entries(AGENT_WORKFLOW_GOALS)) {
+    for (const [workflowType, verifier] of Object.entries(WORKFLOW_VERIFIERS)) {
       expect(
         verifyRunGoal(run("agent", "succeeded", [], workflowType as AgentRunWorkflowType), BUNDLED_CLIENT_PACKS)
           .verifier,
-      ).toBe(goal.verifier);
-    }
-  });
-
-  test("the id and the rule are ONE entry, so a verdict cannot name a bar that was not applied", () => {
-    // Found by review on #343: as two separate records, changing an id without
-    // changing its rule typechecked. A versioned id whose meaning can drift silently
-    // is worse than no id at all.
-    for (const goal of Object.values(AGENT_WORKFLOW_GOALS)) {
-      expect(typeof goal.verifier).toBe("string");
-      expect(typeof goal.verify).toBe("function");
+      ).toBe(verifier);
     }
   });
 
@@ -1037,7 +1020,7 @@ describe("the verifier registry", () => {
     // Each workflow is given the ending ITS deliverable asks for — a statement
     // everywhere but `operations`, whose plan deliverable is prose by decision — so
     // this asserts which RULE judged the run rather than re-asserting the bar.
-    for (const workflowType of Object.keys(AGENT_WORKFLOW_GOALS) as AgentRunWorkflowType[]) {
+    for (const workflowType of Object.keys(WORKFLOW_VERIFIERS) as AgentRunWorkflowType[]) {
       const events =
         workflowType === "operations" ? [lecture] : ([closingWithStatement, statementDrafted] as AgentRunEvent[]);
       const verdict = verifyRunGoal(run("planning", "succeeded", events, workflowType), BUNDLED_CLIENT_PACKS);
@@ -1048,7 +1031,7 @@ describe("the verifier registry", () => {
   test("the baseline is the same for all three today, and every workflow must still meet it", () => {
     // Composing claims that rest on something the run read is what EVERY workflow
     // has to do; the templates add to it rather than replacing it (#330 T3).
-    for (const workflowType of Object.keys(AGENT_WORKFLOW_GOALS) as AgentRunWorkflowType[]) {
+    for (const workflowType of Object.keys(WORKFLOW_VERIFIERS) as AgentRunWorkflowType[]) {
       expect(
         verifyRunGoal(run("agent", "succeeded", [contextCaptured, closing], workflowType), BUNDLED_CLIENT_PACKS).unmet,
       ).toEqual(["no-report"]);

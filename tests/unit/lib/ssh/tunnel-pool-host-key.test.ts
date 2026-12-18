@@ -91,7 +91,7 @@ const createServer = () => new MockServer();
 
 mock.module("net", () => ({ default: { createServer }, createServer }));
 
-const { createSSHTunnel, closeSSHTunnel, clearSSHHostKeyPin, getTunnelInfo } = await import("@/lib/ssh/tunnel");
+const { createSSHTunnel, closeSSHTunnel, getTunnelInfo } = await import("@/lib/ssh/tunnel");
 
 const UNPINNED: SSHTunnelConfig = {
   enabled: true,
@@ -116,7 +116,6 @@ describe("a pooled SSH forward is shared only by calls that pin the same bastion
     await Promise.all([...new Set(openIds)].map((id) => closeSSHTunnel(id)));
     openIds = [];
     dials = 0;
-    clearSSHHostKeyPin(UNPINNED.host, UNPINNED.port);
   });
 
   test("two calls with no pin share the forward", async () => {

@@ -5,14 +5,13 @@ import { SignJWT } from "jose";
 import nextConfig from "../../next.config";
 import { securityHeaders } from "@/lib/security/headers";
 import { proxy } from "@/proxy";
-import { AGENT_DRIVE_HEADER, AGENT_DRIVE_PATH, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
 
 /**
- * Threat: a response path that escapes the headers. proxy() has eleven return statements; a new
+ * Threat: a response path that escapes the headers. proxy() has ten return statements; a new
  * branch that forgets withSecurityHeaders() ships a document with no CSP and no clickjacking
- * defence, and nothing else in the suite would notice. Ten of the eleven are driven here; the
- * eleventh - the Origin-mismatch 403 - is driven in the test "is refused when it carries neither an Origin nor a Referer" in csrf-origin.test.ts ("still carries the
+ * defence, and nothing else in the suite would notice. Nine of the ten are driven here; the
+ * tenth - the Origin-mismatch 403 - is driven in the test "is refused when it carries neither an Origin nor a Referer" in csrf-origin.test.ts ("still carries the
  * security headers, so the 403 is not a hole of its own"), since that branch's own threat model
  * belongs with the rest of the Origin-check suite.
  */
@@ -75,12 +74,6 @@ describe("every response the proxy returns carries the security headers", () => 
 
   test("the redirect that follows a failed JWT verification", async () => {
     expectHardened(await proxy(request("/", "expired-or-invalid-token")));
-  });
-
-  test("the agent drive callback a valid drive token passes through", async () => {
-    const drive = request(AGENT_DRIVE_PATH);
-    drive.headers.set(AGENT_DRIVE_HEADER, await mintAgentDriveToken("arun_0123456789abcdef"));
-    expectHardened(await proxy(drive));
   });
 
   test("each answer of the MCP branch: the SDK's 403, the 401 challenge and the pass-through", async () => {

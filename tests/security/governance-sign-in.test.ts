@@ -66,8 +66,6 @@ const GOVERNED_SESSION: UserPayload = {
  * governed rule does not decide. A handler here that starts reading the session fails the enumeration until it moves.
  */
 const READS_NO_SESSION: Record<string, string> = {
-  "POST /api/agent/drive":
-    "the durable transport's callback verifies a server-minted single-purpose credential, never a session",
   "POST /api/auth/launch":
     "exchanges a launch token for a session and is refused before any session is read while launch sign-in is unavailable, as it is with NEXT_PUBLIC_AUTH_PROVIDER=oidc",
   "POST /api/auth/login": "refuses every caller under governance before it reads a body or a session",

@@ -51,6 +51,7 @@ import {
   withOperatorOnlyFields,
   withSaslMechanismField,
   withApiKeyPair,
+  API_KEY_PAIR_REFUSAL,
   SASL_MECHANISMS,
   SASL_MECHANISM_GRANTS,
 } from "../../helpers/package-catalog";
@@ -416,25 +417,34 @@ describe("SeedConnectionSchema: an engine's API key pair", () => {
     expect([entry?.apiKeyId, entry?.apiKeySecret]).toEqual([pair.apiKeyId, pair.apiKeySecret]);
   });
 
-  it("rejects the pair on another engine rather than stripping it", () => {
-    const result = installedWhile(keyPairCatalog(), () =>
-      parsedEntry({
-        id: "logs",
-        name: "Logs",
-        type: "libredb",
-        database: "/data/app.libredb",
-        ...keyPair(),
-        roles: ["*"],
-      }),
-    );
+  it("rejects the pair on another engine once, in the sentence the pair's package declares, rather than stripping it", () => {
+    const seedOf = (pair: Record<string, string>) =>
+      installedWhile(keyPairCatalog(), () =>
+        parsedEntry({
+          id: "logs",
+          name: "Logs",
+          type: "libredb",
+          database: "/data/app.libredb",
+          ...pair,
+          roles: ["*"],
+        }),
+      );
+    const { apiKeyId, apiKeySecret } = keyPair();
+    const refused = (result: ReturnType<typeof seedOf>) =>
+      result.error?.issues.map((issue) => [issue.path.join("."), issue.message]);
+    const declared = `Seed connection "logs": ${API_KEY_PAIR_REFUSAL}`;
 
-    // A package engine's seed refuses each member its package does not declare by name (#3182), the pair's two fields
-    // among them; the pair's own sentence was the bundled schema's.
-    const undeclared = (field: string) =>
-      `Seed connection "logs": ${field} is refused: the libredb engine's provider package declares no such connection field, so its provider would never read it. Remove ${field} from this connection.`;
-    expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
-      ["apiKeyId", undeclared("apiKeyId")],
-      ["apiKeySecret", undeclared("apiKeySecret")],
+    // The package states the pair as one "set" row: one refusal for the pair, at the first field of the row present,
+    // in its own sentence rather than core's sentence once per field.
+    expect(refused(seedOf({ apiKeySecret, apiKeyId }))).toEqual([["apiKeyId", declared]]);
+    expect(refused(seedOf({ apiKeySecret }))).toEqual([["apiKeySecret", declared]]);
+    // A key no engine's seed-only row names keeps core's sentence beside it.
+    expect(refused(seedOf({ apiKeyId, otherKey: "x" }))).toEqual([
+      ["apiKeyId", declared],
+      [
+        "otherKey",
+        'Seed connection "logs": otherKey is refused: the libredb engine\'s provider package declares no such connection field, so its provider would never read it. Remove otherKey from this connection.',
+      ],
     ]);
   });
 });
@@ -1819,8 +1829,8 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
   });
 
   // The probe of #3252's question A3: a package engine's seed refuses every member its package does not declare by
-  // name, so another engine's seed-only row, its scope and its sentence, decides nothing for it.
-  it("a seed of another engine that carries a seed-only field is refused as a member its package does not declare, under an owner engine that states the field seed-only and under one that states none", () => {
+  // name, in the sentence of the seed-only row of another engine that names it, and in core's sentence where no row does.
+  it("a seed of another engine that carries a seed-only field is refused in the owner's declared sentence, and as a member its package does not declare under an owner that states no seed-only row", () => {
     const entry = {
       id: "acme",
       name: "Acme",
@@ -1830,8 +1840,12 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       roles: ["admin"],
     };
     const plain = admittedFor("acme-acmeseedplain", admittedManifest("acmeseedplain"));
-    const owners: readonly (readonly [string, (engine: EditableEngine) => void])[] = [
-      ["acmeseedowner", withOperatorOnlyFields(["acmeZone"])],
+    const owners: readonly (readonly [string, (engine: EditableEngine) => void, string])[] = [
+      [
+        "acmeseedowner",
+        withOperatorOnlyFields(["acmeZone"]),
+        'Seed connection "acme": acmeZone is set only by the operator\'s seed file.',
+      ],
       [
         "acmeseednoowner",
         (engine) => {
@@ -1839,16 +1853,16 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
           withDeclaredFields([{ name: "acmeZone", class: "identity", cacheKey: true }])(engine);
           delete engine.connection.seedOnly;
         },
+        'Seed connection "acme": acmeZone is refused: the acmeseedplain engine\'s provider package declares no such connection field, so its provider would never read it. Remove acmeZone from this connection.',
       ],
     ];
-    const refusal = [
-      "connections.0.acmeZone",
-      'Seed connection "acme": acmeZone is refused: the acmeseedplain engine\'s provider package declares no such connection field, so its provider would never read it. Remove acmeZone from this connection.',
-    ];
-    for (const [owner, edit] of owners) {
+    for (const [owner, edit, refusal] of owners) {
       const ownerPackage = admittedFor(`acme-${owner}`, admittedManifest(owner, edit));
       installServerCatalog(composeServerCatalog([plain, ownerPackage], [], STUDIO_GRANT_REGISTER));
-      expect({ owner, issues: issues([{ ...entry, acmeZone: "zone-a" }]) }).toEqual({ owner, issues: [refusal] });
+      expect({ owner, issues: issues([{ ...entry, acmeZone: "zone-a" }]) }).toEqual({
+        owner,
+        issues: [["connections.0.acmeZone", refusal]],
+      });
       forgetServerCatalog();
     }
   });

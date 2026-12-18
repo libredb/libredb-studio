@@ -19,7 +19,6 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as mcpRoute from "@/app/api/mcp/route";
-import { AGENT_DRIVE_HEADER, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import * as modelAdapter from "@/lib/agent/model-adapter";
 import * as auth from "@/lib/auth";
 import { logger } from "@/lib/logger";
@@ -162,8 +161,8 @@ async function countBuilds(action: () => Promise<void>): Promise<{ connects: num
   }
 }
 
-/** Calls one agent handler as Next.js would, with every dynamic segment filled in and the drive credential sent. */
-async function callAgentHandler(key: string, method: string, handler: Handler, driveToken: string): Promise<Response> {
+/** Calls one agent handler as Next.js would, with every dynamic segment filled in. */
+async function callAgentHandler(key: string, method: string, handler: Handler): Promise<Response> {
   const segments = [...key.matchAll(/\[(\w+)\]/g)].map(([, name]) => name);
   const missing = segments.filter((name) => !(name in SEGMENT_VALUES));
   if (missing.length > 0) throw new Error(`agent route "${key}" has segments this test has no value for: ${missing}`);
@@ -171,7 +170,7 @@ async function callAgentHandler(key: string, method: string, handler: Handler, d
   const withBody = method === "POST" || method === "PUT" || method === "PATCH";
   const request = new Request(`http://localhost:3000/api/agent/${path}`, {
     method,
-    headers: { "content-type": "application/json", [AGENT_DRIVE_HEADER]: driveToken },
+    headers: { "content-type": "application/json" },
     ...(withBody ? { body: JSON.stringify(AGENT_BODY) } : {}),
   });
   const params = Object.fromEntries(segments.map((name) => [name, SEGMENT_VALUES[name]]));
@@ -181,7 +180,7 @@ async function callAgentHandler(key: string, method: string, handler: Handler, d
 describe("the Kubernetes access review holds MCP and the agent off", () => {
   test("the walk finds the agent routes, the probe among them", () => {
     const keys = AGENT_ROUTES.map(([key]) => key);
-    expect(keys.length).toBeGreaterThanOrEqual(8);
+    expect(keys.length).toBeGreaterThanOrEqual(7);
     expect(keys).toContain("config");
     expect(keys).toContain("runs");
   });
@@ -196,7 +195,6 @@ describe("the Kubernetes access review holds MCP and the agent off", () => {
       if (review === undefined) delete process.env.KUBERNETES_ACCESS_REVIEW;
       else process.env.KUBERNETES_ACCESS_REVIEW = review;
       const token = await mintTestToken();
-      const driveToken = await mintAgentDriveToken(SEGMENT_VALUES.runId);
       const answered: string[] = [];
 
       const builds = await countBuilds(async () => {
@@ -215,7 +213,7 @@ describe("the Kubernetes access review holds MCP and the agent off", () => {
             const handler = routeModule[method] as Handler | undefined;
             if (handler === undefined) continue;
             const label = `${method} /api/agent/${key}`;
-            const response = await callAgentHandler(key, method, handler, driveToken);
+            const response = await callAgentHandler(key, method, handler);
             answered.push(label);
             if (key === "config") {
               // The probe answers for the surface instead of being one: the agent is off, and the hold is the reason.
@@ -231,7 +229,6 @@ describe("the Kubernetes access review holds MCP and the agent off", () => {
       });
 
       expect(answered).toContain("POST /api/agent/runs");
-      expect(answered).toContain("POST /api/agent/drive");
       expect(answered).toContain("GET /api/agent/config");
       expect(builds).toEqual({ connects: 0, models: 0 });
       // No run service was reached either: the durable ledger was never opened.
@@ -275,18 +272,12 @@ describe("the Kubernetes access review holds MCP and the agent off", () => {
     const classify = AGENT_ROUTES.find(([key]) => key === "classify");
     const config = AGENT_ROUTES.find(([key]) => key === "config");
     if (classify === undefined || config === undefined) throw new Error("the classify and config agent routes moved");
-    const driveToken = await mintAgentDriveToken(SEGMENT_VALUES.runId);
 
     const builds = await countBuilds(async () => {
       expect((await readJsonRpc(await mcpServe(runReadQuery(token)))).error).toBeUndefined();
-      const classified = await callAgentHandler(
-        "classify",
-        "POST",
-        (await classify[1]()).POST as unknown as Handler,
-        driveToken,
-      );
+      const classified = await callAgentHandler("classify", "POST", (await classify[1]()).POST as unknown as Handler);
       expect(await classified.json()).toEqual({ workflowType: "investigation", outcome: "unclassified" });
-      const probe = await callAgentHandler("config", "GET", (await config[1]()).GET as unknown as Handler, driveToken);
+      const probe = await callAgentHandler("config", "GET", (await config[1]()).GET as unknown as Handler);
       expect(await probe.json()).toMatchObject({ enabled: true, ledgerVerified: true });
     });
 

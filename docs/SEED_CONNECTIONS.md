@@ -118,6 +118,8 @@ Tests clear the cache, and every source's own state, with `resetCache()` from `@
 A seed connection may write the members every entry has, listed under [Field Reference](#field-reference), and the connection fields its engine's provider package declares.
 The connection fields of each bundled engine are the "Connection fields" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md), and what each field means is stated by the provider package's own document.
 Any other key is refused when the file loads, and the whole file fails with `Seed connection "<id>": <key> is refused: the <type> engine's provider package declares no such connection field, so its provider would never read it. Remove <key> from this connection.`
+A key another engine's provider package states as one only seed entries of that engine carry (its manifest's `connection.seedOnly`) is refused instead with the sentence that package declares, after `Seed connection "<id>": `.
+That package's scope decides how often: once per such key present, or, where it declares the keys as a set, once for the set, at the first of its keys the entry writes.
 `connectionString` is refused the same way on an engine whose package does not declare it, except on an engine that accepts a connection string and opens a local file, where the string names that file.
 An entry is also held to its engine's field rules and to the choices its engine declares for a select field, as the connection dialog is, and a package may run a seed check of its own when the file loads.
 Each refusal names the connection and the field, and never the value.
