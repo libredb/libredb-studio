@@ -15,7 +15,6 @@ import { join, resolve } from "node:path";
 import { SignJWT } from "jose";
 import { NextRequest } from "next/server";
 import * as route from "@/app/api/mcp/route";
-import { AGENT_DRIVE_HEADER, AGENT_DRIVE_PATH, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { signJWT } from "@/lib/auth";
 import { logger } from "@/lib/logger";
@@ -127,11 +126,6 @@ describe("through proxy(), a request to /api/mcp", () => {
     );
   });
 
-  test("with a drive token sent as the bearer gets 401", async () => {
-    const drive = await mintAgentDriveToken("arun_0123456789abcdef");
-    expect((await proxy(mcpRequest("POST", { authorization: `Bearer ${drive}` }))).status).toBe(401);
-  });
-
   test("ignores a token in the query string", async () => {
     expect((await proxy(mcpRequest("POST", {}, `/api/mcp?access_token=${await mintTestToken()}`))).status).toBe(401);
   });
@@ -187,14 +181,6 @@ describe("through proxy(), the rest of the application", () => {
       expect(location.searchParams.get("next")).toBe(address);
       expect(response.headers.get("www-authenticate")).toBeNull();
     }
-  });
-
-  test("does not open the drive path for an MCP token", async () => {
-    const request = new NextRequest(`http://localhost:3000${AGENT_DRIVE_PATH}`, {
-      headers: { host: "localhost:3000" },
-    });
-    request.headers.set(AGENT_DRIVE_HEADER, await mintTestToken());
-    expect((await proxy(request)).status).toBe(401);
   });
 
   test("refuses a cross-origin POST to the minting endpoint with checkOrigin's 403", async () => {

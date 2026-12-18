@@ -306,16 +306,11 @@ export type AuditReason =
   // `Record<AgentDeadlineDenyCode, AuditReason>`.
   | "agent_run_deadline_exceeded"
   | "agent_insufficient_time_remaining"
-  // The agent drive callback (#329 T9) refusing a caller that presented no valid
-  // single-purpose credential. Distinct from `no_session` on purpose: this path
-  // never wanted a session, so recording one vocabulary for both would make a
-  // forged drive token indistinguishable in the trail from an expired login.
-  | "no_agent_drive_token"
   // The MCP endpoint (#246). The first three are its identity refusals, written by src/proxy.ts
   // or by the route when the proxy was bypassed: a bearer that is missing, malformed, forged,
-  // expired, revoked or foreign (one code covers missing and invalid, as no_agent_drive_token
-  // does); any bearer while LIBREDB_MCP_TOKEN_LABEL is unset, or a token that verifies while
-  // LIBREDB_MCP_URL is unset or invalid; and a Host the loopback-bind check refused.
+  // expired, revoked or foreign (one code covers missing and invalid); any bearer while
+  // LIBREDB_MCP_TOKEN_LABEL is unset, or a token that verifies while LIBREDB_MCP_URL is unset
+  // or invalid; and a Host the loopback-bind check refused.
   | "mcp_token_invalid"
   | "mcp_channel_unconfigured"
   | "mcp_host_not_allowed"
@@ -353,9 +348,9 @@ export type AuditReason =
   | "mcp_connections_unreadable"
   // The object edit path (#789 Phase 3). Eight codes for one apply's decidable outcomes, mapped
   // from `ObjectEditOutcome` by a total record in src/lib/db/object-edit.ts, so a new outcome
-  // with no reading here fails to compile. `object_edit_plan_invalid` is the analogue of
-  // `no_agent_drive_token` and exists for the same recorded reason: without it a forged or
-  // tampered plan is indistinguishable in the trail from an ordinary failure.
+  // with no reading here fails to compile. `object_edit_plan_invalid` exists
+  // because without it a forged or tampered plan is indistinguishable in the trail from an
+  // ordinary failure.
   | "object_edit_collateral_loss"
   | "object_edit_applied_elsewhere"
   | "object_edit_conflict"

@@ -2,7 +2,6 @@ import { WORKSPACE_OWNER_HEADER, getBasePath, withBasePath } from "@/lib/config/
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
-import { AGENT_DRIVE_HEADER, AGENT_DRIVE_PATH, verifyAgentDriveToken } from "@/lib/agent/drive-token";
 import { clientAddress } from "@/lib/api/client-address";
 import { checkOrigin } from "@/lib/api/origin-check";
 import { SESSION_COOKIE, cookieScope, secureCookieDecision } from "@/lib/auth-cookies";
@@ -182,18 +181,6 @@ export async function proxy(request: NextRequest) {
     return withSecurityHeaders(oidcAutoRedirect(request) ?? openShiftAutoRedirect(request) ?? NextResponse.next());
   }
 
-  // The agent runtime's drive callback (#329). It is deliberately NOT on the public list
-  // below: an exemption is path-shaped, so anything that can reach the port would get in.
-  // The caller presents a single-purpose, short-lived credential instead, minted by this
-  // server, naming one run and granting nothing else - so this branch can only ever ADMIT
-  // a request that already proved it holds one, never widen what an unauthenticated caller
-  // may reach. Without one the request falls through to the ordinary session handling
-  // below, and the route re-verifies the credential itself: middleware is an optimisation,
-  // not the authorization boundary (see src/lib/api/require-session.ts).
-  if (pathname === AGENT_DRIVE_PATH && (await verifyAgentDriveToken(request.headers.get(AGENT_DRIVE_HEADER)))) {
-    return withSecurityHeaders(NextResponse.next());
-  }
-
   // Under governance, under OIDC, or with a broken launch configuration, no launch can sign anyone in
   // (docs/LAUNCH.md), so the page answers what POST /api/auth/launch answers instead of loading a form that can
   // only fail. Governance mode has no launch sign-in at all, so it answers 404 before the launch configuration is
@@ -297,7 +284,7 @@ export async function proxy(request: NextRequest) {
 /**
  * A tab that claimed the browser copy names that account on every request (docs/STORAGE.md). One that names a different
  * account than the session's is answered here, before any route runs, and the tab reloads to claim the copy again. A
- * request without the header (MCP, the agent drive callback, an external client, local mode) is not checked.
+ * request without the header (MCP, an external client, local mode) is not checked.
  */
 function workspaceOwnerMismatch(request: NextRequest, session: SessionIdentity): NextResponse | null {
   const claimed = request.headers.get(WORKSPACE_OWNER_HEADER);
@@ -427,7 +414,7 @@ function signInRequired(request: NextRequest, pathname: string, error: string): 
 
 /**
  * Origin on every method, Host on a loopback bind, then the bearer, each refusal audited by the
- * helper the route uses too. A request that passes continues to the route, as the drive path does.
+ * helper the route uses too. A request that passes continues to the route.
  */
 async function mcpGate(request: NextRequest): Promise<NextResponse> {
   const refusal = mcpOriginHostRefusal(request);

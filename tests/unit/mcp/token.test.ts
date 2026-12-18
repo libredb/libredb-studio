@@ -1,5 +1,5 @@
 /**
- * The scoped MCP token (#246), in the shape of src/lib/agent/drive-token.ts: a key derived from
+ * The scoped MCP token (#246): a key derived from
  * JWT_SECRET under its own configured label, so a session never verifies as one and one never
  * verifies as a session; the owner's role, a lifetime and the canonical URL inside; and one closed
  * failure reason, which the audit line carries and the caller never sees.
@@ -18,7 +18,6 @@ mock.module("next/headers", () => ({
 
 const { getSession, signJWT, verifyJWT } = await import("@/lib/auth");
 const { AuthConfigError } = await import("@/lib/auth-errors");
-const { mintAgentDriveToken, verifyAgentDriveToken } = await import("@/lib/agent/drive-token");
 const { McpConfigError } = await import("@/lib/mcp/config");
 const {
   MCP_TOKEN_INVALID_MESSAGE,
@@ -158,11 +157,6 @@ describe("verification", () => {
     // The control: the same cookie store hands getSession a real session.
     cookieStore["auth-token"] = { value: await signJWT({ username: "alice", role: "admin" }) };
     expect(await getSession()).toMatchObject({ username: "alice", role: "admin" });
-  });
-
-  test("refuses a drive token, and a drive verifier refuses an MCP token", async () => {
-    await expectRefused(await mintAgentDriveToken("arun_0123456789abcdef"));
-    expect(await verifyAgentDriveToken(await mintTestToken())).toBeNull();
   });
 
   test("refuses a token past its exp", async () => {

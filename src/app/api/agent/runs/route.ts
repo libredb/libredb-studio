@@ -613,9 +613,8 @@ export async function POST(req: Request) {
     // Driven in this process rather than over a loopback hop back through this
     // same middleware. The run's durability does not depend on this call
     // surviving: everything it does is written to the ledger first, so a drive
-    // that dies leaves a run that CAN be resumed — POST /api/agent/drive does
-    // exactly that, and the local resume sweep (#1000) now asks for one on its
-    // own, so a process that dies mid-run leaves it running only until the
+    // that dies leaves a run that CAN be resumed — the local resume sweep (#1000)
+    // asks for one on its own, so a process that dies mid-run leaves it running only until the
     // sweep's next pass finds it stale (backlog B9 for what that
     // still does not cover).
     void driveAgentRun(record.runId).catch((error: unknown) => {

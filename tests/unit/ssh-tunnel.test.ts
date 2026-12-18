@@ -153,15 +153,8 @@ mock.module("net", () => ({
 }));
 
 // Dynamic import after mocks
-const {
-  createSSHTunnel,
-  closeSSHTunnel,
-  hasTunnel,
-  getTunnelInfo,
-  clearSSHHostKeyPin,
-  releaseUnopenedTunnel,
-  tunnelProviderOpened,
-} = await import("@/lib/ssh/tunnel");
+const { createSSHTunnel, closeSSHTunnel, hasTunnel, getTunnelInfo, releaseUnopenedTunnel, tunnelProviderOpened } =
+  await import("@/lib/ssh/tunnel");
 
 const BASTION: SSHTunnelConfig = {
   enabled: true,
@@ -1185,31 +1178,6 @@ describe("SSH host key verification", () => {
     expect(hasTunnel("pin-mismatch")).toBe(false);
   });
 
-  test("clearing the pin lets the next contact be trusted afresh", async () => {
-    serverHostKey = HOST_KEY_A;
-    const first = await createSSHTunnel(
-      "clear-first",
-      { ...passwordAuth, host: "clear-bastion.test", port: 22 },
-      "db.internal",
-      5432,
-      { shared: false },
-    );
-    await first.close();
-
-    clearSSHHostKeyPin("clear-bastion.test", 22);
-
-    serverHostKey = HOST_KEY_B;
-    const second = await createSSHTunnel(
-      "clear-second",
-      { ...passwordAuth, host: "clear-bastion.test", port: 22 },
-      "db.internal",
-      5432,
-      { shared: false },
-    );
-    expect(second.hostKeyFingerprint).toBe(FINGERPRINT_B);
-    await second.close();
-  });
-
   test("defaults the pin address to port 22 when the config leaves the port falsy", async () => {
     serverHostKey = HOST_KEY_A;
     const first = await createSSHTunnel(
@@ -1221,17 +1189,20 @@ describe("SSH host key verification", () => {
     );
     await first.close();
 
-    // Pinned under :22, so clearing :22 is what un-pins it.
-    clearSSHHostKeyPin("defport-bastion.test", 22);
+    // Pinned under :22, so a contact that names :22 and is offered another key is refused.
     serverHostKey = HOST_KEY_B;
-    const second = await createSSHTunnel(
+    const error = await createSSHTunnel(
       "defport-second",
-      { ...passwordAuth, host: "defport-bastion.test", port: 0 },
+      { ...passwordAuth, host: "defport-bastion.test", port: 22 },
       "db.internal",
       5432,
       { shared: false },
+    ).then(
+      () => null,
+      (err: Error) => err,
     );
-    expect(second.hostKeyFingerprint).toBe(FINGERPRINT_B);
-    await second.close();
+    expect(error).not.toBeNull();
+    expect(error!.message).toContain("defport-bastion.test:22");
+    expect(error!.message).toContain(FINGERPRINT_A);
   });
 });

@@ -30,7 +30,7 @@ export { isLoopbackHost, readCookieSecureOverride, resetCookieSecurityWarning } 
 //
 // The result is deliberately NOT memoized. The reader is stateless (auth-env.ts), a
 // TextEncoder pass is nothing next to the HMAC that follows, and the other consumers
-// (oidc.ts, drive-token.ts, storage/encryption.ts) all call it fresh. A module-level
+// (oidc.ts, storage/encryption.ts) all call it fresh. A module-level
 // cache would hold only SUCCESSFUL reads, so any earlier signature in the process
 // would answer before the guard ran — silently unobservable in production and, in a
 // shared-process test run, the reason the config-guard cases could not fail.

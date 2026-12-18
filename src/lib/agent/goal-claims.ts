@@ -4,7 +4,7 @@
  *
  * Shared by `goal-verifier.ts` and the language rules in `languages/<id>/verifiers.ts`. It never imports
  * `goal-verifier.ts` at runtime: a language rule that reached the core rules through that module would read
- * `AGENT_WORKFLOW_GOALS` while it is still evaluating, so a rule both sides need lives here instead.
+ * them while that module is still evaluating, so a rule both sides need lives here instead.
  */
 
 import { PLAN_ESTIMATE_OPERATIONS } from "./agent-manifest";

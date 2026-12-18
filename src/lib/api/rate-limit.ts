@@ -118,14 +118,12 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   },
   // Shared by every route that reaches an LLM provider or touches an agent run, so that
   // rotating between them cannot multiply the budget. Stated as a RULE rather than a count,
-  // because every count written here has been wrong: a route can join this bucket three ways
+  // because every count written here has been wrong: a route can join this bucket two ways
   // and each is invisible to a grep for the others. Directly, through
   // guardRoute({ bucket: "ai" }) - the /api/ai/* routes and POST /api/agent/runs.
   // Indirectly, through accessAgentRun, which passes the same bucket for all FOUR per-run
   // handlers: reading a run, cancelling one, streaming one, and fetching an artifact - note
   // that those four live in three route modules, so counting modules under-counts handlers.
-  // And by calling consumeRateLimit("ai", ...) with no bucket literal at all, which is what
-  // POST /api/agent/drive does.
   //
   // The one exception is GET /api/agent/config, which verifies its session with getSession
   // instead of guardRoute and is charged nothing: it reaches no provider, and a surface that

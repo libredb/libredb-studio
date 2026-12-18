@@ -14,7 +14,6 @@ Any other request needs one of these:
   Without one an API request is answered 401 with the code `AUTH_REQUIRED`, and a page is redirected to the sign-in page.
 - An identity provider's access token as `Authorization: Bearer <token>`, on API routes only, while that channel is turned on ([OIDC.md](OIDC.md)).
 - For `/api/mcp` only, an MCP token a signed-in user minted at `/api/mcp/token`; no cookie is read on that path.
-- For `/api/agent/drive` only, a short-lived credential naming one agent run, minted by the server.
 
 The proxy is not the only check: every route that reaches a database or a model verifies the session again and applies its rate limit ([`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts)).
 An administrator-only route answers a signed-in user without the `admin` role with 403 and the code `ADMIN_REQUIRED`.
@@ -51,7 +50,7 @@ An error is answered with a JSON body and the HTTP status:
 
 ## Routes
 
-Access: **public** needs nothing, **session** needs a signed-in user, **admin** needs the `admin` role, **MCP token** and **drive credential** are the two machine credentials above.
+Access: **public** needs nothing, **session** needs a signed-in user, **admin** needs the `admin` role, **MCP token** is the machine credential above.
 
 | Path | Methods | Access | What it does |
 |---|---|---|---|
@@ -124,7 +123,6 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends. |
 | `/api/agent/runs/[runId]/artifacts/[correlationId]` | GET | session | The rows of one result the run cited. |
 | `/api/agent/runs/[runId]/handover` | POST | session | Runs the statement a run handed to the editor, read-only. |
-| `/api/agent/drive` | POST | drive credential | Picks up a run and drives it. |
 | `/api/mcp` | GET, POST, DELETE | MCP token | The MCP server, for a user's own MCP client. |
 | `/api/mcp/token` | GET, POST | session | Whether MCP is ready for this user; mints a token. |
 | `/api/storage/config` | GET | public | Which storage mode the server runs ([STORAGE.md](STORAGE.md)). |
