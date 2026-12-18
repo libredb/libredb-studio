@@ -748,7 +748,16 @@ export default function Studio() {
   // so a target spelled as a name opened whichever object the flat list held first.
   const [profilerPath, setProfilerPath] = useState<readonly string[] | null>(null);
   const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
-  const [testDataPath, setTestDataPath] = useState<readonly string[] | null>(null);
+  /**
+   * What the Test Data dialog was opened on: the object's path and the id of the connection open then, undefined where
+   * none was; null while it is closed. Its statement runs only on that connection, as the embedded workspace's does: a
+   * managed refresh can close or replace the open connection while the dialog is open, and the connection manager then
+   * falls back to another one.
+   */
+  const [testDataDraft, setTestDataDraft] = useState<{
+    path: readonly string[];
+    connectionId: string | undefined;
+  } | null>(null);
 
   // === Agent rail (#329 T10a) ===
   // Server-side flag, discovered at runtime the way the storage mode is: the pages
@@ -963,7 +972,11 @@ export default function Studio() {
   const proceedSafety = queryExec.proceedSafetyCheck;
   const closeProfiler = useCallback(() => setProfilerPath(null), []);
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
-  const closeTestData = useCallback(() => setTestDataPath(null), []);
+  const openTestData = useCallback(
+    (path: readonly string[]) => setTestDataDraft({ path, connectionId: conn.activeConnection?.id }),
+    [conn.activeConnection],
+  );
+  const closeTestData = useCallback(() => setTestDataDraft(null), []);
   // A modal's statement runs in its object's database (#1530); an import runs in the active one.
   const catalogOfObject = useCallback(
     (path: readonly string[] | null) =>
@@ -971,10 +984,19 @@ export default function Studio() {
     [metadata],
   );
   // Both dialogs stay open on a failure and show its message (#1396, #3316), so each is handed the failure channel.
+  // It runs only on the connection the dialog was opened on (`dialogOpenedOn`): on another, the hook runs nothing, the
+  // tab says why and the dialog stays open with the reason.
   const runTestData = useCallback(
-    (sql: string, onFailure?: (message: string) => void) =>
-      executeQuery(sql, undefined, false, { ...catalogField(catalogOfObject(testDataPath)), onFailure }),
-    [executeQuery, catalogOfObject, testDataPath],
+    (sql: string, onFailure?: (message: string) => void) => {
+      // The dialog is drawn only while it holds what it was opened on, so this is a caller that bypassed it.
+      if (testDataDraft === null) throw new Error("The Test Data dialog ran a statement without being opened.");
+      return executeQuery(sql, undefined, false, {
+        ...catalogField(catalogOfObject(testDataDraft.path)),
+        dialogOpenedOn: { connectionId: testDataDraft.connectionId },
+        onFailure,
+      });
+    },
+    [executeQuery, catalogOfObject, testDataDraft],
   );
   const runCreateTable = useCallback(
     (sql: string) => executeQuery(sql, undefined, false, catalogField(catalogOfObject(createTableContainer))),
@@ -1402,7 +1424,7 @@ export default function Studio() {
       onGenerateCount: (object) => handleGenerateCount(object.path),
       onProfileObject: (object) => setProfilerPath(object.path),
       onGenerateCode: (object) => setCodeGenPath(object.path),
-      onGenerateTestData: (object) => setTestDataPath(object.path),
+      onGenerateTestData: (object) => openTestData(object.path),
       onOpenMaintenance: isAdmin ? (object) => openMaintenance("tables", object.path) : undefined,
       onCreateObject: openCreateTable,
       onViewSource: openSourceTab,
@@ -1417,6 +1439,7 @@ export default function Studio() {
       isAdmin,
       openMaintenance,
       openCreateTable,
+      openTestData,
     ],
   );
 
@@ -1752,7 +1775,7 @@ export default function Studio() {
                           metadata={metadata}
                           onProfileTable={(path) => setProfilerPath(path)}
                           onGenerateCode={(path) => setCodeGenPath(path)}
-                          onGenerateTestData={(path) => setTestDataPath(path)}
+                          onGenerateTestData={openTestData}
                         />
                       </React.Suspense>
                     </ChunkBoundary>
@@ -2001,7 +2024,7 @@ export default function Studio() {
         codeGenPath={codeGenPath}
         onCloseCodeGen={closeCodeGen}
         showTestDataGenerator
-        testDataPath={testDataPath}
+        testDataPath={testDataDraft?.path ?? null}
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
         writeTestDataRequest={writeTestDataRequest}

@@ -30,6 +30,7 @@ import { appendResultPage } from "@/lib/results/append-page";
 import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
+import { DIALOG_ELSEWHERE_SENTENCE } from "@/lib/editor/dialog-elsewhere";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { executionUiOf, planOfferOf } from "@/lib/catalog/editor-facts";
@@ -62,6 +63,14 @@ export interface QueryExecutionOptions {
    * (#1396, #3316), so the statement the safety dialog runs is never offered a second time.
    */
   onFailure?: (message: string) => void;
+  /**
+   * The connection a dialog's statement (Test Data) was opened on: the id of the connection open when the dialog
+   * opened, undefined where none was. The connection manager can close or replace that connection while the dialog is
+   * open (a managed refresh that no longer lists it falls back to another one), so while another connection is the open
+   * one the statement is refused with `DIALOG_ELSEWHERE_SENTENCE`, the sentence the embedded workspace answers for the
+   * same case: nothing is run, the tab says why, and `onFailure` hears it. Absent for every other run.
+   */
+  dialogOpenedOn?: { readonly connectionId: string | undefined };
   /**
    * The confirmation token the server issued for this statement in its confirmation result, sent as the run's
    * `confirmation` in place of the ask. Set by
@@ -514,7 +523,13 @@ export function useQueryExecution({
       // transaction SANDBOX is about to roll back (see `sandboxRefusal`), read under the grammar
       // the engine's entry serves, and every statement where it serves none. Asked only of a
       // run that will open that transaction, the same condition `isPlaygroundRun` reads below.
+      //
+      // A dialog's statement opened on another connection than the open one is refused first, on the same terms
+      // (`dialogOpenedOn`): it was written for the object of a connection that is no longer the open one.
+      const openedOn = executionOptions?.dialogOpenedOn;
+      const openedElsewhere = openedOn !== undefined && openedOn.connectionId !== activeConnection.id;
       const refusal =
+        (openedElsewhere ? DIALOG_ELSEWHERE_SENTENCE : undefined) ??
         statementRefusal(queryToExecute, engine) ??
         (playgroundMode && !transactionActive && !isExplain && !executionOptions?.offset
           ? sandboxRefusal(

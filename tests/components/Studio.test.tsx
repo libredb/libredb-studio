@@ -1584,6 +1584,7 @@ describe("Studio", () => {
     });
     expect(mockExecuteQuery).toHaveBeenLastCalledWith("INSERT 1", undefined, false, {
       catalog: "shop",
+      dialogOpenedOn: { connectionId: pgConn.id },
       onFailure: undefined,
     });
 
@@ -3599,6 +3600,34 @@ describe("Studio", () => {
 
     const options = (mockExecuteQuery.mock.calls.at(-1) as unknown[])[3] as { onFailure?: unknown };
     expect(options.onFailure).toBe(onFailure);
+  });
+
+  test("runTestData binds the run to the connection the dialog was opened on, not the one open at Execute (#3616)", async () => {
+    const other = { ...pgConn, id: "c2", name: "OtherPG" };
+    connMgrOverride = { activeConnection: pgConn, connections: [pgConn, other] };
+    const view = render(<Studio />);
+    act(() => sidebarActions().onGenerateTestData?.({ path: ["app", "users"], name: "users", kind: "table" }));
+
+    // A managed refresh that no longer lists the connection the dialog was opened on falls back to another one.
+    connMgrOverride = { activeConnection: other, connections: [other] };
+    view.rerender(<Studio />);
+
+    await act(async () => {
+      await (capturedTestDataProps.onExecuteQuery as (sql: string) => unknown)("INSERT 1");
+    });
+
+    // The real hook refuses a run whose `dialogOpenedOn` is not the open connection (standalone-test-data-dialog.test.tsx).
+    const options = (mockExecuteQuery.mock.calls.at(-1) as unknown[])[3] as { dialogOpenedOn?: unknown };
+    expect(options.dialogOpenedOn).toEqual({ connectionId: pgConn.id });
+  });
+
+  test("runTestData refuses, by throwing, a run the dialog was not opened for", () => {
+    connMgrOverride = { activeConnection: pgConn };
+    render(<Studio />);
+    expect(() => (capturedTestDataProps.onExecuteQuery as (sql: string) => unknown)("INSERT 1")).toThrow(
+      "The Test Data dialog ran a statement without being opened.",
+    );
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 
   test("runTestData answers the run's outcome, so a refusal reaches the dialog", async () => {

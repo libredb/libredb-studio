@@ -32,6 +32,9 @@ import React from "react";
 let capturedSidebarProps: Record<string, unknown> = {};
 let originalFetch: typeof globalThis.fetch;
 
+/** The connection the mocked connection manager has open; a test moves it while the dialog is open. */
+let activeConn: DatabaseConnection;
+
 /** Every body the editor sent to run a statement. */
 let runBodies: { sql?: string; connection?: { id?: string } }[] = [];
 /** The refusal sentence `/api/db/query` answers with this test, or null for a result. */
@@ -62,6 +65,9 @@ const CONN: DatabaseConnection = {
   createdAt: new Date(0),
   environment: "development",
 };
+
+/** The connection a managed refresh falls back to, of the same engine, so the dialog still has its table. */
+const OTHER: DatabaseConnection = { ...CONN, id: "billing-conn", name: "Billing", database: "billing_db" };
 
 const USERS = {
   name: "users",
@@ -122,9 +128,9 @@ mock.module("cmdk", () => {
 
 mock.module("@/hooks/use-connection-manager", () => ({
   useConnectionManager: () => ({
-    connections: [CONN],
+    connections: [CONN, OTHER],
     servedSeeds: { loaded: true, seeds: [] },
-    activeConnection: CONN,
+    activeConnection: activeConn,
     schema: [USERS],
     schemaContext: JSON.stringify([USERS]),
     catalogs: [],
@@ -307,6 +313,7 @@ mock.module("@/components/ui/resizable", () => {
 
 // Loaded after the registrations above: a static import is hoisted and would resolve the real module tree first.
 const { default: Studio } = await import("@/components/Studio");
+const { DIALOG_ELSEWHERE_SENTENCE } = await import("@/lib/editor/dialog-elsewhere");
 
 /** Opens Generate Test Data for the table at `path` through the sidebar's own object actions. */
 function openTestData(path: readonly string[] = ["app", "users"], name = "users") {
@@ -318,6 +325,7 @@ function openTestData(path: readonly string[] = ["app", "users"], name = "users"
 
 describe("Studio: the Test Data dialog waits for the run and stays open on a refusal (#3316)", () => {
   beforeEach(() => {
+    activeConn = CONN;
     capturedSidebarProps = {};
     runBodies = [];
     refusedMessage = null;
@@ -399,6 +407,23 @@ describe("Studio: the Test Data dialog waits for the run and stays open on a ref
       settle(new Response(JSON.stringify({ rows: [], fields: [], rowCount: 0, executionTime: 1 }), { status: 200 }));
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("a run after the open connection changed runs nothing and keeps the dialog open with the reason (#3616)", async () => {
+    const view = render(<Studio />, { catalog: PLANTED.catalog });
+    openTestData();
+
+    // A managed refresh that no longer lists the connection the dialog was opened on falls back to another one.
+    activeConn = OTHER;
+    view.rerender(<Studio />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("Execute"));
+    });
+
+    const dialog = await screen.findByRole("dialog");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(DIALOG_ELSEWHERE_SENTENCE);
+    expect(runBodies).toHaveLength(0);
   });
 
   test("the dialog offers no Execute when the object carries no statement", async () => {
