@@ -1,12 +1,5 @@
 import { describe, test, expect, beforeEach } from "bun:test";
-import {
-  AuditRingBuffer,
-  type AuditEvent,
-  type AuditEventType,
-  getServerAuditBuffer,
-  loadAuditFromStorage,
-  saveAuditToStorage,
-} from "@/lib/audit";
+import { AuditRingBuffer, type AuditEvent, type AuditEventType, getServerAuditBuffer } from "@/lib/audit";
 
 describe("AuditRingBuffer", () => {
   let buffer: AuditRingBuffer;
@@ -333,91 +326,5 @@ describe("getServerAuditBuffer", () => {
     const second = getServerAuditBuffer();
     expect(second).toBe(first);
     expect(second.size).toBe(first.size);
-  });
-});
-
-// ============================================================================
-// Storage Functions
-// Note: loadAuditFromStorage / saveAuditToStorage check
-// `typeof window === 'undefined'` and bail out in SSR.
-// We define globalThis.window so the code reaches localStorage.
-// ============================================================================
-
-// Set up window globally for storage tests — only once, non-deletable is fine
-if (typeof globalThis.window === "undefined") {
-  Object.defineProperty(globalThis, "window", {
-    value: globalThis,
-    writable: true,
-    configurable: true,
-  });
-}
-
-describe("loadAuditFromStorage", () => {
-  test("returns empty array when localStorage is empty", () => {
-    const result = loadAuditFromStorage();
-    expect(result).toEqual([]);
-  });
-
-  test("returns parsed events from localStorage", () => {
-    const events: AuditEvent[] = [
-      {
-        id: "1",
-        timestamp: "2026-01-01T00:00:00Z",
-        type: "query_execution",
-        action: "exec",
-        target: "t",
-        user: "u",
-        result: "success",
-      },
-    ];
-    localStorage.setItem("libredb_audit_log", JSON.stringify(events));
-
-    const result = loadAuditFromStorage();
-    expect(result).toHaveLength(1);
-    expect(result[0].id).toBe("1");
-  });
-});
-
-describe("saveAuditToStorage", () => {
-  test("saves events to localStorage", () => {
-    const events: AuditEvent[] = [
-      {
-        id: "1",
-        timestamp: "2026-01-01T00:00:00Z",
-        type: "query_execution",
-        action: "exec",
-        target: "t",
-        user: "u",
-        result: "success",
-      },
-    ];
-    saveAuditToStorage(events);
-
-    const stored = localStorage.getItem("libredb_audit_log");
-    expect(stored).not.toBeNull();
-    const parsed = JSON.parse(stored!);
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0].id).toBe("1");
-  });
-
-  test("trims events to 1000 before saving", () => {
-    const events: AuditEvent[] = Array.from({ length: 1500 }, (_, i) => ({
-      id: `id-${i}`,
-      timestamp: "2026-01-01T00:00:00Z",
-      type: "query_execution" as AuditEventType,
-      action: `action-${i}`,
-      target: "t",
-      user: "u",
-      result: "success" as const,
-    }));
-
-    saveAuditToStorage(events);
-
-    const stored = localStorage.getItem("libredb_audit_log");
-    const parsed = JSON.parse(stored!);
-    expect(parsed).toHaveLength(1000);
-    // Should keep the last 1000 (indices 500-1499)
-    expect(parsed[0].id).toBe("id-500");
-    expect(parsed[999].id).toBe("id-1499");
   });
 });

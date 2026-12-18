@@ -2,8 +2,6 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import {
   resolveConfig,
   validateConfig,
-  requiresApiKey,
-  requiresApiUrl,
   getSafeConfigForLogging,
   validModelEffort,
   DEFAULT_MODELS,
@@ -234,50 +232,6 @@ describe("validateConfig", () => {
         apiUrl: "https://custom.api.com/v1",
       }),
     ).not.toThrow();
-  });
-});
-
-// ============================================================================
-// requiresApiKey
-// ============================================================================
-
-describe("requiresApiKey", () => {
-  test("gemini requires API key", () => {
-    expect(requiresApiKey("gemini")).toBe(true);
-  });
-
-  test("openai requires API key", () => {
-    expect(requiresApiKey("openai")).toBe(true);
-  });
-
-  test("ollama does not require API key", () => {
-    expect(requiresApiKey("ollama")).toBe(false);
-  });
-
-  test("custom does not require API key", () => {
-    expect(requiresApiKey("custom")).toBe(false);
-  });
-});
-
-// ============================================================================
-// requiresApiUrl
-// ============================================================================
-
-describe("requiresApiUrl", () => {
-  test("custom requires API URL", () => {
-    expect(requiresApiUrl("custom")).toBe(true);
-  });
-
-  test("gemini does not require API URL", () => {
-    expect(requiresApiUrl("gemini")).toBe(false);
-  });
-
-  test("openai does not require API URL", () => {
-    expect(requiresApiUrl("openai")).toBe(false);
-  });
-
-  test("ollama does not require API URL", () => {
-    expect(requiresApiUrl("ollama")).toBe(false);
   });
 });
 

@@ -12,23 +12,19 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import {
   ERROR_KINDS,
   type ErrorKind,
-  EXECUTE_OUTCOMES,
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
   PROVIDER_PROFILE_DENY_CODES,
   providerError,
-  SESSION_STATES,
 } from "@libredb/provider-sdk/errors";
 import {
   EXECUTION_PROFILE_DENY_CODES,
-  ErrorRecordError,
   type ErrorRecord,
   errorCode,
   errorKind,
   errorOutcome,
   packageErrorKind,
   packageErrorPosition,
-  readErrorRecord,
 } from "@/lib/db/error-record";
 import * as errorsModule from "@/lib/db/errors";
 import {
@@ -88,17 +84,12 @@ const int = (random: () => number, below: number) => Math.floor(random() * below
 const pick = <T>(random: () => number, values: readonly T[]): T => values[int(random, values.length)];
 
 const UPPER_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const ENGINE_CODE_CHARS = `${UPPER_DIGITS}abcdefghijklmnopqrstuvwxyz_.:-`;
 
 /** A SQLSTATE as `mapDatabaseError` keeps one: five digits or upper-case letters, with a digit. */
 function generatedSqlState(random: () => number): string {
   const chars = Array.from({ length: 5 }, () => pick(random, [...UPPER_DIGITS]));
   chars[int(random, 5)] = String(int(random, 10));
   return chars.join("");
-}
-
-function generatedEngineCode(random: () => number): string {
-  return Array.from({ length: 1 + int(random, 64) }, () => pick(random, [...ENGINE_CODE_CHARS])).join("");
 }
 
 /** A text of the error, generated, with no form of the scrub's credential. */
@@ -186,16 +177,6 @@ function everyInstance(): { readonly error: Error; readonly label: string }[] {
 
 async function throughConnect(error: unknown): Promise<unknown> {
   return connectPhase(() => Promise.reject(error)).catch((raised: unknown) => raised);
-}
-
-function refusal(value: unknown): ErrorRecordError {
-  try {
-    readErrorRecord(value);
-  } catch (error) {
-    if (error instanceof ErrorRecordError) return error;
-    throw error;
-  }
-  throw new Error("readErrorRecord accepted the value");
 }
 
 describe("kinds", () => {
@@ -304,9 +285,9 @@ describe("outcome", () => {
 });
 
 describe("round trip", () => {
-  const roundTrip = (record: ErrorRecord) => readErrorRecord(JSON.parse(JSON.stringify(record)));
+  const roundTrip = (record: ErrorRecord): unknown => JSON.parse(JSON.stringify(record));
 
-  test("every record built from a generated instance of every class crosses JSON and the reader unchanged", async () => {
+  test("every record built from a generated instance of every class crosses JSON unchanged", async () => {
     const cases: Promise<{ readonly label: string; readonly error: unknown }>[] = [];
     for (const seed of SEEDS) {
       const random = mulberry32(seed);
@@ -324,90 +305,6 @@ describe("round trip", () => {
       const record = errorRecord(scrub, error);
       expect(roundTrip(record), label).toEqual(record);
     }
-  });
-
-  test("every generated record over the whole shape crosses JSON and the reader unchanged", () => {
-    const apiCodes = Object.values(ApiErrorCode);
-    for (const seed of SEEDS) {
-      const random = mulberry32(seed);
-      for (let n = 0; n < CASES_PER_SEED; n++) {
-        const kind = pick(random, ERROR_KINDS);
-        const profile = kind === "execution-profile" || kind === "studio-profile-refusal";
-        const record: Record<string, unknown> = {
-          kind,
-          code: profile ? pick(random, EXECUTION_PROFILE_DENY_CODES) : pick(random, apiCodes),
-        };
-        if (random() < 0.5) record.sqlState = generatedSqlState(random);
-        if (random() < 0.5) record.engineCode = generatedEngineCode(random);
-        if (random() < 0.5) record.outcome = pick(random, EXECUTE_OUTCOMES);
-        if (random() < 0.5) record.sessionState = pick(random, SESSION_STATES);
-        expect(roundTrip(record as unknown as ErrorRecord), `seed ${seed}, case ${n}`).toEqual(
-          record as unknown as ErrorRecord,
-        );
-      }
-    }
-  });
-});
-
-describe("reader refuses", () => {
-  const valid = { kind: "query", code: "QUERY_ERROR", outcome: "unknown" };
-
-  test("a value that is not a record object is refused", () => {
-    for (const value of [null, undefined, "query", 7, [], [valid]]) expect(refusal(value).field).toBe("record");
-  });
-
-  test("a missing or unknown kind or code is refused, naming the field", () => {
-    expect(refusal({ code: "QUERY_ERROR" }).field).toBe("kind");
-    expect(refusal({ kind: "query" }).field).toBe("code");
-    const kind = marker();
-    const unknownKind = refusal({ ...valid, kind });
-    expect(unknownKind.field).toBe("kind");
-    expect(unknownKind.message).not.toContain(kind);
-    const code = marker();
-    const unknownCode = refusal({ ...valid, code });
-    expect(unknownCode.field).toBe("code");
-    expect(unknownCode.message).not.toContain(code);
-    expect(refusal({ ...valid, kind: 7 }).field).toBe("kind");
-    expect(refusal({ ...valid, code: null }).field).toBe("code");
-  });
-
-  test("a profile kind with an API code, and an API kind with a deny code, are refused", () => {
-    expect(refusal({ kind: "execution-profile", code: "QUERY_ERROR" }).field).toBe("code");
-    expect(refusal({ kind: "studio-profile-refusal", code: "INTERNAL_ERROR" }).field).toBe("code");
-    expect(refusal({ kind: "query", code: "UNSUPPORTED_PROFILE" }).field).toBe("code");
-    expect(refusal({ kind: "internal", code: "READ_ROOTS_REQUIRED" }).field).toBe("code");
-  });
-
-  test("a malformed sqlState or engineCode is refused, naming the field and not the value", () => {
-    for (const sqlState of ["42p01", "4201", "EPIPE", "ABCDE", "42P011", 42601]) {
-      const error = refusal({ ...valid, sqlState });
-      expect(error.field).toBe("sqlState");
-      expect(error.message).not.toContain(String(sqlState));
-    }
-    for (const engineCode of ["ORA 00942", "x".repeat(65), "", 1146]) {
-      const error = refusal({ ...valid, engineCode });
-      expect(error.field).toBe("engineCode");
-      if (engineCode !== "") expect(error.message).not.toContain(String(engineCode));
-    }
-    expect(readErrorRecord({ ...valid, engineCode: "x".repeat(64) }).engineCode).toBe("x".repeat(64));
-    for (const engineCode of ["1146", "ORA-00942", "-204", "SQLITE_ERROR", "NamespaceNotFound"]) {
-      expect(readErrorRecord({ ...valid, engineCode }).engineCode).toBe(engineCode);
-    }
-  });
-
-  test("an unknown outcome or session state is refused", () => {
-    expect(refusal({ ...valid, outcome: "sent" }).field).toBe("outcome");
-    expect(refusal({ ...valid, outcome: null }).field).toBe("outcome");
-    expect(refusal({ ...valid, sessionState: "aborted" }).field).toBe("sessionState");
-  });
-
-  test("an extra key is refused", () => {
-    const key = `extra${crypto.randomUUID().slice(0, 8)}`;
-    const error = refusal({ ...valid, [key]: 1 });
-    expect(error.field).toBe(key);
-    expect(refusal({ ...valid, message: "the error's words" }).field).toBe("message");
-    expect(error).toBeInstanceOf(Error);
-    expect(error.name).toBe("ErrorRecordError");
   });
 });
 

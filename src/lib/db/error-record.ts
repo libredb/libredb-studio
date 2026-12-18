@@ -16,8 +16,7 @@
  * The record holds no text of the error: no message, detail, statement or identifier. The full record is built only
  * by `errorRecord` in src/lib/db/operations/provider-text.ts, which applies the core scrub first, so its string
  * fields are never a credential of the connection; a withheld error's record keeps its kind, code and outcome and
- * leaves out its SQLSTATE and engine code. `readErrorRecord` reads one from the wire and refuses anything
- * else by naming the field, never its value.
+ * leaves out its SQLSTATE and engine code.
  *
  * A provider package raises a kind as data: the `Error` that the SDK's
  * `providerError` returns, carrying a record under `PROVIDER_ERROR_KEY`. `errorKind` reads Studio's classes only, so
@@ -33,9 +32,7 @@
 import {
   type ErrorRecord as ContractErrorRecord,
   ENGINE_CODE_PATTERN,
-  ERROR_KINDS,
   type ErrorKind,
-  EXECUTE_OUTCOMES,
   type ExecuteOutcome,
   isFixStatement,
   PROVIDER_ERROR_KEY,
@@ -44,7 +41,6 @@ import {
   PROVIDER_PROFILE_DENY_CODES,
   type ProviderErrorKind,
   type ProviderProfileDenyCode,
-  SESSION_STATES,
   SQLSTATE_PATTERN,
 } from "@libredb/provider-sdk/errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
@@ -106,8 +102,6 @@ const DENY_CODES: Readonly<Record<ExecutionProfileDenyCode, true>> = {
 };
 
 export const EXECUTION_PROFILE_DENY_CODES = Object.keys(DENY_CODES) as readonly ExecutionProfileDenyCode[];
-
-const API_CODES: ReadonlySet<string> = new Set(Object.values(ApiErrorCode));
 
 /**
  * Each class's prototype and its kind. A kind is found by walking the thrown value's prototype chain to the first
@@ -174,83 +168,8 @@ export function errorOutcome(error: unknown): ExecuteOutcome {
   return "unknown";
 }
 
-/** A value `readErrorRecord` refused. `field` names the field at fault; neither it nor the message holds its value. */
-export class ErrorRecordError extends Error {
-  constructor(
-    readonly field: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = "ErrorRecordError";
-    Object.setPrototypeOf(this, ErrorRecordError.prototype);
-  }
-}
-
-const RECORD_KEYS: ReadonlySet<string> = new Set(["kind", "code", "sqlState", "engineCode", "outcome", "sessionState"]);
-
 function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
   return typeof value === "string" && (values as readonly string[]).includes(value);
-}
-
-/** The optional string field `key` of `value`, refused when it is present and does not hold. */
-function optional<T extends string>(
-  value: Record<string, unknown>,
-  key: string,
-  holds: (field: unknown) => field is T,
-  what: string,
-): T | undefined {
-  if (!(key in value)) return undefined;
-  if (!holds(value[key])) throw new ErrorRecordError(key, `The error record's ${key} is not ${what}.`);
-  return value[key];
-}
-
-/**
- * The record a JSON value holds, read strictly: a value that is not an object, a missing `kind` or `code`, a field
- * outside its vocabulary or pattern, a code of the wrong family for its kind, or a key the record does not define is
- * refused with an `ErrorRecordError` naming the field.
- */
-export function readErrorRecord(value: unknown): ErrorRecord {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ErrorRecordError("record", "An error record is a JSON object.");
-  }
-  const fields = value as Record<string, unknown>;
-  for (const key of Object.keys(fields)) {
-    if (!RECORD_KEYS.has(key)) throw new ErrorRecordError(key, "The error record has a field it does not define.");
-  }
-  const kind = fields.kind;
-  if (!isOneOf(ERROR_KINDS, kind)) throw new ErrorRecordError("kind", "The error record's kind is not an error kind.");
-  const code = fields.code;
-  const profile = PROFILE_KINDS.has(kind);
-  if (profile ? !isOneOf(EXECUTION_PROFILE_DENY_CODES, code) : !(typeof code === "string" && API_CODES.has(code))) {
-    throw new ErrorRecordError(
-      "code",
-      profile
-        ? "The error record's code is not an execution profile deny code, which its kind takes."
-        : "The error record's code is not an API error code, which its kind takes.",
-    );
-  }
-  const sqlState = optional(
-    fields,
-    "sqlState",
-    (field): field is string => typeof field === "string" && SQLSTATE_PATTERN.test(field),
-    "a SQLSTATE",
-  );
-  const engineCode = optional(
-    fields,
-    "engineCode",
-    (field): field is string => typeof field === "string" && ENGINE_CODE_PATTERN.test(field),
-    "an engine code",
-  );
-  const outcome = optional(fields, "outcome", (field) => isOneOf(EXECUTE_OUTCOMES, field), "an execute outcome");
-  const sessionState = optional(fields, "sessionState", (field) => isOneOf(SESSION_STATES, field), "a session state");
-  return {
-    kind,
-    code: code as ErrorRecordCode,
-    ...(sqlState === undefined ? {} : { sqlState }),
-    ...(engineCode === undefined ? {} : { engineCode }),
-    ...(outcome === undefined ? {} : { outcome }),
-    ...(sessionState === undefined ? {} : { sessionState }),
-  };
 }
 
 /** What `packageErrorKind` reads from a provider package's thrown record: its kind and the members it carries. */

@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { encodeText, decodeText, createSSEParser, createErrorStream } from "@/lib/llm/utils/streaming";
+import { encodeText, decodeText, createSSEParser } from "@/lib/llm/utils/streaming";
 
 // ============================================================================
 // Helper: read all chunks from a ReadableStream
@@ -132,34 +132,10 @@ describe("createSSEParser", () => {
 });
 
 // ============================================================================
-// createErrorStream
-// ============================================================================
-
-describe("createErrorStream", () => {
-  test('emits "Error: <message>" and closes', async () => {
-    const stream = createErrorStream("something went wrong");
-    const output = await readAllChunks(stream);
-    expect(output).toBe("Error: something went wrong");
-  });
-
-  test("stream is finite (closes after emitting)", async () => {
-    const stream = createErrorStream("test");
-    const reader = stream.getReader();
-
-    const first = await reader.read();
-    expect(first.done).toBe(false);
-    expect(decodeText(first.value!)).toBe("Error: test");
-
-    const second = await reader.read();
-    expect(second.done).toBe(true);
-  });
-});
-
-// ============================================================================
 // streamFromAsyncIterable
 // ============================================================================
 
-import { streamFromAsyncIterable, createStreamFromSSEResponse, mergeStreams } from "@/lib/llm/utils/streaming";
+import { streamFromAsyncIterable, createStreamFromSSEResponse } from "@/lib/llm/utils/streaming";
 
 describe("streamFromAsyncIterable", () => {
   test("transforms async iterable items into stream chunks", async () => {
@@ -337,67 +313,6 @@ describe("createStreamFromSSEResponse", () => {
     Object.defineProperty(response, "body", { value: null });
 
     expect(() => createStreamFromSSEResponse(response, "openai")).toThrow("Response body is empty");
-  });
-});
-
-// ============================================================================
-// mergeStreams
-// ============================================================================
-
-describe("mergeStreams", () => {
-  test("merges multiple streams into one", async () => {
-    const stream1 = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(encodeText("Hello"));
-        controller.close();
-      },
-    });
-
-    const stream2 = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(encodeText(" World"));
-        controller.close();
-      },
-    });
-
-    const merged = mergeStreams([stream1, stream2]);
-    const output = await readAllChunks(merged);
-    expect(output).toBe("Hello World");
-  });
-
-  test("handles empty streams array", async () => {
-    const merged = mergeStreams([]);
-    const output = await readAllChunks(merged);
-    expect(output).toBe("");
-  });
-
-  test("handles single stream", async () => {
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(encodeText("only"));
-        controller.close();
-      },
-    });
-
-    const merged = mergeStreams([stream]);
-    const output = await readAllChunks(merged);
-    expect(output).toBe("only");
-  });
-
-  test("preserves order of streams", async () => {
-    const streams = ["first", "second", "third"].map(
-      (text) =>
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(encodeText(text));
-            controller.close();
-          },
-        }),
-    );
-
-    const merged = mergeStreams(streams);
-    const output = await readAllChunks(merged);
-    expect(output).toBe("firstsecondthird");
   });
 });
 

@@ -1,5 +1,3 @@
-import { storage } from "@/lib/storage";
-
 export type AuditEventType =
   | "maintenance"
   | "kill_session"
@@ -821,13 +819,4 @@ export function emitAuditEvent(event: Omit<AuditEvent, "id" | "timestamp">): Aud
   // cannot forge a second log line. This is why the audit channel does not reuse logger.ts.
   console.log(JSON.stringify(toAuditLine(stored)));
   return stored;
-}
-
-// Client-side localStorage persistence — delegates to storage module
-export function loadAuditFromStorage(): AuditEvent[] {
-  return storage.getAuditLog();
-}
-
-export function saveAuditToStorage(events: AuditEvent[]) {
-  storage.saveAuditLog(events);
 }

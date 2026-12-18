@@ -23,7 +23,7 @@ export const DISCOVERY_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
 const ISO_TIME = z.iso.datetime();
 
-// Discriminated on the literal ok: the inferred ExporterStatus narrows (code and message exist only when ok is
+// Discriminated on the literal ok: the inferred status narrows (code and message exist only when ok is
 // false), and an invalid status names its bad field instead of failing as an unmatched union.
 const ExporterStatusSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true) }),
@@ -114,7 +114,6 @@ export const DiscoveryExportSchema = z
 
 export type DiscoveryExport = z.infer<typeof DiscoveryExportSchema>;
 export type DiscoveredService = DiscoveryExport["services"][number];
-export type ExporterStatus = DiscoveryExport["status"];
 
 /**
  * Where an issue sits, without any text the file chose: the only record in the schema is `env`, so

@@ -160,38 +160,3 @@ export function createStreamFromSSEResponse(response: Response, provider: LLMPro
 
   return body.pipeThrough(createSSEParser());
 }
-
-/**
- * Merge multiple streams into one (useful for multi-part responses)
- */
-export function mergeStreams(streams: ReadableStream<Uint8Array>[]): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({
-    async start(controller) {
-      for (const stream of streams) {
-        const reader = stream.getReader();
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            controller.enqueue(value);
-          }
-        } finally {
-          reader.releaseLock();
-        }
-      }
-      controller.close();
-    },
-  });
-}
-
-/**
- * Create an error stream that emits a single error message
- */
-export function createErrorStream(message: string): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(encodeText(`Error: ${message}`));
-      controller.close();
-    },
-  });
-}

@@ -40,35 +40,26 @@ import type { AgentRunWorkflowType } from "../types";
 import {
   type AgentModelProfile,
   type AgentSampling,
-  DEFAULT_PLAN_STATEMENT_RETRIES,
   DEFAULT_REPORT_REMINDER_LIMIT,
   DEFAULT_REFUSAL_EXAMPLES,
   DEFAULT_PRESENT_REMINDER_LIMIT,
   DEFAULT_COMPARE_HOLD_LIMIT,
   DEFAULT_VERDICT_HOLD_LIMIT,
   DEFAULT_RETRY_EMPTY_TURN,
-  DEFAULT_RETRY_UNREAD_STOP,
   DEFAULT_SUPPRESS_AGENT_REASONING,
   DEFAULT_SUPPRESS_PLAN_REASONING,
   DEFAULT_SAMPLING,
   DEFAULT_UNREPORTED_CALL_CEILING,
 } from "./profile";
 
-export type { AgentModelProfile } from "./profile";
-
 /**
- * The register, keyed by lower-cased model name.
+ * One model's own entry, or nothing. The register is keyed by lower-cased model name.
  *
  * Lower-cased because the same weights answer to more than one spelling. Note what that does and
  * does not do: `QWEN3:8B` finds `qwen3:8b`, but a bare `qwen3.8` does NOT find `qwen3.8:latest`,
  * because only the case is normalised and not the tag. The pinned table records both, so the day
  * that is fixed the fix is visible; it is not fixed here, where no run was measured against it.
  */
-export function modelProfiles(): Readonly<Record<string, AgentModelProfile>> {
-  return activeTuning().models;
-}
-
-/** One model's own entry, or nothing. */
 function entryFor(modelId: string): AgentModelProfile | undefined {
   return activeTuning().models[modelId.toLowerCase()];
 }
@@ -105,22 +96,12 @@ export function reportReminderLimitFor(modelId: string): number {
 }
 
 /**
- * How many extra turns this model's PLAN runs get when they named no statement.
+ * How many extra turns this model's PLAN runs get when they named no statement, and for a model
+ * NOBODY HAS MEASURED: one ask rather than none.
  *
- * Zero unless a profile says otherwise, so introducing the mechanism changed no run of any
- * model but the one whose ledgers asked for it.
- */
-export function planStatementRetriesFor(modelId: string): number {
-  return resolve(modelId, "planStatementRetries") ?? DEFAULT_PLAN_STATEMENT_RETRIES;
-}
-
-/**
- * The same question, asked for a model NOBODY HAS MEASURED: one ask rather than none.
- *
- * The distinction the drive needs and `planStatementRetriesFor` cannot make. That resolver folds
- * "this profile states 0" and "there is no profile" onto the same number, which is right for a
- * setting and wrong for a decision: a stated 0 is a measurement, and an absent profile is the
- * absence of one.
+ * A resolver falling back to `DEFAULT_PLAN_STATEMENT_RETRIES` would fold "this profile states 0"
+ * and "there is no profile" onto the same number, which is right for a setting and wrong for a
+ * decision: a stated 0 is a measurement, and an absent profile is the absence of one.
  *
  * The gate it feeds fires only where `readPlanStatement` scores the closing prose `absent` — the
  * same reader, with the same dialect, that `verifyPlanningGoal` is about to score `no-statement`
@@ -152,20 +133,11 @@ export function retriesEmptyTurn(modelId: string): boolean {
 }
 
 /**
- * Whether a stop with nothing read is answered with the instruments rather than accepted.
+ * Whether a stop with nothing read is answered with the instruments rather than accepted, and for a
+ * model NOBODY HAS MEASURED: the sentence is sent rather than withheld.
  *
- * False everywhere but the model measured asking its user for the statement it was sent to
- * diagnose, so introducing it changed no other model's turn count.
- */
-export function retriesUnreadStop(modelId: string): boolean {
-  return resolve(modelId, "retryUnreadStop") ?? DEFAULT_RETRY_UNREAD_STOP;
-}
-
-/**
- * The same question for a model NOBODY HAS MEASURED: the sentence is sent rather than withheld.
- *
- * `retriesUnreadStop` folds two different answers into one, exactly as `planStatementRetriesFor`
- * did before `planStatementAsksFor` split them: a profile stating `false` is a measurement, and no
+ * A resolver falling back to `DEFAULT_RETRY_UNREAD_STOP` would fold two different answers into
+ * one, as `planStatementAsksFor` avoids too: a profile stating `false` is a measurement, and no
  * profile at all is the absence of one. Reading the absence as a `false` withheld the drive's own
  * sentence — "Read it yourself. Call inspect_schema for the tables and their columns, and
  * inspect_plan for how a statement will run" — from precisely the models nobody had measured yet,

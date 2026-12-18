@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
-import { withRetry, makeRetryable } from "@/lib/llm/utils/retry";
+import { withRetry } from "@/lib/llm/utils/retry";
 import { LLMConfigError, LLMRateLimitError, LLMStreamError } from "@/lib/llm/types";
 
 // Suppress console.error output during retry tests
@@ -160,59 +160,6 @@ describe("withRetry", () => {
       expect((error as Error).message).toBe("generic error");
       expect(fn).toHaveBeenCalledTimes(1);
     }
-  });
-});
-
-// ============================================================================
-// makeRetryable
-// ============================================================================
-
-describe("makeRetryable", () => {
-  test("wraps function with retry and passes arguments through", async () => {
-    const fn = mock(async (a: number, b: string) => `${b}-${a}`);
-
-    const retryable = makeRetryable(fn, {
-      maxAttempts: 3,
-      initialDelay: 1,
-      maxDelay: 5,
-    });
-
-    const result = await retryable(42, "hello");
-    expect(result).toBe("hello-42");
-    expect(fn).toHaveBeenCalledTimes(1);
-  });
-
-  test("retries the wrapped function on retryable failure", async () => {
-    let attempts = 0;
-    const fn = async (value: string): Promise<string> => {
-      attempts++;
-      if (attempts === 1) {
-        throw new LLMRateLimitError("rate limited");
-      }
-      return `result-${value}`;
-    };
-
-    const retryable = makeRetryable(fn, {
-      maxAttempts: 3,
-      initialDelay: 1,
-      maxDelay: 5,
-    });
-
-    const result = await retryable("test");
-    expect(result).toBe("result-test");
-    expect(attempts).toBe(2);
-  });
-
-  test("returns a function with the same argument types", async () => {
-    const fn = async (x: number, y: number): Promise<number> => x + y;
-
-    const retryable = makeRetryable(fn, {
-      maxAttempts: 2,
-      initialDelay: 1,
-    });
-
-    const result = await retryable(3, 7);
-    expect(result).toBe(10);
   });
 });
 

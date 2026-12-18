@@ -78,8 +78,6 @@ mock.module("@/lib/audit", () => ({
   sanitizeAuditInput: mock((event: Record<string, unknown>) => event),
   emitAuditEvent: mockEmitAuditEvent,
   AuditRingBuffer: class {},
-  loadAuditFromStorage: mock(() => []),
-  saveAuditToStorage: mock(() => {}),
 }));
 
 // ─── Import route handler AFTER mocking ─────────────────────────────────────

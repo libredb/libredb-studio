@@ -1110,10 +1110,10 @@ describe("planted violations yield exactly their findings", () => {
 
   test("the default family's row read off a language-keyed table, an alias or a pattern fails R5b", () => {
     const scan = (code: string): string[] => boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", code));
-    expect(scan("void AGENT_WORKFLOW_VARIANTS.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan('void AGENT_WORKFLOW_VARIANTS["sql"];')).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan("const v = AGENT_LANGUAGE_COPY; void v.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan("const { sql } = AGENT_WORKFLOW_VARIANTS;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(scan("void AGENT_PLAN_ESTIMATE_OPERATION.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(scan('void AGENT_PLAN_ESTIMATE_OPERATION["sql"];')).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(scan("const v = MODULE_CLIENT_PACKS; void v.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(scan("const { sql } = MODULE_SERVER_PACKS;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
     expect(scan("void manifest.AGENT_PLAN_ESTIMATE_OPERATION.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
     // A table an accessor answers: called, aliased, called off a namespace, or imported under another name.
     expect(scan("void workflowToolRules().sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
@@ -1131,9 +1131,7 @@ describe("planted violations yield exactly their findings", () => {
 
   test("the derived language-keyed tables are the ones the core reads by family", () => {
     expect([...LANGUAGE_TABLES].sort()).toEqual([
-      "AGENT_LANGUAGE_COPY",
       "AGENT_PLAN_ESTIMATE_OPERATION",
-      "AGENT_WORKFLOW_VARIANTS",
       "MODULE_CLIENT_PACKS",
       "MODULE_SERVER_PACKS",
     ]);

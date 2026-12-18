@@ -109,11 +109,6 @@ const LIFECYCLE_SCRIPTS: readonly string[] = [
   "dependencies",
 ];
 
-/** `<rule-id>: <name>@<version>: <sentence>`, the line the installer prints for a refusal. */
-export function formatRefusal(refusal: InstallRefusal): string {
-  return `${refusal.rule}: ${refusal.name}@${refusal.version}: ${refusal.reason}`;
-}
-
 function refusal(rule: string, id: InstallPackage, reason: string): InstallRefusal {
   return { rule, name: id.name, version: id.version, reason };
 }
