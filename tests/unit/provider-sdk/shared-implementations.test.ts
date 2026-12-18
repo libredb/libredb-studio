@@ -1,8 +1,8 @@
 /**
  * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
  * statement primitives and catalog rows module of agent mode, Studio's SQL span and word readers with the grammar compiler, its statement splitter with the
- * leading and operative keyword readers and the parenthesised run reader, the confirmation forms reader (its per-grammar memo core's own), the console's tagged JSON values and its
- * lexer, and the vector family's sparse and type modules are the SDK's own, by identity,
+ * leading and operative keyword readers, the confirmation forms reader (its per-grammar memo core's own), the console's
+ * lexer, and the vector family's sparse module are the SDK's own, by identity,
  * so Studio and a provider package built on the same SDK version compute one answer.
  */
 import { describe, expect, test } from "bun:test";
@@ -15,11 +15,9 @@ import { DEFAULT_SQL_GRAMMAR, SHARED_SQL_WRITING_FUNCTIONS, type SqlGrammar } fr
 import * as primitives from "@/lib/agent/composed-sql-primitives";
 import * as canonicalJson from "@/lib/db/canonical-json";
 import * as consoleLexer from "@/lib/db/console/lexer";
-import * as taggedJson from "@/lib/db/console/tagged-json";
 import * as confirmForms from "@/lib/sql/confirm-forms";
 import * as leadingKeyword from "@/lib/sql/leading-keyword";
 import * as operativeKeyword from "@/lib/sql/operative-keyword";
-import * as parenthesised from "@/lib/sql/parenthesised";
 import * as spans from "@/lib/sql/spans";
 import * as statementSplitter from "@/lib/sql/statement-splitter";
 import * as words from "@/lib/sql/words";
@@ -30,18 +28,11 @@ import * as exportShared from "@/lib/db/sql-writing/export-shared";
 import * as shared from "@/lib/db/sql-writing/shared";
 import * as resultFields from "@/lib/db/utils/result-fields";
 import * as vectorSparse from "@/lib/db/vector/sparse";
-import * as vectorTypes from "@/lib/db/vector/types";
 
 describe("core's shared helpers are the SDK's", () => {
   test("each name core's result-fields module exports is the SDK's row helper of that name, and core's object-path module states no comparePaths", () => {
     const names = Object.keys(resultFields).sort();
-    expect(names).toEqual([
-      "UNNAMED_FIELD",
-      "numberedRepeatBase",
-      "unionFields",
-      "uniqueFieldNames",
-      "uniquelyKeyedRows",
-    ]);
+    expect(names).toEqual(["UNNAMED_FIELD", "numberedRepeatBase", "uniqueFieldNames"]);
     for (const name of names) {
       const same = (resultFields as Record<string, unknown>)[name] === (sdkRows as Record<string, unknown>)[name];
       expect({ name, same }).toEqual({ name, same: true });
@@ -90,8 +81,6 @@ describe("core's shared helpers are the SDK's", () => {
         [
           "IDENTIFIER_PART",
           "IDENTIFIER_START",
-          "SPAN_GRAMMAR_FACTS",
-          "hasCodeCharacter",
           "hasLoneCarriageReturnInLineComment",
           "hasUnterminatedSpan",
           "readSqlSpan",
@@ -121,7 +110,7 @@ describe("core's shared helpers are the SDK's", () => {
     expect(canonicalJson.canonicalJsonText).toBe(sdkSql.canonicalJsonText);
   });
 
-  test("each name core's statement splitter, leading keyword, operative keyword and parenthesised run modules export is the SDK's reader of that name", () => {
+  test("each name core's statement splitter, leading keyword and operative keyword modules export is the SDK's reader of that name", () => {
     const modules: readonly [string, Readonly<Record<string, unknown>>, readonly string[]][] = [
       [
         "statement-splitter",
@@ -141,7 +130,6 @@ describe("core's shared helpers are the SDK's", () => {
         operativeKeyword,
         ["cteListRuns", "readCteBodyWrite", "readOperativeKeyword", "readOperativeKeywordAt"],
       ],
-      ["parenthesised", parenthesised, ["ParenthesisedRuns"]],
     ];
     for (const [module, exported, expected] of modules) {
       const names = Object.keys(exported).sort();
@@ -204,23 +192,6 @@ describe("core's shared helpers are the SDK's", () => {
     }
   });
 
-  test("each name core's tagged-json module exports is the SDK's console entry's binding of that name", () => {
-    const names = Object.keys(taggedJson).sort();
-    expect(names).toEqual(["checkIntRange", "isTaggedFloat", "isTaggedInt", "taggedNumber", "toJsonText"]);
-    for (const name of names) {
-      const sdk = (sdkConsole as Record<string, unknown>)[name];
-      expect({ name, defined: sdk !== undefined, same: (taggedJson as Record<string, unknown>)[name] === sdk }).toEqual(
-        {
-          name,
-          defined: true,
-          same: true,
-        },
-      );
-    }
-    // The readers of a typed number check its tag by class, so a tag core's parser builds is the SDK's tag.
-    expect(sdkConsole.isTaggedInt(taggedJson.taggedNumber("7"))).toBe(true);
-  });
-
   test("each name core's lexer module exports is the SDK's console entry's binding of that name", () => {
     const modules: [string, Record<string, unknown>, readonly string[]][] = [
       ["lexer", consoleLexer, ["INITIAL_CONSOLE_STATE", "consoleLineStatesEqual", "tokenizeLine"]],
@@ -240,10 +211,9 @@ describe("core's shared helpers are the SDK's", () => {
     }
   });
 
-  test("each name core's vector modules export is the SDK's vector entry's binding of that name", () => {
+  test("each name core's vector sparse module exports is the SDK's vector entry's binding of that name", () => {
     const modules: [string, Record<string, unknown>, readonly string[]][] = [
-      ["sparse", vectorSparse, ["checkSparse", "sparseFromCell", "sparseFromIndexMap", "sparseFromIndicesValues"]],
-      ["types", vectorTypes, ["VECTOR_DTYPES"]],
+      ["sparse", vectorSparse, ["sparseFromCell"]],
     ];
     for (const [module, exported, expected] of modules) {
       const names = Object.keys(exported).sort();

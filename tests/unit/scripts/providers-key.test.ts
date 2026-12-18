@@ -16,7 +16,7 @@ import path from "node:path";
 import { PROVIDER_CONTRACT } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { build } from "esbuild";
-import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256, languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { declaredLanguageDataRequest, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { contractRefusal, schemaRefusal } from "@/lib/provider-host/provider-refusals";

@@ -80,7 +80,7 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { CONFIRMATION_REFUSED_TITLE, confirmationRefusal, raisedOn } from "@/lib/confirmation-connection";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { mockToastError } from "../../helpers/mock-sonner";
 import { randomUUID } from "node:crypto";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";

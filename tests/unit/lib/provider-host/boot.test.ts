@@ -23,7 +23,7 @@ import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { MANIFEST_SCHEMA_SHA256 } from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER, UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";

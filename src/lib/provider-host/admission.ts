@@ -116,7 +116,7 @@ import { closureOutside } from "./provider-closure";
 import { admissionRefusal, admittedCollisionRefusal, type PackageName, type PackageRefusal } from "./provider-refusals";
 import type { VerifiedPackage } from "./providers-lock";
 
-export { type AdmittedProviderRecord, HOST_CONTRACT, hostManifestValidator } from "./admission-record";
+export { type AdmittedProviderRecord, hostManifestValidator } from "./admission-record";
 
 /** A TypeScript file by its extension, in any letter case, a declaration file among them. */
 const TYPESCRIPT_FILE = /\.(?:[mc]?ts|tsx)$/i;

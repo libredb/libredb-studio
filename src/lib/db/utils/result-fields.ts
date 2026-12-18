@@ -4,10 +4,4 @@
  * (the grid and masking read the names `uniqueFieldNames` makes) keep one import path and compute the answer a
  * provider package built on the same SDK version computes.
  */
-export {
-  numberedRepeatBase,
-  UNNAMED_FIELD,
-  unionFields,
-  uniqueFieldNames,
-  uniquelyKeyedRows,
-} from "@libredb/provider-sdk/rows";
+export { numberedRepeatBase, UNNAMED_FIELD, uniqueFieldNames } from "@libredb/provider-sdk/rows";

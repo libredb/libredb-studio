@@ -32,7 +32,7 @@ import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { logger } from "@/lib/logger";
 import { resetCache } from "@/lib/seed";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";

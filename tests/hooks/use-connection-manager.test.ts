@@ -21,7 +21,7 @@ import { useTabManager } from "@/hooks/use-tab-manager";
 import { logger } from "@/lib/logger";
 import { storage } from "@/lib/storage";
 import type { DatabaseConnection } from "@/lib/types";
-import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { rowWritableObjects } from "@/lib/db/detailed-object";
 import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";

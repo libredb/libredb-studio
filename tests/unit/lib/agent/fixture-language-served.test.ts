@@ -50,7 +50,7 @@ import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";

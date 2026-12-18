@@ -8,20 +8,14 @@
  * refused and states the sentence, never normalising the value (no trimming, no lowercasing). Studio bundles no engine
  * of its own, so no value is a type id here: a type is served only by a provider package's record.
  *
- * The refusal sentences live in ./type-id-sentences, which this module re-exports, so the browser's engine catalog
- * store (src/lib/catalog/client-catalog.ts) states the same sentences against the catalog the server serves.
+ * The refusal sentences live in ./type-id-sentences, which the browser's engine catalog store
+ * (src/lib/catalog/client-catalog.ts) imports too, so it states the same sentences against the catalog the server serves.
  */
 import type { TypeIdRefusal } from "./errors";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "./type-id-sentences";
 
 export type { TypeIdRefusal } from "./errors";
-export {
-  ABSENT_TYPE_SENTENCE,
-  MALFORMED_TYPE_SENTENCE,
-  quoteTypeId,
-  UNTYPED_CAPABILITIES_SENTENCE,
-  unknownTypeSentence,
-} from "./type-id-sentences";
+export { quoteTypeId, unknownTypeSentence } from "./type-id-sentences";
 
 /**
  * Why `value`, a type the server's catalog serves no record of, is refused, and the sentence that says so: absent for

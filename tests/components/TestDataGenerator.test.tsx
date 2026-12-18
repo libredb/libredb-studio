@@ -17,7 +17,7 @@ import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from 
 import { TestDataGenerator } from "@/components/TestDataGenerator";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import type { DetailedObject } from "@/lib/db/detailed-object";
-import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
+import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id-sentences";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
 

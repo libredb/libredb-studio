@@ -23,7 +23,7 @@ import type {
 } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 
 // ── Test Data ───────────────────────────────────────────────────────────────
 

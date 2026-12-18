@@ -10,7 +10,7 @@ import type * as Monaco from "monaco-editor";
 import type { ConsoleDialectSpec, RouteSpec } from "@/lib/db/console/dialect";
 import { formatConsole } from "@/lib/db/console/format";
 import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
-import { checkIntRange, type IntRange, isTaggedInt, type TaggedJson, toJsonText } from "@/lib/db/console/tagged-json";
+import { checkIntRange, type IntRange, isTaggedInt, type TaggedJson, toJsonText } from "@libredb/provider-sdk/console";
 import { registerConsoleLanguage } from "@/lib/editor/console-language";
 
 export interface CorpusTable {

@@ -264,7 +264,7 @@ import { sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import type { MaintenanceType } from "@/lib/db/types";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
+import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id-sentences";
 import { logger } from "@/lib/logger";
 import { OUTSIDE_THE_UNION, refusalOf, shapeOfRefusal } from "../helpers/outside-the-union";
 import { sdkFixtureFile } from "../helpers/sdk-files";

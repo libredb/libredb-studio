@@ -10,7 +10,7 @@ import {
   SECRET_FIELD_MAPS,
   SSH_TUNNEL_FIELDS,
   SSL_FIELDS,
-} from "@/lib/storage/connection-secrets";
+} from "@/lib/storage/secret-fields";
 import { type DatabaseConnection, LITERAL_SEED_FILE, OPERATOR_SEED, type WithLiteralSeedFile } from "@/lib/types";
 import { PACKAGE_STAND_IN } from "../../../helpers/fake-package-provider";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy, shapeOfRefusal } from "../../../helpers/outside-the-union";

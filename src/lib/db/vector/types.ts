@@ -5,18 +5,7 @@
  */
 import type { VectorColumnShape } from "@libredb/provider-sdk/calls";
 
-export {
-  type CountKind,
-  type ScoreKind,
-  type ScoreSemantics,
-  type SparseEncoding,
-  VECTOR_DTYPES,
-  type VectorDType,
-  type VectorFieldInfo,
-  type VectorIndexKind,
-  type VectorKind,
-  type VectorMetric,
-} from "@libredb/provider-sdk/vector";
+export type { SparseEncoding, VectorDType, VectorKind } from "@libredb/provider-sdk/vector";
 
 /**
  * A result column that holds vectors, as `QueryResult.vectorColumns` declares it: the calls' `VectorColumnShape`, the

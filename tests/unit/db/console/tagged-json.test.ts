@@ -11,7 +11,7 @@ import {
   type TaggedObject,
   taggedNumber,
   toJsonText,
-} from "@/lib/db/console/tagged-json";
+} from "@libredb/provider-sdk/console";
 
 const int = (digits: string) => {
   const value = taggedNumber(digits);

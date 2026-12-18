@@ -51,7 +51,7 @@ import {
   moduleMcpToolConflicts,
   type RefusedForCatalog,
 } from "@/lib/db/server-catalog-compose";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { logger } from "@/lib/logger";
 import { typeIdRefusal } from "@/lib/db/type-id";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";

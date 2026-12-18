@@ -15,4 +15,4 @@
  * by a re-export, this module and ./language-digest the only modules of src that import the SDK's digest subpath, and
  * the grant reader's value imports free of both, of that subpath and of node:crypto.
  */
-export { canonicalGrammarText, grammarSha256 } from "@libredb/provider-sdk/digests";
+export { grammarSha256 } from "@libredb/provider-sdk/digests";

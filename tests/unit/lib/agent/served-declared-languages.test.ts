@@ -26,7 +26,7 @@ import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import { OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { languageServer, languageServerPack, runServerPack, workflowToolRules } from "@/lib/agent/languages/server";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import {
   AgentLanguageCatalogBootUnfinishedError,

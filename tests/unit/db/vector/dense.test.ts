@@ -3,7 +3,7 @@
  * exactly, and crafted multivector cells. Each engine's captured cells are held by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { taggedNumber, type TaggedJson } from "@/lib/db/console/tagged-json";
+import { taggedNumber, type TaggedJson } from "@libredb/provider-sdk/console";
 import {
   checkDenseElements,
   checkMultiVector,
@@ -12,7 +12,7 @@ import {
   type VectorTarget,
   vectorNumbers,
 } from "@libredb/provider-sdk/vector";
-import { VECTOR_DTYPES, type VectorDType } from "@/lib/db/vector/types";
+import { VECTOR_DTYPES, type VectorDType } from "@libredb/provider-sdk/vector";
 import { tagged } from "../../../helpers/vector-fixtures";
 
 const target = (dtype: VectorDType, dimension: number | null = null, name = "v"): VectorTarget => ({

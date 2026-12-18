@@ -16,4 +16,4 @@
  * tests/unit/db/grammar-digest-boundary.test.ts holds the composer its one importer and the grant reader's value
  * imports free of it, of the SDK's digest subpath and of node:crypto.
  */
-export { canonicalLanguageDataText, engineLanguageSha256, languageDataSha256 } from "@libredb/provider-sdk/digests";
+export { engineLanguageSha256 } from "@libredb/provider-sdk/digests";

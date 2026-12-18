@@ -29,7 +29,7 @@ import { type ConnectionBody, resolveServedConnection, SeedConnectionError } fro
 import type { Principal } from "@/lib/governance/visible";
 import { packageOpenContext } from "@/lib/provider-host/open-context";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import * as vaultClient from "@/lib/seed/vault-client";
 import { logger } from "@/lib/logger";
