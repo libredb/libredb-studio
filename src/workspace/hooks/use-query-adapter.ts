@@ -29,8 +29,8 @@ import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
  * nothing in it.
  *
  * The host's vector columns ride the same channel (vector-family spec 3.10), so
- * every path that builds a tab result carries them: a run, a confirmed run, a page
- * and an unlimited run. A page of the same statement names the same columns, so a
+ * every path that builds a tab result carries them: a run, a confirmed run and a
+ * page. A page of the same statement names the same columns, so a
  * page that declares none keeps the declaration of the rows already on screen
  * (`previous`), which is what keeps a vector column from turning back into JSON
  * after Load More; a page that declares its own is believed.
@@ -89,7 +89,7 @@ interface UseQueryAdapterParams {
   /**
    * The host's verdict on a statement of an engine whose catalog entry names its package's own confirmation reader
    * (`confirmationReadByServer`), asked once per run entry before the safety dialog and before `onQueryExecute`; never
-   * asked for any other engine, on Proceed, on a later page or on an unlimited run. Where it is missing, such an engine's
+   * asked for any other engine, on Proceed or on a later page. Where it is missing, such an engine's
    * every statement asks one click and nothing typed, as before.
    */
   onStatementVerdict?: (connectionId: string, statement: string) => Promise<StatementVerdict>;
@@ -192,11 +192,6 @@ export function useQueryAdapter({
     (query: string | null) => setSafetyCheck(query === null ? null : { query, connectionId: activeConnection?.id }),
     [activeConnection],
   );
-  const [unlimitedWarningOpen, setUnlimitedWarningOpen] = useState(false);
-  const [pendingUnlimitedQuery, setPendingUnlimitedQuery] = useState<{
-    query: string;
-    tabId: string;
-  } | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
   const [bottomPanelMode, setBottomPanelMode] = useState<BottomPanelMode>("results");
 
@@ -248,7 +243,7 @@ export function useQueryAdapter({
        * table — which is why the prop's own docblock in `src/workspace/types.ts` now
        * says so.
        */
-      executionOptions?: { limit?: number; offset?: number; unlimited?: boolean },
+      executionOptions?: { limit?: number; offset?: number },
       /**
        * Handed the message of a run that failed: the refusal, the verdict's or the host's sentence, the same text the
        * tab shows. A dialog that ran a statement for the user keeps itself open and shows it there, where the results
@@ -682,7 +677,7 @@ export function useQueryAdapter({
       return;
     }
 
-    // The same reset `executeQuery`, `forceExecuteQuery` and `handleUnlimitedQuery` make,
+    // The same reset `executeQuery` and `forceExecuteQuery` make,
     // and for the same reason: `cancelledRef` is one sticky hook-wide boolean, and a page
     // is an entry point too. Left set by an earlier Cancel it would make this page refuse
     // its own commit, leaving `isLoadingMore` set - which the guard above then reads as a
@@ -796,117 +791,6 @@ export function useQueryAdapter({
       });
   }, [currentTab, activeConnection, engineCatalog, onQueryExecute, setTabs, toast, beginRun, refuseRun]);
 
-  // Unlimited query handler
-  const handleUnlimitedQuery = useCallback(() => {
-    if (!pendingUnlimitedQuery) return;
-    if (!activeConnection) return;
-
-    const { query, tabId } = pendingUnlimitedQuery;
-
-    const refusal = statementRefusal(query, servedEngine(engineCatalog, activeConnection.type));
-    if (refusal !== undefined) {
-      refuseRun(tabId, refusal);
-      setUnlimitedWarningOpen(false);
-      setPendingUnlimitedQuery(null);
-      return;
-    }
-
-    cancelledRef.current = false;
-    const ownsTab = beginRun(tabId);
-
-    // The same claim rule as `executeQuery` and `forceExecuteQuery`, for the same reason:
-    // `beginRun` above disowns a page in flight, a disowned page may not write, and so it
-    // can no longer clear the `isLoadingMore: true` it set itself. Without this write the
-    // tab spins a Load More over a page whose rows will never be shown, and the control is
-    // `disabled={isLoadingMore}` in `StatsBar`, so it stays dead until some later run
-    // settles the flag (#816).
-    //
-    // Nothing in `src/` opens the unlimited warning or sets a pending query today, in
-    // either product, so there is no click that reaches this claim: do not go looking for
-    // the repro. It is fixed and covered anyway, because the hook exports the handler and
-    // the dialog wired to it is already rendered in both products, so the day something
-    // sets a pending query this becomes the fourth live claim on a tab.
-    setTabs((prev) =>
-      prev.map((t) =>
-        t.id === tabId
-          ? {
-              ...t,
-              isExecuting: true,
-              isLoadingMore: false,
-              // The previous run's error goes with the claim, as in `executeQuery` (#1294).
-              runError: undefined,
-            }
-          : t,
-      ),
-    );
-
-    onQueryExecute(activeConnection.id, query, { unlimited: true })
-      .then((result) => {
-        if (cancelledRef.current || !ownsTab()) return;
-
-        setTabs((prev) =>
-          prev.map((t) => {
-            if (t.id !== tabId) return t;
-
-            return {
-              ...t,
-              result: {
-                rows: result.rows,
-                fields: result.fields,
-                rowCount: result.rowCount,
-                executionTime: result.executionTime,
-                pagination: result.pagination,
-                // The other three paths carry these and this one did not: an unlimited run
-                // dropped the host's warnings and declared types (#285's class), and would
-                // have dropped its vector columns.
-                ...carriedChannels(result),
-              },
-              // The rows and the statement that fetched them are committed together, the way
-              // `use-query-execution` does it: a reader of one must never be handed the other's
-              // (#881). Inline editing is off in this surface, so the wrong-table WRITE cannot
-              // happen here - a tab holding rows from two tables while naming one still can.
-              resultQuery: query,
-              allRows: result.rows,
-              currentOffset: result.rows.length,
-              isExecuting: false,
-              isLoadingMore: false,
-              runError: undefined,
-            };
-          }),
-        );
-
-        setHistoryKey((prev) => prev + 1);
-        maybeInviteToStar();
-      })
-      .catch((error) => {
-        if (cancelledRef.current || !ownsTab()) return;
-
-        // Replaces the previous result, for the reason the catch in `executeQuery` states.
-        const errorMessage = error instanceof Error ? error.message : "Unknown error";
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.id === tabId
-              ? {
-                  ...t,
-                  result: null,
-                  resultQuery: undefined,
-                  allRows: undefined,
-                  currentOffset: 0,
-                  runError: errorMessage,
-                  isExecuting: false,
-                  isLoadingMore: false,
-                }
-              : t,
-          ),
-        );
-
-        toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
-      });
-
-    setUnlimitedWarningOpen(false);
-    setPendingUnlimitedQuery(null);
-  }, [pendingUnlimitedQuery, activeConnection, engineCatalog, onQueryExecute, setTabs, toast, beginRun, refuseRun]);
-
   return {
     executeQuery,
     executeDialogStatement,
@@ -914,14 +798,9 @@ export function useQueryAdapter({
     proceedSafetyCheck,
     cancelQuery,
     handleLoadMore,
-    handleUnlimitedQuery,
     safetyCheckQuery,
     safetyCheckTypedConfirmation,
     setSafetyCheckQuery,
-    unlimitedWarningOpen,
-    setUnlimitedWarningOpen,
-    pendingUnlimitedQuery,
-    setPendingUnlimitedQuery,
     historyKey,
     bottomPanelMode,
     setBottomPanelMode,

@@ -270,8 +270,6 @@ interface Shell {
     startRun: (query: string, options?: { limit?: number }) => void;
     /** The safety dialog's Proceed, left in flight the way `startRun` leaves a Run. */
     startForceRun: (query: string) => void;
-    /** The unlimited-warning dialog's Proceed, left in flight the same way. */
-    startUnlimited: (query: string, tabId: string) => void;
     /** The Cancel button, on the tab being looked at. */
     cancel: () => Promise<void>;
     /** Run, pressed in ANOTHER tab: the user switches tab first, so the mount follows. */
@@ -352,20 +350,6 @@ const SHELLS: Shell[] = [
             result.current.forceExecuteQuery(query);
           });
         },
-        startUnlimited: (query, tabId) => {
-          rerender({ tab: tabs[0] });
-          // Two acts, the way `tests/hooks/use-query-adapter.test.ts` reaches this path:
-          // the handler reads the pending query out of state, so the render carrying it
-          // has to commit before Proceed is pressed. That is also the dialog's own
-          // ordering - the warning opens on one render and Proceed is a later click.
-          act(() => {
-            result.current.setPendingUnlimitedQuery({ query, tabId });
-            result.current.setUnlimitedWarningOpen(true);
-          });
-          act(() => {
-            result.current.handleUnlimitedQuery();
-          });
-        },
         cancel: async () => {
           await act(async () => {
             await result.current.cancelQuery();
@@ -437,20 +421,6 @@ const SHELLS: Shell[] = [
           rerender({ tab: tabs[0] });
           act(() => {
             result.current.forceExecuteQuery(query);
-          });
-        },
-        startUnlimited: (query, tabId) => {
-          rerender({ tab: tabs[0] });
-          // Two acts, the way `tests/hooks/use-query-adapter.test.ts` reaches this path:
-          // the handler reads the pending query out of state, so the render carrying it
-          // has to commit before Proceed is pressed. That is also the dialog's own
-          // ordering - the warning opens on one render and Proceed is a later click.
-          act(() => {
-            result.current.setPendingUnlimitedQuery({ query, tabId });
-            result.current.setUnlimitedWarningOpen(true);
-          });
-          act(() => {
-            result.current.handleUnlimitedQuery();
           });
         },
         cancel: async () => {
@@ -1017,55 +987,5 @@ describe.each(SHELLS)("$name: paging a seeded table end to end (#816)", (shell) 
     expect(tabs[0].isLoadingMore ?? false).toBe(false);
     expect(tabs[0].result!.rows.map((row) => row.id)).toEqual([1, 2, 3]);
     expect(tabs[0].resultQuery).toBe(FORCED);
-  });
-
-  /**
-   * AND ON THE UNLIMITED-WARNING DIALOG'S PROCEED, THE THIRD AND LAST RUN ENTRY POINT.
-   *
-   * `handleUnlimitedQuery` is the fourth claim on the tab in the embedded adapter and it
-   * had the same hole. Nothing in `src/` calls `setPendingUnlimitedQuery` or opens the
-   * warning today, in either product, so there is no click to reproduce this from: it is
-   * driven here the way the adapter's own unit tests drive it, by setting the pending
-   * query and then pressing Proceed. A reader should not go hunting for the UI path.
-   *
-   * It is fixed anyway, and asserted anyway, because the hook exports the handler and the
-   * dialog that calls it is already rendered in both products - the day something sets a
-   * pending query, this claim is live, and a rule that holds for three of four entry
-   * points is not a rule (#816).
-   */
-  test("the unlimited dialog's Proceed takes the paging flag over too", async () => {
-    const STATEMENT = "SELECT * FROM orders ORDER BY id";
-    const UNBOUNDED = "SELECT id, label FROM orders WHERE id <= 3 ORDER BY id";
-    const { tabs, setTabs } = mutableTabs([makeTab()]);
-    const hook = shell.mount(tabs, setTabs);
-
-    await hook.run(STATEMENT, { limit: PAGE_SIZE });
-    await waitFor(() => expect(tabs[0].result?.rows).toHaveLength(PAGE_SIZE));
-
-    const releasePage = holdTheNextPage();
-    hook.startLoadMore();
-    await waitFor(() => expect(tabs[0].isLoadingMore).toBe(true));
-
-    const releaseRun = holdTheNextRun();
-    hook.startUnlimited(UNBOUNDED, "tab-1");
-    await waitFor(() => expect(tabs[0].isExecuting).toBe(true));
-
-    expect(tabs[0].isLoadingMore ?? false).toBe(false);
-
-    await act(async () => {
-      releasePage();
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
-    expect(tabs[0].isExecuting).toBe(true);
-    expect(tabs[0].isLoadingMore ?? false).toBe(false);
-
-    await act(async () => {
-      releaseRun();
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
-    expect(tabs[0].isExecuting ?? false).toBe(false);
-    expect(tabs[0].isLoadingMore ?? false).toBe(false);
-    expect(tabs[0].result!.rows.map((row) => row.id)).toEqual([1, 2, 3]);
-    expect(tabs[0].resultQuery).toBe(UNBOUNDED);
   });
 });

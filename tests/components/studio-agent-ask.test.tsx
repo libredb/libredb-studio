@@ -162,9 +162,6 @@ mock.module("@/hooks/use-query-execution", () => ({
     proceedSafetyCheck: mock(() => {}),
     safetyCheckQuery: null,
     setSafetyCheckQuery: mock(() => {}),
-    unlimitedWarningOpen: false,
-    setUnlimitedWarningOpen: mock(() => {}),
-    handleUnlimitedQuery: mock(() => {}),
     handleLoadMore: mock(() => {}),
   })),
 }));

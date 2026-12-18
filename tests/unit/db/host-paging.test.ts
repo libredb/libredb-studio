@@ -58,7 +58,7 @@ describe("the host's page writer", () => {
     // The bound goes before a trailing comment and a terminator, which stay as written.
     expect(written("SELECT * FROM t -- note").query).toBe("SELECT * FROM t LIMIT 500 -- note");
     expect(written("SELECT * FROM t;").query).toBe("SELECT * FROM t LIMIT 500;");
-    // Load All is a page of 100,000 rows written the same way.
+    // An unbounded page (`unlimited`) is a page of 100,000 rows written the same way.
     expect(written("SELECT * FROM t", { unlimited: true, limit: 5 })).toEqual({
       query: "SELECT * FROM t LIMIT 100000",
       wasLimited: true,
