@@ -1624,8 +1624,9 @@ export interface ProviderCapabilities {
    * container holding nothing.
    *
    * Read it through `acceptedContainerShapes()` in `src/lib/db/object-kinds.ts` and never
-   * directly, so the provider's own refusal (`assertContainerPathShape`) and the HTTP object routes
-   * in `src/lib/api/object-route.ts` apply one rule to one declaration. It governs an address, the
+   * directly, as the HTTP object routes in `src/lib/api/object-route.ts` do; the host core's tree
+   * request check (`checkTreeRequest` in `treeCall`, src/lib/provider-host/core/objects.ts) refuses a
+   * path the object model does not state for every caller. It governs an address, the
    * `container` a count or a listing names; the `parent` a container listing starts from is a tree
    * cursor and keeps the depth ceiling on every engine.
    *
@@ -1946,51 +1947,6 @@ export interface ReadOnlyStatementBudget {
 }
 
 /**
- * What the agent's catalog read asks of `readCatalogReadOnly`: one container's objects, or one object's description.
- */
-export interface ReadOnlyCatalogSelector {
-  /**
-   * The container to read. Absent or empty reads the container the provider is bound to, so the agent layer never
-   * guesses one; a container the provider is not bound to is refused, never read.
-   */
-  readonly container?: string;
-  /**
-   * One object in the container, by the name the engine holds it under, taken whole and never split on a separator
-   * (a document collection may be named `fs.files`). Absent lists the container's objects.
-   */
-  readonly object?: string;
-}
-
-/**
- * What `readCatalogReadOnly` answers. `container` is the container actually read: an absent or empty selector container
- * resolves to the bound one. A listed object's `kind`, and a described one's `objectKind`, are ids of the provider's
- * declared object kinds, as the engine's own catalog classifies the object, so a view is never described as the
- * collection underneath it.
- *
- * `described` carries both halves, columns and indexes, so the caller presents whichever one it was asked for and
- * neither is ever answered empty for not having been read. Its columns are inferred from a sample of the object's own
- * records, because an engine answering this read declares no columns, and `sampled` is how many records that sample
- * held: no columns with `sampled: 0` is an object whose sample held nothing. `not-found` is the only answer for an
- * object the container does not hold.
- */
-export type ReadOnlyCatalogReading =
-  | {
-      readonly kind: "listed";
-      readonly container: string;
-      readonly objects: readonly { readonly name: string; readonly kind: string }[];
-    }
-  | {
-      readonly kind: "described";
-      readonly container: string;
-      readonly object: string;
-      readonly objectKind: string;
-      readonly columns: readonly { readonly name: string; readonly type: string }[];
-      readonly indexes: readonly { readonly name: string; readonly columns: readonly string[] }[];
-      readonly sampled: number;
-    }
-  | { readonly kind: "not-found"; readonly container: string; readonly object: string };
-
-/**
  * What the caller wants out of the one statement it is sending: the statement's own
  * result, or the engine's ESTIMATE of how it would be run.
  *
@@ -2204,7 +2160,7 @@ export interface DatabaseProvider {
    * provider types that lack it rather than falling back to `query()` (fail closed).
    *
    * Implementing it is required and never sufficient: the acquisition and the core read path
-   * (`runReadOnlyReading`) also require the engine on Studio's review record
+   * (`runReadOnlyPage` in src/lib/api/read-only-execute.ts) also require the engine on Studio's review record
    * (the `agentExecution` grant of its engine record, `assertStatementsReviewed`), and refuse one off it by name with
    * `PROFILE_ENGINE_NOT_REVIEWED` before this method is reached.
    */
@@ -2213,17 +2169,6 @@ export interface DatabaseProvider {
     budget: ReadOnlyStatementBudget,
     mode?: ReadOnlyStatementMode,
   ): Promise<QueryResult>;
-
-  /**
-   * One container's objects, or one object's columns and indexes, for the agent's catalog read on an engine whose
-   * catalog is not a statement the agent composes (`inspect_schema`). Optional: only a provider whose agent catalog
-   * read needs it has it, and it answers only where `queryReadOnly` on the same provider would, bounded by `budget`
-   * as `queryReadOnly` is. The editor's `listObjects` and `describeObject` are unchanged by it.
-   */
-  readCatalogReadOnly?(
-    selector: ReadOnlyCatalogSelector,
-    budget: ReadOnlyStatementBudget,
-  ): Promise<ReadOnlyCatalogReading>;
 
   /**
    * End a transaction that a statement run through `query()` left open on the session

@@ -27,7 +27,6 @@ const DATABASE_PROVIDER_MEMBERS: readonly string[] = [
   "isConnected",
   "query",
   "queryReadOnly",
-  "readCatalogReadOnly",
   "endOpenQueryTransaction",
   "listContainers",
   "inventoryNeedsConfiguration",

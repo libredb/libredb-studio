@@ -14,10 +14,6 @@ import ts from "@typescript/typescript6";
  * alias begins. `runReadOnlyStatement`, MCP's own reader until its statements moved onto the host core, is declared by
  * no module.
  *
- * The agent's other budgeted read, the catalog read `readCatalogReadOnly`, is held the same way: it may be read only
- * in the one agent function that hands it to `runReadOnlyReading`, so a second caller cannot skip core's
- * row, byte and time check either.
- *
  * The same paths never fall back to the writable path: under the agent, hand-over and MCP sources no function calls a
  * method named `query`. There the rule counts calls, since other objects on those paths carry a plain `query` field.
  * The one plain statement on those paths is the statistics read's, which sends a statement the statement guard has
@@ -30,7 +26,6 @@ import ts from "@typescript/typescript6";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const SOURCE_ROOTS = ["src", join("vscode-extension", "src")];
-const CORE_CALLER = join("src", "lib", "db", "operations", "read-only-statement.ts");
 /** The published library's session-backed provider, whose read-only statements run through the same facade. */
 const SESSION_BACKED_PROVIDER = join("src", "lib", "provider-host", "session-backed-provider.ts");
 /** The agent reading facade, which reads the review record before it reads the host core or calls a package. */
@@ -44,13 +39,6 @@ const AGENT_AND_MCP_SOURCES = [
   join("src", "app", "api", "mcp"),
 ];
 const STATISTICS_READ = "readStatisticsForGrounding";
-const CORE_READING = "runReadOnlyReading";
-/**
- * Each budgeted read that is not a statement, and the one function that reads it, or none:
- * `readCatalogReadOnly`'s one reader, MongoDB's agent catalog tool, left with MongoDB's move into its provider package,
- * so no module reads it.
- */
-const BUDGETED_READS = [{ method: "readCatalogReadOnly", file: null, caller: null }] as const;
 
 function sourceFiles(directory: string): string[] {
   const found: string[] = [];
@@ -215,57 +203,6 @@ function queryReadOnlyUses(file: string, text: string): Finding[] {
   return memberReads(file, text, "queryReadOnly").filter((finding) => !finding.typeofTest);
 }
 
-/** Whether `node` is a function: a declaration, an expression, an arrow or a method. */
-function isFunctionLike(node: ts.Node): boolean {
-  return (
-    ts.isFunctionDeclaration(node) ||
-    ts.isFunctionExpression(node) ||
-    ts.isArrowFunction(node) ||
-    ts.isMethodDeclaration(node)
-  );
-}
-
-/** Whether `node` contains a call of the function named `name`. */
-function callsFunction(node: ts.Node, name: string): boolean {
-  if (
-    ts.isCallExpression(node) &&
-    ts.isIdentifier(inner(node.expression)) &&
-    (inner(node.expression) as ts.Identifier).text === name
-  ) {
-    return true;
-  }
-  return ts.forEachChild(node, (child) => callsFunction(child, name) || undefined) === true;
-}
-
-interface BudgetedReadUse {
-  readonly file: string;
-  readonly declaration: string;
-  readonly functions: readonly string[];
-  /** Whether the innermost function around the read also calls `runReadOnlyReading`. */
-  readonly heldByCore: boolean;
-}
-
-/** The reads of a member called `name` that are more than a test of whether it exists. */
-function budgetedReadUses(file: string, text: string, name: string): BudgetedReadUse[] {
-  const source = parse(file, text);
-  const found: BudgetedReadUse[] = [];
-  const visit = (node: ts.Node) => {
-    if (readsMember(node, name) && !ts.isTypeOfExpression(outer(node))) {
-      let scope: ts.Node | undefined = node.parent;
-      while (scope !== undefined && !isFunctionLike(scope)) scope = scope.parent;
-      found.push({
-        file,
-        declaration: enclosingDeclaration(node),
-        functions: enclosingFunctions(node),
-        heldByCore: scope !== undefined && callsFunction(scope, CORE_READING),
-      });
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return found;
-}
-
 /** The calls of a method named `query`. */
 function queryCalls(file: string, text: string): Finding[] {
   return memberReads(file, text, "query").filter((finding) => finding.called);
@@ -307,32 +244,6 @@ describe("the protected read path", () => {
     expect(outside.length).toBeGreaterThan(0);
     const uses = outside.flatMap((file) => queryReadOnlyUses(file, readFileSync(join(ROOT, file), "utf8")));
     expect(uses.map(label)).toEqual([]);
-  }, 60_000);
-
-  test("the scan finds a budgeted read outside the function that hands it to runReadOnlyReading", () => {
-    const planted = [
-      "function held(p) { const read = p.readCatalogReadOnly; return runReadOnlyReading({ read: () => read.call(p) }); }",
-      "function direct(p) { return p.readCatalogReadOnly(input, budget); }",
-      "function tested(p) { return typeof p.readCatalogReadOnly === 'function'; }",
-      "/** p.readCatalogReadOnly(input, budget) */",
-    ].join("\n");
-    expect(
-      budgetedReadUses("planted.ts", planted, "readCatalogReadOnly").map((use) => [use.declaration, use.heldByCore]),
-    ).toEqual([
-      ["held", true],
-      ["direct", false],
-    ]);
-  });
-
-  test("no module reads readCatalogReadOnly except to hand it to runReadOnlyReading", () => {
-    const outside = SOURCE_ROOTS.flatMap(sourceFiles);
-    expect(outside.length).toBeGreaterThan(0);
-    for (const { method, file, caller } of BUDGETED_READS) {
-      const uses = outside.flatMap((each) => budgetedReadUses(each, readFileSync(join(ROOT, each), "utf8"), method));
-      expect(uses.map((use) => `${use.file} in ${use.functions.at(-1)}, held by core: ${use.heldByCore}`)).toEqual(
-        file === null ? [] : [`${file} in ${caller}, held by core: true`],
-      );
-    }
   }, 60_000);
 
   test("the scan finds a query() call, and not a comment that names one", () => {
@@ -869,14 +780,5 @@ describe("the review record gates the protected read path", () => {
   test("getOrCreateReadOnlyStatementSession reads the review record before it opens a package's session", () => {
     const body = declaredFunction(FACTORY, PACKAGE_SESSION_OPENER);
     expect(gatedBefore(body, REVIEW_GATE, ["openPackageEntry"])).toEqual({ openPackageEntry: "gated" });
-  });
-
-  test("runReadOnlyReading reads the review record before it makes the read", () => {
-    const body = declaredFunction(CORE_CALLER, CORE_READING);
-    expect(gatedBefore(body, REVIEW_GATE, ["assertReadOnlyBudget", "call.read", "call.holdUntilSettled"])).toEqual({
-      assertReadOnlyBudget: "gated",
-      "call.read": "gated",
-      "call.holdUntilSettled": "gated",
-    });
   });
 });

@@ -19,7 +19,7 @@ import { QueryError } from "./errors";
  * It is also the largest delay `setTimeout` accepts (a larger one fires after
  * 1 ms) and the largest server-side time limit a document engine takes, so a provider that arms its
  * own timer past the budget clamps it here. */
-export const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
+const MAX_STATEMENT_TIMEOUT_MS = 2_147_483_647;
 
 export function assertReadOnlyBudget(budget: ReadOnlyStatementBudget, provider: string | undefined): void {
   const fields: Array<[name: string, value: unknown, max: number]> = [

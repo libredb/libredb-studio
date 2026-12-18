@@ -382,14 +382,11 @@ describe("who wrote a refusal", () => {
     }
   });
 
-  test("the core read path constructs no plain QueryError, and its row, byte and time refusals are Studio's own", () => {
+  test("the core read path constructs no plain QueryError, and its row and byte refusals are Studio's own", () => {
     const corePath = (file: { file: string }) => file.file === READ_ONLY_STATEMENT;
     expect(constructed("QueryError", corePath)).toEqual([]);
     expect(constructed("StudioRowBudgetRefusal", corePath)).toEqual([`${READ_ONLY_STATEMENT}: sharedRowRefusal`]);
     expect(constructed("StudioByteBudgetRefusal", corePath)).toEqual([`${READ_ONLY_STATEMENT}: sharedByteRefusal`]);
-    expect(constructed("StudioTimeBudgetRefusal", corePath)).toEqual([
-      `${READ_ONLY_STATEMENT}: withinStatementTimeout`,
-    ]);
   });
 
   test("the agent tool layer constructs a TimeoutError only as Studio's own", () => {
@@ -485,7 +482,6 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [api("runs", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "connectionTextScrub"],
   [api("runs", "[runId]", "handover", "route.ts"), "POST", "withScrubbedWarnings"],
-  [join("src", "lib", "db", "operations", "read-only-statement.ts"), "logLateSettlement", "scrubProviderText"],
   [mcp("context.ts"), "mcpTextScrub", "connectionTextScrub"],
   [mcp("output.ts"), "engineMessage", "scrubProviderText"],
   [mcp("tools", "run-statement.ts"), "execute", "textScrub"],

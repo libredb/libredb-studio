@@ -975,9 +975,10 @@ export type EngineGrants = EngineGrant & {
    * Studio's grant of agent execution: whether agent mode executes statements on the engine itself. Every agent and MCP
    * statement gate reads it at run time, and an engine it does not grant is refused by name whatever its provider
    * implements: the start of a statement-sending agent run (`workflowAvailability`, src/lib/agent/agent-manifest.ts),
-   * the factory's `agent-read-only` and `agent-handover` acquisition and the core read path every agent, hand-over and
-   * MCP read-only statement passes (`runReadOnlyReading`; plan mode's statistics read under `agent-operations` does
-   * not), both through `assertStatementsReviewed` (src/lib/db/statement-review.ts, `PROFILE_ENGINE_NOT_REVIEWED`), and
+   * the factory's `agent-read-only` and `agent-handover` acquisition, the core read path every agent, hand-over and
+   * MCP read-only statement passes (`runReadOnlyPage` in src/lib/api/read-only-execute.ts) and plan mode's statistics
+   * read (`readStatisticsForGrounding`), all through `assertStatementsReviewed` (src/lib/db/statement-review.ts,
+   * `PROFILE_ENGINE_NOT_REVIEWED`), and
    * MCP's served set (src/lib/mcp/tools/served-engines.ts). A provider's read-only statement path is a second
    * precondition, required and never enough: a granted engine whose provider has no `queryReadOnly` is still refused
    * `PROFILE_UNSUPPORTED_BY_PROVIDER`. Each engine's boundary is its row's `reasons.agentExecution` note, where one is
