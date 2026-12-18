@@ -42,7 +42,6 @@ export interface QueryExecutionOptions {
   catalog?: string;
   limit?: number;
   offset?: number;
-  unlimited?: boolean;
   skipSafety?: boolean;
   /**
    * Values for the statement's positional placeholders, bound by the driver
@@ -418,11 +417,6 @@ export function useQueryExecution({
       ),
     [openSafetyCheck, activeConnection],
   );
-  const [unlimitedWarningOpen, setUnlimitedWarningOpen] = useState(false);
-  const [pendingUnlimitedQuery, setPendingUnlimitedQuery] = useState<{
-    query: string;
-    tabId: string;
-  } | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
   const [bottomPanelMode, setBottomPanelMode] = useState<BottomPanelMode>("results");
 
@@ -577,7 +571,7 @@ export function useQueryExecution({
       }
 
       // Options extraction
-      const { limit = DEFAULT_QUERY_LIMIT, offset = 0, unlimited = false, params } = executionOptions || {};
+      const { limit = DEFAULT_QUERY_LIMIT, offset = 0, params } = executionOptions || {};
 
       // isLoadingMore flag
       const isLoadMore = offset > 0;
@@ -854,13 +848,13 @@ export function useQueryExecution({
               // without values must stay a request without a `params` key (#290).
               ...(params && { params }),
               ...(useTransaction
-                ? { action: "query", sql: queryToExecute, options: { limit, offset, unlimited } }
+                ? { action: "query", sql: queryToExecute, options: { limit, offset } }
                 : {
                     // The user's own statement, always: an explain run asks for a
                     // plan of it with `explain`, and the connected provider builds
                     // the EXPLAIN on the server (#574).
                     sql: queryToExecute,
-                    options: isExplain ? {} : { limit, offset, unlimited },
+                    options: isExplain ? {} : { limit, offset },
                     ...(isExplain && { explain: { mode: "analyze" } }),
                     queryId,
                   }),
@@ -1592,16 +1586,6 @@ export function useQueryExecution({
     });
   }, [currentTab, executeQuery]);
 
-  // Unlimited query handler
-  const handleUnlimitedQuery = useCallback(() => {
-    if (!pendingUnlimitedQuery) return;
-
-    executeQuery(pendingUnlimitedQuery.query, pendingUnlimitedQuery.tabId, false, { unlimited: true });
-
-    setUnlimitedWarningOpen(false);
-    setPendingUnlimitedQuery(null);
-  }, [pendingUnlimitedQuery, executeQuery]);
-
   // Listen for execute-query custom events (from command palette etc.)
   useEffect(() => {
     const handleExecuteQueryEvent = (e: Event) => {
@@ -1621,14 +1605,9 @@ export function useQueryExecution({
     executeHandedOverStatement,
     cancelQuery,
     handleLoadMore,
-    handleUnlimitedQuery,
     safetyCheckQuery: safetyCheck?.query ?? null,
     safetyCheckTypedConfirmation: safetyCheck?.typedConfirmation,
     setSafetyCheckQuery,
-    unlimitedWarningOpen,
-    setUnlimitedWarningOpen,
-    pendingUnlimitedQuery,
-    setPendingUnlimitedQuery,
     historyKey,
     bottomPanelMode,
     setBottomPanelMode,

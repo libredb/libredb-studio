@@ -950,7 +950,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(executeRequests(seen)).toHaveLength(3);
   });
 
-  test("Load All on a host-paged package engine is one page of 100,000 rows", async () => {
+  test("an unbounded page (options.unlimited) on a host-paged package engine is one page of 100,000 rows", async () => {
     const seen = hostPagedHooks(3);
     const { status, body } = await post({
       connection: connectionOf(HOST_PAGED),
@@ -1937,7 +1937,7 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
       expect(names(seen)).toEqual([]);
     }
 
-    // A Load More and a Load All on the host-paged engine are still written by Studio: only a plan is composed.
+    // A Load More and an unbounded page on the host-paged engine are still written by Studio: only a plan is composed.
     const paged = hooksFor(PLAN_PAGED);
     await post({ connection: connectionOf(PLAN_PAGED), sql: "SELECT * FROM t", options: { limit: 2 } });
     await post({ connection: connectionOf(PLAN_PAGED), sql: "SELECT * FROM t", options: { unlimited: true } });

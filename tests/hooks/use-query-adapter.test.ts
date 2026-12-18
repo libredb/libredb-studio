@@ -301,34 +301,6 @@ describe("useQueryAdapter", () => {
     expect(tabs[0].result?.vectorColumns).toEqual(pageColumns);
   });
 
-  test("handleUnlimitedQuery carries the vector columns, and the warnings and declared types it used to drop", async () => {
-    const targetTab = makeTab();
-    const { tabs, setTabs } = createMutableTabs([targetTab]);
-    const onQueryExecute = mock(() =>
-      Promise.resolve(
-        makeQueryResult({
-          vectorColumns: VECTOR_COLUMNS,
-          warnings: [{ message: "truncated" }],
-          columns: [{ name: "id", type: "INTEGER" }],
-        }),
-      ),
-    );
-    const params = makeHookParams({ onQueryExecute, tabs, setTabs, currentTab: targetTab });
-    const { result } = renderHook(() => useQueryAdapter(params));
-
-    act(() => {
-      result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM big", tabId: "tab-1" });
-    });
-    await act(async () => {
-      result.current.handleUnlimitedQuery();
-      await new Promise((r) => setTimeout(r, 10));
-    });
-
-    expect(tabs[0].result?.vectorColumns).toEqual(VECTOR_COLUMNS);
-    expect(tabs[0].result?.warnings).toEqual([{ message: "truncated" }]);
-    expect(tabs[0].result?.columnTypes).toEqual({ id: "INTEGER" });
-  });
-
   test("a result that declares no vector column leaves the field absent, never an empty object", async () => {
     const params = makeHookParams();
     const { result } = renderHook(() => useQueryAdapter(params as never));
@@ -1261,32 +1233,6 @@ describe("useQueryAdapter", () => {
       expect(tabs[0].runError).toBeUndefined();
       expect(tabs[0].result?.rows).toHaveLength(2);
     });
-
-    test("on handleUnlimitedQuery, and the next success clears it", async () => {
-      const tab = shownTab();
-      const { tabs, setTabs } = createMutableTabs([tab]);
-      const params = makeHookParams({ onQueryExecute: hostRefusingTypos(), tabs, setTabs, currentTab: tab });
-      const { result } = renderHook(() => useQueryAdapter(params));
-
-      act(() => {
-        result.current.setPendingUnlimitedQuery({ query: "SELEC * FROM x", tabId: "tab-1" });
-      });
-      await act(async () => {
-        result.current.handleUnlimitedQuery();
-        await new Promise((r) => setTimeout(r, 10));
-      });
-      expectFailureShown(tabs[0]);
-
-      act(() => {
-        result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM users", tabId: "tab-1" });
-      });
-      await act(async () => {
-        result.current.handleUnlimitedQuery();
-        await new Promise((r) => setTimeout(r, 10));
-      });
-      expect(tabs[0].runError).toBeUndefined();
-      expect(tabs[0].result?.rows).toHaveLength(2);
-    });
   });
 
   /**
@@ -1336,34 +1282,6 @@ describe("useQueryAdapter", () => {
 
       act(() => {
         result.current.forceExecuteQuery("DELETE FROM users");
-      });
-      act(() => {
-        result.current.cancelQuery();
-      });
-
-      expect(tabs[0].isExecuting).toBe(false);
-      expect(tabs[0].runError).toBeUndefined();
-    });
-
-    test("on handleUnlimitedQuery", async () => {
-      const { tabs, setTabs } = createMutableTabs([makeTab()]);
-      const params = makeHookParams({ onQueryExecute: hostThatHangs(), tabs, setTabs, currentTab: tabs[0] });
-      const { result } = renderHook(() => useQueryAdapter(params));
-
-      act(() => {
-        result.current.setPendingUnlimitedQuery({ query: "SELEC * FROM x", tabId: "tab-1" });
-      });
-      await act(async () => {
-        result.current.handleUnlimitedQuery();
-        await new Promise((r) => setTimeout(r, 10));
-      });
-      expect(tabs[0].runError).toBe('near "SELEC": syntax error');
-
-      act(() => {
-        result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM users", tabId: "tab-1" });
-      });
-      act(() => {
-        result.current.handleUnlimitedQuery();
       });
       act(() => {
         result.current.cancelQuery();
@@ -1436,106 +1354,6 @@ describe("useQueryAdapter", () => {
     expect(onQueryExecute).toHaveBeenCalledWith("conn-1", "SELECT * FROM users", { limit: 50 });
   });
 
-  // ── handleUnlimitedQuery guards ─────────────────────────────────────────────
-
-  test("handleUnlimitedQuery no-ops without a pending query", () => {
-    const params = makeHookParams();
-
-    const { result } = renderHook(() => useQueryAdapter(params));
-
-    act(() => {
-      result.current.handleUnlimitedQuery();
-    });
-
-    expect(params.onQueryExecute).not.toHaveBeenCalled();
-  });
-
-  test("handleUnlimitedQuery no-ops without a connection", () => {
-    const params = makeHookParams({ activeConnection: null });
-
-    const { result } = renderHook(() => useQueryAdapter(params));
-
-    act(() => {
-      result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM big", tabId: "tab-1" });
-    });
-
-    act(() => {
-      result.current.handleUnlimitedQuery();
-    });
-
-    expect(params.onQueryExecute).not.toHaveBeenCalled();
-  });
-
-  // ── handleUnlimitedQuery success path ───────────────────────────────────────
-
-  test("handleUnlimitedQuery executes with unlimited flag and updates the target tab", async () => {
-    const targetTab = makeTab();
-    const otherTab = makeTab({ id: "tab-2", name: "Query 2" });
-    const { tabs, setTabs } = createMutableTabs([targetTab, otherTab]);
-    const queryResult = makeQueryResult();
-    const onQueryExecute = mock(() => Promise.resolve(queryResult));
-
-    const params = makeHookParams({
-      onQueryExecute,
-      tabs,
-      setTabs,
-      currentTab: targetTab,
-    });
-
-    const { result } = renderHook(() => useQueryAdapter(params));
-
-    act(() => {
-      result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM big", tabId: "tab-1" });
-      result.current.setUnlimitedWarningOpen(true);
-    });
-
-    await act(async () => {
-      result.current.handleUnlimitedQuery();
-      await new Promise((r) => setTimeout(r, 10));
-    });
-
-    expect(onQueryExecute).toHaveBeenCalledWith("conn-1", "SELECT * FROM big", { unlimited: true });
-    expect(tabs[0].result).not.toBeNull();
-    expect(tabs[0].result!.rows).toEqual(queryResult.rows);
-    expect(tabs[0].isExecuting).toBe(false);
-    expect(tabs[1].result).toBeNull();
-    expect(result.current.unlimitedWarningOpen).toBe(false);
-    expect(result.current.pendingUnlimitedQuery).toBeNull();
-    expect(result.current.historyKey).toBe(1);
-  });
-
-  // ── handleUnlimitedQuery error handling ─────────────────────────────────────
-
-  test("handleUnlimitedQuery error resets executing state and toasts", async () => {
-    const targetTab = makeTab();
-    const otherTab = makeTab({ id: "tab-2", name: "Query 2" });
-    const { tabs, setTabs } = createMutableTabs([targetTab, otherTab]);
-    const onQueryExecute = mock(() => Promise.reject(new Error("out of memory")));
-
-    const params = makeHookParams({
-      onQueryExecute,
-      tabs,
-      setTabs,
-      currentTab: targetTab,
-    });
-
-    const { result } = renderHook(() => useQueryAdapter(params));
-
-    act(() => {
-      result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM big", tabId: "tab-1" });
-    });
-
-    await act(async () => {
-      result.current.handleUnlimitedQuery();
-      await new Promise((r) => setTimeout(r, 10));
-    });
-
-    expect(tabs[0].isExecuting).toBe(false);
-    expect(tabs[1].result).toBeNull();
-    expect(mockToastError).toHaveBeenCalled();
-    expect(result.current.pendingUnlimitedQuery).toBeNull();
-  });
-
   // ── The one-shot star invitation exists in the embedded mode too ───────────
   //
   // The embedded workspace does NOT run `useQueryExecution`; it runs this
@@ -1603,24 +1421,6 @@ describe("useQueryAdapter", () => {
       expect(localStorage.getItem(COUNT_KEY)).toBe("1");
     });
 
-    test("handleUnlimitedQuery counts the confirmed unlimited run", async () => {
-      const targetTab = makeTab();
-      const { tabs, setTabs } = createMutableTabs([targetTab]);
-      const params = makeHookParams({ tabs, setTabs, currentTab: targetTab });
-      const { result } = renderHook(() => useQueryAdapter(params as never));
-
-      act(() => {
-        result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM big", tabId: "tab-1" });
-      });
-
-      await act(async () => {
-        result.current.handleUnlimitedQuery();
-        await new Promise((r) => setTimeout(r, 10));
-      });
-
-      expect(localStorage.getItem(COUNT_KEY)).toBe("1");
-    });
-
     test("a load-more page is not a query the user ran", async () => {
       localStorage.setItem(COUNT_KEY, "9");
       const tabWithResults = makeTab({
@@ -1675,20 +1475,6 @@ describe("useQueryAdapter", () => {
     });
 
     expect(params.tabs[0].resultQuery).toBe("DELETE FROM users WHERE id = 1");
-  });
-
-  test("records it on the unlimited-run path too", async () => {
-    const params = makeHookParams();
-    const { result } = renderHook(() => useQueryAdapter(params as never));
-
-    act(() => {
-      result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM users", tabId: "tab-1" });
-    });
-    await act(async () => {
-      result.current.handleUnlimitedQuery();
-    });
-
-    expect(params.tabs[0].resultQuery).toBe("SELECT * FROM users");
   });
 
   test("Load More pages that statement, not whatever has been typed since", async () => {
@@ -1796,20 +1582,6 @@ describe("a statement the connection type's editor refuses", () => {
       result.current.forceExecuteQuery(REFUSED);
     });
     expectRefused(tabs, onQueryExecute);
-  });
-
-  test("the unlimited run hands the host nothing and closes its dialog", async () => {
-    const { result, tabs, onQueryExecute } = mount();
-    await act(async () => {
-      result.current.setUnlimitedWarningOpen(true);
-      result.current.setPendingUnlimitedQuery({ query: REFUSED, tabId: "tab-1" });
-    });
-    await act(async () => {
-      result.current.handleUnlimitedQuery();
-    });
-    expectRefused(tabs, onQueryExecute);
-    expect(result.current.unlimitedWarningOpen).toBe(false);
-    expect(result.current.pendingUnlimitedQuery).toBeNull();
   });
 
   test("Load More refuses the statement it pages", async () => {
@@ -2083,7 +1855,7 @@ describe("the host's statement verdict on an engine whose package reads its conf
     expect(tabs[0].resultQuery).toBe(ASKED);
   });
 
-  test("the verdict is asked once at Run, with the open connection's id and the statement, and never on Proceed, a later page or an unlimited run", async () => {
+  test("the verdict is asked once at Run, with the open connection's id and the statement, and never on Proceed or a later page", async () => {
     const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
     const paged = makeTab({
       query: ADMITTED,
@@ -2118,18 +1890,11 @@ describe("the host's statement verdict on an engine whose package reads its conf
     await act(async () => {
       result.current.handleLoadMore();
     });
-    await act(async () => {
-      result.current.setPendingUnlimitedQuery({ query: ADMITTED, tabId: "tab-1" });
-    });
-    await act(async () => {
-      result.current.handleUnlimitedQuery();
-    });
 
     expect(onQueryExecute.mock.calls).toEqual([
       [connection.id, ADMITTED, { limit: 50 }],
       [connection.id, ASKED],
       [connection.id, ADMITTED, { limit: 1, offset: 1 }],
-      [connection.id, ADMITTED, { unlimited: true }],
     ]);
     expect(verdict).toHaveBeenCalledTimes(2);
   });

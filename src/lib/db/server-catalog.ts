@@ -355,9 +355,9 @@ export interface EngineOffers {
    */
   readonly database: boolean;
   /**
-   * An unbounded page (`options.unlimited`), which Load All asks for: the page Studio writes where its record states
-   * `paging` and its execute
-   * serves the editor's session; any other package engine's session is sent a bounded page.
+   * An unbounded page (`options.unlimited` of the query, multi-query and transaction routes): the page Studio writes
+   * where its record states `paging` and its execute serves the editor's session; any other package engine's session is
+   * sent a bounded page.
    */
   readonly unboundedPage: boolean;
   /** An SSH tunnel core opens for the connection. */

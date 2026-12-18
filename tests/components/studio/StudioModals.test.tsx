@@ -73,9 +73,6 @@ function renderModals(
       testDataPath={null}
       onCloseTestData={noop}
       onExecuteTestData={noop}
-      unlimitedWarningOpen={false}
-      onUnlimitedWarningChange={noop}
-      onLoadAll={noop}
       {...overrides}
     />,
     { catalog },

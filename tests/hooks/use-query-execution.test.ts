@@ -2053,28 +2053,6 @@ describe("useQueryExecution", () => {
     expect(result.current.safetyCheckQuery).toBeNull();
   });
 
-  // ── unlimitedWarningOpen is false initially ────────────────────────────────
-
-  test("unlimitedWarningOpen is false initially", () => {
-    mockGlobalFetch({});
-    const params = createDefaultParams();
-
-    const { result } = renderHook(() => useQueryExecution(params));
-
-    expect(result.current.unlimitedWarningOpen).toBe(false);
-  });
-
-  // ── pendingUnlimitedQuery is null initially ────────────────────────────────
-
-  test("pendingUnlimitedQuery is null initially", () => {
-    mockGlobalFetch({});
-    const params = createDefaultParams();
-
-    const { result } = renderHook(() => useQueryExecution(params));
-
-    expect(result.current.pendingUnlimitedQuery).toBeNull();
-  });
-
   // ── executeQuery uses queryEditorRef.getEffectiveQuery when available ──
 
   test("executeQuery uses queryEditorRef.getEffectiveQuery when no override", async () => {
@@ -2695,58 +2673,6 @@ describe("useQueryExecution", () => {
       (call) => typeof call[0] === "string" && call[0].includes("/api/db/query"),
     );
     expect(queryCalls.length).toBe(0);
-  });
-
-  // ── handleUnlimitedQuery executes pending unlimited query ──────────────
-
-  test("handleUnlimitedQuery executes pending unlimited query", async () => {
-    const fetchMock = mockGlobalFetch({
-      "/api/db/query": { ok: true, json: mockQueryResult },
-    });
-    const params = createDefaultParams();
-
-    const { result } = renderHook(() => useQueryExecution(params));
-
-    // Set pending unlimited query
-    act(() => {
-      result.current.setPendingUnlimitedQuery({ query: "SELECT * FROM big_table", tabId: "tab-1" });
-      result.current.setUnlimitedWarningOpen(true);
-    });
-
-    expect(result.current.pendingUnlimitedQuery).not.toBeNull();
-    expect(result.current.unlimitedWarningOpen).toBe(true);
-
-    await act(async () => {
-      result.current.handleUnlimitedQuery();
-    });
-
-    // Should have cleared the pending state
-    expect(result.current.unlimitedWarningOpen).toBe(false);
-    expect(result.current.pendingUnlimitedQuery).toBeNull();
-
-    // Should have called query API with unlimited flag
-    const queryCall = fetchMock.mock.calls.find(
-      (call) => typeof call[0] === "string" && call[0].includes("/api/db/query"),
-    );
-    expect(queryCall).toBeDefined();
-    const body = JSON.parse(queryCall![1]!.body as string);
-    expect(body.options.unlimited).toBe(true);
-  });
-
-  // ── handleUnlimitedQuery does nothing when no pending query ───────────
-
-  test("handleUnlimitedQuery does nothing when no pending query", async () => {
-    const fetchMock = mockGlobalFetch({});
-    const params = createDefaultParams();
-
-    const { result } = renderHook(() => useQueryExecution(params));
-
-    await act(async () => {
-      result.current.handleUnlimitedQuery();
-    });
-
-    // No fetch calls
-    expect(fetchMock.mock.calls.length).toBe(0);
   });
 
   // ── "Query was cancelled" message handling ─────────────────────────────

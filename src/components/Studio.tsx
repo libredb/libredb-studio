@@ -320,8 +320,8 @@ export default function Studio() {
    *   where the answer lands. `executeQuery` with an override never writes `query`, so nothing is
    *   put on the tab, and `BottomPanel` draws the result below the definition. Gating these would
    *   take away a working action because an unrelated tab happens to be open.
-   * - `QuerySafetyDialog`'s Proceed and the unlimited-rows dialog's Load All continue an execution
-   *   that is already under way, so they are reachable only through something already allowed.
+   * - `QuerySafetyDialog`'s Proceed continues an execution that is already under way, so it is
+   *   reachable only through something already allowed.
    * - the mobile header's `onClearQuery` writes the EMPTY string, which is the value a Source tab
    *   already holds: `openSourceTab` appends with `query: ""` and, with the entry points above
    *   closed, nothing can put a statement there. A gate here would be a line no mutation could
@@ -2005,9 +2005,6 @@ export default function Studio() {
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
         writeTestDataRequest={writeTestDataRequest}
-        unlimitedWarningOpen={queryExec.unlimitedWarningOpen}
-        onUnlimitedWarningChange={queryExec.setUnlimitedWarningOpen}
-        onLoadAll={queryExec.handleUnlimitedQuery}
       />
 
       {/* The standalone-only overlays, in `StudioOverlays`, imported by this shell alone. */}

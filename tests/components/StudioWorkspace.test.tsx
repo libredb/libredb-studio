@@ -79,9 +79,7 @@ const mockProceedSafetyCheck = mock(() => {});
 const mockCancelQuery = mock(() => {});
 const mockSetSafetyCheckQuery = mock(() => {});
 const mockSetBottomPanelMode = mock(() => {});
-const mockHandleUnlimitedQuery = mock(() => {});
 const mockHandleLoadMore = mock(() => {});
-const mockSetUnlimitedWarningOpen = mock(() => {});
 // Toast
 const mockToast = mock((_args?: unknown) => {});
 // URL (for export tests)
@@ -164,13 +162,8 @@ mock.module("@/workspace/hooks/use-query-adapter", () => ({
       proceedSafetyCheck: mockProceedSafetyCheck,
       cancelQuery: mockCancelQuery,
       handleLoadMore: mockHandleLoadMore,
-      handleUnlimitedQuery: mockHandleUnlimitedQuery,
       safetyCheckQuery: null,
       setSafetyCheckQuery: mockSetSafetyCheckQuery,
-      unlimitedWarningOpen: false,
-      setUnlimitedWarningOpen: mockSetUnlimitedWarningOpen,
-      pendingUnlimitedQuery: null,
-      setPendingUnlimitedQuery: mock(() => {}),
       historyKey: 0,
       bottomPanelMode: "results",
       setBottomPanelMode: mockSetBottomPanelMode,
@@ -492,9 +485,7 @@ describe("StudioWorkspace", () => {
     mockCancelQuery.mockClear();
     mockSetSafetyCheckQuery.mockClear();
     mockSetBottomPanelMode.mockClear();
-    mockHandleUnlimitedQuery.mockClear();
     mockHandleLoadMore.mockClear();
-    mockSetUnlimitedWarningOpen.mockClear();
     mockToast.mockClear();
     mockCreateObjectURL.mockClear();
     mockRevokeObjectURL.mockClear();
@@ -1730,17 +1721,6 @@ describe("StudioWorkspace", () => {
     connAdapterOverride = { activeConnection: null };
     renderWorkspace();
     expect(capturedSafetyDialogProps.connectionName).toBeUndefined();
-  });
-
-  // =========================================================================
-  // Unlimited query warning dialog
-  // =========================================================================
-
-  test("unlimited warning dialog renders when open", () => {
-    queryAdapterOverride = { unlimitedWarningOpen: true };
-    const { baseElement } = renderWorkspace();
-    expect(baseElement.textContent).toContain("Load all results?");
-    expect(baseElement.textContent).toContain("Load All");
   });
 
   // =========================================================================

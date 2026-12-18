@@ -84,7 +84,6 @@ const mockExecuteHandedOverStatement = mock(() => {});
 const mockCancelQuery = mock(() => {});
 const mockSetSafetyCheckQuery = mock(() => {});
 const mockSetBottomPanelMode = mock(() => {});
-const mockHandleUnlimitedQuery = mock(() => {});
 const mockHandleLoadMore = mock(() => {});
 // Inline Editing
 const mockSetEditingEnabled = mock(() => {});
@@ -259,9 +258,6 @@ mock.module("@/hooks/use-query-execution", () => ({
     executeHandedOverStatement: mockExecuteHandedOverStatement,
     safetyCheckQuery: null,
     setSafetyCheckQuery: mockSetSafetyCheckQuery,
-    unlimitedWarningOpen: false,
-    setUnlimitedWarningOpen: mock(() => {}),
-    handleUnlimitedQuery: mockHandleUnlimitedQuery,
     handleLoadMore: mockHandleLoadMore,
     ...((capturedQueryExecParams = params), queryExecOverride),
   })),
@@ -682,7 +678,6 @@ describe("Studio", () => {
     mockCancelQuery.mockClear();
     mockSetSafetyCheckQuery.mockClear();
     mockSetBottomPanelMode.mockClear();
-    mockHandleUnlimitedQuery.mockClear();
     mockHandleLoadMore.mockClear();
     mockSetEditingEnabled.mockClear();
     mockHandleCellChange.mockClear();

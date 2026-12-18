@@ -3117,7 +3117,7 @@ describe("a package engine's register row", () => {
     );
     expect(servedRecord("acmeubunreviewed").offers).toBe(servedRecord("acmeubunpaged").offers);
     expect(Object.isFrozen(servedRecord("acmeubpaged").offers)).toBe(true);
-    // Every legacy record offers it: its provider's own prepare writes the page of Load All.
+    // Every legacy record offers it: its provider's own prepare writes the unbounded page.
   });
 
   /**

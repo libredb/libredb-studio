@@ -15,15 +15,6 @@ import { CodeGenerator } from "@/components/CodeGenerator";
 import { TestDataGenerator, type TestDataGeneratorProps } from "@/components/TestDataGenerator";
 import type { TestDataRequestWriter } from "@/lib/test-data/values";
 import { SaveQueryModal } from "@/components/SaveQueryModal";
-import { TriangleAlert } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 
 type SafetyAnalyzer = NonNullable<React.ComponentProps<typeof QuerySafetyDialog>["onAnalyzeSafety"]>;
 
@@ -98,11 +89,6 @@ interface StudioModalsProps {
    * for such an engine.
    */
   writeTestDataRequest?: TestDataRequestWriter;
-
-  // The unlimited-rows warning both shells draw.
-  unlimitedWarningOpen: boolean;
-  onUnlimitedWarningChange: (open: boolean) => void;
-  onLoadAll: () => void;
 }
 
 export function StudioModals({
@@ -137,9 +123,6 @@ export function StudioModals({
   onCloseTestData,
   onExecuteTestData,
   writeTestDataRequest,
-  unlimitedWarningOpen,
-  onUnlimitedWarningChange,
-  onLoadAll,
 }: StudioModalsProps) {
   return (
     <>
@@ -214,37 +197,6 @@ export function StudioModals({
           onExecuteQuery={onExecuteTestData}
         />
       )}
-
-      {/* Unlimited Query Warning */}
-      <AlertDialog open={unlimitedWarningOpen} onOpenChange={onUnlimitedWarningChange}>
-        <AlertDialogContent className="bg-overlay border-hairline max-w-sm p-0 gap-0 overflow-hidden">
-          <div className="px-6 pt-6 pb-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/20 to-red-500/10 flex items-center justify-center shrink-0">
-                <TriangleAlert strokeWidth={1.5} className="w-5 h-5 text-warning" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <AlertDialogTitle className="text-xs font-medium text-fg mb-1">Load all results?</AlertDialogTitle>
-                <AlertDialogDescription className="text-xs text-fg-muted leading-relaxed">
-                  This may slow down your browser. Max <span className="text-fg-tertiary">100K</span> rows will be
-                  loaded.
-                </AlertDialogDescription>
-              </div>
-            </div>
-          </div>
-          <div className="px-6 pb-6 flex gap-2">
-            <AlertDialogCancel className="flex-1 h-9 bg-fill border-0 text-fg-tertiary text-xs font-medium hover:bg-fill-strong hover:text-fg dark:bg-fill dark:hover:bg-fill-strong">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={onLoadAll}
-              className="flex-1 h-9 bg-warning-solid border-0 text-white text-xs font-medium hover:bg-warning-solid-hover"
-            >
-              Load All
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

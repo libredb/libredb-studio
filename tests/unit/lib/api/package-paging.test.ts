@@ -193,7 +193,7 @@ describe("the editor's page on a host-paged package engine", () => {
       { statement: "SELECT * FROM t WHERE n > $1 LIMIT 3", page: { unlimited: true }, params: [7] },
     ]);
 
-    // Load All is one page of 100,000 rows, written the same way.
+    // An unbounded page (`unlimited`) is one page of 100,000 rows, written the same way.
     const big = fakeEngine(HOST_PAGED, 100_002, { cell: () => 1 });
     const all = await editorRun(big, "SELECT * FROM t", { unlimited: true });
     expect(big.requests.map(({ statement }) => statement)).toEqual(["SELECT * FROM t LIMIT 100001"]);

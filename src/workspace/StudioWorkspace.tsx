@@ -1520,9 +1520,6 @@ function StudioWorkspaceView({
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
         writeTestDataRequest={writeTestDataRequest}
-        unlimitedWarningOpen={queryExec.unlimitedWarningOpen}
-        onUnlimitedWarningChange={queryExec.setUnlimitedWarningOpen}
-        onLoadAll={queryExec.handleUnlimitedQuery}
       />
 
       {/*

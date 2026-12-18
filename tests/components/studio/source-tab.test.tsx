@@ -219,9 +219,6 @@ const queryExecutionAnswer = {
   executeHandedOverStatement: mockExecuteHandedOverStatement,
   safetyCheckQuery: null,
   setSafetyCheckQuery: () => {},
-  unlimitedWarningOpen: false,
-  setUnlimitedWarningOpen: () => {},
-  handleUnlimitedQuery: () => {},
   handleLoadMore: () => {},
 };
 
