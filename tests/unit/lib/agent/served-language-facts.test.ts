@@ -42,7 +42,7 @@ import { runHeaderRefusal } from "@/lib/agent/run-ledger-ids";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import {
   AgentLanguageCatalogBootUnfinishedError,
   AgentLanguageCompositionOrderError,

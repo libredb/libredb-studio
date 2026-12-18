@@ -3,7 +3,7 @@
  * refuses anything else through the refusal function the language passes, with the sentence and the place.
  */
 import { describe, expect, test } from "bun:test";
-import { type TaggedJson, type TaggedObject, taggedNumber } from "@/lib/db/console/tagged-json";
+import { type TaggedJson, type TaggedObject, taggedNumber } from "@libredb/provider-sdk/console";
 import { hasValue, isTaggedObject, kindOf, shownText, taggedReaders } from "@libredb/provider-sdk/console";
 
 const object = (entries: Record<string, TaggedJson>): TaggedObject =>

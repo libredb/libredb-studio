@@ -3,10 +3,4 @@
  * re-exported here so Studio's readers keep one import path
  * and compute the answer a provider package built on the same SDK version computes.
  */
-export {
-  checkSparse,
-  type SparseVector,
-  sparseFromCell,
-  sparseFromIndexMap,
-  sparseFromIndicesValues,
-} from "@libredb/provider-sdk/vector";
+export { type SparseVector, sparseFromCell } from "@libredb/provider-sdk/vector";

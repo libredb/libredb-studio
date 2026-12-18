@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { DatabaseConfigError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { parseSavedQueries, type RefusedSavedQuery } from "@/lib/saved-query-import";

@@ -34,7 +34,7 @@ import type { AgentContextSnapshot, AgentInventoryKind, AgentInventoryObject } f
 import { UNTRUSTED_PROVIDER_TEXT_BEGIN, UNTRUSTED_PROVIDER_TEXT_END } from "@/lib/agent/untrusted-content";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { clearProviderCache } from "@/lib/db/factory";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";

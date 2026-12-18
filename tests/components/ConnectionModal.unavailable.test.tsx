@@ -29,7 +29,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import type { DatabaseConnection } from "@/lib/types";
 
 // The library's build carries the packages the distribution lists, PostgreSQL's among them (the type of this file's

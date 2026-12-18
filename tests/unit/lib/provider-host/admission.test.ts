@@ -32,11 +32,11 @@ import {
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
   admitPackage,
-  HOST_CONTRACT,
   hostManifestValidator,
   type PackageAdmission,
   registerAdmission,
 } from "@/lib/provider-host/admission";
+import { HOST_CONTRACT } from "@/lib/provider-host/admission-record";
 import { MANIFEST_FILE_NAME, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import {
   LOADER_REFUSAL_REASONS,

@@ -11,7 +11,7 @@ import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { resolveConnectionCredentials } from "@/lib/seed/credential-resolver";
 import { LiteralSeedEntrySchema, type SeedConnection } from "@/lib/seed/types";
-import { CONNECTION_FIELDS } from "@/lib/storage/connection-secrets";
+import { CONNECTION_FIELDS } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";

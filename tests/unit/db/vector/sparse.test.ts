@@ -3,7 +3,7 @@
  * engine data, over crafted cells. Each engine's captured sparse cells are held by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { taggedNumber, type TaggedObject } from "@/lib/db/console/tagged-json";
+import { taggedNumber, type TaggedObject } from "@libredb/provider-sdk/console";
 import type { VectorRefusal, VectorTarget } from "@libredb/provider-sdk/vector";
 import {
   checkSparse,
@@ -11,7 +11,7 @@ import {
   sparseFromCell,
   sparseFromIndexMap,
   sparseFromIndicesValues,
-} from "@/lib/db/vector/sparse";
+} from "@libredb/provider-sdk/vector";
 import { tagged } from "../../../helpers/vector-fixtures";
 
 const sp: VectorTarget = { name: "sp", kind: "sparse", dtype: "float32", dimension: null };

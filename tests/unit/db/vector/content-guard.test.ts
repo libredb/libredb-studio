@@ -101,38 +101,9 @@ const EXPORTS: Readonly<Record<string, readonly string[]>> = {
     "parseConsole",
     "readConsoleBody",
   ],
-  "src/lib/db/console/tagged-json.ts": [
-    "IntRange",
-    "TaggedFloat",
-    "TaggedInt",
-    "TaggedJson",
-    "TaggedObject",
-    "checkIntRange",
-    "isTaggedFloat",
-    "isTaggedInt",
-    "taggedNumber",
-    "toJsonText",
-  ],
-  "src/lib/db/vector/sparse.ts": [
-    "SparseVector",
-    "checkSparse",
-    "sparseFromCell",
-    "sparseFromIndexMap",
-    "sparseFromIndicesValues",
-  ],
-  "src/lib/db/vector/types.ts": [
-    "CountKind",
-    "ScoreKind",
-    "ScoreSemantics",
-    "SparseEncoding",
-    "VECTOR_DTYPES",
-    "VectorColumn",
-    "VectorDType",
-    "VectorFieldInfo",
-    "VectorIndexKind",
-    "VectorKind",
-    "VectorMetric",
-  ],
+  "src/lib/db/console/tagged-json.ts": ["TaggedObject"],
+  "src/lib/db/vector/sparse.ts": ["SparseVector", "sparseFromCell"],
+  "src/lib/db/vector/types.ts": ["SparseEncoding", "VectorColumn", "VectorDType", "VectorKind"],
   [SERVER_TEXT]: ["secretForms", "serverText"],
 };
 
@@ -297,8 +268,8 @@ describe("planted violations fail by name, and the near misses pass", () => {
     expect(exportFindings(score, `${read(score)}\nexport const oneReader = 1;\n`)).toEqual([
       "exports: src/lib/db/vector/sparse.ts exports oneReader, which this guard's list does not hold",
     ]);
-    expect(exportFindings(score, read(score).replace("  checkSparse,\n", ""))).toEqual([
-      "exports: src/lib/db/vector/sparse.ts no longer exports checkSparse, which this guard's list holds",
+    expect(exportFindings(score, read(score).replace(", sparseFromCell }", " }"))).toEqual([
+      "exports: src/lib/db/vector/sparse.ts no longer exports sparseFromCell, which this guard's list holds",
     ]);
   });
 

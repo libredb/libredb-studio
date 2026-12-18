@@ -50,7 +50,7 @@ import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import { describeRunFailure, foldLedgerEntries } from "@/components/agent/timeline";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { READ_ALLOWANCE_PREFIX } from "@/lib/db/read-allowance";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";

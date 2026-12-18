@@ -32,7 +32,7 @@ import { registerRefusals } from "@/lib/grant-register";
 import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256, languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import {

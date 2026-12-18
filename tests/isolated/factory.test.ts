@@ -46,7 +46,7 @@ import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { DatabaseConnection } from "@/lib/db/types";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import type { SSHTunnelConfig } from "@/lib/types";
 import { setEgressFlag } from "../helpers/egress-flag";
 

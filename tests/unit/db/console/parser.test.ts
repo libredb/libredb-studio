@@ -13,7 +13,7 @@ import {
   parseConsole,
   readConsoleBody,
 } from "@/lib/db/console/parser";
-import { isTaggedFloat, isTaggedInt, toJsonText } from "@/lib/db/console/tagged-json";
+import { isTaggedFloat, isTaggedInt, toJsonText } from "@libredb/provider-sdk/console";
 import {
   GET_POST_STAND_IN,
   GET_POST_STAND_IN_ROUTES,

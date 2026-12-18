@@ -67,14 +67,7 @@ import type { DatabaseConnection } from "@/lib/types";
  *   a value sealed for another place, another connection or an older copy of the list is never stored as its own
  *   ciphertext, and never opened.
  */
-export {
-  CONNECTION_FIELDS,
-  type FieldClass,
-  SECRET_FIELD_MAPS,
-  SSH_TUNNEL_FIELDS,
-  SSL_FIELDS,
-  withoutSecretFields,
-} from "./secret-fields";
+export { type FieldClass, SECRET_FIELD_MAPS } from "./secret-fields";
 
 /** Why a secret value was not handed back: the store's read rule (`RefusalReason`), or one of the rules above. */
 export type OmissionReason = RefusalReason | "mixed" | "not-text" | "unbindable" | "engine-unserved";

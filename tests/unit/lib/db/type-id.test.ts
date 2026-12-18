@@ -4,14 +4,12 @@
  */
 import { describe, expect, test } from "bun:test";
 import { DatabaseConfigError, UnknownProviderError } from "@/lib/db/errors";
+import { quoteTypeId, typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
 import {
   ABSENT_TYPE_SENTENCE,
   MALFORMED_TYPE_SENTENCE,
-  quoteTypeId,
-  typeIdRefusal,
   UNTYPED_CAPABILITIES_SENTENCE,
-  unknownTypeSentence,
-} from "@/lib/db/type-id";
+} from "@/lib/db/type-id-sentences";
 
 describe("typeIdRefusal", () => {
   test.each(["acmefoo", "Postgres", " postgres", "postgres "])(

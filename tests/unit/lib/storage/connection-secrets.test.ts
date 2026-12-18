@@ -1,16 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
-  CONNECTION_FIELDS,
   decryptConnections,
   encryptConnections,
   type FieldClass,
   resealConnections,
-  SSH_TUNNEL_FIELDS,
-  SSL_FIELDS,
   type UnservedValueShape,
-  withoutSecretFields,
 } from "@/lib/storage/connection-secrets";
+import { CONNECTION_FIELDS, SSH_TUNNEL_FIELDS, SSL_FIELDS, withoutSecretFields } from "@/lib/storage/secret-fields";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";

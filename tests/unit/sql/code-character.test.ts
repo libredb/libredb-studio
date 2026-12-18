@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { hasCodeCharacter } from "@/lib/sql/spans";
+import { hasCodeCharacter } from "@libredb/provider-sdk/sql";
 import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
 
 const NBSP = /[\u00A0]/;

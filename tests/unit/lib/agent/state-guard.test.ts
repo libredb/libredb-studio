@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { AgentStateError, assertPersistableState } from "@/lib/agent/state-guard";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
-import * as connectionSecrets from "@/lib/storage/connection-secrets";
+import * as secretFields from "@/lib/storage/secret-fields";
 import { type FieldClass, SECRET_FIELD_MAPS } from "@/lib/storage/connection-secrets";
 
 function captureRefusal(value: unknown, label?: string): AgentStateError {
@@ -358,7 +358,7 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
   test("every classification map the storage module exports is registered in SECRET_FIELD_MAPS", () => {
     // The pin above fails when a map is REMOVED from the aggregate. This is the
     // other direction, which is the one that actually loses coverage silently: a
-    // FOURTH classification map added to connection-secrets.ts and wired into the
+    // FOURTH classification map added to secret-fields.ts and wired into the
     // encrypt/decrypt walk, but never registered in `SECRET_FIELD_MAPS`, leaves
     // the storage layer encrypting a field this guard would happily persist. The
     // aggregate is a hand-maintained array with no type-level guarantee (the
@@ -375,7 +375,7 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
       );
     };
 
-    const exported = Object.entries(connectionSecrets).filter(([, value]) => isClassificationMap(value));
+    const exported = Object.entries(secretFields).filter(([, value]) => isClassificationMap(value));
     expect(exported.length).toBeGreaterThan(0);
 
     const registered = new Set<unknown>(SECRET_FIELD_MAPS);

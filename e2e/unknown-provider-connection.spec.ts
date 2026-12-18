@@ -9,7 +9,7 @@
  * before it in file order.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "../src/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "../src/lib/db/type-id-sentences";
 
 const CONNECTIONS_KEY = "libredb_connections";
 const ACTIVE_KEY = "libredb_active_connection_id";

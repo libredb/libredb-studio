@@ -59,7 +59,7 @@ const { servingCommittedPackageOver, servingCommittedPackagesBeside, stoppedOpen
 const { mcpPackageLanguageRow, withMcpPackageLanguage } = await import("../helpers/agent-package-catalog");
 const { acmereadData } = await import("../helpers/declared-agent-language");
 const { PLANTED_TREE_MODEL } = await import("../helpers/package-engine-capabilities");
-const { languageDataSha256 } = await import("@/lib/db/language-digest");
+const { languageDataSha256 } = await import("@libredb/provider-sdk/digests");
 const { getOrCreateReadOnlyMetadataSession, getOrCreateReadOnlyStatementSession, clearProviderCache } = await import(
   "@/lib/db/factory"
 );

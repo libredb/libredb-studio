@@ -23,8 +23,8 @@ import { hasUnreadableRun } from "@/lib/sql/dangerous-query";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 
 // The gate lives in `@/lib/sql/dangerous-query` so the VS Code extension's child, which bundles no component, asks
-// the same question; both names stay importable from here.
-export { isDangerousQuery, writesUnderGrammar } from "@/lib/sql/dangerous-query";
+// the same question; `isDangerousQuery` stays importable from here.
+export { isDangerousQuery } from "@/lib/sql/dangerous-query";
 
 interface SafetyAnalysis {
   riskLevel: "safe" | "low" | "medium" | "high" | "critical";

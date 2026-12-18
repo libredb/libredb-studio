@@ -3,8 +3,8 @@
  * tagged literal and every object on no prototype. The readers of a capture directory moved with the last engine's
  * vector fixtures into its provider package (libredb-studio-plugins/providers/milvus/tests/unit/vector-fixture-cells.test.ts).
  */
-import type { TaggedJson } from "@/lib/db/console/tagged-json";
-import { taggedNumber } from "@/lib/db/console/tagged-json";
+import type { TaggedJson } from "@libredb/provider-sdk/console";
+import { taggedNumber } from "@libredb/provider-sdk/console";
 
 /**
  * A plain JSON value as the console reads it: every number a tagged literal, every object on no prototype. A number

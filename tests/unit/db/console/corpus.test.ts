@@ -18,7 +18,7 @@ import { pathToFileURL } from "node:url";
 import type { RouteSpec } from "@/lib/db/console/dialect";
 import { classifyConsole } from "@/lib/db/console/guard";
 import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
-import { isTaggedFloat, isTaggedInt, type TaggedJson } from "@/lib/db/console/tagged-json";
+import { isTaggedFloat, isTaggedInt, type TaggedJson } from "@libredb/provider-sdk/console";
 import { type CorpusCase, type CorpusOutcome, type CorpusTable, corpusOutcomes } from "../../../helpers/console-corpus";
 import { CONSOLE_ROUTE_ROUTES, CONSOLE_ROUTE_SPEC } from "../../../helpers/console-route-engine";
 import {

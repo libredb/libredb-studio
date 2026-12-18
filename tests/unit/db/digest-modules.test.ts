@@ -18,14 +18,7 @@ function sameAsSdk(module: Readonly<Record<string, unknown>>): { name: string; s
 
 describe("Studio's digest modules", () => {
   test("Studio's grammar and language digest modules re-export the SDK's functions", () => {
-    expect(sameAsSdk(grammarDigest)).toEqual([
-      { name: "canonicalGrammarText", same: true },
-      { name: "grammarSha256", same: true },
-    ]);
-    expect(sameAsSdk(languageDigest)).toEqual([
-      { name: "canonicalLanguageDataText", same: true },
-      { name: "engineLanguageSha256", same: true },
-      { name: "languageDataSha256", same: true },
-    ]);
+    expect(sameAsSdk(grammarDigest)).toEqual([{ name: "grammarSha256", same: true }]);
+    expect(sameAsSdk(languageDigest)).toEqual([{ name: "engineLanguageSha256", same: true }]);
   });
 });

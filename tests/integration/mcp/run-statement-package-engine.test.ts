@@ -48,7 +48,7 @@ import {
   getOrCreateEditorSession,
   getProviderCacheStats,
 } from "@/lib/db/factory";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import { engineAuthor, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";

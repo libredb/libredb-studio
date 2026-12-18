@@ -14,7 +14,7 @@ import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { readSqlSpan, type SqlGrammar } from "@libredb/provider-sdk/sql";
 
 export { escapeGlob, objectSegment } from "@/lib/db/query-generators/shared";
-export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/db/query-generators/types";
+export type { GeneratorEngine, GeneratorScope } from "@/lib/db/query-generators/types";
 
 /**
  * The query generators, the engine-agnostic dispatcher: what a tree click runs, what Generate Query and Generate Count

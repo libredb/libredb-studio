@@ -311,16 +311,12 @@ describe("one classification, reached through connection-secrets too", () => {
     );
   };
 
-  test("the leaf's classification maps are exactly SECRET_FIELD_MAPS, and connection-secrets re-exports each", () => {
+  test("the leaf's classification maps are exactly SECRET_FIELD_MAPS, and connection-secrets re-exports SECRET_FIELD_MAPS", () => {
     const maps = Object.entries(secretFields).filter(([, value]) => isClassificationMap(value));
     expect(maps.map(([, value]) => value)).toEqual(expect.arrayContaining([...SECRET_FIELD_MAPS]));
     expect(maps).toHaveLength(SECRET_FIELD_MAPS.length);
     for (const [, value] of maps) expect(SECRET_FIELD_MAPS).toContain(value as never);
-    for (const [name, value] of maps) {
-      expect((connectionSecrets as Record<string, unknown>)[name]).toBe(value);
-    }
     expect(connectionSecrets.SECRET_FIELD_MAPS).toBe(SECRET_FIELD_MAPS);
-    expect(connectionSecrets.withoutSecretFields).toBe(withoutSecretFields);
   });
 
   const leafPath = join(import.meta.dir, "../../../../src/lib/storage/secret-fields.ts");
