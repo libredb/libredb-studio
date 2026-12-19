@@ -122,6 +122,11 @@ describe("a document written from its text", () => {
     }
   });
 
+  test("writes a character the engine escaped as JSON.stringify writes it, a slash as well as any other", () => {
+    expect(exactJson(received('{"u": "a\\/b", "n": 9007199254740993}'))).toBe('{"u":"a/b","n":9007199254740993}');
+    expect(exactJson(received('{"u": "\\u0041", "n": 9007199254740993}'))).toBe('{"u":"A","n":9007199254740993}');
+  });
+
   test("is written for a file of many documents without a parse of each", () => {
     const document = received(TEXT);
     const { parse } = JSON;

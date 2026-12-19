@@ -122,6 +122,34 @@ describe("the JSON texts of the editor's page", () => {
     expect(editorBody(pageRecord(rows, longer(PAGE_MAX_BYTES - taken + 1))).rows).toHaveLength(1);
   });
 
+  test("a page whose next page cannot be asked for keeps every text where they fill it to the last byte, and none past it", () => {
+    const [document, text] = filling(0.3);
+    const rows = [
+      [1, document],
+      [2, document],
+      [3, DOCUMENT],
+    ];
+    const bodyOf = (jsonTexts: readonly JsonCellText[]) =>
+      editorBody(pageRecord(rows, jsonTexts), { holds: Number.MAX_SAFE_INTEGER, nextPage: false });
+    const entry = (row: number, by = 0) => ({ row, column: 1, text: `${" ".repeat(by)}${text}` });
+    // The rows, and each text as the answer holds it with the comma after it.
+    const taken = rows.reduce((sum, row) => sum + encodedRowBytes(row), 0) + 2 * (JSON.stringify(entry(0)).length + 1);
+    const filled = (by: number) => [entry(0), entry(1, PAGE_MAX_BYTES - taken + by)];
+
+    const exact = bodyOf(filled(0));
+    expect(exact.rows).toHaveLength(3);
+    expect(exact.jsonTexts).toEqual(filled(0));
+    expect("warnings" in exact).toBe(false);
+
+    // One byte more, or one more text after the last byte, and the result goes without any, and says so.
+    for (const jsonTexts of [filled(1), [...filled(0), { row: 2, column: 1, text: TEXT }]]) {
+      const over = bodyOf(jsonTexts);
+      expect(over.rows).toHaveLength(3);
+      expect("jsonTexts" in over).toBe(false);
+      expect(over.warnings).toHaveLength(1);
+    }
+  });
+
   test("both documents of a row count, and the row read only to prove a next page does not", () => {
     const [document, text] = filling(0.4);
     const columns = [...COLUMNS, { name: "other" }];
