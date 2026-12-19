@@ -8,6 +8,7 @@ import {
   type SocketEgress,
   envReader,
   type ExecuteRequest,
+  PAGE_MAX_BYTES,
   type PageBound,
   type Warning,
 } from "@libredb/provider-sdk/calls";
@@ -17,6 +18,7 @@ import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { pageOptionError } from "@/lib/api/page-probe";
+import { rowsHeldWithTexts } from "@/lib/api/json-texts";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
 import { callDeadline, withCleanupContext } from "@/lib/provider-host/core/call-deadline";
 import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
@@ -146,6 +148,11 @@ export interface EditorQueryRun {
   options: QueryPrepareOptions;
   /** Bound params, bound to `statement` as written. */
   params?: unknown[];
+  /**
+   * `true` for a caller that hands its own caller no text of a JSON document (`QueryResult.jsonTexts`): the body is
+   * built as of a page that has none, so no text takes the room of a row or is said to be left out.
+   */
+  withoutJsonTexts?: true;
   /** The id a provider tracks the run under and a cancel names it by. */
   queryId?: string;
   /** Aborted when the caller goes away; the run is then cancelled under `queryId`. */
@@ -537,7 +544,11 @@ export function packageWarningsByGrant(
  * The columns' names and vector shapes, the execution time, the row count and the warnings are the members the host core checked before it
  * pumped the page (`checkExecuteAnswer`), so none is checked again here. The rows are records keyed by
  * the column names, each cell in Studio's row form (`packageRows` in ./package-rows) and a non-finite number written as
- * its word. The record is released once, in
+ * its word. The texts of the rows' JSON documents, where the page has one, are answered beside them and counted with
+ * them (`rowsHeldWithTexts` in ./json-texts): where the two pass a page's bytes, a page whose next page can be asked
+ * for ends before the first row that does not fit, as one the host cut by bytes does. Any other page, and a first row
+ * that fits no page, goes without the texts and says so.
+ * The record is released once, in
  * a `finally`, whether or not the body was built. A provider package's statement form builds its body with it
  * (`entryConsoleTarget` in ./session-target).
  */
@@ -555,17 +566,20 @@ export function packagePageBody(
     // The probe row is the proof that a next page exists (#1440), and a page the host cut by bytes ends before the
     // rows ran out; either is a next page only where one can be asked for (#816).
     const probed = pumped.length > page.holds;
-    const byteCut = record.page.end === "byte-limit";
+    const asked = Math.min(pumped.length, page.holds);
+    const held = rowsHeldWithTexts(record, asked, PAGE_MAX_BYTES, page.nextPage);
+    const byteCut = record.page.end === "byte-limit" || held.rows < asked;
     const hasMore = page.nextPage && (probed || byteCut);
     const rows = rowsWithNonFiniteWords(
-      packageRows(fields, pumped.slice(0, page.holds), { sparseRows: record.sparseRows === true }),
+      packageRows(fields, pumped.slice(0, held.rows), { sparseRows: record.sparseRows === true }),
     );
-    const warnings = packageWarningsByGrant(record.warnings, ownWords, scrub, route);
+    const warnings = [...packageWarningsByGrant(record.warnings, ownWords, scrub, route), ...held.warnings];
     return {
       body: {
         rows,
         fields,
         ...packageColumnChannels(columns),
+        ...(held.jsonTexts.length > 0 && { jsonTexts: held.jsonTexts }),
         // The provider's own count where the page holds every row it answered; the rows answered otherwise.
         rowCount: probed || byteCut || record.rowCount === undefined ? rows.length : record.rowCount,
         executionTime: record.executionTimeMs,
@@ -632,7 +646,7 @@ export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun)
     const openTransaction = await endAfterRun(record, end, run.route);
     if (record.kind === "refused") throw refusalError(record, views.view);
     if (record.kind === "stopped") throw stopError(record.reason, views.stopView(record));
-    const answer = form.body(record);
+    const answer = form.body(run.withoutJsonTexts === true ? { ...record, jsonTexts: undefined } : record);
     // Present only when there was a transaction to end, the way `/api/db/multi-query`
     // reports it, so an always-present "none" would announce something that did not happen.
     // `use-query-execution.ts` raises the notice off this field on BOTH paths; it used to raise

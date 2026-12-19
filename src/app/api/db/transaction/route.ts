@@ -39,7 +39,9 @@ import {
   transactionOffered,
   type UnansweredCall,
 } from "@/lib/api/editor-transaction";
+import { withoutJsonTexts } from "@/lib/api/json-texts";
 import { logger } from "@/lib/logger";
+import type { JsonCellText, QueryWarning } from "@/lib/types";
 import {
   connectionTextScrub,
   type ProviderTextScrub,
@@ -92,6 +94,10 @@ interface ScriptStatement {
   readonly rows?: Record<string, unknown>[];
   readonly fields?: string[];
   readonly rowCount?: number;
+  /** The texts of its rows' JSON documents (`QueryResult.jsonTexts`), which the answer states in its main result alone. */
+  readonly jsonTexts?: readonly JsonCellText[];
+  /** Studio's word that its rows go without those texts (`rowsHeldWithTexts`), absent otherwise. */
+  readonly warnings?: readonly QueryWarning[];
   readonly executionTime: number;
   readonly error?: string;
 }
@@ -125,6 +131,9 @@ async function runScriptInTransaction(
   answers: PackageAnswers,
 ) {
   const statements: ScriptStatement[] = [];
+  // The last successful statement is the script's own outcome (#2271): a write or an empty
+  // SELECT is shown as itself, not by the last result that happened to carry rows.
+  let shown: ScriptStatement | undefined;
   let totalExecutionTime = 0;
   let stopped: UnansweredCall | undefined;
   for (const [index, unit] of units.entries()) {
@@ -136,11 +145,15 @@ async function runScriptInTransaction(
       rows: rowsWithNonFiniteWords(result.rows),
       fields: result.fields,
       rowCount: result.rowCount,
+      ...(result.jsonTexts && { jsonTexts: result.jsonTexts }),
+      ...(result.warnings && { warnings: result.warnings }),
     }));
     const executionTime = Math.round(performance.now() - startTime);
     totalExecutionTime += executionTime;
     if (outcome.kind === "answered") {
-      statements.push({ ...identity, status: "success", ...outcome.value, executionTime });
+      shown = { ...identity, status: "success", ...outcome.value, executionTime };
+      // Its JSON texts are sent once, in the main result, as `/api/db/multi-query` sends a script's.
+      statements.push(withoutJsonTexts(shown));
       continue;
     }
     const failure = answers.answer("execute", outcome.error);
@@ -154,13 +167,12 @@ async function runScriptInTransaction(
     if (outcome.kind === "unanswered") stopped = { ...outcome, error: failure as Error };
     break;
   }
-  // The last successful statement is the script's own outcome (#2271): a write or an empty
-  // SELECT is shown as itself, not by the last result that happened to carry rows.
-  const shown = [...statements].reverse().find((r) => r.status === "success");
   const answer = {
     rows: shown?.rows ?? [],
     fields: shown?.fields ?? [],
     rowCount: shown?.rowCount ?? 0,
+    ...(shown?.jsonTexts && { jsonTexts: shown.jsonTexts }),
+    ...(shown?.warnings && { warnings: shown.warnings }),
     executionTime: totalExecutionTime,
     multiStatement: true,
     statementCount: units.length,

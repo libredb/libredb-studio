@@ -63,6 +63,7 @@ import { storage } from "@/lib/storage";
 import { chartTheme } from "@/lib/charts/palette";
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
 import { downloadBlob } from "@/lib/export/download";
+import { exactJson } from "@/lib/results/json-texts";
 import { logger } from "@/lib/logger";
 
 type ChartType = "bar" | "line" | "pie" | "area" | "scatter" | "histogram" | "stacked-bar" | "stacked-area";
@@ -473,10 +474,10 @@ export function chartCategory(value: unknown): string | number {
   return String(value);
 }
 
-/** An object's JSON, or its plain text when it has none (a bigint inside it, or a cycle). */
+/** An object's JSON as the grid shows it, or its plain text when it has none (a bigint inside it, or a cycle). */
 function objectCategory(value: object): string {
   try {
-    return JSON.stringify(value);
+    return exactJson(value) ?? JSON.stringify(value);
   } catch {
     return String(value);
   }

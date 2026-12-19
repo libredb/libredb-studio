@@ -27,7 +27,9 @@ import {
   type Column,
   KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type OpenContext,
+  PAGE_MAX_BYTES,
   type ProviderImpl,
+  rowsSource,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
@@ -1118,6 +1120,69 @@ describe("the published library's session-backed provider", () => {
         ...VECTOR_RESULT_VECTOR_COLUMNS,
       });
       await readOnly.disconnect();
+    } finally {
+      hooksFor(FULL);
+    }
+  });
+
+  test("query and queryReadOnly answer a package's documents without the texts it lists of them, so a host that rewrites a row sends none of the cell it replaced", async () => {
+    const jsonTexts = [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }];
+    const rows = [[{ n: "9007199254740993" }]];
+    hooksFor(FULL, {
+      execute: () =>
+        Promise.resolve({
+          results: [{ ...source(rows, [{ name: "doc" }]), jsonTexts }],
+          warnings: [],
+          executionTimeMs: 3,
+          pageApplied: false,
+        }),
+    });
+    try {
+      const provider = await createDatabaseProvider(connectionOf(FULL));
+      await provider.connect();
+      const answered = await provider.query("SELECT 1");
+      expect(answered.rows).toEqual([{ doc: rows[0]?.[0] }]);
+      expect(Object.hasOwn(answered, "jsonTexts")).toBe(false);
+      await provider.disconnect();
+
+      const roles = { readOnly: true, sendsStatements: true };
+      const readOnly = await createDatabaseProvider(connectionOf(FULL, READ_ROOTS), {}, roles);
+      await readOnly.connect();
+      const budget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 1_000_000 };
+      const read = await readOnly.queryReadOnly?.("SELECT 1", budget);
+      expect(read?.rows).toEqual([{ doc: rows[0]?.[0] }]);
+      expect(Object.hasOwn(read ?? {}, "jsonTexts")).toBe(false);
+      await readOnly.disconnect();
+    } finally {
+      hooksFor(FULL);
+    }
+  });
+
+  test("query answers every row of a result whose documents' texts find no room beside it, with no word on them", async () => {
+    const s = "x".repeat(PAGE_MAX_BYTES / 5);
+    const rows = [1, 2, 3].map((id) => [{ id, n: "9007199254740993", s }]);
+    const jsonTexts = rows.map((_, row) => ({
+      row,
+      column: 0,
+      text: `{"id": ${row + 1}, "n": 9007199254740993, "s": "${s}"}`,
+    }));
+    hooksFor(FULL, {
+      execute: () =>
+        Promise.resolve({
+          results: [{ ...rowsSource([{ name: "doc" }], rows), jsonTexts }],
+          warnings: [],
+          executionTimeMs: 3,
+          pageApplied: false,
+        }),
+    });
+    try {
+      const provider = await createDatabaseProvider(connectionOf(FULL));
+      await provider.connect();
+      const answered = await provider.query("SELECT * FROM docs");
+      expect(answered.rows.map((row) => (row.doc as { id: number }).id)).toEqual([1, 2, 3]);
+      expect(Object.keys(answered)).not.toContain("jsonTexts");
+      expect(Object.keys(answered)).not.toContain("warnings");
+      await provider.disconnect();
     } finally {
       hooksFor(FULL);
     }

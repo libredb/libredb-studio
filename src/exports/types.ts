@@ -10,6 +10,7 @@ export type {
   IndexSchema,
   ForeignKeySchema,
   ExclusionConstraintSchema,
+  JsonCellText,
   QueryPagination,
   QueryResult,
   QueryResultSet,

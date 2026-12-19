@@ -150,6 +150,16 @@ describe("GET /api/agent/runs/[runId]/artifacts/[correlationId]", () => {
     expect(body.result.rows).toEqual([{ f: "NaN", r: "Infinity", n: "-Infinity", z: null }]);
   });
 
+  test("hands back the texts of the rows' JSON documents", async () => {
+    const jsonTexts = [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }];
+    const rows = [{ doc: { n: "9007199254740993" } }];
+    held.set("corr_9", { ...READ_ARTIFACT, value: { ...RESULT, rows, fields: ["doc"], jsonTexts } });
+
+    const body = await parseResponseJSON<{ result: unknown }>(await GET(request(), params("arun_1", "corr_9")));
+
+    expect(body.result).toMatchObject({ rows, jsonTexts });
+  });
+
   test("the operation reported is the ledger's, not the in-memory copy's", async () => {
     // The ledger is the record that outlives the process; the store is what this
     // process happens to hold. Where they disagree, the durable one is the answer.

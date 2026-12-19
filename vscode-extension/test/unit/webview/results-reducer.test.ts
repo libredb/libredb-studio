@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { engineText } from "@/lib/results/json-texts";
 import type { QueryPage } from "../../../src/protocol";
 import type { GridContext, HostToWebview, RunFailure, ThemeKind } from "../../../src/results-protocol";
 import {
@@ -63,6 +64,22 @@ describe("the results reducer", () => {
     assert.equal(view.statement, "select n from t");
     assert.equal(view.runId, A);
     assert.deepEqual(view.grid, GRID);
+  });
+
+  it("keeps each page's document texts by the documents, and its result lists none", () => {
+    const textOf = (n: string) => `{"n": ${n}}`;
+    const page = (n: string, more: boolean, offset = 0): QueryPage => ({
+      ...pg([{ n: { n } }], more, offset),
+      jsonTexts: [{ row: 0, column: 0, text: textOf(n) }],
+    });
+    const { result } = rows(
+      play(started(), succeeded(page("9007199254740993", true)), appended(page("9007199254740995", false, 1))),
+    );
+    assert.deepEqual(
+      result.rows.map((row) => engineText(row.n)),
+      [textOf("9007199254740993"), textOf("9007199254740995")],
+    );
+    assert.equal("jsonTexts" in result, false);
   });
 
   it("shows the running state with the statement and its start", () => {

@@ -1,5 +1,6 @@
 import type { Plan } from "@libredb/provider-sdk/plan";
 import { readPlan } from "@/lib/plan/read-plan";
+import { keepJsonTexts } from "@/lib/results/json-texts";
 import type { AgentChartSpec, QueryResult } from "@/lib/types";
 
 /**
@@ -69,9 +70,10 @@ export function hydrateAgentArtifact(
   chartSpec?: AgentChartSpec,
 ): AgentArtifactHydration | null {
   if (typeof payload !== "object" || payload === null) return null;
-  const { runId, correlationId, operationId, result, plan } = payload as Record<string, unknown>;
+  const { runId, correlationId, operationId, result: answered, plan } = payload as Record<string, unknown>;
   if (typeof runId !== "string" || typeof correlationId !== "string" || typeof operationId !== "string") return null;
-  if (!isQueryResult(result)) return null;
+  if (!isQueryResult(answered)) return null;
+  const result = keepJsonTexts(answered);
 
   // The recorded presentation wins: an answer composed as a chart is a chart of its
   // rows, and there is no plan to render beside it.

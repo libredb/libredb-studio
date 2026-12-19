@@ -9,6 +9,8 @@ import { scalarRenderer } from "@/components/results-grid/renderers/scalar";
 import { binaryRenderer } from "@/components/results-grid/renderers/binary";
 import { vectorRenderer } from "@/components/results-grid/renderers/vector";
 import type { RenderContext, ValueKind } from "@/components/results-grid/renderers/types";
+import { formatCellCopy } from "@/components/results-grid/utils";
+import { keepJsonTexts } from "@/lib/results/json-texts";
 import { shippedEngineIds } from "../../helpers/shipped-engines";
 
 // =============================================================================
@@ -152,6 +154,21 @@ describe("renderCompact", () => {
     expect(jsonRenderer.renderCompact([1, 2])).toEqual({
       display: "[1,2]",
       className: "text-hue-blue/80 italic font-light",
+    });
+  });
+
+  test("jsonRenderer writes a document that arrived with the engine's text with the engine's numbers", () => {
+    const text = '{"n": 9007199254740993, "p": [0.10000000000000001]}';
+    const document = { n: "9007199254740993", p: [0.1] };
+    const jsonTexts = [{ row: 0, column: 0, text }];
+    keepJsonTexts({ rows: [{ document }], fields: ["document"], rowCount: 1, executionTime: 1, jsonTexts });
+    const { display, className } = jsonRenderer.renderCompact(document);
+    expect(display).toBe('{"n":9007199254740993,"p":[0.10000000000000001]}');
+    expect(className).toBe(jsonRenderer.renderCompact({}).className);
+    expect(formatCellCopy(document)).toBe(display);
+    expect(jsonRenderer.renderDetail(document)).toEqual({
+      ...jsonRenderer.renderDetail({}),
+      text: '{\n  "n": 9007199254740993,\n  "p": [\n    0.10000000000000001\n  ]\n}',
     });
   });
 

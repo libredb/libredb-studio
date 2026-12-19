@@ -48,7 +48,7 @@ import type { EndScopeRecord } from "@/lib/provider-host/core/console";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseConnection } from "@/lib/types";
+import type { DatabaseConnection, JsonCellText } from "@/lib/types";
 
 // The script's end reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -70,7 +70,7 @@ async function withCore<T>(core: HostCore, body: () => Promise<T>): Promise<T> {
 // ─── PostgreSQL's package, over this file's implementation ──────────────────
 /**
  * What a unit answers, in a compact form: its rows, each a record of its fields, under the fields in order, the
- * engine's own row count where it states one, its warnings and its declared column types.
+ * engine's own row count where it states one, its warnings, its declared column types and its documents' texts.
  */
 interface Answered {
   readonly rows?: readonly Record<string, unknown>[];
@@ -79,15 +79,19 @@ interface Answered {
   readonly executionTime?: number;
   readonly warnings?: readonly Warning[];
   readonly columnTypes?: Readonly<Record<string, string>>;
+  readonly jsonTexts?: readonly JsonCellText[];
   /** Each result a unit of several statements answers, in order, in place of the one its other members state. */
   readonly resultSets?: readonly Answered[];
 }
 
 /** One result of `answered`'s rows, each row's cells in the order of its fields. */
-function resultOf({ rows = [], fields = [], rowCount, columnTypes = {} }: Answered): ExecuteAnswer["results"][number] {
+function resultOf(answered: Answered): ExecuteAnswer["results"][number] {
+  const { rows = [], fields = [], rowCount, columnTypes = {}, jsonTexts } = answered;
   const cells = rows.map((row) => fields.map((field) => row[field]));
   let at = 0;
   return {
+    // A member the pinned SDK's ResultSource does not declare yet, so it is spread.
+    ...(jsonTexts === undefined ? {} : { jsonTexts }),
     columns: fields.map((name) => (columnTypes[name] === undefined ? { name } : { name, type: columnTypes[name] })),
     ...(rowCount === undefined ? {} : { rowCount }),
     next: (limit) => {
@@ -528,6 +532,34 @@ describe("POST /api/db/multi-query", () => {
 
     expect(data.warnings).toEqual([{ message: "second" }]);
     expect(data.columnTypes).toEqual({ total: "BIGINT" });
+  });
+
+  test("the main result carries the texts of the documents it shows, once, and no statement's entry carries any", async () => {
+    const textOf = (n: string) => [{ row: 0, column: 0, text: `{"n": ${n}}` }];
+    const documentOf = (n: string): Answered => ({ rows: [{ doc: { n } }], fields: ["doc"], jsonTexts: textOf(n) });
+    const run = async (sql: string) => {
+      const body = { connection: validConnection, sql };
+      const res = await POST(createMockRequest("/api/db/multi-query", { method: "POST", body }) as never);
+      return parseResponseJSON<{ jsonTexts?: unknown; statements: Array<{ jsonTexts?: unknown }> }>(res);
+    };
+
+    mockQuery.mockImplementationOnce(async () => documentOf("9007199254740993"));
+    mockQuery.mockImplementationOnce(async () => documentOf("9007199254740995"));
+    const both = await run("SELECT doc FROM a; SELECT doc FROM b");
+    expect(both.jsonTexts).toEqual(textOf("9007199254740995"));
+    expect(both.statements.map((statement) => "jsonTexts" in statement)).toEqual([false, false]);
+
+    // The last statement's rows are shown, so the texts of the first one's are no member of the main result.
+    mockQuery.mockImplementationOnce(async () => documentOf("9007199254740993"));
+    const first = await run("SELECT doc FROM a; SELECT id, name FROM b");
+    expect("jsonTexts" in first).toBe(false);
+
+    // A script that stops on an error shows the rows before it, and their texts.
+    mockQuery.mockImplementationOnce(async () => documentOf("9007199254740993"));
+    mockQuery.mockImplementationOnce(async () => {
+      throw new Error('relation "b" does not exist');
+    });
+    expect((await run("SELECT doc FROM a; SELECT doc FROM b")).jsonTexts).toEqual(textOf("9007199254740993"));
   });
 
   test("omits both channels when the engine reported neither", async () => {

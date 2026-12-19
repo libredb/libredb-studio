@@ -196,6 +196,13 @@ export interface StoppedRecord {
   readonly settled: Promise<void>;
 }
 
+/** The engine's own text of one cell of a result that is a JSON document, its row and its column counted from 0. */
+export interface CellText {
+  readonly row: number;
+  readonly column: number;
+  readonly text: string;
+}
+
 /** An execute that answered a page of its first result. */
 export interface PageRecord {
   readonly kind: "page";
@@ -209,6 +216,13 @@ export interface PageRecord {
    * it: a row's own cell of the page whose value is `undefined` is then a member the row lacks.
    */
   readonly sparseRows?: true;
+  /**
+   * The texts the first result states of its cells that are JSON documents whose parse changed a number, row by row.
+   * Present where it states them, except on an answer held to a metadata-only operation, which may hold only values of
+   * its declared kinds. Each is made as the record's reader walks them, which it does at most once. One may be of a row
+   * past the page, and none is counted in the page's bytes.
+   */
+  readonly jsonTexts?: Iterable<CellText>;
   readonly pageApplied: boolean;
   readonly boundApplied?: true;
   readonly executionTimeMs: number;
@@ -451,6 +465,28 @@ function checkedWarnings(warnings: readonly Warning[]): readonly Warning[] {
   return Object.freeze(rebuilt);
 }
 
+/** Whether `value` is an object that can be walked. */
+function canBeWalked(value: unknown): value is Iterable<unknown> {
+  return typeof value === "object" && value !== null && typeof Reflect.get(value, Symbol.iterator) === "function";
+}
+
+/** Whether `at` is a place counted from 0. */
+function isPlace(at: unknown): at is number {
+  return Number.isSafeInteger(at) && (at as number) >= 0;
+}
+
+/**
+ * The texts of `stated`, `jsonTexts` of the provider SDK's `ResultSource`, each rebuilt from its own three members as
+ * they are walked. The SDK this host pins states no such member yet, so `checkExecuteAnswer` reads none of it, and what
+ * is no text of a cell is left out here.
+ */
+function* cellTexts(stated: Iterable<unknown>): Generator<CellText> {
+  for (const entry of stated) {
+    const { row, column, text } = (entry ?? {}) as Partial<Record<keyof CellText, unknown>>;
+    if (isPlace(row) && isPlace(column) && typeof text === "string") yield { row, column, text };
+  }
+}
+
 /**
  * The run of an execute call: the provider's execute, its first result pumped under `budget`, every other result
  * closed. The slot the page takes is recorded in `hold`, and given back on every path that answers no page; the phase
@@ -499,6 +535,7 @@ async function runExecute(
   let page: Page;
   // The wrapped source is frozen, so the statement the record carries is the one the pump read.
   let sparseRows = false;
+  let jsonTexts: Iterable<CellText> | undefined;
   enterPhase(progress, "page", ctx);
   try {
     if (first === undefined) page = EMPTY_PAGE;
@@ -506,6 +543,8 @@ async function runExecute(
       const pumped = withLargePageSlot(withTurns(first, ctx), budget, ctx, hold);
       sparseRows = pumped.sparseRows === true;
       page = await pumpPage(pumped, limits, ctx);
+      const { jsonTexts: stated } = first as { readonly jsonTexts?: unknown };
+      if (operation === undefined && canBeWalked(stated)) jsonTexts = cellTexts(stated);
     }
   } catch (error) {
     releaseHold(hold);
@@ -542,6 +581,7 @@ async function runExecute(
     resultCount: sources.length,
     ...(first?.rowCount === undefined ? {} : { rowCount: first.rowCount }),
     ...(sparseRows ? { sparseRows: true as const } : {}),
+    ...(jsonTexts === undefined ? {} : { jsonTexts }),
     pageApplied: answer.pageApplied,
     ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs: answer.executionTimeMs,

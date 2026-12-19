@@ -47,6 +47,7 @@ import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { isMultiStatement } from "@/lib/sql/statement-splitter";
+import { engineText } from "@/lib/results/json-texts";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
@@ -1249,6 +1250,38 @@ describe("useQueryExecution", () => {
 
     await waitFor(() => expect(tabs[0].result!.pagination!.hasMore).toBe(false));
     expect(tabs[0].result!.vectorColumns).toEqual(vectorColumns);
+  });
+
+  test("a run's and a Load More page's documents keep the texts the server sent beside them, and the tab's result lists none", async () => {
+    const textOf = (n: string) => `{"n": ${n}}`;
+    const pageOf = (n: string, offset: number) => ({
+      rows: [{ doc: { n } }],
+      fields: ["doc"],
+      rowCount: 1,
+      executionTime: 5,
+      jsonTexts: [{ row: 0, column: 0, text: textOf(n) }],
+      pagination: { limit: 1, offset, hasMore: offset === 0, totalReturned: 1, wasLimited: offset === 0 },
+    });
+    const { tabs, setTabs } = mutableTabs([createTab({ query: "SELECT doc FROM docs" })]);
+    mockGlobalFetch({ "/api/db/query": { ok: true, json: pageOf("9007199254740993", 0) } });
+    const first = renderHook(() => useQueryExecution(createDefaultParams({ tabs, currentTab: tabs[0], setTabs })));
+    await act(async () => {
+      await first.result.current.executeQuery();
+    });
+    expect(tabs[0].result!.rows.map((row) => engineText(row.doc))).toEqual([textOf("9007199254740993")]);
+    expect("jsonTexts" in tabs[0].result!).toBe(false);
+
+    mockGlobalFetch({ "/api/db/query": { ok: true, json: pageOf("9007199254740995", 1) } });
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams({ tabs, currentTab: tabs[0], setTabs })));
+    await act(async () => {
+      result.current.handleLoadMore();
+    });
+    await waitFor(() => expect(tabs[0].result!.rows).toHaveLength(2));
+    expect(tabs[0].result!.rows.map((row) => engineText(row.doc))).toEqual([
+      textOf("9007199254740993"),
+      textOf("9007199254740995"),
+    ]);
+    expect("jsonTexts" in tabs[0].result!).toBe(false);
   });
 
   test("a Load More page over an undeclared result leaves vectorColumns absent", async () => {
@@ -5453,6 +5486,32 @@ describe("useQueryExecution", () => {
       );
       expect(callsTo(fetchMock, "/api/agent/runs")).toHaveLength(1);
       historySpy.mockRestore();
+    });
+
+    test("its documents keep the texts the server sent beside them, and the tab's result lists none", async () => {
+      const text = '{"n": 9007199254740993}';
+      const replayed = {
+        ...handoverResult,
+        result: {
+          rows: [{ doc: { n: "9007199254740993" } }],
+          fields: ["doc"],
+          rowCount: 1,
+          executionTime: 21,
+          jsonTexts: [{ row: 0, column: 0, text }],
+        },
+      };
+      mockGlobalFetch(handoverRoutes({ ok: true, json: replayed }));
+      const { tabs, setTabs } = mutableTabs([createTab()]);
+      const { result } = renderHook(() =>
+        useQueryExecution(createDefaultParams({ tabs, currentTab: tabs[0], setTabs })),
+      );
+
+      await act(async () => {
+        await result.current.executeHandedOverStatement("arun_1", HANDOVER_SQL);
+      });
+
+      expect(engineText(tabs[0].result?.rows[0]?.doc)).toBe(text);
+      expect("jsonTexts" in tabs[0].result!).toBe(false);
     });
 
     test("only the tab the user is on is touched", async () => {

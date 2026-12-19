@@ -44,6 +44,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Column filters:** a text filter per column.
 - **Inline editing:** a cell is edited in place where the engine declares the row update it needs.
 - **Export:** CSV (comma, semicolon or tab), JSON, Markdown, HTML, SQL INSERT and CREATE TABLE, saved as a file or copied to the clipboard.
+- **Numbers in JSON cells:** an integer past 2^53 and a decimal of more digits than a double keeps are shown, copied and exported as the engine wrote them, where the engine's package sends the document's text. The JSON file and a row copied as JSON hold such an integer as a string and such a decimal rounded. So does a result too large to carry those texts: a query's then says so, an agent's does not.
 - **Graph view:** nodes and relationships a statement returns are drawn as a graph.
 - **Mobile view:** results as cards or a table on a phone.
 

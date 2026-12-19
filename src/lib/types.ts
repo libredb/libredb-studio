@@ -537,6 +537,13 @@ export interface AgentChartSpec {
   readonly caption: string;
 }
 
+/** The text of one cell that is a JSON document, as the engine sent it: its row in `rows` and its column in `fields`. */
+export interface JsonCellText {
+  readonly row: number;
+  readonly column: number;
+  readonly text: string;
+}
+
 export interface QueryResult {
   rows: Record<string, unknown>[];
   /**
@@ -582,6 +589,17 @@ export interface QueryResult {
    * **Absent** when the result has no vector column, never an empty object.
    */
   vectorColumns?: Readonly<Record<string, VectorColumn>>;
+  /**
+   * The texts of the cells whose JSON document holds a number its parse changed: an integer past 2^53, which is its
+   * digits in a string there, or a number of more digits than a double keeps. A reader that writes such a document out
+   * writes its text. Each text holds the data of its cell and names it by its place in `rows`, so code that masks,
+   * drops or reorders cells of `rows`, or writes another value into one, must drop the texts too; the browser takes
+   * them off the result as it arrives (`keepJsonTexts` in `src/lib/results/json-texts.ts`).
+   *
+   * **Absent** where no cell has one, where the result is too large to carry them, and in every answer of the published
+   * library's providers; never an empty array.
+   */
+  jsonTexts?: readonly JsonCellText[];
   /**
    * Every result set the text produced, in order, when it produced MORE than one: a
    * batch sent as one request (#1312), or a procedure that returns several. `rows`, `fields`

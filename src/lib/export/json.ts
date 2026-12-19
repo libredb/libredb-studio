@@ -1,9 +1,8 @@
 /**
  * The JSON a result row leaves the product as.
  *
- * `jsonText`, the one JSON serializer the export path uses, lives in the engine-neutral
- * export leaf (`src/lib/db/sql-writing/export-shared.ts`) and is re-exported here by name,
- * so none of its callers change.
+ * `jsonText` lives in the engine-neutral export leaf (`src/lib/db/sql-writing/export-shared.ts`)
+ * and is re-exported here by name, so none of its callers change.
  */
 
 import { asBytes, binaryText } from "./binary";
