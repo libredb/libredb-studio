@@ -679,6 +679,54 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     }
   });
 
+  test("a query answers the texts its package states of its JSON documents, and one whose package states none has no such key", async () => {
+    const jsonTexts = [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }];
+    const documents = () =>
+      Promise.resolve({
+        results: [{ ...source([[{ n: "9007199254740993" }]], [{ name: "doc" }]), jsonTexts }],
+        warnings: [],
+        executionTimeMs: 3,
+        pageApplied: false,
+      });
+    try {
+      // The statement form, and the host-paged form on an engine whose record states paging.
+      for (const engine of [REVIEWED, HOST_PAGED]) {
+        hooksFor(engine, { execute: documents });
+        const { body } = await post({ connection: connectionOf(engine), sql: "SELECT doc FROM t" });
+        expect(body).toMatchObject({ rows: [{ doc: { n: "9007199254740993" } }], jsonTexts });
+      }
+      hooksFor(REVIEWED);
+      const none = await post({ connection: connectionOf(REVIEWED), sql: "SELECT 1" });
+      expect(Object.hasOwn(none.body, "jsonTexts")).toBe(false);
+    } finally {
+      hooksFor(REVIEWED);
+      hooksFor(HOST_PAGED);
+    }
+  });
+
+  test("a package that fails while Studio walks the JSON texts of its answer is answered as one whose execute fails", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const jsonTexts = {
+        [Symbol.iterator](): never {
+          throw new Error("row 17 of hr.salaries");
+        },
+      };
+      const answered = { ...source([[1]], [{ name: "n" }]), jsonTexts };
+      const answer = { results: [answered], warnings: [], executionTimeMs: 3, pageApplied: false };
+      hooksFor(MAIN, { execute: () => Promise.resolve(answer) });
+      const failed = await post({ connection: connectionOf(MAIN), sql: "SELECT 1" });
+      expect([failed.status, failed.body.code, failed.body.error]).toEqual([
+        500,
+        "INTERNAL_ERROR",
+        "The provider package's execute failed (INTERNAL_ERROR); the server's log holds its words.",
+      ]);
+    } finally {
+      error.mockRestore();
+      hooksFor(MAIN);
+    }
+  });
+
   // The legacy halves of this case, of the console bound case's offers and of the events case, a legacy engine's run beside a
   // package engine's, left with LibreDB's move into its provider package (#3182): no legacy engine is left, so each
   // case holds the package engine's half (backlog PP398).

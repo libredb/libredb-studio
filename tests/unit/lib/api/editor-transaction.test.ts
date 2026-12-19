@@ -58,7 +58,7 @@ import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseConnection, QueryResult } from "@/lib/types";
+import type { DatabaseConnection, JsonCellText, QueryResult } from "@/lib/types";
 import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
 import { withHostPaging } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
@@ -711,6 +711,7 @@ describe("the transaction facade on a provider package's session", () => {
       seen: [] as { request: unknown; ctx: CallContext; running: number }[],
       hold: undefined as (() => Promise<TransactionAnswer>) | undefined,
       fail: undefined as Error | undefined,
+      jsonTexts: undefined as Iterable<JsonCellText> | undefined,
     };
     const env = envReader([], () => undefined);
     const socketEgress: SocketEgress = { lookup: () => () => undefined };
@@ -720,8 +721,9 @@ describe("the transaction facade on a provider package's session", () => {
       execute: async (request, ctx) => {
         fx.seen.push({ request, ctx, running: entry.running });
         if (fx.fail !== undefined) throw fx.fail;
+        const source = rowsSource([{ name: "n", type: "int4" }], [[1], [2], [3]], 3);
         return {
-          results: [rowsSource([{ name: "n", type: "int4" }], [[1], [2], [3]], 3)],
+          results: [{ ...source, ...(fx.jsonTexts && { jsonTexts: fx.jsonTexts }) }],
           warnings: [],
           executionTimeMs: 5,
           // The session honours offset and applies the page it is sent.
@@ -921,6 +923,23 @@ describe("the transaction facade on a provider package's session", () => {
     );
     expect(asWritten.kind).toBe("failed");
     expect(((asWritten as { error: unknown }).error as Error).message).toBe(message);
+  });
+
+  test("a statement inside a package's transaction whose JSON texts fail while Studio walks them is a failed statement, with the session state read after it", async () => {
+    const { fx, target } = packageTransactional();
+    fx.state = "in-transaction";
+    const thrown = new Error(marker());
+    fx.jsonTexts = {
+      [Symbol.iterator](): never {
+        throw thrown;
+      },
+    };
+    const failed = await runInTransaction(
+      target,
+      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      callerOf(),
+    );
+    expect(failed).toEqual({ kind: "failed", error: thrown, sessionState: "in-transaction" });
   });
 
   test("a package transaction call Studio stopped waiting for stays counted on the entry until the call it stopped waiting for settled", async () => {

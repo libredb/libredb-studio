@@ -458,6 +458,63 @@ describe("executeCall", () => {
     expect(stated.seen).toEqual({ pulls: 0, closes: 1 });
   });
 
+  test("a page record hands on the JSON texts its first result states, each a row, a column and a text, as its reader walks them", async () => {
+    const { ports } = portsOf();
+    const columns = [{ name: "id" }, { name: "doc" }];
+    const source = (jsonTexts?: unknown) =>
+      ({ ...rowsSource(columns, [["a", { n: "9007199254740993" }]]), jsonTexts }) as ResultSource;
+    const recordOf = async (results: readonly ResultSource[]) => {
+      const { session } = sessionOf(async () => answerOf(results));
+      const record = await executeCall(session, requestOf(), contextOf(), () => LIMITS, ports);
+      if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+      record.release();
+      return record;
+    };
+    const text = { row: 0, column: 1, text: '{"n": 9007199254740993}' };
+    let made = 0;
+    const walked = (entries: readonly unknown[]) => ({
+      *[Symbol.iterator]() {
+        for (const entry of entries) {
+          made += 1;
+          yield entry;
+        }
+      },
+    });
+
+    // One of a row the page does not hold is the reader's to leave out.
+    const record = await recordOf([source(walked([text, { ...text, row: 7 }]))]);
+    expect(made).toBe(0);
+    for (const entry of record.jsonTexts ?? []) {
+      expect(entry).toEqual(text);
+      break;
+    }
+    expect(made).toBe(1);
+
+    // What is no text of a cell is left out, and one that is arrives as its three members and nothing else of its own.
+    class Cell {
+      readonly row = 0;
+      readonly column = 1;
+      readonly text = text.text;
+    }
+    const stated = [
+      null,
+      "x",
+      { ...text, row: -1 },
+      { ...text, column: 0.5 },
+      { row: 0, text: text.text },
+      { ...text, text: 1 },
+      new Cell(),
+      { ...text, planted: marker() },
+    ];
+    expect([...((await recordOf([source(stated)])).jsonTexts ?? [])]).toStrictEqual([text, text]);
+
+    // No text to walk: no result, none stated, nothing that can be walked, and the texts of a result that is not read.
+    for (const results of [[], [source()], [source({ 0: text, length: 1 })], [source(1)], [source(), source([text])]]) {
+      // oxlint-disable-next-line no-await-in-loop -- one execute at a time, each record released before the next.
+      expect("jsonTexts" in (await recordOf(results))).toBe(false);
+    }
+  });
+
   test("a malformed execution time, row count or warning list is refused at the core as the package's defect", async () => {
     const { ports } = portsOf();
     const refusedFor = async (over: Partial<Record<keyof ExecuteAnswer, unknown>>, rowCount?: unknown) => {
@@ -896,6 +953,21 @@ describe("a package's metadata-only answer", () => {
     expect(held.metadataColumns).toEqual(names);
     expect(Object.isFrozen(held.metadataColumns)).toBe(true);
     held.release();
+
+    // A text the package lists is none of the declared kinds, so the record carries none.
+    const texted = Object.assign(rowPerPull(names, [["a", 1, true]]).source, {
+      jsonTexts: [{ row: 0, column: 0, text: marker() }],
+    });
+    const textless = await run(
+      session(() => answerOf([texted])),
+      requestOf({ readOnly }),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    if (textless.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(textless)}`);
+    expect("jsonTexts" in textless).toBe(false);
+    textless.release();
 
     // A package that renames its column during the pump, after the column check, is answered the declared names.
     const renamed = rowPerPull(names, [["a", 1, true]]);

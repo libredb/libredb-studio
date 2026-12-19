@@ -221,15 +221,16 @@ export function createMockProvider(overrides: MockProviderOverrides = {}): Datab
  * A stated answer of the double's `query` as the contract's execute answer: each result set (`resultSets`, or the
  * answer itself where it states none) one result whose columns are its fields, with its declared column types, and
  * whose rows hold each row object's values in the order of the fields, as sparse rows, so a field a row object lacks is
- * a member the answered row lacks; its warnings and its time. It states no page applied: Studio pages the statement
- * where the record says Studio writes the bound, and the double answers the rows it is stated to answer. A stated
- * `pagination.wasLimited`, a bound the engine applied itself, is the answer's `boundApplied`.
+ * a member the answered row lacks; its documents' texts, its warnings and its time. It states no page applied: Studio
+ * pages the statement where the record says Studio writes the bound, and the double answers the rows it is stated to
+ * answer. A stated `pagination.wasLimited`, a bound the engine applied itself, is the answer's `boundApplied`.
  */
 function executeAnswerOf(result: QueryResult): ExecuteAnswer {
   const sets = result.resultSets ?? [result];
   return {
-    results: sets.map((set) =>
-      sparseRowsSource(
+    // oxlint-disable-next-line no-map-spread -- the SDK freezes each source it makes, so the texts go on a copy of it.
+    results: sets.map((set) => ({
+      ...sparseRowsSource(
         set.fields.map((name) => {
           const type = set.columnTypes?.[name];
           return type === undefined ? { name } : { name, type };
@@ -237,7 +238,9 @@ function executeAnswerOf(result: QueryResult): ExecuteAnswer {
         set.rows.map((row) => set.fields.map((name) => row[name])),
         set === result ? result.rowCount : set.rows.length,
       ),
-    ),
+      // A member the pinned SDK's ResultSource does not declare yet, so it is spread.
+      ...(set === result && result.jsonTexts !== undefined && { jsonTexts: result.jsonTexts }),
+    })),
     warnings: [...(result.warnings ?? [])],
     executionTimeMs: result.executionTime,
     pageApplied: false,

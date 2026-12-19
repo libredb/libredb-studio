@@ -23,6 +23,7 @@
  * is no setting and no checkbox, the same answer OWASP, GitHub and Google Sheets give.
  */
 
+import { exactJson } from "@/lib/results/json-texts";
 import { asBytes, binaryText } from "./binary";
 import { jsonText } from "./json";
 
@@ -56,8 +57,9 @@ export function renderValue(value: unknown): string {
   // A JSON column, an array column, a document's sub-document: `String(...)` answers
   // `[object Object]` for all of them, which loses the cell entirely. Through
   // `jsonText`, because a bare `JSON.stringify` throws on a bigint or a cycle and
-  // would take the whole export with it.
-  if (typeof value === "object") return jsonText(value);
+  // would take the whole export with it. A document whose numbers a parse changed is
+  // written with the numbers the engine sent (`exactJson`), as the grid shows it.
+  if (typeof value === "object") return exactJson(value) ?? jsonText(value);
   return String(value);
 }
 

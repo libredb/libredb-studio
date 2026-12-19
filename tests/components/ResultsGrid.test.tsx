@@ -266,6 +266,7 @@ import { ResultsGridView } from "@/components/results-grid/ResultsGridView";
 import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import { getContentFitColumnSize, RESULT_COLUMN_RESIZE_MAX_SIZE } from "@/components/results-grid/column-sizing";
+import { keepJsonTexts } from "@/lib/results/json-texts";
 import type { QueryResult } from "@/lib/types";
 
 /** The width a field's header alone needs: the content fit over no values. */
@@ -1571,6 +1572,32 @@ describe("ResultsGrid", () => {
       expect(count()).toContain("0 filtered");
       fireEvent.change(input(), { target: { value: "zaba" } });
       expect(count()).toContain("0 filtered");
+    });
+
+    test("an array document is found by the number the grid shows and by its elements as before", () => {
+      const result = keepJsonTexts({
+        rows: [{ d: ["a", "b", 0.3333333333333333] }, { d: [0.3333333333333333] }, { d: { avg: 0.3333333333333333 } }],
+        fields: ["d"],
+        rowCount: 3,
+        executionTime: 1,
+        jsonTexts: [
+          { row: 0, column: 0, text: '["a", "b", 0.33333333333333333333]' },
+          { row: 2, column: 0, text: '{"avg": 0.33333333333333333333}' },
+        ],
+      });
+      const { container, getByTestId } = render(React.createElement(ResultsGrid, { result }));
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.click(container.querySelector('button[title="Filter column"]')!);
+      const found = (value: string) => {
+        fireEvent.change(container.querySelector('input[placeholder="Filter d..."]')!, { target: { value } });
+        return container.querySelector('[data-testid="filtered-count"]')?.textContent;
+      };
+
+      expect(found("0.33333333333333333333")).toContain("1 filtered");
+      expect(found("0.3333333333333333")).toContain("2 filtered");
+      expect(found("A,B")).toContain("1 filtered");
+      // No object document is found by its content, so the one with a text is not found alone.
+      expect(found("avg")).toContain("0 filtered");
     });
 
     describe("filter lifetime (#1409)", () => {

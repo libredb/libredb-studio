@@ -80,8 +80,9 @@ function jsonSafe(value: unknown, ancestors: readonly object[]): unknown {
 }
 
 /**
- * `value` as JSON text, for a value that may hold anything: the one JSON serializer the
- * export path uses.
+ * `value` as JSON text, for a value that may hold anything: what the JSON exports write, and
+ * every other export where a document arrived with no text of the engine's
+ * (`src/lib/results/json-texts.ts`).
  *
  * `JSON.stringify` THROWS on two values an export can genuinely be handed, and it
  * throws out of the click handler that started the export: no file, no toast, and

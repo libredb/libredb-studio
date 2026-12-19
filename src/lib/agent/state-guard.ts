@@ -162,6 +162,7 @@ type ResultFieldClass = "payload" | "summary";
  * it compiles.
  *
  * `resultSets` is payload: every set of a multi-result batch, rows and all (#1312).
+ * `jsonTexts` is payload: each entry is a cell's whole document, as text.
  * `explainPlan` is payload: a plan tree is the output of the operation that
  * produced it and can be arbitrarily large. `warnings` is not — engine notices
  * are bounded diagnostics, and run state already carries engine text in a
@@ -172,6 +173,7 @@ const QUERY_RESULT_FIELDS: Record<keyof QueryResult, ResultFieldClass> = {
   rows: "payload",
   explainPlan: "payload",
   resultSets: "payload",
+  jsonTexts: "payload",
   fields: "summary",
   rowCount: "summary",
   executionTime: "summary",

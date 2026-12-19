@@ -1,6 +1,7 @@
 // The Results view's state, as one pure function of the host's parsed messages.
 // One reducer serves the live sequence and the replay on ready, since a replay is the live sequence (part 4).
 import { appendResultPage } from "@/lib/results/append-page";
+import { keepJsonTexts } from "@/lib/results/json-texts";
 import type { QueryResult } from "@/lib/types";
 import type { QueryPage } from "../protocol";
 import type { GridContext, HostToWebview, RunFailure, ThemeKind } from "../results-protocol";
@@ -30,12 +31,12 @@ export const INITIAL_RESULTS_STATE: ResultsState = { theme: null, view: { kind: 
 
 type RowsView = Extract<ResultsView, { kind: "rows" }>;
 
-/** The grid's QueryResult from a page: the page without openTransaction and resultSetCount. */
+/** The grid's QueryResult from a page: the page without openTransaction and resultSetCount, its texts by document. */
 export function pageToResult(page: QueryPage): QueryResult {
   const result: QueryPage = { ...page };
   delete result.openTransaction;
   delete result.resultSetCount;
-  return result;
+  return keepJsonTexts(result);
 }
 
 /** The view a run message for `runId` may change: the shown view when it is of `kind` and that run, else undefined. */

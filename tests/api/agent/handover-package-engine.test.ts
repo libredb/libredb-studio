@@ -619,6 +619,22 @@ describe("the hand-over on a provider package's engine", () => {
       errors.mockRestore();
     }
   });
+
+  test("a package engine's replay answers the texts it states of its JSON documents", async () => {
+    const jsonTexts = [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }];
+    hooksFor(MAIN, {
+      execute: () =>
+        Promise.resolve({
+          results: [{ ...source(["doc"], [[{ n: "9007199254740993" }]]), jsonTexts }],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const body = await parseResponseJSON<AnswerBody>(await POST(request(), params()));
+    expect(body.result).toMatchObject({ rows: [{ doc: { n: "9007199254740993" } }], jsonTexts });
+  });
+
   test("a sparse package engine's hand-over rows are byte equal to a legacy engine's rows", async () => {
     const rows = sparseDocumentRows(20);
     hooksFor(MAIN, {
