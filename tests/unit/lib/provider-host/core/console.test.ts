@@ -508,11 +508,30 @@ describe("executeCall", () => {
     ];
     expect([...((await recordOf([source(stated)])).jsonTexts ?? [])]).toStrictEqual([text, text]);
 
-    // No text to walk: no result, none stated, nothing that can be walked, and the texts of a result that is not read.
-    for (const results of [[], [source()], [source({ 0: text, length: 1 })], [source(1)], [source(), source([text])]]) {
+    // No text to walk: no result, none stated, and the texts of a result that is not read.
+    for (const results of [[], [source()], [source(), source([text])]]) {
       // oxlint-disable-next-line no-await-in-loop -- one execute at a time, each record released before the next.
       expect("jsonTexts" in (await recordOf(results))).toBe(false);
     }
+
+    // Texts that cannot be walked, or that are an accessor, are refused as the package's defect, and nothing is walked.
+    const getter = Object.defineProperty(source(), "jsonTexts", { get: () => walked([text]), enumerable: true });
+    for (const refused of [source({ 0: text, length: 1 }), source(1), getter]) {
+      // oxlint-disable-next-line no-await-in-loop -- one execute at a time.
+      const answer = await executeCall(
+        sessionOf(async () => answerOf([refused])).session,
+        requestOf(),
+        contextOf(),
+        () => LIMITS,
+        ports,
+      );
+      expect(answer).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "execute-answer-unreadable", pointer: "/results/0/jsonTexts" }],
+      });
+    }
+    expect(made).toBe(1);
   });
 
   test("a malformed execution time, row count or warning list is refused at the core as the package's defect", async () => {
