@@ -238,7 +238,7 @@ function executeAnswerOf(result: QueryResult): ExecuteAnswer {
         set.rows.map((row) => set.fields.map((name) => row[name])),
         set === result ? result.rowCount : set.rows.length,
       ),
-      // A member the pinned SDK's ResultSource does not declare yet, so it is spread.
+      // The texts, only where the answer has them.
       ...(set === result && result.jsonTexts !== undefined && { jsonTexts: result.jsonTexts }),
     })),
     warnings: [...(result.warnings ?? [])],

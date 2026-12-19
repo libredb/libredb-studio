@@ -18,6 +18,7 @@
  */
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { randomUUID } from "node:crypto";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { prepareHostPage } from "@/lib/db/host-paging";
@@ -38,7 +39,6 @@ import {
 } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
-import { placedProviderError } from "../../helpers/placed-provider-error";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import * as dialectRequests from "@/lib/provider-host/dialect-requests";
 import { PACKAGE_REQUEST_DECLINED_SENTENCE } from "@/lib/provider-host/dialect-requests";
@@ -469,7 +469,7 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
         HOST,
         tableAnswer((statement) =>
           statement.startsWith("SELECT COUNT(*) AS total FROM")
-            ? placedProviderError({ message, position: statement.length })
+            ? providerError("query", { message, position: statement.length })
             : undefined,
         ),
       );

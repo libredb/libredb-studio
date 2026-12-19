@@ -12,8 +12,10 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import {
   ERROR_KINDS,
   type ErrorKind,
+  isStatementPosition,
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
+  PROVIDER_ERROR_POSITION_KEY,
   PROVIDER_PROFILE_DENY_CODES,
   providerError,
 } from "@libredb/provider-sdk/errors";
@@ -63,7 +65,6 @@ import {
 } from "@/lib/db/errors";
 import { errorRecord, isStudioRefusal, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
-import { placedProviderError } from "../../../helpers/placed-provider-error";
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -465,9 +466,9 @@ describe("a provider package's record", () => {
   });
 
   test("the position a package's query error states is read beside its kind, and one that is no whole number from 1 is left out with the kind kept", () => {
-    const stated = placedProviderError({ message: randomMarker(), sqlState: "42703", position: 8 });
+    const stated = providerError("query", { message: randomMarker(), sqlState: "42703", position: 8 });
     expect([packageErrorKind(stated), packageErrorPosition(stated)]).toEqual([{ kind: "query", sqlState: "42703" }, 8]);
-    expect(packageErrorPosition(placedProviderError({ message: randomMarker(), position: 1 }))).toBe(1);
+    expect(packageErrorPosition(providerError("query", { message: randomMarker(), position: 1 }))).toBe(1);
     expect(packageErrorPosition(providerError("query", { message: randomMarker() }))).toBeUndefined();
 
     // A position no package states through the SDK, a getter's never run.
@@ -480,8 +481,10 @@ describe("a provider package's record", () => {
       ["an accessor", { get: () => (reads += 1) }],
     ];
     for (const [name, place] of refused) {
+      // The SDK's own rule refuses each value, so Studio reads none of them.
+      if ("value" in place) expect([name, isStatementPosition(place.value)]).toEqual([name, false]);
       const raised = branded({ kind: "query" }) as Error;
-      Object.defineProperty(raised, Symbol.for("libredb.provider-error-position"), place);
+      Object.defineProperty(raised, PROVIDER_ERROR_POSITION_KEY, place);
       expect([name, packageErrorKind(raised), packageErrorPosition(raised)]).toEqual([
         name,
         { kind: "query" },

@@ -42,7 +42,6 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { withEngineRecord } from "../../helpers/package-catalog";
-import { placedProviderError } from "../../helpers/placed-provider-error";
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -632,7 +631,7 @@ describe("POST /api/db/query", () => {
     message = "the engine's words",
   ) => {
     (mockProvider.query as ReturnType<typeof mock>).mockImplementationOnce(async (sent: string) => {
-      throw placedProviderError({ message, position: sent.indexOf(token) + 1 });
+      throw providerError("query", { message, position: sent.indexOf(token) + 1 });
     });
     const req = createMockRequest("/api/db/query", { method: "POST", body: { connection: validConnection, ...body } });
     const res = await POST(req as never);

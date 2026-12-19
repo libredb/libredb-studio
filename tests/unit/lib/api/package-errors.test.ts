@@ -63,7 +63,6 @@ import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX, HostDefectError, refusalError } from "@/lib/provider-host/access";
 import type { DatabaseConnection } from "@/lib/types";
 import { parseResponseJSON } from "../../../helpers/mock-next";
-import { placedProviderError } from "../../../helpers/placed-provider-error";
 
 const ROUTE = "api/db/query";
 const secret = randomUUID();
@@ -649,7 +648,7 @@ describe("a provider package's raised kind", () => {
     const written = "\nSELECT nocol FROM t";
     const sent = "SELECT nocol FROM t LIMIT 501";
     const raised = () =>
-      placedProviderError({ message: `no such column ${randomUUID()}`, position: sent.indexOf("nocol") + 1 });
+      providerError("query", { message: `no such column ${randomUUID()}`, position: sent.indexOf("nocol") + 1 });
     const answerOf = (engine: EngineRecord, error: unknown) => answered(engine, "execute", error).answer as QueryError;
 
     const granted = answerOf(GRANTED, notePackageBound(raised(), written, sent));
@@ -675,9 +674,9 @@ describe("a provider package's raised kind", () => {
     const written = "SELECT id, LIMIT FROM t";
     const sent = `${written} LIMIT 501`;
     const message = 'syntax error at or near "LIMIT"';
-    const own = placedProviderError({ message, position: sent.indexOf("LIMIT") + 1 });
+    const own = providerError("query", { message, position: sent.indexOf("LIMIT") + 1 });
     expect(notePackageBound(own, written, sent)).toBe(own);
-    const added = placedProviderError({ message, position: sent.lastIndexOf("LIMIT") + 1 });
+    const added = providerError("query", { message, position: sent.lastIndexOf("LIMIT") + 1 });
     expect((notePackageBound(added, written, sent) as Error).message).toBe(
       `${message} ${appendedBoundNote("LIMIT 501")}`,
     );

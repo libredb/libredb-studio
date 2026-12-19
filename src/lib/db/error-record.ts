@@ -24,7 +24,7 @@
  * (`packageFailureAnswer` in src/lib/api/package-errors.ts) calls it.
  *
  * The record's fields, their vocabularies and patterns are the provider contract's (`@libredb/provider-sdk/errors`,
- * the contract's section "9. Errors", https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.5.0/sdk/CONTRACT.md); this module is core's reading of Studio's error classes into a
+ * the contract's section "9. Errors", https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/CONTRACT.md); this module is core's reading of Studio's error classes into a
  * record, with Studio's own code vocabulary.
  *
  * Free of Node-only globals and of server-only imports, so every bundle that carries `./errors` can carry it.
@@ -35,8 +35,10 @@ import {
   type ErrorKind,
   type ExecuteOutcome,
   isFixStatement,
+  isStatementPosition,
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
+  PROVIDER_ERROR_POSITION_KEY,
   PROVIDER_NOT_SENT_KINDS,
   PROVIDER_PROFILE_DENY_CODES,
   type ProviderErrorKind,
@@ -242,13 +244,6 @@ export function packageErrorKind(error: unknown): PackageErrorKind {
 }
 
 /**
- * The registered key under which a provider package's `query` error states its position, beside the record: the
- * `PROVIDER_ERROR_POSITION_KEY` of libredb/libredb-studio-plugins#89, written out here because SDK 0.5.0 does not
- * export it.
- */
-const PROVIDER_ERROR_POSITION_KEY = Symbol.for("libredb.provider-error-position");
-
-/**
  * Where a provider package's `error` says the fault lies in the statement it was sent, from 1 in UTF-16 code units: the
  * position it states under `PROVIDER_ERROR_POSITION_KEY`, read as `packageErrorKind` reads the record, from an own data
  * property only. Undefined where it states none, or a value that is no whole number from 1, which costs the failure its
@@ -257,5 +252,5 @@ const PROVIDER_ERROR_POSITION_KEY = Symbol.for("libredb.provider-error-position"
  */
 export function packageErrorPosition(error: Error): number | undefined {
   const position = ownData(error, PROVIDER_ERROR_POSITION_KEY)?.value;
-  return typeof position === "number" && Number.isSafeInteger(position) && position >= 1 ? position : undefined;
+  return isStatementPosition(position) ? position : undefined;
 }

@@ -39,7 +39,6 @@ import {
   runConfirmationIssuerForSession,
 } from "@/lib/api/run-confirmation-token";
 import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
-import { placedProviderError } from "../../helpers/placed-provider-error";
 
 // ─── Create mock provider with transaction methods ──────────────────────────
 const baseMockProvider = createMockProvider();
@@ -868,7 +867,7 @@ describe("POST /api/db/transaction", () => {
     "%s that fails inside the transaction answers the fault's position in the request's own text",
     async (_what, body) => {
       (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementationOnce(async (sent: string) => {
-        throw placedProviderError({ message: "the engine's words", position: sent.indexOf("nocol") + 1 });
+        throw providerError("query", { message: "the engine's words", position: sent.indexOf("nocol") + 1 });
       });
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",

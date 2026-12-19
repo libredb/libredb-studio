@@ -90,7 +90,7 @@ function resultOf(answered: Answered): ExecuteAnswer["results"][number] {
   const cells = rows.map((row) => fields.map((field) => row[field]));
   let at = 0;
   return {
-    // A member the pinned SDK's ResultSource does not declare yet, so it is spread.
+    // The texts, only where the answer has them.
     ...(jsonTexts === undefined ? {} : { jsonTexts }),
     columns: fields.map((name) => (columnTypes[name] === undefined ? { name } : { name, type: columnTypes[name] })),
     ...(rowCount === undefined ? {} : { rowCount }),
