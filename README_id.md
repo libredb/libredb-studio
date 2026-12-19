@@ -141,7 +141,7 @@ LibreDB Studio mengambil pendekatan sebaliknya. Aplikasi ini di-deploy di dekat 
 
 Setiap engine berasal dari paket provider, dan Studio sendiri tidak menyimpan logika khusus untuk satu engine pun.
 Explorer, editor, dan grid hasil yang sama melayani setiap engine, sementara ER diagram, schema diff, dan monitoring muncul di mana pun engine tersebut memiliki data untuk dilaporkan.
-Daftar engine beserta field koneksi, mode TLS, dukungan tunnel, dan versi yang sudah diuji tersedia pada [daftar provider](docs/DATABASE_PROVIDERS.md) yang digenerate otomatis; developer yang ingin menambahkan engine baru dapat memulai dari [panduan pembuat provider](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.5.0/sdk/README.md).
+Daftar engine beserta field koneksi, mode TLS, dukungan tunnel, dan versi yang sudah diuji tersedia pada [daftar provider](docs/DATABASE_PROVIDERS.md) yang digenerate otomatis; developer yang ingin menambahkan engine baru dapat memulai dari [panduan pembuat provider](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/README.md).
 
 Dan tidak ada fitur yang ditahan. Single sign-on, ER diagram, fitur AI, dan engine NoSQL semuanya tersedia di build MIT. Lisensi MIT di sini bukan sekadar kemurahan hati, melainkan kebutuhan arsitektur: Anda tidak mungkin menempatkan tool berlisensi per-seat dengan fitur terkunci ke dalam setiap environment yang Anda miliki.
 
