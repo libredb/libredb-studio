@@ -12,6 +12,7 @@ import type { StatementVerdict, TypedConfirmation } from "@/lib/editor/statement
 import { heldStatementVerdict, VERDICT_ELSEWHERE_SENTENCE, VERDICT_READER_FAILED } from "@/workspace/statement-verdict";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { DIALOG_ELSEWHERE_SENTENCE } from "@/lib/editor/dialog-elsewhere";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 
 /**
@@ -60,13 +61,10 @@ export const CONFIRMED_ELSEWHERE_SENTENCE =
   "This statement was not run: it was confirmed for a connection that is no longer the open one. Open the connection it is meant for and run it again.";
 
 /**
- * Why a dialog's statement (Import, Test Data) ran nothing: another connection is the open one now than the one its
- * dialog was opened on, because the host's list closed or replaced that one while the dialog was open, or because the
- * dialog was opened while none was open. Drawn on the tab, as a refused statement is, and handed to the dialog's
- * failure channel where it has one. Drawn only while a connection is open, so "open now" is always true where it is read.
+ * Why a dialog's statement (Import, Test Data) ran nothing: defined in `src/lib/editor/dialog-elsewhere.ts`, which the
+ * standalone editor reads too, and re-exported here, where the workspace's readers import it.
  */
-export const DIALOG_ELSEWHERE_SENTENCE =
-  "This statement was not run: the connection open now is not the one its dialog was opened on. Open the connection it is meant for and run it from a dialog opened there.";
+export { DIALOG_ELSEWHERE_SENTENCE };
 
 /**
  * Why `executeQuery` ran nothing: no connection is open. Drawn on the tab, as a refused statement is, because this shell
