@@ -6103,6 +6103,41 @@ describe("AgentRail", () => {
         expect(deleteCalls(fetchMock)).toHaveLength(1);
       });
 
+      // Stop is the user's last word on the run: a replacement still waiting for its flush is dropped, so the run the
+      // user stopped is not stopped a second time and nothing opens after it.
+      test("a Stop pressed while a replacement's flush is out drops the replacement", async () => {
+        let land: () => void = () => {};
+        const flushStorage = mock(async (): Promise<StorageFlushResult> => ({ ok: true }));
+        const fetchMock = mockClassifiedFetch(classified("query-optimization"));
+        const view = render(
+          <AgentRail {...DEFAULT_PROPS} connectionId={{ id: "own:c1" }} flushStorage={flushStorage} />,
+        );
+        await startWith(view, "why is checkout slow");
+        await view.findByTestId("agent-opened-as");
+
+        flushStorage.mockImplementation(
+          () =>
+            new Promise<StorageFlushResult>((resolve) => {
+              land = () => resolve({ ok: true });
+            }),
+        );
+        fireEvent.click(view.getByTestId("agent-opened-as-change"));
+        await act(async () => {
+          fireEvent.click(view.getByTestId("agent-change-workflow-operations"));
+        });
+        await act(async () => {
+          fireEvent.click(view.getByTestId("agent-stop"));
+        });
+        expect(deleteCalls(fetchMock)).toHaveLength(1);
+
+        await act(async () => {
+          land();
+        });
+
+        expect(deleteCalls(fetchMock)).toHaveLength(1);
+        expect(openRequests(fetchMock).map((body) => body.workflowType)).toEqual(["query-optimization"]);
+      });
+
       test("a replacement continues what the replaced run continued, not the run it replaces", async () => {
         /*
           Run B continues run A. Changing B's workflow throws B away, so B' has to

@@ -1196,6 +1196,12 @@ export const AgentRail = React.memo(function AgentRail({
    * below.
    */
   const openedOn = useRef<{ readonly id: string; readonly name: string | null } | null>(null);
+  /**
+   * How many times Stop was pressed. A replacement waiting for its storage flush reads it on both sides of the wait: a
+   * Stop pressed in between is the user's last word on the run, so the replacement is dropped rather than stopping the
+   * run a second time and opening another after it.
+   */
+  const stopPresses = useRef(0);
   // Read off the run rather than held here: the thread has one writer and it is the
   // route, so what the strip renders is what was recorded on the run.
   const threadSteps = run.thread?.steps ?? [];
@@ -1271,7 +1277,9 @@ export const AgentRail = React.memo(function AgentRail({
   const beginRun = async (decided: AgentDecidedStart & { readonly autoExecute: boolean }): Promise<void> => {
     // Immediately before the run is posted, and before a replaced run is stopped: a consent step may have stood while
     // the connection was edited or the copy went on hold, so a flush at the press of Start would not cover it.
+    const stopsBefore = stopPresses.current;
     if (!(await storageFlushed(decided.connection.id))) return;
+    if (decided.replacesOpenRun && stopPresses.current !== stopsBefore) return;
     if (decided.replacesOpenRun && !(await run.cancel())) {
       setReplaceFailed(true);
       return;
@@ -2713,7 +2721,10 @@ export const AgentRail = React.memo(function AgentRail({
               <button
                 type="button"
                 data-testid="agent-stop"
-                onClick={() => void run.cancel()}
+                onClick={() => {
+                  stopPresses.current += 1;
+                  void run.cancel();
+                }}
                 className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-warning-tint/15 text-warning-bright hover:bg-warning-tint/25 transition-colors"
               >
                 <Square strokeWidth={1.5} className="w-3 h-3" />
