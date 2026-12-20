@@ -32,6 +32,21 @@ export interface ConnectionPolicy {
   readonly ownConnections?: OwnConnectionsAvailability;
 }
 
+/** What the browser knows of the server's `ownConnections` answer. */
+export type OwnConnectionsKnown =
+  | { readonly state: "pending" } // the first policy read has not answered yet
+  | { readonly state: "unread" } // the read failed, or its member could not be read: POLICY_UNREAD
+  | { readonly state: "answered"; readonly availability: OwnConnectionsAvailability };
+
+/** Before the first policy read answers. */
+export const OWN_CONNECTIONS_PENDING: OwnConnectionsKnown = { state: "pending" };
+
+/** What a policy that was read says of the user's own connections: `unread` when it carries no answer the browser knows. */
+export function ownConnectionsKnownOf(policy: ConnectionPolicy): OwnConnectionsKnown {
+  const { ownConnections } = policy;
+  return ownConnections === undefined ? { state: "unread" } : { state: "answered", availability: ownConnections };
+}
+
 /** The capture modes of `queryLog.statementCapture` (docs/GOVERNANCE.md). */
 export type StatementCapture = "none" | "redacted" | "full";
 

@@ -254,6 +254,16 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
+  test("classify resolves an own: id with the session", async () => {
+    // A user's own stored connection (#3632) is resolved by the served resolve under the caller's own session.
+    const res = await POST(
+      classifyRequest({ objective: "why is checkout slow", connectionId: "own:c1", mode: "agent" }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockResolveConnection).toHaveBeenCalledWith({ connectionId: "own:c1" }, { role: "user", username: "ada" });
+  });
+
   test("a connection of a language of its own is classified in that language's terms", async () => {
     // The planted package engine of a declared language: no module language but SQL is left since LibreDB's libredbkv
     // became its provider package's data (#3182).

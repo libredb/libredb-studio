@@ -18,6 +18,7 @@ import { CopyButton } from "@/components/copy-button";
 import { renderProse } from "@/components/rich-text";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { AgentRunConnection } from "@/hooks/use-connection-payload";
+import type { StorageFlushResult } from "@/hooks/use-storage-sync";
 import { isMobileViewport, useIsMobile } from "@/hooks/use-mobile";
 import { describeAgentCapability } from "@/lib/agent/capability-labels";
 /*
@@ -60,6 +61,8 @@ import { AGENT_TERMINAL_STATUSES } from "@/lib/agent/types";
 */
 import type { AgentWorkflowClassification } from "@/lib/agent/workflow-classifier";
 import { cn } from "@/lib/utils";
+import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
+import { ownConnectionsUnavailableSentence } from "@/lib/own-connections/sentences";
 import { AnswerCard, answerCardState } from "./AnswerCard";
 import { AgentHistory } from "./AgentHistory";
 import { ConsentCard } from "./ConsentCard";
@@ -128,6 +131,12 @@ export interface AgentRailProps {
    */
   readonly connectionId: AgentRunConnection | null;
   readonly connectionName: string | null;
+  /**
+   * Pushes the browser's pending storage changes and answers once the server took them (`useStorageSync`'s `flush`).
+   * A start on a user's own connection awaits it before its first request, because the server opens the copy of the
+   * connection it stores (#3632); a flush that failed posts nothing.
+   */
+  readonly flushStorage: () => Promise<StorageFlushResult>;
   /**
    * The database a run reads on a server-level connection, the connection's active one (#1530).
    * Undefined on every other connection, which names its own.
@@ -839,6 +848,7 @@ function ChangeWorkflowButton({
 export const AgentRail = React.memo(function AgentRail({
   connectionId: connection,
   connectionName,
+  flushStorage,
   catalog,
   connectionType = null,
   sheetOpen = false,
@@ -867,6 +877,16 @@ export const AgentRail = React.memo(function AgentRail({
    * exists yet, and the hook reports on runs.
    */
   const [classifying, setClassifying] = useState(false);
+  /** A start on a user's own connection waits for its storage flush; the error of the last one that failed. */
+  const [flushing, setFlushing] = useState(false);
+  const [flushError, setFlushError] = useState<string | null>(null);
+  // The error is about the copy of the connection it was flushed for, so it goes when another one is selected; adjusted
+  // during render against the connection last seen, as the box below is against the run it was emptied for.
+  const [flushErrorConnection, setFlushErrorConnection] = useState(connectionId);
+  if (connectionId !== flushErrorConnection) {
+    setFlushErrorConnection(connectionId);
+    setFlushError(null);
+  }
   /**
    * A start that is decided but not made, waiting on the one consent this surface asks
    * for. Null in every other state, so the consent step exists exactly while a start is
@@ -1063,7 +1083,7 @@ export const AgentRail = React.memo(function AgentRail({
    * changes after it was asked for. The window closes on its own, and Cancel leaves it
    * immediately.
    */
-  const startHeld = classifying || pendingStart !== null;
+  const startHeld = classifying || flushing || pendingStart !== null;
 
   /*
     The consent step arrives after an asynchronous classification, which means it
@@ -1176,6 +1196,12 @@ export const AgentRail = React.memo(function AgentRail({
    * below.
    */
   const openedOn = useRef<{ readonly id: string; readonly name: string | null } | null>(null);
+  /**
+   * How many times Stop was pressed. A replacement waiting for its storage flush reads it on both sides of the wait: a
+   * Stop pressed in between is the user's last word on the run, so the replacement is dropped rather than stopping the
+   * run a second time and opening another after it.
+   */
+  const stopPresses = useRef(0);
   // Read off the run rather than held here: the thread has one writer and it is the
   // route, so what the strip renders is what was recorded on the run.
   const threadSteps = run.thread?.steps ?? [];
@@ -1249,6 +1275,11 @@ export const AgentRail = React.memo(function AgentRail({
     the LATEST render on the other, and the shell's connection can move under both.
   */
   const beginRun = async (decided: AgentDecidedStart & { readonly autoExecute: boolean }): Promise<void> => {
+    // Immediately before the run is posted, and before a replaced run is stopped: a consent step may have stood while
+    // the connection was edited or the copy went on hold, so a flush at the press of Start would not cover it.
+    const stopsBefore = stopPresses.current;
+    if (!(await storageFlushed(decided.connection.id))) return;
+    if (decided.replacesOpenRun && stopPresses.current !== stopsBefore) return;
     if (decided.replacesOpenRun && !(await run.cancel())) {
       setReplaceFailed(true);
       return;
@@ -1393,6 +1424,24 @@ export const AgentRail = React.memo(function AgentRail({
     on a decision that has already been made, and it means the user who knows exactly
     what they want never depends on the least reliable component in the path.
   */
+  /**
+   * Whether a request of a start on `onConnection` may be sent: the classification, and the start itself. On a user's
+   * own connection the server opens the copy it stores, so the browser's pending changes are pushed first; a push that
+   * failed is said under Start and the start sends nothing.
+   */
+  const storageFlushed = async (onConnection: string): Promise<boolean> => {
+    setFlushError(null);
+    if (!isOwnConnectionId(onConnection)) return true;
+    setFlushing(true);
+    try {
+      const flushed = await flushStorage();
+      if (!flushed.ok) setFlushError(flushed.error);
+      return flushed.ok;
+    } finally {
+      setFlushing(false);
+    }
+  };
+
   const handleStart = async (): Promise<void> => {
     if (connectionId === null || !canStart) return;
     const asked = objective.trim();
@@ -1414,6 +1463,8 @@ export const AgentRail = React.memo(function AgentRail({
       return;
     }
 
+    // The classification reads the connection on the server too; `beginRun` flushes again before the start.
+    if (!(await storageFlushed(connection.id))) return;
     setClassifying(true);
     // The connection the run is opened on, so the objective is classified in that engine's own terms, and the mode
     // taken at this click, so it is classified only into a workflow that opens there in that mode. The mode axis is
@@ -1447,10 +1498,15 @@ export const AgentRail = React.memo(function AgentRail({
     start again with.
   */
   const handleChangeWorkflow = (next: AgentRunWorkflowType): void => {
-    if (connectionId === null) return;
+    // A replacement whose flush is still out is the one this press would replace again: a second stop and a second
+    // run, the first left running unfollowed.
+    if (connectionId === null || flushing) return;
     // A new attempt, so the last one's failure notice goes with it rather than standing
     // over a request that has not been answered yet.
     setReplaceFailed(false);
+    // Snapshotted at this click for the reason `handleStart`'s is: this one can raise
+    // the consent step too, and the shell can move while it stands.
+    const connection: AgentStartConnection = { id: connectionId, name: connectionName, type: connectionType };
     setWorkflowChoice(next);
     setChangeOpen(false);
     hold({
@@ -1458,9 +1514,7 @@ export const AgentRail = React.memo(function AgentRail({
       source: "chosen",
       reading: "unrecorded",
       objective: openedObjective,
-      // Snapshotted at this click for the reason `handleStart`'s is: this one can raise
-      // the consent step too, and the shell can move while it stands.
-      connection: { id: connectionId, name: connectionName, type: connectionType },
+      connection,
       replacesOpenRun: true,
     });
   };
@@ -2338,7 +2392,19 @@ export const AgentRail = React.memo(function AgentRail({
           application ships and seeds itself, while sending the operator to the wrong
           file. Which absence it is comes from the shell, because only it asked.
         */}
+        {/*
+          A user's own connection the server does not open: each condition that keeps it off, in the words the
+          connection dialog and the MCP settings use. Nothing while the policy is still being read.
+        */}
+        {connection?.reason === "own-connections-unavailable" &&
+          connection.unmet.map((reason) => (
+            <p key={reason} data-testid="agent-own-connections-unavailable" className="mt-2 text-xs text-warning/80">
+              {ownConnectionsUnavailableSentence(reason)}
+            </p>
+          ))}
         {connectionId === null &&
+          connection?.reason !== "own-connections-unavailable" &&
+          connection?.reason !== "own-connections-pending" &&
           (connection?.reason === "seed-config-unreadable" ? (
             <p data-testid="agent-seed-config-unreadable" data-tone="warning" className="mt-2 text-xs text-warning/80">
               The server could not read its own connection configuration, so it cannot resolve a connection for a run.
@@ -2363,6 +2429,13 @@ export const AgentRail = React.memo(function AgentRail({
         {failureSentence !== null && (
           <p data-testid="agent-failure-reason" className="mt-2 text-[0.625rem] text-hue-rose-alt">
             {failureSentence}
+          </p>
+        )}
+
+        {/* The storage push a start on a user's own connection waited for, and why the start sent nothing. */}
+        {flushError !== null && (
+          <p data-testid="agent-storage-flush-error" className="mt-2 text-xs text-warning/80">
+            {flushError}
           </p>
         )}
 
@@ -2540,7 +2613,11 @@ export const AgentRail = React.memo(function AgentRail({
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-1">
                   {(Object.keys(WORKFLOW_LABELS) as AgentRunWorkflowType[]).map((candidate) => (
-                    <ChangeWorkflowButton key={candidate} candidate={candidate} onSelect={handleChangeWorkflow} />
+                    <ChangeWorkflowButton
+                      key={candidate}
+                      candidate={candidate}
+                      onSelect={(workflow) => handleChangeWorkflow(workflow)}
+                    />
                   ))}
                 </div>
               </div>
@@ -2644,7 +2721,10 @@ export const AgentRail = React.memo(function AgentRail({
               <button
                 type="button"
                 data-testid="agent-stop"
-                onClick={() => void run.cancel()}
+                onClick={() => {
+                  stopPresses.current += 1;
+                  void run.cancel();
+                }}
                 className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-warning-tint/15 text-warning-bright hover:bg-warning-tint/25 transition-colors"
               >
                 <Square strokeWidth={1.5} className="w-3 h-3" />

@@ -518,6 +518,13 @@ export type AgentRunFailureReason =
   /** The run's persisted connection no longer resolves on the server. */
   | "connection-unresolvable"
   /**
+   * The run's connection is a user's own stored connection (#3632), and its address, its login or its connection string
+   * was changed while the run was open, so the run stopped before reading it: the run's evidence and its statements
+   * belong to the database it started on. A new password, name or colour does not reach it, unless the password is
+   * inside the connection string, which is compared whole.
+   */
+  | "connection-changed"
+  /**
    * The run's seed entry is still found and open to its actor, but its type names no provider this Studio has
    * (`UnknownProviderError`, FND-1), so resolving the connection refuses it: a seed entry written for a newer Studio,
    * or a type misspelt in it. Named after the API code it mirrors, `PROVIDER_UNKNOWN`. The run has ended `failed`, so

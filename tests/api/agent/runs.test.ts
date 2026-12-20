@@ -498,6 +498,41 @@ describe("POST /api/agent/runs", () => {
     });
   });
 
+  // A user's own stored connection (#3632) resolves under its own: id, as the stored resolve answers it, and the run
+  // records that id and the identity of what it reads, which each drive and hand-over hold it to.
+  const OWN_BODY = { ...VALID_BODY, connectionId: "own:c1" };
+
+  test("a start on an own: connection records the own: id and its identity", async () => {
+    const res = await POST(startRequest(OWN_BODY));
+
+    expect(res.status).toBe(202);
+    expect(mockResolveConnection).toHaveBeenCalledWith({ connectionId: "own:c1" }, expect.anything());
+    expect(mockStart.mock.calls.at(-1)?.[0]).toMatchObject({
+      connectionId: "own:c1",
+      connectionIdentity: expect.any(String),
+    });
+  });
+
+  test("a follow-up on the same own: connection is accepted, and one on another connection refused as today", async () => {
+    await POST(startRequest(OWN_BODY));
+    const establishedIdentity = mockStart.mock.calls.at(-1)?.[0].connectionIdentity;
+    runs.set(
+      "arun_1",
+      fakeRun({ status: "succeeded", connectionId: "own:c1", connectionIdentity: establishedIdentity }),
+    );
+
+    await POST(startRequest({ ...OWN_BODY, previousRunId: "arun_1" }));
+    const carried = mockStart.mock.calls.at(-1)?.[0].thread;
+    await POST(startRequest({ ...OWN_BODY, connectionId: "own:c2", previousRunId: "arun_1" }));
+    const elsewhere = mockStart.mock.calls.at(-1)?.[0].thread;
+
+    expect(carried).toMatchObject({
+      threadId: "arun_1",
+      steps: [{ runId: "arun_1", objective: "why is checkout slow" }],
+    });
+    expect(elsewhere).toMatchObject({ steps: [], text: "", declined: "unavailable" });
+  });
+
   test("a run that starts its own conversation writes no thread, so its ledger is the bytes it always was", async () => {
     const res = await POST(startRequest(VALID_BODY));
 

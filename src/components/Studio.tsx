@@ -151,6 +151,7 @@ export default function Studio() {
     hold: storageHold,
     refusedKeys,
     checkHold,
+    flush: flushStorage,
   } = useStorageSync();
 
   // 2. Connection Manager + Provider Metadata
@@ -822,8 +823,9 @@ export default function Studio() {
             conn.activeConnection,
             conn.servedSeeds,
             declaredFieldNames(engineCatalog, conn.activeConnection.type),
+            conn.ownConnections,
           ),
-    [conn.activeConnection, conn.servedSeeds, engineCatalog],
+    [conn.activeConnection, conn.servedSeeds, engineCatalog, conn.ownConnections],
   );
 
   /*
@@ -1487,6 +1489,7 @@ export default function Studio() {
       <AgentRail
         connectionId={agentConnectionId}
         connectionName={conn.activeConnection?.name ?? null}
+        flushStorage={flushStorage}
         catalog={conn.activeCatalog}
         sheetOpen={isAgentSheetOpen}
         onSheetOpenChange={setIsAgentSheetOpen}
@@ -1515,6 +1518,7 @@ export default function Studio() {
     [
       agentConnectionId,
       conn.activeConnection?.name,
+      flushStorage,
       conn.activeCatalog,
       conn.activeConnection?.type,
       isAgentSheetOpen,

@@ -146,6 +146,9 @@ mock.module("@/hooks/use-auth", () => ({
 }));
 
 const mockSetActiveCatalog = mock(() => {});
+/** Stable, as the hook's own are, so the memoized rail keeps its props. */
+const OWN_CONNECTIONS_PENDING = { state: "pending" } as const;
+const mockStorageFlush = mock(async () => ({ ok: true }) as const);
 
 mock.module("@/hooks/use-connection-manager", () => ({
   useConnectionManager: mock(() => ({
@@ -169,6 +172,7 @@ mock.module("@/hooks/use-connection-manager", () => ({
     markActiveUsed: mockMarkActiveUsed,
     activateFallback: mockActivateFallback,
     customConnections: true,
+    ownConnections: OWN_CONNECTIONS_PENDING,
     unavailableSamples: NO_UNAVAILABLE_SAMPLES,
     ...connMgrOverride,
   })),
@@ -291,6 +295,7 @@ mock.module("@/hooks/use-storage-sync", () => ({
     hold: null,
     refusedKeys: [],
     checkHold: async () => {},
+    flush: mockStorageFlush,
     ...storageSyncOverride,
   })),
 }));
@@ -3695,17 +3700,38 @@ describe("Studio", () => {
     expect(capturedAgentRailProps.connectionName).toBe("Sales");
   });
 
-  // A connection that exists only in this browser cannot be rebuilt by the process
-  // that resumes a run, so the rail is told there is no id rather than being handed
-  // one the server would refuse.
-  test("a browser-only connection reaches the rail as unresolvable", async () => {
+  // A connection of the user's own is opened by the server from the copy it stores (#3632): the rail gets its own: id
+  // while the policy offers that, and the storage flush a start on it waits for.
+  test("a user's own connection reaches the rail by its own: id while the server offers it, with the storage flush", async () => {
     mockAgentConfig(true);
-    connMgrOverride = { activeConnection: pgConn, connections: [pgConn] };
+    connMgrOverride = {
+      activeConnection: pgConn,
+      connections: [pgConn],
+      ownConnections: { state: "answered", availability: { available: true, unmet: [] } },
+    };
     const { findByTestId } = render(<Studio />);
     await findByTestId("agent-rail");
 
-    expect(capturedAgentRailProps.connectionId).toEqual({ id: null, reason: "browser-only" });
+    expect(capturedAgentRailProps.connectionId).toEqual({ id: "own:c1" });
     expect(capturedAgentRailProps.connectionName).toBe("TestPG");
+    expect(capturedAgentRailProps.flushStorage).toBe(mockStorageFlush);
+  });
+
+  test("a user's own connection reaches the rail with what keeps it off", async () => {
+    mockAgentConfig(true);
+    connMgrOverride = {
+      activeConnection: pgConn,
+      connections: [pgConn],
+      ownConnections: { state: "answered", availability: { available: false, unmet: ["SWITCH_OFF"] } },
+    };
+    const { findByTestId } = render(<Studio />);
+    await findByTestId("agent-rail");
+
+    expect(capturedAgentRailProps.connectionId).toEqual({
+      id: null,
+      reason: "own-connections-unavailable",
+      unmet: ["SWITCH_OFF"],
+    });
   });
 
   // The two connections a default deployment ships are editable seed copies, so this

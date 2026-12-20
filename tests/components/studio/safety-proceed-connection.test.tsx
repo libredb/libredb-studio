@@ -110,6 +110,7 @@ mock.module("@/hooks/use-connection-manager", () => ({
   useConnectionManager: () => ({
     connections: [ORDERS, BILLING],
     servedSeeds: { loaded: true, seeds: [] },
+    ownConnections: { state: "pending" },
     activeConnection: activeNow,
     schema: [],
     schemaContext: "[]",
@@ -202,6 +203,7 @@ mock.module("@/hooks/use-storage-sync", () => ({
     hold: null,
     refusedKeys: [],
     checkHold: async () => {},
+    flush: async () => ({ ok: true }),
   })),
 }));
 

@@ -481,6 +481,25 @@ export async function storedAccountAllows(session: VerifiedSession): Promise<boo
   );
 }
 
+/**
+ * Whether the account a run acts as may still read: it exists and is not disabled. Local sign-in with a store only.
+ *
+ * A run outlives the session that started it, so each drive of a run on a user's own connection asks the store again
+ * (src/lib/agent/runtime.ts). Unlike storedAccountAllows it holds the account to neither the role nor the session
+ * version the run started under: a run records its role, and a new session of its account does not end it. Outside
+ * local sign-in, and with no store, there is no account to read.
+ *
+ * @throws what the store throws when it cannot be read.
+ */
+export async function accountAllowsRun(username: string): Promise<boolean> {
+  if (authProvider() !== "local") return true;
+  const provider = await getStorageProvider();
+  if (!provider) return true;
+  await reconcileOnce(provider);
+  const account = await provider.getAccount(username);
+  return account !== null && !account.disabled;
+}
+
 /** After a successful store-mode login, bring an older scrypt parameter set up to the current one. */
 export async function rehashStoredPassword(email: string, password: string): Promise<void> {
   try {

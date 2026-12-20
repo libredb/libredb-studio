@@ -13,7 +13,7 @@
  *    request.** T2 forbids persisting a credential, so a run records a connection
  *    ID and nothing more; a drive therefore has to look the connection up again on
  *    the server. That is why an agent run requires a server-resolvable connection
- *    (`seed:…`): a connection defined only in a browser cannot be rebuilt by a
+ *    (`seed:…`, or a user's own stored `own:…`): a connection defined only in a browser cannot be rebuilt by a
  *    process that is resuming somebody else's run, and taking one from the drive
  *    request's body would let a caller keep the id while pointing the run at a
  *    different server.
@@ -47,8 +47,14 @@ import {
   StudioProfileRefusal,
   UnknownProviderError,
 } from "@/lib/db/errors";
+import { accountAllowsRun } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
-import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
+import {
+  OwnConnectionsUnreadableError,
+  resolveServedConnection,
+  SeedConnectionError,
+} from "@/lib/seed/resolve-connection";
 import type { QueryResult } from "@/lib/types";
 import { languageNoLongerGrantedSentence, workflowAvailability } from "./agent-manifest";
 import { AgentRunDeadline } from "./deadline";
@@ -63,6 +69,7 @@ import { startRefusalSentence } from "./posture";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { AgentRepairLedger } from "./repair-ledger";
 import { runActorIdentity } from "./run-actor";
+import { assertRunConnectionUnchanged, RunConnectionChangedError } from "./run-connection-identity";
 import { AgentRunService, AgentRunServiceError } from "./run-service";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentRunFailureReason } from "./types";
@@ -201,7 +208,9 @@ export async function driveAgentRun(runId: string): Promise<AgentInvestigationRe
  *         it was removed, or the actor's role no longer reaches it, or the run reads a
  *         database (`catalog`) and the connection no longer serves catalog sessions
  *         (`servesCatalogSessions`): its engine's record no longer grants the server level,
- *         or the connection now names a database of its own.
+ *         or the connection now names a database of its own. On a user's own connection also when the
+ *         run's account is disabled or removed, and, as `RunConnectionChangedError`, when the connection no longer
+ *         addresses what the run started on (`assertRunConnectionUnchanged`).
  */
 export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOutcome> {
   const service = await getAgentRunService();
@@ -217,10 +226,19 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   let connection: EngineConnection;
   let engine: EngineRecord;
   try {
+    const identity = runActorIdentity(actor);
+    // A run on a user's own connection (#3632) outlives the session that started it, so each drive asks the account
+    // store again whether the account it acts as may still read, before the connection is read from that account's row.
+    if (isOwnConnectionId(connectionId) && !(await accountAllowsRun(identity.username))) {
+      throw new SeedConnectionError(
+        "The account this run belongs to is disabled or removed, so the run stops before reading its connection.",
+        403,
+      );
+    }
     // The persisted actor is the sole authority: the role that decides which managed
     // connections are visible is the one recorded when the run was opened. The served resolve answers the record of
     // the connection's engine too.
-    const resolved = await resolveServedConnection({ connectionId }, runActorIdentity(actor));
+    const resolved = await resolveServedConnection({ connectionId }, identity);
     engine = resolved.engine;
     // On a server-level connection the run reads the one database it opened on (#1530). A session in that database IS
     // the connection naming it (`catalogSessionConnection`), so from here on this is a single-database run. A run
@@ -236,6 +254,8 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
       }
       connection = catalogSessionConnection(level, resolved.connection, catalog);
     }
+    // A user's own connection is held to the address and login the run started on, before any session opens.
+    assertRunConnectionUnchanged(report.record, connection, engine);
   } catch (error) {
     await recordUnlessDrivenElsewhere(service, runId, error);
     throw error;
@@ -460,6 +480,11 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
   // `instanceof` rather than the marker checks `mapAgentModelError` needs: both of
   // these are this repository's own classes, so there is one copy of each in the
   // bundle. The SDK's errors are the ones that arrive in duplicate.
+  // Before the rule below, which its class extends: the run's own connection was changed under it, not removed.
+  if (error instanceof RunConnectionChangedError) return "connection-changed";
+  // The same: the store of a user's own connections could not be read, which says nothing of the connection, so the
+  // reader is sent to the server log, where the read wrote the cause.
+  if (error instanceof OwnConnectionsUnreadableError) return "internal";
   if (error instanceof SeedConnectionError) return "connection-unresolvable";
 
   // A connection whose type names no provider (FND-1) is the seed entry's fault, not the

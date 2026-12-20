@@ -42,6 +42,18 @@ export class SeedConnectionError extends Error {
 }
 
 /**
+ * A user's own stored connections could not be read (#3632): answered 503 as every other unreadable store is, and kept
+ * apart from a connection that does not resolve, since the connection may still be stored. A run that meets it records
+ * `internal`, whose sentence sends the reader to the server log where the read wrote the cause.
+ */
+export class OwnConnectionsUnreadableError extends SeedConnectionError {
+  constructor() {
+    super(OWN_CONNECTIONS_UNREADABLE_MESSAGE, 503);
+    this.name = "OwnConnectionsUnreadableError";
+  }
+}
+
+/**
  * The one answer under governance for a connection the caller holds no grant on, whatever the reason: no such
  * connection, a grant to someone else, an expired grant or a row Studio did not admit. With the Kubernetes access review
  * on it is the one answer for every miss as well: no such connection, one the review keeps from the caller, one whose
@@ -278,7 +290,7 @@ export interface OwnConnectionsRead {
  * feature's availability passed (`ownConnectionsStore`). A key the principal may not have at all (a local username in
  * the subjects' namespace, a session without a subject outside local sign-in) throws as it does on the storage routes.
  *
- * @throws {SeedConnectionError} 503 when the store cannot be read, after an error line that carries the cause.
+ * @throws {OwnConnectionsUnreadableError} 503 when the store cannot be read, after an error line that carries the cause.
  */
 export async function readOwnConnections(
   session: Principal,
@@ -291,7 +303,7 @@ export async function readOwnConnections(
     return { records: connections, omitted };
   } catch (error) {
     logger.error("A user's stored connections could not be read", error, { route: "seed/resolve-connection" });
-    throw new SeedConnectionError(OWN_CONNECTIONS_UNREADABLE_MESSAGE, 503);
+    throw new OwnConnectionsUnreadableError();
   }
 }
 
