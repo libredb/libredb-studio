@@ -54,7 +54,9 @@ describe("agentCredentialRefusals", () => {
   test("dedicated-pair refuses the connection's own user, trimmed and case-blind, and skips a reference", () => {
     const dedicated = facts({ form: "dedicated-pair", supersededBy: [] });
     const conn = { user: "App ", agentUser: "app", agentPassword: "p" };
-    expect(agentCredentialRefusals(conn, dedicated, neverReference)).toEqual([{ rule: "own-user", field: "agentUser" }]);
+    expect(agentCredentialRefusals(conn, dedicated, neverReference)).toEqual([
+      { rule: "own-user", field: "agentUser" },
+    ]);
     expect(agentCredentialRefusals(conn, dedicated, (value) => value === "app")).toEqual([]);
   });
 
