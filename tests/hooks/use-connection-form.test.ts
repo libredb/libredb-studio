@@ -247,6 +247,9 @@ import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { BODY_CONNECTION_FIELDS, initialFieldValues } from "@/lib/db/connection-fields";
 
+/** A seed copy's run id never reads the own-connections answer, so the one it has before the policy read will do. */
+const OWN_PENDING = { state: "pending" } as const;
+
 /** The published catalog with postgres granted a guarded write reach: the crafted stand-in for a guarded engine. */
 const guardedPostgres = (): ClientCatalog => withGrants(defaultClientCatalog(), "postgres", { writeReach: "guarded" });
 
@@ -1276,7 +1279,7 @@ describe("useConnectionForm", () => {
     // alone would not have caught this, because the earlier eligibility tests built
     // their "edited" copy by hand rather than through the editor that produces it.
     const served = { ...seedCopy, createdAt: seedCopy.createdAt.toISOString() };
-    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:sample" });
+    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] }, [], OWN_PENDING)).toEqual({ id: "seed:sample" });
   });
 
   // Read roots never reach the browser, so they decide nothing here: the run resolves the seed's own roots on the
@@ -1296,7 +1299,7 @@ describe("useConnectionForm", () => {
       agentReadRoots: [`root-${crypto.randomUUID()}`],
       createdAt: copy.createdAt.toISOString(),
     };
-    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:plant" });
+    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, [], OWN_PENDING)).toEqual({ id: "seed:plant" });
   });
 
   // The fields an engine declares with no dialog never reach the browser either, so they decide nothing here: an
@@ -1322,7 +1325,7 @@ describe("useConnectionForm", () => {
     // part of it.
     const declared = declaredFieldNames(operatorCatalog, OPERATOR_ENGINE);
     expect(declared).toEqual([OPERATOR_DRAWN]);
-    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, declared)).toEqual({
+    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, declared, OWN_PENDING)).toEqual({
       id: "seed:plant",
     });
   });
@@ -1429,7 +1432,7 @@ describe("useConnectionForm", () => {
     expect(saved.password).toBeUndefined();
 
     const served = { ...fileSeed, createdAt: fileSeed.createdAt.toISOString() };
-    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] }, [])).toEqual({
+    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] }, [], OWN_PENDING)).toEqual({
       id: "seed:file-sample",
     });
   });

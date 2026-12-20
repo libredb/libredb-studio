@@ -822,8 +822,9 @@ export default function Studio() {
             conn.activeConnection,
             conn.servedSeeds,
             declaredFieldNames(engineCatalog, conn.activeConnection.type),
+            conn.ownConnections,
           ),
-    [conn.activeConnection, conn.servedSeeds, engineCatalog],
+    [conn.activeConnection, conn.servedSeeds, engineCatalog, conn.ownConnections],
   );
 
   /*

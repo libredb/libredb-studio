@@ -3535,8 +3535,30 @@ describe("the custom connections policy", () => {
 
     const { result } = renderHook(() => useConnectionManager(true));
 
+    expect(result.current.ownConnections).toEqual({ state: "pending" });
     await waitFor(() => {
-      expect(result.current.ownConnections).toEqual(ownConnections);
+      expect(result.current.ownConnections).toEqual({ state: "answered", availability: ownConnections });
+    });
+  });
+
+  // Pending until the first read settles, so nothing says the policy is unread while it is still being read.
+  test("the user's own connections read as pending until the first policy read settles, then unread when it failed", async () => {
+    let answerPolicy: () => void = () => {};
+    mockGlobalFetch({
+      ...routes({ json: {} }),
+      "/api/connections/policy": () =>
+        new Promise((resolve) => {
+          answerPolicy = () => resolve({ status: 500, json: { error: "down" } });
+        }),
+    });
+
+    const { result } = renderHook(() => useConnectionManager(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(result.current.ownConnections).toEqual({ state: "pending" });
+
+    answerPolicy();
+    await waitFor(() => {
+      expect(result.current.ownConnections).toEqual({ state: "unread" });
     });
   });
 

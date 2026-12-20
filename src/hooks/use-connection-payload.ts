@@ -1,3 +1,5 @@
+import type { OwnConnectionsKnown } from "@/lib/connection-policy";
+import { ownConnectionId, type OwnConnectionsUnavailableReason } from "@/lib/own-connections/vocabulary";
 import type { DatabaseConnection, SSHTunnelConfig, SSLConfig } from "@/lib/types";
 
 /** A seed connection as `GET /api/connections/managed` serializes it. */
@@ -41,10 +43,19 @@ export const NO_SERVED_SEEDS: ServedSeeds = { loaded: true, seeds: [] };
  */
 type UnresolvableConnectionReason = "browser-only" | typeof SEED_CONFIG_UNREADABLE_REASON;
 
-/** The id a run may be started on, or the reason there is none. */
+/**
+ * The id a run may be started on, or the reason there is none. For a user's own connection: `own-connections-pending`
+ * until the browser read the server's policy, which says nothing yet, and `own-connections-unavailable` with every
+ * condition that keeps Agent, Plan and MCP off it.
+ */
 export type AgentRunConnection =
   | { readonly id: string; readonly reason?: undefined }
-  | { readonly id: null; readonly reason: UnresolvableConnectionReason };
+  | { readonly id: null; readonly reason: UnresolvableConnectionReason | "own-connections-pending" }
+  | {
+      readonly id: null;
+      readonly reason: "own-connections-unavailable";
+      readonly unmet: readonly OwnConnectionsUnavailableReason[];
+    };
 
 /**
  * Builds the connection portion of an API request body.
@@ -259,13 +270,17 @@ function reachesSameDatabase(
  * the seed's database and report on it as if it were the one on screen. `declared` is the
  * names of the fields the connection's engine declares for itself, compared as core's
  * resolution fields are (`connectionResolutionKey`).
+ *
+ * A connection with no seed origin is the user's own: the server opens it from the user's stored copy, by
+ * `own:<id>`, while its policy answer `ownConnections` offers that (#3632).
  */
 export function resolveAgentRunConnectionId(
   conn: DatabaseConnection,
   servedSeeds: ServedSeeds,
   declared: readonly string[],
+  ownConnections: OwnConnectionsKnown,
 ): AgentRunConnection {
-  if (!conn.seedId) return { id: null, reason: "browser-only" };
+  if (!conn.seedId) return ownRunConnection(conn, ownConnections);
   if (conn.managed) return { id: `seed:${conn.seedId}` };
 
   // An unread seed list is not an empty one (B37). Comparing against seeds nobody has
@@ -280,4 +295,18 @@ export function resolveAgentRunConnectionId(
   return reachesSameDatabase(conn, served, declared)
     ? { id: `seed:${conn.seedId}` }
     : { id: null, reason: "browser-only" };
+}
+
+/** The id a run may be started on for a user's own connection, or what keeps it off. */
+function ownRunConnection(conn: DatabaseConnection, ownConnections: OwnConnectionsKnown): AgentRunConnection {
+  switch (ownConnections.state) {
+    case "pending":
+      return { id: null, reason: "own-connections-pending" };
+    case "unread":
+      return { id: null, reason: "own-connections-unavailable", unmet: ["POLICY_UNREAD"] };
+    case "answered": {
+      const { available, unmet } = ownConnections.availability;
+      return available ? { id: ownConnectionId(conn.id) } : { id: null, reason: "own-connections-unavailable", unmet };
+    }
+  }
 }

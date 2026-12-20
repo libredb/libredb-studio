@@ -30,6 +30,7 @@ import {
   type ServedSeeds,
 } from "@/hooks/use-connection-payload";
 import { declaredFieldNames } from "@/lib/catalog/client-catalog";
+import type { OwnConnectionsKnown } from "@/lib/connection-policy";
 import {
   PLANTED_FIRST_ORDER,
   PLANTED_SAMPLE_PATH,
@@ -69,9 +70,15 @@ function loaded(...seeds: ManagedConnectionPayload[]): ServedSeeds {
   return { loaded: true, seeds };
 }
 
+/**
+ * What the browser knows of the server's own-connections answer, for the seed connections below, which never read it:
+ * the server offers a user's own connections, so a seed copy that answers no id is not one for want of that.
+ */
+const OWN_OFFERED: OwnConnectionsKnown = { state: "answered", availability: { available: true, unmet: [] } };
+
 /** The id a run may be started on, dropping the reason the tests below do not read. */
 function startableId(conn: DatabaseConnection, servedSeeds: ServedSeeds): string | null {
-  return resolveAgentRunConnectionId(conn, servedSeeds, []).id;
+  return resolveAgentRunConnectionId(conn, servedSeeds, [], OWN_OFFERED).id;
 }
 
 describe("which connection a run may be started on", () => {
@@ -88,16 +95,48 @@ describe("which connection a run may be started on", () => {
     expect(startableId(managed, loaded())).toBe("seed:sales");
   });
 
-  test("a connection with no seed origin is not startable", () => {
-    const own: DatabaseConnection = {
-      id: "local-1",
+  describe("a user's own connection, one with no seed origin", () => {
+    const userConn = (id: string): DatabaseConnection => ({
+      id,
       name: "Local scratch",
       type: "postgres",
       host: "localhost",
       createdAt: new Date(0),
-    };
+    });
+    const served = loaded(descriptor());
 
-    expect(startableId(own, loaded(descriptor()))).toBeNull();
+    test("a user connection gets its own: id while the server offers it", () => {
+      expect(
+        resolveAgentRunConnectionId(userConn("c1"), served, [], {
+          state: "answered",
+          availability: { available: true, unmet: [] },
+        }),
+      ).toEqual({ id: "own:c1" });
+    });
+
+    test("while unavailable it names every unmet condition", () => {
+      expect(
+        resolveAgentRunConnectionId(userConn("c1"), served, [], {
+          state: "answered",
+          availability: { available: false, unmet: ["STORAGE_LOCAL", "SWITCH_OFF"] },
+        }),
+      ).toEqual({ id: null, reason: "own-connections-unavailable", unmet: ["STORAGE_LOCAL", "SWITCH_OFF"] });
+    });
+
+    test("a policy that could not be read names that", () => {
+      expect(resolveAgentRunConnectionId(userConn("c1"), served, [], { state: "unread" })).toEqual({
+        id: null,
+        reason: "own-connections-unavailable",
+        unmet: ["POLICY_UNREAD"],
+      });
+    });
+
+    test("before the first policy read answers there is no id and nothing to name yet", () => {
+      expect(resolveAgentRunConnectionId(userConn("c1"), served, [], { state: "pending" })).toEqual({
+        id: null,
+        reason: "own-connections-pending",
+      });
+    });
   });
 
   test("an untouched copy of an editable seed is startable by id", () => {
@@ -139,7 +178,7 @@ describe("which connection a run may be started on", () => {
     // engine declares is a resolution field, so the page hands the engine's declared names in.
     const declared = ["saslMechanism"];
     const startable = (conn: DatabaseConnection, served: ServedSeeds) =>
-      resolveAgentRunConnectionId(conn, served, declared).id;
+      resolveAgentRunConnectionId(conn, served, declared, OWN_OFFERED).id;
     const server = descriptor({
       type: "kafka",
       port: 9092,
@@ -167,7 +206,7 @@ describe("which connection a run may be started on", () => {
     expect(declared).toContain("region");
     const server = descriptor({ type: "s3", region: "eu-central-1" } as Partial<ManagedConnectionPayload>);
     const startableS3 = (edits: Record<string, unknown>) =>
-      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared)
+      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared, OWN_OFFERED)
         .id;
     expect(startableS3({})).toBe("seed:sales");
     expect(startableS3({ region: "us-east-1" })).toBeNull();
@@ -186,7 +225,7 @@ describe("which connection a run may be started on", () => {
       tlsServerName: "api.cluster.internal",
     } as Partial<ManagedConnectionPayload>);
     const startableKubernetes = (edits: Record<string, unknown>) =>
-      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared)
+      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared, OWN_OFFERED)
         .id;
     expect(startableKubernetes({})).toBe("seed:sales");
     expect(startableKubernetes({ namespaces: "shop billing" })).toBe("seed:sales");
@@ -233,7 +272,7 @@ describe("which connection a run may be started on", () => {
   test("a seed copy is not judged browser-only while the served list is unread", () => {
     const copy = browserCopy(descriptor());
 
-    expect(resolveAgentRunConnectionId(copy, { loaded: false }, [])).toEqual({
+    expect(resolveAgentRunConnectionId(copy, { loaded: false }, [], OWN_OFFERED)).toEqual({
       id: null,
       reason: "seed-config-unreadable",
     });
@@ -244,7 +283,7 @@ describe("which connection a run may be started on", () => {
   test("a seed copy the server does not serve is browser-only, empty list and all", () => {
     const copy = browserCopy(descriptor());
 
-    expect(resolveAgentRunConnectionId(copy, loaded(), [])).toEqual({ id: null, reason: "browser-only" });
+    expect(resolveAgentRunConnectionId(copy, loaded(), [], OWN_OFFERED)).toEqual({ id: null, reason: "browser-only" });
   });
 
   // An unread list changes nothing for a MANAGED connection: it only exists in the list
@@ -259,7 +298,7 @@ describe("which connection a run may be started on", () => {
       createdAt: new Date(0),
     };
 
-    expect(resolveAgentRunConnectionId(managed, { loaded: false }, [])).toEqual({ id: "seed:sales" });
+    expect(resolveAgentRunConnectionId(managed, { loaded: false }, [], OWN_OFFERED)).toEqual({ id: "seed:sales" });
   });
 
   describe("nested transport settings", () => {
@@ -549,12 +588,12 @@ describe("a field an engine declares for itself decides where a connection reach
     // An editable copy of a seed of the engine resolves to the seed while every declared field matches it.
     const seed = descriptor({ type: DECLARING_ENGINE, host: "db.internal", port: 7000, routeMap: "a -> b" } as never);
     const seeds = loaded(seed);
-    expect(resolveAgentRunConnectionId(browserCopy(seed), seeds, DECLARED)).toEqual({ id: "seed:sales" });
-    expect(resolveAgentRunConnectionId(browserCopy(seed, { routeMap: "c -> d" } as never), seeds, DECLARED)).toEqual({
+    expect(resolveAgentRunConnectionId(browserCopy(seed), seeds, DECLARED, OWN_OFFERED)).toEqual({ id: "seed:sales" });
+    expect(resolveAgentRunConnectionId(browserCopy(seed, { routeMap: "c -> d" } as never), seeds, DECLARED, OWN_OFFERED)).toEqual({
       id: null,
       reason: "browser-only",
     });
-    expect(resolveAgentRunConnectionId(browserCopy(seed, { viewNote: "noted" } as never), seeds, DECLARED)).toEqual({
+    expect(resolveAgentRunConnectionId(browserCopy(seed, { viewNote: "noted" } as never), seeds, DECLARED, OWN_OFFERED)).toEqual({
       id: null,
       reason: "browser-only",
     });
