@@ -42,8 +42,15 @@ function running(pid: number): boolean {
 }
 
 /**
- * Ends what a `hang` run of the stub started, whatever the test's outcome: the installer's process group and the
- * grandchild by pid, a process already gone no error, and asserts the grandchild is gone, so no test leaves it running.
+ * Ends what a `hang` run of the stub started, whatever the test's outcome: the installer and the grandchild, the only
+ * two processes a `hang` run starts, each by pid, a process already gone no error, and asserts the grandchild is gone,
+ * so no test leaves it running.
+ *
+ * Each is killed by pid, never through the installer's process group: once the run's own kill has ended both, the
+ * group can be left holding only the grandchild as a zombie that launchd has not reaped yet, and Darwin answers a
+ * group kill that finds only zombies with EPERM rather than ESRCH (`killpg1` in XNU's bsd/kern/kern_sig.c skips
+ * `SZOMB` members and returns EPERM when it found none), where a kill of a zombie's own pid succeeds (`kill` there,
+ * the POSIX rationale for kill(2)).
  */
 async function endHang(pidFile: string): Promise<void> {
   const end = (pid: number) => {
@@ -54,11 +61,7 @@ async function endHang(pidFile: string): Promise<void> {
     }
   };
   const installer = `${pidFile}.installer`;
-  if (fs.existsSync(installer)) {
-    const leader = Number(fs.readFileSync(installer, "utf8"));
-    if (process.platform === "win32") end(leader);
-    else end(-leader);
-  }
+  if (fs.existsSync(installer)) end(Number(fs.readFileSync(installer, "utf8")));
   if (!fs.existsSync(pidFile)) return;
   const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
   end(grandchild);
