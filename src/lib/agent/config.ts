@@ -4,6 +4,11 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { runtimeSetting } from "@/lib/governance/settings";
 import { authProviderSetting } from "@/lib/config/auth-provider";
 import { accessReviewEnabled, accessReviewSwitch } from "@/lib/kubernetes-access/config";
+import {
+  ACCESS_REVIEW_HOLD_SENTENCE,
+  GOVERNANCE_HOLD_SENTENCE,
+  SIGN_IN_MODE_HOLD_SENTENCE,
+} from "@/lib/own-connections/sentences";
 import { resolveConfig, validateConfig } from "@/lib/llm/utils/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 
@@ -280,14 +285,12 @@ const runtimeDisabledMessage = (): string =>
   "the runtime setting agent.enabled is false, so this server runs no agent whatever else is configured";
 
 // The same rule: the hold answers before the off-switch and the model are read, so it names neither.
-const governanceHoldMessage = (): string =>
-  "GOVERNANCE_SOURCE is set: this version of Studio does not run the agent under governance, so this server runs no agent whatever else is configured";
+// The hold sentences live in src/lib/own-connections/sentences.ts, which says them for a user's own connections too.
+const governanceHoldMessage = (): string => GOVERNANCE_HOLD_SENTENCE;
 
 // The message names what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
 const accessReviewHoldMessage = (): string =>
-  accessReviewSwitch() !== "off"
-    ? "KUBERNETES_ACCESS_REVIEW is on: this version of Studio does not run the agent under the Kubernetes access review, so this server runs no agent whatever else is configured"
-    : "NEXT_PUBLIC_AUTH_PROVIDER is not local or oidc: this version of Studio does not run the agent with OpenShift sign-in, so this server runs no agent whatever else is configured";
+  accessReviewSwitch() !== "off" ? ACCESS_REVIEW_HOLD_SENTENCE : SIGN_IN_MODE_HOLD_SENTENCE;
 
 /** Every sign-in mode other than local and oidc holds the agent too: a run cannot carry the user's cluster sign-in. */
 function heldBySignInMode(): boolean {
