@@ -11,8 +11,10 @@
  * the measurement protocol and turn limit the document records; the defaults it records, each as a `path: value`
  * leaf; then one table row per entry in code unit order of its id, naming the settings that differ from those
  * defaults. A stated leaf differs when the defaults record a value for it and the two are not equal, or when the
- * defaults record none and the leaf is not `false`, which is what an absent switch means. Nothing else is read from an
- * entry: its `measured` and `rationale` text stay in the document, which the block links.
+ * defaults record none and the leaf is not `false`, which is what an absent switch means. A recorded default that an
+ * object the entry states leaves out differs too, rendered as `path: not sent`, because such an object is a complete
+ * statement. Nothing else is read from an entry: its `measured` and `rationale` text stay in the document, which the
+ * block links.
  *
  * The command line is `--write`, which writes the README when its text differs, or `--check`, which writes nothing and
  * names the README when it differs; either answers 0 when nothing was refused or differs and 1 otherwise. Any other
@@ -99,11 +101,22 @@ function leaf([at, value]: [string, unknown]): string {
   return `\`${at}: ${JSON.stringify(value)}\``;
 }
 
-/** The leaves of `settings` that differ from `defaults`, as the file header defines it. */
-function differing(settings: Readonly<Record<string, unknown>>, defaults: ReadonlyMap<string, unknown>): string[] {
-  return leaves(settings)
-    .filter(([at, value]) => (defaults.has(at) ? defaults.get(at) !== value : value !== false))
-    .map(leaf);
+/** The leaves of `settings` that differ from `defaults`, as the file header defines it, in the object's own key order. */
+function differing(
+  settings: Readonly<Record<string, unknown>>,
+  defaults: ReadonlyMap<string, unknown>,
+  prefix = "",
+): string[] {
+  return Object.entries(settings).flatMap(([key, child]): string[] => {
+    const at = prefix === "" ? key : `${prefix}.${key}`;
+    if (!isObject(child)) {
+      return (defaults.has(at) ? defaults.get(at) !== child : child !== false) ? [leaf([at, child])] : [];
+    }
+    const omitted = [...defaults.keys()].filter(
+      (recorded) => recorded.startsWith(`${at}.`) && !(recorded.slice(at.length + 1).split(".")[0] in child),
+    );
+    return differing(child, defaults, at).concat(omitted.map((recorded) => `\`${recorded}: not sent\``));
+  });
 }
 
 /** The block, marker lines included. */
@@ -154,7 +167,12 @@ function render(
   const readme = io.read(MODELS_DOC);
   if (readme === null) refusals.push(`${MODELS_DOC}: the file is missing.`);
   if (profilesText === null || readme === null) return { ok: false, refusals };
-  const document: unknown = JSON.parse(profilesText);
+  let document: unknown;
+  try {
+    document = JSON.parse(profilesText);
+  } catch (error) {
+    return { ok: false, refusals: [`${PROFILES}: ${(error as Error).message}`] };
+  }
   try {
     parseTuning(document, PROFILES);
   } catch (error) {

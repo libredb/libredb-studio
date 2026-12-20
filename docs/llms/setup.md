@@ -108,7 +108,7 @@ Note these, because a number without them cannot be compared:
 * seconds per surface, and the verdict of each run
 
 A model that needed settings the defaults do not give it gets them from a model-tuning document you mount, with no Studio release: [`model-tuning.md`](model-tuning.md) is its contract.
-A model joins the roster as an entry in [`measured-profiles.json`](../../src/lib/agent/model-tuning/measured-profiles.json), with its `measured` text and a `rationale` for every setting that differs from the defaults; then run `bun run models:docs`.
+A model joins the roster as an entry in [`measured-profiles.json`](../../src/lib/agent/model-tuning/measured-profiles.json), with its `measured` text and a `rationale` for every setting that differs from the defaults; then run `bun run models:docs` and update `tests/unit/lib/agent/model-resolution-table.test.ts`.
 
 ## Run one
 
@@ -122,7 +122,7 @@ A finished run leaves a report whose claims cite what it read, and on the surfac
 | --- | --- |
 | A report with an empty answer pane | the model reported without presenting; the ledger's verdict names it `no-answer` |
 | A run that ends having recorded nothing | `no-report`: the model narrated its findings instead of filing them |
-| `model-timeout` | one turn exceeded the turn limit; on a Mac check the power mode first: `pmset -g \| grep powermode` |
+| `model-timeout` | one turn exceeded the turn limit; on a Mac check the power mode first: `pmset -g \| grep powermode` (2 is high power) |
 | Runs that pass alone and fail in a batch | sustained load throttles the machine; run them on a rested machine |
 
 Every run writes its ledger to `.workflow-data`, and that is the authority on what a run did.

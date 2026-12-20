@@ -56,7 +56,8 @@ It is recorded per drive: a run resumed after the configuration changed holds tw
 ```
 
 `measuredAgainst` records the environment of the measurement: `turnTimeoutMs`, a `protocol` sentence, and the `defaults` your Studio was running.
-Studio does not read it; write it so the numbers can be compared with anyone else's.
+Studio does not use it, but when the block is present it must hold `turnTimeoutMs` and `protocol`, or the whole document is ignored.
+Write it so the numbers can be compared with anyone else's.
 
 Each entry in `models` needs an `id` and a `measured` sentence, and states only the settings it measured.
 `rationale` is prose arguing for a setting, under that setting's own name.
@@ -73,13 +74,13 @@ What you do not state resolves to the default in the last column, with one excep
 | `perWorkflow` | the same object, per workflow id | sampling for the named workflows only | none |
 | `unreportedCallCeiling` | integer 1-100 | how many calls it may make without reporting before the run is narrowed to the tools that would finish it | `12` |
 | `reportReminderLimit` | integer 0-5 | how many times a turn with no call and no report is answered with the report reminder | `1` |
-| `planStatementRetries` | integer 0-5 | extra turns a plan run gets when its prose named neither a statement nor a refusal | `0`, but see below |
+| `planStatementRetries` | integer 0-5 | extra turns a plan run gets when its prose named neither a statement nor a refusal | `1` when not stated, see below |
 | `presentReminderLimit` | integer 0-5 | how many times a report may be held to ask for the answer that belongs beside it | `1` |
 | `verdictHoldLimit` | integer 0-5 | how many times a report whose own verdict would reject it may be held and told why; a run about to pass never reaches this hold | `2` |
 | `compareHoldLimit` | integer 0-5 | how many times a report resting on plans the run never compared may be held and told which two to compare; a run about to pass never reaches this hold | `1` |
 | `retryEmptyTurn` | boolean | whether a turn that came back empty is asked once more before the run is ended | `false` |
-| `retryUnreadStop` | boolean | whether a run that stopped having called nothing is told once to read the database itself instead of being ended; it subsumes `retryEmptyTurn` | `false`, but see below |
-| `unreadStopAsks` | integer 1-5 | how many times that sentence is said, where `retryUnreadStop` answers at all | `1` |
+| `retryUnreadStop` | boolean | whether a run that stopped having called nothing is told once to read the database itself instead of being ended; it subsumes `retryEmptyTurn` | `true` when not stated, see below |
+| `unreadStopAsks` | integer 0-5 | how many times that sentence is said, where `retryUnreadStop` answers at all; `0` means the stop is never answered | `1` |
 | `suppressPlanReasoning` | boolean | whether this model's plan turn asks the endpoint for no reasoning; it reaches the OpenAI-compatible adapter only (`openai`, `ollama`, `custom`), so it does nothing on `gemini`, and on `openai` an operator's `LLM_MODEL_EFFORT` wins over it | `false` |
 | `suppressAgentReasoning` | boolean | the same for this model's agent turns, for a model that either answers at once or thinks until the turn limit; same adapters and the same precedence of `LLM_MODEL_EFFORT` | `false` |
 | `refusalExamples` | boolean | whether a refused call is handed a worked example built from this run's ledger | `false` |
@@ -93,14 +94,14 @@ For an endpoint that refuses `topP`, state `sampling: { temperature: ... }` at t
 `threadContextMaxChars` has no shipped measurement: the right value depends on the model's context window.
 Lower it if a follow-up starts losing the schema block or ending early, and raise it if the model has room and your conversations are being truncated.
 
-`planStatementRetries` and `retryUnreadStop` answer differently for a model with no entry at all.
-Each buys one extra turn, only on a run that has already fallen short, so a model with no entry is offered both: one plan ask (`planStatementAsksFor`) and one answer to a stop that read nothing (`answersUnreadStop`), in [`src/lib/agent/models/index.ts`](../../src/lib/agent/models/index.ts).
+`planStatementRetries` and `retryUnreadStop` resolve to `1` and `true` when they are not stated, whether the model has no entry or its entry leaves them out.
+Each buys one extra turn, only on a run that has already fallen short, so such a model is offered both: one plan ask (`planStatementAsksFor`) and one answer to a stop that read nothing (`answersUnreadStop`), in [`src/lib/agent/models/index.ts`](../../src/lib/agent/models/index.ts).
 A stated value still wins: a `0` or a `false` you write is a measurement, and Studio does not overrule it.
 
 ## The rules
 
 An entry replaces the shipped entry for that model whole.
-Re-stating a measured model with one setting drops the others to the compiled defaults, not to the shipped entry's values.
+Re-stating a measured model with one setting drops the others to the compiled defaults, not to the shipped entry's values, and drops these two to `1` and `true`.
 
 A key this Studio does not implement is applied around and listed in `ignoredKeys`, so a document written for a newer Studio keeps working on an older one.
 
