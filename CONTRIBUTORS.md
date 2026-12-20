@@ -10,7 +10,7 @@ Everyone whose work is in `main` is here, maintainers included. Bots and coding 
 
 Within each rung, people are in the order they first landed a change.
 
-Every entry ends with a link to all of that person's merged pull requests, so it is never out of date. Where someone has landed more than two changes, the links above it are a sample.
+Every entry ends with a link to all of that person's merged pull requests, or to all their pull requests where their work landed through someone else's, so it is never out of date. Where someone has landed more than two changes, the links above it are a sample.
 
 ## Maintainer
 
@@ -802,6 +802,127 @@ Went wherever the work was: the login page, the admin fleet view, a license noti
 
 - [Fixed the provider count in the toolchain guide](https://github.com/libredb/libredb-studio/pull/1782)
 - [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Ayash8233)
+
+### @Bombiccc
+
+- [Kept non-ASCII table and column names as typed in Create Table, quoted in the engine's own dialect](https://github.com/libredb/libredb-studio/pull/1766)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3ABombiccc)
+
+### @Apu-Emdad
+
+- [Logged a refused `LLM_MODEL_EFFORT` as a refused effort, not as a missing model](https://github.com/libredb/libredb-studio/pull/1843)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3AApu-Emdad)
+
+### @swara030
+
+- [Kept unmasked numbers and nulls typed in the row detail's Copy JSON while masking is on](https://github.com/libredb/libredb-studio/pull/1948)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Aswara030)
+
+### @StavanRKhobare
+
+- [Added a button that reads the object tree again, so objects another client created appear without a reload](https://github.com/libredb/libredb-studio/pull/2123)
+- [Corrected the `optimize` and estimated statistics rows of `API_DOCS.md`](https://github.com/libredb/libredb-studio/pull/1975)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3AStavanRKhobare)
+
+### @candavere
+
+- [Kept masked columns masked in charts, the pivot table and the pivot export](https://github.com/libredb/libredb-studio/pull/1957)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Acandavere)
+
+### @ascknx
+
+- [Sent `READONLY` on every Redis connect, so a cluster-mode replica serves reads instead of redirecting them](https://github.com/libredb/libredb-studio/pull/2060)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Aascknx)
+
+### @mvanhorn
+
+- [Applied the SQL Server row limit to a whole set-operation or CTE query, not only its first arm](https://github.com/libredb/libredb-studio/pull/2041)
+- [Added `OIDC_PUBLIC_URL`, so sign-in behind a TLS-terminating proxy sends the callback URL the identity provider expects](https://github.com/libredb/libredb-studio/pull/2740)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Amvanhorn)
+
+### @MarcBasas
+
+- [Made the VS Code extension ask before running a write, through the web editor's own check](https://github.com/libredb/libredb-studio/pull/1990)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3AMarcBasas)
+
+### @khaledCSE
+
+- [Showed a QR code during authenticator enrolment for server-stored accounts](https://github.com/libredb/libredb-studio/pull/2269)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3AkhaledCSE)
+
+### @saronic-tantona
+
+- [Admitted ClickHouse 26.9 to read-only agent execution, refusing a connection that can read the user query log](https://github.com/libredb/libredb-studio/pull/2213)
+- [Kept the `BASE_PATH` prefix in the OIDC callback URL sent with the token exchange](https://github.com/libredb/libredb-studio/pull/2212)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Asaronic-tantona)
+
+### @humayun-1
+
+- [Drew each Dashboard chart with the type, axes and grouping it was saved with](https://github.com/libredb/libredb-studio/pull/2283)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Ahumayun-1)
+
+### @Artemeey
+
+- [Added `OIDC_ALLOWED_EMAIL_DOMAINS`, refusing OIDC sign-in from any other email domain](https://github.com/libredb/libredb-studio/pull/2282)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3AArtemeey)
+
+### @Yash-Tamboli
+
+- [Explained on the login page when a browser on plain HTTP drops the session cookie, instead of showing success](https://github.com/libredb/libredb-studio/pull/3021)
+- [Checked that `pg_stat_statements` exists before PostgreSQL health and slow-query monitoring read it](https://github.com/libredb/libredb-studio/pull/3389)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3AYash-Tamboli)
+
+### @Smit0007
+
+- [Wrote the test cases for reading past `TOP`, carried into the fix that keeps SQL Server Generate Query rows editable](https://github.com/libredb/libredb-studio/pull/3244)
+- [Warned once when a forwarded host is outside `ALLOWED_ORIGINS`, pointing at `OIDC_PUBLIC_URL`](https://github.com/libredb/libredb-studio/pull/3613)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3ASmit0007)
+
+### @adithya-urban
+
+- [Stopped an unchanged seed reload logging at INFO, and logged the LLM factory through the structured logger](https://github.com/libredb/libredb-studio/pull/3372)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Aadithya-urban)
+
+### @itsjobangrewal
+
+- [Co-authored the seed reload and LLM factory logging fix, which took its DEBUG line and route field from a pull request of their own](https://github.com/libredb/libredb-studio/pull/3372)
+- [All pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+author%3Aitsjobangrewal)
+
+### @ozanonurtek
+
+- [Added Redis Sentinel connections with master discovery and failover, ported from a pull request of their own](https://github.com/libredb/libredb-studio/pull/3392)
+- [All pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+author%3Aozanonurtek)
+
+### @Azhar-ud
+
+- [Accepted BigQuery `external_account` credentials on server-written connections, ported from a pull request of their own](https://github.com/libredb/libredb-studio/pull/3390)
+- [All pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+author%3AAzhar-ud)
+
+### @agustin18
+
+- [Stopped retrying a storage push the server refuses, and showed the server's message in Studio](https://github.com/libredb/libredb-studio/pull/3388)
+- [Moved the bounded, expiring session record store out of the OpenShift sign-in into a shared module](https://github.com/libredb/libredb-studio/pull/3502)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3Aagustin18)
+
+### @AbiPasundan
+
+- [Added the Indonesian README, linked it from the others and registered it with the drift guard](https://github.com/libredb/libredb-studio/pull/3601)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3AAbiPasundan)
+
+### @aviraL27
+
+- [Made Schema Diff report a case-only change to a quoted ENUM or SET value](https://github.com/libredb/libredb-studio/pull/3602)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3AaviraL27)
+
+### @Serein245
+
+- [Added a safety summary above Schema Diff's migration, naming the tables it drops and the changes that may lose data](https://github.com/libredb/libredb-studio/pull/3603)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3ASerein245)
+
+### @7471ashish
+
+- [Added Open in Editor to Schema Diff's migration, which opens it in a new query tab without running it](https://github.com/libredb/libredb-studio/pull/3606)
+- [All merged pull requests](https://github.com/libredb/libredb-studio/pulls?q=is%3Apr+is%3Amerged+author%3A7471ashish)
 
 ## Getting on this page
 
