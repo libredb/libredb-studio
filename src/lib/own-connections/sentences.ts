@@ -161,9 +161,12 @@ export function ownMcpTooLargeSentence(connectionId: string): string {
   return `The connection ${connectionId} cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.`;
 }
 
-/** What the connection dialog's AI access panel says while Agent, Plan and MCP may use a user's own connections. */
+/**
+ * What the connection dialog's AI access panel says while Agent, Plan and MCP may use a user's own connections: what
+ * this server allows, and no read of this connection, which its engine's grants and its agent credential still decide.
+ */
 export const OWN_CONNECTIONS_AVAILABLE_SENTENCE =
-  "Agent and Plan runs read this connection under the agent credential below, or under its own login where the engine accepts that login as read-only. Tick Expose to MCP clients to let your MCP tokens read it too.";
+  "This server lets Agent, Plan and MCP use your own connections, as far as each connection's engine allows. Tick Expose to MCP clients to offer this connection to your MCP tokens.";
 
 /** What the AI access panel says, alone, of a connection from the operator's seed file. */
 export const SEED_CONNECTION_AI_ACCESS_SENTENCE =

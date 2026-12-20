@@ -166,7 +166,7 @@ describe("ConnectionAiAccess", () => {
     expect(screen.queryByTestId("connection-ai-access-mcp-refusal")).toBeNull();
   });
 
-  test("available: the state line says what the fields do", () => {
+  test("available: the state line says what this server allows for a user's own connections", () => {
     renderOpen();
     expect(screen.getByTestId("connection-ai-access-state").textContent).toBe(OWN_CONNECTIONS_AVAILABLE_SENTENCE);
   });

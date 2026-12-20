@@ -212,9 +212,9 @@ describe("ownMcpTooLargeSentence", () => {
 });
 
 describe("the connection dialog's AI access panel", () => {
-  test("says what the fields do while Agent, Plan and MCP may use a user's own connections", () => {
+  test("says what this server allows for a user's own connections, claiming no read of this one", () => {
     expect(OWN_CONNECTIONS_AVAILABLE_SENTENCE).toBe(
-      "Agent and Plan runs read this connection under the agent credential below, or under its own login where the engine accepts that login as read-only. Tick Expose to MCP clients to let your MCP tokens read it too.",
+      "This server lets Agent, Plan and MCP use your own connections, as far as each connection's engine allows. Tick Expose to MCP clients to offer this connection to your MCP tokens.",
     );
   });
 
