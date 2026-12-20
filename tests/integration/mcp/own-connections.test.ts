@@ -35,6 +35,7 @@ import {
   ownMcpCredentialRequiredSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
+  ownMcpTooLargeSentence,
   ownReadRootsSentence,
   ownSecretUnreadableSentence,
 } from "@/lib/own-connections/sentences";
@@ -367,6 +368,27 @@ describe("a listing that never empties in silence", () => {
     } finally {
       await session.close();
       warn.mockRestore();
+    }
+  });
+
+  test("an own connection too large for one page is refused in its owner's words", async () => {
+    await store("ada@example.com", [pg("c1", "ada-db", { mcp: true, name: "n".repeat(40_000) })]);
+    const session = await connectClient(handlerServe(testAuthInfo({ username: ada.username, role: "user" })));
+    try {
+      const result = (await session.client.callTool({ name: "list_connections", arguments: { offset: 1 } })) as {
+        isError?: boolean;
+        content: unknown;
+      };
+      expect(result.isError).toBe(true);
+      expect(result.content).toEqual([
+        {
+          type: "text",
+          text: "The connection own:c1 cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.",
+        },
+      ]);
+      expect(result.content).toEqual([{ type: "text", text: ownMcpTooLargeSentence("own:c1") }]);
+    } finally {
+      await session.close();
     }
   });
 

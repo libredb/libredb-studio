@@ -10,6 +10,7 @@ import {
   ownMcpCredentialRequiredSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
+  ownMcpTooLargeSentence,
   ownReadRootsSentence,
   ownSecretUnreadableSentence,
   SIGN_IN_MODE_HOLD_SENTENCE,
@@ -155,6 +156,14 @@ describe("ownAgentFieldNotTextSentence", () => {
     );
     expect(ownAgentFieldNotTextSentence("agentPassword")).toBe(
       "The saved Agent password of this connection is not text, so Studio cannot read it. Enter Agent password again in this connection's AI access and save, or clear it.",
+    );
+  });
+});
+
+describe("ownMcpTooLargeSentence", () => {
+  test("names the connection and tells its owner what to shorten, or to untick it", () => {
+    expect(ownMcpTooLargeSentence("own:c1")).toBe(
+      "The connection own:c1 cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.",
     );
   });
 });

@@ -1,6 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type EngineRecord, servedEngineRecord, servedEngineRefusal } from "@/lib/db/server-catalog";
+import { ownMcpTooLargeSentence } from "@/lib/own-connections/sentences";
+import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { newMcpCorrelationId, recordMcpDecision, type McpCallRecord } from "../audit";
 import {
   MCP_CONNECTIONS_UNREADABLE,
@@ -149,7 +151,10 @@ function listed(connection: McpListedConnection, context: McpConnectionContext):
   };
 }
 
-/** Connections in seed order from offset while the whole result fits the cap. */
+/**
+ * Connections in listing order from offset while the whole result fits the cap; one that alone does not fit is refused
+ * in the words of whoever can shorten it: the operator for a seed, the owner for a user's own connection.
+ */
 function page(matching: readonly ListedConnection[], offset: number): ToolResult {
   let fitted = plainResult({ connections: [], total_connections: matching.length, has_more: false, next_offset: null });
   for (let index = offset; index < matching.length; index += 1) {
@@ -162,8 +167,11 @@ function page(matching: readonly ListedConnection[], offset: number): ToolResult
     });
     if (resultBytes(candidate) > MCP_RESULT_CAP_BYTES) {
       if (index === offset) {
+        const { id } = matching[index];
         return ownWordsError(
-          `The connection ${matching[index].id} cannot be listed within the 32 KiB result limit on its own. Ask the operator to shorten that seed entry.`,
+          isOwnConnectionId(id)
+            ? ownMcpTooLargeSentence(id)
+            : `The connection ${id} cannot be listed within the 32 KiB result limit on its own. Ask the operator to shorten that seed entry.`,
         );
       }
       return fitted;
