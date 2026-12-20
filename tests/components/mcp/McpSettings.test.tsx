@@ -116,6 +116,28 @@ describe("the connection count", () => {
     ).toBeTruthy();
   });
 
+  test("at zero, while your own connections are unavailable, names the operator's seed connection alone", async () => {
+    serve({ ...READY, visibleConnections: 0 }, undefined, policyWith({ available: false, unmet: ["SWITCH_OFF"] }));
+    const { findByText } = render(<McpSettings />);
+    expect(await findByText(ownConnectionsUnavailableSentence("SWITCH_OFF"))).toBeTruthy();
+    expect(
+      await findByText(
+        "No connection is opted in for you: an operator adds mcp: true to a seed connection, and until then list_connections answers an empty list.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("at zero, while your own connections are available, names both ways a connection is listed", async () => {
+    serve({ ...READY, visibleConnections: 0 }, undefined, policyWith({ available: true, unmet: [] }));
+    const { findByText, queryByText } = render(<McpSettings />);
+    expect(
+      await findByText(
+        "No connection is listed for you yet: an operator adds mcp: true to a seed connection, or you tick Expose to MCP clients in the AI access panel of a connection of your own, and until then list_connections answers an empty list.",
+      ),
+    ).toBeTruthy();
+    expect(queryByText(/^No connection is opted in for you/)).toBeNull();
+  });
+
   test("counts one connection in the singular", async () => {
     serve({ ...READY, visibleConnections: 1 });
     const { findByText } = render(<McpSettings />);

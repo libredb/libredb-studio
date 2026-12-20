@@ -53,9 +53,16 @@ type Status =
  */
 type OwnConnections = { readonly state: "pending" } | { readonly state: "unread" } | OwnConnectionsAvailability;
 
-function connectionsSentence(count: number | null): string {
+/**
+ * The connection count's sentence; at zero it names the ways a connection is listed, the user's own tick only while
+ * MCP may list the user's own connections (`ownAvailable`).
+ */
+function connectionsSentence(count: number | null, ownAvailable: boolean): string {
   if (count === null)
     return "The connections you can reach are unknown, because the seed file or your stored connections could not be read.";
+  if (count === 0 && ownAvailable) {
+    return "No connection is listed for you yet: an operator adds mcp: true to a seed connection, or you tick Expose to MCP clients in the AI access panel of a connection of your own, and until then list_connections answers an empty list.";
+  }
   if (count === 0) {
     return "No connection is opted in for you: an operator adds mcp: true to a seed connection, and until then list_connections answers an empty list.";
   }
@@ -158,7 +165,9 @@ export function McpSettings() {
             ))}
           </ul>
         )}
-        <p>{connectionsSentence(status.visibleConnections)}</p>
+        <p>
+          {connectionsSentence(status.visibleConnections, "available" in ownConnections && ownConnections.available)}
+        </p>
         {!("state" in ownConnections && ownConnections.state === "pending") && (
           <p data-testid="mcp-own-connections">{ownConnectionsSentence(ownConnections)}</p>
         )}
