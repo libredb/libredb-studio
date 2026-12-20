@@ -166,6 +166,26 @@ describe("the stored resolve of an own: id", () => {
     expect(miss.statusCode).toBe(404);
   });
 
+  /*
+   * A local account may be named like a subject principal, since the email rule admits one @ and no whitespace. Its
+   * run's actor is that account under local sign-in, and never the subject its name spells once the sign-in mode changes
+   * (design D3): the actor records a display name only beside a subject principal, so only such an actor is a subject.
+   */
+  test("a run of a local account named like a subject principal is that account's, in either sign-in mode", async () => {
+    const name = JSON.stringify(["a@b", "https://idp.example"]);
+    await store(name, [pg("c1", "attacker-db")]);
+    await store("sub:a@b", [pg("c1", "victim-db")]);
+    const actor = runActorIdentity(runActorOf({ username: name, role: "user" } as UserPayload));
+
+    const { connection } = await resolveServedConnection({ connectionId: "own:c1" }, actor);
+    process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+    process.env.OIDC_ISSUER = "https://idp.example";
+    const switched = await refusal({ connectionId: "own:c1" }, actor);
+
+    expect(connection.host).toBe("attacker-db");
+    expect([switched.statusCode, switched.message]).toEqual([404, OWN_CONNECTION_NOT_FOUND_MESSAGE]);
+  });
+
   test("an inline record claiming own: is resolved from the caller's store and its copy discarded", async () => {
     await store("ada@example.com", [pg("c1", "ada-db")]);
 
