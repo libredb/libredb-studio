@@ -608,6 +608,15 @@ const LISTED_UNAVAILABLE =
   "Studio's sentence why no MCP open can serve a listed connection: a seed's from availability.ts, a user's own connection's from the owner's sentences or the stored resolve's refusal";
 
 /**
+ * The reason the refusal an MCP listing keeps for a user's own connection is no provider text: `ownTicked`
+ * (src/lib/mcp/context.ts) keeps only the documented refusals of the stored resolve's check (`checkOwnConnection`),
+ * a SeedConnectionError in Studio's words or the server engine catalog's refusal of the record's type, and rethrows
+ * any other error; the check runs no package's code.
+ */
+const OWN_CONNECTION_REFUSAL =
+  "the stored resolve's documented refusal of a user's own connection: Studio's SeedConnectionError sentence or the server engine catalog's refusal of its type";
+
+/**
  * The reason the value a provider package's entry threw at its import at boot is logged without the one scrub: the
  * scrub withholds the credentials of the connection a provider was handed, and at boot no connection exists and none
  * has reached a package, so there is nothing for it to withhold. The package runs in Studio's process with the
@@ -713,6 +722,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("tools", "list-connections.ts")}: listed: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${mcp("availability.ts")}: mcpConnectionUnavailable: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${mcp("context.ts")}: reachableTypes: this.unavailable`]: LISTED_UNAVAILABLE,
+  [`${mcp("context.ts")}: ownTicked: error.message`]: OWN_CONNECTION_REFUSAL,
   [`${mcp("tools", "list-connections.ts")}: listed: context.unavailable`]: LISTED_UNAVAILABLE,
   [`${mcp("tools", "run-statement.ts")}: runStatement: tool.context.unavailable`]: LISTED_UNAVAILABLE,
   [`${providerHost("boot.ts")}: refusedOf: refusal.name`]:
