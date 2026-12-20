@@ -1,5 +1,5 @@
 import type { UserPayload } from "@/lib/auth";
-import { sessionPrincipal } from "@/lib/session-principal";
+import { principalSubject, sessionPrincipal } from "@/lib/session-principal";
 import type { AgentRunActor } from "./types";
 
 /**
@@ -12,7 +12,15 @@ export function runActorOf(session: UserPayload): AgentRunActor {
   return sessionId === username ? { sessionId, role } : { sessionId, username, role };
 }
 
-/** Who a run's connection is resolved as: the actor's recorded role, and the name its log lines show. */
-export function runActorIdentity(actor: AgentRunActor): Pick<UserPayload, "role" | "username"> {
-  return { role: actor.role, username: actor.username ?? actor.sessionId };
+/**
+ * Who a run's connection is resolved as: the actor's recorded role, the name its log lines show, and, for an actor whose
+ * principal is a subject, that subject and its comparable issuer, from which its owner key is derived again at each drive
+ * (src/lib/storage/owner-key.ts).
+ */
+export function runActorIdentity(
+  actor: AgentRunActor,
+): Pick<UserPayload, "role" | "username" | "idpSubject" | "idpIssuer"> {
+  const identity = { role: actor.role, username: actor.username ?? actor.sessionId };
+  const subject = principalSubject(actor.sessionId);
+  return subject === null ? identity : { ...identity, ...subject };
 }

@@ -6,8 +6,9 @@
  * storage and no one else is ever filed under it.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { runActorIdentity, runActorOf } from "@/lib/agent/run-actor";
 import type { UserPayload } from "@/lib/auth";
-import { ownerRuleMissing, storageOwnerKey } from "@/lib/storage/owner-key";
+import { ownConnectionsOwnerKey, ownerRuleMissing, storageOwnerKey } from "@/lib/storage/owner-key";
 import { StorageOwnerRefused } from "@/lib/storage/owner-refusal";
 
 const ISSUER = "https://idp.example/realms/libredb";
@@ -171,5 +172,39 @@ describe("ownerRuleMissing", () => {
       if (before === undefined) delete process.env[key];
       else process.env[key] = before;
     }
+  });
+});
+
+describe("ownConnectionsOwnerKey", () => {
+  test("local sign-in: the username", () => expect(ownConnectionsOwnerKey({ username: "ada@example.com" })).toBe("ada@example.com"));
+
+  test("local sign-in: a principal carrying a subject has none", () =>
+    expect(
+      ownConnectionsOwnerKey({ username: "ada@example.com", idpSubject: "sub-1", idpIssuer: "https://idp.example" }),
+    ).toBeNull());
+
+  describe("oidc sign-in", () => {
+    beforeEach(() => {
+      process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+      process.env.OIDC_ISSUER = "https://idp.example";
+    });
+
+    test("a run's actor gets the key of the session that started it, however the issuer is spelled", () => {
+      const session = {
+        username: "ada@example.com",
+        role: "user",
+        idpSubject: "sub-1",
+        idpIssuer: "https://IDP.example/",
+      } as UserPayload;
+      expect(storageOwnerKey(session)).toBe("sub:sub-1");
+      expect(ownConnectionsOwnerKey(runActorIdentity(runActorOf(session)))).toBe("sub:sub-1");
+    });
+
+    test("another issuer has none", () =>
+      expect(
+        ownConnectionsOwnerKey({ username: "ada@example.com", idpSubject: "sub-1", idpIssuer: "https://other.example" }),
+      ).toBeNull());
+
+    test("no subject has none", () => expect(ownConnectionsOwnerKey({ username: "ada@example.com" })).toBeNull());
   });
 });
