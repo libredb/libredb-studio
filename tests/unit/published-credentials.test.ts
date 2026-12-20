@@ -232,7 +232,7 @@ function isTableRule(line: string): boolean {
 
 /**
  * The header cells governing each line, and which lines are the table's own scaffolding.
- * the "What is encrypted" section of docs/STORAGE.md writes `| `STORAGE_ENCRYPTION_KEY` | Key used |` as a HEADER; a header
+ * the "The key" section of docs/STORAGE.md writes `| `STORAGE_ENCRYPTION_KEY` | Key used |` as a HEADER; a header
  * states a column, it does not publish a value, so it is not read as a row.
  */
 function tableStructure(lines: string[]): { header: string[] | null; structural: boolean }[] {
@@ -680,7 +680,7 @@ describe("the documentation publishes no credential that works", () => {
       "| Variable | Value | Description |\n|---|---|---|\n| `ADMIN_PASSWORD` | `${{ secret(16) }}` | Auto |";
     expect(caught(railway)).toEqual([]);
 
-    // the "What is encrypted" section of docs/STORAGE.md writes the name in a HEADER cell. A header states what a column
+    // the "The key" section of docs/STORAGE.md writes the name in a HEADER cell. A header states what a column
     // holds; it does not publish a value.
     const heading =
       "| `STORAGE_ENCRYPTION_KEY` | Key used |\n|---|---|\n| unset (default) | Derived from `JWT_SECRET` |";

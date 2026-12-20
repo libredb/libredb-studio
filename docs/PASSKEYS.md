@@ -217,7 +217,7 @@ So a passkey registration whose account's sessions ended during the ceremony sto
 
 **What is stored.**
 Three tables sit next to `accounts` in the server store: `passkey_users` (one random 64-byte user handle per account, never the email), `passkey_credentials` (the public key, credential ID, counter, sync flags, transports, the RP ID it was registered under, name and dates) and `passkey_spent_challenges`.
-None of it signs anything, so the rows are not sealed with the storage encryption key; the DDL is in [STORAGE.md](STORAGE.md#manual-table-creation-optional).
+None of it signs anything, so the rows are not sealed with the storage encryption key; the DDL is in [STORAGE.md](STORAGE.md#manual-table-creation).
 Both passkey tables follow their account through foreign keys with `ON DELETE CASCADE`.
 
 **Verification.**
@@ -280,12 +280,12 @@ Where the application creates its own tables, an upgrade needs nothing: the firs
 On PostgreSQL that needs `REFERENCES` on `accounts`, for the foreign keys, in addition to `CREATE` on the schema that every start already needs.
 
 Where a DBA owns the schema, create the three tables and grant them **before** the new image starts.
-Otherwise the server keeps running and health checks pass, but every request that needs the store, sign-in first, fails with an error that names the tables, the privileges and [STORAGE.md](STORAGE.md#manual-table-creation-optional-1), so a rollout gated on readiness completes anyway:
+Otherwise the server keeps running and health checks pass, but every request that needs the store, sign-in first, fails with an error that names the tables, the privileges and [STORAGE.md](STORAGE.md#postgresql-tables), so a rollout gated on readiness completes anyway:
 
-1. Run the PostgreSQL DDL for `passkey_users`, `passkey_credentials` and `passkey_spent_challenges`, with their two indexes, from [STORAGE.md](STORAGE.md#manual-table-creation-optional-1).
+1. Run the PostgreSQL DDL for `passkey_users`, `passkey_credentials` and `passkey_spent_challenges`, with their two indexes, from [STORAGE.md](STORAGE.md#postgresql-tables).
 2. Grant the app user `SELECT, INSERT, UPDATE, DELETE` on the three tables.
    It needs no `REFERENCES` when the DBA created them.
-3. Keep `CREATE` on the schema for the app user: PostgreSQL checks it even for `CREATE TABLE IF NOT EXISTS` of a table that already exists (see [STORAGE.md](STORAGE.md#minimal-privileges-when-table-already-exists)).
+3. Keep `CREATE` on the schema for the app user: PostgreSQL checks it even for `CREATE TABLE IF NOT EXISTS` of a table that already exists (see [STORAGE.md](STORAGE.md#required-privileges)).
 
 ---
 

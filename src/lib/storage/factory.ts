@@ -2,6 +2,10 @@
  * Storage Provider Factory
  * Creates the appropriate server storage provider based on STORAGE_PROVIDER env var.
  * Uses singleton pattern — one provider instance per process.
+ *
+ * A new backend implements `SealableStorageProvider` (./types.ts), the account, passkey, provider
+ * set, owner claim and re-seal methods included, is named in ./provider-type.ts, and gets a case in
+ * `getStorageProvider` below, wrapped in `withCredentialEncryption`.
  */
 
 import type { SealedStorageProvider, StorageConfigResponse } from "./types";

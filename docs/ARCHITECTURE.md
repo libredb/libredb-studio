@@ -66,7 +66,7 @@ Results, charts, the schema diagram, the schema diff and the object tree each ha
 What a user keeps (connections, saved queries, history, settings) is a write-through cache: `localStorage` serves every read, and [`src/hooks/use-storage-sync.ts`](../src/hooks/use-storage-sync.ts) pushes each change to the server, debounced.
 `STORAGE_PROVIDER` chooses the server side: `local` keeps nothing on the server, `sqlite` and `postgres` keep each user's collections in Studio's own database ([`src/lib/storage/`](../src/lib/storage/)).
 The setting is server-only, and the browser learns it from `GET /api/storage/config`.
-Credentials stored on the server are encrypted when a key is set ([STORAGE.md](STORAGE.md)).
+Credentials stored on the server are always encrypted, with `STORAGE_ENCRYPTION_KEY` or, when it is unset, a key derived from `JWT_SECRET` ([STORAGE.md](STORAGE.md#credential-encryption-at-rest)).
 
 ## Sign-in and roles
 

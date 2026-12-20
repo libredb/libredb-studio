@@ -111,6 +111,12 @@ export interface StorageSyncState {
  * - Asks whose the user's earlier rows are before any of that, and holds the copy while they wait
  *   for a decision; once they moved, a copy that was not pulled after the move is replaced by them
  * - Graceful degradation: if server unreachable, localStorage continues
+ *
+ * In server mode a load runs in this order: read the signed-in account and claim the copy for it
+ * (src/lib/storage/workspace-owner.ts), ask GET /api/storage/owner whether the copy is held, migrate the copy once
+ * (POST /api/storage/migrate, then the `libredb_server_migrated` flag), push what an earlier sign-out kept, pull
+ * GET /api/storage into the copy, then push each collection the facade reports changed, DEBOUNCE_MS after the last
+ * change, with PUT /api/storage/[collection]. localStorage stays the only source the components read.
  */
 export function useStorageSync(): StorageSyncState {
   const [isServerMode, setIsServerMode] = useState(false);
