@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="../../public/logo.svg" width="200" alt="LibreDB Studio Logo" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
-  <a href="README_zh.md">简体中文</a> ·
-  <a href="README_ja.md">日本語</a> ·
-  <a href="README_es.md">Español</a> ·
-  <a href="README_ur.md">اردو</a> ·
-  <a href="README_hi.md">हिन्दी</a> ·
-  <a href="README_ko.md">한국어</a> ·
-  <a href="README_pt.md">Português (Brasil)</a> ·
+  <a href="../../README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ur.md">اردو</a> ·
+  <a href="README.hi.md">हिन्दी</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.pt-BR.md">Português (Brasil)</a> ·
   <b>Русский</b> ·
-  <a href="README_id.md">Bahasa Indonesia</a>
+  <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
@@ -70,7 +70,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" width="100%" />
 </p>
 
 <p align="center">
@@ -78,7 +78,7 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
   <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src=".github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://deepwiki.com/libredb/libredb-studio"><img src="../../.github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
   <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
@@ -91,12 +91,12 @@
 
 <p align="center">
   <a href="#быстрый-старт"><strong>Quick Start</strong></a> •
-  <a href="README.md#live-test"><strong>Live Demo</strong></a> •
+  <a href="../../README.md#live-test"><strong>Live Demo</strong></a> •
   <a href="#установка"><strong>Install Options</strong></a> •
-  <a href="README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
+  <a href="../../README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
 </p>
 
-> Этот README на русском языке переведён сообществом и может отставать от английского. Если тексты расходятся, верной считается [английская версия](README.md).
+> Этот README на русском языке переведён сообществом и может отставать от английского. Если тексты расходятся, верной считается [английская версия](../../README.md).
 
 ## Быстрый старт
 
@@ -192,7 +192,7 @@ LibreDB Studio устроен наоборот: **инструмент прих�
 | Trino |  |
 | Weaviate |  |
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
 ### Профессиональный SQL-редактор
@@ -216,10 +216,10 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 - **Без доказательств нет утверждений.** Агент не может написать вывод без ссылки на результат запроса. В конце он сам указывает, удалось ли ответить на вопрос: *«Run answered»* или *«Run did not answer»*.
 - **Ограничения заданы заранее и видны на экране**: от 18 до 45 запросов и от 360 до 900 секунд на один запуск в зависимости от сценария, не больше 200 строк за одно чтение.
 - **Модель выбираете вы.** Gemini (по умолчанию), OpenAI, Ollama или любой эндпоинт, совместимый с OpenAI. Для режима **Agent** нужна модель, которая умеет вызывать инструменты. Для Ollama это проверяется на практике, и в руководстве описано, как провести проверку. Для режима **Plan** инструменты не нужны (the `mode === "planning"` early return in `admitAgentModel`, `src/lib/agent/capability-gate.ts`), поэтому модель, которая не подошла для режима Agent, можно использовать в режиме Plan.
-- **Нет модели — нет и ИИ.** Если не задан ни один параметр `LLM_*`, панель агента не показывается и за пределы вашей сети ничего не отправляется. Обратите внимание: Ollama и собственный эндпоинт работают без ключа, так что ИИ включается настройкой модели, а не ключом. Что именно отправляет агент, описано в [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md).
+- **Нет модели — нет и ИИ.** Если не задан ни один параметр `LLM_*`, панель агента не показывается и за пределы вашей сети ничего не отправляется. Обратите внимание: Ollama и собственный эндпоинт работают без ключа, так что ИИ включается настройкой модели, а не ключом. Что именно отправляет агент, описано в [`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md).
 
 Агент есть только в самостоятельном приложении, во встраиваемом пакете `@libredb/studio` его нет.
-**Руководство:** [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) · **Какие данные отправляются наружу:** [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) · **Какую локальную модель выбрать:** [`docs/llms/`](docs/llms/README.md)
+**Руководство:** [`docs/AGENT_GUIDE.md`](../AGENT_GUIDE.md) · **Какие данные отправляются наружу:** [`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md) · **Какую локальную модель выбрать:** [`docs/llms/`](../llms/README.md)
 
 ### Другие функции с ИИ (необязательные, с вашей моделью)
 
@@ -227,7 +227,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 - **Анализ безопасности запросов**: оценка риска перед выполнением опасных команд (DELETE, DROP, TRUNCATE).
 - **Объяснение запросов**: план EXPLAIN простыми словами и советы по оптимизации.
 - **Знание схемы**: модель получает схему подключённой базы, поэтому в объяснениях используются названия ваших таблиц и столбцов.
-- **Сводка по данным**: статистика по столбцам в виде связного текста. Модель при этом получает `min` и `max` каждого столбца, а это реальные значения из ваших данных. Подробнее в [Agent Data Flow](docs/AGENT_DATA_FLOW.md).
+- **Сводка по данным**: статистика по столбцам в виде связного текста. Модель при этом получает `min` и `max` каждого столбца, а это реальные значения из ваших данных. Подробнее в [Agent Data Flow](../AGENT_DATA_FLOW.md).
 
 ### Работа с данными
 
@@ -257,7 +257,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 - **Панель мониторинга в реальном времени**: семь вкладок (обзор, производительность, запросы, сеансы, таблицы, хранилище и пул соединений).
 - **Графики метрик**: соединения, доля попаданий в кэш, буферный пул, взаимоблокировки. Обновляются автоматически, интервал от 5 до 60 секунд.
 - **Индикаторы состояния**: цвет показывает, в норме ли показатель (норма, предупреждение, критично). Отслеживаются доля попаданий в кэш, занятость соединений, взаимоблокировки и буферный пул.
-- **Журнал аудита**: вкладка «Аудит» администратора показывает недавние события аудита сервера, такие как входы, отказы в правах, действия по обслуживанию, правки объектов и операции агента и MCP, каждое с пользователем, который за ним стоит, и собственную историю запросов вошедшего администратора. И то и другое выгружается в CSV или JSON с учётом текущих фильтров. При [governance](docs/GOVERNANCE.md#query-events) Studio записывает событие запроса для каждой инструкции, которую выполняет человек, а плоскость управления хранит эту запись по всей организации.
+- **Журнал аудита**: вкладка «Аудит» администратора показывает недавние события аудита сервера, такие как входы, отказы в правах, действия по обслуживанию, правки объектов и операции агента и MCP, каждое с пользователем, который за ним стоит, и собственную историю запросов вошедшего администратора. И то и другое выгружается в CSV или JSON с учётом текущих фильтров. При [governance](../GOVERNANCE.md#query-events) Studio записывает событие запроса для каждой инструкции, которую выполняет человек, а плоскость управления хранит эту запись по всей организации.
 
 ## Установка
 
@@ -274,7 +274,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 | **Helm** (Kubernetes) | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` | Настройка не нужна: учётные данные администратора при первом запуске выводятся в лог пода |
 | **winget** (Windows) | `winget install LibreDB.Studio` | Устанавливает zip-архив со встроенным Node.js |
 
-Homebrew, deb и rpm, Snap, winget, настольные приложения и npx используют одну и ту же сборку сервера из релиза на GitHub. Docker для них не нужен. Полное руководство по каждому каналу (команды, настройка, работа с systemd, схема тегов образов Docker) находится в [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
+Homebrew, deb и rpm, Snap, winget, настольные приложения и npx используют одну и ту же сборку сервера из релиза на GitHub. Docker для них не нужен. Полное руководство по каждому каналу (команды, настройка, работа с systemd, схема тегов образов Docker) находится в [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md).
 
 ### Пакеты для Linux (.deb и .rpm)
 
@@ -296,7 +296,7 @@ journalctl -u libredb-studio
 
 Если не хотите использовать пакетный менеджер, скачайте из того же релиза архив `libredb-studio-standalone-<version>-<os>-<arch>.tar.gz`. Он собран для `linux-x64`, `linux-arm64`, `darwin-x64` и `darwin-arm64`. Распакуйте его командой `tar xzf <archive> --strip-components=1` и запустите `node server.js` (нужен Node.js 24+). Контрольные суммы лежат в файле `SHA256SUMS`.
 
-Шаблоны развёртывания в один клик: Railway, Dokploy, CapRover, Sealos, Kubero, Cosmos, DigitalOcean Marketplace, Unraid Community Apps, Render Blueprint, Fly.io и Koyeb. Полный список в [`docs/CHANNELS.md`](docs/CHANNELS.md). Для Kubernetes есть также Operator bundle для OpenShift и OLM.
+Шаблоны развёртывания в один клик: Railway, Dokploy, CapRover, Sealos, Kubero, Cosmos, DigitalOcean Marketplace, Unraid Community Apps, Render Blueprint, Fly.io и Koyeb. Полный список в [`docs/CHANNELS.md`](../CHANNELS.md). Для Kubernetes есть также Operator bundle для OpenShift и OLM.
 
 ### Как встроить Studio в своё приложение
 
@@ -334,7 +334,7 @@ export default {
 
 Если политику нужно собрать самостоятельно, используйте `studioCspDirectives()` и `HSTS_MAX_AGE_SECONDS`.
 
-Перед использованием прочитайте саму политику. Она разрешает встроенные скрипты (inline), потому что страницы Studio отрисовываются заранее и их скрипты не содержат nonce. Поэтому политика не мешает внедрённому скрипту выполниться, но ограничивает адреса, на которые он может отправить данные. Подробности и два способа подключения заголовков в Next.js описаны в [`docs/SECURITY.md`](docs/SECURITY.md).
+Перед использованием прочитайте саму политику. Она разрешает встроенные скрипты (inline), потому что страницы Studio отрисовываются заранее и их скрипты не содержат nonce. Поэтому политика не мешает внедрённому скрипту выполниться, но ограничивает адреса, на которые он может отправить данные. Подробности и два способа подключения заголовков в Next.js описаны в [`docs/SECURITY.md`](../SECURITY.md).
 
 ## Тесты и качество
 
@@ -352,18 +352,18 @@ bun run test:coverage  # отчёт о покрытии
 
 Подробные материалы пока есть только на английском:
 
-- [Настройка OIDC](docs/OIDC.md) · [Слой хранения](docs/STORAGE.md)
-- [Helm Chart](docs/HELM_CHART.md) · [Каналы распространения](docs/CHANNELS.md)
+- [Настройка OIDC](../OIDC.md) · [Слой хранения](../STORAGE.md)
+- [Helm Chart](../HELM_CHART.md) · [Каналы распространения](../CHANNELS.md)
 
 ## Участие в разработке
 
-Мы рады issues и pull requests. Начните с [CONTRIBUTING.md](CONTRIBUTING.md) и с задач с меткой [`good first issue`](https://github.com/libredb/libredb-studio/labels/good%20first%20issue): в каждой из них указана команда, которой можно проверить, что задача выполнена.
+Мы рады issues и pull requests. Начните с [CONTRIBUTING.md](../../CONTRIBUTING.md) и с задач с меткой [`good first issue`](https://github.com/libredb/libredb-studio/labels/good%20first%20issue): в каждой из них указана команда, которой можно проверить, что задача выполнена.
 
 Код, документация и тесты отправляются вместе, одним pull request.
 
 ## Лицензия
 
-[MIT](LICENSE). Без CLA, без отдельной корпоративной версии, без платных ограничений.
+[MIT](../../LICENSE). Без CLA, без отдельной корпоративной версии, без платных ограничений.
 
 <p align="center">
   Для всех, кто работает с данными, где бы они ни хранились и куда бы ни передавались.

@@ -301,11 +301,12 @@ describe("the chart says the zero-config durable backend is single-instance", ()
  */
 const ENGINE_CLAIM_FILES = [
   "README.md",
-  "README_hi.md",
-  "README_ja.md",
-  "README_ko.md",
-  "README_ru.md",
-  "README_zh.md",
+  "docs/i18n/README.hi.md",
+  "docs/i18n/README.id.md",
+  "docs/i18n/README.ja.md",
+  "docs/i18n/README.ko.md",
+  "docs/i18n/README.ru.md",
+  "docs/i18n/README.zh-CN.md",
   "DOCKERHUB.md",
   "docs/AGENT.md",
   "docs/AGENT_GUIDE.md",
@@ -320,9 +321,9 @@ const ENGINE_CLAIM_FILES = [
 
 /** Copy that names no agent-mode engine today, scanned so that a count added there fails too. */
 const ENGINE_CLAIM_SCANNED = [
-  "README_es.md",
-  "README_pt.md",
-  "README_ur.md",
+  "docs/i18n/README.es.md",
+  "docs/i18n/README.pt-BR.md",
+  "docs/i18n/README.ur.md",
   "docs/AGENT_DATA_FLOW.md",
   "docs/FEATURES.md",
   "deploy/azure/listing/listing-fields.md",

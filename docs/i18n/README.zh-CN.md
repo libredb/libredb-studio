@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="../../public/logo.svg" width="200" alt="LibreDB Studio Logo" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
+  <a href="../../README.md">English</a> ·
   <b>简体中文</b> ·
-  <a href="README_ja.md">日本語</a> ·
-  <a href="README_es.md">Español</a> ·
-  <a href="README_ur.md">اردو</a> ·
-  <a href="README_hi.md">हिन्दी</a> ·
-  <a href="README_ko.md">한국어</a> ·
-  <a href="README_pt.md">Português (Brasil)</a> ·
-  <a href="README_ru.md">Русский</a> ·
-  <a href="README_id.md">Bahasa Indonesia</a>
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ur.md">اردو</a> ·
+  <a href="README.hi.md">हिन्दी</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.pt-BR.md">Português (Brasil)</a> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
@@ -71,7 +71,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" width="100%" />
 </p>
 
 <p align="center">
@@ -79,7 +79,7 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
   <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src=".github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://deepwiki.com/libredb/libredb-studio"><img src="../../.github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
   <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
@@ -97,7 +97,7 @@
   <a href="#一键部署"><strong>部署你自己的实例</strong></a>
 </p>
 
-> 这份中文 README 由社区翻译，可能落后于英文版。两者有出入时，以[英文版](README.md)为准。
+> 这份中文 README 由社区翻译，可能落后于英文版。两者有出入时，以[英文版](../../README.md)为准。
 
 ## 快速开始
 
@@ -164,10 +164,10 @@ LibreDB Studio 走的是另一条路。它部署在数据旁边：一个容器�
 - **没有东西被锁在墙后**：RBAC、OIDC 单点登录、审计日志和 ER 图，全部以 MIT 发布。
 
 <p align="center">
-  <img src="public/screenshots/connection-modal.png" alt="多数据库连接管理器" width="100%" />
+  <img src="../../public/screenshots/connection-modal.png" alt="多数据库连接管理器" width="100%" />
 </p>
 
-[![Ask DeepWiki](.github/assets/deepwiki-badge.svg)](https://deepwiki.com/libredb/libredb-studio)
+[![Ask DeepWiki](../../.github/assets/deepwiki-badge.svg)](https://deepwiki.com/libredb/libredb-studio)
 
 ## 核心能力
 
@@ -184,7 +184,7 @@ LibreDB Studio 走的是另一条路。它部署在数据旁边：一个容器�
 - **快照时间线**：以横向时间轴展示 schema 快照。点任意两点即可立即对比，追踪 schema 随时间的演化。
 
 <p align="center">
-  <img src="public/screenshots/erd-diagram.png" alt="交互式 ER 图" width="100%" />
+  <img src="../../public/screenshots/erd-diagram.png" alt="交互式 ER 图" width="100%" />
   <br/><em>由 ReactFlow 驱动的可视化 schema 浏览器与交互式 ER 图。</em>
 </p>
 
@@ -198,19 +198,19 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 - **有证据才有结论。** 没有引用的结论无法被写出，运行结束时会给出自己的判定，*“Run answered”* 或 *“Run did not answer”*，并与结束方式并列显示。
 - **有上限，而且界面上就能看到**：根据工作流类型，每次运行 18 到 45 条语句、整轮时限 360 到 900 秒，单次读取 200 行。
 - **用你自己的模型。** Gemini（默认）、OpenAI、Ollama，或任何兼容 OpenAI 的端点。**Agent** 模式需要一个能调用工具的模型，在 Ollama 上这要靠一次真实探测来确认，而不是照抄厂商文档，指南里写了怎么跑这次探测。**Plan** 模式不需要工具，也从不做探测（the `mode === "planning"` early return in `admitAgentModel`, `src/lib/agent/capability-gate.ts`），所以被 Agent 模式拒绝的模型仍然可以用在 Plan 模式里，这也正是侧栏会向你提议的做法。
-- **不配置模型就没有 AI。** 完全没有 `LLM_*` 配置时，侧栏根本不会渲染，也不会有任何数据离开你的网络。注意，密钥并不是开关：Ollama 和自定义端点无需密钥也算配置了模型，此时 AI 就是启用的。Agent 会外发什么内容见 [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md)。
+- **不配置模型就没有 AI。** 完全没有 `LLM_*` 配置时，侧栏根本不会渲染，也不会有任何数据离开你的网络。注意，密钥并不是开关：Ollama 和自定义端点无需密钥也算配置了模型，此时 AI 就是启用的。Agent 会外发什么内容见 [`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md)。
 
 仅限独立应用：嵌入式 `@libredb/studio` 包不包含任何 Agent 界面。
-**指南：**[`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) · **什么东西会离开本机：**
-[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) · **该跑哪个本地模型：**
-[`docs/llms/`](docs/llms/README.md)
+**指南：**[`docs/AGENT_GUIDE.md`](../AGENT_GUIDE.md) · **什么东西会离开本机：**
+[`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md) · **该跑哪个本地模型：**
+[`docs/llms/`](../llms/README.md)
 
 ### 模型辅助功能
 - **通用 LLM 支持**：默认使用 Gemini，同时支持 OpenAI、Ollama 以及任何兼容 OpenAI 的端点（LM Studio、LiteLLM、vLLM）。
 - **查询安全分析**：对破坏性查询（DELETE、DROP、TRUNCATE）做 AI 驱动的执行前风险评估。没有配置任何 provider 时，确认对话框依然会出现，只是附一条普通查询警告。只设了 `LLM_PROVIDER` 却没配它的凭据属于没配完，所以那个错误会保持可见，其他配置错误和服务错误同样如此。
 - **AI 查询解释器**：把 EXPLAIN 计划翻译成通俗语言，并给出优化建议。
 - **感知 schema**：已连接数据库的 schema 会作为上下文一起发送，所以解释里会点名你自己的表和列。
-- **数据画像摘要**：把 profiler 的逐列统计写成文字说明。该上下文包含每列的 `min` 和 `max`，也就是你数据里的真实值；见 [Agent 数据流](docs/AGENT_DATA_FLOW.md)。
+- **数据画像摘要**：把 profiler 的逐列统计写成文字说明。该上下文包含每列的 `min` 和 `max`，也就是你数据里的真实值；见 [Agent 数据流](../AGENT_DATA_FLOW.md)。
 
 ### 专业数据管理
 - **通用数据网格**：虚拟化渲染（TanStack），可承载百万行。
@@ -239,19 +239,19 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 - **数据库文档**：从实时 schema 自动生成可搜索的数据字典，带 AI 驱动的文档说明，并支持 Markdown 导出。
 
 <p align="center">
-  <img src="public/screenshots/data-profiler.png" alt="AI 数据画像" width="80%" />
+  <img src="../../public/screenshots/data-profiler.png" alt="AI 数据画像" width="80%" />
   <br/><em>一键列画像：30 万行以上数据的空值率、基数、最大最小值和样本值。</em>
 </p>
 
 <p align="center">
-  <img src="public/screenshots/code-generator.png" alt="ORM 代码生成器" width="80%" />
+  <img src="../../public/screenshots/code-generator.png" alt="ORM 代码生成器" width="80%" />
   <br/><em>从实时 schema 生成 TypeScript interface、Prisma model、Go struct 等。</em>
 </p>
 
 ### 认证与 SSO
 - **两种认证模式**：本地邮箱/密码登录，或 OpenID Connect（OIDC）单点登录，通过环境变量切换。
 - **不绑定厂商的 OIDC**：适用于任何符合 OIDC 规范的提供方，包括 Auth0、Keycloak、Okta、Azure AD、Zitadel、Google 等。
-- **一条命令的 SSO 演示**：`docker compose -f docker-compose.oidc-demo.yml up` 会启动一个预配置好 Keycloak 的 Studio，让你在本地试用 SSO 和角色映射（[操作步骤](docs/OIDC.md#try-it-locally-with-keycloak)）。
+- **一条命令的 SSO 演示**：`docker compose -f docker-compose.oidc-demo.yml up` 会启动一个预配置好 Keycloak 的 Studio，让你在本地试用 SSO 和角色映射（[操作步骤](../OIDC.md#try-it-locally-with-keycloak)）。
 - **PKCE 安全**：Authorization Code Flow 配合 Proof Key for Code Exchange（S256），保证认证安全。
 - **自动角色映射**：可配置的、基于 claim 的角色映射，用点号表示嵌套 claim（例如 `realm_access.roles`）。
 - **提供方登出**：登出会同时清除本地 JWT 会话和身份提供方的会话。
@@ -262,7 +262,7 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 - **可配置自动刷新**：轮询间隔从 5 秒到 60 秒，带播放/暂停控制。
 - **阈值告警**：缓存命中率、连接使用率、死锁和缓冲池利用率都带按颜色区分的健康指示（健康/警告/严重）。
 - **连接池统计**：实时的总数/活跃/空闲/等待连接池指标，带利用率进度条。
-- **审计日志**：管理员审计标签页显示服务器最近的审计事件，例如登录、权限拒绝、维护操作、对象编辑以及 Agent 和 MCP 操作，每一条都带有背后的用户，以及当前登录管理员自己的查询历史。两者均可导出为 CSV 或 JSON，并遵循当前过滤条件。在[治理](docs/GOVERNANCE.md#query-events)下，Studio 为一个人运行的每条语句记录一条查询事件，控制平面保存这份全组织的记录。
+- **审计日志**：管理员审计标签页显示服务器最近的审计事件，例如登录、权限拒绝、维护操作、对象编辑以及 Agent 和 MCP 操作，每一条都带有背后的用户，以及当前登录管理员自己的查询历史。两者均可导出为 CSV 或 JSON，并遵循当前过滤条件。在[治理](../GOVERNANCE.md#query-events)下，Studio 为一个人运行的每条语句记录一条查询事件，控制平面保存这份全组织的记录。
 
 ## 支持的数据库
 
@@ -316,7 +316,7 @@ Studio 最主要的 AI 界面是编辑器旁边的 **Agent 侧栏**，下面列�
 | Trino |  |
 | Weaviate |  |
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
 ## 技术栈
@@ -325,7 +325,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 | :--- | :--- | :--- |
 | **框架** | Next.js 16（App Router）、React 19 | Web、移动端 |
 | **UI 引擎** | Tailwind CSS 4、Radix UI、[shadcn/ui](https://ui.shadcn.com/) | Web、移动端 |
-| **主题** | CSS 变量 + `@theme inline`（[指南](docs/ui/theming.md)） | Web、移动端 |
+| **主题** | CSS 变量 + `@theme inline`（[指南](../ui/theming.md)） | Web、移动端 |
 | **编辑器** | Monaco Editor（VS Code 内核） | Web |
 | **AI** | 多模型（Gemini、OpenAI、Ollama、自定义） | Web、移动端 |
 | **认证** | JWT（`jose`）+ OIDC（`openid-client`）、PKCE、角色映射 | Web、移动端 |
@@ -353,7 +353,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 | **桌面应用（Debian/Ubuntu）** | `sudo apt install ./libredb-studio-desktop-<version>_amd64.deb` | 同一个桌面应用，装进菜单；不依赖 FUSE，WebKitGTK 取自发行版。注意这不是服务端软件包，服务端是 `libredb-studio_<version>_<arch>.deb` |
 | **桌面应用（Flatpak）** | `flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo`<br>`flatpak --user install flatpark org.libredb.Studio` | 来自 [FlatPark](https://flatpark.org/) 远程仓库的沙箱化桌面应用，完全没有文件系统访问权限；数据库通过 TCP 访问。开发者认可的收录（[#241](https://github.com/libredb/libredb-studio/issues/241)） |
 
-> Homebrew、deb/rpm、Snap、Windows 免安装 zip、winget/Chocolatey、桌面版 AppImage 与 Debian 包，以及 npx 启动器，使用的都是随每个 GitHub release 附带的独立产物。各渠道的完整指南（命令、配置、systemd 用法以及 Docker 镜像的 tag 模型）见 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md)。渠道覆盖记分卡（按平台和类别列出已上线／待完成）见 [`docs/CHANNELS.md`](docs/CHANNELS.md)。
+> Homebrew、deb/rpm、Snap、Windows 免安装 zip、winget/Chocolatey、桌面版 AppImage 与 Debian 包，以及 npx 启动器，使用的都是随每个 GitHub release 附带的独立产物。各渠道的完整指南（命令、配置、systemd 用法以及 Docker 镜像的 tag 模型）见 [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md)。渠道覆盖记分卡（按平台和类别列出已上线／待完成）见 [`docs/CHANNELS.md`](../CHANNELS.md)。
 
 ### 快速开始（Docker）
 
@@ -369,9 +369,9 @@ docker run \
 
 > **镜像仓库**：`ghcr.io/libredb/libredb-studio` 是主镜像（没有拉取速率限制，Kubernetes/CI 场景优先用它）。同一个镜像也同步到了 Docker Hub 的 [`libredb/libredb-studio`](https://hub.docker.com/r/libredb/libredb-studio?tag=latest)，方便使用。
 
-> **镜像变体**：每个 tag 同时提供 Alpine 版本。`:latest-alpine` 是同一产品跑在 musl 基础镜像上，操作系统攻击面小得多；`:latest-alpine-slim` 更小，表格见 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model)。
+> **镜像变体**：每个 tag 同时提供 Alpine 版本。`:latest-alpine` 是同一产品跑在 musl 基础镜像上，操作系统攻击面小得多；`:latest-alpine-slim` 更小，表格见 [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md#image-tag-model)。
 
-> **IPv6**：容器在启动时自己选择绑定地址，并优先用 `::`，一个 socket 同时服务 IPv4 和 IPv6，所以纯 IPv6 主机不需要任何额外参数。若命名空间里没有可用的 IPv6，它会退回 `0.0.0.0`，并把选择结果写进日志。加 `-e HOSTNAME=0.0.0.0` 可固定为 IPv4；细节以及 Kubernetes 下的对应做法见 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#network-exposure-bind-address)。
+> **IPv6**：容器在启动时自己选择绑定地址，并优先用 `::`，一个 socket 同时服务 IPv4 和 IPv6，所以纯 IPv6 主机不需要任何额外参数。若命名空间里没有可用的 IPv6，它会退回 `0.0.0.0`，并把选择结果写进日志。加 `-e HOSTNAME=0.0.0.0` 可固定为 IPv4；细节以及 Kubernetes 下的对应做法见 [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md#network-exposure-bind-address)。
 
 打开 [http://localhost:3000](http://localhost:3000)。上面的命令没有设置密码，所以首次启动会生成一个并打印到容器日志里，用 `docker logs libredb-studio` 查看；以 `admin@libredb.org` 和它打印的密码登录，或者自己设置 `ADMIN_PASSWORD`。
 
@@ -411,7 +411,7 @@ journalctl -u libredb-studio
 配置放在 `/etc/libredb-studio/env`（由 unit 加载；那里装有一份带注释的模板），
 状态（SQLite 存储与生成的凭据）放在 `/var/lib/libredb-studio`。
 `libredb-studio` 命令也可以不经过 systemd 直接运行。这里以及所有其他渠道的完整说明：
-[`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md)。
+[`docs/DISTRIBUTION.md`](../DISTRIBUTION.md)。
 
 ### 前置条件
 - [Bun](https://bun.sh/)（推荐）或 Node.js 24+
@@ -506,11 +506,11 @@ React 的*开发*构建需要它；`monacoVsPath` 在 Monaco 的 bundle 不是�
 继承之前先读一读这份策略：CSP 允许内联脚本，因为每个文档路由都是静态预渲染的，
 带的是没有 nonce 的水合脚本，所以它约束的是注入的脚本能把数据*发往*哪里，
 而不是脚本能不能运行。这一权衡，以及 Next.js 应用交付这些响应头的两条路径，
-在 [`docs/SECURITY.md`](docs/SECURITY.md) 里有论证。
+在 [`docs/SECURITY.md`](../SECURITY.md) 里有论证。
 
 ## 开发用数据库
 
-需要数据库来测试？[`database-compose.yml`](database-compose.yml) 为仓库测试所覆盖的每个引擎各运行一个容器：
+需要数据库来测试？[`database-compose.yml`](../../database-compose.yml) 为仓库测试所覆盖的每个引擎各运行一个容器：
 
 ```bash
 # 启动所有默认 profile 的数据库
@@ -588,7 +588,7 @@ bun run test:coverage
 
 ### 关键细节
 
-- **测试 runner**：[`tests/run-tests.ts`](tests/run-tests.ts) 基于 `bun:test`。它会发现 `tests/` 下所有 `*.test.ts` 和 `*.test.tsx` 文件，`tests/live/` 除外，所以新增测试文件一落地就会被跑到；它让每个文件跑在自己的 bun 进程里，同时跑好几个（默认每 CPU 一个，用 `--jobs=N` 调整）。
+- **测试 runner**：[`tests/run-tests.ts`](../../tests/run-tests.ts) 基于 `bun:test`。它会发现 `tests/` 下所有 `*.test.ts` 和 `*.test.tsx` 文件，`tests/live/` 除外，所以新增测试文件一落地就会被跑到；它让每个文件跑在自己的 bun 进程里，同时跑好几个（默认每 CPU 一个，用 `--jobs=N` 调整）。
 - **为什么每个文件一个进程**：bun 的 `mock.module()` 是进程级且无法撤销的，而整模块 mock 是 `tests/api/` 里的标准写法，所以共享进程的文件会互相污染。在 20 核的 Linux 上用 bun 1.4.2，整套测试一次跑一个文件耗时 211 秒，一次 4 个 61 秒，一次 20 个 36 秒，测量时间是 2026-09-15，覆盖当时仓库里的 538 个文件；backlog D86 记着同样这三个数字和同样的口径。
 - **到哪都是同一条命令**：runner 用 TypeScript 而不是 shell 写，这样告诉贡献者的命令在 Linux、macOS 和 Windows 各自的 shell 里都能用。它替掉的那些 bash 脚本做不到：其中一个用了 `mapfile`，那是 bash 4 的内建命令，macOS 的 bash 3.2 没有。
 - **E2E**：Playwright 在 Chromium 上跑全套，在 WebKit 上跑 `security-headers` 这个 spec（`webkit-security`），都是针对生产构建（`bun run build && bun start`）
@@ -607,20 +607,20 @@ bun run test:coverage
  [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)  
  [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)  
  [![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)  
- [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](docs/FLY.md)  
+ [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)  
  [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)  
 
 > **DigitalOcean：** [Marketplace 收录页](https://marketplace.digitalocean.com/apps/libredb-studio)会创建一台预配置好的 Droplet。首次启动时会生成专属的管理员凭据；欢迎信息（MOTD）会说明在哪里能找到它们。
 >
 > **CapRover：** 打开你的 CapRover 面板 → **Apps → One-Click Apps/Databases**，搜索 **LibreDB Studio**，然后部署。
 >
-> **Koyeb：** 部署前先设置一个强 `JWT_SECRET`（至少 32 个字符，用 `openssl rand -base64 32` 生成）和各项凭据（Koyeb 无法自动生成密钥）。预填的值是刻意不可用的：那个密钥比 32 字符下限还短，所以应用会在启动时停下并说明原因，而不是用一个印在本文件里的密钥运行。按钮用的是 `STORAGE_PROVIDER=local`，连接元数据留在浏览器里，这适合 Koyeb 的临时文件系统。要让连接在重新部署后仍然存在，改成 `STORAGE_PROVIDER=postgres`，并把 `STORAGE_POSTGRES_URL` 指向 Koyeb 托管 Postgres 或 Neon 数据库。按钮也会填好 `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`，但 Agent 运行可以在种子连接（seed connection）上启动；在界面中创建的连接上，只有当 `STORAGE_PROVIDER` 为 `sqlite` 或 `postgres` 且 `LIBREDB_AI_ON_USER_CONNECTIONS=true` 时才能启动（见 [`docs/AGENT.md`](docs/AGENT.md)），所以在按钮使用的 `STORAGE_PROVIDER=local` 下，界面中创建的连接上 Start 按钮是禁用的。详见 [`deploy/koyeb/`](deploy/koyeb/)。
+> **Koyeb：** 部署前先设置一个强 `JWT_SECRET`（至少 32 个字符，用 `openssl rand -base64 32` 生成）和各项凭据（Koyeb 无法自动生成密钥）。预填的值是刻意不可用的：那个密钥比 32 字符下限还短，所以应用会在启动时停下并说明原因，而不是用一个印在本文件里的密钥运行。按钮用的是 `STORAGE_PROVIDER=local`，连接元数据留在浏览器里，这适合 Koyeb 的临时文件系统。要让连接在重新部署后仍然存在，改成 `STORAGE_PROVIDER=postgres`，并把 `STORAGE_POSTGRES_URL` 指向 Koyeb 托管 Postgres 或 Neon 数据库。按钮也会填好 `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`，但 Agent 运行可以在种子连接（seed connection）上启动；在界面中创建的连接上，只有当 `STORAGE_PROVIDER` 为 `sqlite` 或 `postgres` 且 `LIBREDB_AI_ON_USER_CONNECTIONS=true` 时才能启动（见 [`docs/AGENT.md`](../AGENT.md)），所以在按钮使用的 `STORAGE_PROVIDER=local` 下，界面中创建的连接上 Start 按钮是禁用的。详见 [`deploy/koyeb/`](../../deploy/koyeb/)。
 >
-> **Fly.io：** 仓库里已经带了一份可用的 [`fly.toml`](fly.toml)，完整步骤（应用名、volume、secrets）见 [`docs/FLY.md`](docs/FLY.md)。
+> **Fly.io：** 仓库里已经带了一份可用的 [`fly.toml`](../../fly.toml)，完整步骤（应用名、volume、secrets）见 [`docs/FLY.md`](../FLY.md)。
 >
-> **Cosmos：** 在 [Cosmos](https://cosmos-cloud.io) Marketplace 里一键安装，搜索 **LibreDB Studio**。Cosmos 会自动生成密钥、准备一个持久化的 SQLite volume，并在它的 SmartShield 反向代理后面提供服务。详见 [`deploy/cosmos/`](deploy/cosmos/)。
+> **Cosmos：** 在 [Cosmos](https://cosmos-cloud.io) Marketplace 里一键安装，搜索 **LibreDB Studio**。Cosmos 会自动生成密钥、准备一个持久化的 SQLite volume，并在它的 SmartShield 反向代理后面提供服务。详见 [`deploy/cosmos/`](../../deploy/cosmos/)。
 >
-> **Dokploy：** 从 [Dokploy 模板目录](https://templates.dokploy.com)一键安装，在你的 Dokploy 面板里 **Create Service → Template**，搜索 **LibreDB Studio**，然后部署。Dokploy 会自动生成 `ADMIN_PASSWORD`、`USER_PASSWORD` 和 `JWT_SECRET`，并把连接持久化在 Traefik 后面的 SQLite volume 上。详见 [`deploy/dokploy/`](deploy/dokploy/)。
+> **Dokploy：** 从 [Dokploy 模板目录](https://templates.dokploy.com)一键安装，在你的 Dokploy 面板里 **Create Service → Template**，搜索 **LibreDB Studio**，然后部署。Dokploy 会自动生成 `ADMIN_PASSWORD`、`USER_PASSWORD` 和 `JWT_SECRET`，并把连接持久化在 Traefik 后面的 SQLite volume 上。详见 [`deploy/dokploy/`](../../deploy/dokploy/)。
 
 ### 环境变量
 
@@ -656,12 +656,12 @@ bun run test:coverage
 ## 部署（DevOps）
 
 要部署在反向代理的子路径（例如 `/tools/libredb`）下，请带 `BASE_PATH` 构建，并遵循
-[子路径部署指南](docs/SUBPATH.md)。预构建镜像使用根路径。
+[子路径部署指南](../SUBPATH.md)。预构建镜像使用根路径。
 
 > 维护者须知：每个分发渠道都登记在
-> [`distribution/channels.yaml`](distribution/channels.yaml) 里；`bun run distribution:check`
+> [`distribution/channels.yaml`](../../distribution/channels.yaml) 里；`bun run distribution:check`
 > 会报告所有渠道之间的版本漂移（见
-> [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md#channel-inventory-and-drift-check)）。
+> [docs/DISTRIBUTION.md](../DISTRIBUTION.md#channel-inventory-and-drift-check)）。
 
 ### Koyeb
 
@@ -669,12 +669,12 @@ bun run test:coverage
 2. 启动前在部署表单里设置一个强 `JWT_SECRET`（32 个字符以上）。Koyeb 无法自动生成密钥，而预填的那个故意比 32 字符下限更短，所以照原样部署会在启动时停下并说明原因。没有预填任何密码：把 `ADMIN_PASSWORD` 留空，应用会在首次运行时生成一个并打印到 Koyeb 运行时日志里，或者你自己设一个。`USER_PASSWORD` 不会被生成；不设置它，低权限账号就完全不存在，这对公网 URL 是更安全的默认值。
 3. 要让连接在重新部署后仍然存在，把 `STORAGE_PROVIDER=postgres`，并把 `STORAGE_POSTGRES_URL` 设成 Koyeb 托管 Postgres 或 Neon 的连接串。按钮默认是 `STORAGE_PROVIDER=local`，连接元数据留在浏览器里。
 
-完整配置与存储选项见 [`deploy/koyeb/`](deploy/koyeb/)。
+完整配置与存储选项见 [`deploy/koyeb/`](../../deploy/koyeb/)。
 
 ### Railway
 
 LibreDB Studio 提供了可一键使用的 [Railway](https://railway.com) 模板。
-模板定义、安装说明和发布清单见 [`deploy/railway/`](deploy/railway/)。
+模板定义、安装说明和发布清单见 [`deploy/railway/`](../../deploy/railway/)。
 该模板运行预构建的 `ghcr.io/libredb/libredb-studio` 镜像，并把 SQLite
 持久化在 Railway volume 上。注意：Docker 镜像模板每次发版都需要手动升版本号
 （与 CapRover 相同）。
@@ -698,7 +698,7 @@ LibreDB Studio 已列入官方
 **Templates**，搜索 **LibreDB Studio**，填写凭据 / `JWT_SECRET`，
 然后部署。该模板运行预构建的 `ghcr.io/libredb/libredb-studio` 镜像，
 并把 SQLite 持久化在 `/app/data` 上的 5Gi volume 里。安装与安装后说明见
-[`deploy/kubero/`](deploy/kubero/)。与 Railway 和 CapRover 一样，Docker 镜像模板
+[`deploy/kubero/`](../../deploy/kubero/)。与 Railway 和 CapRover 一样，Docker 镜像模板
 每次发版都需要手动升版本号。
 
 ### Cosmos
@@ -710,7 +710,7 @@ LibreDB Studio 已列入官方
 **LibreDB Studio**，然后安装。Cosmos 会自动生成凭据和
 `JWT_SECRET`，准备一个位于 `/app/data` 的持久化 SQLite volume，并在
 SmartShield 保护的路径后面提供服务。安装与安装后说明见
-[`deploy/cosmos/`](deploy/cosmos/)。与 Railway、CapRover 和 Kubero 一样，
+[`deploy/cosmos/`](../../deploy/cosmos/)。与 Railway、CapRover 和 Kubero 一样，
 Docker 镜像模板每次发版都需要手动升版本号。
 
 ### Render（云端部署推荐）
@@ -725,7 +725,7 @@ LibreDB Studio 带了一份用于一键部署的 `render.yaml` Blueprint：
 
 ### Docker Compose（自托管）
 
-用现成的 [`docker-compose.example.yml`](docker-compose.example.yml)，它拉取已发布的镜像（`ghcr.io/libredb/libredb-studio:latest`），所以不需要从源码构建。它记录了所有支持的环境变量（认证、OIDC、存储、LLM、种子连接），较少用到的那些以注释形式给出。
+用现成的 [`docker-compose.example.yml`](../../docker-compose.example.yml)，它拉取已发布的镜像（`ghcr.io/libredb/libredb-studio:latest`），所以不需要从源码构建。它记录了所有支持的环境变量（认证、OIDC、存储、LLM、种子连接），较少用到的那些以注释形式给出。
 
 ```bash
 # 1. 复制现成的 compose 文件
@@ -764,7 +764,7 @@ helm install libredb libredb/libredb-studio \
   --set secrets.adminPassword=MyAdmin123
 ```
 
-特性：PostgreSQL 子 chart、Ingress/TLS、HPA、PDB、NetworkPolicy、ExternalSecrets 支持。完整文档见 [charts/libredb-studio/README.md](charts/libredb-studio/README.md)。
+特性：PostgreSQL 子 chart、Ingress/TLS、HPA、PDB、NetworkPolicy、ExternalSecrets 支持。完整文档见 [charts/libredb-studio/README.md](../../charts/libredb-studio/README.md)。
 
 ### 种子连接（预配置数据库）
 
@@ -872,7 +872,7 @@ extraEnvFrom:
 | `defaults` | 否 | 合并进所有连接的默认值 |
 | `connections[].id` | 是 | 唯一 slug（`[a-z0-9-]+`，最多 64 字符） |
 | `connections[].name` | 是 | UI 中显示的名称 |
-| `connections[].type` | 是 | 见 [provider 列表](docs/DATABASE_PROVIDERS.md) |
+| `connections[].type` | 是 | 见 [provider 列表](../DATABASE_PROVIDERS.md) |
 | `connections[].roles` | 是 | `["*"]`（所有人）、`["admin"]`、`["user"]` 或 `["admin", "user"]` |
 | `connections[].managed` | 否 | `true` = 由管理员控制，界面中不可编辑（默认），`false` = 给用户一份可编辑的副本 |
 | `connections[].readOnly` | 否 | `true` 时拒绝该连接上的所有写入（仅在执行该模式的引擎上）；在非托管连接上会被拒绝 |
@@ -890,7 +890,7 @@ extraEnvFrom:
 
 ### 一条命令跑 Vault 演示
 
-[`docker-compose.vault-demo.yml`](docker-compose.vault-demo.yml) 会启动 Studio、PostgreSQL 和一个 dev 模式的 HashiCorp Vault，外加一个一次性的 init 容器，它把数据库密码写进 Vault，把种子文件写进 Studio 挂载的 volume。它拉取已发布的镜像，所以没有东西需要构建；它定义的连接通过 `${vault:secret/data/prod/postgres#password}` 引用从 Vault 取密码，而不是从环境变量取。
+[`docker-compose.vault-demo.yml`](../../docker-compose.vault-demo.yml) 会启动 Studio、PostgreSQL 和一个 dev 模式的 HashiCorp Vault，外加一个一次性的 init 容器，它把数据库密码写进 Vault，把种子文件写进 Studio 挂载的 volume。它拉取已发布的镜像，所以没有东西需要构建；它定义的连接通过 `${vault:secret/data/prod/postgres#password}` 引用从 Vault 取密码，而不是从环境变量取。
 
 ```bash
 docker compose -f docker-compose.vault-demo.yml up
@@ -898,7 +898,7 @@ docker compose -f docker-compose.vault-demo.yml up
 
 打开 **http://localhost:3000**，用首次运行打印到 Studio 日志里的管理员凭据登录，与[快速开始](#快速开始)相同。侧边栏里有一个 **Postgres (password from Vault)** 连接，打开它并运行任意语句，它就会用 Vault 持有的密码连接。想看一次轮换，就在 Vault 和 PostgreSQL 里都改掉密码，等过该文件设置的 10 秒缓存，再打开这个连接：它会用新值认证，且没有任何容器重启。
 
-> 那个文件里的 Vault 是 dev 模式（内存存储、root token、无 TLS、无策略），所以只用于演示。引用语法、`VAULT_*` 变量、轮换窗口以及两条轮换命令都在 [`docs/SEED_CONNECTIONS.md`](docs/SEED_CONNECTIONS.md#vault-references) 里；真实部署请从 HashiCorp 的[生产加固指南](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening)开始。
+> 那个文件里的 Vault 是 dev 模式（内存存储、root token、无 TLS、无策略），所以只用于演示。引用语法、`VAULT_*` 变量、轮换窗口以及两条轮换命令都在 [`docs/SEED_CONNECTIONS.md`](../SEED_CONNECTIONS.md#vault-references) 里；真实部署请从 HashiCorp 的[生产加固指南](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening)开始。
 
 ## 路线图
 
@@ -930,13 +930,13 @@ docker compose -f docker-compose.vault-demo.yml up
 |----------|-------------|
 | [DeepWiki](https://deepwiki.com/libredb/libredb-studio) | AI 驱动的文档，始终与代码库保持同步 |
 | [SonarCloud](https://sonarcloud.io/project/overview?id=libredb_libredb-studio) | 代码质量、安全分析与技术债跟踪 |
-| [Agent 指南](docs/AGENT_GUIDE.md) | 使用 Agent：一次运行、三种工作流、"已回答"的含义、预算表以及 Ollama 路径 |
-| [Agent 数据流向](docs/AGENT_DATA_FLOW.md) | 什么数据会离开本机、什么时候离开、发往哪个模型 provider，按调用点撰写 |
-| [本地模型](docs/llms/README.md) | 哪个本地模型真能驱动一次 Agent 运行，跨三种工作流实测，每个模型一页 |
-| [OIDC SSO](docs/OIDC.md) | SSO 配置（Auth0、Keycloak、Okta、Azure AD、Zitadel、Google）以及子系统内部实现与安全模型 |
-| [双因素认证](docs/MFA.md) | local provider 上的 TOTP：生成密钥、为应用注册、Docker/Helm 接线，以及它没有覆盖的部分 |
-| [主题指南](docs/ui/theming.md) | CSS 主题、深色模式与样式定制 |
-| [登录页](docs/ui/login-page.md) | 登录页布局、OIDC/local 模式与设计系统 |
+| [Agent 指南](../AGENT_GUIDE.md) | 使用 Agent：一次运行、三种工作流、"已回答"的含义、预算表以及 Ollama 路径 |
+| [Agent 数据流向](../AGENT_DATA_FLOW.md) | 什么数据会离开本机、什么时候离开、发往哪个模型 provider，按调用点撰写 |
+| [本地模型](../llms/README.md) | 哪个本地模型真能驱动一次 Agent 运行，跨三种工作流实测，每个模型一页 |
+| [OIDC SSO](../OIDC.md) | SSO 配置（Auth0、Keycloak、Okta、Azure AD、Zitadel、Google）以及子系统内部实现与安全模型 |
+| [双因素认证](../MFA.md) | local provider 上的 TOTP：生成密钥、为应用注册、Docker/Helm 接线，以及它没有覆盖的部分 |
+| [主题指南](../ui/theming.md) | CSS 主题、深色模式与样式定制 |
+| [登录页](../ui/login-page.md) | 登录页布局、OIDC/local 模式与设计系统 |
 
 ### 跨浏览器测试
 
@@ -986,12 +986,12 @@ _成为第一个赞助 libredb-studio 的人！_
 
 深入内容目前只有英文版本：
 
-- [OIDC 配置](docs/OIDC.md) · [存储层](docs/STORAGE.md)
-- [Helm Chart](docs/HELM_CHART.md) · [分发渠道](docs/CHANNELS.md)
+- [OIDC 配置](../OIDC.md) · [存储层](../STORAGE.md)
+- [Helm Chart](../HELM_CHART.md) · [分发渠道](../CHANNELS.md)
 
 ## 贡献
 
-欢迎 issue 和 PR，中文提交完全没问题。请先读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎 issue 和 PR，中文提交完全没问题。请先读 [CONTRIBUTING.md](../../CONTRIBUTING.md)。
 
 我们欢迎社区贡献！无论是修 bug、加新功能，还是改进文档：
 1. Fork 本项目。
@@ -1002,16 +1002,16 @@ _成为第一个赞助 libredb-studio 的人！_
 
 这里的每一项改动都和它的测试在同一个 Pull Request 里落地，并受行覆盖率
 硬门禁约束。达到这条线是有价值的，所以做到过的人都被列在
-[`CONTRIBUTORS.md`](CONTRIBUTORS.md) 里，并附上他们所做改动的链接。那个页面上
+[`CONTRIBUTORS.md`](../../CONTRIBUTORS.md) 里，并附上他们所做改动的链接。那个页面上
 什么都不计数（没有合并总数，没有行数），原因写在
-[`CONTRIBUTING.md`](CONTRIBUTING.md#the-contributor-ladder) 里。可以从一个
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md#the-contributor-ladder) 里。可以从一个
 [`good first issue`](https://github.com/libredb/libredb-studio/labels/good%20first%20issue) 开始：
 每个 issue 都会用一条你能自己运行的命令说明"做完"是什么样。
 
 ## 许可证
 
 以 MIT 许可证分发。详见 `LICENSE`。有一个直接依赖 `elkjs` 采用互惠的 EPL-2.0；
-见 [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md)。
+见 [`docs/THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md)。
 
 <p align="center">
   为所有与数据打交道的人而做，无论数据存放在哪里、流向何处。

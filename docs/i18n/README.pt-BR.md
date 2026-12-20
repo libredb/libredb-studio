@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="../../public/logo.svg" width="200" alt="LibreDB Studio Logo" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
-  <a href="README_zh.md">简体中文</a> ·
-  <a href="README_ja.md">日本語</a> ·
-  <a href="README_es.md">Español</a> ·
-  <a href="README_ur.md">اردو</a> ·
-  <a href="README_hi.md">हिन्दी</a> ·
-  <a href="README_ko.md">한국어</a> ·
+  <a href="../../README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ur.md">اردو</a> ·
+  <a href="README.hi.md">हिन्दी</a> ·
+  <a href="README.ko.md">한국어</a> ·
   <b>Português (Brasil)</b> ·
-  <a href="README_ru.md">Русский</a> ·
-  <a href="README_id.md">Bahasa Indonesia</a>
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
@@ -70,7 +70,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" width="100%" />
 </p>
 
 <p align="center">
@@ -78,7 +78,7 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
   <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src=".github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://deepwiki.com/libredb/libredb-studio"><img src="../../.github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
   <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
@@ -91,12 +91,12 @@
 
 <p align="center">
   <a href="#início-rápido"><strong>Quick Start</strong></a> •
-  <a href="README.md#live-test"><strong>Live Demo</strong></a> •
+  <a href="../../README.md#live-test"><strong>Live Demo</strong></a> •
   <a href="#instalação"><strong>Install Options</strong></a> •
-  <a href="README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
+  <a href="../../README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
 </p>
 
-> Este README em português é uma tradução da comunidade e pode estar atrás da versão em inglês. Se houver divergência, vale a [versão em inglês](README.md).
+> Este README em português é uma tradução da comunidade e pode estar atrás da versão em inglês. Se houver divergência, vale a [versão em inglês](../../README.md).
 
 ## Início rápido
 
@@ -192,7 +192,7 @@ Levada a sério, essa frase deixa de ser preferência e vira especificação.
 | Trino |  |
 | Weaviate |  |
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
 ### Editor SQL profissional
@@ -215,7 +215,7 @@ A interface principal de IA é um **painel de agente** ao lado do editor. Você 
 - **Análise de segurança de consultas**: avaliação de risco antes da execução para comandos destrutivos (DELETE, DROP, TRUNCATE).
 - **Explicação de consultas**: planos EXPLAIN traduzidos para linguagem simples, com sugestões de otimização.
 - **Conhecimento do esquema**: o esquema do banco conectado é enviado como contexto, então a explicação cita suas próprias tabelas e colunas.
-- **Resumo do profiler de dados**: estatísticas por coluna do profiler, redigidas em prosa. Esse contexto inclui `min` e `max` de cada coluna — valores reais dos seus dados; veja [Agent Data Flow](docs/AGENT_DATA_FLOW.md).
+- **Resumo do profiler de dados**: estatísticas por coluna do profiler, redigidas em prosa. Esse contexto inclui `min` e `max` de cada coluna — valores reais dos seus dados; veja [Agent Data Flow](../AGENT_DATA_FLOW.md).
 
 ### Gestão de dados
 
@@ -245,7 +245,7 @@ A interface principal de IA é um **painel de agente** ao lado do editor. Você 
 - **Painel de monitoramento ao vivo**: sete abas — resumo, desempenho, consultas, sessões, tabelas, armazenamento e pool de conexões.
 - **Gráficos de tendência**: métricas em tempo real (conexões, taxa de acerto de cache, buffer pool, deadlocks) com histórico em buffer circular e refresh automático configurável entre 5 e 60 segundos.
 - **Alertas por limiar**: indicadores de saúde com cores (saudável, aviso, crítico) para taxa de acerto de cache, uso de conexões, deadlocks e uso do buffer pool.
-- **Registro de auditoria**: a aba Auditoria do administrador mostra os eventos de auditoria recentes do servidor, como inícios de sessão, recusas de permissão, ações de manutenção, edições de objetos e operações do agente e do MCP, cada um com o usuário que está por trás, e o histórico de consultas do próprio administrador que iniciou sessão. Ambos são exportados como CSV ou JSON, respeitando os filtros atuais. Sob a [governança](docs/GOVERNANCE.md#query-events), o Studio registra um evento de consulta para cada instrução que uma pessoa executa, e o plano de controle guarda esse registro de toda a organização.
+- **Registro de auditoria**: a aba Auditoria do administrador mostra os eventos de auditoria recentes do servidor, como inícios de sessão, recusas de permissão, ações de manutenção, edições de objetos e operações do agente e do MCP, cada um com o usuário que está por trás, e o histórico de consultas do próprio administrador que iniciou sessão. Ambos são exportados como CSV ou JSON, respeitando os filtros atuais. Sob a [governança](../GOVERNANCE.md#query-events), o Studio registra um evento de consulta para cada instrução que uma pessoa executa, e o plano de controle guarda esse registro de toda a organização.
 
 ## Instalação
 
@@ -261,9 +261,9 @@ A interface principal de IA é um **painel de agente** ao lado do editor. Você 
 | **App desktop** (AppImage / deb) | [Página de releases](https://github.com/libredb/libredb-studio/releases/latest). Janela nativa, com o servidor rodando como sidecar local e sem tela de login. **Não é o pacote de servidor da linha anterior.** |
 | **App desktop** (Flatpak, em sandbox) | `flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo`<br>`flatpak --user install flatpark org.libredb.Studio` |
 
-`brew trust` roda uma vez (requer Homebrew 6+; se disser que o comando não existe, execute `brew update` antes). Docker, Helm e Snap não precisam de configuração: a senha de admin da primeira execução é impressa no log do container, no log do pod e em `sudo snap logs libredb-studio`, respectivamente. Instruções completas de cada canal (comandos, configuração, uso com systemd, modelo de tags das imagens Docker) estão em [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
+`brew trust` roda uma vez (requer Homebrew 6+; se disser que o comando não existe, execute `brew update` antes). Docker, Helm e Snap não precisam de configuração: a senha de admin da primeira execução é impressa no log do container, no log do pod e em `sudo snap logs libredb-studio`, respectivamente. Instruções completas de cada canal (comandos, configuração, uso com systemd, modelo de tags das imagens Docker) estão em [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md).
 
-Templates de deploy com um clique: Railway, Dokploy, CapRover, Sealos, Kubero, Cosmos, DigitalOcean Marketplace, Unraid Community Apps, Render Blueprint, Fly.io e Koyeb. A lista completa está em [`docs/CHANNELS.md`](docs/CHANNELS.md).
+Templates de deploy com um clique: Railway, Dokploy, CapRover, Sealos, Kubero, Cosmos, DigitalOcean Marketplace, Unraid Community Apps, Render Blueprint, Fly.io e Koyeb. A lista completa está em [`docs/CHANNELS.md`](../CHANNELS.md).
 
 Para Kubernetes também há um bundle de Operator para OpenShift e OLM.
 
@@ -291,18 +291,18 @@ bun run test:coverage  # relatório de cobertura
 
 O material aprofundado está, por enquanto, só em inglês:
 
-- [Configuração OIDC](docs/OIDC.md) · [Camada de storage](docs/STORAGE.md)
-- [Helm Chart](docs/HELM_CHART.md) · [Canais de distribuição](docs/CHANNELS.md)
+- [Configuração OIDC](../OIDC.md) · [Camada de storage](../STORAGE.md)
+- [Helm Chart](../HELM_CHART.md) · [Canais de distribuição](../CHANNELS.md)
 
 ## Contribuir
 
-Issues e pull requests são bem-vindos — pode escrever em português sem problema. Comece por [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues e pull requests são bem-vindos — pode escrever em português sem problema. Comece por [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 Código, documentação e testes vão juntos no mesmo pull request.
 
 ## Licença
 
-[MIT](LICENSE). Sem CLA, sem edição enterprise, sem nada reservado.
+[MIT](../../LICENSE). Sem CLA, sem edição enterprise, sem nada reservado.
 
 <p align="center">
   Feito para todos que trabalham com dados, onde quer que eles estejam ou para onde quer que se movam.

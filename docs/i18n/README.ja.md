@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="../../public/logo.svg" width="200" alt="LibreDB Studio Logo" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
-  <a href="README_zh.md">简体中文</a> ·
+  <a href="../../README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
   <b>日本語</b> ·
-  <a href="README_es.md">Español</a> ·
-  <a href="README_ur.md">اردو</a> ·
-  <a href="README_hi.md">हिन्दी</a> ·
-  <a href="README_ko.md">한국어</a> ·
-  <a href="README_pt.md">Português (Brasil)</a> ·
-  <a href="README_ru.md">Русский</a> ·
-  <a href="README_id.md">Bahasa Indonesia</a>
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ur.md">اردو</a> ·
+  <a href="README.hi.md">हिन्दी</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.pt-BR.md">Português (Brasil)</a> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
@@ -69,7 +69,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" width="100%" />
 </p>
 
 <p align="center">
@@ -77,7 +77,7 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
   <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src=".github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://deepwiki.com/libredb/libredb-studio"><img src="../../.github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
   <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
@@ -90,12 +90,12 @@
 
 <p align="center">
   <a href="#クイックスタート"><strong>Quick Start</strong></a> •
-  <a href="README.md#live-test"><strong>Live Demo</strong></a> •
+  <a href="../../README.md#live-test"><strong>Live Demo</strong></a> •
   <a href="#インストール方法"><strong>Install Options</strong></a> •
-  <a href="README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
+  <a href="../../README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
 </p>
 
-> この日本語 README はコミュニティによる翻訳で、英語版より古い場合があります。内容が食い違うときは[英語版](README.md)が正です。
+> この日本語 README はコミュニティによる翻訳で、英語版より古い場合があります。内容が食い違うときは[英語版](../../README.md)が正です。
 
 ## クイックスタート
 
@@ -191,7 +191,7 @@ LibreDB Studioは逆向きです。**データをツールのところへ持っ�
 | Trino |  |
 | Weaviate |  |
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
 ### プロ仕様のSQLエディタ
@@ -205,7 +205,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 - **スナップショットタイムライン**：任意の2点をクリックしてスキーマの変遷を比較。
 
 <p align="center">
-  <img src="public/screenshots/erd-diagram.png" alt="ER図" width="100%" />
+  <img src="../../public/screenshots/erd-diagram.png" alt="ER図" width="100%" />
 </p>
 
 ### データベースエージェント（読み取り専用）
@@ -236,11 +236,11 @@ StudioのAIの中心は、エディタの隣にあるエージェントレール
 - **モデルを設定しなければAIもありません**：`LLM_*` を何も設定していなければレール自体が表示されず、
   ネットワークの外へは何も出ません。スイッチはキーではない点に注意してください。Ollamaやカスタム
   エンドポイントはキーなしでモデル設定として成立し、その場合AIは有効になります。何が外部に
-  出るかは[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md)にあります。
+  出るかは[`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md)にあります。
 
 スタンドアロン版のみ：埋め込み用の`@libredb/studio`パッケージにエージェントのUIは含まれません。
-ガイド：[`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) ·
-何が外部に出るか：[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md)
+ガイド：[`docs/AGENT_GUIDE.md`](../AGENT_GUIDE.md) ·
+何が外部に出るか：[`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md)
 
 ### その他のAI機能（任意・自分のモデルで）
 
@@ -248,7 +248,7 @@ StudioのAIの中心は、エディタの隣にあるエージェントレール
 - **クエリ安全性分析**：DELETE、DROP、TRUNCATEなど破壊的な操作を実行前に評価。
 - **実行計画の解説**：EXPLAINを平易な言葉に翻訳し、改善案を提示。
 - **データプロファイラの要約**：列ごとの統計を文章化。この文脈には各列の `min` / `max`（実際の値）が
-  含まれます。詳細は[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md)。
+  含まれます。詳細は[`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md)。
 
 **モデルを設定しなければ、AIは一切呼び出されません。** `LLM_*` 未設定の既定状態では、何もネットワークの
 外に出ません。
@@ -276,7 +276,7 @@ StudioのAIの中心は、エディタの隣にあるエージェントレール
 
 ### DBA運用ツール（管理者のみ）
 
-7タブのモニタリング（概要、パフォーマンス、クエリ、セッション、テーブル、ストレージ、コネクションプール）、時系列トレンドグラフ、5〜60秒で調整可能な自動更新、しきい値による色分けアラート。管理者の監査タブには、サーバーの最近の監査イベント（サインイン、権限の拒否、メンテナンス操作、オブジェクトの編集、エージェントとMCPの操作）が、それぞれの背後にいるユーザーとともに表示され、サインインしている管理者自身のクエリ履歴も表示されます。どちらも、現在のフィルタを保ったままCSVまたはJSONとして書き出せます。[ガバナンス](docs/GOVERNANCE.md#query-events)の下では、Studioは人が実行した各ステートメントのクエリイベントを記録し、コントロールプレーンがその組織全体の記録を保持します。
+7タブのモニタリング（概要、パフォーマンス、クエリ、セッション、テーブル、ストレージ、コネクションプール）、時系列トレンドグラフ、5〜60秒で調整可能な自動更新、しきい値による色分けアラート。管理者の監査タブには、サーバーの最近の監査イベント（サインイン、権限の拒否、メンテナンス操作、オブジェクトの編集、エージェントとMCPの操作）が、それぞれの背後にいるユーザーとともに表示され、サインインしている管理者自身のクエリ履歴も表示されます。どちらも、現在のフィルタを保ったままCSVまたはJSONとして書き出せます。[ガバナンス](../GOVERNANCE.md#query-events)の下では、Studioは人が実行した各ステートメントのクエリイベントを記録し、コントロールプレーンがその組織全体の記録を保持します。
 
 ## インストール方法
 
@@ -292,9 +292,9 @@ StudioのAIの中心は、エディタの隣にあるエージェントレール
 | **デスクトップアプリ**（AppImage / deb） | [リリースページ](https://github.com/libredb/libredb-studio/releases/latest)。ネイティブウィンドウで、サーバはローカルのサイドカーとして動作し、ログイン画面はありません。**上のサーバ版とは別物です。** |
 | **デスクトップアプリ**（Flatpak、サンドボックス） | `flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo`<br>`flatpak --user install flatpark org.libredb.Studio` |
 
-`brew trust` は最初の一度だけ必要です（Homebrew 6+。「unknown command」と出る場合は先に `brew update`）。Docker、Helm、Snapはゼロコンフィグで、初回起動時に生成される管理者パスワードはそれぞれコンテナログ、Podログ、`sudo snap logs libredb-studio` に出力されます。チャネルごとの詳細（コマンド、設定、systemdの使い方、Dockerイメージのタグ体系）は [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) にあります。
+`brew trust` は最初の一度だけ必要です（Homebrew 6+。「unknown command」と出る場合は先に `brew update`）。Docker、Helm、Snapはゼロコンフィグで、初回起動時に生成される管理者パスワードはそれぞれコンテナログ、Podログ、`sudo snap logs libredb-studio` に出力されます。チャネルごとの詳細（コマンド、設定、systemdの使い方、Dockerイメージのタグ体系）は [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md) にあります。
 
-ワンクリックテンプレート：Railway、Dokploy、CapRover、Sealos、Kubero、Cosmos、DigitalOcean Marketplace、Unraid Community Apps、Render Blueprint、Fly.io、Koyeb。一覧は [`docs/CHANNELS.md`](docs/CHANNELS.md) にあります。
+ワンクリックテンプレート：Railway、Dokploy、CapRover、Sealos、Kubero、Cosmos、DigitalOcean Marketplace、Unraid Community Apps、Render Blueprint、Fly.io、Koyeb。一覧は [`docs/CHANNELS.md`](../CHANNELS.md) にあります。
 
 Kubernetes向けにはOpenShift / OLM Operator bundleも用意しています。
 
@@ -326,7 +326,7 @@ export default {
 
 オプション：`reportOnly` は強制ではなく `Content-Security-Policy-Report-Only` を送ります。`hsts: false` はHSTSを無効化（オブジェクトを渡せばカスタマイズ）。`allowEval` は `'unsafe-eval'` を追加するもので、Reactの**開発**ビルドがこれを必要とします。`monacoVsPath` はMonacoのバンドルが同一オリジンでない場合にそのoriginを追加します。`extra` はディレクティブごとに独自のソースをマージします。`studioCspDirectives()` と `HSTS_MAX_AGE_SECONDS` もエクスポートされており、ポリシーをそのまま送るのではなく組み立てたい設定で使えます。
 
-継承する前にポリシーそのものを読んでください。このCSPはインラインスクリプトを許可します。すべてのドキュメントルートが静的にプリレンダされ、ハイドレーション用のインラインスクリプトにnonceを付けられないからです。したがってこのポリシーが縛るのは、注入されたスクリプトがデータを**どこへ送れるか**であって、実行できるかどうかではありません。このトレードオフと、Next.jsアプリがこれらのヘッダを配送する2つの経路については [`docs/SECURITY.md`](docs/SECURITY.md) で論じています。
+継承する前にポリシーそのものを読んでください。このCSPはインラインスクリプトを許可します。すべてのドキュメントルートが静的にプリレンダされ、ハイドレーション用のインラインスクリプトにnonceを付けられないからです。したがってこのポリシーが縛るのは、注入されたスクリプトがデータを**どこへ送れるか**であって、実行できるかどうかではありません。このトレードオフと、Next.jsアプリがこれらのヘッダを配送する2つの経路については [`docs/SECURITY.md`](../SECURITY.md) で論じています。
 
 ## テストと品質
 
@@ -344,18 +344,18 @@ bun run test:coverage  # カバレッジレポート
 
 詳細ドキュメントは現在のところ英語のみです。
 
-- [OIDC設定](docs/OIDC.md) · [ストレージ](docs/STORAGE.md)
-- [Helm Chart](docs/HELM_CHART.md) · [配布チャネル](docs/CHANNELS.md)
+- [OIDC設定](../OIDC.md) · [ストレージ](../STORAGE.md)
+- [Helm Chart](../HELM_CHART.md) · [配布チャネル](../CHANNELS.md)
 
 ## コントリビューション
 
-IssueもPRも歓迎です。日本語でも構いません。まず [CONTRIBUTING.md](CONTRIBUTING.md) をご覧ください。
+IssueもPRも歓迎です。日本語でも構いません。まず [CONTRIBUTING.md](../../CONTRIBUTING.md) をご覧ください。
 
 コード・ドキュメント・テストは同じPRの中で揃っている必要があります。
 
 ## ライセンス
 
-[MIT](LICENSE)。CLAなし、エンタープライズ版なし、出し惜しみなし。
+[MIT](../../LICENSE)。CLAなし、エンタープライズ版なし、出し惜しみなし。
 
 <p align="center">
   データがどこにあっても、どこへ流れていても、データを扱うすべての人のために。

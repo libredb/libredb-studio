@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="../../public/logo.svg" width="200" alt="LibreDB Studio Logo" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
-  <a href="README_zh.md">简体中文</a> ·
-  <a href="README_ja.md">日本語</a> ·
-  <a href="README_es.md">Español</a> ·
-  <a href="README_ur.md">اردو</a> ·
-  <a href="README_hi.md">हिन्दी</a> ·
+  <a href="../../README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ur.md">اردو</a> ·
+  <a href="README.hi.md">हिन्दी</a> ·
   <b>한국어</b> ·
-  <a href="README_pt.md">Português</a> ·
-  <a href="README_ru.md">Русский</a> ·
-  <a href="README_id.md">Bahasa Indonesia</a>
+  <a href="README.pt-BR.md">Português</a> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
@@ -71,7 +71,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" width="100%" />
 </p>
 
 <p align="center">
@@ -79,7 +79,7 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
   <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src=".github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://deepwiki.com/libredb/libredb-studio"><img src="../../.github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
   <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
@@ -97,7 +97,7 @@
   <a href="#one-click-배포"><strong>LibreDB Studio 배포하기</strong></a>
 </p>
 
-> 이 한국어 README는 커뮤니티에서 번역한 문서로, 영문 버전의 최신 내용이 아직 반영되지 않았을 수 있습니다. 내용이 다른 경우 [영문 버전](README.md)을 기준으로 합니다.
+> 이 한국어 README는 커뮤니티에서 번역한 문서로, 영문 버전의 최신 내용이 아직 반영되지 않았을 수 있습니다. 내용이 다른 경우 [영문 버전](../../README.md)을 기준으로 합니다.
 
 ## 빠른 시작
 
@@ -173,7 +173,7 @@ LibreDB Studio는 데이터가 있는 환경에 직접 배포하는 방식을 �
 
 
 <p align="center">
-<img src="public/screenshots/connection-modal.png" alt="다중 데이터베이스 Connection 관리" width="100%" />
+<img src="../../public/screenshots/connection-modal.png" alt="다중 데이터베이스 Connection 관리" width="100%" />
 </p>
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/libredb/libredb-studio)
@@ -194,7 +194,7 @@ LibreDB Studio는 데이터가 있는 환경에 직접 배포하는 방식을 �
 * **Snapshot Timeline**: schema snapshot을 가로형 Timeline으로 확인할 수 있습니다. 원하는 두 시점을 선택해 즉시 비교하고 시간에 따른 schema 변화를 추적할 수 있습니다.
 
 <p align="center">
-  <img src="public/screenshots/erd-diagram.png" alt="인터랙티브 ER 다이어그램" width="100%" />
+  <img src="../../public/screenshots/erd-diagram.png" alt="인터랙티브 ER 다이어그램" width="100%" />
   <br/><em>ReactFlow 기반의 시각적 schema 브라우저와 인터랙티브 ER 다이어그램을 제공합니다.</em>
 </p>
 
@@ -215,9 +215,9 @@ Studio의 주요 AI 인터페이스는 에디터 옆에 있는 **Agent 사이드
 
 * **사용자가 원하는 모델 사용 가능.** Gemini(기본값), OpenAI, Ollama 또는 OpenAI-compatible endpoint를 사용할 수 있습니다. **Agent** 모드에서는 tool calling을 지원하는 모델이 필요합니다. Ollama에서는 제조사의 문서만을 기준으로 판단하지 않고 실제 테스트를 통해 지원 여부를 확인하며, 자세한 방법은 가이드에서 확인할 수 있습니다. **Plan** 모드는 tool을 사용하지 않으며 별도의 테스트도 수행하지 않습니다(the `mode === "planning"` early return in `admitAgentModel`, `src/lib/agent/capability-gate.ts`). 따라서 Agent 모드에서 사용할 수 없는 모델이라도 Plan 모드에서는 사용할 수 있으며, 사이드바에서도 이 방법을 안내합니다.
 
-* **모델을 설정하지 않으면 AI 기능도 활성화되지 않음.** `LLM_*` 설정이 전혀 없다면 사이드바 자체가 표시되지 않으며 데이터가 네트워크 외부로 전송되지 않습니다. 단, API key 자체가 AI 기능의 활성화 여부를 결정하는 것은 아닙니다. Ollama와 custom endpoint는 API key 없이도 모델을 설정할 수 있으며, 이 경우 AI 기능은 활성화됩니다. Agent를 사용할 때 외부로 전송되는 데이터는 [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md)에서 확인할 수 있습니다.
+* **모델을 설정하지 않으면 AI 기능도 활성화되지 않음.** `LLM_*` 설정이 전혀 없다면 사이드바 자체가 표시되지 않으며 데이터가 네트워크 외부로 전송되지 않습니다. 단, API key 자체가 AI 기능의 활성화 여부를 결정하는 것은 아닙니다. Ollama와 custom endpoint는 API key 없이도 모델을 설정할 수 있으며, 이 경우 AI 기능은 활성화됩니다. Agent를 사용할 때 외부로 전송되는 데이터는 [`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md)에서 확인할 수 있습니다.
 
-Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 `@libredb/studio` 패키지에는 Agent 인터페이스가 포함되지 않습니다. **가이드:** [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) · **외부로 전송되는 데이터:** [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) · **사용할 로컬 모델 선택:** [`docs/llms/`](docs/llms/README.md)
+Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 `@libredb/studio` 패키지에는 Agent 인터페이스가 포함되지 않습니다. **가이드:** [`docs/AGENT_GUIDE.md`](../AGENT_GUIDE.md) · **외부로 전송되는 데이터:** [`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md) · **사용할 로컬 모델 선택:** [`docs/llms/`](../llms/README.md)
 
 ### 모델 기반 기능
 
@@ -225,7 +225,7 @@ Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 
 * **쿼리 안전성 분석**: 데이터에 영향을 줄 수 있는 쿼리(DELETE, DROP, TRUNCATE)를 실행하기 전에 AI를 이용해 위험 요소를 분석합니다. provider가 설정되어 있지 않은 경우에도 확인 대화상자는 표시되며 일반적인 쿼리 경고가 함께 표시됩니다. `LLM_PROVIDER`만 설정하고 필요한 인증 정보를 입력하지 않았다면 설정이 완료되지 않은 것으로 처리되어 해당 오류가 계속 표시됩니다. 다른 설정 오류나 서비스 오류도 마찬가지로 표시됩니다.
 * **AI 쿼리 설명**: EXPLAIN 실행 계획을 이해하기 쉬운 설명으로 바꾸고 최적화 방법을 제안합니다.
 * **Schema 인식**: 연결된 데이터베이스의 schema가 context로 함께 전달되므로 사용자의 실제 테이블과 컬럼을 기반으로 설명합니다.
-* **데이터 프로파일링 요약**: profiler가 수집한 컬럼별 통계를 읽기 쉬운 설명으로 정리합니다. 이 context에는 각 컬럼의 `min`과 `max`, 즉 실제 데이터 값이 포함됩니다. 자세한 내용은 [Agent 데이터 흐름](docs/AGENT_DATA_FLOW.md)을 참고하세요.
+* **데이터 프로파일링 요약**: profiler가 수집한 컬럼별 통계를 읽기 쉬운 설명으로 정리합니다. 이 context에는 각 컬럼의 `min`과 `max`, 즉 실제 데이터 값이 포함됩니다. 자세한 내용은 [Agent 데이터 흐름](../AGENT_DATA_FLOW.md)을 참고하세요.
 
 ### 전문 데이터 관리
 
@@ -266,12 +266,12 @@ Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 
 
 
 <p align="center">
-  <img src="public/screenshots/data-profiler.png" alt="AI 데이터 프로파일링" width="80%" />
+  <img src="../../public/screenshots/data-profiler.png" alt="AI 데이터 프로파일링" width="80%" />
   <br/><em>한 번의 작업으로 30만 행 이상의 데이터를 분석해 컬럼별 null 비율, cardinality, 최솟값·최댓값, sample value를 확인할 수 있습니다.</em>
 </p>
 
 <p align="center">
-  <img src="public/screenshots/code-generator.png" alt="ORM 코드 생성기" width="80%" />
+  <img src="../../public/screenshots/code-generator.png" alt="ORM 코드 생성기" width="80%" />
   <br/><em>실제 schema를 기반으로 TypeScript interface, Prisma model, Go struct 등을 생성합니다.</em>
 </p>
 
@@ -280,7 +280,7 @@ Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 
 
 * **두 가지 인증 방식**: 로컬 이메일/비밀번호 로그인 또는 OpenID Connect(OIDC) SSO를 사용할 수 있으며, 환경 변수를 통해 전환할 수 있습니다.
 * **특정 provider에 종속되지 않는 OIDC**: Auth0, Keycloak, Okta, Azure AD, Zitadel, Google 등 OIDC 표준을 준수하는 모든 provider를 사용할 수 있습니다.
-* **명령어 하나로 실행하는 SSO 데모**: `docker compose -f docker-compose.oidc-demo.yml up`을 실행하면 Keycloak이 미리 설정된 Studio를 시작할 수 있으며, 로컬에서 SSO와 역할 매핑을 직접 사용해 볼 수 있습니다([실행 방법](docs/OIDC.md#try-it-locally-with-keycloak)).
+* **명령어 하나로 실행하는 SSO 데모**: `docker compose -f docker-compose.oidc-demo.yml up`을 실행하면 Keycloak이 미리 설정된 Studio를 시작할 수 있으며, 로컬에서 SSO와 역할 매핑을 직접 사용해 볼 수 있습니다([실행 방법](../OIDC.md#try-it-locally-with-keycloak)).
 * **PKCE 보안**: Authorization Code Flow와 Proof Key for Code Exchange(S256)를 함께 사용해 인증 보안을 강화합니다.
 * **자동 역할 매핑**: claim을 기반으로 역할을 매핑할 수 있으며, 중첩된 claim은 점 표기법으로 지정할 수 있습니다(예: `realm_access.roles`).
 * **provider 로그아웃**: 로그아웃하면 로컬 JWT session과 identity provider의 session이 모두 종료됩니다.
@@ -292,7 +292,7 @@ Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 
 * **설정 가능한 자동 새로고침**: 5초에서 60초 사이의 polling interval을 설정할 수 있으며 재생/일시정지 기능을 제공합니다.
 * **임계값 알림**: cache hit rate, Connection 사용률, deadlock, buffer pool 사용률을 상태에 따라 색상으로 구분해 표시합니다(정상/경고/심각).
 * **Connection Pool 통계**: 전체/활성/유휴/대기 Connection 수를 실시간으로 확인할 수 있으며 사용률 progress bar를 제공합니다.
-* **Query Audit Log**: 관리자 Audit 탭은 서버의 최근 감사 이벤트를 보여 줍니다. 로그인, 권한 거부, 유지보수 작업, 객체 편집, Agent 및 MCP 작업이 포함되며, 각 이벤트에는 그 뒤에 있는 사용자가 함께 표시되고, 로그인한 관리자 자신의 쿼리 기록도 함께 표시됩니다. 둘 다 현재 필터를 유지한 채 CSV 또는 JSON으로 내보낼 수 있습니다. [거버넌스](docs/GOVERNANCE.md#query-events) 아래에서는 Studio가 한 사람이 실행한 각 statement에 대해 query event를 기록하고, control plane이 그 조직 전체의 기록을 보관합니다.
+* **Query Audit Log**: 관리자 Audit 탭은 서버의 최근 감사 이벤트를 보여 줍니다. 로그인, 권한 거부, 유지보수 작업, 객체 편집, Agent 및 MCP 작업이 포함되며, 각 이벤트에는 그 뒤에 있는 사용자가 함께 표시되고, 로그인한 관리자 자신의 쿼리 기록도 함께 표시됩니다. 둘 다 현재 필터를 유지한 채 CSV 또는 JSON으로 내보낼 수 있습니다. [거버넌스](../GOVERNANCE.md#query-events) 아래에서는 Studio가 한 사람이 실행한 각 statement에 대해 query event를 기록하고, control plane이 그 조직 전체의 기록을 보관합니다.
 
 ## 지원 데이터베이스
 
@@ -346,7 +346,7 @@ Standalone 애플리케이션에서만 사용할 수 있습니다. 임베드용 
 | Trino |  |
 | Weaviate |  |
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
 
@@ -356,7 +356,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 | :------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------- |
 | **Framework**  | Next.js 16(App Router), React 19                                                                                                                                                                 | Web, 모바일 |
 | **UI 엔진**      | Tailwind CSS 4, Radix UI, [shadcn/ui](https://ui.shadcn.com/)                                                                                                                                    | Web, 모바일 |
-| **Theme**      | CSS 변수 + `@theme inline`([가이드](docs/ui/theming.md))                                                                                                                                              | Web, 모바일 |
+| **Theme**      | CSS 변수 + `@theme inline`([가이드](../ui/theming.md))                                                                                                                                              | Web, 모바일 |
 | **Editor**     | Monaco Editor(VS Code 엔진)                                                                                                                                                                        | Web      |
 | **AI**         | 멀티 모델(Gemini, OpenAI, Ollama, custom)                                                                                                                                                            | Web, 모바일 |
 | **인증**         | JWT(`jose`) + OIDC(`openid-client`), PKCE, 역할 매핑                                                                                                                                                 | Web, 모바일 |
@@ -384,7 +384,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 | **Desktop App (Debian/Ubuntu)**   | `sudo apt install ./libredb-studio-desktop-<version>_amd64.deb`                                                                                           | 동일한 Desktop App을 애플리케이션 메뉴에 설치합니다. FUSE에 의존하지 않으며 WebKitGTK는 배포판에서 제공합니다. 이 package는 서버용 package가 아닙니다. 서버용은 `libredb-studio_<version>_<arch>.deb`입니다.                                                                                                                  |
 | **Desktop App (Flatpak)**         | `flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo`<br>`flatpak --user install flatpark org.libredb.Studio` | [FlatPark](https://flatpark.org/) remote repository에서 제공하는 sandboxed Desktop App으로 파일 시스템 접근 권한이 전혀 없습니다. 데이터베이스에는 TCP로 접근합니다. 개발자가 공식적으로 등록을 승인했습니다([#241](https://github.com/libredb/libredb-studio/issues/241)).                                                     |
 
-> Homebrew, deb/rpm, Snap, Windows Portable zip, winget/Chocolatey, Desktop AppImage 및 Debian package, npx launcher는 모두 각 GitHub release에 포함된 standalone artifact를 사용합니다. 각 설치 방식의 전체 가이드(명령어, 설정, systemd 사용법, Docker image tag 모델)는 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md)에서 확인할 수 있습니다. 플랫폼 및 유형별 지원 현황은 [`docs/CHANNELS.md`](docs/CHANNELS.md)에서 확인할 수 있습니다.
+> Homebrew, deb/rpm, Snap, Windows Portable zip, winget/Chocolatey, Desktop AppImage 및 Debian package, npx launcher는 모두 각 GitHub release에 포함된 standalone artifact를 사용합니다. 각 설치 방식의 전체 가이드(명령어, 설정, systemd 사용법, Docker image tag 모델)는 [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md)에서 확인할 수 있습니다. 플랫폼 및 유형별 지원 현황은 [`docs/CHANNELS.md`](../CHANNELS.md)에서 확인할 수 있습니다.
 
 ### 빠른 시작 (Docker)
 
@@ -400,9 +400,9 @@ docker run \
 
 > **Image Registry**: `ghcr.io/libredb/libredb-studio`가 기본 image입니다(Kubernetes/CI 환경에서는 pull rate limit이 없으므로 이 image 사용을 권장합니다). 동일한 image는 편의를 위해 Docker Hub의 [`libredb/libredb-studio`](https://hub.docker.com/r/libredb/libredb-studio?tag=latest)에도 동기화됩니다.
 
-> **Image Variant**: 각 tag에는 Alpine 버전도 함께 제공됩니다. `:latest-alpine`은 동일한 제품을 musl 기반 image에서 실행해 OS attack surface를 크게 줄인 버전입니다. `:latest-alpine-slim`은 크기를 더 줄였습니다. 자세한 내용은 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model)를 참고하세요.
+> **Image Variant**: 각 tag에는 Alpine 버전도 함께 제공됩니다. `:latest-alpine`은 동일한 제품을 musl 기반 image에서 실행해 OS attack surface를 크게 줄인 버전입니다. `:latest-alpine-slim`은 크기를 더 줄였습니다. 자세한 내용은 [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md#image-tag-model)를 참고하세요.
 
-> **IPv6**: Container는 시작할 때 bind address를 자동으로 선택하며 `::`를 우선 사용합니다. 하나의 socket에서 IPv4와 IPv6를 모두 처리하므로 IPv6-only host에서도 추가 설정이 필요하지 않습니다. namespace에서 IPv6를 사용할 수 없다면 `0.0.0.0`으로 fallback하며 선택된 주소가 log에 기록됩니다. `-e HOSTNAME=0.0.0.0`을 추가하면 IPv4로 고정할 수 있습니다. 자세한 내용과 Kubernetes에서의 설정 방법은 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#network-exposure-bind-address)를 참고하세요.
+> **IPv6**: Container는 시작할 때 bind address를 자동으로 선택하며 `::`를 우선 사용합니다. 하나의 socket에서 IPv4와 IPv6를 모두 처리하므로 IPv6-only host에서도 추가 설정이 필요하지 않습니다. namespace에서 IPv6를 사용할 수 없다면 `0.0.0.0`으로 fallback하며 선택된 주소가 log에 기록됩니다. `-e HOSTNAME=0.0.0.0`을 추가하면 IPv4로 고정할 수 있습니다. 자세한 내용과 Kubernetes에서의 설정 방법은 [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md#network-exposure-bind-address)를 참고하세요.
 
 [http://localhost:3000](http://localhost:3000)을 엽니다. 위 명령어에서는 비밀번호를 설정하지 않았으므로 처음 실행할 때 비밀번호가 자동으로 생성되어 Container log에 출력됩니다. `docker logs libredb-studio`로 확인한 뒤 `admin@libredb.org`와 출력된 비밀번호로 로그인하거나 `ADMIN_PASSWORD`를 직접 설정할 수 있습니다.
 
@@ -437,7 +437,7 @@ journalctl -u libredb-studio
 
 설정은 `/etc/libredb-studio/env`에 저장됩니다(unit에서 불러오며 주석이 포함된 template이 함께 설치됩니다).
 상태 정보(SQLite storage와 생성된 인증 정보)는 `/var/lib/libredb-studio`에 저장됩니다.
-`libredb-studio` 명령어를 사용해 systemd를 거치지 않고 직접 실행할 수도 있습니다. 이 방법을 포함한 모든 설치 방식의 자세한 설명은 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md)를 참고하세요.
+`libredb-studio` 명령어를 사용해 systemd를 거치지 않고 직접 실행할 수도 있습니다. 이 방법을 포함한 모든 설치 방식의 자세한 설명은 [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md)를 참고하세요.
 
 ### 사전 요구 사항
 
@@ -520,11 +520,11 @@ React의 **개발** 빌드에서 필요합니다. `monacoVsPath`는 Monaco bundl
 source를 추가합니다. `extra`를 사용하면 directive별로 자체 source를 병합할 수 있습니다. `studioCspDirectives()`와 `HSTS_MAX_AGE_SECONDS`도 export되므로 정책을 직접 조합해야 하는 설정에서 사용할 수 있습니다.
 
 이 정책을 그대로 적용하기 전에 내용을 확인하세요. CSP에서는 inline script를 허용합니다. 각 document route가 static prerendering되고 nonce가 없는 hydration script를 포함하기 때문입니다. 따라서 이 정책은 삽입된 script의 실행 자체를 차단하는 것이 아니라 데이터가 **전송될 수 있는 위치**를 제한합니다.
-이러한 설계상의 trade-off와 Next.js 애플리케이션에서 해당 response header를 제공하는 두 가지 방법은 [`docs/SECURITY.md`](docs/SECURITY.md)에서 자세히 설명합니다.
+이러한 설계상의 trade-off와 Next.js 애플리케이션에서 해당 response header를 제공하는 두 가지 방법은 [`docs/SECURITY.md`](../SECURITY.md)에서 자세히 설명합니다.
 
 ## 개발용 데이터베이스
 
-테스트용 데이터베이스가 필요한 경우, [`database-compose.yml`](database-compose.yml)이 repository가 테스트하는 엔진마다 Container를 하나씩 실행합니다.
+테스트용 데이터베이스가 필요한 경우, [`database-compose.yml`](../../database-compose.yml)이 repository가 테스트하는 엔진마다 Container를 하나씩 실행합니다.
 
 ```bash
 # 기본 profile에 포함된 모든 데이터베이스 실행
@@ -602,7 +602,7 @@ bun run test:coverage
 
 ### 주요 세부 사항
 
-* **Test runner**: [`tests/run-tests.ts`](tests/run-tests.ts)는 `bun:test`를 기반으로 합니다. `tests/live/`를 제외한 `tests/` 아래의 모든 `*.test.ts`와 `*.test.tsx` 파일을 찾아 실행하므로 새로운 테스트 파일을 추가하면 별도의 등록 없이 자동으로 실행 대상에 포함됩니다. 각 파일은 별도의 bun process에서 실행되며 여러 파일을 동시에 실행합니다. 기본적으로 CPU 수만큼 동시에 실행하며 `--jobs=N`으로 조정할 수 있습니다.
+* **Test runner**: [`tests/run-tests.ts`](../../tests/run-tests.ts)는 `bun:test`를 기반으로 합니다. `tests/live/`를 제외한 `tests/` 아래의 모든 `*.test.ts`와 `*.test.tsx` 파일을 찾아 실행하므로 새로운 테스트 파일을 추가하면 별도의 등록 없이 자동으로 실행 대상에 포함됩니다. 각 파일은 별도의 bun process에서 실행되며 여러 파일을 동시에 실행합니다. 기본적으로 CPU 수만큼 동시에 실행하며 `--jobs=N`으로 조정할 수 있습니다.
 
 * **파일마다 별도의 process를 사용하는 이유**: bun의 `mock.module()`은 process 전체에 적용되며 해제할 수 없습니다. 전체 module mock은 `tests/api/`에서 일반적으로 사용하는 방식이기 때문에 여러 테스트 파일이 같은 process를 사용하면 서로 영향을 줄 수 있습니다. 20-core Linux 환경에서 bun 1.4.2를 사용해 측정한 결과, 테스트를 한 번에 1개씩 실행하면 211초, 4개씩 실행하면 61초, 20개씩 실행하면 36초가 걸렸습니다. 이 결과는 2026-09-15 당시 repository의 539개 파일을 기준으로 측정했으며 backlog D86에도 동일한 조건과 수치가 기록되어 있습니다.
 
@@ -630,20 +630,20 @@ DigitalOcean, Koyeb, Render, Railway, Sealos, CapRover 또는 Dokploy에서 클�
  [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)  
  [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)  
  [![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)  
- [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](docs/FLY.md)  
+ [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)  
  [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)  
 
 > **DigitalOcean:** [Marketplace 등록 페이지](https://marketplace.digitalocean.com/apps/libredb-studio)에서 사전 구성된 Droplet을 생성합니다. 처음 실행할 때 전용 관리자 인증 정보가 생성되며, 시작 메시지(MOTD)에서 해당 정보를 확인할 수 있는 위치를 안내합니다.
 >
 > **CapRover:** CapRover Panel에서 **Apps → One-Click Apps/Databases**로 이동해 **LibreDB Studio**를 검색한 다음 배포합니다.
 >
-> **Koyeb:** 배포하기 전에 안전한 `JWT_SECRET`(최소 32자, `openssl rand -base64 32`로 생성)과 필요한 인증 정보를 설정해야 합니다. Koyeb에서는 secret을 자동으로 생성할 수 없습니다. 미리 입력된 값은 의도적으로 사용할 수 없게 설정되어 있습니다. 해당 secret은 최소 길이인 32자보다 짧기 때문에 그대로 사용하면 애플리케이션이 실행을 중단하고 이유를 안내합니다. README에 그대로 노출된 secret으로 애플리케이션이 실행되는 것을 방지하기 위한 것입니다. 배포 버튼에는 `STORAGE_PROVIDER=local`이 설정되어 있어 Connection metadata가 브라우저에 저장되며, 이는 Koyeb의 임시 파일 시스템에 적합합니다. 재배포 후에도 Connection을 유지하려면 `STORAGE_PROVIDER=postgres`로 변경하고 `STORAGE_POSTGRES_URL`을 Koyeb에서 호스팅하는 Postgres 또는 Neon 데이터베이스로 설정하세요. 배포 버튼에는 `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`도 미리 설정되어 있지만, Agent 실행은 seed Connection에서 시작할 수 있고, UI에서 만든 Connection에서는 `STORAGE_PROVIDER`가 `sqlite` 또는 `postgres`이고 `LIBREDB_AI_ON_USER_CONNECTIONS=true`일 때만 시작할 수 있습니다([`docs/AGENT.md`](docs/AGENT.md) 참고). 따라서 배포 버튼의 `STORAGE_PROVIDER=local`에서는 UI에서 만든 Connection의 Start 버튼이 비활성화됩니다. 자세한 내용은 [`deploy/koyeb/`](deploy/koyeb/)에서 확인할 수 있습니다.
+> **Koyeb:** 배포하기 전에 안전한 `JWT_SECRET`(최소 32자, `openssl rand -base64 32`로 생성)과 필요한 인증 정보를 설정해야 합니다. Koyeb에서는 secret을 자동으로 생성할 수 없습니다. 미리 입력된 값은 의도적으로 사용할 수 없게 설정되어 있습니다. 해당 secret은 최소 길이인 32자보다 짧기 때문에 그대로 사용하면 애플리케이션이 실행을 중단하고 이유를 안내합니다. README에 그대로 노출된 secret으로 애플리케이션이 실행되는 것을 방지하기 위한 것입니다. 배포 버튼에는 `STORAGE_PROVIDER=local`이 설정되어 있어 Connection metadata가 브라우저에 저장되며, 이는 Koyeb의 임시 파일 시스템에 적합합니다. 재배포 후에도 Connection을 유지하려면 `STORAGE_PROVIDER=postgres`로 변경하고 `STORAGE_POSTGRES_URL`을 Koyeb에서 호스팅하는 Postgres 또는 Neon 데이터베이스로 설정하세요. 배포 버튼에는 `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`도 미리 설정되어 있지만, Agent 실행은 seed Connection에서 시작할 수 있고, UI에서 만든 Connection에서는 `STORAGE_PROVIDER`가 `sqlite` 또는 `postgres`이고 `LIBREDB_AI_ON_USER_CONNECTIONS=true`일 때만 시작할 수 있습니다([`docs/AGENT.md`](../AGENT.md) 참고). 따라서 배포 버튼의 `STORAGE_PROVIDER=local`에서는 UI에서 만든 Connection의 Start 버튼이 비활성화됩니다. 자세한 내용은 [`deploy/koyeb/`](../../deploy/koyeb/)에서 확인할 수 있습니다.
 >
-> **Fly.io:** repository에 바로 사용할 수 있는 [`fly.toml`](fly.toml)이 포함되어 있습니다. 애플리케이션 이름, volume, secrets를 포함한 전체 배포 과정은 [`docs/FLY.md`](docs/FLY.md)를 참고하세요.
+> **Fly.io:** repository에 바로 사용할 수 있는 [`fly.toml`](../../fly.toml)이 포함되어 있습니다. 애플리케이션 이름, volume, secrets를 포함한 전체 배포 과정은 [`docs/FLY.md`](../FLY.md)를 참고하세요.
 >
-> **Cosmos:** [Cosmos](https://cosmos-cloud.io) Marketplace에서 **LibreDB Studio**를 검색해 클릭 한 번으로 설치할 수 있습니다. Cosmos가 secret을 자동으로 생성하고 영구 SQLite volume을 구성한 뒤 SmartShield reverse proxy를 통해 서비스를 제공합니다. 자세한 내용은 [`deploy/cosmos/`](deploy/cosmos/)를 참고하세요.
+> **Cosmos:** [Cosmos](https://cosmos-cloud.io) Marketplace에서 **LibreDB Studio**를 검색해 클릭 한 번으로 설치할 수 있습니다. Cosmos가 secret을 자동으로 생성하고 영구 SQLite volume을 구성한 뒤 SmartShield reverse proxy를 통해 서비스를 제공합니다. 자세한 내용은 [`deploy/cosmos/`](../../deploy/cosmos/)를 참고하세요.
 >
-> **Dokploy:** [Dokploy Template Directory](https://templates.dokploy.com)에서 클릭 한 번으로 설치할 수 있습니다. Dokploy Panel에서 **Create Service → Template**으로 이동해 **LibreDB Studio**를 검색한 다음 배포합니다. Dokploy가 `ADMIN_PASSWORD`, `USER_PASSWORD`, `JWT_SECRET`을 자동으로 생성하며, Connection은 Traefik 뒤의 SQLite volume에 영구 저장됩니다. 자세한 내용은 [`deploy/dokploy/`](deploy/dokploy/)를 참고하세요.
+> **Dokploy:** [Dokploy Template Directory](https://templates.dokploy.com)에서 클릭 한 번으로 설치할 수 있습니다. Dokploy Panel에서 **Create Service → Template**으로 이동해 **LibreDB Studio**를 검색한 다음 배포합니다. Dokploy가 `ADMIN_PASSWORD`, `USER_PASSWORD`, `JWT_SECRET`을 자동으로 생성하며, Connection은 Traefik 뒤의 SQLite volume에 영구 저장됩니다. 자세한 내용은 [`deploy/dokploy/`](../../deploy/dokploy/)를 참고하세요.
 
 ### 환경 변수
 
@@ -678,12 +678,12 @@ DigitalOcean, Koyeb, Render, Railway, Sealos, CapRover 또는 Dokploy에서 클�
 
 ## 배포 (DevOps)
 
-reverse proxy의 하위 경로(예: `/tools/libredb`)에 배포하려면 `BASE_PATH`를 지정해 build하고 [하위 경로 배포 가이드](docs/SUBPATH.md)를 따르세요. 미리 build된 image는 root path를 사용합니다.
+reverse proxy의 하위 경로(예: `/tools/libredb`)에 배포하려면 `BASE_PATH`를 지정해 build하고 [하위 경로 배포 가이드](../SUBPATH.md)를 따르세요. 미리 build된 image는 root path를 사용합니다.
 
 > Maintainer 참고: 각 배포 채널은
-> [`distribution/channels.yaml`](distribution/channels.yaml)에 등록되어 있습니다. `bun run distribution:check`를 실행하면
+> [`distribution/channels.yaml`](../../distribution/channels.yaml)에 등록되어 있습니다. `bun run distribution:check`를 실행하면
 > 배포 채널 간의 버전 차이를 확인할 수 있습니다
-> ([docs/DISTRIBUTION.md](docs/DISTRIBUTION.md#channel-inventory-and-drift-check) 참고).
+> ([docs/DISTRIBUTION.md](../DISTRIBUTION.md#channel-inventory-and-drift-check) 참고).
 
 ### Koyeb
 
@@ -693,12 +693,12 @@ reverse proxy의 하위 경로(예: `/tools/libredb`)에 배포하려면 `BASE_P
 
 3. 재배포 후에도 Connection을 유지하려면 `STORAGE_PROVIDER=postgres`로 설정하고 `STORAGE_POSTGRES_URL`에 Koyeb에서 호스팅하는 Postgres 또는 Neon Connection string을 지정하세요. 배포 버튼의 기본값은 `STORAGE_PROVIDER=local`이며, 이 경우 Connection metadata는 브라우저에 저장됩니다.
 
-전체 설정 및 storage 옵션은 [`deploy/koyeb/`](deploy/koyeb/)에서 확인할 수 있습니다.
+전체 설정 및 storage 옵션은 [`deploy/koyeb/`](../../deploy/koyeb/)에서 확인할 수 있습니다.
 
 ### Railway
 
 LibreDB Studio는 클릭 한 번으로 배포할 수 있는 [Railway](https://railway.com) template을 제공합니다.
-Template 정의, 설치 방법 및 release checklist는 [`deploy/railway/`](deploy/railway/)에서 확인할 수 있습니다.
+Template 정의, 설치 방법 및 release checklist는 [`deploy/railway/`](../../deploy/railway/)에서 확인할 수 있습니다.
 이 template은 미리 build된 `ghcr.io/libredb/libredb-studio` image를 실행하고 SQLite 데이터를 Railway volume에 영구 저장합니다. CapRover와 마찬가지로 Docker image template은 release할 때마다 버전을 수동으로 업데이트해야 합니다.
 
 ### CapRover
@@ -716,13 +716,13 @@ LibreDB Studio는 공식 [CapRover One-Click Apps](https://github.com/caprover/o
 
 LibreDB Studio는 공식 [Kubero Template Directory](https://www.kubero.dev/templates)에 등록되어 있습니다. Kubero는 self-hosted 방식으로 운영할 수 있는 "Kubernetes 기반 Heroku 대안"입니다.
 Kubero Panel에서 **Templates**로 이동해 **LibreDB Studio**를 검색하고 인증 정보와 `JWT_SECRET`을 입력한 다음 배포합니다. Template은 미리 build된 `ghcr.io/libredb/libredb-studio` image를 실행하며, SQLite 데이터는 `/app/data`에 연결된 5Gi volume에 영구 저장됩니다.
-설치 방법과 설치 후 설정은 [`deploy/kubero/`](deploy/kubero/)에서 확인할 수 있습니다. Railway와 CapRover와 마찬가지로 Docker image template은 release할 때마다 버전을 수동으로 업데이트해야 합니다.
+설치 방법과 설치 후 설정은 [`deploy/kubero/`](../../deploy/kubero/)에서 확인할 수 있습니다. Railway와 CapRover와 마찬가지로 Docker image template은 release할 때마다 버전을 수동으로 업데이트해야 합니다.
 
 ### Cosmos
 
 LibreDB Studio는 공식 [Cosmos servapp Marketplace](https://github.com/azukaar/cosmos-servapps-official)에 등록되어 있습니다. [Cosmos](https://cosmos-cloud.io)는 self-hosted 서버 관리 및 보안 reverse proxy를 제공하는 도구입니다.
 Cosmos Panel에서 **Marketplace**를 열고 **LibreDB Studio**를 검색한 다음 설치합니다. Cosmos가 인증 정보와 `JWT_SECRET`을 자동으로 생성하고 `/app/data`에 영구 SQLite volume을 구성한 뒤 SmartShield로 보호되는 경로를 통해 서비스를 제공합니다.
-설치 방법과 설치 후 설정은 [`deploy/cosmos/`](deploy/cosmos/)에서 확인할 수 있습니다. Railway, CapRover, Kubero와 마찬가지로 Docker image template은 release할 때마다 버전을 수동으로 업데이트해야 합니다.
+설치 방법과 설치 후 설정은 [`deploy/cosmos/`](../../deploy/cosmos/)에서 확인할 수 있습니다. Railway, CapRover, Kubero와 마찬가지로 Docker image template은 release할 때마다 버전을 수동으로 업데이트해야 합니다.
 
 ### Render (클라우드 배포 권장)
 
@@ -736,7 +736,7 @@ LibreDB Studio에는 One-click 배포를 위한 `render.yaml` Blueprint가 포�
 
 ### Docker Compose (Self-hosted)
 
-미리 준비된 [`docker-compose.example.yml`](docker-compose.example.yml)을 사용할 수 있습니다. 이 파일은 배포된 image(`ghcr.io/libredb/libredb-studio:latest`)를 가져오기 때문에 source code에서 직접 build할 필요가 없습니다. 인증, OIDC, storage, LLM, Seed Connection을 포함해 지원하는 모든 환경 변수가 문서화되어 있으며, 자주 사용하지 않는 항목은 주석으로 제공됩니다.
+미리 준비된 [`docker-compose.example.yml`](../../docker-compose.example.yml)을 사용할 수 있습니다. 이 파일은 배포된 image(`ghcr.io/libredb/libredb-studio:latest`)를 가져오기 때문에 source code에서 직접 build할 필요가 없습니다. 인증, OIDC, storage, LLM, Seed Connection을 포함해 지원하는 모든 환경 변수가 문서화되어 있으며, 자주 사용하지 않는 항목은 주석으로 제공됩니다.
 
 ```bash
 # 1. 준비된 compose 파일 복사
@@ -777,7 +777,7 @@ helm install libredb libredb/libredb-studio \
   --set secrets.adminPassword=MyAdmin123
 ```
 
-지원 기능: PostgreSQL subchart, Ingress/TLS, HPA, PDB, NetworkPolicy, ExternalSecrets. 전체 문서는 [charts/libredb-studio/README.md](charts/libredb-studio/README.md)를 참고하세요.
+지원 기능: PostgreSQL subchart, Ingress/TLS, HPA, PDB, NetworkPolicy, ExternalSecrets. 전체 문서는 [charts/libredb-studio/README.md](../../charts/libredb-studio/README.md)를 참고하세요.
 
 ### Seed Connection으로 데이터베이스 사전 구성
 
@@ -892,7 +892,7 @@ extraEnvFrom:
 | `defaults`                  | 아니요 | 모든 Connection에 공통으로 적용할 기본값                                                                                                                                 |
 | `connections[].id`          | 예   | 고유한 slug (`[a-z0-9-]+`, 최대 64자)                                                                                                                             |
 | `connections[].name`        | 예   | UI에 표시되는 이름                                                                                                                                                 |
-| `connections[].type`        | 예   | [provider 목록](docs/DATABASE_PROVIDERS.md) 참고 |
+| `connections[].type`        | 예   | [provider 목록](../DATABASE_PROVIDERS.md) 참고 |
 | `connections[].roles`       | 예   | `["*"]`(모든 사용자), `["admin"]`, `["user"]` 또는 `["admin", "user"]`                                                                                             |
 | `connections[].managed`     | 아니요 | `true` = 읽기 전용(기본값), `false` = 사용자가 수정할 수 있는 복사본 제공                                                                                                         |
 | `connections[].password`    | 아니요 | secret에는 `${ENV_VAR}` 문법을 사용하세요.                                                                                                                            |
@@ -909,7 +909,7 @@ extraEnvFrom:
 
 ### 명령어 하나로 Vault 데모 실행
 
-[`docker-compose.vault-demo.yml`](docker-compose.vault-demo.yml)은 Studio, PostgreSQL, dev mode의 HashiCorp Vault와 일회성 init Container를 함께 실행합니다. init Container는 데이터베이스 비밀번호를 Vault에 저장하고 Seed Connection 파일을 Studio에 mount된 volume에 작성합니다. 배포된 image를 가져와 사용하기 때문에 별도의 build 과정은 필요하지 않습니다. 이 구성에서 정의된 Connection은 환경 변수가 아니라 `${vault:secret/data/prod/postgres#password}` 참조를 통해 Vault에서 비밀번호를 가져옵니다.
+[`docker-compose.vault-demo.yml`](../../docker-compose.vault-demo.yml)은 Studio, PostgreSQL, dev mode의 HashiCorp Vault와 일회성 init Container를 함께 실행합니다. init Container는 데이터베이스 비밀번호를 Vault에 저장하고 Seed Connection 파일을 Studio에 mount된 volume에 작성합니다. 배포된 image를 가져와 사용하기 때문에 별도의 build 과정은 필요하지 않습니다. 이 구성에서 정의된 Connection은 환경 변수가 아니라 `${vault:secret/data/prod/postgres#password}` 참조를 통해 Vault에서 비밀번호를 가져옵니다.
 
 ```bash
 docker compose -f docker-compose.vault-demo.yml up
@@ -919,7 +919,7 @@ docker compose -f docker-compose.vault-demo.yml up
 
 비밀번호 rotation을 확인하려면 Vault와 PostgreSQL 양쪽에서 비밀번호를 변경한 다음, 이 파일에 설정된 10초의 cache 시간이 지난 후 Connection을 다시 열면 됩니다. Container를 재시작하지 않아도 새로운 비밀번호를 사용해 인증합니다.
 
-> 이 파일의 Vault는 dev mode로 실행됩니다(in-memory storage, root token, TLS 없음, policy 없음). 따라서 데모 용도로만 사용해야 합니다. 참조 문법, `VAULT_*` 환경 변수, rotation 적용 시간 및 두 가지 rotation 명령어는 [`docs/SEED_CONNECTIONS.md`](docs/SEED_CONNECTIONS.md#vault-references)에서 확인할 수 있습니다. 실제 환경에 배포할 때는 HashiCorp의 [Production Hardening 가이드](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening)를 참고하세요.
+> 이 파일의 Vault는 dev mode로 실행됩니다(in-memory storage, root token, TLS 없음, policy 없음). 따라서 데모 용도로만 사용해야 합니다. 참조 문법, `VAULT_*` 환경 변수, rotation 적용 시간 및 두 가지 rotation 명령어는 [`docs/SEED_CONNECTIONS.md`](../SEED_CONNECTIONS.md#vault-references)에서 확인할 수 있습니다. 실제 환경에 배포할 때는 HashiCorp의 [Production Hardening 가이드](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening)를 참고하세요.
 
 ## 로드맵
 
@@ -951,13 +951,13 @@ docker compose -f docker-compose.vault-demo.yml up
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
 | [DeepWiki](https://deepwiki.com/libredb/libredb-studio)                        | 코드베이스와 항상 동기화되는 AI 기반 문서                                                     |
 | [SonarCloud](https://sonarcloud.io/project/overview?id=libredb_libredb-studio) | 코드 품질, 보안 분석 및 기술 부채 추적                                                      |
-| [Agent 가이드](docs/AGENT_GUIDE.md)                                               | Agent 사용 방법: 한 번의 실행, 세 가지 workflow, "answered"의 의미, budget 표 및 Ollama 사용 방법 |
-| [Agent 데이터 흐름](docs/AGENT_DATA_FLOW.md)                                        | 어떤 데이터가 언제 로컬 환경을 벗어나 어느 model provider로 전송되는지 호출 지점별로 설명                    |
-| [로컬 모델](docs/llms/README.md)                                                   | 실제 Agent 실행이 가능한 로컬 모델을 세 가지 workflow에서 테스트한 결과. 모델별 문서 제공                   |
-| [OIDC SSO](docs/OIDC.md)                                                       | SSO 설정(Auth0, Keycloak, Okta, Azure AD, Zitadel, Google) 및 내부 구현과 보안 모델      |
-| [2단계 인증](docs/MFA.md)                                                          | local provider에서 사용하는 TOTP: secret 생성, 앱 등록, Docker/Helm 설정 및 지원 범위          |
-| [Theme 가이드](docs/ui/theming.md)                                                | CSS theme, Dark Mode 및 스타일 설정                                                |
-| [로그인 페이지](docs/ui/login-page.md)                                               | 로그인 페이지 layout, OIDC/local mode 및 디자인 시스템                                    |
+| [Agent 가이드](../AGENT_GUIDE.md)                                               | Agent 사용 방법: 한 번의 실행, 세 가지 workflow, "answered"의 의미, budget 표 및 Ollama 사용 방법 |
+| [Agent 데이터 흐름](../AGENT_DATA_FLOW.md)                                        | 어떤 데이터가 언제 로컬 환경을 벗어나 어느 model provider로 전송되는지 호출 지점별로 설명                    |
+| [로컬 모델](../llms/README.md)                                                   | 실제 Agent 실행이 가능한 로컬 모델을 세 가지 workflow에서 테스트한 결과. 모델별 문서 제공                   |
+| [OIDC SSO](../OIDC.md)                                                       | SSO 설정(Auth0, Keycloak, Okta, Azure AD, Zitadel, Google) 및 내부 구현과 보안 모델      |
+| [2단계 인증](../MFA.md)                                                          | local provider에서 사용하는 TOTP: secret 생성, 앱 등록, Docker/Helm 설정 및 지원 범위          |
+| [Theme 가이드](../ui/theming.md)                                                | CSS theme, Dark Mode 및 스타일 설정                                                |
+| [로그인 페이지](../ui/login-page.md)                                               | 로그인 페이지 layout, OIDC/local mode 및 디자인 시스템                                    |
 
 ### 크로스 브라우저 테스트
 
@@ -997,13 +997,13 @@ libredb-studio는 무료 오픈소스 프로젝트입니다. 이 프로젝트가
 아래의 상세 문서는 현재 영어로만 제공됩니다.
 
 
-* [OIDC 설정](docs/OIDC.md) · [Storage Layer](docs/STORAGE.md)
+* [OIDC 설정](../OIDC.md) · [Storage Layer](../STORAGE.md)
 
-* [Helm Chart](docs/HELM_CHART.md) · [배포 채널](docs/CHANNELS.md)
+* [Helm Chart](../HELM_CHART.md) · [배포 채널](../CHANNELS.md)
 
 ## 기여
 
-Issue와 PR을 환영합니다. 한국어로 작성해도 괜찮습니다. 먼저 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요.
+Issue와 PR을 환영합니다. 한국어로 작성해도 괜찮습니다. 먼저 [CONTRIBUTING.md](../../CONTRIBUTING.md)를 읽어 주세요.
 
 커뮤니티의 기여를 환영합니다! Bug 수정, 새로운 기능 추가, 문서 개선 등 어떤 형태의 기여든 좋습니다.
 
@@ -1013,15 +1013,15 @@ Issue와 PR을 환영합니다. 한국어로 작성해도 괜찮습니다. 먼�
 4. branch를 push합니다(`git push origin feature/AmazingFeature`).
 5. Pull Request를 생성합니다.
 
-모든 변경 사항은 해당 테스트와 함께 하나의 Pull Request에 포함되어야 하며, **line coverage** 기준을 반드시 충족해야 합니다. 이 기준을 달성하는 것은 의미 있는 기여이므로, 이를 충족한 contributor는 자신이 기여한 변경 사항의 링크와 함께 [`CONTRIBUTORS.md`](CONTRIBUTORS.md)에 기록됩니다.
+모든 변경 사항은 해당 테스트와 함께 하나의 Pull Request에 포함되어야 하며, **line coverage** 기준을 반드시 충족해야 합니다. 이 기준을 달성하는 것은 의미 있는 기여이므로, 이를 충족한 contributor는 자신이 기여한 변경 사항의 링크와 함께 [`CONTRIBUTORS.md`](../../CONTRIBUTORS.md)에 기록됩니다.
 
-이 페이지에서는 숫자로 기여도를 평가하지 않습니다. merge 횟수나 변경한 line 수를 집계하지 않으며, 그 이유는 [`CONTRIBUTING.md`](CONTRIBUTING.md#the-contributor-ladder)에 설명되어 있습니다.
+이 페이지에서는 숫자로 기여도를 평가하지 않습니다. merge 횟수나 변경한 line 수를 집계하지 않으며, 그 이유는 [`CONTRIBUTING.md`](../../CONTRIBUTING.md#the-contributor-ladder)에 설명되어 있습니다.
 
 처음 기여한다면 [`good first issue`](https://github.com/libredb/libredb-studio/labels/good%20first%20issue)부터 시작할 수 있습니다. 각 issue에는 작업 완료 여부를 직접 확인할 수 있는 명령어가 함께 제공됩니다.
 
 ## 라이선스
 
-MIT 라이선스로 배포됩니다. 자세한 내용은 `LICENSE`를 참고하세요. 직접 dependency 중 `elkjs`는 reciprocal license인 EPL-2.0을 사용합니다. 자세한 내용은 [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md)를 참고하세요.
+MIT 라이선스로 배포됩니다. 자세한 내용은 `LICENSE`를 참고하세요. 직접 dependency 중 `elkjs`는 reciprocal license인 EPL-2.0을 사용합니다. 자세한 내용은 [`docs/THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md)를 참고하세요.
 
 <p align="center">
   데이터가 어디에 있든, 어디로 흐르든, 데이터를 다루는 모든 사람을 위해 만들었습니다.

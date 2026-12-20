@@ -26,7 +26,8 @@
  *   nothing at all is written: no engine is listed without its document's link;
  * - in each of `README_FILES`, the lines from the line `BLOCK_START` to the line `BLOCK_END`, both included: a table of
  *   the engine names, each with the products its compatibility rows name besides its own display name, and a link to
- *   the list. The block is byte-identical in the ten files, so a translation never restates an engine by hand. A
+ *   the list, relative to the README's own directory (one directory up from a translation in docs/i18n/).
+ *   The block is the same in the ten files but for that link, so a translation never restates an engine by hand. A
  *   README that does not hold each marker exactly once, as a line of its own, start before end, is refused by name,
  *   and nothing at all is written.
  *
@@ -250,8 +251,8 @@ function renderList(engines: readonly ListedEngine[], packageCount: number): str
   return `${[head, ...engines.map(engineSection)].join("\n\n")}\n`;
 }
 
-/** The README block, its markers included. */
-function renderBlock(engines: readonly ListedEngine[]): string {
+/** The block of the README at `file`, its markers included; it links the provider list relative to the README's directory. */
+function renderBlock(engines: readonly ListedEngine[], file: string): string {
   const lines = [BLOCK_START, GENERATED_NOTE, "", "| Engine | Other compatible products |", "| :--- | :--- |"];
   for (const { engine, products } of engines) {
     const others = [...new Set(products.map((row) => row.product))].filter((product) => product !== engine.displayName);
@@ -259,7 +260,7 @@ function renderBlock(engines: readonly ListedEngine[]): string {
   }
   lines.push(
     "",
-    `Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](${PROVIDERS_DOC}).`,
+    `Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](${path.posix.relative(path.posix.dirname(file), PROVIDERS_DOC)}).`,
     BLOCK_END,
   );
   return lines.join("\n");
@@ -336,11 +337,10 @@ function render(io: Io): Rendered {
   }
   engines.sort(byDisplayName);
   const files = new Map<string, string>([[PROVIDERS_DOC, renderList(engines, listed.packages.length)]]);
-  const block = renderBlock(engines);
   for (const file of README_FILES) {
     const text = readRequired(file);
     if (text === null) continue;
-    const spliced = spliceBlock(file, text, block);
+    const spliced = spliceBlock(file, text, renderBlock(engines, file));
     if ("refusal" in spliced) refusals.push(spliced.refusal);
     else files.set(file, spliced.text);
   }

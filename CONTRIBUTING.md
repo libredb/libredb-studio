@@ -10,11 +10,11 @@ This project and everyone participating in it is governed by our [Code of Conduc
 
 **Open an issue or a pull request in Chinese (中文) or Japanese (日本語) if that is easier for you.** You do not need fluent English to report a bug or propose a change, and a report we have to translate is far better than one you did not send. Maintainers will usually reply in English; say so if that does not work for you.
 
-This applies to the conversation, not to the repository. Everything that lands in the tree stays in English: code, comments, commit messages, documentation and the pull request title. The exceptions are the translated READMEs themselves ([README_es.md](README_es.md), [README_hi.md](README_hi.md), [README_ja.md](README_ja.md), [README_pt.md](README_pt.md), [README_ru.md](README_ru.md), [README_ur.md](README_ur.md), [README_zh.md](README_zh.md)), which are maintained in their own language.
+This applies to the conversation, not to the repository. Everything that lands in the tree stays in English: code, comments, commit messages, documentation and the pull request title. The exceptions are the translated READMEs themselves in [docs/i18n/](docs/i18n/) ([README.es.md](docs/i18n/README.es.md), [README.hi.md](docs/i18n/README.hi.md), [README.id.md](docs/i18n/README.id.md), [README.ja.md](docs/i18n/README.ja.md), [README.ko.md](docs/i18n/README.ko.md), [README.pt-BR.md](docs/i18n/README.pt-BR.md), [README.ru.md](docs/i18n/README.ru.md), [README.ur.md](docs/i18n/README.ur.md), [README.zh-CN.md](docs/i18n/README.zh-CN.md)), which are maintained in their own language.
 
 If you are updating a translated README, note that `bun run readme:check` enforces that its install commands match [README.md](README.md). Translations may cover fewer install channels, but a command must never be paraphrased - a reader copy-pastes it.
 
-Each translated README also carries a translation-lag banner: a blockquote above its first heading, in that file's own language, linking to [README.md](README.md) as the version that wins when the two disagree. `readme:check` enforces its presence, because the guard's other invariants cover the install commands and one warning only - a translation can be stale in ways nothing in CI will report.
+Each translated README also carries a translation-lag banner: a blockquote above its first heading, in that file's own language, linking to [README.md](README.md) by the relative path that reaches it from `docs/i18n/` as the version that wins when the two disagree. `readme:check` enforces its presence, because the guard's other invariants cover the install commands and one warning only - a translation can be stale in ways nothing in CI will report.
 
 ## How Can I Contribute?
 
@@ -92,7 +92,7 @@ Feature suggestions are welcome! Please provide:
    `bun run test -- --bail` does not work, because `bun run` removes the first `--` before the script sees it, and bun removes one that sits straight after the script path too.
 5. **A provider change goes to the plugins repository.** The provider SDK and each provider package, its code and its tests, live in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), so a provider change is a pull request there.
    It reaches Studio when it is released there: a Studio pull request then bumps the exact pin, the SDK in `package.json` or the package in `distribution/bundled/package.json`, rewrites that pin's lockfile, runs `bun run bundled:install`, `bun run bundled:review` and `bun run providers:docs`, and commits what they rewrite, as [docs/TOOLCHAIN.md, "The provider SDK and the bundled set"](docs/TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set) lists.
-6. **Localized READMEs are guarded.** `README_es.md`, `README_hi.md`, `README_ja.md`, `README_pt.md`, `README_ru.md`, `README_ur.md`, and `README_zh.md` must quote
+6. **Localized READMEs are guarded.** `README.es.md`, `README.hi.md`, `README.id.md`, `README.ja.md`, `README.ko.md`, `README.pt-BR.md`, `README.ru.md`, `README.ur.md`, and `README.zh-CN.md` in `docs/i18n/` must quote
    `README.md`'s install commands verbatim; `bun run readme:check` enforces it. Their engine list is a generated block:
    run `bun run providers:docs` after the bundled list, `distribution/bundled/package.json`, changes, and `bun run providers:docs:check` fails until you do.
 7. **Follow the coding style**, write clear commit messages, and update documentation with the code.
