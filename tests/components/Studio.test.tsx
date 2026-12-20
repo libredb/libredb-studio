@@ -1813,6 +1813,9 @@ describe("Studio", () => {
     const own = panel(form, pgConn);
     expect([own.props.fromSeedFile, own.props.ownConnections]).toEqual([false, answered]);
     expect(panel(form, { ...pgConn, seedId: "sample" }).props.fromSeedFile).toBe(true);
+    // A stored record whose seedId is null or empty is the user's own, as the rail reads it: the panel's own boxes.
+    expect(panel(form, { ...pgConn, seedId: null as unknown as string }).props.fromSeedFile).toBe(false);
+    expect(panel(form, { ...pgConn, seedId: "" }).props.fromSeedFile).toBe(false);
     expect(panel(form, null).props.fromSeedFile).toBe(false);
   });
 

@@ -15,6 +15,7 @@ import { servedEngine } from "@/lib/catalog/client-catalog";
 import type { OwnConnectionsKnown } from "@/lib/connection-policy";
 import { ConnectionAiAccess } from "@/components/agent/ConnectionAiAccess";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { hasSeedOrigin } from "@/hooks/use-connection-payload";
 import { Trash2 } from "lucide-react";
 import {
   AlertDialog,
@@ -141,7 +142,7 @@ export function StudioOverlays({
               aiAccessPanel={(form, edited) => (
                 <ConnectionAiAccess
                   form={form}
-                  fromSeedFile={edited?.seedId !== undefined}
+                  fromSeedFile={edited !== null && hasSeedOrigin(edited)}
                   ownConnections={ownConnections}
                 />
               )}

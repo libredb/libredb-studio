@@ -25,6 +25,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import {
   buildConnectionPayload,
   connectionResolutionKey,
+  hasSeedOrigin,
   resolveAgentRunConnectionId,
   type ManagedConnectionPayload,
   type ServedSeeds,
@@ -129,6 +130,22 @@ describe("which connection a run may be started on", () => {
         reason: "own-connections-unavailable",
         unmet: ["POLICY_UNREAD"],
       });
+    });
+
+    // A stored record keeps a null seedId through JSON, and an empty one reads the same: neither is a seed's copy.
+    test.each([null, ""])("a stored record with seedId %j has no seed origin and gets its own: id", (seedId) => {
+      const stored = { ...userConn("c1"), seedId } as unknown as DatabaseConnection;
+      expect(hasSeedOrigin(stored)).toBe(false);
+      expect(
+        resolveAgentRunConnectionId(stored, served, [], {
+          state: "answered",
+          availability: { available: true, unmet: [] },
+        }),
+      ).toEqual({ id: "own:c1" });
+    });
+
+    test("a record with a seedId has a seed origin", () => {
+      expect(hasSeedOrigin({ ...userConn("seed:b"), seedId: "b" })).toBe(true);
     });
 
     test("before the first policy read answers there is no id and nothing to name yet", () => {
