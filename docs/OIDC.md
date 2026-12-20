@@ -32,7 +32,7 @@ A cluster that uses direct external OIDC authentication has no such server, so S
    | Post-logout redirect URI | `https://studio.example.com/login` |
    | Web origin, where asked | `https://studio.example.com` |
 
-   Under a base path, see [Authentication and editor assets](SUBPATH.md#authentication-and-editor-assets).
+   Under a base path, see [Authentication and editor assets](REVERSE_PROXY.md#authentication-and-editor-assets).
    Studio sends the client secret in the body of the token request (`client_secret_post`), so choose that method where the provider asks for one.
 
 2. Set the four required variables and start Studio:

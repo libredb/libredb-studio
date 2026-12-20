@@ -801,11 +801,12 @@ describe("install notes with the console plugin", () => {
   });
 });
 
-describe("the chart README documents the console plugin", () => {
+describe("docs/OPENSHIFT.md documents the chart's console plugin, and the chart README lists its values", () => {
   const readme = readFileSync(join(CHART_DIR, "README.md"), "utf8");
-  const section = readme.slice(
-    readme.indexOf("### The console plugin"),
-    readme.indexOf("### The cluster's trusted CA bundle"),
+  const doc = readFileSync(join(import.meta.dir, "../../docs/OPENSHIFT.md"), "utf8");
+  const section = doc.slice(
+    doc.indexOf("\n## The console plugin\n"),
+    doc.indexOf("\n## ", doc.indexOf("\n## The console plugin\n") + 1),
   );
 
   test.each([
@@ -814,16 +815,13 @@ describe("the chart README documents the console plugin", () => {
     "oc adm policy who-can update deployments.apps -n",
     "system:image-pullers",
     "--reset-then-reuse-values",
-    "before deleting the plugin namespace or Studio's namespace",
     "openshift.io/requester",
-    "`helm template` and a client-side dry run skip it",
+    "`helm template` and a client-side dry run skip that lookup",
     "openshift-console",
     "no proxy and no content security policy",
     "Console plugins",
     "spec.plugins",
     "The chart renders no Job",
-    "the release's namespace falls under the [cluster Studio namespace](https://github.com/libredb/libredb-studio/blob/main/docs/OPENSHIFT.md#the-cluster-studio-namespace) rule",
-    "only cluster admins may hold RoleBindings there",
     "the server's name `libredb-studio-console-plugin`",
     "An upgrade with `--reuse-values` from chart 0.1.117 or earlier",
   ])("names %s", (needle) => {
@@ -831,14 +829,10 @@ describe("the chart README documents the console plugin", () => {
     expect(section).toContain(needle);
   });
 
-  test("says the details item shows on the generic details page only, not on the operator's operand page", () => {
-    expect(section).toContain("generic details page");
-    expect(section).toContain("operand details page that Installed Operators opens");
-  });
-
   test("puts the server in the operator's own namespace under the operator, and refuses Studio's only on a Helm install", () => {
-    expect(section).toContain("Under the OLM operator the server runs in the operator's own namespace");
-    expect(section).toContain("on a Helm install, is the release's own namespace");
+    expect(section).toContain("Under the operator, the server runs in the operator's own namespace");
+    expect(section).toContain("On a Helm install, `openshift.consolePlugin.namespace` names it.");
+    expect(section).toContain("As the plugin namespace, the chart refuses Studio's own namespace");
     expect(section).not.toContain("is the release's own namespace or is listed");
     expect(section).not.toContain("on a Helm install, is the release's own namespace or a project someone requested");
   });
@@ -892,7 +886,7 @@ describe("docs/OPENSHIFT.md on the console plugin", () => {
   });
 
   test("Uninstall removes the ConsolePlugin before the namespaces it names", () => {
-    expect(uninstall.length).toBeGreaterThan(0);
+    expect(doc).toContain("\n## Uninstall\n");
     expect(uninstall).toContain("before deleting the plugin namespace or Studio's namespace");
   });
 });

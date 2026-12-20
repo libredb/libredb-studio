@@ -123,7 +123,7 @@ It needs the browsers once: `bunx playwright install chromium webkit`.
 The suite runs in desktop Chromium; several specs run under projects of their own, some against further server processes on other ports, and the config says why for each.
 The `security-headers` spec also runs in WebKit (`webkit-security`).
 In CI the suite runs on push to `main`, not on a pull request, inside Playwright's container image; the functional smoke spec needs a Docker daemon, so it runs in a job of its own.
-Subpath deployment has its own run, `bun run test:e2e:base-path` ([SUBPATH.md](SUBPATH.md)).
+Subpath deployment has its own run, `bun run test:e2e:base-path` ([REVERSE_PROXY.md](REVERSE_PROXY.md#serving-under-a-path)).
 
 The product is a browser application, so a browser bug is a product bug.
 Beyond the one WebKit spec, Safari and older WebKit regressions, mobile layout, and the WebKitGTK engine behind the Linux desktop build need real devices; the project is tested with BrowserStack.

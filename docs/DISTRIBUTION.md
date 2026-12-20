@@ -43,7 +43,7 @@ docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data \
 Generate a secret with `openssl rand -base64 32` once and store it: a new `JWT_SECRET` on every start signs everyone out.
 Every variable is in [`.env.example`](../.env.example).
 The container listens on both address families by default ([Network exposure](#network-exposure-bind-address)).
-The images serve Studio at `/`; to serve it under a path, build an image as [SUBPATH.md](SUBPATH.md) describes.
+The images serve Studio at `/`; to serve it under a path, build an image as [REVERSE_PROXY.md](REVERSE_PROXY.md#serving-under-a-path) describes.
 
 To upgrade, pull the new tag and recreate the container on the same volume.
 
