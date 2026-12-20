@@ -303,9 +303,9 @@ const OPERATOR_MEMBERS = ["roles", "seedId", "literal", "kubernetesSecret", "sha
 
 /**
  * One record of a read, checked as a stored connection: the read roots, the record and its engine and the fields that
- * engine declares with no dialog, by the functions `resolveInlineConnection` calls; then the agent credential under the
- * engine's form, worded for its owner; then any secret the read could not open, since the connection is never opened
- * with a field missing. The result carries the record under its `own:` id, without the members only the operator
+ * engine declares with no dialog, by the functions `resolveInlineConnection` calls; then any secret the read could not
+ * open, since the connection is never opened with a field missing; then the agent credential under the engine's form,
+ * worded for its owner. The result carries the record under its `own:` id, without the members only the operator
  * grants and with `managed: false`, and resolves no reference: a stored value is the text its owner typed.
  *
  * @throws {SeedConnectionError} The refusal of the first rule the record breaks: 400 for the read roots, the record, a
@@ -317,6 +317,10 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
   refuseReadRoots(record);
   const engine = inlineEngineRecord(record);
   refuseOperatorOnlyFields(record, engine);
+  // The agent credential's form is judged on a record whose secrets all opened: an agent password the read left out is
+  // a secret to enter again, never half of a pair to clear.
+  const unopened = read.omitted.filter((entry) => entry.id === record.id).map((entry) => entry.path);
+  if (unopened.length > 0) throw new SeedConnectionError(ownSecretUnreadableSentence(unopened), 409);
   const [credential] = agentCredentialRefusals(
     record as unknown as AgentCredentialFields,
     { credential: engine.grants.agentCredential, connection: () => engine.connection },
@@ -326,8 +330,6 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
     const separate = engine.connection.fields.filter((field) => field !== "connectionString");
     throw new SeedConnectionError(ownAgentCredentialSentence(credential, engine.displayName, separate), 400);
   }
-  const unopened = read.omitted.filter((entry) => entry.id === record.id).map((entry) => entry.path);
-  if (unopened.length > 0) throw new SeedConnectionError(ownSecretUnreadableSentence(unopened), 409);
   const connection: Record<string, unknown> = { ...record, id: ownConnectionId(record.id), managed: false };
   for (const member of OPERATOR_MEMBERS) delete connection[member];
   return { connection: connection as unknown as EngineConnection, engine };

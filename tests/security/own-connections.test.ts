@@ -276,6 +276,30 @@ describe("the stored resolve of an own: id", () => {
     }
   });
 
+  /*
+   * The agent credential's form is judged on a record whose secrets all opened: an agent password the read left out is
+   * a secret to enter again, never half of a pair to clear (design D2 step 7).
+   */
+  test("an agent password the store cannot open is a secret to enter again, not a half pair", async () => {
+    await store("ada@example.com", [pg("c1", "ada-db", { agentUser: "ro", agentPassword: secretText("agent") })]);
+    expect(
+      (await resolveServedConnection({ connectionId: "own:c1" }, session("ada@example.com"))).connection.host,
+    ).toBe("ada-db");
+    process.env.JWT_SECRET = "own-connections-test-another-secret-32";
+    resetStorageEncryptionKey();
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const error = await refusal({ connectionId: "own:c1" }, session("ada@example.com"));
+
+      expect([error.statusCode, error.message]).toEqual([
+        409,
+        ownSecretUnreadableSentence(["password", "agentPassword"]),
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("a secret another record of the owner cannot open does not refuse this one", async () => {
     await store("ada@example.com", [pg("c1", "ada-db")]);
     process.env.JWT_SECRET = "own-connections-test-another-secret-32";
