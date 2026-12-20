@@ -94,7 +94,7 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -149,11 +149,18 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 LibreDB Studio 是免费的，[赞助它](https://github.com/sponsors/libredb)的资金用于维护、缺陷修复和新的 provider。
 
-Docker、BrowserStack 和 Tailscale 通过各自的开源计划支持本项目；每一家承担了什么，见 [libredb.org/supporters](https://libredb.org/supporters/)。
+Docker、BrowserStack 和 Tailscale 通过各自的开源计划承担本项目的运行费用，完整条目见 [libredb.org/supporters](https://libredb.org/supporters/)。
+这里的位置无法用钱买到，它们也都没有为 LibreDB Studio 背书。
+
+- [Docker](https://www.docker.com/community/open-source/)：Docker-Sponsored Open Source 计划，为所有从 Docker Hub 拉取镜像的人取消拉取频率限制。
+- [BrowserStack](https://www.browserstack.com/open-source)：用于测试 Safari、旧版 WebKit 和移动端布局的真实浏览器和设备。
+  本项目使用 BrowserStack 进行测试。
+- [Tailscale](https://tailscale.com/opensource)：维护者用来访问数据库测试主机、又无需暴露其端口的私有网络。
 
 ## 许可证
 
 LibreDB Studio 以 MIT 许可证发布（[LICENSE](../../LICENSE)）；其中一个依赖 `elkjs` 采用 EPL-2.0（[第三方许可证](../THIRD_PARTY_LICENSES.md)）。
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-其他所有产品名称均为其各自所有者的商标；LibreDB Studio 与这些所有者没有关联，也未获得其背书，提及其产品仅为说明它能连接哪些系统。
+LibreDB Studio 与 The Apache Software Foundation、Broadcom 或此处提及的任何其他产品的所有者均无关联，也未获得它们的背书。
+其他所有产品名称均为其各自所有者的商标，此处提及它们仅为说明 LibreDB Studio 能连接哪些系统。

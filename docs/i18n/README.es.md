@@ -94,7 +94,7 @@ Para integrar el editor en tu propia aplicación React, instala `@libredb/studio
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -149,11 +149,18 @@ Las preguntas y las ideas son bienvenidas en [Discussions](https://github.com/li
 
 LibreDB Studio es gratuito, y [patrocinarlo](https://github.com/sponsors/libredb) paga el mantenimiento, las correcciones y los nuevos proveedores.
 
-Docker, BrowserStack y Tailscale apoyan el proyecto a través de sus programas de código abierto; [libredb.org/supporters](https://libredb.org/supporters/) explica qué cubre cada uno.
+Docker, BrowserStack y Tailscale cubren costes de funcionamiento del proyecto a través de sus programas de código abierto, que figuran con su descripción completa en [libredb.org/supporters](https://libredb.org/supporters/).
+Un lugar aquí no se puede comprar, y ninguno de ellos respalda LibreDB Studio.
+
+- [Docker](https://www.docker.com/community/open-source/): el programa Docker-Sponsored Open Source, que elimina los límites de frecuencia de descarga para todas las personas que descargan la imagen desde Docker Hub.
+- [BrowserStack](https://www.browserstack.com/open-source): navegadores y dispositivos reales para Safari, versiones antiguas de WebKit y el diseño móvil.
+  Este proyecto se prueba con BrowserStack.
+- [Tailscale](https://tailscale.com/opensource): la red privada que usan los mantenedores para llegar a los hosts de prueba de bases de datos sin exponer sus puertos.
 
 ## Licencia
 
 LibreDB Studio tiene licencia MIT ([LICENSE](../../LICENSE)); una dependencia, `elkjs`, está bajo EPL-2.0 ([licencias de terceros](../THIRD_PARTY_LICENSES.md)).
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-Todos los demás nombres de productos son marcas comerciales de sus respectivos propietarios; LibreDB Studio no está afiliado a ellos ni cuenta con su respaldo, y nombra sus productos solo para indicar a qué sistemas se conecta.
+LibreDB Studio no tiene ninguna afiliación con The Apache Software Foundation, Broadcom ni ningún otro propietario de un producto mencionado aquí, ni cuenta con su respaldo.
+Todos los demás nombres de productos son marcas comerciales de sus respectivos propietarios y se mencionan aquí solo para indicar a qué sistemas se conecta LibreDB Studio.

@@ -99,7 +99,7 @@ The versions are those [`package.json`](../package.json) pins.
 
 - Next.js with the App Router, React and TypeScript; Bun installs the dependencies, runs the dev server and runs the tests.
 - Tailwind CSS with theme variables ([ui/theming.md](ui/theming.md)), and Radix UI primitives in the shadcn/ui layout ([`components.json`](../components.json)).
-- The Monaco editor; TanStack Table and TanStack Virtual for the results grid and the object tree; Recharts for charts; React Flow with an ELK layout for the schema diagram.
+- The Monaco editor; TanStack Table and TanStack Virtual for the results grid; Recharts for charts; React Flow with an ELK layout for the schema diagram.
 - `jose` signs and verifies the session, `openid-client` runs the OIDC and OpenShift sign-in, and `@simplewebauthn/server` checks passkeys.
 
 ## Where the rest lives

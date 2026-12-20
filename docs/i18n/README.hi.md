@@ -65,7 +65,7 @@ http://localhost:3000 खोलें और `admin@libredb.org` के रू�
 Node.js 24 या उससे नए version के साथ, Docker के बिना, `npx @libredb/studio` भी यही करता है।
 
 > अगर browser Studio को localhost या HTTPS के अलावा किसी और पते से खोलता है (जैसे LAN पर `http://192.168.x.x:3000`), तो Studio को HTTPS पर चलाएँ, या भरोसेमंद network पर `AUTH_COOKIE_SECURE=false` set करें।
-> दोनों में से कुछ न होने पर browser session cookie को छोड़ देता है: health check pass हो जाता है, पर password sign-in एक ऐसी error के साथ रुक जाता है जो यही बात बताती है।
+> दोनों में से कुछ न होने पर browser session cookie को अस्वीकार कर देता है: health check pass हो जाता है, पर password sign-in एक ऐसी error के साथ रुक जाता है जो यही बात बताती है।
 
 बिना कुछ install किए आज़माने के लिए [app.libredb.org](https://app.libredb.org) खोलें, जो single sign-on से sign in करता है, या [trial.libredb.org](https://trial.libredb.org) खोलें और `Admin!2026` के साथ `admin@libredb.org` या `User!2026` के साथ `user@libredb.org` के रूप में sign in करें।
 
@@ -94,7 +94,7 @@ Kubernetes पर [chart README](../../charts/libredb-studio/README.md) से �
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -149,11 +149,18 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 LibreDB Studio मुफ़्त है, और [इसे sponsor करने](https://github.com/sponsors/libredb) से maintenance, fixes और नए providers का ख़र्च चलता है।
 
-Docker, BrowserStack और Tailscale अपने open source programs के ज़रिए इस project का साथ देते हैं; हर एक क्या cover करता है, यह [libredb.org/supporters](https://libredb.org/supporters/) पर लिखा है।
+Docker, BrowserStack और Tailscale अपने open source programs के ज़रिए इस project को चलाने का ख़र्च उठाते हैं, और उनकी पूरी entries [libredb.org/supporters](https://libredb.org/supporters/) पर दी गई हैं।
+यहाँ जगह ख़रीदी नहीं जा सकती, और इनमें से कोई भी LibreDB Studio का समर्थन नहीं करता।
+
+- [Docker](https://www.docker.com/community/open-source/): Docker-Sponsored Open Source program, जो Docker Hub से image pull करने वाले हर व्यक्ति के लिए pull rate limits हटा देता है।
+- [BrowserStack](https://www.browserstack.com/open-source): Safari, पुराने WebKit और mobile layout के लिए असली browsers और devices।
+  यह project BrowserStack के साथ test किया जाता है।
+- [Tailscale](https://tailscale.com/opensource): वह private network जिससे maintainers database test hosts के ports खोले बिना उन तक पहुँचते हैं।
 
 ## लाइसेंस
 
 LibreDB Studio MIT license के तहत है ([LICENSE](../../LICENSE)); एक dependency, `elkjs`, EPL-2.0 के तहत है ([third-party licenses](../THIRD_PARTY_LICENSES.md))।
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-बाकी सभी product names अपने-अपने मालिकों के trademarks हैं; LibreDB Studio न उनसे संबद्ध है, न उनके द्वारा समर्थित है, और उनके products का नाम सिर्फ़ यह बताने के लिए लेता है कि वह किन systems से जुड़ता है।
+LibreDB Studio का The Apache Software Foundation, Broadcom या यहाँ नामित किसी भी product के किसी अन्य मालिक से कोई संबंध नहीं है, और न ही वे इसका समर्थन करते हैं।
+बाकी सभी product names अपने-अपने मालिकों के trademarks हैं और यहाँ सिर्फ़ यह बताने के लिए लिए गए हैं कि LibreDB Studio किन systems से जुड़ता है।

@@ -48,8 +48,8 @@ After deploy, open the app's public URL and log in:
 
 ## Environment variables
 
-See [`.env.example`](../../.env.example)
-for the full list. The template exposes these:
+See [`.env.example`](../../.env.example) for the full list.
+The template exposes these:
 
 | Variable | Notes |
 |----------|-------|

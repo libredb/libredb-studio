@@ -5,7 +5,7 @@
 <h1 align="center">LibreDB Studio</h1>
 
 <p align="center">
-  Database editor yang di-deploy di dekat data Anda, bukan di laptop Anda.
+  Editor database yang di-deploy di dekat data Anda, bukan di laptop Anda.
 </p>
 
 <p align="center">
@@ -94,7 +94,7 @@ Untuk menempatkan editor di dalam aplikasi React Anda sendiri, instal `@libredb/
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -149,11 +149,18 @@ Pertanyaan dan ide dipersilakan di [Discussions](https://github.com/libredb/libr
 
 LibreDB Studio gratis, dan [mensponsorinya](https://github.com/sponsors/libredb) membiayai pemeliharaan, perbaikan, dan provider baru.
 
-Docker, BrowserStack, dan Tailscale mendukung proyek ini melalui program open source mereka; [libredb.org/supporters](https://libredb.org/supporters/) menjelaskan apa yang ditanggung masing-masing.
+Docker, BrowserStack, dan Tailscale menanggung biaya operasional proyek ini melalui program open source mereka, yang tercantum beserta keterangan lengkapnya di [libredb.org/supporters](https://libredb.org/supporters/).
+Tempat di sini tidak dapat dibeli, dan tidak satu pun dari mereka memberikan dukungan resmi kepada LibreDB Studio.
+
+- [Docker](https://www.docker.com/community/open-source/): program Docker-Sponsored Open Source, yang menghapus batas laju pull bagi semua orang yang menarik image dari Docker Hub.
+- [BrowserStack](https://www.browserstack.com/open-source): browser dan perangkat nyata untuk Safari, WebKit versi lama, dan tata letak seluler.
+  Proyek ini diuji dengan BrowserStack.
+- [Tailscale](https://tailscale.com/opensource): jaringan privat yang digunakan para maintainer untuk menjangkau host pengujian database tanpa membuka port-nya.
 
 ## Lisensi
 
 LibreDB Studio berlisensi MIT ([LICENSE](../../LICENSE)); satu dependensi, `elkjs`, berada di bawah EPL-2.0 ([lisensi pihak ketiga](../THIRD_PARTY_LICENSES.md)).
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-Semua nama produk lainnya adalah merek dagang dari pemiliknya masing-masing; LibreDB Studio tidak berafiliasi dengan atau didukung oleh mereka, dan menyebut produk mereka hanya untuk menunjukkan sistem mana yang dapat dihubungkannya.
+LibreDB Studio tidak berafiliasi dengan dan tidak didukung secara resmi oleh The Apache Software Foundation, Broadcom, atau pemilik lain mana pun dari produk yang disebutkan di sini.
+Semua nama produk lainnya adalah merek dagang dari pemiliknya masing-masing dan disebutkan di sini hanya untuk menunjukkan sistem mana yang dapat dihubungkan oleh LibreDB Studio.

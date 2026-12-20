@@ -315,6 +315,16 @@ describe("the generated provider list", () => {
     ]);
   });
 
+  test("the README table names a compatible product once however many rows name it, and never the engine itself", () => {
+    const fork = plantPackage("planted/provider-fork", [
+      { id: "fork", displayName: "Forked Store", others: ["Mirror", "Forked Store", "Mirror", "Replica"] },
+    ]);
+    const files = generated({ ...fork, ...readmes() }, ["planted/provider-fork"]);
+    expect(block(files["README.md"])).toContain(
+      "<tr><td>Forked Store<br><sub>Mirror, Replica</sub></td><td></td><td></td><td></td></tr>",
+    );
+  });
+
   test("the README table escapes the characters HTML gives a meaning to, in names and products", () => {
     const odd = plantPackage("planted/provider-odd", [
       { id: "odd", displayName: 'R&D <Store> "one"', others: ["A&B <fork>"] },

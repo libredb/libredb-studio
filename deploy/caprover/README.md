@@ -16,6 +16,7 @@ The first two files are submitted as a PR to
 [`caprover/one-click-apps`](https://github.com/caprover/one-click-apps)
 (`public/v4/apps/libredb-studio.yml` + `public/v4/logos/libredb-studio.png`) —
 the official listing, merged and live.
+The catalog keeps every app under `public/v5` since [caprover/one-click-apps#1390](https://github.com/caprover/one-click-apps/pull/1390), so both files are now at `public/v5/apps/` and `public/v5/logos/`.
 
 The auto-connect variant went upstream the same way, as `public/v4/apps/libredb-studio-autoconnect.yml` and `public/v4/logos/libredb-studio-autoconnect.png` ([caprover/one-click-apps#1346](https://github.com/caprover/one-click-apps/pull/1346)), and is listed there too (see [Auto-connect variant](#auto-connect-variant)).
 
@@ -187,6 +188,6 @@ Compare against the live template before you do.
 This folder leads and the catalog follows, but that order has been broken twice: [caprover/one-click-apps#1315](https://github.com/caprover/one-click-apps/pull/1315) bumped the catalog to 0.9.59 directly, and [#1335](https://github.com/caprover/one-click-apps/pull/1335) put the `AUTH_COOKIE_SECURE` override and other fixes straight into the catalog, none of which came back here until 0.17.0.
 
 ```bash
-curl -s https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v4/apps/libredb-studio.yml \
+curl -s https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v5/apps/libredb-studio.yml \
   | diff -u libredb-studio.yml -
 ```

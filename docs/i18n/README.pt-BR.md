@@ -49,7 +49,7 @@ O LibreDB Studio é listado pelo projeto PostgreSQL e nas páginas de documenta�
 - Uma grade de resultados virtualizada com filtros por coluna, tabela dinâmica, gráficos e exportação em CSV, JSON ou SQL, além de edição inline onde o motor oferece suporte.
 - Diagramas ER, diff de esquema com DDL de migração e uma linha do tempo de snapshots, onde o motor oferece suporte.
 - Um agente de banco de dados somente leitura que redige consultas, lê os resultados e escreve um relatório cujas afirmações citam esses resultados, com Gemini, OpenAI, Ollama ou qualquer modelo compatível com OpenAI ([guia do agente](../AGENT_GUIDE.md)).
-- Um servidor MCP, desativado por padrão, pelo qual um cliente de IA próprio lê esquemas e executa consultas somente leitura nas conexões que você habilitar ([MCP](../MCP.md)).
+- Um servidor MCP, desativado por padrão, pelo qual um cliente de IA seu lê esquemas e executa consultas somente leitura nas conexões que você habilitar ([MCP](../MCP.md)).
 - Contas locais com códigos de dois fatores e passkeys, ou login único via OpenID Connect ou OpenShift, com papéis de admin e de usuário e um registro de auditoria.
 - Monitoramento e manutenção para admins onde o motor oferece suporte, e conexões pré-configuradas que entregam a uma equipe os seus bancos de dados no primeiro login ([conexões pré-configuradas](../SEED_CONNECTIONS.md)).
 
@@ -65,7 +65,7 @@ Abra http://localhost:3000 e entre como `admin@libredb.org` com a senha que a pr
 Com Node.js 24 ou posterior e sem Docker, `npx @libredb/studio` faz o mesmo.
 
 > Se o navegador acessar o Studio por qualquer endereço que não seja localhost nem HTTPS (`http://192.168.x.x:3000` em uma rede local, por exemplo), sirva o Studio por HTTPS ou defina `AUTH_COOKIE_SECURE=false` em uma rede confiável.
-> Sem nenhum dos dois, o navegador descarta o cookie de sessão: o health check passa, mas o login com senha para com um erro que explica o motivo.
+> Sem nenhum dos dois, o navegador descarta o cookie de sessão: o health check passa, mas o login com senha é interrompido com um erro que explica o motivo.
 
 Para experimentar sem instalar nada, abra [app.libredb.org](https://app.libredb.org), que usa login único, ou [trial.libredb.org](https://trial.libredb.org), como `admin@libredb.org` com `Admin!2026` ou `user@libredb.org` com `User!2026`.
 
@@ -94,7 +94,7 @@ Para colocar o editor dentro do seu próprio app React, instale `@libredb/studio
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -149,11 +149,18 @@ Perguntas e ideias são bem-vindas nas [Discussões](https://github.com/libredb/
 
 O LibreDB Studio é gratuito, e [patrociná-lo](https://github.com/sponsors/libredb) paga a manutenção, as correções e novos provedores.
 
-Docker, BrowserStack e Tailscale apoiam o projeto por meio dos seus programas de código aberto; [libredb.org/supporters](https://libredb.org/supporters/) diz o que cada um cobre.
+Docker, BrowserStack e Tailscale cobrem custos de operação do projeto por meio dos seus programas de código aberto, listados com suas descrições completas em [libredb.org/supporters](https://libredb.org/supporters/).
+Um lugar aqui não pode ser comprado, e nenhum deles endossa o LibreDB Studio.
+
+- [Docker](https://www.docker.com/community/open-source/): o programa Docker-Sponsored Open Source, que remove os limites de taxa de download para todos que baixam a imagem do Docker Hub.
+- [BrowserStack](https://www.browserstack.com/open-source): navegadores e dispositivos reais para Safari, versões antigas do WebKit e layout mobile.
+  Este projeto é testado com BrowserStack.
+- [Tailscale](https://tailscale.com/opensource): a rede privada que os mantenedores usam para alcançar os hosts de teste de banco de dados sem expor suas portas.
 
 ## Licença
 
 O LibreDB Studio é licenciado sob MIT ([LICENSE](../../LICENSE)); uma dependência, `elkjs`, está sob EPL-2.0 ([licenças de terceiros](../THIRD_PARTY_LICENSES.md)).
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-Todos os outros nomes de produtos são marcas de seus respectivos titulares; o LibreDB Studio não é afiliado a eles nem endossado por eles, e cita seus produtos apenas para dizer a quais sistemas se conecta.
+O LibreDB Studio não tem afiliação com The Apache Software Foundation, Broadcom ou qualquer outro titular de um produto citado aqui, nem é endossado por eles.
+Todos os outros nomes de produtos são marcas de seus respectivos titulares e são citados aqui apenas para dizer a quais sistemas o LibreDB Studio se conecta.

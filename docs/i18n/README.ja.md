@@ -50,7 +50,7 @@ LibreDB StudioはPostgreSQLプロジェクトに掲載されているほか、Or
 - エンジンが対応していれば、ER図、マイグレーションDDL付きのスキーマ差分、スナップショットタイムラインも使えます。
 - Gemini、OpenAI、Ollama、または任意のOpenAI互換モデルで動く読み取り専用のデータベースエージェントが、クエリを起草して結果を読み、主張の根拠としてその結果を引用するレポートを書きます（[エージェントガイド](../AGENT_GUIDE.md)）。
 - 既定では無効のMCPサーバを通じて、自分のAIクライアントから、明示的に許可した接続のスキーマを読み、読み取り専用のクエリを実行できます（[MCP](../MCP.md)）。
-- 2要素認証コードとパスキーに対応したローカルアカウント、またはOpenID ConnectまたはOpenShiftによるシングルサインオンを使え、管理者とユーザーのロール、監査ログも備えています。
+- 2要素認証コードとパスキーに対応したローカルアカウント、あるいはOpenID ConnectかOpenShiftによるシングルサインオンを利用でき、管理者とユーザーのロール、監査ログも備えています。
 - エンジンが対応していれば管理者向けの監視とメンテナンスができ、シード接続を使えば、チームは最初のログイン時から自分たちのデータベースを利用できます（[シード接続](../SEED_CONNECTIONS.md)）。
 
 Studioでできることを領域ごとにすべてまとめたものは [docs/FEATURES.md](../FEATURES.md) にあります。
@@ -94,7 +94,7 @@ Kubernetesでは[chartのREADME](../../charts/libredb-studio/README.md)から、
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -149,11 +149,18 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 LibreDB Studioは無料で、[スポンサーとしての支援](https://github.com/sponsors/libredb)は保守、修正、新しいプロバイダの開発に充てられます。
 
-Docker、BrowserStack、Tailscaleがそれぞれのオープンソースプログラムを通じてこのプロジェクトを支援しており、各社が何を提供しているかは [libredb.org/supporters](https://libredb.org/supporters/) に記載しています。
+Docker、BrowserStack、Tailscaleは、それぞれのオープンソースプログラムを通じてこのプロジェクトの運営費用を負担しており、各社の詳しい内容は [libredb.org/supporters](https://libredb.org/supporters/) に掲載しています。
+ここへの掲載は購入できるものではなく、いずれの企業もLibreDB Studioを承認しているわけではありません。
+
+- [Docker](https://www.docker.com/community/open-source/)：Docker Hubからイメージをpullするすべての人のpullレート制限を解除するDocker-Sponsored Open Sourceプログラム。
+- [BrowserStack](https://www.browserstack.com/open-source)：Safari、旧バージョンのWebKit、モバイルレイアウトの確認に使う実際のブラウザとデバイス。
+  このプロジェクトはBrowserStackでテストされています。
+- [Tailscale](https://tailscale.com/opensource)：メンテナーがポートを公開せずにデータベースのテストホストへアクセスするためのプライベートネットワーク。
 
 ## ライセンス
 
 LibreDB StudioはMITライセンス（[LICENSE](../../LICENSE)）で提供されており、依存関係の1つである `elkjs` はEPL-2.0です（[サードパーティライセンス](../THIRD_PARTY_LICENSES.md)）。
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-その他の製品名はすべてそれぞれの所有者の商標であり、LibreDB Studioはそれらの所有者と提携しておらず、その承認も受けておらず、製品名は接続先のシステムを示すためにのみ記載しています。
+LibreDB Studioは、The Apache Software Foundation、Broadcom、その他ここに名前を挙げた製品のいかなる所有者とも提携しておらず、その承認も受けていません。
+その他の製品名はすべてそれぞれの所有者の商標であり、LibreDB Studioがどのシステムに接続するかを示すためにのみ記載しています。

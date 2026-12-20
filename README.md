@@ -91,7 +91,7 @@ To put the editor inside your own React app, install `@libredb/studio` from npm 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](docs/FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -150,11 +150,18 @@ LibreDB Studio is free, and [sponsoring it](https://github.com/sponsors/libredb)
 _Be the first to sponsor libredb-studio!_
 <!-- sponsors-end -->
 
-Docker, BrowserStack and Tailscale support the project through their open source programs; [libredb.org/supporters](https://libredb.org/supporters/) says what each one covers.
+Docker, BrowserStack and Tailscale cover running costs of the project through their open source programs, listed with their full entries at [libredb.org/supporters](https://libredb.org/supporters/).
+A place here cannot be bought, and none of them endorses LibreDB Studio.
+
+- [Docker](https://www.docker.com/community/open-source/): the Docker-Sponsored Open Source program, which removes pull rate limits for everyone pulling the image from Docker Hub.
+- [BrowserStack](https://www.browserstack.com/open-source): real browsers and devices for Safari, older WebKit and mobile layout.
+  This project is tested with BrowserStack.
+- [Tailscale](https://tailscale.com/opensource): the private network maintainers use to reach the database test hosts without exposing their ports.
 
 ## License
 
 LibreDB Studio is MIT licensed ([LICENSE](LICENSE)); one dependency, `elkjs`, is under EPL-2.0 ([third-party licenses](docs/THIRD_PARTY_LICENSES.md)).
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-All other product names are trademarks of their respective owners; LibreDB Studio is not affiliated with or endorsed by them and names their products only to say which systems it connects to.
+LibreDB Studio has no affiliation with and is not endorsed by The Apache Software Foundation, Broadcom or any other owner of a product named here.
+All other product names are trademarks of their respective owners and are named here only to say which systems LibreDB Studio connects to.

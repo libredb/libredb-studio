@@ -32,44 +32,54 @@
   <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio ایک query چلاتے ہوئے اور اس کے نتائج دکھاتے ہوئے" width="100%" />
 </p>
 
-> <span dir="rtl">یہ README انگریزی README کا ترجمہ ہے اور اس سے پیچھے رہ سکتا ہے۔</span>
-> <span dir="rtl">دونوں میں فرق ہو تو [انگریزی نسخہ](../../README.md) معتبر ہے۔</span>
+<div dir="rtl" align="right">
 
-<span dir="rtl">LibreDB Studio ٹیموں کے لیے browser میں چلنے والا database IDE ہے، جو آپ کے databases کے پاس deploy ہوتا ہے: container، Helm chart، OpenShift operator، آپ کے PaaS پر one-click template، یا آپ کے اپنے product کے اندر library کی صورت میں۔</span>
-<span dir="rtl">Studio ہر database تک اسی کے network کے اندر سے پہنچتا ہے، اس لیے کسی database کا port internet کے سامنے کھولنا نہیں پڑتا۔</span>
-<span dir="rtl">ہر engine ایک provider package کی صورت میں جڑتا ہے، اس لیے وہی explorer، editor اور results grid SQL اور NoSQL databases، message brokers، object storage اور industrial protocols سب پر کام کرتے ہیں۔</span>
-<span dir="rtl">Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license کے تحت دستیاب ہیں۔</span>
+> یہ README انگریزی README کا ترجمہ ہے اور اس سے پیچھے رہ سکتا ہے۔
+> دونوں میں فرق ہو تو [انگریزی نسخہ](../../README.md) معتبر ہے۔
 
-<span dir="rtl">LibreDB Studio کو PostgreSQL project نے اپنی فہرست میں شامل کیا ہے، اور یہ Oracle، MySQL، Redis، ClickHouse، MariaDB، DuckDB اور [بہت سے دوسرے projects](../LISTINGS.md) کی documentation یا ecosystem pages میں بھی درج ہے۔</span>
+LibreDB Studio ٹیموں کے لیے browser میں چلنے والا database IDE ہے، جو آپ کے databases کے پاس deploy ہوتا ہے: container، Helm chart، OpenShift operator، آپ کے PaaS پر one-click template، یا آپ کے اپنے product کے اندر library کی صورت میں۔
+Studio ہر database تک اسی کے network کے اندر سے پہنچتا ہے، اس لیے کسی database کا port internet کے سامنے کھولنا نہیں پڑتا۔
+ہر engine ایک provider package کی صورت میں جڑتا ہے، اس لیے وہی explorer، editor اور results grid SQL اور NoSQL databases، message brokers، object storage اور industrial protocols سب پر کام کرتے ہیں۔
+Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license کے تحت دستیاب ہیں۔
 
-## <span dir="rtl">خصوصیات</span>
+LibreDB Studio کو PostgreSQL project نے اپنی فہرست میں شامل کیا ہے، اور یہ Oracle، MySQL، Redis، ClickHouse، MariaDB، DuckDB اور [بہت سے دوسرے projects](../LISTINGS.md) کی documentation یا ecosystem pages میں بھی درج ہے۔
 
-- <span dir="rtl">جہاں engine سپورٹ کرے وہاں TLS اور SSH tunnel پر connections، جو browser میں یا server پر SQLite یا PostgreSQL میں محفوظ رہتے ہیں ([اسٹوریج](../STORAGE.md))۔</span>
-- <span dir="rtl">Monaco editor، جس میں schema سے واقف autocomplete، tabs اور محفوظ queries ہیں، اور جہاں engine سپورٹ کرے وہاں بصری EXPLAIN plans۔</span>
-- <span dir="rtl">Virtualized results grid، جس میں column filters، pivot table، charts اور CSV، JSON یا SQL export ہیں، اور جہاں engine سپورٹ کرے وہاں inline editing بھی۔</span>
-- <span dir="rtl">ER diagrams، migration DDL کے ساتھ schema diff، اور snapshot timeline، جہاں engine انہیں سپورٹ کرے۔</span>
-- <span dir="rtl">ایک read-only database agent جو queries کا مسودہ تیار کرتا ہے، results پڑھتا ہے اور ایک report لکھتا ہے جس کے دعوے انہی results کا حوالہ دیتے ہیں، Gemini، OpenAI، Ollama یا کسی بھی OpenAI-compatible model کے ساتھ ([agent گائیڈ](../AGENT_GUIDE.md))۔</span>
-- <span dir="rtl">ایک MCP server، جو default طور پر بند ہے، جس کے ذریعے آپ کا اپنا AI client schemas پڑھتا ہے اور ان connections پر read-only queries چلاتا ہے جنہیں آپ خود اس کے لیے شامل کریں ([MCP](../MCP.md))۔</span>
-- <span dir="rtl">Two-factor codes اور passkeys کے ساتھ local accounts، یا OpenID Connect یا OpenShift کے ذریعے single sign-on، admin اور user roles اور audit log کے ساتھ۔</span>
-- <span dir="rtl">جہاں engine سپورٹ کرے وہاں admins کے لیے monitoring اور maintenance، اور seed connections جو پہلے sign-in پر ہی team کو اس کے databases دے دیتے ہیں ([seed connections](../SEED_CONNECTIONS.md))۔</span>
+## خصوصیات
 
-<span dir="rtl">Studio جو کچھ کرتا ہے، شعبہ وار، وہ سب [docs/FEATURES.md](../FEATURES.md) میں ہے۔</span>
+- جہاں engine سپورٹ کرے وہاں TLS اور SSH tunnel پر connections، جو browser میں یا server پر SQLite یا PostgreSQL میں محفوظ رہتے ہیں ([اسٹوریج](../STORAGE.md))۔
+- Monaco editor، جس میں schema سے واقف autocomplete، tabs اور محفوظ queries ہیں، اور جہاں engine سپورٹ کرے وہاں بصری EXPLAIN plans۔
+- Virtualized results grid، جس میں column filters، pivot table، charts اور CSV، JSON یا SQL export ہیں، اور جہاں engine سپورٹ کرے وہاں inline editing بھی۔
+- ER diagrams، migration DDL کے ساتھ schema diff، اور snapshot timeline، جہاں engine انہیں سپورٹ کرے۔
+- ایک read-only database agent جو queries کا مسودہ تیار کرتا ہے، results پڑھتا ہے اور ایک report لکھتا ہے جس کے دعوے انہی results کا حوالہ دیتے ہیں، Gemini، OpenAI، Ollama یا کسی بھی OpenAI-compatible model کے ساتھ ([agent گائیڈ](../AGENT_GUIDE.md))۔
+- ایک MCP server، جو default طور پر بند ہے، جس کے ذریعے آپ کا اپنا AI client schemas پڑھتا ہے اور ان connections پر read-only queries چلاتا ہے جنہیں آپ خود اس کے لیے شامل کریں ([MCP](../MCP.md))۔
+- Two-factor codes اور passkeys کے ساتھ local accounts، یا OpenID Connect یا OpenShift کے ذریعے single sign-on، admin اور user roles اور audit log کے ساتھ۔
+- جہاں engine سپورٹ کرے وہاں admins کے لیے monitoring اور maintenance، اور seed connections جو پہلے sign-in پر ہی team کو اس کے databases دے دیتے ہیں ([seed connections](../SEED_CONNECTIONS.md))۔
 
-## <span dir="rtl">فوری شروعات</span>
+Studio جو کچھ کرتا ہے، شعبہ وار، وہ سب [docs/FEATURES.md](../FEATURES.md) میں ہے۔
+
+</div>
+
+<div dir="rtl" align="right">
+
+## فوری شروعات
+
+</div>
 
 ```bash
 docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 ```
 
-<span dir="rtl">http://localhost:3000 کھولیں اور `admin@libredb.org` کے طور پر اس password سے sign in کریں جو پہلی بار چلنے پر terminal میں پرنٹ ہوتا ہے۔</span>
-<span dir="rtl">Docker کے بغیر، Node.js 24 یا اس سے نئے version کے ساتھ، `npx @libredb/studio` یہی کام کرتا ہے۔</span>
+<div dir="rtl" align="right">
 
-> <span dir="rtl">اگر browser Studio تک localhost یا HTTPS کے علاوہ کسی اور پتے سے پہنچتا ہے (مثلاً LAN پر `http://192.168.x.x:3000`)، تو Studio کو HTTPS پر چلائیں، یا کسی بھروسہ مند network پر `AUTH_COOKIE_SECURE=false` set کریں۔</span>
-> <span dir="rtl">ان دونوں میں سے کسی کے بغیر browser session cookie کو رد کر دیتا ہے: health check کامیاب رہتا ہے، لیکن password سے sign-in ایک error کے ساتھ رک جاتا ہے جو یہی وجہ بتاتی ہے۔</span>
+http://localhost:3000 کھولیں اور `admin@libredb.org` کے طور پر اس password سے sign in کریں جو پہلی بار چلنے پر terminal میں پرنٹ ہوتا ہے۔
+Docker کے بغیر، Node.js 24 یا اس سے نئے version کے ساتھ، `npx @libredb/studio` یہی کام کرتا ہے۔
 
-<span dir="rtl">کچھ install کیے بغیر آزمانے کے لیے [app.libredb.org](https://app.libredb.org) کھولیں، جہاں single sign-on سے sign in ہوتا ہے، یا [trial.libredb.org](https://trial.libredb.org)، جہاں `admin@libredb.org` اور `Admin!2026` یا `user@libredb.org` اور `User!2026` سے sign in کریں۔</span>
+> اگر browser Studio تک localhost یا HTTPS کے علاوہ کسی اور پتے سے پہنچتا ہے (مثلاً LAN پر `http://192.168.x.x:3000`)، تو Studio کو HTTPS پر چلائیں، یا کسی بھروسہ مند network پر `AUTH_COOKIE_SECURE=false` set کریں۔
+> ان دونوں میں سے کسی کے بغیر browser session cookie کو رد کر دیتا ہے: health check کامیاب رہتا ہے، لیکن password سے sign-in ایک error کے ساتھ رک جاتا ہے جو یہی وجہ بتاتی ہے۔
 
-## <span dir="rtl">انسٹالیشن</span>
+کچھ install کیے بغیر آزمانے کے لیے [app.libredb.org](https://app.libredb.org) کھولیں، جہاں single sign-on سے sign in ہوتا ہے، یا [trial.libredb.org](https://trial.libredb.org)، جہاں `admin@libredb.org` اور `Admin!2026` یا `user@libredb.org` اور `User!2026` سے sign in کریں۔
+
+## انسٹالیشن
 
 | چینل | کمانڈ |
 | :--- | :--- |
@@ -83,29 +93,35 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 | ڈیسک ٹاپ ایپ | AppImage، Debian package یا FlatPark سے Flatpak، [ڈیسک ٹاپ گائیڈ](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark) میں |
 | VS Code ایکسٹینشن | `code --install-extension libredb.libredb-studio` |
 
-<span dir="rtl">ہر channel، اس کی configuration، image variants اور upgrades سمیت، [docs/DISTRIBUTION.md](../DISTRIBUTION.md) میں ہے۔</span>
-<span dir="rtl">Kubernetes پر [chart کے README](../../charts/libredb-studio/README.md) سے شروع کریں؛ OpenShift پر [docs/OPENSHIFT.md](../OPENSHIFT.md) سے؛ Rancher پر [docs/RANCHER.md](../RANCHER.md) سے۔</span>
-<span dir="rtl">Editor کو اپنی React app کے اندر رکھنے کے لیے npm سے `@libredb/studio` install کریں اور [docs/EMBEDDING.md](../EMBEDDING.md) پڑھیں۔</span>
+ہر channel، اس کی configuration، image variants اور upgrades سمیت، [docs/DISTRIBUTION.md](../DISTRIBUTION.md) میں ہے۔
+Kubernetes پر [chart کے README](../../charts/libredb-studio/README.md) سے شروع کریں؛ OpenShift پر [docs/OPENSHIFT.md](../OPENSHIFT.md) سے؛ Rancher پر [docs/RANCHER.md](../RANCHER.md) سے۔
+Editor کو اپنی React app کے اندر رکھنے کے لیے npm سے `@libredb/studio` install کریں اور [docs/EMBEDDING.md](../EMBEDDING.md) پڑھیں۔
 
-## <span dir="rtl">ایک کلک میں deploy</span>
+## ایک کلک میں deploy
+
+</div>
 
 [![Deploy to Koyeb](https://www.koyeb.com/static/images/deploy/button.svg)](https://app.koyeb.com/deploy?name=libredb-studio&type=docker&image=ghcr.io%2Flibredb%2Flibredb-studio%3Alatest&instance_type=free&regions=fra&instances_min=0&autoscaling_sleep_idle_delay=3900&env%5BADMIN_EMAIL%5D=admin%40libredb.org&env%5BJWT_SECRET%5D=set_a_real_secret&env%5BLLM_API_KEY%5D=your_GEMINI_API_KEY&env%5BLLM_MODEL%5D=gemini-2.5-flash&env%5BLLM_PROVIDER%5D=gemini&env%5BNEXT_PUBLIC_AUTH_PROVIDER%5D=local&env%5BSTORAGE_PROVIDER%5D=local&ports=3000%3Bhttp%3B%2F&hc_protocol%5B3000%5D=tcp&hc_grace_period%5B3000%5D=5&hc_interval%5B3000%5D=30&hc_restart_limit%5B3000%5D=3&hc_timeout%5B3000%5D=5&hc_path%5B3000%5D=%2F&hc_method%5B3000%5D=get)
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/libredb/libredb-studio)
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
 [![Deploy on ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=ghcr.io/libredb/libredb-studio:latest&port=3000)
 [![Deploy on Pethost](https://pethost.dev/button.svg)](https://console.pethost.dev/?template=libredb-studio)
 
-<span dir="rtl">ہر platform پہلی بار چلانے سے پہلے آپ سے کیا set کرواتا ہے، یہ [docs/DISTRIBUTION.md](../DISTRIBUTION.md#one-click-platforms) میں ہے۔</span>
+<div dir="rtl" align="right">
 
-## <span dir="rtl">سپورٹ شدہ engines</span>
+ہر platform پہلی بار چلانے سے پہلے آپ سے کیا set کرواتا ہے، یہ [docs/DISTRIBUTION.md](../DISTRIBUTION.md#one-click-platforms) میں ہے۔
 
-<span dir="rtl">ہر engine کے نام کے نیچے ایک چھوٹی سطر ان ہم آہنگ products کی فہرست دیتی ہے جن سے یہی provider جڑتا ہے۔</span>
+## سپورٹ شدہ engines
+
+ہر engine کے نام کے نیچے ایک چھوٹی سطر ان ہم آہنگ products کی فہرست دیتی ہے جن سے یہی provider جڑتا ہے۔
+
+</div>
 
 <!-- providers-start -->
 <!-- Generated by `bun run providers:docs` from the manifests of the bundled provider packages: edit a manifest, never this text. -->
@@ -127,7 +143,9 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
-## <span dir="rtl">دستاویزات</span>
+<div dir="rtl" align="right">
+
+## دستاویزات
 
 | موضوع | دستاویزات |
 | :--- | :--- |
@@ -139,21 +157,30 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | سیکیورٹی | [سیکیورٹی controls](../SECURITY.md)، [vulnerability کی اطلاع دینا](../../SECURITY.md) |
 | اندرونی ساخت | [آرکیٹیکچر](../ARCHITECTURE.md)، [API](../API_DOCS.md)، [provider packages](https://github.com/libredb/libredb-studio-plugins) |
 
-## <span dir="rtl">تعاون</span>
+## تعاون
 
-<span dir="rtl">[CONTRIBUTING.md](../../CONTRIBUTING.md) اور کسی [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue) سے شروع کریں؛ ہر issue بتاتا ہے کہ اس کے مکمل ہونے کی جانچ کیسے کی جائے۔</span>
-<span dir="rtl">ہر تبدیلی اپنے tests کے ساتھ شامل ہوتی ہے، اور جس کسی نے بھی کوئی تبدیلی کی ہے اس کا نام [CONTRIBUTORS.md](../../CONTRIBUTORS.md) میں درج ہے۔</span>
-<span dir="rtl">سوالات اور خیالات کا [Discussions](https://github.com/libredb/libredb-studio/discussions) میں خیرمقدم ہے۔</span>
+[CONTRIBUTING.md](../../CONTRIBUTING.md) اور کسی [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue) سے شروع کریں؛ ہر issue بتاتا ہے کہ اس کے مکمل ہونے کی جانچ کیسے کی جائے۔
+ہر تبدیلی اپنے tests کے ساتھ شامل ہوتی ہے، اور جس کسی نے بھی کوئی تبدیلی کی ہے اس کا نام [CONTRIBUTORS.md](../../CONTRIBUTORS.md) میں درج ہے۔
+سوالات اور خیالات کا [Discussions](https://github.com/libredb/libredb-studio/discussions) میں خیرمقدم ہے۔
 
-## <span dir="rtl">اسپانسرز</span>
+## اسپانسرز
 
-<span dir="rtl">LibreDB Studio مفت ہے، اور [اس کی sponsorship](https://github.com/sponsors/libredb) سے maintenance، fixes اور نئے providers کے اخراجات پورے ہوتے ہیں۔</span>
+LibreDB Studio مفت ہے، اور [اس کی sponsorship](https://github.com/sponsors/libredb) سے maintenance، fixes اور نئے providers کے اخراجات پورے ہوتے ہیں۔
 
-<span dir="rtl">Docker، BrowserStack اور Tailscale اپنے open source programs کے ذریعے اس project کی مدد کرتے ہیں؛ ہر ایک کیا فراہم کرتا ہے، یہ [libredb.org/supporters](https://libredb.org/supporters/) پر درج ہے۔</span>
+Docker، BrowserStack اور Tailscale اپنے open source programs کے ذریعے اس project کو چلانے کے اخراجات اٹھاتے ہیں، اور ان کی مکمل تفصیل [libredb.org/supporters](https://libredb.org/supporters/) پر درج ہے۔
+یہاں جگہ خریدی نہیں جا سکتی، اور ان میں سے کوئی بھی LibreDB Studio کی توثیق نہیں کرتا۔
 
-## <span dir="rtl">لائسنس</span>
+- [Docker](https://www.docker.com/community/open-source/): Docker-Sponsored Open Source program، جو Docker Hub سے image pull کرنے والے ہر شخص کے لیے pull rate limits ختم کر دیتا ہے۔
+- [BrowserStack](https://www.browserstack.com/open-source): Safari، پرانے WebKit اور mobile layout کے لیے اصلی browsers اور devices۔
+  یہ project BrowserStack کے ساتھ test کیا جاتا ہے۔
+- [Tailscale](https://tailscale.com/opensource): وہ private network جس کے ذریعے maintainers database test hosts کے ports کھولے بغیر ان تک پہنچتے ہیں۔
 
-<span dir="rtl">LibreDB Studio کا لائسنس MIT ہے ([LICENSE](../../LICENSE))؛ ایک dependency، `elkjs`، EPL-2.0 کے تحت ہے ([تیسرے فریق کے licenses](../THIRD_PARTY_LICENSES.md))۔</span>
+## لائسنس
 
-Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-<span dir="rtl">باقی تمام product names اپنے اپنے مالکان کے trademarks ہیں؛ LibreDB Studio کا ان سے کوئی تعلق نہیں، نہ ہی انہوں نے اس کی توثیق کی ہے، اور یہ ان کے products کے نام صرف یہ بتانے کے لیے لیتا ہے کہ یہ کن systems سے جڑتا ہے۔</span>
+LibreDB Studio کا لائسنس MIT ہے ([LICENSE](../../LICENSE))؛ ایک dependency، `elkjs`، EPL-2.0 کے تحت ہے ([تیسرے فریق کے licenses](../THIRD_PARTY_LICENSES.md))۔
+
+<span dir="ltr">Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.</span>
+LibreDB Studio کا The Apache Software Foundation، Broadcom یا یہاں مذکور کسی بھی product کے کسی دوسرے مالک سے کوئی تعلق نہیں، اور نہ ہی ان میں سے کسی نے اس کی توثیق کی ہے۔
+باقی تمام product names اپنے اپنے مالکان کے trademarks ہیں اور یہاں صرف یہ بتانے کے لیے لیے گئے ہیں کہ LibreDB Studio کن systems سے جڑتا ہے۔
+
+</div>

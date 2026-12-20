@@ -65,7 +65,8 @@ http://localhost:3000 을 열고, 첫 실행 시 터미널에 출력되는 비�
 Docker 없이 Node.js 24 이상만 있다면 `npx @libredb/studio`로 같은 작업을 할 수 있습니다.
 
 > 브라우저가 localhost나 HTTPS가 아닌 주소(예: LAN의 `http://192.168.x.x:3000`)로 Studio에 접속하는 경우, Studio를 HTTPS로 제공하거나 신뢰할 수 있는 네트워크에서 `AUTH_COOKIE_SECURE=false`를 설정하세요.
-> 둘 다 하지 않으면 브라우저가 세션 쿠키를 버립니다. 이때 상태 확인은 통과하지만, 비밀번호 로그인은 그 원인을 알려 주는 오류와 함께 중단됩니다.
+> 둘 중 어느 것도 하지 않으면 브라우저가 세션 쿠키를 버립니다.
+> 이때 상태 확인은 통과하지만, 비밀번호 로그인은 그 원인을 알려 주는 오류와 함께 중단됩니다.
 
 아무것도 설치하지 않고 사용해 보려면 싱글 사인온으로 로그인하는 [app.libredb.org](https://app.libredb.org)를 열거나, [trial.libredb.org](https://trial.libredb.org)에서 `admin@libredb.org`(비밀번호 `Admin!2026`) 또는 `user@libredb.org`(비밀번호 `User!2026`)로 로그인하세요.
 
@@ -94,7 +95,7 @@ Kubernetes에서는 [chart README](../../charts/libredb-studio/README.md)부터,
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -141,7 +142,8 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 ## 기여
 
-[CONTRIBUTING.md](../../CONTRIBUTING.md)와 [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue)부터 시작하세요. 각 이슈에는 완료 여부를 확인하는 방법이 적혀 있습니다.
+[CONTRIBUTING.md](../../CONTRIBUTING.md)와 [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue)부터 시작하세요.
+각 이슈에는 완료 여부를 확인하는 방법이 적혀 있습니다.
 모든 변경은 테스트와 함께 반영되며, 변경에 기여한 모든 사람의 이름은 [CONTRIBUTORS.md](../../CONTRIBUTORS.md)에 올라 있습니다.
 질문과 아이디어는 [Discussions](https://github.com/libredb/libredb-studio/discussions)에서 언제든 환영합니다.
 
@@ -149,11 +151,19 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 LibreDB Studio는 무료이며, [후원](https://github.com/sponsors/libredb)은 유지 보수, 버그 수정, 새로운 provider 개발에 쓰입니다.
 
-Docker, BrowserStack, Tailscale은 각자의 오픈 소스 프로그램을 통해 이 프로젝트를 지원하고 있으며, 각 지원 내용은 [libredb.org/supporters](https://libredb.org/supporters/)에서 확인할 수 있습니다.
+Docker, BrowserStack, Tailscale은 각자의 오픈 소스 프로그램을 통해 이 프로젝트의 운영 비용을 부담하고 있으며, 각 지원의 전체 내용은 [libredb.org/supporters](https://libredb.org/supporters/)에서 확인할 수 있습니다.
+이 자리는 돈으로 살 수 없으며, 이들 중 누구도 LibreDB Studio를 보증하지 않습니다.
+
+- [Docker](https://www.docker.com/community/open-source/): Docker Hub에서 이미지를 pull하는 모든 사용자의 pull 속도 제한을 없애 주는 Docker-Sponsored Open Source 프로그램입니다.
+- [BrowserStack](https://www.browserstack.com/open-source): Safari, 이전 버전의 WebKit, 모바일 레이아웃을 확인하기 위한 실제 브라우저와 기기입니다.
+  이 프로젝트는 BrowserStack으로 테스트됩니다.
+- [Tailscale](https://tailscale.com/opensource): 메인테이너가 포트를 노출하지 않고 데이터베이스 테스트 호스트에 접속하는 데 쓰는 사설 네트워크입니다.
 
 ## 라이선스
 
-LibreDB Studio는 MIT 라이선스로 배포됩니다([LICENSE](../../LICENSE)). 단, 의존성 중 하나인 `elkjs`는 EPL-2.0을 따릅니다([서드파티 라이선스](../THIRD_PARTY_LICENSES.md)).
+LibreDB Studio는 MIT 라이선스로 배포됩니다([LICENSE](../../LICENSE)).
+단, 의존성 중 하나인 `elkjs`는 EPL-2.0을 따릅니다([서드파티 라이선스](../THIRD_PARTY_LICENSES.md)).
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-그 밖의 모든 제품명은 각 소유자의 상표입니다. LibreDB Studio는 이들과 제휴 관계가 없고 이들의 보증을 받지도 않으며, 어떤 시스템에 연결되는지 밝히기 위해서만 해당 제품명을 사용합니다.
+LibreDB Studio는 The Apache Software Foundation, Broadcom을 비롯해 여기에 언급된 제품의 어떤 소유자와도 제휴 관계가 없으며 이들의 보증을 받지도 않습니다.
+그 밖의 모든 제품명은 각 소유자의 상표이며, LibreDB Studio가 어떤 시스템에 연결되는지 밝히기 위해서만 여기에 언급합니다.

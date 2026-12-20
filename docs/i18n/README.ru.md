@@ -44,14 +44,14 @@ LibreDB Studio указан в списках проекта PostgreSQL, а та
 
 ## Возможности
 
-- Подключения по TLS и через SSH-туннель там, где СУБД их поддерживает, с хранением в браузере или на сервере в SQLite или PostgreSQL ([хранение](../STORAGE.md)).
-- Редактор Monaco с автодополнением с учётом схемы, вкладками и сохранёнными запросами, а также наглядные планы EXPLAIN там, где СУБД их поддерживает.
-- Таблица результатов с виртуальной прокруткой, фильтрами по столбцам, сводной таблицей, диаграммами и экспортом в CSV, JSON или SQL, а также правка прямо в таблице там, где СУБД это поддерживает.
-- ER-диаграммы, сравнение схем с DDL для миграции и шкала времени снимков схемы там, где СУБД их поддерживает.
+- Подключения по TLS и через SSH-туннель там, где движок их поддерживает, с хранением в браузере или на сервере в SQLite или PostgreSQL ([хранение](../STORAGE.md)).
+- Редактор Monaco с автодополнением с учётом схемы, вкладками и сохранёнными запросами, а также наглядные планы EXPLAIN там, где движок их поддерживает.
+- Таблица результатов с виртуальной прокруткой, фильтрами по столбцам, сводной таблицей, диаграммами и экспортом в CSV, JSON или SQL, а также правка прямо в таблице там, где движок это поддерживает.
+- ER-диаграммы, сравнение схем с DDL для миграции и шкала времени снимков схемы там, где движок их поддерживает.
 - Агент базы данных только для чтения, который составляет запросы, читает результаты и пишет отчёт, утверждения которого ссылаются на эти результаты; работает с Gemini, OpenAI, Ollama или любой моделью, совместимой с OpenAI ([руководство по агенту](../AGENT_GUIDE.md)).
 - Сервер MCP, по умолчанию выключенный, через который ваш собственный ИИ-клиент читает схемы и выполняет запросы только на чтение к тем подключениям, которые вы для него явно откроете ([MCP](../MCP.md)).
 - Локальные учётные записи с двухфакторными кодами и ключами доступа (passkeys) или единый вход через OpenID Connect или OpenShift, с ролями администратора и пользователя и журналом аудита.
-- Мониторинг и обслуживание для администраторов там, где СУБД это поддерживает, и начальные подключения, которые дают команде её базы данных при первом входе ([начальные подключения](../SEED_CONNECTIONS.md)).
+- Мониторинг и обслуживание для администраторов там, где движок это поддерживает, и начальные подключения, которые дают команде её базы данных при первом входе ([начальные подключения](../SEED_CONNECTIONS.md)).
 
 Всё, что умеет Studio, по разделам описано в [docs/FEATURES.md](../FEATURES.md).
 
@@ -67,7 +67,7 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 > Если браузер открывает Studio не через localhost и не по HTTPS (например, по адресу `http://192.168.x.x:3000` в локальной сети), настройте для Studio HTTPS или, в доверенной сети, задайте `AUTH_COOKIE_SECURE=false`.
 > Без одного из этих вариантов браузер отбрасывает cookie сессии: проверка состояния проходит, но вход по паролю останавливается с ошибкой, которая сообщает об этом.
 
-Чтобы попробовать Studio без установки, откройте [app.libredb.org](https://app.libredb.org), где вход выполняется через единый вход, или [trial.libredb.org](https://trial.libredb.org), где можно войти как `admin@libredb.org` с паролем `Admin!2026` или как `user@libredb.org` с паролем `User!2026`.
+Чтобы попробовать Studio без установки, откройте [app.libredb.org](https://app.libredb.org), где используется единый вход, или [trial.libredb.org](https://trial.libredb.org), где можно войти как `admin@libredb.org` с паролем `Admin!2026` или как `user@libredb.org` с паролем `User!2026`.
 
 ## Установка
 
@@ -94,7 +94,7 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
 [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
 [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
-[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v5/apps/libredb-studio.yml)
 [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
 [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
 [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
@@ -103,9 +103,9 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 
 Что нужно задать на каждой платформе перед первым запуском, описано в [docs/DISTRIBUTION.md](../DISTRIBUTION.md#one-click-platforms).
 
-## Поддерживаемые СУБД
+## Поддерживаемые движки
 
-Под названием СУБД строкой мельче перечислены совместимые продукты, к которым подключается тот же провайдер.
+Под названием движка строкой мельче перечислены совместимые продукты, к которым подключается тот же провайдер.
 
 <!-- providers-start -->
 <!-- Generated by `bun run providers:docs` from the manifests of the bundled provider packages: edit a manifest, never this text. -->
@@ -149,11 +149,18 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 LibreDB Studio бесплатен, а [спонсорская поддержка](https://github.com/sponsors/libredb) оплачивает сопровождение, исправления и новые провайдеры.
 
-Docker, BrowserStack и Tailscale поддерживают проект через свои программы для open source; что покрывает каждая из них, описано на [libredb.org/supporters](https://libredb.org/supporters/).
+Docker, BrowserStack и Tailscale покрывают расходы на работу проекта через свои программы для open source, а полное описание каждой из них приведено на [libredb.org/supporters](https://libredb.org/supporters/).
+Место здесь нельзя купить, и ни одна из этих компаний не одобряет LibreDB Studio.
+
+- [Docker](https://www.docker.com/community/open-source/): программа Docker-Sponsored Open Source, которая снимает ограничения частоты загрузок для всех, кто скачивает образ из Docker Hub.
+- [BrowserStack](https://www.browserstack.com/open-source): реальные браузеры и устройства для проверки Safari, старых версий WebKit и мобильной вёрстки.
+  Этот проект тестируется с помощью BrowserStack.
+- [Tailscale](https://tailscale.com/opensource): частная сеть, через которую мейнтейнеры подключаются к тестовым серверам баз данных, не открывая их порты.
 
 ## Лицензия
 
 LibreDB Studio распространяется под лицензией MIT ([LICENSE](../../LICENSE)); одна зависимость, `elkjs`, распространяется под EPL-2.0 ([лицензии сторонних компонентов](../THIRD_PARTY_LICENSES.md)).
 
 Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
-Все остальные названия продуктов являются товарными знаками их владельцев; LibreDB Studio не аффилирован с ними и не одобрен ими, а их продукты называет только для того, чтобы указать, к каким системам подключается.
+LibreDB Studio не аффилирован с The Apache Software Foundation, Broadcom или любым другим владельцем упомянутого здесь продукта и не одобрен ими.
+Все остальные названия продуктов являются товарными знаками их владельцев и упоминаются здесь только для того, чтобы указать, к каким системам подключается LibreDB Studio.
