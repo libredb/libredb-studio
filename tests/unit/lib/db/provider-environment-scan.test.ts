@@ -155,10 +155,10 @@ const TOKEN_TRUST_READER = "src/lib/openshift-auth/http.ts";
  */
 const INSTALLER_CHILD = "src/lib/provider-install/installer-child.ts";
 const CA_PREFLIGHT = "src/lib/config/ca-bundle-preflight.ts";
-// The package open context hands the material to a package's `open` when the engine's declaration reads it,
-// as the legacy adapter's open hands it to a bundled engine, so it imports the reader.
 /** The TLS setting of Studio's own store connections, which reads the certificate files their URLs name with the reader. */
 const STORE_TLS = "src/lib/pg-ssl.ts";
+// The package open context hands the material to a package's `open` when the engine's declaration reads it,
+// as the legacy adapter's open hands it to a bundled engine, so it imports the reader.
 
 describe("control 3.44: the operator's CA bundle is read by core alone, and no provider reaches a module that reads it (FND-2 slice 4)", () => {
   test("the read detector finds NODE_EXTRA_CA_CERTS in a property, an element, a destructuring and the name as a string literal, and ignores a sentence that names it", () => {

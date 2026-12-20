@@ -10,7 +10,12 @@
  * Without `sslmode`, the host pg connects to decides, read with pg's own parser from the string pg gets: a local host
  * gets no TLS, any other host TLS without checks.
  *
- * A refusal names the variable and the fix, and never quotes the URL, which carries the password.
+ * Studio first removes what URL parsing removes from its input: leading and trailing control characters and blanks,
+ * and every tab and line break. It reads that string and hands pg the same, so a value read from a file with a trailing
+ * line break reads as written, and Studio and pg read one string.
+ *
+ * A refusal names the variable and the fix, and never quotes the URL, which carries the password: it quotes a key or
+ * an `sslmode` value only when that is a plain token.
  */
 import { createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -31,6 +36,8 @@ const ROOTCERT_MODES = new Set<string | undefined>(["require", "verify-ca", "ver
 const FILE_KEYS = ["sslrootcert", "sslcert", "sslkey"] as const;
 const READ_KEYS = new Set<string>(["sslmode", ...FILE_KEYS]);
 const TLS_KEYS_SENTENCE = "TLS is set with sslmode, sslrootcert, sslcert and sslkey only";
+/** A key or value a refusal may quote: anything else could hold part of a malformed URL's password or host. */
+const PLAIN_TOKEN = /^[A-Za-z0-9_-]{1,40}$/;
 
 const LOCAL_HOSTS = new Set([
   "localhost",
@@ -66,10 +73,20 @@ function querySpan(url: string): { start: number; end: number } | undefined {
   return { start: question + 1, end: hash === -1 ? url.length : hash };
 }
 
-export function pgConnection(variable: string, url: string): PgConnection {
+/** What URL parsing removes from its input: leading and trailing C0 controls and spaces, every tab and line break. */
+function asUrlParsingReads(url: string): string {
+  let start = 0;
+  let end = url.length;
+  while (start < end && url.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && url.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return url.slice(start, end).replace(/[\t\n\r]/g, "");
+}
+
+export function pgConnection(variable: string, written: string): PgConnection {
   const refuse = (reason: string): never => {
     throw new Error(`${variable} ${reason}`);
   };
+  const url = asUrlParsingReads(written);
 
   // Each `&`-separated part of the query, decoded as URL parsing decodes it; the parts Studio reads are taken out.
   const span = querySpan(url);
@@ -83,22 +100,26 @@ export function pgConnection(variable: string, url: string): PgConnection {
       read.set(entry[0], entry[1]);
       continue;
     }
-    if (entry !== undefined && isTlsKey(entry[0]))
-      refuse(`sets ${entry[0]}, which Studio does not take: ${TLS_KEYS_SENTENCE}`);
+    if (entry !== undefined && isTlsKey(entry[0])) {
+      const shown = PLAIN_TOKEN.test(entry[0]) ? entry[0] : "a TLS key";
+      refuse(`sets ${shown}, which Studio does not take: ${TLS_KEYS_SENTENCE}`);
+    }
     kept.push(part);
   }
 
   const mode = read.get("sslmode");
-  if (mode !== undefined && !MODES.has(mode))
-    refuse(`sets sslmode=${mode}, which Studio does not take: ${MODES_SENTENCE}`);
+  if (mode !== undefined && !MODES.has(mode)) {
+    const shown = PLAIN_TOKEN.test(mode) ? `sslmode=${mode}` : "an sslmode value";
+    refuse(`sets ${shown}, which Studio does not take: ${MODES_SENTENCE}`);
+  }
   const withoutMode = FILE_KEYS.find((key) => mode === undefined && read.has(key));
   if (withoutMode !== undefined) refuse(`sets ${withoutMode} without sslmode: add sslmode=verify-full`);
   const [rootcert, cert, key] = FILE_KEYS.map((name) => read.get(name));
   if (cert !== undefined && key === undefined) refuse("sets sslcert without sslkey");
   if (key !== undefined && cert === undefined) refuse("sets sslkey without sslcert");
   if (rootcert !== undefined && !ROOTCERT_MODES.has(mode)) {
-    const trust = mode === "verify-system" ? "trusts the runtime's store only" : "checks no certificate";
-    refuse(`sets sslrootcert with sslmode=${mode}, which ${trust}`);
+    const reason = mode === "verify-system" ? "takes no sslrootcert" : "checks no certificate";
+    refuse(`sets sslrootcert with sslmode=${mode}, which ${reason}`);
   }
   if (cert !== undefined && mode === "disable") refuse("sets sslcert with sslmode=disable, which opens no TLS");
 
@@ -108,14 +129,13 @@ export function pgConnection(variable: string, url: string): PgConnection {
       ? url
       : `${url.slice(0, span.start - 1)}${query === "" ? "" : `?${query}`}${url.slice(span.end)}`;
 
-  // pg's own reading of the string it gets: the host it connects to, and proof that it reads no TLS key.
+  // pg's own reading of the string it gets: the host it connects to.
   let parsed: ReturnType<typeof parse>;
   try {
     parsed = parse(connectionString);
   } catch {
     return refuse("is not a connection string pg can read");
   }
-  if (Object.keys(parsed).some(isTlsKey)) refuse(`holds a TLS key Studio cannot read: ${TLS_KEYS_SENTENCE}`);
 
   if (mode === undefined) {
     return { connectionString, ssl: isLocalHost(parsed.host ?? "") ? false : { rejectUnauthorized: false } };

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "pg-connection-string";
@@ -13,6 +14,7 @@ import { loadTlsFixtures } from "../../helpers/tls-fixtures";
  */
 const VARIABLE = "STORAGE_POSTGRES_URL";
 const PASSWORD = "s3cr3t-pw";
+const ROOT = join(import.meta.dir, "..", "..", "..");
 const FIXTURES = join(import.meta.dir, "..", "..", "fixtures", "tls");
 const CA_FILE = join(FIXTURES, "ca.crt");
 const CLIENT_CERT_FILE = join(FIXTURES, "client.crt");
@@ -163,7 +165,7 @@ describe("pgConnection", () => {
       ["sslmode=prefer", "sets sslmode=prefer, which Studio does not take"],
       ["sslmode=Require", "sets sslmode=Require, which Studio does not take"],
       ["sslmode=DISABLE", "sets sslmode=DISABLE, which Studio does not take"],
-      ["sslmode=", "sets sslmode=, which Studio does not take"],
+      ["sslmode=", "sets an sslmode value, which Studio does not take"],
       ["ssl=true", "sets ssl, which Studio does not take"],
       ["ssl=false", "sets ssl, which Studio does not take"],
       ["ssl=0", "sets ssl, which Studio does not take"],
@@ -186,14 +188,56 @@ describe("pgConnection", () => {
       [`sslmode=disable&sslcert=${CLIENT_CERT_FILE}&sslkey=/x`, "sets sslcert with sslmode=disable"],
       [`sslrootcert=${CA_FILE}`, "sets sslrootcert without sslmode"],
       [`sslcert=${CLIENT_CERT_FILE}&sslkey=/x`, "sets sslcert without sslmode"],
-      // URL parsing drops a tab, so pg would read this key as sslmode: the string pg gets is checked with pg's parser.
-      ["s\tslmode=disable", "holds a TLS key Studio cannot read"],
     ];
     for (const [query, reason] of refused) {
       const message = refusal(at("db.example.com", query));
       expect({ query, message }).toEqual({ query, message: expect.stringContaining(`${VARIABLE} ${reason}`) });
       expect(message).not.toContain(PASSWORD);
     }
+  });
+
+  test("a URL is read as URL parsing reads it, and pg gets that same string", () => {
+    // URL parsing drops leading and trailing blanks and control characters, and every tab and line break.
+    const cases: Array<[string, string]> = [
+      [`${at("db.example.com", "sslmode=require")}\n`, at("db.example.com", "sslmode=require")],
+      [`${at("db.example.com", "sslmode=verify-full")}\r\n`, at("db.example.com", "sslmode=verify-full")],
+      [`${at("db.example.com", "sslmode=require")} `, at("db.example.com", "sslmode=require")],
+      [
+        `${at("db.example.com", "application_name=x&sslmode=no-verify")}\n`,
+        at("db.example.com", "application_name=x&sslmode=no-verify"),
+      ],
+      [at("db.example.com", "ssl\tmode=disable"), at("db.example.com", "sslmode=disable")],
+      [" /var/run/postgresql app", "/var/run/postgresql app"],
+    ];
+    for (const [url, normalised] of cases) {
+      const connection = pgConnection(VARIABLE, url);
+      expect({ url, connection }).toEqual({ url, connection: pgConnection(VARIABLE, normalised) });
+      expect({ url, read: pgReads(connection.connectionString) }).toEqual({ url, read: pgReads(normalised) });
+    }
+  });
+
+  test("a refusal quotes a key or an sslmode value only when it is a plain token, so no part of the URL leaks", () => {
+    const refused: Array<[string, string]> = [
+      [
+        "postgresql://u:hunter?sslTail@db.example.com/app",
+        `${VARIABLE} sets a TLS key, which Studio does not take: TLS is set with sslmode, sslrootcert, sslcert and sslkey only`,
+      ],
+      [
+        "postgresql://u:pw@db.example.com/app?sslmode=prefer@hunter2",
+        `${VARIABLE} sets an sslmode value, which Studio does not take: use disable, require, verify-ca, verify-full, verify-system or no-verify`,
+      ],
+    ];
+    for (const [url, message] of refused) {
+      expect({ url, message: refusal(url) }).toEqual({ url, message });
+      expect(refusal(url)).not.toContain("hunter");
+      expect(refusal(url)).not.toContain("db.example.com");
+    }
+  });
+
+  test("sslrootcert with verify-system is refused because that mode takes no sslrootcert", () => {
+    expect(refusal(at("db.example.com", `sslmode=verify-system&sslrootcert=${CA_FILE}`))).toBe(
+      "STORAGE_POSTGRES_URL sets sslrootcert with sslmode=verify-system, which takes no sslrootcert",
+    );
   });
 
   test("a string pg cannot parse is refused naming the variable, never the password", () => {
@@ -250,5 +294,21 @@ describe("pgConnection", () => {
       expect({ query, message }).toEqual({ query, message: `${VARIABLE} ${reason}` });
       expect(message).not.toContain(PASSWORD);
     }
+  });
+});
+
+describe("the parser Studio reads the URL with", () => {
+  test("is the copy pg runs, and the server build loads one module instance of it for both", () => {
+    const fromRoot = createRequire(join(ROOT, "package.json"));
+    const fromPg = createRequire(fromRoot.resolve("pg"));
+    expect(realpathSync(fromRoot.resolve("pg-connection-string"))).toBe(
+      realpathSync(fromPg.resolve("pg-connection-string")),
+    );
+
+    const externals = /serverExternalPackages:\s*\[([^\]]*)\]/.exec(
+      readFileSync(join(ROOT, "next.config.ts"), "utf8"),
+    )?.[1];
+    expect(externals).toContain('"pg"');
+    expect(externals).toContain('"pg-connection-string"');
   });
 });

@@ -221,6 +221,8 @@ const nextConfig: NextConfig = {
   // These packages will be loaded from node_modules at runtime
   serverExternalPackages: [
     "pg",
+    // External beside pg, so the parser src/lib/pg-ssl.ts reads a URL with is the one module instance pg runs.
+    "pg-connection-string",
     "better-sqlite3",
     "ssh2",
     // The provider loader stays external so that instrumentation and every route share one module and one registry,

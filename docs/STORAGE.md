@@ -90,15 +90,17 @@ Studio alone decides the TLS of this connection from the URL's `sslmode`, `sslro
 |---|---|---|---|
 | `disable` | No | Not checked | None |
 | `require`, `verify-ca`, `verify-full` | Required | Both checked | The runtime's roots plus `NODE_EXTRA_CA_CERTS`, or only the `sslrootcert` file when the URL names one |
-| `verify-system` | Required | Both checked | The runtime's store only |
+| `verify-system` | Required | Both checked | The runtime's roots plus `NODE_EXTRA_CA_CERTS`; `sslrootcert` is refused |
 | `no-verify` | Required | Not checked | None |
 | not set | None for a local host, required for any other | Not checked | None |
 
 A local host is `localhost`, `127.x`, `::1`, Docker's host names such as `host.docker.internal`, or a unix socket.
 `sslcert` and `sslkey` name a client certificate and its key, and go together.
+Studio reads the URL as URL parsing does, dropping leading and trailing blanks and every tab and line break, so a value read from a file with a trailing line break reads as written.
 
 Studio refuses to start on any other TLS setting in the URL, and names the variable and the fix.
-That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl`, `uselibpqcompat`, `requiressl`, a key given twice, a file key without `sslmode`, `sslrootcert` with `disable`, `no-verify` or `verify-system`, and a file that cannot be read or holds no PEM certificate or key.
+That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl` in any letter case, `uselibpqcompat` and `requiressl` in any letter case, one of the four keys given twice, a file key without `sslmode`, `sslcert` without `sslkey` or the reverse, `sslrootcert` with `disable`, `no-verify` or `verify-system`, `sslcert` with `disable`, an empty file value, and a file that cannot be read or holds no PEM certificate or key.
+A URL the driver cannot parse stops the boot too.
 
 A compose file with its own database:
 

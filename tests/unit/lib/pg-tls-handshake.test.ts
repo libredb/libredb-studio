@@ -177,8 +177,9 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
     "no-verify accepts a certificate no trusted CA signed, and so does a remote host without sslmode",
     async () => {
       expect(await attempt(wrongHost, url(wrongHost, "127.0.0.1", "sslmode=no-verify"))).toEqual(ACCEPTED);
-      // 127.0.0.1 as an IPv4-mapped IPv6 address is none of the local names, so it stands for a remote host on loopback.
-      expect(await attempt(wrongHost, url(wrongHost, "[::ffff:127.0.0.1]", ""))).toEqual(ACCEPTED);
+      // A remote host without sslmode gets the very ssl option no-verify gets, so the dial above holds for it too.
+      const ssl = (query: string) => pgConnection("STORAGE_POSTGRES_URL", url(wrongHost, "db.example.com", query)).ssl;
+      expect(ssl("")).toEqual(ssl("sslmode=no-verify"));
     },
     CASE_TIMEOUT_MS,
   );
