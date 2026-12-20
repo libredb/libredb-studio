@@ -56,7 +56,7 @@ It is recorded per drive: a run resumed after the configuration changed holds tw
 ```
 
 `measuredAgainst` records the environment of the measurement: `turnTimeoutMs`, a `protocol` sentence, and the `defaults` your Studio was running.
-Studio does not use it, but when the block is present it must hold `turnTimeoutMs` and `protocol`, or the whole document is ignored.
+Studio does not use it, but when the block is present it must hold `turnTimeoutMs`, `protocol` and a `defaults` object, which may be empty, or the whole document is ignored.
 Write it so the numbers can be compared with anyone else's.
 
 Each entry in `models` needs an `id` and a `measured` sentence, and states only the settings it measured.
@@ -101,7 +101,7 @@ A stated value still wins: a `0` or a `false` you write is a measurement, and St
 ## The rules
 
 An entry replaces the shipped entry for that model whole.
-Re-stating a measured model with one setting drops the others to the compiled defaults, not to the shipped entry's values, and drops these two to `1` and `true`.
+Re-stating a measured model with one setting drops the others to the compiled defaults, not to the shipped entry's values, and drops `planStatementRetries` and `retryUnreadStop` to `1` and `true`.
 
 A key this Studio does not implement is applied around and listed in `ignoredKeys`, so a document written for a newer Studio keeps working on an older one.
 
