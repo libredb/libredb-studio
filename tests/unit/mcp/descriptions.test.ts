@@ -239,6 +239,15 @@ describe("the instructions", () => {
     expect(MCP_INSTRUCTIONS).not.toContain("run SQL with run_read_query");
   });
 
+  test("name the user's own ticked connections beside the opted-in ones, and an empty list as neither (#3632)", () => {
+    expect(MCP_INSTRUCTIONS).toContain(
+      "filtered by the role your token carries, and, where the operator allows it, the connections you keep in Studio and ticked for MCP.",
+    );
+    expect(MCP_INSTRUCTIONS).toContain(
+      "An empty connection list means no connection is opted in for your role and none of yours is ticked for MCP.",
+    );
+  });
+
   test("reach a legacy client in the InitializeResult", async () => {
     const initialize = {
       jsonrpc: "2.0",
