@@ -50,7 +50,11 @@ import {
 import { accountAllowsRun } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
-import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import {
+  OwnConnectionsUnreadableError,
+  resolveServedConnection,
+  SeedConnectionError,
+} from "@/lib/seed/resolve-connection";
 import type { QueryResult } from "@/lib/types";
 import { languageNoLongerGrantedSentence, workflowAvailability } from "./agent-manifest";
 import { AgentRunDeadline } from "./deadline";
@@ -478,6 +482,9 @@ function classifyDriveFailure(error: unknown): AgentRunFailureReason {
   // bundle. The SDK's errors are the ones that arrive in duplicate.
   // Before the rule below, which its class extends: the run's own connection was changed under it, not removed.
   if (error instanceof RunConnectionChangedError) return "connection-changed";
+  // The same: the store of a user's own connections could not be read, which says nothing of the connection, so the
+  // reader is sent to the server log, where the read wrote the cause.
+  if (error instanceof OwnConnectionsUnreadableError) return "internal";
   if (error instanceof SeedConnectionError) return "connection-unresolvable";
 
   // A connection whose type names no provider (FND-1) is the seed entry's fault, not the

@@ -40,6 +40,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
 import * as realLocalAccounts from "@/lib/local-accounts";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
+import { OWN_CONNECTIONS_UNREADABLE_MESSAGE } from "@/lib/own-connections/sentences";
 
 // PostgreSQL is served from its provider package (#3177) with its function table, as boot admits it: the run reads its
 // record, and its package's declarations stand for the engine's capabilities and labels.
@@ -1072,6 +1073,35 @@ describe("driveAgentRun on an own: connection", () => {
     }
 
     expect(investigationCalls.map((call) => call.runId)).toEqual(edits.map((_, index) => `arun_own_edit_${index}`));
+  });
+
+  /*
+    The store holding the account and the connection could not be read: the run ends, since no drive retries a failure
+    before its session opens, as internal, whose sentence sends the reader to the server log where the cause was
+    written. Not as connection-unresolvable, which tells the owner the connection no longer resolves while it is still
+    stored.
+  */
+  test("a store that cannot be read at a drive ends an own: run as internal under oidc sign-in", async () => {
+    await openOwnRun("arun_own_store_down");
+    mockResolveConnection.mockImplementation(async () => {
+      throw new realResolveConnection.OwnConnectionsUnreadableError();
+    });
+
+    await expect(driveAgentRun("arun_own_store_down")).rejects.toThrow(OWN_CONNECTIONS_UNREADABLE_MESSAGE);
+
+    expect(await finishedEvent("arun_own_store_down")).toMatchObject({ status: "failed", reason: "internal" });
+  });
+
+  test("a store that cannot be read at a drive ends an own: run as internal under local sign-in", async () => {
+    await openOwnRun("arun_own_accounts_down");
+    mockAccountAllowsRun.mockImplementation(async () => {
+      throw new Error("SQLITE_BUSY");
+    });
+
+    await expect(driveAgentRun("arun_own_accounts_down")).rejects.toThrow("SQLITE_BUSY");
+
+    expect(await finishedEvent("arun_own_accounts_down")).toMatchObject({ status: "failed", reason: "internal" });
+    expect(mockResolveConnection).not.toHaveBeenCalled();
   });
 
   test("a seed run reads no account and compares no identity", async () => {

@@ -16,7 +16,12 @@ import {
   ownSecretUnreadableSentence,
 } from "@/lib/own-connections/sentences";
 import * as credentialResolver from "@/lib/seed/credential-resolver";
-import { type ConnectionBody, resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import {
+  type ConnectionBody,
+  OwnConnectionsUnreadableError,
+  resolveServedConnection,
+  SeedConnectionError,
+} from "@/lib/seed/resolve-connection";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as storageFactory from "@/lib/storage/factory";
 import { type DatabaseConnection, LITERAL_SEED_FILE, OPERATOR_SEED } from "@/lib/types";
@@ -254,6 +259,8 @@ describe("the stored resolve of an own: id", () => {
       const error = await refusal({ connectionId: "own:c1" }, session("ada@example.com"));
 
       expect([error.statusCode, error.message]).toEqual([503, OWN_CONNECTIONS_UNREADABLE_MESSAGE]);
+      // Its own class, which a run records as internal rather than as a connection that no longer resolves.
+      expect(error).toBeInstanceOf(OwnConnectionsUnreadableError);
       expect(logged.mock.calls.some((call) => call[1] === cause)).toBe(true);
     } finally {
       read.mockRestore();
