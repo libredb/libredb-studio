@@ -1401,6 +1401,24 @@ describe("useStorageSync", () => {
       expect(puts(fetchMock)).toHaveLength(1);
     });
 
+    // The flush's own push is the one refused into a hold: it answers that push's message, and the hold stands after it.
+    test("flush whose own push is refused into a hold answers that push's message", async () => {
+      const fetchMock = setupFlush({
+        "/api/storage/connections": {
+          ok: false,
+          status: 409,
+          json: { error: "Waits for confirmation", code: "STORAGE_OWNER_PENDING" },
+        },
+      });
+      const { result } = renderHook(() => useStorageSync());
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+
+      change("connections");
+      expect(await flushOf(result)).toEqual({ ok: false, error: "Waits for confirmation" });
+      expect(puts(fetchMock)).toHaveLength(1);
+      expect(result.current.hold).toEqual({ reason: "pending", legacyKeys: [] });
+    });
+
     test("flush before the owner read answers holds as an unread copy does and sends nothing", async () => {
       let answerOwner: () => void = () => {};
       const fetchMock = setupFlush({

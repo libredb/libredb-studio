@@ -1089,6 +1089,26 @@ describe("driveAgentRun on an own: connection", () => {
     expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_string");
   });
 
+  // A run recorded with no identity has none to match: it is refused as changed rather than driven on whatever the
+  // connection is now.
+  test("an own: run recorded without a connection identity is refused as changed", async () => {
+    await (await getAgentRunService()).start({
+      mode: "agent",
+      actor: ACTOR,
+      connectionId: "own:c1",
+      objective: "why is checkout slow",
+      runId: "arun_own_unrecorded",
+    });
+    mockResolveConnection.mockImplementation(async () => OWN);
+
+    await expect(driveAgentRun("arun_own_unrecorded")).rejects.toThrow(
+      "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.",
+    );
+
+    expect(await finishedEvent("arun_own_unrecorded")).toMatchObject({ status: "failed", reason: "connection-changed" });
+    expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_unrecorded");
+  });
+
   test("a new password, a new name or a new colour keeps an own: run going", async () => {
     const edits = [{ password: ["second", "secret"].join("-") }, { name: "Renamed" }, { color: "#445566" }] as const;
     for (const [index, edit] of edits.entries()) {
