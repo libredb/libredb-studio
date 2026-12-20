@@ -31,9 +31,11 @@ Comment on the issue to claim it before you start; a claim with no activity for 
 A claim is a courtesy, not a lock: work already in flight when it was posted is not queue-jumping, a pull request already delivered is reviewed on its merits, and whoever does not land the change is offered the nearest open issue, with a review of the other pull request credited like code.
 Maintainers paste the footer of a curated issue from [`.github/curated-issue-footer.md`](.github/curated-issue-footer.md) rather than retyping it.
 
-1. **Start from an issue.** Open one or comment on an existing one before you write code, and reference it from the pull request (`Closes #123`).
+1. **Start from an issue.**
+   Open one or comment on an existing one before you write code, and reference it from the pull request (`Closes #123`).
 2. **Fork the repository** and branch from `main`.
-3. **Write the failing test first, then the change.** Every change to executable lines lands with its tests in the same pull request: the required `Unit & Integration Tests` check fails on any line of `src/` that does not run, unless `scripts/coverage-accepted-lines.json` names it ([docs/TOOLCHAIN.md, "Coverage measurement"](docs/TOOLCHAIN.md#coverage-measurement)).
+3. **Write the failing test first, then the change.**
+   Every change to executable lines lands with its tests in the same pull request: the required `Unit & Integration Tests` check fails on any line of `src/` that does not run, unless `scripts/coverage-accepted-lines.json` names it ([docs/TOOLCHAIN.md, "Coverage measurement"](docs/TOOLCHAIN.md#coverage-measurement)).
    Run the tests with `bun run test`, or one file with `bun tests/run-tests.ts tests/unit/x.test.ts`, never with bare `bun test` over a directory ([docs/TOOLCHAIN.md, "Tests"](docs/TOOLCHAIN.md#tests)).
 4. **Run the local gate** that [AGENTS.md, "Before you finish"](AGENTS.md#before-you-finish) gives, as far as your environment supports it.
 

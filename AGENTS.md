@@ -95,7 +95,7 @@ Change these only through their generator, then commit the output; a check or te
 - Required checks: `Lint, Typecheck and Build`, `Unit & Integration Tests`, `Secret Scan`, `Engine Smoke - Build Payload` and `Out-of-tree Provider Acceptance`.
 - On a pull request `ci.yml` runs only the jobs behind four of those checks plus Helm Chart Lint (`Secret Scan` is `security-scan.yml`); the other jobs run on push to `main`, or on a branch with `gh workflow run ci.yml --ref <branch>`.
 - A `package.json` version bump also commits `bun run chart:bump` and `make -C operator bundle`; tag only once both are on `main`.
-- A change to a packaged file under `charts/libredb-studio/` raises `Chart.yaml` `version` by hand when the current one is released, and the README `--version` examples with it ([CONTRIBUTING.md](CONTRIBUTING.md#helm-chart-changes)).
+- A change to a packaged file under `charts/libredb-studio/` raises `Chart.yaml` `version` by hand when the current one is released ([CONTRIBUTING.md](CONTRIBUTING.md#helm-chart-changes)).
   `bun run chart:bump` then regenerates the operator's copy under `operator/helm-charts/libredb-studio/` (never edit that copy), `bun run chart:check` holds it, and `helm dependency build charts/libredb-studio && helm lint charts/libredb-studio --strict` must pass.
 - Product tags are bare semver on `main` with no `v` prefix; the chart uses `libredb-studio-<chart version>` and the extension `vscode-extension-<version>`, so `git tag | tail` is not the latest release ([docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)); the `v`-prefixed tags below 0.9.28 are frozen history.
 - A release follows [.claude/skills/cut-release/SKILL.md](.claude/skills/cut-release/SKILL.md), started by the maintainer and never improvised.

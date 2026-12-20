@@ -189,7 +189,7 @@ deploy/digitalocean/droplet/scripts/90-cleanup.sh
 deploy/digitalocean/droplet/scripts/99-img-check.sh
 
 # Local output if you add report/output flags to the security scanner commands
-# yourself - the gitleaks command in CONTRIBUTING.md prints to stdout and
+# yourself - the gitleaks command in CONTRIBUTING.md prints to the terminal and
 # writes nothing by default. CI writes its reports to RUNNER_TEMP.
 /gitleaks-report.json
 /trivy-report.json
