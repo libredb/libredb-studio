@@ -21,8 +21,7 @@ import ts from "@typescript/typescript6";
  * syntactic and keyed on names (`error`, `refusal`, `warnings`, `logger.error`, `createErrorResponse`); a provider
  * text carried under another name escapes it, which tests/security/provider-text-scrub.test.ts catches by behaviour.
  * Every log line of the provider factory that renders a value the code around it caught renders it through
- * `withholdProviderError`, or is classified as rendering no provider text (`FACTORY_LOG_NOT_PROVIDER_TEXT`); which scrub
- * it is given is held by behaviour, in tests/isolated/factory.test.ts.
+ * `withholdProviderError`, or is classified as rendering no provider text (`FACTORY_LOG_NOT_PROVIDER_TEXT`).
  *
  * Who wrote a refusal, held by class.
  *
