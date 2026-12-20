@@ -27,6 +27,7 @@ import { registerWorkspaceSync } from "@/lib/storage/sign-out";
 import type { SessionOwnerState } from "@/lib/storage/session-owner";
 import { readSignedInOwner, readStorageOwnerState } from "@/lib/storage/workspace-owner";
 import { logger } from "@/lib/logger";
+import { storageHoldSentence } from "@/components/studio/StorageOwnerNotice";
 
 const DEBOUNCE_MS = 500;
 /** First retry delay after a failed push or owner read; doubles per consecutive failure. */
@@ -67,6 +68,12 @@ export interface StorageHold {
   legacyKeys: string[];
 }
 
+/** Whether the server took every change this browser holds for it (`flush`), or the error that kept one back. */
+export type StorageFlushResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+/** How the copy is held before the first owner read answers: as an unread one is, since nothing was read yet. */
+const UNREAD_HOLD: StorageHold = { reason: "unread", legacyKeys: [] };
+
 export interface StorageSyncState {
   isServerMode: boolean;
   isSyncing: boolean;
@@ -78,6 +85,12 @@ export interface StorageSyncState {
   refusedKeys: string[];
   /** Asks the server again whether the copy is still held, and reloads the page when only a load can end the hold. */
   checkHold: () => Promise<void>;
+  /**
+   * Pushes every pending change now, after the push in flight, and answers once the server took each one or with the
+   * error of the push that failed. Outside server mode it sends nothing; while the copy is held it sends nothing and
+   * answers the hold. A start on a user's own connection awaits it, so the server opens the copy the browser shows.
+   */
+  flush: () => Promise<StorageFlushResult>;
 }
 
 /**
@@ -138,6 +151,8 @@ export function useStorageSync(): StorageSyncState {
    * as `asking`, since until that answer a push could replace rows that are about to come back.
    */
   const holdRef = useRef<StorageHold["reason"] | "asking" | null>("asking");
+  /** The hold the notice shows, for the answer of a flush while `holdRef` is set. */
+  const shownHoldRef = useRef<StorageHold>(UNREAD_HOLD);
   /**
    * Whether this hook is still mounted. A push that is in flight when the user
    * navigates away resolves AFTER teardown, and the failure branch would arm a
@@ -171,6 +186,7 @@ export function useStorageSync(): StorageSyncState {
   const holdCopy = useCallback(
     (next: StorageHold) => {
       holdRef.current = next.reason;
+      shownHoldRef.current = next;
       clearTimers();
       recordOwnerRefusal(next.reason === "unread" ? null : next.reason);
       // Named in the copy, so a reload that does not replace the copy pushes them.
@@ -187,7 +203,8 @@ export function useStorageSync(): StorageSyncState {
 
   // ── Push pending collections ──
   const pushPending = useCallback(
-    async (includeBlocked = false) => {
+    /** Answers the message of the first push that failed, or null when the server took every one. */
+    async (includeBlocked = false): Promise<string | null> => {
       // Declared inside the flush rather than as its own `useCallback`: it has
       // exactly one caller, and hoisting it only bought this memo a dependency
       // that could never change. It closes over nothing but refs, module-level
@@ -226,7 +243,7 @@ export function useStorageSync(): StorageSyncState {
 
       const queued = Array.from(pendingCollectionsRef.current);
       const collections = queued.filter((col) => includeBlocked || !blockedCollectionsRef.current.has(col));
-      if (collections.length === 0) return;
+      if (collections.length === 0) return null;
       for (const col of collections) pendingCollectionsRef.current.delete(col);
 
       setIsSyncing(true);
@@ -251,7 +268,7 @@ export function useStorageSync(): StorageSyncState {
           // A sign-in in another tab made the offer after this page was ready.
           for (const [col] of failed) pendingCollectionsRef.current.add(col);
           holdCopy({ reason: refusal, legacyKeys: [] });
-          return;
+          return failed[0][1].message;
         }
         const retryFailures = failed.filter(([, outcome]) => outcome.retry);
         const blockedFailures = failed.filter(([, outcome]) => !outcome.retry);
@@ -277,6 +294,7 @@ export function useStorageSync(): StorageSyncState {
         } else {
           retryDelayRef.current = RETRY_BASE_MS;
         }
+        return shownFailure === undefined ? null : shownFailure[1].message;
       } finally {
         setIsSyncing(false);
       }
@@ -322,6 +340,18 @@ export function useStorageSync(): StorageSyncState {
     },
     [flushPending],
   );
+
+  // ── Flush now: a start on a user's own connection waits for the server to take the copy ──
+  const flush = useCallback(async (): Promise<StorageFlushResult> => {
+    if (!serverModeRef.current) return { ok: true };
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    await inFlightRef.current;
+    // Read after the push in flight, which can be refused into a hold.
+    if (holdRef.current !== null) return { ok: false, error: storageHoldSentence(shownHoldRef.current) };
+    // Refused collections included: a start may not run on a copy the server refused.
+    const failure = await pushPending(true);
+    return failure === null ? { ok: true } : { ok: false, error: failure };
+  }, [pushPending]);
 
   // ── Pull all data from server → localStorage ──
   /**
@@ -608,7 +638,7 @@ export function useStorageSync(): StorageSyncState {
     return () => window.removeEventListener("libredb-storage-change", handleStorageChange);
   }, [isServerMode, schedulePush]);
 
-  return { isServerMode, isSyncing, isReady, lastSyncedAt, syncError, hold, refusedKeys, checkHold };
+  return { isServerMode, isSyncing, isReady, lastSyncedAt, syncError, hold, refusedKeys, checkHold, flush };
 }
 
 // ── Helpers ──

@@ -33,6 +33,12 @@ function holdText({ reason, legacyKeys }: StorageHold): { title: string; text: s
   }
 }
 
+/** What the notice says of a hold, title and text, as one paragraph: what a flush on hold answers (`useStorageSync`). */
+export function storageHoldSentence(hold: StorageHold): string {
+  const { title, text } = holdText(hold);
+  return `${title} ${text}`;
+}
+
 /**
  * Why the editor works on this browser's copy alone (`useStorageSync`'s `hold`), with a way to ask again, and the one
  * line for an earlier key that went to another account. Each is a live region, so a screen reader hears it arrive.
