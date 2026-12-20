@@ -561,8 +561,8 @@ jobs:
     # publishes the release before dispatching docker-build-push.yml, so the
     # image does not exist while the release can still receive assets, and
     # immutable releases freeze the set at publish time. security-scan.yml
-    # generates the image SBOM daily instead, and SECURITY.md documents the
-    # one-command regeneration from the immutable digest.
+    # generates the image SBOM daily instead, and docs/DISTRIBUTION.md documents
+    # the one-command regeneration from the immutable digest.
     needs: [guard, draft]
     runs-on: ubuntu-latest
     timeout-minutes: 15

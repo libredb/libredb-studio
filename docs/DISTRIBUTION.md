@@ -435,6 +435,56 @@ The build then holds the payload root to exactly the entries above ([`scripts/li
 Download URL pattern:
 `https://github.com/libredb/libredb-studio/releases/download/<version>/<artifact>`.
 
+## Software bill of materials
+
+Every release carries `libredb-studio-<version>.cdx.json`, a CycloneDX 1.7 SBOM of the production dependency closure, attached as a release asset and signed with a GitHub build-provenance attestation.
+It covers all three ecosystems the release is built from, npm, Go and Rust, and so describes the dependency closure of the npm package, the standalone tarballs, the Windows zip, the `.deb` and `.rpm` packages, the snap, the AppImage and the desktop package alike.
+
+It does **not** describe the pinned Node.js runtime that `packaging/linux/fetch-node.sh` and `packaging/windows/fetch-node.sh` download and bundle into every one of those artefacts except the npm package.
+That runtime is the largest single binary in most of them, it is fetched by a shell script rather than resolved from a lockfile, and the SBOM's only `node`-named component is `pkg:npm/@types/node`, a type-declarations package with no relationship to the runtime that ships.
+This is a known gap.
+Until the SBOM covers it, the component is described by hand below, so a reader can still answer "which Node.js is inside, and where did it come from".
+
+### Bundled Node.js runtime
+
+Maintained by hand, read from the two fetch scripts.
+`bun run test` fails if this table drifts from them.
+
+| | |
+| --- | --- |
+| Component | Node.js |
+| Version | **24.18.0** (Krypton LTS) |
+| Upstream | <https://nodejs.org/dist/v24.18.0/> |
+| Linux artefacts | `node-v24.18.0-linux-x64.tar.xz`, `node-v24.18.0-linux-arm64.tar.xz` |
+| Windows artefact | `node-v24.18.0-win-x64.zip` |
+| Fetched by | `packaging/linux/fetch-node.sh`, `packaging/windows/fetch-node.sh` |
+| Integrity | sha256, pinned in-repo in those scripts and verified after download |
+| Licence | MIT (Node.js), plus the licences of its own bundled dependencies |
+| Ships in | standalone tarballs, Windows zip, `.deb`, `.rpm`, snap, AppImage, desktop |
+| Does not ship in | the npm package, which uses the host's Node.js |
+
+The digests are pinned in the scripts rather than taken from the `SHASUMS256.txt` served alongside the download, so a compromised origin cannot supply a tampered tarball together with a matching checksum file.
+The version and the digests move together when the pin is bumped; `package.json`'s `engines.node` floor (`>=24.0.0`) is the lower bound the pin must stay at or above.
+
+Verify the SBOM:
+
+```bash
+gh attestation verify libredb-studio-<version>.cdx.json --repo libredb/libredb-studio
+```
+
+### Container image
+
+The container image is not covered by that document, because the image is built after the release is published and this project's releases are immutable.
+Its SBOM is generated daily from the published image, and you can regenerate it yourself from any digest at any time.
+A tag such as `:0.9.67` is mutable, it resolves to whatever manifest it currently points at, so resolve it to the immutable digest first:
+
+```bash
+digest=$(docker buildx imagetools inspect ghcr.io/libredb/libredb-studio:0.9.67 --format '{{json .Manifest.Digest}}' | tr -d '"')
+trivy image --format cyclonedx --scanners license \
+  --output libredb-studio-image.cdx.json \
+  "ghcr.io/libredb/libredb-studio@$digest"
+```
+
 ## Docker
 
 `ghcr.io/libredb/libredb-studio` is the canonical image (no pull rate limits). Docker Hub

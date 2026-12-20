@@ -5,9 +5,9 @@ names the file that enforces it and the test that fails when it breaks; `bun run
 runs in CI and fails the build when a row points at something that does not exist, or does not run,
 or when a security test exists that no row accounts for, or when the page links an engine's own file or test.
 
-For **reporting a vulnerability**, the disclosure timeline, supply-chain details and the SBOM, see
-[SECURITY.md](../SECURITY.md) in the repository root. This page is the inventory; that one is the
-policy.
+For **reporting a vulnerability** and the disclosure timeline, see [SECURITY.md](../SECURITY.md) in the repository root.
+This page is the inventory; that one is the policy.
+The SBOM and the bundled Node.js runtime are described in [DISTRIBUTION.md](DISTRIBUTION.md#software-bill-of-materials).
 
 ## Scope
 
@@ -34,7 +34,7 @@ A control that left this table keeps its number retired: numbers are not reused.
 | 0.1 | LLM output never becomes an HTML string; the renderer builds React elements | Implemented | [`src/components/DatabaseDocs.tsx`](../src/components/DatabaseDocs.tsx) | [`tests/security/xss-sinks.test.tsx`](../tests/security/xss-sinks.test.tsx) |
 | 0.2 | No remote origin can be fetched through the image optimizer | Implemented | [`next.config.ts`](../next.config.ts) | [`tests/security/image-proxy.test.ts`](../tests/security/image-proxy.test.ts) |
 | 0.3 | Every route that reaches a database or an LLM verifies its caller in its own handler: a user session, or for the MCP endpoint a server-minted scoped bearer token of its own; in governance mode the MCP endpoint and every agent route answer as with MCP and the agent switched off, whatever the environment says, because this version runs neither under governance | Implemented | [`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts), [`src/lib/mcp/bearer.ts`](../src/lib/mcp/bearer.ts), [`src/lib/mcp/token.ts`](../src/lib/mcp/token.ts), [`src/app/api/mcp/route.ts`](../src/app/api/mcp/route.ts), [`src/lib/mcp/config.ts`](../src/lib/mcp/config.ts), [`src/lib/agent/config.ts`](../src/lib/agent/config.ts) | [`tests/security/route-auth.test.ts`](../tests/security/route-auth.test.ts), [`tests/security/mcp-auth.test.ts`](../tests/security/mcp-auth.test.ts), [`tests/security/governance-holds.test.ts`](../tests/security/governance-holds.test.ts) |
-| 0.4 | The security policy states only what the code does | Implemented | [`SECURITY.md`](../SECURITY.md) | [`tests/unit/security-check.test.ts`](../tests/unit/security-check.test.ts) |
+| 0.4 | The root security policy is the reporting policy and nothing else: its headings are exactly the policy sections, so no feature claim can grow back into it | Implemented | [`SECURITY.md`](../SECURITY.md) | [`tests/security/vulnerability-disclosure.test.ts`](../tests/security/vulnerability-disclosure.test.ts) |
 | 0.5 | A published reporting channel with a stated response time | Implemented | [`SECURITY.md`](../SECURITY.md) | [`tests/security/vulnerability-disclosure.test.ts`](../tests/security/vulnerability-disclosure.test.ts) |
 | 0.6 | The host and port of an HTTP-based database connection address only that server and the transport's own paths, no such transport follows a redirect, and an opt-in address policy blocks the non-public destinations of every dial made through the SDK's net and gRPC entries and the socket egress service a provider package's open receives (Known limits, under the HTTP destination guard), and neither a provider package's dial nor one of those gRPC dials ever reaches a link-local address or AWS's IPv6 instance metadata address whatever `DB_HTTP_BLOCK_PRIVATE_HOSTS` says; where a route takes a request's statement and parameters they travel in a body, never the URL query string: a route that is a form POST hands its `TextRequest.form` to the shared transport, which serialises it into the body; a request's own headers on that transport are only the lower-case names its `requestHeaderNames` lists, never a name the transport or the connection sets, each value visible ASCII or space and at most 1024 bytes, and anything else is refused before any socket; the byte transport sends only GET and HEAD to a request path of unreserved characters, slashes and upper-case percent escapes and a query of `name=value` pairs of the same characters joined by `&`, never decodes a body, returns besides the content type, the content encoding and Retry-After only the response headers its connection selects and never Location or Set-Cookie, lets a request signer add only the header names it lists, holds its connection headers to the rule a request's own headers meet, and never reaches a link-local address or AWS's IPv6 instance metadata address (`169.254.0.0/16`, also in its IPv4-mapped and NAT64 `64:ff9b::a9fe:0/112` forms, `fe80::/10`, `fd00:ec2::254`) whatever `DB_HTTP_BLOCK_PRIVATE_HOSTS` says; its request path is built by the caller and may carry `.` and `..` segments, which it sends unresolved, so the server, or a proxy in front of it, decides which path on the configured origin they reach; `DB_HTTP_BLOCK_PRIVATE_HOSTS` is read once per process by one core module, and by no provider's own code: a standalone server refuses to boot on a value other than `true`, `on`, `1`, `false`, `off`, `0` or empty (trimmed, any case), naming the variable, and logs the decision once, at info level, with whether it is the documented default, and where no boot runs the provider factory takes the decision before any cache, tunnel or provider and refuses such a value by name, and the factory hands the decision to the providers it builds, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, its socket dials, its gRPC dials and the name lookups of the socket egress service | Implemented | [`src/lib/db/http/endpoint.ts`](../src/lib/db/http/endpoint.ts), [`src/lib/db/http/egress-policy.ts`](../src/lib/db/http/egress-policy.ts), [`sdk/src/net/endpoint.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/src/net/endpoint.ts), [`sdk/src/net/transport-core.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/src/net/transport-core.ts), [`sdk/src/net/text-transport.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/src/net/text-transport.ts), [`src/lib/db/egress-decision.ts`](../src/lib/db/egress-decision.ts), [`sdk/src/grpc/channel.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/src/grpc/channel.ts), [`sdk/src/grpc/resolver.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/src/grpc/resolver.ts), [`src/lib/config/egress-preflight.ts`](../src/lib/config/egress-preflight.ts), [`src/instrumentation.ts`](../src/instrumentation.ts), [`src/lib/db/factory.ts`](../src/lib/db/factory.ts) | [`tests/unit/db/http/endpoint.test.ts`](../tests/unit/db/http/endpoint.test.ts), [`tests/unit/db/http/egress-policy.test.ts`](../tests/unit/db/http/egress-policy.test.ts), [`tests/unit/db/http/egress-policy-transport.test.ts`](../tests/unit/db/http/egress-policy-transport.test.ts), [`sdk/tests/net/request.test.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/tests/net/request.test.ts), [`sdk/tests/net/request-runtimes.test.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/tests/net/request-runtimes.test.ts), [`tests/unit/db/http/egress-policy-link-local.test.ts`](../tests/unit/db/http/egress-policy-link-local.test.ts), [`tests/unit/lib/db/egress-decision.test.ts`](../tests/unit/lib/db/egress-decision.test.ts), [`tests/unit/lib/config/egress-preflight.test.ts`](../tests/unit/lib/config/egress-preflight.test.ts), [`tests/unit/instrumentation.test.ts`](../tests/unit/instrumentation.test.ts), [`tests/isolated/factory.test.ts`](../tests/isolated/factory.test.ts), [`tests/unit/lib/db/egress-decision-security-row.test.ts`](../tests/unit/lib/db/egress-decision-security-row.test.ts), [`tests/unit/lib/db/provider-environment-scan.test.ts`](../tests/unit/lib/db/provider-environment-scan.test.ts), [`tests/security/provider-egress-decision.test.ts`](../tests/security/provider-egress-decision.test.ts), [`tests/security/package-egress-dial.test.ts`](../tests/security/package-egress-dial.test.ts), [`sdk/tests/grpc/channel.test.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/tests/grpc/channel.test.ts), [`sdk/tests/grpc/resolver.test.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/tests/grpc/resolver.test.ts), [`sdk/tests/grpc/lookup-runtimes.test.ts`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/tests/grpc/lookup-runtimes.test.ts), [`tests/unit/db/http/socket-egress.test.ts`](../tests/unit/db/http/socket-egress.test.ts) |
 | 0.7 | With `ALLOW_CUSTOM_CONNECTIONS` switched off, every route that builds a database provider opens only a connection the operator seeded: a connection the request supplies is refused with 403 before any provider is built | Implemented | [`src/lib/config/custom-connections.ts`](../src/lib/config/custom-connections.ts), [`src/lib/seed/resolve-connection.ts`](../src/lib/seed/resolve-connection.ts), [`src/app/api/admin/fleet-health/route.ts`](../src/app/api/admin/fleet-health/route.ts), [`src/app/api/connections/policy/route.ts`](../src/app/api/connections/policy/route.ts) | [`tests/security/custom-connections.test.ts`](../tests/security/custom-connections.test.ts), [`tests/unit/seed/resolve-connection-custom-connections.test.ts`](../tests/unit/seed/resolve-connection-custom-connections.test.ts), [`tests/api/admin/fleet-health.test.ts`](../tests/api/admin/fleet-health.test.ts) |
@@ -260,36 +260,8 @@ audited. A forged, tampered or truncated `auth-token` reaches the trailing `catc
 other two refusals both emit: `origin_mismatch` and `insufficient_role`. See
 backlog H12.
 
-Everything the row once described short of that is audited. Role failures are recorded at all nineteen
-sites that refuse on role, eighteen in handlers and one in the proxy, and the eighteen handler sites are the
-ones the Admin Audit tab can read:
-
-| site | call |
-|---|---|
-| `GET` in `src/app/api/admin/audit/route.ts` | `auditRoleDenial` |
-| `POST` in `src/app/api/admin/audit/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/accounts/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/accounts/[email]/route.ts` | `auditRoleDenial` |
-| `src/app/api/db/maintenance/route.ts` | `auditRoleDenial` |
-| `src/app/api/db/maintenance/preview/route.ts` | `auditRoleDenial` |
-| `src/app/api/db/monitoring/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/fleet-health/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/discovery/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/governance/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/seed-sources/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/providers/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/providers/catalog/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/providers/plans/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/providers/plans/[id]/apply/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/providers/packages/[name]/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/providers/rollout/route.ts` | `auditRoleDenial` |
-| `src/app/api/admin/storage-owners/route.ts` | `auditRoleDenial` |
-| `src/proxy.ts` | `emitAuditEvent`, `insufficient_role` |
-
-`auditRoleDenial`
-([`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts)) emits `permission_denied`
-with `reason: "insufficient_role"`, so those eighteen reach the tab. An earlier version of this note
-claimed the opposite and pointed at an `H12` that did not exist.
+A handler that refuses on role records the refusal through `auditRoleDenial` ([`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts)), which emits `permission_denied` with `reason: "insufficient_role"`, so the Admin Audit tab shows it.
+The proxy records its own refusal on role as `insufficient_role`.
 
 Two qualifiers the grade rests on, both deliberate and documented at each call site:
 
@@ -669,6 +641,8 @@ These are real, current, and not oversights. Each is a decision with a reason.
   `postgres` those variables only seed the account registry, and the stored value is scrypt
   (N=16384, r=8, p=1); see [STORAGE.md](./STORAGE.md#accounts). Rate limiting (1.2) and the
   constant-time comparison (1.5) still apply to both paths.
+- **A failed login's audit line keeps the submitted email, up to 254 characters, so a password typed into the email field lands in the log.**
+  The actor of a `login_failure` event is the text submitted as the email, whether or not an account has it ([`src/app/api/auth/login/route.ts`](../src/app/api/auth/login/route.ts)).
 - **Rate limiting is per process and every bucket is keyed on something the caller supplies.** See
   the backlog, entries H11 and H13. Two variables decide what that something
   is. `TRUST_PROXY_HEADERS` (default `true`) derives the client address from `X-Forwarded-For`,
