@@ -76,6 +76,9 @@ catalogs, the report is warn-only, including under `--strict`, and runs weekly i
 the Distribution Check workflow. Run it again after DigitalOcean approves an
 update and verify the published version matches the submitted snapshot.
 
+The listing answered 404 on 2026-12-21, so the channel is `pending` in `distribution/channels.yaml` and the check skips it.
+Set it back to `live` there once DigitalOcean lists the app again.
+
 ## Critical build rules
 
 1. **Never reboot after `90-cleanup.sh`.** Cleanup wipes the cloud-init

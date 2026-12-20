@@ -9,9 +9,9 @@ Platform counts cover live channels only and count a channel once per platform i
 
 ## Coverage snapshot
 
-**48 channels · 43 live · 4 pending · 1 deprecated**
+**48 channels · 42 live · 5 pending · 1 deprecated**
 
-Live channels by platform: **Linux 10 · macOS 4 · Windows 6 · Container 8 · Kubernetes 5 · Cloud 18**
+Live channels by platform: **Linux 10 · macOS 4 · Windows 6 · Container 8 · Kubernetes 5 · Cloud 17**
 
 | Category | Live | Pending | Deprecated |
 | --- | ---: | ---: | ---: |
@@ -22,7 +22,7 @@ Live channels by platform: **Linux 10 · macOS 4 · Windows 6 · Container 8 · 
 | OS / desktop packages | 4 | 0 | 0 |
 | PaaS catalogs (listed) | 18 | 1 | 0 |
 | Deploy recipes | 3 | 0 | 0 |
-| Cloud marketplaces | 4 | 2 | 0 |
+| Cloud marketplaces | 3 | 3 | 0 |
 
 <!-- END:CHANNEL-SCORECARD -->
 
@@ -76,9 +76,9 @@ Live channels by platform: **Linux 10 · macOS 4 · Windows 6 · Container 8 · 
 | [Render Blueprint](https://github.com/libredb/libredb-studio/blob/main/render.yaml) | Deploy recipes | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [AWS Marketplace](https://aws.amazon.com/marketplace/pp/prodview-tsahkrgdqpnws) | Cloud marketplaces | Cloud | live | Manual, on demand | [deploy/aws/README.md](../deploy/aws/README.md) |
 | [Azure Marketplace](https://marketplace.microsoft.com/en-us/product/libredb.libredb-studio) | Cloud marketplaces | Cloud | live | Manual, on demand | [deploy/azure/README.md](../deploy/azure/README.md) |
-| [DigitalOcean Marketplace](https://marketplace.digitalocean.com/apps/libredb-studio) | Cloud marketplaces | Cloud | live | Manual, on demand | [deploy/digitalocean/README.md](../deploy/digitalocean/README.md) |
 | [Google Cloud Marketplace](https://console.cloud.google.com/marketplace/product/libredb-public/libredb-studio) | Cloud marketplaces | Kubernetes, Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Civo Kubernetes Marketplace](https://github.com/civo/kubernetes-marketplace) | Cloud marketplaces | Kubernetes | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| DigitalOcean Marketplace | Cloud marketplaces | Cloud | pending | Manual, on demand | [deploy/digitalocean/README.md](../deploy/digitalocean/README.md) |
 | [Koyeb One-Click Apps catalog](https://www.koyeb.com/deploy) | Cloud marketplaces | Cloud | pending | Manual, on demand | [deploy/koyeb/CATALOG_SUBMISSION.md](../deploy/koyeb/CATALOG_SUBMISSION.md) |
 
 <!-- END:CHANNEL-TABLE -->
