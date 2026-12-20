@@ -205,7 +205,8 @@ describe("resolve-connection", () => {
     } as unknown as DatabaseConnection;
 
     const { connection } = await resolveServedConnection({ connection: inline }, { role: "user", username: "test" });
-    expect([connection.id, connection.host, connection.managed]).toEqual([null, "db.example.com", false]);
+    expect(connection.id).toBeNull();
+    expect([connection.host, connection.managed]).toEqual(["db.example.com", false]);
   });
 
   /*
