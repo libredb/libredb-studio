@@ -45,6 +45,7 @@ import * as storageFactory from "@/lib/storage/factory";
 import type { DatabaseConnection } from "@/lib/types";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
+import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-harness";
 import { craftedCatalog } from "../../helpers/package-catalog";
 
 pinMcpTestEnvironment();
@@ -322,6 +323,38 @@ describe("a listing that never empties in silence", () => {
         { route: "mcp/own-connections", user: "ada@example.com", connectionId: "" },
       ]);
     } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a ticked record whose name, environment or database is not text is left out of list_connections", async () => {
+    await store("ada@example.com", [
+      { id: "c3", type: "postgres", host: "h", mcp: true } as never,
+      pg("c4", "ada-db", { mcp: true, name: 7 as never }),
+      pg("c5", "ada-db", { mcp: true, environment: 5 as never }),
+      pg("c6", "ada-db", { mcp: true, database: 5 as never }),
+      pg("c1", "ada-db", { mcp: true }),
+    ]);
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const session = await connectClient(handlerServe(testAuthInfo({ username: ada.username, role: "user" })));
+    try {
+      const result = (await session.client.callTool({ name: "list_connections", arguments: {} })) as {
+        isError?: boolean;
+        structuredContent?: { connections: Array<{ id: string }> };
+      };
+      expect(result.isError).toBeUndefined();
+      expect(result.structuredContent?.connections.map((connection) => connection.id)).toEqual([...seedIds, "own:c1"]);
+      const skipped = warn.mock.calls.filter(
+        ([, meta]) => (meta as { route?: string })?.route === "mcp/own-connections",
+      );
+      expect(skipped.map(([, meta]) => (meta as { connectionId?: string }).connectionId)).toEqual([
+        "c3",
+        "c4",
+        "c5",
+        "c6",
+      ]);
+    } finally {
+      await session.close();
       warn.mockRestore();
     }
   });

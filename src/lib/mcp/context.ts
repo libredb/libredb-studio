@@ -46,6 +46,11 @@ export function mcpConnectionName(connection: McpListedConnection): string {
   return isOwnMcpConnection(connection) ? connection.id : connection.seedId;
 }
 
+/** Whether a stored record's optional text member is left out or text, as list_connections lists it. */
+function absentOrText(value: unknown): boolean {
+  return value === undefined || typeof value === "string";
+}
+
 /**
  * The MCP tools' view of the connections one caller may use (#246).
  *
@@ -349,9 +354,10 @@ export class McpConnectionContext {
   /**
    * The caller's own stored connections ticked Expose to MCP clients, in stored order, while the feature is available,
    * each as `checkOwnConnection` returns it or, when a check throws, as the record with the same members dropped and the
-   * refusal kept (`refusals`). A ticked record without a text `id` or `type` names nothing that can be listed, so it is
-   * left out with a warning line; a stored id in the `seed:` namespace is an editable seed copy, never a user
-   * connection. A caller with no owner key here has none.
+   * refusal kept (`refusals`). A ticked record without a text `id`, `type` or `name`, or with an `environment` or
+   * `database` that is not text, cannot be listed as a connection (`listedConnectionSchema` holds those members as
+   * text), so it is left out with a warning line rather than failing the whole listing; a stored id in the `seed:`
+   * namespace is an editable seed copy, never a user connection. A caller with no owner key here has none.
    *
    * @throws {SeedConnectionError} When the store cannot be read (`readOwnConnections`), which `load` answers as
    * MCP_CONNECTIONS_UNREADABLE.
@@ -364,13 +370,23 @@ export class McpConnectionContext {
     const listed: OwnMcpConnection[] = [];
     for (const record of read.records) {
       if (record.mcp !== true) continue;
-      const { id, type } = record as { readonly id: unknown; readonly type: unknown };
-      if (typeof id !== "string" || id === "" || typeof type !== "string") {
-        logger.warn("A stored connection ticked for MCP names no id or type, so it is not listed", {
-          route: "mcp/own-connections",
-          user: this.caller.username,
-          ...(typeof id === "string" ? { connectionId: id } : {}),
-        });
+      const { id, type, name, environment, database } = record as unknown as Readonly<Record<string, unknown>>;
+      if (
+        typeof id !== "string" ||
+        id === "" ||
+        typeof type !== "string" ||
+        typeof name !== "string" ||
+        !absentOrText(environment) ||
+        !absentOrText(database)
+      ) {
+        logger.warn(
+          "A stored connection ticked for MCP is missing a text id, type or name, or holds an environment or database that is not text, so it is not listed",
+          {
+            route: "mcp/own-connections",
+            user: this.caller.username,
+            ...(typeof id === "string" ? { connectionId: id } : {}),
+          },
+        );
         continue;
       }
       if (id.startsWith("seed:")) continue;
