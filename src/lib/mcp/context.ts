@@ -3,21 +3,70 @@ import type { Role } from "@/lib/auth";
 import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import type { ReadOnlyStatementTarget, TreeTarget } from "@/lib/api/session-target";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { StudioProfileRefusal } from "@/lib/db/errors";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { ProviderUnavailableError, StudioProfileRefusal, UnknownProviderError } from "@/lib/db/errors";
+import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
+import { isRecord } from "@/lib/is-record";
 import { logger } from "@/lib/logger";
+import { ownConnectionsStore } from "@/lib/own-connections/store";
+import { isOwnConnectionId, type OwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { getManagedConnections, seedRolesOf, type ManagedConnection } from "@/lib/seed";
 import { resolveVaultCredentials } from "@/lib/seed/credential-resolver";
+import {
+  checkOwnConnection,
+  ownConnectionOf,
+  readOwnConnections,
+  SeedConnectionError,
+} from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
-import { mcpConnectionUnavailable } from "./availability";
+import { mcpConnectionUnavailable, ownMcpConnectionUnavailable } from "./availability";
 import { redactError } from "./serializer";
 
 /** The answer of a context whose seed file could not be loaded; the cause is logged, never sent. */
 export const MCP_CONNECTIONS_UNREADABLE = "unreadable";
 export const MCP_CONNECTIONS_UNREADABLE_TEXT =
   "The connection configuration could not be read, so no connection is available. The server log names the cause.";
+
+/**
+ * The read that made a listing MCP_CONNECTIONS_UNREADABLE (`unreadableSource`): the operator's seed connection file, or
+ * the connections the caller keeps in Studio's storage.
+ */
+export type McpUnreadableSource = "seed-file" | "own-connections";
+
+/**
+ * A user's own stored connection ticked Expose to MCP clients (#3632), listed to its owner's tokens under its `own:` id,
+ * with no member only the operator's seed file grants.
+ */
+export type OwnMcpConnection = EngineConnection & { readonly id: OwnConnectionId; readonly managed: false };
+
+/** A connection MCP lists: an operator's seed, or a user's own ticked connection, told apart by the id namespace. */
+export type McpListedConnection = ManagedConnection | OwnMcpConnection;
+
+export function isOwnMcpConnection(connection: McpListedConnection): connection is OwnMcpConnection {
+  return isOwnConnectionId(connection.id);
+}
+
+/** The name an audit event gives the connection: the seed id of a seed, the own: id of a user's connection. */
+export function mcpConnectionName(connection: McpListedConnection): string {
+  return isOwnMcpConnection(connection) ? connection.id : connection.seedId;
+}
+
+/** Whether `error` is one of the refusals `checkOwnConnection` documents, which a listing keeps as its sentence. */
+function isOwnConnectionRefusal(
+  error: unknown,
+): error is SeedConnectionError | UnknownProviderError | ProviderUnavailableError {
+  return (
+    error instanceof SeedConnectionError ||
+    error instanceof UnknownProviderError ||
+    error instanceof ProviderUnavailableError
+  );
+}
+
+/** Whether a stored record's optional text member is left out or text, as list_connections lists it. */
+function absentOrText(value: unknown): boolean {
+  return value === undefined || typeof value === "string";
+}
 
 /**
  * The MCP tools' view of the connections one caller may use (#246).
@@ -37,7 +86,18 @@ export const MCP_CONNECTIONS_UNREADABLE_TEXT =
  * and `statementTargetWithinCall`).
  *
  * A seed file that cannot be loaded answers MCP_CONNECTIONS_UNREADABLE, which every tool turns
- * into its own explicit error.
+ * into its own explicit error; `unreadableSource` names the read that failed.
+ *
+ * While Agent, Plan and MCP may use a user's own connections (`ownConnectionsStore`), the caller's stored connections
+ * ticked Expose to MCP clients are listed after the seeds under their `own:` ids (#3632), read once per request with the
+ * stored resolve's functions (`readOwnConnections`, `checkOwnConnection` in src/lib/seed/resolve-connection.ts), so every
+ * call reads the store and checks again. A stored element that is not an object, and a ticked record without a text
+ * id, type or name or with an environment or database that is not text, cannot be listed as a connection, so it is
+ * left out with a warning line; a ticked id in the `seed:` namespace is an editable seed copy and is left out too.
+ * Every other ticked record that `checkOwnConnection` refuses with one of its documented refusals is listed with that
+ * refusal kept as its `unavailable` sentence. Any other error of the check, and a store that cannot be read, answer
+ * MCP_CONNECTIONS_UNREADABLE with a log line. An own connection's values are the text its owner typed, so its open
+ * reads no Vault reference.
  *
  * The listing hands a `${vault:...}` reference back unresolved, as the managed list does, so it is
  * read at acquisition, after the role filter and before the cache key, exactly as resolveServedConnection
@@ -57,7 +117,7 @@ export interface McpCaller {
  * The engines of the connections one token can read and some MCP open can serve (`reachableTypes`): what its
  * tools/list registers statement tools for, and what `inspect_schema`'s hints are read from.
  */
-export type McpReach = ReadonlySet<ManagedConnection["type"]>;
+export type McpReach = ReadonlySet<McpListedConnection["type"]>;
 
 export interface McpToolCall {
   readonly context: McpConnectionContext;
@@ -86,7 +146,7 @@ export function mcpCaller(authInfo: AuthInfo): McpCaller {
  * The connection with its `${vault:...}` references read, or a StudioProfileRefusal naming it, so both tools answer
  * the refusal in Studio's words. The VaultError's own text stays in the server log: it may quote the reference.
  */
-async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedConnection> {
+async function resolvedSecrets(connection: ManagedConnection): Promise<McpListedConnection> {
   if (connection.literal) return connection;
   try {
     return await resolveVaultCredentials(connection, servedEngineRecord(connection.type).connection.resolvableFields);
@@ -121,7 +181,7 @@ async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedCo
  * engine record requires one.
  */
 export function assertAgentCredentialWhereRequired(
-  connection: ManagedConnection,
+  connection: McpListedConnection,
   grantsOf: (type: string) => Pick<EngineGrants, "agentCredentialRequired"> = (type) => servedEngineRecord(type).grants,
 ): void {
   // Refuses a type the catalog serves no record of, before any grant is read, whatever `grantsOf` reads.
@@ -149,7 +209,7 @@ export function assertAgentCredentialWhereRequired(
  * requires them.
  */
 export function assertReadRootsWhereRequired(
-  connection: ManagedConnection,
+  connection: McpListedConnection,
   grantsOf: (type: string) => Pick<EngineGrants, "readRootsRequired"> = (type) => servedEngineRecord(type).grants,
 ): void {
   servedEngineRecord(connection.type);
@@ -166,35 +226,54 @@ export function assertReadRootsWhereRequired(
  * connection, its own password beside the agent's: its read-only sessions receive the agent credential where the seed
  * states one and the connection's own otherwise, and `"any"` is a superset of what either receives.
  */
-export function mcpTextScrub(connection: ManagedConnection): ProviderTextScrub {
+export function mcpTextScrub(connection: McpListedConnection): ProviderTextScrub {
   return connectionTextScrub(connection, undefined, "any");
 }
 
 export class McpConnectionContext {
-  private visible: Promise<readonly ManagedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> | null = null;
+  private visible: Promise<readonly McpListedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> | null = null;
+  private failedRead: McpUnreadableSource | null = null;
+  /** The refusal each own connection that failed the stored resolve's checks was listed with, keyed by its listing. */
+  private readonly refusals = new Map<OwnMcpConnection, string>();
   /**
    * The open of each listed connection this request made, keyed by the listed record itself, so two records that
    * share an id and not their credentials are never joined: the open's own checks, then its Vault
    * references read. `textScrub` and `acquire` share it, so Vault is read once per call and in the order it always
    * was, before any provider is built. An open that refused stays refused for the rest of the request.
    */
-  private readonly opened = new Map<ManagedConnection, Promise<ManagedConnection>>();
+  private readonly opened = new Map<McpListedConnection, Promise<McpListedConnection>>();
 
   constructor(readonly caller: McpCaller) {}
 
-  visibleConnections(): Promise<readonly ManagedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> {
+  visibleConnections(): Promise<readonly McpListedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> {
     this.visible ??= this.load();
     return this.visible;
   }
 
-  async resolve(connectionId: string): Promise<ManagedConnection | null | typeof MCP_CONNECTIONS_UNREADABLE> {
+  /** The read that made this caller's listing MCP_CONNECTIONS_UNREADABLE, or null when the listing was read. */
+  async unreadableSource(): Promise<McpUnreadableSource | null> {
+    await this.visibleConnections();
+    return this.failedRead;
+  }
+
+  async resolve(connectionId: string): Promise<McpListedConnection | null | typeof MCP_CONNECTIONS_UNREADABLE> {
     const visible = await this.visibleConnections();
     if (visible === MCP_CONNECTIONS_UNREADABLE) return visible;
     return visible.find((connection) => connection.id === connectionId) ?? null;
   }
 
   /**
-   * The engines of the visible connections some MCP open can serve for this caller (`mcpConnectionUnavailable`): what
+   * Why no MCP open of the listed connection can succeed for this caller, or null when one can: a seed's sentence
+   * (`mcpConnectionUnavailable`); for a user's own connection the refusal its listing kept, else its owner's sentence
+   * (`ownMcpConnectionUnavailable`). It builds no provider and reads no Vault reference.
+   */
+  unavailable(connection: McpListedConnection): string | null {
+    if (!isOwnMcpConnection(connection)) return mcpConnectionUnavailable(this.caller, connection);
+    return this.refusals.get(connection) ?? ownMcpConnectionUnavailable(this.caller, connection);
+  }
+
+  /**
+   * The engines of the visible connections some MCP open can serve for this caller (`unavailable`): what
    * one token's tools/list registers statement tools for. It reads the listing this context holds, so it builds no
    * provider and reads no Vault reference, and answers MCP_CONNECTIONS_UNREADABLE when the seed file cannot be loaded.
    */
@@ -202,9 +281,7 @@ export class McpConnectionContext {
     const visible = await this.visibleConnections();
     if (visible === MCP_CONNECTIONS_UNREADABLE) return visible;
     return new Set(
-      visible
-        .filter((connection) => mcpConnectionUnavailable(this.caller, connection) === null)
-        .map((connection) => connection.type),
+      visible.filter((connection) => this.unavailable(connection) === null).map((connection) => connection.type),
     );
   }
 
@@ -214,7 +291,7 @@ export class McpConnectionContext {
    * the scrub is taken from the open, which a tool asks for before it acquires, over the providers the connection's
    * engine record has MCP open (`mcpTextScrub`). It refuses as the open refuses.
    */
-  async textScrub(listed: ManagedConnection): Promise<ProviderTextScrub> {
+  async textScrub(listed: McpListedConnection): Promise<ProviderTextScrub> {
     const connection = await this.open(listed);
     return mcpTextScrub(connection);
   }
@@ -230,7 +307,7 @@ export class McpConnectionContext {
    *
    * @throws As `getOrCreateReadOnlyMetadataSession` in src/lib/db/factory.ts throws.
    */
-  async metadataTarget(listed: ManagedConnection, wait: OpenWait): Promise<TreeTarget> {
+  async metadataTarget(listed: McpListedConnection, wait: OpenWait): Promise<TreeTarget> {
     const connection = await this.open(listed);
     const engine = servedEngineRecord(connection.type);
     return (await readOnlyMetadataSession(this.caller, connection, engine, wait)).tree;
@@ -245,20 +322,23 @@ export class McpConnectionContext {
    *
    * @throws As `getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts throws.
    */
-  async statementTarget(listed: ManagedConnection, wait: OpenWait): Promise<ReadOnlyStatementTarget> {
+  async statementTarget(listed: McpListedConnection, wait: OpenWait): Promise<ReadOnlyStatementTarget> {
     const connection = await this.open(listed);
     const engine = servedEngineRecord(connection.type);
     return (await readOnlyStatementSession(this.caller, connection, engine, wait)).statements;
   }
 
-  /** The listed connection checked and its Vault references read, once per request (`opened`). */
-  private open(listed: ManagedConnection): Promise<ManagedConnection> {
+  /**
+   * The listed connection checked and its Vault references read, once per request (`opened`); a user's own connection
+   * holds no reference, so it is checked and handed back as listed.
+   */
+  private open(listed: McpListedConnection): Promise<McpListedConnection> {
     let opening = this.opened.get(listed);
     if (opening === undefined) {
       opening = (async () => {
         assertAgentCredentialWhereRequired(listed);
         assertReadRootsWhereRequired(listed);
-        return resolvedSecrets(listed);
+        return isOwnMcpConnection(listed) ? listed : resolvedSecrets(listed);
       })();
       this.opened.set(listed, opening);
     }
@@ -271,13 +351,78 @@ export class McpConnectionContext {
    * because an empty list would tell the client there is nothing to reach when the truth is that
    * the server could not tell.
    */
-  private async load(): Promise<readonly ManagedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> {
+  private async load(): Promise<readonly McpListedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> {
+    let seeds: readonly ManagedConnection[];
     try {
       const connections = await getManagedConnections(seedRolesOf(this.caller));
-      return connections.filter((connection) => connection.mcp === true);
+      seeds = connections.filter((connection) => connection.mcp === true);
     } catch (error) {
       logger.error("Could not load managed connections for MCP", redactError(error), { route: "/api/mcp" });
+      this.failedRead = "seed-file";
       return MCP_CONNECTIONS_UNREADABLE;
     }
+    try {
+      return [...seeds, ...(await this.ownTicked())];
+    } catch (error) {
+      logger.error("Could not read the caller's own stored connections for MCP", redactError(error), {
+        route: "/api/mcp",
+      });
+      this.failedRead = "own-connections";
+      return MCP_CONNECTIONS_UNREADABLE;
+    }
+  }
+
+  /**
+   * The caller's own stored connections ticked Expose to MCP clients, in stored order, while the feature is available,
+   * each as `checkOwnConnection` returns it or, when a check refuses it with one of its documented refusals, as the
+   * record with the same members dropped and the refusal kept (`refusals`); any other error propagates. A stored element
+   * that is not an object, and a ticked record without a text `id`, `type` or `name`, or with an `environment` or
+   * `database` that is not text, cannot be listed as a connection (`listedConnectionSchema` holds those members as
+   * text), so it is left out with a warning line rather than failing the whole listing; a stored id in the `seed:`
+   * namespace is an editable seed copy, never a user connection. A caller with no owner key here has none.
+   *
+   * @throws {SeedConnectionError} When the store cannot be read (`readOwnConnections`), which `load` answers as
+   * MCP_CONNECTIONS_UNREADABLE, as it answers any error of a check that is not a refusal.
+   */
+  private async ownTicked(): Promise<readonly OwnMcpConnection[]> {
+    const opened = await ownConnectionsStore();
+    if ("unmet" in opened) return [];
+    const read = await readOwnConnections(this.caller, opened.store);
+    if (read === null) return [];
+    const listed: OwnMcpConnection[] = [];
+    for (const record of read.records) {
+      const element: unknown = record;
+      if (isRecord(element) && element.mcp !== true) continue;
+      const members: Readonly<Record<string, unknown>> = isRecord(element) ? element : {};
+      const { id, type, name, environment, database } = members;
+      if (
+        typeof id !== "string" ||
+        id === "" ||
+        typeof type !== "string" ||
+        typeof name !== "string" ||
+        !absentOrText(environment) ||
+        !absentOrText(database)
+      ) {
+        logger.warn(
+          "A stored connection ticked for MCP is missing a text id, type or name, or holds an environment or database that is not text, so it is not listed",
+          {
+            route: "mcp/own-connections",
+            user: this.caller.username,
+            ...(typeof id === "string" ? { connectionId: id } : {}),
+          },
+        );
+        continue;
+      }
+      if (id.startsWith("seed:")) continue;
+      try {
+        listed.push(checkOwnConnection(record, read).connection as OwnMcpConnection);
+      } catch (error) {
+        if (!isOwnConnectionRefusal(error)) throw error;
+        const refused = ownConnectionOf(record) as OwnMcpConnection;
+        this.refusals.set(refused, error.message);
+        listed.push(refused);
+      }
+    }
+    return listed;
   }
 }

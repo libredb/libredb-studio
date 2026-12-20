@@ -132,6 +132,8 @@ const FIELD_OWNERSHIP: Record<keyof DatabaseConnection, FieldOwnership> = {
   agentUser: "preserved",
   agentPassword: "preserved",
   agentReadRoots: "preserved",
+  // The AI access panel's box owns it where the app draws one; with no box, an edit keeps the tick as loaded.
+  mcp: "preserved",
 };
 
 const SSL_OWNERSHIP: Record<keyof SSLConfig, FieldOwnership> = {

@@ -24,7 +24,6 @@ import { RunReadAllowance } from "@/lib/db/read-allowance";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { hostCore } from "@/lib/provider-host/instance";
-import type { ManagedConnection } from "@/lib/seed";
 import {
   newMcpCorrelationId,
   recordMcpDecision,
@@ -32,13 +31,14 @@ import {
   type McpCallRecord,
   type McpToolAuditReason,
 } from "../audit";
-import { mcpConnectionUnavailable } from "../availability";
 import {
   MCP_CONNECTIONS_UNREADABLE,
   MCP_CONNECTIONS_UNREADABLE_TEXT,
   type McpConnectionContext,
+  type McpListedConnection,
   type McpReach,
   type McpToolCall,
+  mcpConnectionName,
 } from "../context";
 import {
   MCP_CALL_READ_ALLOWANCE,
@@ -373,7 +373,7 @@ function statementFailure(
 async function execute(
   call: StatementCall,
   tool: McpToolCall,
-  connection: ManagedConnection,
+  connection: McpListedConnection,
   record: McpCallRecord,
   deadline: number,
 ): Promise<Answer> {
@@ -444,7 +444,7 @@ function sessionOpenFailure(
 async function executeOpened(
   call: StatementCall,
   tool: McpToolCall,
-  connection: ManagedConnection,
+  connection: McpListedConnection,
   record: McpCallRecord,
   deadline: number,
   scrub: ProviderTextScrub,
@@ -559,10 +559,10 @@ export async function runStatement<A extends AgentStatementArgument>(
   if (connection === MCP_CONNECTIONS_UNREADABLE)
     return refuse(record, "mcp_connections_unreadable", MCP_CONNECTIONS_UNREADABLE_TEXT);
   if (connection === null) return refuse(record, "mcp_connection_not_visible", MCP_NOT_VISIBLE_TEXT);
-  const resolved: McpCallRecord = { ...record, connectionName: connection.seedId };
+  const resolved: McpCallRecord = { ...record, connectionName: mcpConnectionName(connection) };
   // Ahead of the served-engine gate and of any acquisition: a connection no MCP open can serve for this caller is
   // refused with the sentence list_connections lists it with, whichever tool is called, and no provider is built.
-  const unavailable = mcpConnectionUnavailable(tool.context.caller, connection);
+  const unavailable = tool.context.unavailable(connection);
   if (unavailable !== null) return refuse(resolved, "mcp_execution_failed", unavailable);
   // Ahead of the fence, so the answer names the engine rather than the statement, and of any
   // acquisition, so no provider is built or dialled for an engine this tool does not serve.

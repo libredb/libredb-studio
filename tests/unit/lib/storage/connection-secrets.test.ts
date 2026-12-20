@@ -124,6 +124,7 @@ describe("the classification is exhaustive by construction", () => {
         "host",
         "id",
         "managed",
+        "mcp",
         "name",
         "password",
         "port",

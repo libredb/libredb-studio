@@ -23,7 +23,13 @@ import { mcpStatementToolFor, mcpWithholdsDatabase, servingStatementArms } from 
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { resetCache } from "@/lib/seed";
-import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile, type SeedEntry } from "../../helpers/mcp-fixtures";
+import {
+  fakeUnavailable,
+  pinMcpTestEnvironment,
+  resetMcpTestState,
+  writeSeedFile,
+  type SeedEntry,
+} from "../../helpers/mcp-fixtures";
 import { connectClient, handlerServe, testAuthInfo, type Negotiation } from "../../helpers/mcp-harness";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
@@ -445,7 +451,7 @@ describe("the registration", () => {
 
   test("says a connection that carries unavailable cannot be read by any tool, right after what read_tool names", () => {
     expect(LIST_CONNECTIONS_DESCRIPTION).toContain(
-      "Each connection's read_tool names the tool that runs a statement on it, or is null where inspect_schema is the only read. A connection that carries unavailable cannot be read by any tool, and unavailable says why and what an operator changes.",
+      "Each connection's read_tool names the tool that runs a statement on it, or is null where inspect_schema is the only read. A connection that carries unavailable cannot be read by any tool, and unavailable says why and what to change.",
     );
   });
 });
@@ -473,6 +479,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
     };
     const context = {
       caller: { username: "alice", role: "admin" },
+      unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
       visibleConnections: async () => records,
     } as unknown as McpConnectionContext;
     registerListConnections({ registerTool } as unknown as McpServer, context);

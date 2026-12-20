@@ -2,9 +2,16 @@ import { describe, expect, test } from "bun:test";
 import {
   ACCESS_REVIEW_HOLD_SENTENCE,
   GOVERNANCE_HOLD_SENTENCE,
+  MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentCredentialSentence,
+  ownAgentFieldNotTextSentence,
   ownConnectionsRefusal,
   ownConnectionsUnavailableSentence,
+  ownMcpCredentialRequiredSentence,
+  ownMcpFileAccessSentence,
+  ownMcpNotOfferedSentence,
+  ownMcpTooLargeSentence,
+  ownReadRootsSentence,
   ownSecretUnreadableSentence,
   SIGN_IN_MODE_HOLD_SENTENCE,
 } from "@/lib/own-connections/sentences";
@@ -107,5 +114,56 @@ describe("ownAgentCredentialSentence", () => {
     ],
   ] as const)("words %o for the owner", (refusal, expected) => {
     expect(sentence(refusal)).toBe(expected);
+  });
+});
+
+describe("the MCP sentences of a user's own connections", () => {
+  test("the settings page says where the tick is, in the plan's words", () => {
+    expect(MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE).toBe(
+      "Your own connections: tick Expose to MCP clients in a connection's AI access panel, and your tokens list it beside the connections above.",
+    );
+  });
+
+  test("an engine offered to no MCP client tells its owner to untick the connection", () => {
+    expect(ownMcpNotOfferedSentence("Acme")).toBe(
+      "LibreDB Studio does not offer Acme to MCP clients, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.",
+    );
+  });
+
+  test("an engine read only under an agent credential tells its owner to set one or untick", () => {
+    expect(ownMcpCredentialRequiredSentence("Acme")).toBe(
+      "MCP reads Acme only under a read-only agent credential of the connection's own, and this connection has none. Set an agent credential in this connection's AI access, or untick Expose to MCP clients.",
+    );
+  });
+
+  test("an engine read only beneath read roots names the operator's seed connection", () => {
+    expect(ownReadRootsSentence("Acme")).toBe(
+      "Acme is read by Agent, Plan and MCP only beneath read roots an operator declares on a seed connection, so they cannot read a connection of your own on it.",
+    );
+  });
+
+  test("an engine that opens only with full file access names the admin and tells its owner to untick", () => {
+    expect(ownMcpFileAccessSentence("Acme")).toBe(
+      "Acme opens only with full file access, which Studio grants an admin alone, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.",
+    );
+  });
+});
+
+describe("ownAgentFieldNotTextSentence", () => {
+  test("names the field by its AI access label and tells its owner to enter it again or clear it", () => {
+    expect(ownAgentFieldNotTextSentence("agentUser")).toBe(
+      "The saved Agent user of this connection is not text, so Studio cannot read it. Enter Agent user again in this connection's AI access and save, or clear it.",
+    );
+    expect(ownAgentFieldNotTextSentence("agentPassword")).toBe(
+      "The saved Agent password of this connection is not text, so Studio cannot read it. Enter Agent password again in this connection's AI access and save, or clear it.",
+    );
+  });
+});
+
+describe("ownMcpTooLargeSentence", () => {
+  test("names the connection and tells its owner what to shorten, or to untick it", () => {
+    expect(ownMcpTooLargeSentence("own:c1")).toBe(
+      "The connection own:c1 cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.",
+    );
   });
 });

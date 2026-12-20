@@ -172,6 +172,12 @@ describe("the tool descriptions", () => {
     expect(LIST_CONNECTIONS_DESCRIPTION).toContain("Works for every engine.");
   });
 
+  test("list_connections names the user's own ticked connections beside the seeds (#3632)", () => {
+    expect(LIST_CONNECTIONS_DESCRIPTION).toBe(
+      "List the database connections opted in for MCP that your token may use, without credentials: the seed connections your role may use, and your own connections you ticked Expose to MCP clients on. Works for every engine. Each connection's read_tool names the tool that runs a statement on it, or is null where inspect_schema is the only read. A connection that carries unavailable cannot be read by any tool, and unavailable says why and what to change. An empty list means no connection is opted in: an operator adds mcp: true to a seed connection, or you tick Expose to MCP clients on a connection of your own where the server allows it. Pages with offset; has_more and next_offset say when more connections exist.",
+    );
+  });
+
   test("inspect_schema says, in static words, that sampled columns are left out", () => {
     expect(INSPECT_SCHEMA_DESCRIPTION).toContain(
       "Columns an engine only inferred from sampled data are left out, so a table may hold fields this list does not show.",
@@ -231,6 +237,17 @@ describe("the instructions", () => {
   test("send a statement to the tool a connection's read_tool names, not to one tool for every engine", () => {
     expect(MCP_INSTRUCTIONS).toContain("then run a read with the tool its read_tool names");
     expect(MCP_INSTRUCTIONS).not.toContain("run SQL with run_read_query");
+  });
+
+  test("name the user's own ticked connections beside the opted-in ones, and an empty list as neither (#3632)", () => {
+    expect(MCP_INSTRUCTIONS).toContain(
+      "filtered by the role your token carries, and, where the operator allows it, the connections you keep in Studio and ticked for MCP.",
+    );
+    // True with the operator's switch off too, where a ticked connection of the user's is not listed.
+    expect(MCP_INSTRUCTIONS).toContain(
+      "An empty connection list means no connection is opted in for your role and none of yours is listed.",
+    );
+    expect(MCP_INSTRUCTIONS).not.toContain("none of yours is ticked");
   });
 
   test("reach a legacy client in the InitializeResult", async () => {

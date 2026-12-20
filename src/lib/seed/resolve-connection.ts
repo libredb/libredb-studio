@@ -1,6 +1,7 @@
 import type { DatabaseConnection } from "@/lib/types";
 import { getSeedConnectionByIdUnfiltered } from "./index";
 import { resolveVaultCredentials } from "./credential-resolver";
+import { isRecord } from "@/lib/is-record";
 import { logger } from "@/lib/logger";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -16,11 +17,12 @@ import {
   type VisibilityOptions,
   visibleConnectionById,
 } from "@/lib/governance/visible";
-import { type AgentCredentialFields, agentCredentialRefusals } from "@/lib/db/credential-form-rules";
+import { AGENT_FIELDS, type AgentCredentialFields, agentCredentialRefusals } from "@/lib/db/credential-form-rules";
 import {
   OWN_CONNECTION_NOT_FOUND_MESSAGE,
   OWN_CONNECTIONS_UNREADABLE_MESSAGE,
   ownAgentCredentialSentence,
+  ownAgentFieldNotTextSentence,
   ownConnectionsRefusal,
   ownSecretUnreadableSentence,
 } from "@/lib/own-connections/sentences";
@@ -314,14 +316,27 @@ export async function readOwnConnections(
 const OPERATOR_MEMBERS = ["roles", "seedId", "literal", "kubernetesSecret", "sharedWithNonAdminRoles", "access"];
 
 /**
+ * A stored record as a user's own connection: under its `own:` id, without the members only the operator grants and
+ * with `managed: false`. The MCP listing gives a record that fails `checkOwnConnection` this shape too, so a refused
+ * record carries no operator trust either.
+ */
+export function ownConnectionOf(record: DatabaseConnection): EngineConnection {
+  const connection: Record<string, unknown> = { ...record, id: ownConnectionId(record.id), managed: false };
+  for (const member of OPERATOR_MEMBERS) delete connection[member];
+  return connection as unknown as EngineConnection;
+}
+
+/**
  * One record of a read, checked as a stored connection: the read roots, the record and its engine and the fields that
  * engine declares with no dialog, by the functions `resolveInlineConnection` calls; then any secret the read could not
- * open, since the connection is never opened with a field missing; then the agent credential under the engine's form,
- * worded for its owner. The result carries the record under its `own:` id, without the members only the operator
- * grants and with `managed: false`, and resolves no reference: a stored value is the text its owner typed.
+ * open, since the connection is never opened with a field missing; then each agent credential field, which is text
+ * where present, and the agent credential under the engine's form, worded for its owner. The result carries the record
+ * under its `own:` id, without the members only the operator grants and with `managed: false`, and resolves no
+ * reference: a stored value is the text its owner typed.
  *
  * @throws {SeedConnectionError} The refusal of the first rule the record breaks: 400 for the read roots, the record, a
- * field only the operator sets or the agent credential; 409 for a secret that did not open.
+ * field only the operator sets, an agent credential field that is not text or the agent credential; 409 for a secret
+ * that did not open.
  * @throws {UnknownProviderError} From `inlineEngineRecord`.
  * @throws {ProviderUnavailableError} From `inlineEngineRecord`.
  */
@@ -333,6 +348,12 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
   // a secret to enter again, never half of a pair to clear.
   const unopened = read.omitted.filter((entry) => entry.id === record.id).map((entry) => entry.path);
   if (unopened.length > 0) throw new SeedConnectionError(ownSecretUnreadableSentence(unopened), 409);
+  for (const field of AGENT_FIELDS) {
+    const value: unknown = record[field];
+    if (value !== undefined && typeof value !== "string") {
+      throw new SeedConnectionError(ownAgentFieldNotTextSentence(field), 400);
+    }
+  }
   const [credential] = agentCredentialRefusals(
     record as unknown as AgentCredentialFields,
     { credential: engine.grants.agentCredential, connection: () => engine.connection },
@@ -342,16 +363,14 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
     const separate = engine.connection.fields.filter((field) => field !== "connectionString");
     throw new SeedConnectionError(ownAgentCredentialSentence(credential, engine.displayName, separate), 400);
   }
-  const connection: Record<string, unknown> = { ...record, id: ownConnectionId(record.id), managed: false };
-  for (const member of OPERATOR_MEMBERS) delete connection[member];
-  return { connection: connection as unknown as EngineConnection, engine };
+  return { connection: ownConnectionOf(record), engine };
 }
 
 /**
  * The caller's own stored connection an `own:` id names (#3632): malformed ids first, as any malformed id is refused,
- * then the feature's availability, then one read of the caller's own row and the record whose `id` is the stored id,
- * checked by `checkOwnConnection`. No other owner's row is read, so a miss names no one, and the admin role reaches
- * nothing more than any other.
+ * then the feature's availability, then one read of the caller's own row and the record, among its object elements,
+ * whose `id` is the stored id, checked by `checkOwnConnection`. No other owner's row is read, so a miss names no one,
+ * and the admin role reaches nothing more than any other.
  *
  * @throws {SeedConnectionError} 400 for an empty stored id or one in the `seed:` namespace, which is an editable seed
  * copy and never a user connection; 403 OWN_CONNECTIONS_UNAVAILABLE naming every unmet condition; 503 when the store
@@ -367,7 +386,7 @@ async function resolveOwnConnection(effectiveId: OwnConnectionId, session: Princ
     throw new SeedConnectionError(ownConnectionsRefusal(opened.unmet), 403, ApiErrorCode.OWN_CONNECTIONS_UNAVAILABLE);
   }
   const read = await readOwnConnections(session, opened.store);
-  const record = read?.records.find((stored) => stored.id === storedId);
+  const record = read?.records.find((stored: unknown) => isRecord(stored) && stored.id === storedId);
   if (read == null || record === undefined) {
     throw new SeedConnectionError(OWN_CONNECTION_NOT_FOUND_MESSAGE, 404, ApiErrorCode.CONNECTION_NOT_FOUND);
   }

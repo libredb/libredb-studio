@@ -72,6 +72,15 @@ const AGENT_FIELD_LABELS: Readonly<Record<AgentCredentialRefusal["field"], strin
 };
 
 /**
+ * The refusal of a stored connection whose agent credential field is present and not text, which no rule of the
+ * engine's form can read, naming the field by its label in the connection dialog's AI access panel.
+ */
+export function ownAgentFieldNotTextSentence(field: "agentUser" | "agentPassword"): string {
+  const label = AGENT_FIELD_LABELS[field];
+  return `The saved ${label} of this connection is not text, so Studio cannot read it. Enter ${label} again in this connection's AI access and save, or clear it.`;
+}
+
+/**
  * The refusal of a stored connection's agent credential under its engine's form, in the owner's words: each rule says
  * what is wrong and ends with what to change, in the connection's AI access where the change is made there.
  * `engineLabel` is the engine's display name; `separateFields` the fields its connection takes besides a connection
@@ -101,4 +110,33 @@ export function ownAgentCredentialSentence(
     case "secret-beside-user":
       return `${engineLabel} signs in with this connection's user beside the agent's password, which has no read-only form. Remove the user from this connection, or clear Agent password in this connection's AI access.`;
   }
+}
+
+/** What `/settings/mcp` says of a user's own connections while Agent, Plan and MCP may use them. */
+export const MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE =
+  "Your own connections: tick Expose to MCP clients in a connection's AI access panel, and your tokens list it beside the connections above.";
+
+/** Why MCP lists a user's ticked connection unavailable when its engine is offered to no MCP client. */
+export function ownMcpNotOfferedSentence(engineLabel: string): string {
+  return `LibreDB Studio does not offer ${engineLabel} to MCP clients, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.`;
+}
+
+/** Why MCP lists a user's ticked connection unavailable when its engine is read only under an agent credential. */
+export function ownMcpCredentialRequiredSentence(engineLabel: string): string {
+  return `MCP reads ${engineLabel} only under a read-only agent credential of the connection's own, and this connection has none. Set an agent credential in this connection's AI access, or untick Expose to MCP clients.`;
+}
+
+/** Why a user's own connection is never read by Agent, Plan or MCP when its engine is read only beneath read roots. */
+export function ownReadRootsSentence(engineLabel: string): string {
+  return `${engineLabel} is read by Agent, Plan and MCP only beneath read roots an operator declares on a seed connection, so they cannot read a connection of your own on it.`;
+}
+
+/** Why MCP lists a user's ticked connection unavailable when its engine opens only with file access the caller lacks. */
+export function ownMcpFileAccessSentence(engineLabel: string): string {
+  return `${engineLabel} opens only with full file access, which Studio grants an admin alone, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.`;
+}
+
+/** Why list_connections cannot list a user's own ticked connection: it alone does not fit one result. */
+export function ownMcpTooLargeSentence(connectionId: string): string {
+  return `The connection ${connectionId} cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.`;
 }

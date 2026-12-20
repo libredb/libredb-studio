@@ -1038,8 +1038,6 @@ export interface ManagedConnection extends DatabaseConnection, WithLiteralSeedFi
   managed: boolean;
   roles: string[];
   seedId: string;
-  /** Visible to MCP clients (#246); absent on the built-in samples, which never opt in. */
-  mcp?: boolean;
   /**
    * Set in code after the role filter, by the discovery source on every discovered connection and, for an
    * operator entry, by src/lib/seed/index.ts when the operator loader's fill read it as literal (every

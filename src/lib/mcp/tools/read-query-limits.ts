@@ -9,8 +9,7 @@ import { type ReadQueryForms, readQueryFormsOf } from "@/lib/sql/read-query-form
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { analyzeUnderGrammar } from "@/lib/db/utils/query-limiter";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
-import type { ManagedConnection } from "@/lib/seed";
-import type { McpToolCall } from "../context";
+import type { McpListedConnection, McpToolCall } from "../context";
 
 /**
  * The pure rules run_read_query follows (#246).
@@ -310,7 +309,7 @@ async function openWithinCall<T>(
  */
 export function metadataTargetWithinCall(
   tool: McpToolCall,
-  listed: ManagedConnection,
+  listed: McpListedConnection,
   deadline: number,
 ): Promise<Raced<TreeTarget>> {
   return openWithinCall(tool, (wait) => tool.context.metadataTarget(listed, wait), deadline);
@@ -322,7 +321,7 @@ export function metadataTargetWithinCall(
  */
 export function statementTargetWithinCall(
   tool: McpToolCall,
-  listed: ManagedConnection,
+  listed: McpListedConnection,
   deadline: number,
 ): Promise<Raced<ReadOnlyStatementTarget>> {
   return openWithinCall(tool, (wait) => tool.context.statementTarget(listed, wait), deadline);

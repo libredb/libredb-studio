@@ -55,6 +55,7 @@ import { acmereadData, acmereadReadingData } from "../../helpers/declared-agent-
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 import { shippedEngines } from "../../helpers/shipped-engines";
 import { sdkSchemaFile } from "../../helpers/sdk-files";
+import { fakeUnavailable } from "../../helpers/mcp-fixtures";
 
 /** The installed SDK's manifest schema. */
 const SDK_SCHEMA = sdkSchemaFile();
@@ -488,6 +489,7 @@ describe("list_connections on a connection whose type names no provider (FND-1)"
     };
     const context = {
       caller: { username: "alice", role: "admin" },
+      unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
       visibleConnections: async () => [record],
     } as unknown as McpConnectionContext;
     registerListConnections({ registerTool } as unknown as McpServer, context);
@@ -548,6 +550,7 @@ describe("list_connections on a connection of an engine a provider package serve
     });
     const context = {
       caller: { username: "alice", role: "admin" },
+      unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
       visibleConnections: async () => [record("acmelistgone"), record("acmelistserved")],
     } as unknown as McpConnectionContext;
     registerListConnections({ registerTool } as unknown as McpServer, context);
@@ -743,6 +746,7 @@ describe("a provider package's own language", () => {
       };
       const context = {
         caller: { username: "alice", role: "admin" },
+        unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
         visibleConnections: async () => [record],
       } as unknown as McpConnectionContext;
       registerListConnections({ registerTool } as unknown as McpServer, context);

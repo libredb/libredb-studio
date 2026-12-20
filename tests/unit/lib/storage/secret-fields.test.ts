@@ -129,6 +129,16 @@ describe("the classes of a record's engine", () => {
     expect(secretFields.unclassifiedFields(withOthers, [])).toEqual([]);
   });
 
+  test("a connection's MCP tick is a core field read as public: never sealed, never part of the identity", () => {
+    const ticked = { ...everySecret, mcp: true } as SecretFieldRecord;
+
+    expect(CONNECTION_FIELDS.mcp).toBe("public");
+    expect(secretFields.identityFields(ticked, null)).toEqual(secretFields.identityFields(everySecret, null));
+    expect(Object.hasOwn(secretFieldValues(ticked, null), "mcp")).toBe(false);
+    expect(withoutSecretFields(ticked, null)).toMatchObject({ mcp: true });
+    expect(secretFields.unclassifiedFields(ticked, null)).toEqual([]);
+  });
+
   test("with classes, a declared field is read at its class, and a stored record's other text key as secret, a list left as it is", () => {
     const declared = [
       { field: "routeNote", class: "public" },

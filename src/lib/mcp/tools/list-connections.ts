@@ -1,14 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type EngineRecord, servedEngineRecord, servedEngineRefusal } from "@/lib/db/server-catalog";
-import type { ManagedConnection } from "@/lib/seed";
+import { ownMcpTooLargeSentence } from "@/lib/own-connections/sentences";
+import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { newMcpCorrelationId, recordMcpDecision, type McpCallRecord } from "../audit";
-import { mcpConnectionUnavailable } from "../availability";
 import {
   MCP_CONNECTIONS_UNREADABLE,
   MCP_CONNECTIONS_UNREADABLE_TEXT,
-  type McpCaller,
   type McpConnectionContext,
+  type McpListedConnection,
   type McpToolCall,
 } from "../context";
 import {
@@ -30,11 +30,13 @@ import {
 
 /**
  * list_connections (#246): the connections this deployment opted in for MCP that the token's role
- * may use, without credentials and without a server-side file path, paged under the result cap.
+ * may use, and the token user's own connections ticked Expose to MCP clients where the server allows it (#3632),
+ * without credentials and without a server-side file path, paged under the result cap.
  * Each names its read_tool, the statement tool that serves its engine, read from the same
  * served-engine resolver the tools register and gate on, or null where none does.
- * A connection no MCP open can serve for this caller (`mcpConnectionUnavailable`, `src/lib/mcp/availability.ts`) lists
- * null too, with `unavailable`, the sentence that says why and what an operator changes.
+ * A connection no MCP open can serve for this caller (`McpConnectionContext.unavailable`) lists
+ * null too, with `unavailable`, the sentence that says why and what an operator, or the owner of a user's own
+ * connection, changes.
  * A connection whose database setting is a stored value on its engine (a topic filter, a group id),
  * as its language's facet says, lists no database, and neither does one whose engine record grants no statement
  * language, since no reviewed facet then says what that setting is (`mcpWithholdsDatabase`).
@@ -47,8 +49,8 @@ import {
  * file on Studio's host, and availability answers by the record's grants, so an engine no register row offers to MCP
  * lists `unavailable`.
  *
- * Connection metadata comes from the operator's seed file, not from anyone who can write to a
- * database, so the result carries no untrusted-content notice. No provider is called, so one audit
+ * Connection metadata comes from the operator's seed file and the token user's own stored connections, not from
+ * anyone who can write to a database, so the result carries no untrusted-content notice. No provider is called, so one audit
  * event records the call, and a call whose event cannot be written answers nothing but the fixed
  * refusal.
  */
@@ -106,7 +108,7 @@ type ListedConnection = z.infer<ReturnType<typeof listedConnectionSchema>>;
 
 const LIST_CONNECTIONS_TITLE = "List connections";
 export const LIST_CONNECTIONS_DESCRIPTION =
-  "List the database connections this deployment opted in for MCP that your token's role may use, without credentials. Works for every engine. Each connection's read_tool names the tool that runs a statement on it, or is null where inspect_schema is the only read. A connection that carries unavailable cannot be read by any tool, and unavailable says why and what an operator changes. An empty list means no connection is opted in: an operator adds mcp: true to a seed connection. Pages with offset; has_more and next_offset say when more connections exist.";
+  "List the database connections opted in for MCP that your token may use, without credentials: the seed connections your role may use, and your own connections you ticked Expose to MCP clients on. Works for every engine. Each connection's read_tool names the tool that runs a statement on it, or is null where inspect_schema is the only read. A connection that carries unavailable cannot be read by any tool, and unavailable says why and what to change. An empty list means no connection is opted in: an operator adds mcp: true to a seed connection, or you tick Expose to MCP clients on a connection of your own where the server allows it. Pages with offset; has_more and next_offset say when more connections exist.";
 
 /** The file name alone, cut after the last / or \, so no server-side path reaches the client. */
 function fileName(path: string): string {
@@ -122,7 +124,7 @@ function databaseIsHostFile(engine: EngineRecord): boolean {
   return engine.grants.opensLocalFile;
 }
 
-function listed(connection: ManagedConnection, caller: McpCaller): ListedConnection {
+function listed(connection: McpListedConnection, context: McpConnectionContext): ListedConnection {
   const { database, environment } = connection;
   const refusal = servedEngineRefusal(connection.type);
   if (refusal !== null) {
@@ -135,7 +137,7 @@ function listed(connection: ManagedConnection, caller: McpCaller): ListedConnect
       unavailable: refusal.message,
     };
   }
-  const unavailable = mcpConnectionUnavailable(caller, connection);
+  const unavailable = context.unavailable(connection);
   return {
     id: connection.id,
     name: connection.name,
@@ -149,7 +151,10 @@ function listed(connection: ManagedConnection, caller: McpCaller): ListedConnect
   };
 }
 
-/** Connections in seed order from offset while the whole result fits the cap. */
+/**
+ * Connections in listing order from offset while the whole result fits the cap; one that alone does not fit is refused
+ * in the words of whoever can shorten it: the operator for a seed, the owner for a user's own connection.
+ */
 function page(matching: readonly ListedConnection[], offset: number): ToolResult {
   let fitted = plainResult({ connections: [], total_connections: matching.length, has_more: false, next_offset: null });
   for (let index = offset; index < matching.length; index += 1) {
@@ -162,8 +167,11 @@ function page(matching: readonly ListedConnection[], offset: number): ToolResult
     });
     if (resultBytes(candidate) > MCP_RESULT_CAP_BYTES) {
       if (index === offset) {
+        const { id } = matching[index];
         return ownWordsError(
-          `The connection ${matching[index].id} cannot be listed within the 32 KiB result limit on its own. Ask the operator to shorten that seed entry.`,
+          isOwnConnectionId(id)
+            ? ownMcpTooLargeSentence(id)
+            : `The connection ${id} cannot be listed within the 32 KiB result limit on its own. Ask the operator to shorten that seed entry.`,
         );
       }
       return fitted;
@@ -188,7 +196,7 @@ async function listConnections(args: ListConnectionsInput, call: McpToolCall): P
   }
   const matching = visible
     .filter((connection) => args.environment === "all" || connection.environment === args.environment)
-    .map((connection) => listed(connection, call.context.caller));
+    .map((connection) => listed(connection, call.context));
   const result = page(matching, args.offset);
   return recordOrRefuse(() => recordMcpDecision(record, result.isError ? "mcp_result_too_large" : undefined)) ?? result;
 }

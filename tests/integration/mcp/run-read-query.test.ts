@@ -27,6 +27,7 @@ import type { ManagedConnection } from "@/lib/seed";
 import {
   countMethod,
   fakeTextScrub,
+  fakeUnavailable,
   pinMcpTestEnvironment,
   resetMcpTestState,
   writeSeedFile,
@@ -152,6 +153,7 @@ function fakeContext(
   } as ManagedConnection;
   return {
     caller: { username: "alice", role: "admin" },
+    unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
     visibleConnections: async () => [connection],
     resolve: async () => connection,
     textScrub: fakeTextScrub,
@@ -328,6 +330,7 @@ describe("a connection no MCP open can serve for the caller", () => {
       });
       const context = {
         caller: { username: "alice", role: "admin" },
+        unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
         resolve,
         textScrub: fakeTextScrub,
         statementTarget,

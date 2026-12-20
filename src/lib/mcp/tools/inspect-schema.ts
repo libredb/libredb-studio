@@ -23,8 +23,6 @@ import {
   type McpCallRecord,
   type McpToolAuditReason,
 } from "../audit";
-import { mcpConnectionUnavailable } from "../availability";
-import type { ManagedConnection } from "@/lib/seed";
 import { metadataReadAnnotations } from "./annotations";
 import { DATABASE_ARGUMENT_DESCRIPTION, McpDatabaseChoiceError, packageDatabaseRefusal } from "./database-choice";
 import {
@@ -40,8 +38,10 @@ import {
   MCP_CONNECTIONS_UNREADABLE,
   MCP_CONNECTIONS_UNREADABLE_TEXT,
   type McpConnectionContext,
+  type McpListedConnection,
   type McpReach,
   type McpToolCall,
+  mcpConnectionName,
   mcpTextScrub,
 } from "../context";
 import {
@@ -473,7 +473,7 @@ async function packageTree(
   engine: EngineRecord,
   args: InspectSchemaInput,
   call: McpToolCall,
-  connection: ManagedConnection,
+  connection: McpListedConnection,
   deadline: number,
   failing: { current?: PackageCall },
 ): Promise<CallTree> {
@@ -533,11 +533,11 @@ export async function inspectSchema(args: InspectSchemaInput, call: McpToolCall)
     return refuse("mcp_connections_unreadable", MCP_CONNECTIONS_UNREADABLE_TEXT);
   if (connection === null) return refuse("mcp_connection_not_visible", MCP_NOT_VISIBLE_TEXT);
 
-  const resolved: McpCallRecord = { ...record, connectionName: connection.seedId };
+  const resolved: McpCallRecord = { ...record, connectionName: mcpConnectionName(connection) };
   // Ahead of any acquisition and of the tableless check: a connection no MCP open can serve for this caller, one whose
   // type names no provider included, is refused with the sentence list_connections lists it with, so no provider is
   // built for an open that would be refused and no per-engine fact is read for a type that names no engine.
-  const unavailable = mcpConnectionUnavailable(call.context.caller, connection);
+  const unavailable = call.context.unavailable(connection);
   if (unavailable !== null)
     return recordOrRefuse(() => recordMcpDecision(resolved, "mcp_execution_failed")) ?? ownWordsError(unavailable);
   // Ahead of any acquisition too, so no provider is built or dialled for an engine with no table to list.

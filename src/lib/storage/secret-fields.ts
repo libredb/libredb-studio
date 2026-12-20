@@ -135,6 +135,8 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   agentPassword: "secret",
   // Node ids an operator declared readable, not a credential and not an address.
   agentReadRoots: "public",
+  // Whether MCP clients may list the connection: who may read it, not where it goes or as whom.
+  mcp: "public",
 };
 
 export const SSL_FIELDS: Record<keyof SSLConfig, FieldClass> = {
@@ -273,15 +275,15 @@ function setOwn(target: Record<string, unknown>, key: string, value: unknown): v
 }
 
 /**
- * The members an editable seed copy is stored with beyond `DatabaseConnection`: the managed payload's `roles` list and
- * `mcp` flag (`ManagedConnection` in src/lib/seed/types.ts). Core reads them itself, no engine declares a field under
- * either name (the SDK's `connectionRecordMember`), and neither is ever bound into a sealed value.
+ * The member an editable seed copy is stored with beyond `DatabaseConnection`: the managed payload's `roles` list
+ * (`ManagedConnection` in src/lib/seed/types.ts). Core reads it itself, no engine declares a field under its name (the
+ * SDK's `connectionRecordMember`), and it is never bound into a sealed value.
  */
-const STORED_RECORD_MEMBERS: ReadonlySet<string> = new Set(["roles", "mcp"]);
+const STORED_RECORD_MEMBERS: ReadonlySet<string> = new Set(["roles"]);
 
 /**
  * The root keys of `connection` no walk can classify under `classes`: with null, every key core's map does not name
- * except the stored record members core reads itself (`roles`, `mcp`), whatever its value's type, since only the
+ * except the stored record member core reads itself (`roles`), whatever its value's type, since only the
  * record's engine could classify it (a field it declares, a number or a flag a typed save stored as such, or a stray
  * value); none with classes. The store keeps a record that holds one exactly as stored (./connection-secrets.ts), since
  * its sealed values are bound to an identity projection that may include it.
