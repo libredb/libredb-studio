@@ -208,7 +208,7 @@ describe("testConnection", () => {
   // (#3182); it went with the legacy machinery in M18a (#3204). A package's cautions and its check are held
   // by test-connection-check.test.ts.
 
-  describe("provider text that holds the connection's credential", () => {
+  describe("control 3.43: provider text that holds the connection's credential", () => {
     const password = crypto.randomUUID();
     const holding = { ...connection, password } as DatabaseConnection;
 
@@ -258,7 +258,7 @@ describe("testConnection", () => {
   // package (#3182); it went with the legacy machinery in M18a (#3204). A package's cautions and its check
   // are held by test-connection-check.test.ts.
 
-  describe("the test's deadline, its engine's connect budget", () => {
+  describe("control 3.43: the test's deadline, its engine's connect budget", () => {
     /** The test's sentence for a test its engine's budget of `seconds` ended. */
     const SENTENCE = (seconds: number) =>
       `The connection test got no answer within ${seconds} seconds: check the address, the port, the network path and that the server is running.`;

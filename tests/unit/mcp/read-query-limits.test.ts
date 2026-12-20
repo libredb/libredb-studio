@@ -357,7 +357,7 @@ describe("the offset rule", () => {
   });
 });
 
-describe("the provider refusal mapper", () => {
+describe("control 3.43: the provider refusal mapper", () => {
   const deadline = 10_000;
 
   test("answers any failure that settles at or after the deadline as the deadline", () => {
@@ -413,7 +413,7 @@ describe("the provider refusal mapper", () => {
   });
 });
 
-describe("a failure is answered by its class", () => {
+describe("control 3.43: a failure is answered by its class", () => {
   const deadline = 10_000;
   const words = () => `${crypto.randomUUID()} ${crypto.randomUUID()}`;
   const TIMEOUT = { kind: "timeout" } as const;

@@ -506,7 +506,7 @@ const HASH_COMMENT_CASES: readonly Omit<Case, "type">[] = [
   },
 ];
 
-describe("analyzeStatement", () => {
+describe("control 3.47: analyzeStatement", () => {
   test("the table holds the 46 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
     // W15, a trigger body, the batch cases (`BATCH_CASES`), the `#` comment cases (`HASH_COMMENT_CASES`) and the
     // procedural cases (`PROCEDURAL_CASES`) run on a package engine whose grammar reads one (the
@@ -682,7 +682,7 @@ describe("runsAsScript", () => {
   });
 });
 
-describe("typedConfirmationExpected", () => {
+describe("control 3.47: typedConfirmationExpected", () => {
   const NAME_ASK: TypedConfirmationAsk = { type: "connection-name", targets: ["every key"] };
 
   test("a text ask expects its own text, whatever the connection is called", () => {
@@ -701,7 +701,7 @@ describe("typedConfirmationExpected", () => {
   });
 });
 
-describe("confirmationVerdict", () => {
+describe("control 3.47: confirmationVerdict", () => {
   test("answers run for a read", () => {
     expect(confirmationVerdict("SELECT 1", readingOfType("postgres"), "census")).toStrictEqual({ decision: "run" });
   });
@@ -842,7 +842,7 @@ describe("confirmationVerdict", () => {
   });
 });
 
-describe("statementVerdict", () => {
+describe("control 3.47: statementVerdict", () => {
   test("statementVerdict answers the row's refusal first, the text bound before the row's own sentence, then the confirmation verdict", () => {
     // The planted reader refuses a text of more than one line, asks for a typed key beside `drop` for `drop all`, names
     // `drop` for any other text starting with `drop`, and names nothing otherwise.
@@ -888,7 +888,7 @@ describe("statementVerdict", () => {
   });
 });
 
-describe("the connection's environment", () => {
+describe("control 3.47: the connection's environment", () => {
   const OTHER_ENVIRONMENTS = ["staging", "development", "local", "other", undefined] as const;
 
   test("a write on a production connection asks for the connection's name", () => {
@@ -1014,7 +1014,7 @@ describe("the connection's environment", () => {
   });
 });
 
-describe("analyzeStatement of a package engine's reading", () => {
+describe("control 3.47: analyzeStatement of a package engine's reading", () => {
   test.each(BATCH_CASES.map((c) => [c.id, c] as const))("%s: under a batch script grammar", (_id, c) => {
     const { engine, capabilities } = plantedSqlEngine({
       edit: (planted) => withBatchScript(planted.sqlText.grammar as Record<string, unknown>),
@@ -1131,7 +1131,7 @@ describe("analyzeStatement of a package engine's reading", () => {
   });
 });
 
-describe("confirmationVerdict of a package engine's reading", () => {
+describe("control 3.47: confirmationVerdict of a package engine's reading", () => {
   /** The engine whose record the gate reads, by its id. */
   const ENGINE = "acmeverdict";
   /** The grammar the minimal manifest declares, composed as the server catalog composes a package engine's. */
@@ -1376,7 +1376,7 @@ describe("confirmationVerdict of a package engine's reading", () => {
   });
 });
 
-describe("the browser's reading of an engine whose confirmation reader is its package's", () => {
+describe("control 3.47: the browser's reading of an engine whose confirmation reader is its package's", () => {
   test("the browser's row of a package-function engine asks about every statement and states no ask and no refusal", () => {
     // The server's reader names nothing for any text, so every difference below is the browser's row asking.
     const counted = counting(answering({ kind: "operations", operations: [] }) as ProviderFunction);

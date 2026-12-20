@@ -157,7 +157,7 @@ async function holdSession(session: UserPayload): Promise<string> {
 
 const sessionCleared = (): boolean => deletedCookies.some((cookie) => cookie.name === SESSION_COOKIE);
 
-describe("getSession() under governance", () => {
+describe("control 1.10: getSession() under governance", () => {
   for (const [kind, session] of Object.entries(REFUSED_SESSIONS)) {
     test(`refuses ${kind} and clears its cookie`, async () => {
       await holdSession(session);
@@ -182,7 +182,7 @@ function recordRevocations(revocations: ReadonlyArray<readonly [string, number]>
   recordGovernanceSnapshot({ ...grantedSnapshot([], [], Date.now() - ageMs), revocations: new Map(revocations) });
 }
 
-describe("getSession() and the session revocations of the governance source", () => {
+describe("control 1.10: getSession() and the session revocations of the governance source", () => {
   afterEach(() => {
     resetGovernanceState();
   });
@@ -219,7 +219,7 @@ describe("getSession() and the session revocations of the governance source", ()
   });
 });
 
-describe("routes under governance", () => {
+describe("control 1.10: routes under governance", () => {
   test("under governance no route accepts a session that lacks the identity provider subject", async () => {
     const answers: Array<{ handler: string; kind: string; status: number; cleared: boolean }> = [];
 

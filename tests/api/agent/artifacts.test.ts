@@ -116,7 +116,7 @@ afterEach(() => {
   restoreAgentModel();
 });
 
-describe("GET /api/agent/runs/[runId]/artifacts/[correlationId]", () => {
+describe("control 3.5: GET /api/agent/runs/[runId]/artifacts/[correlationId]", () => {
   test("hands back the rows the run stored, with the operation that produced them", async () => {
     const res = await GET(request(), params("arun_1", "corr_9"));
     const body = await parseResponseJSON<Record<string, unknown>>(res);

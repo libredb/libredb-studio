@@ -196,7 +196,7 @@ const packings = (snapshot: AgentContextSnapshot): readonly string[] => [
   packOperationsInventory(snapshot, RELAYED_BY),
 ];
 
-describe("a kind whose names are withheld", () => {
+describe("control 3.43: a kind whose names are withheld", () => {
   test("is counted and never listed, and its names reach neither the capture nor either packing", async () => {
     const { snapshot, harness } = await captured();
 
@@ -294,7 +294,7 @@ describe("a kind whose names are withheld", () => {
   });
 });
 
-describe("a provider's sentence that carries the connection's credential", () => {
+describe("control 3.43: a provider's sentence that carries the connection's credential", () => {
   const DEFAULT_ONLY: readonly Container[] = [{ path: ["default"], name: "default", level: 0, isSessionDefault: true }];
 
   /** The capture holds no form of `password`, and neither packing does. */
@@ -393,7 +393,7 @@ describe("a provider's sentence that carries the connection's credential", () =>
  * asks it nothing more. Every kind carries the provider's sentence as `unavailable`, the note a refused kind already
  * has, and the packings say that nothing was listed instead of "This database reported no tables".
  */
-describe("an inventory its provider cannot list without configuration", () => {
+describe("control 3.43: an inventory its provider cannot list without configuration", () => {
   const reason = "this connection keeps no map, so none of its objects can be listed";
 
   test("a reason that carries the connection's credential is withheld on every kind", async () => {
@@ -652,7 +652,7 @@ describe("a scoped walk over two levels with no deepest default", () => {
   });
 });
 
-describe("a scoped walk over two levels where a catalog's namespaces cannot be listed", () => {
+describe("control 3.43: a scoped walk over two levels where a catalog's namespaces cannot be listed", () => {
   const TABLE: ObjectKindSpec = { id: "table", role: "relation", label: "Table", labelPlural: "Tables" };
   const twoLevels: Partial<ProviderCapabilities> = {
     containerLevels: [
@@ -1100,7 +1100,7 @@ describe("a scoped walk over two levels where a catalog's namespaces cannot be l
   });
 });
 
-describe("a read of one part that its package refuses or fails", () => {
+describe("control 3.43: a read of one part that its package refuses or fails", () => {
   const TABLE: ObjectKindSpec = { id: "table", role: "relation", label: "Table", labelPlural: "Tables" };
   const LIBRARY: ObjectKindSpec = {
     id: "function",

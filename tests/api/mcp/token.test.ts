@@ -344,7 +344,7 @@ describe("a URL that carries credentials", () => {
   });
 });
 
-describe("POST /api/mcp/token", () => {
+describe("control 1.11: POST /api/mcp/token", () => {
   test("answers guardRoute's 401 without a session", async () => {
     const response = await POST(mintRequest());
     expect(response.status).toBe(401);

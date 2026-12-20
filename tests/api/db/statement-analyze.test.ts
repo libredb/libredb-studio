@@ -527,7 +527,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   });
 });
 
-describe("POST /api/db/statement/analyze without governance", () => {
+describe("control 3.43: POST /api/db/statement/analyze without governance", () => {
   beforeEach(() => {
     delete process.env.GOVERNANCE_SOURCE;
   });

@@ -35,7 +35,7 @@ describe("ExecutionArtifactStore construction", () => {
   });
 });
 
-describe("ExecutionArtifactStore lifecycle", () => {
+describe("control 3.5: ExecutionArtifactStore lifecycle", () => {
   test("stores an artifact and serves it back within its TTL", () => {
     const store = new ExecutionArtifactStore({ ttlMs: 1_000, maxArtifacts: 4 });
     store.put(artifact("corr-1", "run-1", 5_000, { rows: [1, 2] }), 5_000);

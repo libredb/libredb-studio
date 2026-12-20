@@ -43,7 +43,7 @@ function vary(overrides: Partial<DatabaseConnection>): DatabaseConnection {
   return { ...BASE, ...overrides };
 }
 
-describe("connectionFingerprint", () => {
+describe("control 3.6, 3.41: connectionFingerprint", () => {
   test("is a SHA-256 hex digest, so it is a fixed-width opaque string", async () => {
     const digest = await connectionFingerprint(BASE, []);
     expect(digest).toMatch(/^[0-9a-f]{64}$/);
@@ -436,7 +436,7 @@ describe("the factory.ts citations in the fingerprint module and its test", () =
  * decisions into core must not change what any seal answers, so every tunnelled edit plan sealed before the change
  * still verifies after it.
  */
-describe("the seal answers the digest main answered for a tunnel that is on, off and absent (FND-2 slice 5)", () => {
+describe("control 3.41: the seal answers the digest main answered for a tunnel that is on, off and absent (FND-2 slice 5)", () => {
   const GOLDEN_BASE: DatabaseConnection = {
     id: "conn-1",
     name: "Primary",

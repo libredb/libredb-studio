@@ -82,7 +82,7 @@ function refusing(sentence: string | null): EngineRecord {
 /** A record granted a tunnel: LibreDB's package record, crafted so. */
 const OFFERING = refusing(null);
 
-describe("decideTunnel, the one decision core takes about a record's SSH tunnel (FND-2 slice 5)", () => {
+describe("control 3.46: decideTunnel, the one decision core takes about a record's SSH tunnel (FND-2 slice 5)", () => {
   test("answers none for a connection without a tunnel object", () => {
     const without = { ...tunnelled(), sshTunnel: undefined };
     expect(decideTunnel(without)).toBe("none");

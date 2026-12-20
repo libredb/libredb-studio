@@ -137,7 +137,7 @@ const connections = [
 ];
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/admin/fleet-health", () => {
+describe("control 0.7, 3.43: POST /api/admin/fleet-health", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetSession.mockClear();

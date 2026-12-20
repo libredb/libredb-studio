@@ -60,7 +60,7 @@ beforeEach(() => {
 
 afterEach(restoreBearerEnv);
 
-describe("proxy with the bearer channel on", () => {
+describe("control 1.11: proxy with the bearer channel on", () => {
   test("a valid access token reaches an API route without a cookie", async () => {
     const response = await proxy(request("/api/db/query", { authorization: `Bearer ${await signBearer()}` }));
 
@@ -279,7 +279,7 @@ describe("proxy with the bearer channel on", () => {
   });
 });
 
-describe("proxy with the bearer channel off", () => {
+describe("control 1.11: proxy with the bearer channel off", () => {
   beforeEach(() => {
     delete process.env.OIDC_BEARER_AUDIENCE;
   });

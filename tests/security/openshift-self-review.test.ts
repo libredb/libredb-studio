@@ -240,7 +240,7 @@ function providersBuilt(log: { mock: { calls: unknown[][] } }): number {
   return log.mock.calls.filter((call) => typeof call[0] === "string" && call[0].startsWith("[DB] Creating ")).length;
 }
 
-describe("in openshift sign-in mode, the user's own review is the only way to a reviewed connection", () => {
+describe("control 3.29: in openshift sign-in mode, the user's own review is the only way to a reviewed connection", () => {
   test("every connection route answers a denied, failed, expired and unknown id with the same bytes, builds nothing, and never takes the unfiltered lookup", async () => {
     const log = spyOn(console, "log").mockImplementation(() => {});
     const quiet = [spyOn(logger, "warn"), spyOn(logger, "info"), spyOn(logger, "error")];
@@ -399,7 +399,7 @@ describe("in openshift sign-in mode, the user's own review is the only way to a 
   });
 });
 
-describe("the user's token stays with the API server", () => {
+describe("control 3.26: the user's token stays with the API server", () => {
   test("it reaches no log line, no response body or header and no cookie, through every outcome", async () => {
     responses.length = 0;
     const logged: unknown[] = [];

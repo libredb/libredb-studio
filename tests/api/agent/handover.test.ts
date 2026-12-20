@@ -210,7 +210,7 @@ afterEach(() => {
 // held by tests/api/agent/handover-package-engine.test.ts ("a package engine's open that outlasts its record's connect
 // budget answers 504 not-sent"); the acquisition goes with the legacy machinery in M18a (backlog PP398).
 
-describe("POST /api/agent/runs/[runId]/handover", () => {
+describe("control 3.4: POST /api/agent/runs/[runId]/handover", () => {
   // The replays here ran on the legacy execution-profile acquisition, which no record reaches since LibreDB, the last
   // legacy engine, moved into its provider package (#3182). Their claims on a package engine's replay are held by
   // tests/api/agent/handover-package-engine.test.ts: "an auto-executed answer of a package engine is replayed on its

@@ -56,7 +56,7 @@ function refusal(run: () => unknown): Error {
   throw new Error("expected the call to throw");
 }
 
-describe("the four results for a name", () => {
+describe("control 0.6: the four results for a name", () => {
   test.each([
     ["blocking", true, guardedLinkLocalRefusingLookup],
     ["allowing", true, linkLocalRefusingLookup],
@@ -69,7 +69,7 @@ describe("the four results for a name", () => {
   });
 });
 
-describe("a literal is checked before any lookup is chosen", () => {
+describe("control 0.6: a literal is checked before any lookup is chosen", () => {
   test.each(["10.0.0.5", "127.0.0.1", "::1", "[::1]", "[fd00::7]"])(
     "with a blocking decision: %s is refused with the guard's sentence under either rule",
     (host) => {
@@ -130,7 +130,7 @@ describe("a literal is checked before any lookup is chosen", () => {
   );
 });
 
-describe("a DNS answer with a zone index", () => {
+describe("control 0.6: a DNS answer with a zone index", () => {
   test.each(["::1%lo", "fe80::1%eth0", "2606:4700::1%eth0"])(
     "the guard's answer check refuses %s with the guard's sentence, alone or beside a public answer",
     (address) => {
@@ -170,7 +170,7 @@ function dialPlain(listener: Listener, lookup: LookupFunction | undefined): Prom
   });
 }
 
-describe("a dial through the lookup handed back", () => {
+describe("control 0.6: a dial through the lookup handed back", () => {
   test("with an allowing decision: localhost dials through the link-local-refusing lookup", async () => {
     const listener = await countingListener();
     expect(await dialPlain(listener, socketEgress("localhost", { refusesLinkLocal: true }, ALLOWS_PRIVATE_HOSTS))).toBe(

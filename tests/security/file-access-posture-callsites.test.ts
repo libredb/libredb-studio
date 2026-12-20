@@ -115,7 +115,7 @@ const UNPOSTURED_ALLOWLIST: Record<string, { calls: number; reason: string }> = 
 
 const UNPOSTURED = findUnposturedCalls(SRC_DIR);
 
-describe("every provider factory call opens under the server-derived file-access posture", () => {
+describe("control 3.17: every provider factory call opens under the server-derived file-access posture", () => {
   // Parses every file under src/, which is 1.1s to 1.3s alone with coverage and 9.7s to 13.6s
   // under a 15% CPU quota, past bun's 5s default, so it carries its own bound.
   test(

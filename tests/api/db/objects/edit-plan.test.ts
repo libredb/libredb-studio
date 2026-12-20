@@ -39,7 +39,7 @@ import {
  * The engine is a planted provider package's whose package offers `objects.edit`; the package arm's
  * end-to-end cases are tests/api/db/objects/edit-package-engine.test.ts.
  */
-describe("POST /api/db/objects/edit-plan", () => {
+describe("control 3.6, 3.43: POST /api/db/objects/edit-plan", () => {
   beforeEach(resetHarness);
 
   test("refuses an unauthenticated caller BEFORE any provider is built", async () => {

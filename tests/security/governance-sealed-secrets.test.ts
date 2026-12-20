@@ -79,7 +79,7 @@ function refusal(run: () => unknown): SealedSecretError {
   throw new Error("expected the envelope to be refused");
 }
 
-describe("sealed credentials under governance", () => {
+describe("control 3.23: sealed credentials under governance", () => {
   test("an envelope moved to another host, engine, level or connection fails with AUTH_FAILED", () => {
     const readEnvelope = sealSecret(key.publicKey, READ, READ_CREDENTIAL);
     const writeEnvelope = sealSecret(key.publicKey, WRITE, WRITE_CREDENTIAL);

@@ -215,7 +215,7 @@ describe("the OperatorHub install", () => {
   });
 });
 
-describe("security control 3.36", () => {
+describe("the wording of docs/SECURITY.md row 3.36 and its note", () => {
   const SECURITY = readFileSync(join(import.meta.dir, "../../docs/SECURITY.md"), "utf8");
 
   test("its row names every cluster-wide right, the namespace read and the metrics auth reviews included", () => {

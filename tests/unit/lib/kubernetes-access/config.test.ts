@@ -65,7 +65,7 @@ function refusal(read: () => unknown): string {
   throw new Error("expected the reader to refuse the environment");
 }
 
-describe("the switch", () => {
+describe("control 3.30: the switch", () => {
   test("is off while unset or empty, and its variable is KUBERNETES_ACCESS_REVIEW", () => {
     expect(ACCESS_REVIEW_ENV).toBe("KUBERNETES_ACCESS_REVIEW");
     expect(accessReviewSwitch()).toBe("off");
@@ -215,7 +215,7 @@ describe("the decision cache lifetime", () => {
   });
 });
 
-describe("the admin target", () => {
+describe("control 3.30: the admin target", () => {
   const BOTH_UNSET =
     "KUBERNETES_ACCESS_REVIEW_ADMIN_DEPLOYMENT and KUBERNETES_ACCESS_REVIEW_ADMIN_LIBREDBSTUDIO are both unset: with the access review on, a Studio admin is whoever may update Studio's Deployment or its LibreDBStudio resource, so name one of them as <namespace>/<name>";
   const BOTH_SET =

@@ -43,7 +43,7 @@ async function guarded(as: UserPayload): Promise<number> {
   return "response" in guard ? guard.response.status : 200;
 }
 
-describe("two subjects that share one display name", () => {
+describe("control 1.14: two subjects that share one display name", () => {
   test("each has a request budget of its own, and the audit line still names the display name", async () => {
     process.env.RATE_LIMIT_QUERY_MAX = "1";
 

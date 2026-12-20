@@ -128,7 +128,7 @@ describe("studioCspDirectives", () => {
   });
 });
 
-describe("securityHeaders", () => {
+describe("control 1.1: securityHeaders", () => {
   test("enforces the policy by default", () => {
     const headers = securityHeaders();
 

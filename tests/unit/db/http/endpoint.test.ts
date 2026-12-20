@@ -18,7 +18,7 @@ function refusal(run: () => unknown): Error {
   throw new Error("expected the call to throw");
 }
 
-describe("validateHost", () => {
+describe("control 0.6: validateHost", () => {
   const accepted: [label: string, input: string, host: string][] = [
     ["a single-label name", "localhost", "localhost"],
     ["a dotted name", "db.example.com", "db.example.com"],
@@ -95,7 +95,7 @@ describe("validateHost", () => {
   });
 });
 
-describe("validatePort", () => {
+describe("control 0.6: validatePort", () => {
   const accepted: [input: unknown, port: number][] = [
     [1, 1],
     [80, 80],
@@ -143,7 +143,7 @@ describe("validatePort", () => {
   });
 });
 
-describe("validateHost and validatePort are exported for non-HTTP transports", () => {
+describe("control 0.6: validateHost and validatePort are exported for non-HTTP transports", () => {
   test("a hostname, an IPv4 and an IPv6 literal pass; IPv6 comes back bracketed", () => {
     expect(validateHost("Broker-1.Example.com")).toBe("broker-1.example.com");
     expect(validateHost("10.0.0.7")).toBe("10.0.0.7");

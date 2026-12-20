@@ -71,7 +71,7 @@ beforeEach(() => {
   clearLaunchReplayState();
 });
 
-describe("verifyLaunchToken", () => {
+describe("control 1.9: verifyLaunchToken", () => {
   test("answers the verified claims of a well-formed token", async () => {
     const payload = claims();
     expect(await verifyLaunchToken(await sign(payload), CONFIG, NOW)).toEqual({

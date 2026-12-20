@@ -154,7 +154,7 @@ async function errorOf(response: Response): Promise<string> {
   return (await parseResponseJSON<{ error: string }>(response)).error;
 }
 
-describe("POST /api/db/maintenance/preview", () => {
+describe("control 3.43: POST /api/db/maintenance/preview", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));

@@ -209,7 +209,7 @@ afterAll(() => {
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a connection the caller supplied", () => {
+describe("control 0.7: with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a connection the caller supplied", () => {
   beforeEach(() => {
     clearRateLimitState();
     process.env.ALLOW_CUSTOM_CONNECTIONS = "false";
@@ -281,7 +281,7 @@ describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a
   });
 });
 
-describe("the census reaches the whole API tree, not only src/app/api/db", () => {
+describe("control 0.7: the census reaches the whole API tree, not only src/app/api/db", () => {
   test("a route outside src/app/api/db builds a provider only with a recorded reason, and the db exemptions build none", () => {
     const problems: string[] = [];
     const builders = discoverRoutes(API_DIR)

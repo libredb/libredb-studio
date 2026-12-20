@@ -151,7 +151,7 @@ const REFUSED: readonly { readonly variable: string; readonly value: string | un
   { variable: "KUBERNETES_ACCESS_REVIEW_CA_PATH", value: "NOT_A_CERTIFICATE", says: "holds no certificate" },
 ];
 
-describe("verifyAccessReviewEnvAtBoot", () => {
+describe("control 1.12: verifyAccessReviewEnvAtBoot", () => {
   test("a Rancher-mode install passes, silently", () => {
     const run = runPreflight();
     expect(run).toEqual({ passed: true, exitCalls: [], banner: "", problems: [] });
@@ -240,7 +240,7 @@ describe("verifyAccessReviewEnvAtBoot", () => {
   });
 });
 
-describe("verifyAccessReviewEnvAtBoot, in openshift sign-in mode", () => {
+describe("control 3.30: verifyAccessReviewEnvAtBoot, in openshift sign-in mode", () => {
   /** An openshift-mode install: the review on by the mode, no ServiceAccount backend setting, the default session. */
   function openShift(): void {
     for (const key of KEYS) delete process.env[key];

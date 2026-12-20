@@ -222,7 +222,7 @@ describe("the exporter's selector at a long name", () => {
   });
 });
 
-describe("the exporter's RBAC", () => {
+describe("control 3.32: the exporter's RBAC", () => {
   test("each discovered namespace gets a Role with list on clusters and get on secrets and services, bound to the exporter", () => {
     const docs = render(ON);
     for (const namespace of ["team-a", "team-b"]) {

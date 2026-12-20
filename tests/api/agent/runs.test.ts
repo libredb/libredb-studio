@@ -292,7 +292,7 @@ afterEach(() => {
   restoreAgentModel();
 });
 
-describe("POST /api/agent/runs", () => {
+describe("control 3.4, 3.42: POST /api/agent/runs", () => {
   /*
     A run may CONTINUE a conversation, and the context is derived SERVER-SIDE from the
     predecessor's own ledger. The request only names the run; the route resolves it,
@@ -1438,7 +1438,7 @@ describe("POST /api/agent/runs", () => {
   });
 });
 
-describe("agent runs of two subjects that share one display name", () => {
+describe("control 1.14: agent runs of two subjects that share one display name", () => {
   const FIRST = { role: "user", username: "chef", idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
   const SECOND = { ...FIRST, idpSubject: "s-2" };
 
@@ -1789,7 +1789,7 @@ describe("GET /api/agent/runs/[runId]/stream", () => {
   record (tests/helpers/agent-package-catalog.ts): plan mode opens on it, and every refusal names the engine by its
   record's display name before the capability gate and before a run is opened.
 */
-describe("POST /api/agent/runs on a provider package's engine", () => {
+describe("control 3.42: POST /api/agent/runs on a provider package's engine", () => {
   const { BARE, REQUESTING, EXECUTING } = AGENT_PACKAGE_ENGINES;
   const STATEMENT_WORKFLOWS = ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const;
 

@@ -450,7 +450,7 @@ describe("internalErrorBody", () => {
   });
 });
 
-describe("withWithheldText", () => {
+describe("control 3.43: withWithheldText", () => {
   const message = "(Studio withheld the text of this QueryError because it contained a credential of this connection)";
 
   test("replaces the sentence, keeps a numeric position and leaves out the detail and the fix statement", () => {

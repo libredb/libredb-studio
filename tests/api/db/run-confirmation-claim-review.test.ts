@@ -148,49 +148,51 @@ afterEach(() => {
   else process.env.LIBREDB_RUN_CONFIRMATION = original;
 });
 
-describe.each(ROUTES)("POST %s", (path, post, extra) => {
-  function run(type: string, sql: string, confirmation?: unknown) {
-    const connection = { id: "claims-1", name: "Claims", type, host: "localhost", port: 8080 };
-    const body = { connection, sql, ...extra, ...(confirmation === undefined ? {} : { confirmation }) };
-    return post(createMockRequest(path, { method: "POST", body }) as never);
-  }
+describe("control 3.47: the server's confirmation of a run reads the claims the review record lists", () => {
+  describe.each(ROUTES)("POST %s", (path, post, extra) => {
+    function run(type: string, sql: string, confirmation?: unknown) {
+      const connection = { id: "claims-1", name: "Claims", type, host: "localhost", port: 8080 };
+      const body = { connection, sql, ...extra, ...(confirmation === undefined ? {} : { confirmation }) };
+      return post(createMockRequest(path, { method: "POST", body }) as never);
+    }
 
-  async function expectAsked(res: Response, unreadable = false): Promise<void> {
-    expect(res.status).toBe(428);
-    expect(await parseResponseJSON(res)).toMatchObject({
-      code: "CONFIRMATION_REQUIRED",
-      confirmation: { unreadable, typedConfirmation: null, classificationFailed: false },
+    async function expectAsked(res: Response, unreadable = false): Promise<void> {
+      expect(res.status).toBe(428);
+      expect(await parseResponseJSON(res)).toMatchObject({
+        code: "CONFIRMATION_REQUIRED",
+        confirmation: { unreadable, typedConfirmation: null, classificationFailed: false },
+      });
+      expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+      expect(mockGetOrCreateEditorSession).not.toHaveBeenCalled();
+    }
+
+    test("an exempt form the record does not list is answered 428 when asked, before any provider", async () => {
+      // The vacuity check: the grammar requests the form, and the row grants it no exemption.
+      const record = servedEngineRecord(EXEMPT.id);
+      expect(record.statementGrammar?.confirmExemptForms).toEqual([["DELETE", "FROM"]]);
+      expect(record.grants.confirmExemptForms).toEqual([]);
+      await expectAsked(await run(EXEMPT.id, "DELETE FROM t", "ask"));
     });
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-    expect(mockGetOrCreateEditorSession).not.toHaveBeenCalled();
-  }
 
-  test("an exempt form the record does not list is answered 428 when asked, before any provider", async () => {
-    // The vacuity check: the grammar requests the form, and the row grants it no exemption.
-    const record = servedEngineRecord(EXEMPT.id);
-    expect(record.statementGrammar?.confirmExemptForms).toEqual([["DELETE", "FROM"]]);
-    expect(record.grants.confirmExemptForms).toEqual([]);
-    await expectAsked(await run(EXEMPT.id, "DELETE FROM t", "ask"));
-  });
+    test("a text-not-sql claim the record does not list is answered 428 when asked, before any provider", async () => {
+      await expectAsked(await run(TEXT_NOT_SQL.id, "SELECT 1; DROP TABLE t", "ask"));
+    });
 
-  test("a text-not-sql claim the record does not list is answered 428 when asked, before any provider", async () => {
-    await expectAsked(await run(TEXT_NOT_SQL.id, "SELECT 1; DROP TABLE t", "ask"));
-  });
+    test("an unreadable run under a text-not-sql plant says unreadable", async () => {
+      await expectAsked(await run(TEXT_NOT_SQL.id, "SELECT '\\'; DELETE FROM t", "ask"), true);
+    });
 
-  test("an unreadable run under a text-not-sql plant says unreadable", async () => {
-    await expectAsked(await run(TEXT_NOT_SQL.id, "SELECT '\\'; DELETE FROM t", "ask"), true);
-  });
+    test("a grammar no register row reviews is answered 428 when asked, a read included, before any provider", async () => {
+      expect(servedEngineRecord(UNREVIEWED.id).grants.reviewedGrammar).toBe(false);
+      await expectAsked(await run(UNREVIEWED.id, "SELECT 1", "ask"));
+      process.env.LIBREDB_RUN_CONFIRMATION = "required";
+      await expectAsked(await run(UNREVIEWED.id, "SELECT 1"));
+    });
 
-  test("a grammar no register row reviews is answered 428 when asked, a read included, before any provider", async () => {
-    expect(servedEngineRecord(UNREVIEWED.id).grants.reviewedGrammar).toBe(false);
-    await expectAsked(await run(UNREVIEWED.id, "SELECT 1", "ask"));
-    process.env.LIBREDB_RUN_CONFIRMATION = "required";
-    await expectAsked(await run(UNREVIEWED.id, "SELECT 1"));
-  });
-
-  test("required mode answers 428 for each planted claim without the field", async () => {
-    process.env.LIBREDB_RUN_CONFIRMATION = "required";
-    await expectAsked(await run(EXEMPT.id, "DELETE FROM t"));
-    await expectAsked(await run(TEXT_NOT_SQL.id, "SELECT 1; DROP TABLE t"));
+    test("required mode answers 428 for each planted claim without the field", async () => {
+      process.env.LIBREDB_RUN_CONFIRMATION = "required";
+      await expectAsked(await run(EXEMPT.id, "DELETE FROM t"));
+      await expectAsked(await run(TEXT_NOT_SQL.id, "SELECT 1; DROP TABLE t"));
+    });
   });
 });

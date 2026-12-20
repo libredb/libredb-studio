@@ -161,7 +161,7 @@ async function answers(sql: string, confirmation?: unknown) {
   };
 }
 
-describe("a package language's confirmation reader through the run and analysis routes", () => {
+describe("control 3.47: a package language's confirmation reader through the run and analysis routes", () => {
   test("a statement the reader names an operation of is asked about by both run routes and the analysis, with the same members, and nothing is opened", async () => {
     const { query: queried, transaction: transacted, analysis } = await answers("drop items", "ask");
     for (const answer of [queried, transacted]) {

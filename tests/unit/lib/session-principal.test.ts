@@ -3,7 +3,7 @@ import { principalSubject, sessionPrincipal } from "@/lib/session-principal";
 
 const ISSUER = "https://idp.example.test/realms/libredb";
 
-describe("sessionPrincipal", () => {
+describe("control 1.14: sessionPrincipal", () => {
   test("a session without a provider subject is its username, unchanged", () => {
     expect(sessionPrincipal({ username: "ada@example.test" })).toBe("ada@example.test");
   });

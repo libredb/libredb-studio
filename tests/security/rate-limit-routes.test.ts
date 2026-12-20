@@ -71,7 +71,7 @@ afterEach(() => {
   delete process.env.RATE_LIMIT_AI_MAX;
 });
 
-describe("the AI budget", () => {
+describe("control 1.2: the AI budget", () => {
   test("rejects with 429 once the budget is spent", async () => {
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -200,7 +200,7 @@ const AI_ROUTES_DIR = join(import.meta.dir, "..", "..", "src", "app", "api", "ai
 
 const AI_ROUTES = discoverRoutes(AI_ROUTES_DIR);
 
-describe("every AI route enforces the shared budget", () => {
+describe("control 1.2: every AI route enforces the shared budget", () => {
   /*
     Two failures at once, and a floor catches only the first. A directory-listing bug that
     silently found zero routes would make the loop below run no assertions at all - a vacuous
@@ -248,7 +248,7 @@ describe("every AI route enforces the shared budget", () => {
  * was minted for, which is the key guardRoute uses for that user's session (#246). This file's
  * getSession mock answers u@libredb.org, so the database routes below spend that user's budget.
  */
-describe("the query budget, shared by POST /api/mcp and the database routes", () => {
+describe("control 1.2: the query budget, shared by POST /api/mcp and the database routes", () => {
   let restoreChannel: () => void = () => {};
 
   const dbQueryRequest = () =>

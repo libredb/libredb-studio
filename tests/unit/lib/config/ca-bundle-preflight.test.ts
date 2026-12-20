@@ -18,7 +18,7 @@ import { enginesNamedIn } from "../../../helpers/published-engines";
  * The preflight's read is core's read of the trust material (`src/lib/db/trust-material.ts`), kept for the life of the
  * process, so every case forgets the kept outcome first, as a new process would start.
  */
-describe("config/ca-bundle-preflight verifyExtraCaCertsAtBoot", () => {
+describe("control 3.44: config/ca-bundle-preflight verifyExtraCaCertsAtBoot", () => {
   const original = process.env.NODE_EXTRA_CA_CERTS;
   let dir: string;
   let info: ReturnType<typeof spyOn>;

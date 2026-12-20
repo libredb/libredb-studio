@@ -114,7 +114,7 @@ describe("registration options", () => {
   });
 });
 
-describe("registration verification", () => {
+describe("control 1.8: registration verification", () => {
   test("an accepted registration returns the COSE key, counter, filtered transports and backup flags", async () => {
     const challenge = challengeOf(3);
     const { authenticator, response } = await registrationResponse(challenge, {
@@ -227,7 +227,7 @@ describe("registration verification", () => {
   });
 });
 
-describe("sign-in", () => {
+describe("control 1.8: sign-in", () => {
   let recorder: FetchRecorder;
 
   beforeEach(() => {

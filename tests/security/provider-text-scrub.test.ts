@@ -113,7 +113,7 @@ function expectNoForm(where: string, text: string): void {
   for (const form of forms) expect(text.includes(form), `${where} holds a form of the password`).toBe(false);
 }
 
-describe("on the agent path", () => {
+describe("control 3.43: on the agent path", () => {
   const scenarios: [string, (form: string) => (sql: string) => Promise<QueryResult>][] = [
     [
       "an engine error",
@@ -184,7 +184,7 @@ describe("on the agent path", () => {
 // an open or execute failure holding the connection's secret, and a warning holding it as a note, are withheld on MCP
 // in tests/integration/mcp/run-statement-package-engine.test.ts.
 
-describe("an error's SQLSTATE", () => {
+describe("control 3.43: an error's SQLSTATE", () => {
   test("a credential in an error's SQLSTATE is withheld with the error", () => {
     // A five-character credential shaped as a SQLSTATE, generated at run time: upper-case hex with a digit.
     const shaped =
@@ -205,7 +205,7 @@ describe("an error's SQLSTATE", () => {
   });
 });
 
-describe("on the editor routes and the connection test", () => {
+describe("control 3.43: on the editor routes and the connection test", () => {
   test("an error answer that holds the connection's credential in any form secretForms derives keeps its status, code, kind and outcome and holds none of the forms", async () => {
     const scrub = providerTextScrub(
       { id: "c1", name: "Prod", type: "postgres", host: "db.internal", password, createdAt: new Date(0) },
@@ -265,7 +265,7 @@ describe("on the editor routes and the connection test", () => {
   });
 });
 
-describe("on every route that resolves the calling connection", () => {
+describe("control 3.43: on every route that resolves the calling connection", () => {
   test("an object read's sentences that hold the connection's credential in any form secretForms derives are withheld", () => {
     const scrub = providerTextScrub(
       { id: "c1", name: "Prod", type: "postgres", host: "db.internal", password, createdAt: new Date(0) },

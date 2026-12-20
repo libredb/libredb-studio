@@ -38,7 +38,7 @@ const SAVED = [
   "STORAGE_ENCRYPTION_RESEAL",
 ] as const;
 
-describe("re-sealing a real SQLite store", () => {
+describe("control 3.1: re-sealing a real SQLite store", () => {
   const saved: Record<string, string | undefined> = {};
   let dir = "";
   let path = "";

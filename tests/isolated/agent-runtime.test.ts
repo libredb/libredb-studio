@@ -582,7 +582,7 @@ describe("a drive that fails before the loop", () => {
   });
 });
 
-describe("driveAgentRun, a failure whose text carries the connection's credential", () => {
+describe("control 3.43: driveAgentRun, a failure whose text carries the connection's credential", () => {
   const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
   const credentialed = { ...CONNECTION, password } as DatabaseConnection;
 
@@ -758,7 +758,7 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
   });
 });
 
-describe("driveAgentRun, a provider package's profile refusal", () => {
+describe("control 3.43: driveAgentRun, a provider package's profile refusal", () => {
   const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
   const credentialed = { ...CONNECTION, password } as DatabaseConnection;
 

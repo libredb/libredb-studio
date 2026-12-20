@@ -11,7 +11,7 @@ describe("comparableIssuer", () => {
 
 // `username` keys a person's saved work, rate limit and audit lines, so it is taken only from a claim the provider
 // stands behind: an email it did not mark unverified, else a username that cannot pass for someone else's email.
-describe("oidcUsername", () => {
+describe("control 1.11: oidcUsername", () => {
   test("takes the email when the provider marks it verified or says nothing about it", () => {
     expect(oidcUsername({ email: "ada@example.test", email_verified: true, preferred_username: "ada" })).toBe(
       "ada@example.test",

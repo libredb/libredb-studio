@@ -86,7 +86,7 @@ const TUNNELLED = "acmepkgtunnel";
 /** A package with no tunnel grant, under the same row otherwise. */
 const UNTUNNELLED = "acmepkgnotunnel";
 
-describe("a provider package engine's SSH tunnel", () => {
+describe("control 3.46: a provider package engine's SSH tunnel", () => {
   const providers = scratchDirectory("studio-provider-package-tunnel-");
   let engines: Map<string, EngineRecord>;
 

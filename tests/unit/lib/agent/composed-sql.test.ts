@@ -51,7 +51,7 @@ const PLANTED = plantedSqlOverlay();
 /** Runs `read` over the planted engine's id with its catalog installed. */
 const onPlanted = (read: (id: string) => void) => withCatalog(PLANTED.catalog, () => read(PLANTED.id));
 
-describe("composeCatalogRead — the relation and index inventories (#329 T8)", () => {
+describe("control 3.4: composeCatalogRead, the relation and index inventories (#329 T8)", () => {
   test("every kind on every served dialect is a statement the guard admits", () =>
     // No legacy engine composes since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the
     // served dialect read here is the planted package engine's (backlog PP398).
@@ -93,7 +93,7 @@ describe("composeCatalogRead — the relation and index inventories (#329 T8)", 
  * consumer must be able to tell "no statistics" from "zero rows", and an omitted
  * table reads as silence.
  */
-describe("composeCatalogRead — the statistics inventory", () => {
+describe("control 3.4: composeCatalogRead, the statistics inventory", () => {
   test("a hostile selector is quoted here too", () =>
     onPlanted((id) => {
       const sql = composeCatalogRead(id, { kind: "statistics", table: "orders'; DROP TABLE users --" });
@@ -119,7 +119,7 @@ describe("composeCatalogRead — the statistics inventory", () => {
 // composer serves no probe for; no engine Studio bundles is left since its move into its provider package (#3182), so a
 // by-type name is refused as no type id at all, and the by-type composer goes with the legacy machinery (PP398).
 
-describe("composeCatalogRead — a hostile selector becomes a literal, never statement text", () => {
+describe("control 3.4: composeCatalogRead, a hostile selector becomes a literal, never statement text", () => {
   test("a quote in a selector cannot close the literal", () =>
     onPlanted((id) => {
       const sql = composeCatalogRead(id, { table: "orders'; DROP TABLE users --" });
@@ -201,7 +201,7 @@ describe("composeCatalogRead — dialects this milestone does not serve", () => 
   });
 });
 
-describe("composeEstimatingExplain", () => {
+describe("control 3.4: composeEstimatingExplain", () => {
   // The composing engine of the next two cases is the planted package engine's: no legacy engine composes since
   // PostgreSQL's and DuckDB's moves into their provider packages (#3177; backlog PP398).
   test("every composed form is accepted by the plan-inspection input contract", () =>

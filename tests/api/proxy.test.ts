@@ -935,7 +935,7 @@ describe("proxy in openshift sign-in mode", () => {
 
 // Whenever the auth cookies are Secure the session cookie is __Host-auth-token, and the proxy reads that name alone,
 // decided from the request's own Host and x-forwarded-proto exactly as the route handlers decide it.
-describe("proxy with host-prefixed cookie names", () => {
+describe("control 1.13: proxy with host-prefixed cookie names", () => {
   const setNodeEnv = (value: string | undefined) => {
     if (value === undefined) delete (process.env as Record<string, string>).NODE_ENV;
     else (process.env as Record<string, string>).NODE_ENV = value;

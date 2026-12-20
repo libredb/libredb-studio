@@ -505,7 +505,7 @@ describe("POST /api/db/transaction", () => {
    * the start of the second. The route runs them in order on the transaction's connection and
    * answers in the multi-statement shape `/api/db/multi-query` uses.
    */
-  describe("provider text that holds the connection's credential", () => {
+  describe("control 3.43: provider text that holds the connection's credential", () => {
     const password = crypto.randomUUID();
     const send = (body: Record<string, unknown>) =>
       POST(
@@ -2361,7 +2361,7 @@ describe("POST /api/db/transaction on a server-level connection (#1530)", () => 
 const CREDENTIAL_CHANGED_OUTCOME_UNKNOWN =
   "Your access to this connection changed while your transaction was open, so the transaction cannot continue. A call of yours whose outcome Studio does not know may have ended it before Studio's rollback, so Studio cannot tell whether its changes were committed or rolled back; check the data before you run its work again. Begin a new transaction to continue with your current access.";
 
-describe("POST /api/db/transaction under governance", () => {
+describe("control 0.9, 3.43: POST /api/db/transaction under governance", () => {
   let savedSource: string | undefined;
 
   beforeEach(() => {
@@ -3873,7 +3873,7 @@ describe("POST /api/db/transaction: a body that is not a JSON object", () => {
 });
 
 // ─── The server's confirmation of a run (FND-5) ─────────────────────────────
-describe("POST /api/db/transaction: the server's confirmation of a run", () => {
+describe("control 3.47: POST /api/db/transaction: the server's confirmation of a run", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   const session = { role: "user" as const, username: "alice", iat: 1_700_000_000 };
   let warn: ReturnType<typeof spyOn>;

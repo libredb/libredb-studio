@@ -120,7 +120,7 @@ const refusal = (body: ConnectionBody, who: Principal) =>
     (error: SeedConnectionError) => error,
   );
 
-describe("the stored resolve of an own: id", () => {
+describe("control 1.15: the stored resolve of an own: id", () => {
   test("a session opens its own stored connection under its own: id", async () => {
     await store("ada@example.com", [pg("c1", "ada-db")]);
 

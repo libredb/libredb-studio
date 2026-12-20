@@ -33,7 +33,7 @@ const ENV_KEYS = [
   "JWT_SECRET",
 ] as const;
 
-describe("resealStoreAtBoot", () => {
+describe("control 3.1: resealStoreAtBoot", () => {
   const saved: Record<string, string | undefined> = {};
   let dir = "";
   let path = "";

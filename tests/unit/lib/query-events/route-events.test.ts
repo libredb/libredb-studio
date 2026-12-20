@@ -112,7 +112,7 @@ describe("recordExecutedUnit", () => {
   });
 });
 
-describe("recordExecutedUnit with a failure that holds the connection's credential", () => {
+describe("control 3.43: recordExecutedUnit with a failure that holds the connection's credential", () => {
   const password = crypto.randomUUID();
   const held = { ...connection, password };
 
@@ -152,7 +152,7 @@ describe("recordExecutedUnit with a failure that holds the connection's credenti
   });
 });
 
-describe("recordExecutedUnit on a connection of any engine the server serves", () => {
+describe("control 3.43: recordExecutedUnit on a connection of any engine the server serves", () => {
   test("an executed unit on a package engine's connection names its engine by its id, and a failure whose text holds that connection's credential records the withheld sentence", () => {
     const password = crypto.randomUUID();
     const keys: EngineConnection = {

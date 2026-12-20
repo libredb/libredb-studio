@@ -79,7 +79,7 @@ const fileCatalog = () => FILE_CATALOG;
 beforeAll(() => installServerCatalog(fileCatalog()));
 afterAll(forgetServerCatalog);
 
-describe("GET /api/connections/managed", () => {
+describe("control 3.39, 3.48: GET /api/connections/managed", () => {
   beforeEach(() => {
     resetCache();
     // Reset mock to default admin session
@@ -506,7 +506,7 @@ describe("GET /api/connections/managed", () => {
 
   // An editable seed is copied into the browser to be edited, so the web keeps its credentials. A native client on the
   // bearer channel edits no connection and holds no database credential, so it gets none (docs/OIDC.md).
-  describe("an editable seed with its credentials", () => {
+  describe("control 1.11: an editable seed with its credentials", () => {
     const CANARY = "CANARY-EDITABLE-SEED-PASSWORD";
     let dir: string;
     let origPath: string | undefined;
@@ -921,7 +921,7 @@ describe("a seed entry whose type names no provider (FND-1)", () => {
   revoked reaches the list quickly. While the snapshot cannot be served the route answers 503, never an empty list a
   browser would read as "nothing granted".
 */
-describe("GET /api/connections/managed under governance", () => {
+describe("control 0.8: GET /api/connections/managed under governance", () => {
   const T = Date.parse("2026-10-15T08:00:00.000Z");
   const TLS_KEY = "CANARY-GOVERNED-TLS-CLIENT-KEY";
   const URI = "postgresql://writer:CANARY-GOVERNED-URI-PASSWORD@orders.db.example.internal/orders";

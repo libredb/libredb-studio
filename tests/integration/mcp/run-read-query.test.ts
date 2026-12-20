@@ -416,7 +416,7 @@ describe("the deadline and the signal", () => {
   });
 });
 
-describe("the audit sequence", () => {
+describe("control 3.7: the audit sequence", () => {
   // The cases of run_read_query on the fake legacy provider left with PostgreSQL's legacy provider (#3177): the stand-in
   // is LibreDB now, which run_read_query does not serve, and no legacy engine left that it serves is free to stand in. A
   // provider package SQL engine's run_read_query is held in tests/integration/mcp/run-statement-package-engine.test.ts.
@@ -459,7 +459,7 @@ describe("the audit sequence", () => {
 // is LibreDB now, which run_read_query does not serve, and no legacy engine left that it serves is free to stand in. A
 // provider package SQL engine's run_read_query is held in tests/integration/mcp/run-statement-package-engine.test.ts.
 
-describe("who wrote a refusal", () => {
+describe("control 3.43: who wrote a refusal", () => {
   const empty = { rows: [], fields: [], rowCount: 0, executionTime: 0 };
 
   // The cases of run_read_query on the fake legacy provider left with PostgreSQL's legacy provider (#3177): the stand-in
@@ -483,7 +483,7 @@ describe("who wrote a refusal", () => {
   });
 });
 
-describe("an error answer's record", () => {
+describe("control 3.43: an error answer's record", () => {
   const empty = { rows: [], fields: [], rowCount: 0, executionTime: 0 };
 
   // The cases of run_read_query on the fake legacy provider left with PostgreSQL's legacy provider (#3177): the stand-in

@@ -30,7 +30,7 @@ afterEach(() => {
   delete process.env.AUTH_SESSION_TTL_SECONDS;
 });
 
-describe("the groups claim", () => {
+describe("control 1.12: the groups claim", () => {
   test("absent or null is an empty list, as Rancher sends a user without group principals", () => {
     expect(readGroupsClaim({ sub: "u-rjs2h" })).toEqual({ ok: true, groups: [] });
     expect(readGroupsClaim({ sub: "u-rjs2h", groups: null })).toEqual({ ok: true, groups: [] });
@@ -87,7 +87,7 @@ describe("the groups claim", () => {
   });
 });
 
-describe("the records", () => {
+describe("control 1.12: the records", () => {
   test("are read back by issuer and subject only", () => {
     recordGroups(ISSUER, "u-rjs2h", ["okta_group://dbas"], T);
     expect(recordedGroups(ISSUER, "u-rjs2h", T)).toEqual(["okta_group://dbas"]);
@@ -152,7 +152,7 @@ describe("the records", () => {
   });
 });
 
-describe("the subject a review asserts", () => {
+describe("control 1.12: the subject a review asserts", () => {
   test.each([
     "u-rjs2h",
     "user-mf77b",

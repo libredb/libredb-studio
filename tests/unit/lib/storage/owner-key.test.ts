@@ -173,7 +173,7 @@ describe("ownerRuleMissing", () => {
   });
 });
 
-describe("ownConnectionsOwnerKey", () => {
+describe("control 1.15: ownConnectionsOwnerKey", () => {
   test("local sign-in: the username", () =>
     expect(ownConnectionsOwnerKey({ username: "ada@example.com" })).toBe("ada@example.com"));
 

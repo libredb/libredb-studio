@@ -51,7 +51,7 @@ function thrown(run: () => unknown): unknown {
   throw new Error("expected a refusal, and nothing was thrown");
 }
 
-describe("the read roots core hands a package's open", () => {
+describe("control 3.39: the read roots core hands a package's open", () => {
   test("a read roots list is a list of 1 to the bound of texts that are not blank, each within the bound, and every other value is refused by the field's name, never by a value", () => {
     const marker = randomUUID();
     const most = Array.from({ length: READ_ROOTS_MAX }, (_, index) =>

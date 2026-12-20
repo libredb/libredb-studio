@@ -85,7 +85,7 @@ async function enrol(): Promise<string> {
   return secret;
 }
 
-describe("changing your own second factor needs more than the session", () => {
+describe("control 1.7: changing your own second factor needs more than the session", () => {
   let alice = "";
 
   beforeAll(async () => {

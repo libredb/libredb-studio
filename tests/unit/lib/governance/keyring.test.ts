@@ -72,7 +72,7 @@ afterAll(() => {
   removeKeyringFiles();
 });
 
-describe("loadKeyring", () => {
+describe("control 3.23: loadKeyring", () => {
   test("a duplicate kid, a 31-byte key or an empty key list is refused and the error names no key material", () => {
     const first = testKey();
     const second = testKey();
@@ -192,7 +192,7 @@ describe("loadKeyring", () => {
   });
 });
 
-describe("governanceKeyring", () => {
+describe("control 3.23: governanceKeyring", () => {
   test("an unset or empty GOVERNANCE_PRIVATE_KEYS_FILE is refused naming the variable", () => {
     for (const value of [undefined, ""]) {
       if (value === undefined) delete process.env.GOVERNANCE_PRIVATE_KEYS_FILE;

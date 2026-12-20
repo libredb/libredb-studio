@@ -91,7 +91,7 @@ async function putConnections(id: string) {
   });
 }
 
-describe("a live session follows its stored account", () => {
+describe("control 1.7: a live session follows its stored account", () => {
   let admin = "";
 
   beforeAll(() => {

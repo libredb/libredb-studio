@@ -1409,7 +1409,7 @@ describe("the census reads every import form", () => {
   });
 });
 
-describe("the caller census of the seed lookups, the access review and the provider builders", () => {
+describe("control 3.28: the caller census of the seed lookups, the access review and the provider builders", () => {
   test("every gated function is exported by the origin it is listed under", () => {
     for (const [origin, functions] of Object.entries(GATED_MODULES)) {
       const { exported } = factsOf(origin, SOURCES.get(origin) ?? "");

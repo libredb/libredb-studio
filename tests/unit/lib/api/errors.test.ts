@@ -70,7 +70,7 @@ describe("createErrorResponse: a statement's deadline", () => {
   });
 });
 
-describe("createErrorResponse with the connection's scrub", () => {
+describe("control 3.43: createErrorResponse with the connection's scrub", () => {
   const password = crypto.randomUUID();
   const connection = {
     id: "c1",

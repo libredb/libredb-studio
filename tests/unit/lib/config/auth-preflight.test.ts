@@ -474,7 +474,7 @@ describe("config/auth-preflight STORAGE_POSTGRES_SCHEMA", () => {
   });
 });
 
-describe("config/auth-preflight OIDC_BEARER_AUDIENCE", () => {
+describe("control 1.11: config/auth-preflight OIDC_BEARER_AUDIENCE", () => {
   const KEYS = ["OIDC_BEARER_AUDIENCE", "NEXT_PUBLIC_AUTH_PROVIDER", "OIDC_CLIENT_ID"] as const;
   const saved: Record<string, string | undefined> = {};
 

@@ -422,7 +422,7 @@ const answerOf = (columns: readonly Column[], rows: unknown[][], over: Record<st
     ...over,
   });
 
-describe("a provider package's read-only statement session", () => {
+describe("control 3.42, 3.43: a provider package's read-only statement session", () => {
   test("the read-only execute runs a statement on a provider package's read-only statement session through one host core execute call, held to the budget it sends", async () => {
     const columns = [{ name: "key" }, { name: "value", type: "text" }];
     const { entry, seen, target } = await packageSession(PKG, () =>

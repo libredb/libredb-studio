@@ -377,7 +377,7 @@ describe("POST /api/auth/login", () => {
   // Under governance the identity provider is the only way in (docs/GOVERNANCE.md#sign-in), so the password route
   // refuses every caller before it reads a credential, even when the boot check that refuses ADMIN_PASSWORD was
   // bypassed, as here.
-  describe("under governance", () => {
+  describe("control 1.10: under governance", () => {
     const DISABLED_MESSAGE = "Password sign-in is disabled: this server signs in through the identity provider only";
     type DisabledBody = { success: boolean; message: string };
     const savedSource = process.env.GOVERNANCE_SOURCE;
@@ -476,7 +476,7 @@ describe("POST /api/auth/login", () => {
   // Deployment, and every sign-in passes the sign-in review, both at the OIDC callback (docs/SEED_CONNECTIONS.md), so
   // the password route refuses every caller before it reads a credential, as under governance, even when the boot
   // check that refuses ADMIN_PASSWORD and USER_PASSWORD was bypassed, as here.
-  describe("with the Kubernetes access review on", () => {
+  describe("control 1.12: with the Kubernetes access review on", () => {
     const DISABLED_MESSAGE = "Password sign-in is disabled: this server signs in through the identity provider only";
     const savedSwitch = process.env.KUBERNETES_ACCESS_REVIEW;
     let logSpy: ReturnType<typeof spyOn<Console, "log">>;

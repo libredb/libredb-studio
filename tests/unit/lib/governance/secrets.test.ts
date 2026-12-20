@@ -63,7 +63,7 @@ afterAll(() => {
   removeKeyringFiles();
 });
 
-describe("openGovernedSecret", () => {
+describe("control 3.23: openGovernedSecret", () => {
   test("a cached secret is not returned for the same envelope under a different definition", () => {
     const envelope = sealSecret(key.publicKey, BINDING, CREDENTIAL);
     const opened = openGovernedSecret(envelope, BINDING, []);

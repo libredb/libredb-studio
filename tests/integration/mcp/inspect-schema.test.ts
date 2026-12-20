@@ -440,7 +440,7 @@ const handlerBytes = (result: Inspected) =>
 const tableNamed = (result: Inspected, name: string) =>
   (result.structuredContent?.tables as Array<Record<string, any>> | undefined)?.find((entry) => entry.name === name);
 
-describe("the answer", () => {
+describe("control 3.43: the answer", () => {
   test.each(["legacy", "pinned"] as const)(
     "is the notice, then the compact JSON of the structured page (%s)",
     async (negotiation) => {
@@ -630,7 +630,7 @@ describe("the 32 KiB cap", () => {
   });
 });
 
-describe("failures", () => {
+describe("control 3.43: failures", () => {
   test("a result's notice names the provider that relayed it", async () => {
     const result = await inspect({ connection_id: "seed:shop" });
     expect(result.content[0]).toEqual({
@@ -678,7 +678,7 @@ describe("failures", () => {
   });
 });
 
-describe("the audit sequence", () => {
+describe("control 3.7: the audit sequence", () => {
   test("writes the decision, with the bare seed id, before the outcome, under one correlation id", async () => {
     await direct({ connection_id: "seed:shop" });
     const [decision, outcome] = mcpEvents();
@@ -1559,7 +1559,7 @@ describe("default arguments", () => {
   });
 });
 
-describe("a provider's text on inspect_schema", () => {
+describe("control 3.43: a provider's text on inspect_schema", () => {
   const password = fixedcredential;
 
   /** A one-table provider whose index read is refused with `sentence`, as ClickHouse refuses it on ACCESS_DENIED. */

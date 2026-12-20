@@ -210,7 +210,7 @@ function queryCalls(file: string, text: string): Finding[] {
 
 const label = (finding: Finding) => `${finding.file} in ${finding.declaration}`;
 
-describe("the protected read path", () => {
+describe("control 3.4: the protected read path", () => {
   test("the scan finds every form of a queryReadOnly call, and not a comment that names one", () => {
     const planted = [
       "function direct(p) { return p.queryReadOnly('SELECT 1', budget); }",
@@ -373,7 +373,7 @@ function sourceCalls(name: string): FunctionCall[] {
   );
 }
 
-describe("the agent's statements and the hand-over replay on the host core", () => {
+describe("control 3.4: the agent's statements and the hand-over replay on the host core", () => {
   test("the agent, the hand-over and MCP call no runReadOnlyStatement, and no module declares it: every statement runs through the host core's read-only execute", () => {
     const files = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(files.length).toBeGreaterThan(0);
@@ -672,7 +672,7 @@ const KNOWN_PRESENCE_TESTS: readonly string[] = [];
 /** The presence tests that return their refusal as a value: none. */
 const RETURNED_REFUSALS: readonly string[] = [];
 
-describe("the review record gates the protected read path", () => {
+describe("control 3.42: the review record gates the protected read path", () => {
   test("the scan finds a presence test that opens, and not one that refuses the absence", () => {
     const planted = [
       "function opens(p) { if (typeof p.queryReadOnly === 'function') run(); }",

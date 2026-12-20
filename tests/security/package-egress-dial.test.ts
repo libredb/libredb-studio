@@ -277,7 +277,7 @@ async function testConnection(
   return { status: response.status, body: await parseResponseJSON<Record<string, unknown>>(response) };
 }
 
-describe("a provider package dials its sockets through core's egress service (N4)", () => {
+describe("control 0.6: a provider package dials its sockets through core's egress service (N4)", () => {
   const providers = scratchDirectory("studio-package-egress-");
 
   beforeAll(async () => {

@@ -10,7 +10,7 @@ const SVG_PAYLOAD = "<svg onload=alert(1)>";
 
 afterEach(cleanup);
 
-describe("renderInline", () => {
+describe("control 0.1: renderInline", () => {
   test("renders an HTML payload as text, never as an element", () => {
     const { container } = render(<div>{renderInline(IMG_PAYLOAD)}</div>);
 
@@ -114,7 +114,7 @@ describe("renderInline", () => {
  * structural. There is no HTML parser anywhere on this path and no markdown library
  * that could produce one.
  */
-describe("renderProse", () => {
+describe("control 0.1: renderProse", () => {
   test("renders an HTML payload as text, never as an element", () => {
     const { container } = render(<div>{renderProse(IMG_PAYLOAD)}</div>);
 

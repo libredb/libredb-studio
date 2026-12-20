@@ -21,8 +21,7 @@ import ts from "@typescript/typescript6";
  * syntactic and keyed on names (`error`, `refusal`, `warnings`, `logger.error`, `createErrorResponse`); a provider
  * text carried under another name escapes it, which tests/security/provider-text-scrub.test.ts catches by behaviour.
  * Every log line of the provider factory that renders a value the code around it caught renders it through
- * `withholdProviderError`, or is classified as rendering no provider text (`FACTORY_LOG_NOT_PROVIDER_TEXT`); which scrub
- * it is given is held by behaviour, in tests/isolated/factory.test.ts.
+ * `withholdProviderError`, or is classified as rendering no provider text (`FACTORY_LOG_NOT_PROVIDER_TEXT`).
  *
  * Who wrote a refusal, held by class.
  *
@@ -336,7 +335,7 @@ function constructed(className: string, where: (file: { file: string }) => boole
   return FILES.filter(where).flatMap(({ census }) => census.constructions.get(className) ?? []);
 }
 
-describe("who wrote a refusal", () => {
+describe("control 3.43: who wrote a refusal", () => {
   test("the scan finds a construction and not a comment naming one", () => {
     const planted = [
       "// new ExecutionProfileError('x', 'UNSUPPORTED_PROFILE')",
@@ -748,7 +747,7 @@ const FACTORY_LOG_NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "closeSSHTunnel's AggregateError, whose name and message are Studio's (the count of forwards that failed to close and the connection id); String renders none of its inner errors",
 };
 
-describe("the one scrub of provider text", () => {
+describe("control 3.43: the one scrub of provider text", () => {
   test("the scan finds a provider text read, an error handed to a log line or an error response, and not a comment naming one", () => {
     const planted = [
       "// catch (error) { error.message; logger.error('x', error); createErrorResponse(error) }",

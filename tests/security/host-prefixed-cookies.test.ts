@@ -128,7 +128,7 @@ function firstArgument(source: string, open: number): string {
   throw new Error("unbalanced call");
 }
 
-describe("every module that touches a cookie store takes the cookie's name from its scope", () => {
+describe("control 1.13: every module that touches a cookie store takes the cookie's name from its scope", () => {
   test("the guard sees every cookie API, under any variable name", () => {
     for (const source of [
       "const res = NextResponse.next(); res.cookies.set('x', '1');",
@@ -216,7 +216,7 @@ function hostPrefixProblems(line: string): string[] {
   return problems;
 }
 
-describe("with Secure on, every cookie the real routes write is a __Host- cookie", () => {
+describe("control 1.13: with Secure on, every cookie the real routes write is a __Host- cookie", () => {
   let cluster: FakeCluster;
   const OIDC_ENV = ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_LOGOUT_HINT", "AUTH_COOKIE_SECURE"];
   const saved = new Map<string, string | undefined>();

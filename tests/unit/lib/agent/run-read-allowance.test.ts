@@ -245,7 +245,7 @@ async function drive(
 const countOrders = (id: string): ScriptedTurn =>
   callsTool("run_read_query", { sql: MODEL_SQL, rationale: "count them" }, id);
 
-describe("the run read allowance", () => {
+describe("control 3.43: the run read allowance", () => {
   test("is the one allowance of its run: the grounding's catalog reads and the model's statement charge it alike", async () => {
     const { execute, reads } = billingExecute(() => 1);
 

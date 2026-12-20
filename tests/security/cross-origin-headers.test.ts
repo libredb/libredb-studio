@@ -94,7 +94,7 @@ async function bakedHeaderNames(): Promise<string[]> {
   return rules.flatMap((rule) => rule.headers).map(({ key }) => key);
 }
 
-describe("#512: every header securityHeaders() sends is classified, and the class is measured", () => {
+describe("control 1.1: #512: every header securityHeaders() sends is classified, and the class is measured", () => {
   test("a header with no declared class fails here, which is what the exclusion form cannot do alone", () => {
     // The fail-open guard. Adding a header to securityHeaders() and nothing else leaves it BAKED
     // by default - onto /logo.svg and every _next/static chunk - with no decision recorded.

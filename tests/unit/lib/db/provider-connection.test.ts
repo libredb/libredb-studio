@@ -74,7 +74,7 @@ function refusalOf(given: DatabaseConnection): DatabaseConfigError {
   return refusal;
 }
 
-describe("a connection that is not plain data is refused before any record is read (FND-2)", () => {
+describe("control 3.41: a connection that is not plain data is refused before any record is read (FND-2)", () => {
   test.each([
     ["a string", "on"],
     ["a number", 5],

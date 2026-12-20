@@ -85,7 +85,7 @@ describe("providerCacheKey frames the read-only mode (#1089)", () => {
  * record grants it since DuckDB moved into its provider package, so LibreDB's installed record is crafted to (`READS`),
  * and every other record reads none.
  */
-describe("providerCacheKey frames the file-access posture of an engine that reads one, and only its", () => {
+describe("control 3.17: providerCacheKey frames the file-access posture of an engine that reads one, and only its", () => {
   const store: DatabaseConnection = {
     id: "store",
     name: "Store",
@@ -380,7 +380,7 @@ describe("providerCacheKey frames the sign-in method, the location, the region, 
  * server and empty credential, so without the grant in the key it was handed the provider opened as the server
  * (BigQuery's and Firestore's provider packages hold the server identity gate in their own tests).
  */
-describe("providerCacheKey frames the operator's managed grant", () => {
+describe("control 3.40: providerCacheKey frames the operator's managed grant", () => {
   const today =
     "7:cluster64:e2db789313b86b9d6312f61cf097d28ccb162834df6429c22d049c2d64f138c564:a955208a182148bc3f483b9983aab19b4d188b568948e46de77efd445e57d7c210:read-write";
 
@@ -421,7 +421,7 @@ describe("providerCacheKey frames the operator's managed grant", () => {
  * the mode on every call, so the same record can arrive with and without the marker; a provider opened without it must
  * never be handed to the record carrying it. Framed last and only when set, so every other key stays byte for byte.
  */
-describe("providerCacheKey frames the literal-mode seed-file marker", () => {
+describe("control 3.40: providerCacheKey frames the literal-mode seed-file marker", () => {
   const seeded: DatabaseConnection & WithLiteralSeedFile = {
     id: "seed:pg",
     name: "Demo Postgres",
@@ -459,7 +459,7 @@ describe("providerCacheKey frames the literal-mode seed-file marker", () => {
  * was. An engine granted a single-writer file, one handle per file, leaves the owner out, because a provider per
  * user would be a second handle on the file.
  */
-describe("providerCacheKey frames the owner of a per-user provider", () => {
+describe("control 0.9: providerCacheKey frames the owner of a per-user provider", () => {
   const libredb: DatabaseConnection = {
     id: "store",
     name: "Store",
@@ -660,20 +660,22 @@ describe("a type outside the union is refused by name, never read as another eng
   });
 });
 
-test("a denied caller of an engine that reads the posture cannot reuse an administrator's handle", async () => {
-  const connection: DatabaseConnection = {
-    id: "posture",
-    name: "Posture",
-    type: PACKAGE_STAND_IN.type,
-    host: "db.example.test",
-    database: "app",
-    createdAt: new Date(0),
-  };
-  const segment = `${connection.type}-deny-file-access`;
-  await inPlaceOfFileCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
-    expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
-    expect((await providerCacheKey(connection, false)).endsWith(`${segment.length}:${segment}`)).toBe(true);
+describe("control 3.17: the handle of an engine that reads the posture", () => {
+  test("a denied caller of an engine that reads the posture cannot reuse an administrator's handle", async () => {
+    const connection: DatabaseConnection = {
+      id: "posture",
+      name: "Posture",
+      type: PACKAGE_STAND_IN.type,
+      host: "db.example.test",
+      database: "app",
+      createdAt: new Date(0),
+    };
+    const segment = `${connection.type}-deny-file-access`;
+    await inPlaceOfFileCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
+      expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
+      expect((await providerCacheKey(connection, false)).endsWith(`${segment.length}:${segment}`)).toBe(true);
+    });
+    // Studio's own row of the stand-in reads no posture, so both callers share one key.
+    expect(await providerCacheKey(connection, false)).toBe(await providerCacheKey(connection, true));
   });
-  // Studio's own row of the stand-in reads no posture, so both callers share one key.
-  expect(await providerCacheKey(connection, false)).toBe(await providerCacheKey(connection, true));
 });

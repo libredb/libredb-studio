@@ -5,7 +5,7 @@
  *
  * In its own file because `mock.module` is process-wide: the token record reader throws here, in every case.
  */
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ManagedConnection } from "@/lib/seed/types";
 
 class RecordReaderFault extends Error {
@@ -63,54 +63,56 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_AUTH_PROVIDER = savedMode;
 });
 
-test("a throwing record reader denies the row, never throws, and logs the error's name without its message", async () => {
-  const error = spyOn(logger, "error").mockImplementation(() => {});
-  try {
-    expect(await connectionsUnderAccessReview(SESSION, [ORDERS])).toEqual([]);
-    expect(await connectionUnderAccessReview(SESSION, ORDERS)).toBeNull();
-    expect(error.mock.calls).toEqual([
-      [
-        "Kubernetes access review: a review could not be decided, so it is denied",
-        undefined,
-        { route: "kubernetes-access", kind: "RecordReaderFault" },
-      ],
-      [
-        "Kubernetes access review: a review could not be decided, so it is denied",
-        undefined,
-        { route: "kubernetes-access", kind: "RecordReaderFault" },
-      ],
-    ]);
-    const logged = JSON.stringify(error.mock.calls);
-    for (const secret of ["sha256~", "orders-app", "record reader failed"]) expect(logged).not.toContain(secret);
-  } finally {
-    error.mockRestore();
-  }
-});
+describe("control 3.29: an exception in the access gate denies and is logged by its name", () => {
+  test("a throwing record reader denies the row, never throws, and logs the error's name without its message", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      expect(await connectionsUnderAccessReview(SESSION, [ORDERS])).toEqual([]);
+      expect(await connectionUnderAccessReview(SESSION, ORDERS)).toBeNull();
+      expect(error.mock.calls).toEqual([
+        [
+          "Kubernetes access review: a review could not be decided, so it is denied",
+          undefined,
+          { route: "kubernetes-access", kind: "RecordReaderFault" },
+        ],
+        [
+          "Kubernetes access review: a review could not be decided, so it is denied",
+          undefined,
+          { route: "kubernetes-access", kind: "RecordReaderFault" },
+        ],
+      ]);
+      const logged = JSON.stringify(error.mock.calls);
+      for (const secret of ["sha256~", "orders-app", "record reader failed"]) expect(logged).not.toContain(secret);
+    } finally {
+      error.mockRestore();
+    }
+  });
 
-test("a thrown value that is not an Error is logged by its type", async () => {
-  thrown = "not an error object";
-  const error = spyOn(logger, "error").mockImplementation(() => {});
-  try {
-    expect(await connectionUnderAccessReview(SESSION, ORDERS)).toBeNull();
-    expect(error.mock.calls[0][2]).toEqual({ route: "kubernetes-access", kind: "string" });
-  } finally {
-    error.mockRestore();
-    thrown = new RecordReaderFault();
-  }
-});
+  test("a thrown value that is not an Error is logged by its type", async () => {
+    thrown = "not an error object";
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      expect(await connectionUnderAccessReview(SESSION, ORDERS)).toBeNull();
+      expect(error.mock.calls[0][2]).toEqual({ route: "kubernetes-access", kind: "string" });
+    } finally {
+      error.mockRestore();
+      thrown = new RecordReaderFault();
+    }
+  });
 
-test("the admin check of a request turns an exception into user, logged by the error's name", async () => {
-  const error = spyOn(logger, "error").mockImplementation(() => {});
-  try {
-    expect(await reviewedSessionRole({ ...SESSION, role: "admin" })).toBe("user");
-    expect(error.mock.calls).toEqual([
-      [
-        "Kubernetes access review: a review could not be decided, so it is denied",
-        undefined,
-        { route: "kubernetes-access", kind: "RecordReaderFault" },
-      ],
-    ]);
-  } finally {
-    error.mockRestore();
-  }
+  test("the admin check of a request turns an exception into user, logged by the error's name", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      expect(await reviewedSessionRole({ ...SESSION, role: "admin" })).toBe("user");
+      expect(error.mock.calls).toEqual([
+        [
+          "Kubernetes access review: a review could not be decided, so it is denied",
+          undefined,
+          { route: "kubernetes-access", kind: "RecordReaderFault" },
+        ],
+      ]);
+    } finally {
+      error.mockRestore();
+    }
+  });
 });

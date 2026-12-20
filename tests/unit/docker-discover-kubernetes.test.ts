@@ -957,7 +957,7 @@ describe("classifyApiError", () => {
   });
 });
 
-describe("scanOnce", () => {
+describe("control 3.32, 3.33: scanOnce", () => {
   test("lists every opted-in namespace page by page and keeps only the contract's Secret keys", async () => {
     seedLab();
     api.addCluster("team-a", "reports");
@@ -1383,7 +1383,7 @@ describe("scanOnce", () => {
  * cnpg.io/cluster label, and an initdb Secret the same way, or by the kubernetes.io/basic-auth type CloudNativePG
  * itself requires when it is tied to no resource at all.
  */
-describe("Secret ownership", () => {
+describe("control 3.33: Secret ownership", () => {
   const DATA = { username: "u", password: "not-a-real-password-unowned", dbname: "d", port: "5432" };
 
   test("exports a <name>-app Secret the Cluster owns by UID or labels with its name, and no other", async () => {
@@ -1499,7 +1499,7 @@ describe("Secret ownership", () => {
   });
 });
 
-describe("reserved names", () => {
+describe("control 3.32: reserved names", () => {
   const SUFFIXES = [
     "-ca",
     "-server",
@@ -1902,7 +1902,7 @@ describe("reserved names", () => {
   });
 });
 
-describe("the Service check", () => {
+describe("control 3.34: the Service check", () => {
   const DATA = { username: "orders", password: PASSWORD_A, dbname: "orders", port: "5432" };
   const SERVICE_PATH = "/api/v1/namespaces/team-a/services/orders-rw";
 
@@ -2060,7 +2060,7 @@ describe("the Service check", () => {
   });
 });
 
-describe("Secret checks per kind", () => {
+describe("control 3.32, 3.33: Secret checks per kind", () => {
   const caseOf = (slug: string, user?: string) =>
     GOLDEN_CASES.find((c) => goldenRow(c).slug === slug && (user === undefined || c.user === user)) as GoldenCase;
 

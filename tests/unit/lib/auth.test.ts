@@ -605,7 +605,7 @@ describe("auth", () => {
     // shell (issue #232): libsoup, the cookie store behind WebKitGTK, drops a
     // Secure cookie delivered over http outright, so the loopback session the
     // desktop app hands off would be discarded on arrival.
-    describe("Secure flag", () => {
+    describe("control 1.13: Secure flag", () => {
       // NODE_ENV is typed read-only by the Next.js env declarations.
       const setNodeEnv = (value: string | undefined) => {
         if (value === undefined) delete (process.env as Record<string, string>).NODE_ENV;
@@ -794,7 +794,7 @@ describe("auth", () => {
 
   // Whenever the session cookie is Secure it is named __Host-auth-token: host-only, Path=/, no Domain. Readers accept
   // only the name of the current mode, so a plain-named cookie is never read in Secure mode.
-  describe("host-prefixed names", () => {
+  describe("control 1.13: host-prefixed names", () => {
     const setNodeEnv = (value: string | undefined) => {
       if (value === undefined) delete (process.env as Record<string, string>).NODE_ENV;
       else (process.env as Record<string, string>).NODE_ENV = value;

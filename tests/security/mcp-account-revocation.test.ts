@@ -55,7 +55,7 @@ async function expectRevoked(response: Response) {
   });
 }
 
-describe("an MCP token for a stored account", () => {
+describe("control 1.7: an MCP token for a stored account", () => {
   beforeAll(async () => {
     for (const key of KEYS) savedEnv[key] = process.env[key];
     process.env.STORAGE_PROVIDER = "sqlite";
@@ -163,7 +163,7 @@ describe("an MCP token for a stored account", () => {
   });
 });
 
-describe("an MCP token in oidc mode", () => {
+describe("control 1.14: an MCP token in oidc mode", () => {
   const savedMode = process.env.NEXT_PUBLIC_AUTH_PROVIDER;
 
   beforeEach(() => {

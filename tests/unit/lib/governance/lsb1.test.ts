@@ -73,7 +73,7 @@ const nudgeLast = (text: string): string => {
   return text.slice(0, -1) + alphabet[(alphabet.indexOf(text.slice(-1)) + 1) % alphabet.length];
 };
 
-describe("openSealedSecret", () => {
+describe("control 3.23: openSealedSecret", () => {
   test("an envelope sealed for one binding opens only under that binding and fails AUTH_FAILED under any other", () => {
     const { privateKey, publicKey, kid, keyring } = recipientKey();
     const envelope = sealSecret(publicKey, BINDING, CREDENTIAL);

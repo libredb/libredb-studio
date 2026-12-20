@@ -180,7 +180,7 @@ describe("the contract table", () => {
   });
 });
 
-describe("kubernetesConnectionId", () => {
+describe("control 3.35: kubernetesConnectionId", () => {
   it("kubernetesConnectionId is k8s-<slug>- and the first 32 hex of sha256 of the key", () => {
     const id = kubernetesConnectionId("cnpg", "team-a/orders");
     expect(id).toBe(`k8s-cnpg-${createHash("sha256").update("team-a/orders").digest("hex").slice(0, 32)}`);
@@ -218,7 +218,7 @@ describe("kubernetesConnectionId", () => {
   });
 });
 
-describe("mapKubernetesDatabase", () => {
+describe("control 3.34, 3.35: mapKubernetesDatabase", () => {
   it("maps a Cluster's <name>-app Secret: user, password, database and port from the Secret", () => {
     expect(mapKubernetesDatabase(database())).toEqual({
       ok: true,
@@ -668,7 +668,7 @@ describe("mapKubernetesDatabase", () => {
   });
 });
 
-describe("the CloudNativePG family", () => {
+describe("control 3.34, 3.35: the CloudNativePG family", () => {
   it("a CloudNativePG and an EDB cluster of one namespace and name have different ids", () => {
     const cnpg = connectionOf(database());
     const edb = connectionOf(database({ kind: "edbpg" }));
@@ -822,7 +822,7 @@ describe("the CloudNativePG family", () => {
   });
 });
 
-describe("the Crunchy PGO row", () => {
+describe("control 3.34, 3.35: the Crunchy PGO row", () => {
   const PGO_DATA = {
     user: "analyst",
     password: PASSWORD,
@@ -1021,7 +1021,7 @@ describe("the Crunchy PGO row", () => {
   });
 });
 
-describe("the MongoDB Community row", () => {
+describe("control 3.34: the MongoDB Community row", () => {
   const HOST_0 = "catalog-0.catalog-svc.team-m.svc.cluster.local";
   const URI = `mongodb://appuser:${PASSWORD}@${HOST_0}:27017,catalog-1.catalog-svc.team-m.svc.cluster.local:27017/admin?replicaSet=catalog&ssl=false`;
   const MONGO_DATA = { "connectionString.standard": URI, username: "appuser", password: PASSWORD };
@@ -1283,7 +1283,7 @@ describe("every row", () => {
   });
 });
 
-describe("the golden fixture", () => {
+describe("control 3.34: the golden fixture", () => {
   const cases = GOLDEN_CASES.map(
     (c) =>
       [

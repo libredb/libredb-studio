@@ -66,7 +66,7 @@ mock.module("@/lib/ssh/tunnel", () => ({
 
 const { POST } = await import("@/app/api/db/test-connection/route");
 
-describe("POST /api/db/test-connection with an SSH tunnel core refuses (FND-2 slice 5)", () => {
+describe("control 3.46: POST /api/db/test-connection with an SSH tunnel core refuses (FND-2 slice 5)", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockCreateSSHTunnel.mockClear();

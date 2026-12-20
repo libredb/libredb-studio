@@ -45,7 +45,7 @@ afterEach(() => {
   }
 });
 
-describe("a cross-site state-changing request", () => {
+describe("control 1.3: a cross-site state-changing request", () => {
   test("is refused on the query route, the primary target", async () => {
     const res = await proxy(post("/api/db/query", { origin: "https://evil.example" }));
 
@@ -229,7 +229,7 @@ describe("a legitimate same-origin request", () => {
   });
 });
 
-describe("requests the check must not break", () => {
+describe("control 1.3: requests the check must not break", () => {
   test("the OIDC callback, a legitimate cross-origin top-level navigation from the IdP", async () => {
     const req = new NextRequest("http://localhost:3000/api/auth/oidc/callback?code=abc", {
       headers: new Headers({ host: "localhost:3000", origin: "https://idp.example.com" }),

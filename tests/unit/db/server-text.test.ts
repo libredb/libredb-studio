@@ -21,7 +21,7 @@ const base64At = (value: string, offset: 1 | 2) =>
     .slice(offset === 1 ? 2 : 3);
 const hex = (length: number) => crypto.randomUUID().replace(/-/g, "").slice(0, length);
 
-describe("secretForms", () => {
+describe("control 3.43: secretForms", () => {
   test("lists the secret, its base64 at each byte offset without padding, and its URI-encoded form", () => {
     const secret = `${hex(8)}"<&\u00e9/\\${hex(8)}`;
     expect(secretForms([secret])).toEqual([
@@ -71,7 +71,7 @@ describe("secretForms", () => {
   });
 });
 
-describe("holdsSecretForm over a server's text", () => {
+describe("control 3.43: holdsSecretForm over a server's text", () => {
   const secret = "s3cr3t/pass word";
   const forms = secretForms([secret]);
 
@@ -150,7 +150,7 @@ describe("holdsSecretForm over a server's text", () => {
   });
 });
 
-describe("holdsSecretForm", () => {
+describe("control 3.43: holdsSecretForm", () => {
   test("holds a text with a form and no other", () => {
     const secret = `${crypto.randomUUID()}/pass word`;
     const forms = secretForms([secret]);

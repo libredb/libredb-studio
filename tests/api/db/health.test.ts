@@ -147,7 +147,7 @@ describe("GET /api/db/health", () => {
   });
 });
 
-describe("POST /api/db/health", () => {
+describe("control 3.43: POST /api/db/health", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateProvider.mockClear();

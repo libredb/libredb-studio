@@ -143,7 +143,7 @@ mock.module("@/lib/llm/types", () => ({
 const { guardRoute } = await import("@/lib/api/require-session");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 
-describe("guardRoute", () => {
+describe("control 0.3: guardRoute", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetSession.mockClear();
@@ -227,7 +227,7 @@ describe("guardRoute", () => {
  */
 const ROUTES_OUTSIDE_API = ["health"];
 
-describe("routes that reach a provider require a session", () => {
+describe("control 0.3: routes that reach a provider require a session", () => {
   beforeEach(() => {
     mockGetSession.mockClear();
     mockGetSession.mockImplementation(async () => null);

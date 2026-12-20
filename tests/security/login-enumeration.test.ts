@@ -53,7 +53,7 @@ afterEach(() => {
   clearRateLimitState();
 });
 
-describe("the failure response tells an attacker nothing", () => {
+describe("control 1.5: the failure response tells an attacker nothing", () => {
   test("an unknown email and a known email with a wrong password are byte-identical", async () => {
     const unknown = await attempt({ email: "nobody@example.com", password: "guess" }, "203.0.113.1");
     const known = await attempt({ email: "admin@libredb.org", password: "guess" }, "203.0.113.2");
@@ -86,7 +86,7 @@ describe("the failure response tells an attacker nothing", () => {
   });
 });
 
-describe("the work an attempt costs tells an attacker nothing", () => {
+describe("control 1.5: the work an attempt costs tells an attacker nothing", () => {
   test("an unknown email costs exactly one comparison, the same as a known one", async () => {
     const beforeUnknown = comparisonCount();
     await attempt({ email: "nobody@example.com", password: "guess" }, "203.0.113.6");

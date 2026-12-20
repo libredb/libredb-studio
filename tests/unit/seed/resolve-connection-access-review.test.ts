@@ -130,7 +130,7 @@ afterEach(() => {
   clearRateLimitState();
 });
 
-describe("with the review on", () => {
+describe("control 0.10: with the review on", () => {
   test("a reviewed connection the review allows opens, with its values as written", async () => {
     const { connection: opened } = await resolveServedConnection({ connectionId: "seed:k8s-cnpg-orders" }, ALICE);
     expect(opened).toMatchObject({ id: "seed:k8s-cnpg-orders", password: "example-only-password", literal: true });

@@ -136,7 +136,7 @@ describe("an inline connection without an id is refused with 400 CONFIG_ERROR (#
  * route reaches the engine's open, which fails there since this file's catalog serves the engine without its session,
  * rather than at the resolve.
  */
-describe("an own: id on an editor route", () => {
+describe("control 1.15: an own: id on an editor route", () => {
   const KEYS = [
     "LIBREDB_AI_ON_USER_CONNECTIONS",
     "NEXT_PUBLIC_AUTH_PROVIDER",

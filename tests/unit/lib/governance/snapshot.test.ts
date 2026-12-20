@@ -671,7 +671,7 @@ describe("effective grants", () => {
   });
 });
 
-describe("what the snapshot keeps", () => {
+describe("control 1.10: what the snapshot keeps", () => {
   test("revocations keep the latest revoked_before per subject, and settings rows go through the settings store", async () => {
     const updatedAt = new Date("2026-10-14T12:00:00.000Z");
     const settings = [

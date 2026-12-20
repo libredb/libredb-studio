@@ -43,7 +43,7 @@ function expectHardened(response: Response): void {
   expect(response.headers.get("content-security-policy-report-only")).toBeNull();
 }
 
-describe("every response the proxy returns carries the security headers", () => {
+describe("control 1.1: every response the proxy returns carries the security headers", () => {
   test("the login page for an anonymous visitor", async () => {
     expectHardened(await proxy(request("/login")));
   });
@@ -168,7 +168,7 @@ function headersFor(rules: HeaderRule[], pathname: string): Record<string, strin
   return delivered;
 }
 
-describe("the paths the proxy matcher skips are covered by a second delivery path", () => {
+describe("control 1.1: the paths the proxy matcher skips are covered by a second delivery path", () => {
   test("the matcher really does skip them, so a second path is necessary and not redundant", () => {
     // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
@@ -222,7 +222,7 @@ describe("the paths the proxy matcher skips are covered by a second delivery pat
   });
 });
 
-describe("control: the document surface is unchanged by the static-asset path", () => {
+describe("control 1.1: control: the document surface is unchanged by the static-asset path", () => {
   test("a document still carries the full seven-header set from the proxy", async () => {
     const response = await proxy(request("/", await createToken("user")));
 

@@ -118,7 +118,7 @@ describe("seedRolesOf", () => {
   });
 });
 
-describe("KUBERNETES_REVIEWED_ROLE", () => {
+describe("control 3.28: KUBERNETES_REVIEWED_ROLE", () => {
   const originalPrefix = process.env.OIDC_ROLE_PREFIX;
   const originalSeedPath = process.env.SEED_CONFIG_PATH;
 

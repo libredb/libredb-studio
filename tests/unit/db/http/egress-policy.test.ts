@@ -19,7 +19,7 @@ afterEach(() => {
   setEgressFlag(original);
 });
 
-describe("opt-in HTTP database destination policy", () => {
+describe("control 0.6: opt-in HTTP database destination policy", () => {
   test.each([
     ["loopback", "127.0.0.1"],
     ["other loopback", "127.4.5.6"],
@@ -80,7 +80,7 @@ describe("opt-in HTTP database destination policy", () => {
   });
 });
 
-describe("LOOPBACK_NETWORKS", () => {
+describe("control 0.6: LOOPBACK_NETWORKS", () => {
   /** Two addresses inside each row, so a row that is listed and not consumed by the blocked list fails here. */
   const PROBES: Record<string, readonly string[]> = {
     "127.0.0.0": ["127.0.0.1", "127.255.255.254"],
@@ -104,7 +104,7 @@ describe("LOOPBACK_NETWORKS", () => {
   });
 });
 
-describe("the guard decides by the decision it is handed (FND-2 slice 2b)", () => {
+describe("control 0.6: the guard decides by the decision it is handed (FND-2 slice 2b)", () => {
   test("assertPublicLiteralHost and guardedNodeOptions refuse 127.0.0.1 with a blocking decision while DB_HTTP_BLOCK_PRIVATE_HOSTS is unset", () => {
     setEgressFlag(undefined);
     expect(() => assertPublicLiteralHost("127.0.0.1", BLOCKS_PRIVATE_HOSTS)).toThrow(BLOCKED_HOST);

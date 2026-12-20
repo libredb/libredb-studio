@@ -177,7 +177,7 @@ function withEnv<T>(key: string, value: string | undefined, run: () => Promise<T
   });
 }
 
-describe("POST /api/auth/passkey/sign-in", () => {
+describe("control 1.2: POST /api/auth/passkey/sign-in", () => {
   test("options set the ceremony cookie and answer no-store without touching the store", async () => {
     await enrol();
     const before = tableCounts();

@@ -190,7 +190,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("canonicalPath on links that never end, in a child per runtime", () => {
+describe("control 3.45: canonicalPath on links that never end, in a child per runtime", () => {
   test("a child ran for every listed Node and for Bun, and each exited on its own before its deadline", () => {
     expect(runs.length).toBe(nodeBinaries().length + 1);
     for (const { label, exitCode, signalCode, stderr } of runs) {

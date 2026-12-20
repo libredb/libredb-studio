@@ -158,7 +158,7 @@ function post(route: string, body: unknown): Request {
 /** The user and groups of every review the fake API server was sent. */
 const asserted = () => api.seen.map((seen) => ({ user: seen.body.spec?.user, groups: seen.body.spec?.groups }));
 
-describe("a session cookie field, a cookie and impersonation headers never reach a review", () => {
+describe("control 0.10: a session cookie field, a cookie and impersonation headers never reach a review", () => {
   test("opening the Secret only the forged group may read answers the uniform 404, asked as the recorded groups", async () => {
     const response = await (query as unknown as Handler)(
       post("db/query", { sql: "SELECT 1", connectionId: "seed:k8s-cnpg-analytics" }),

@@ -66,7 +66,7 @@ afterEach(() => {
 
 const signIn = () => GET(new Request("https://studio.example.com/api/auth/oidc/login?next=%2F"));
 
-describe("GET /api/auth/oidc/login with the access review on", () => {
+describe("control 1.12: GET /api/auth/oidc/login with the access review on", () => {
   test("a tripped retry marker shows the sign-in page with oidc_groups_lost, consumes the marker and audits it", async () => {
     jar["access-review-retry"] = { value: "loop" };
     const response = await signIn();
@@ -95,7 +95,7 @@ describe("GET /api/auth/oidc/login with the access review on", () => {
 });
 
 // Whenever the auth cookies are Secure the loop guard reads __Host-access-review-retry alone and deletes it with Secure.
-describe("GET /api/auth/oidc/login with the access review on and host-prefixed names", () => {
+describe("control 1.12: GET /api/auth/oidc/login with the access review on and host-prefixed names", () => {
   beforeEach(() => {
     process.env.AUTH_COOKIE_SECURE = "true";
   });

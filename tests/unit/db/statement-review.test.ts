@@ -33,7 +33,7 @@ function thrownBy(call: () => void): unknown {
   }
 }
 
-describe("the review record of agent and MCP statements", () => {
+describe("control 3.42: the review record of agent and MCP statements", () => {
   beforeAll(() => installServerCatalog(PUBLISHED));
   afterAll(forgetServerCatalog);
 

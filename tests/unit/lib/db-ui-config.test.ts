@@ -264,7 +264,7 @@ describe("Host box addresses and credential warnings", () => {
   // the shared record is keyed by bundled engines, and none is left (backlog PP398).
 });
 
-describe("an entry whose sign-in select shows one secret at a time", () => {
+describe("control 3.41: an entry whose sign-in select shows one secret at a time", () => {
   /**
    * A synthetic entry, built over PostgreSQL's: an account in Host with no port, a Sign-in select whose declared absent
    * value is the key pair, each method showing its own secret, every field the provider needs required in a sentence

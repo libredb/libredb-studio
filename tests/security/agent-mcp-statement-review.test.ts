@@ -102,7 +102,7 @@ function expectNotReviewed(error: unknown, type: string): void {
   expect(seen).toEqual(["StudioProfileRefusal", "PROFILE_ENGINE_NOT_REVIEWED", notReviewed(type)]);
 }
 
-describe("an engine the review record does not list, though its provider implements queryReadOnly", () => {
+describe("control 3.42: an engine the review record does not list, though its provider implements queryReadOnly", () => {
   test("the record this process reads is the shipped one without the package stand-in's engine", async () => {
     // The stand-in's committed package row grants the narrowed engine, so the installed record's false grant is this
     // file's narrowing.

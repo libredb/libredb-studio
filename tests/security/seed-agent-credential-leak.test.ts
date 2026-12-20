@@ -229,7 +229,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("a seed's agent secret", () => {
+describe("control 3.38: a seed's agent secret", () => {
   test("reaches the provider, and no managed list, MCP answer, log line or audit event", async () => {
     await installStoppedPostgres();
     writeSeedFile(dir, [AGENT_SEED]);
@@ -348,7 +348,7 @@ const REFUSED_ENGINE = "acmeleakrefused";
 const UNFIELDED_ENGINE = "acmeleaknofield";
 const PAIR_FORM = plantedAgentCredential("pair");
 
-describe("a provider package engine's seed agent secret", () => {
+describe("control 3.38: a provider package engine's seed agent secret", () => {
   /** The scratch providers directories the cases admitted their packages from. */
   const directories: string[] = [];
   let marker = "";

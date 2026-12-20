@@ -62,7 +62,7 @@ function importersOfTheReader(): string[] {
     .sort();
 }
 
-describe("a setting core owns has one reader, and no provider imports it (FND-2 slice 2b)", () => {
+describe("control 0.6: a setting core owns has one reader, and no provider imports it (FND-2 slice 2b)", () => {
   test("the read detector finds a property, an element, a destructuring and the name as a string literal, and ignores comments and sentences", () => {
     expect(readsTheSetting("const a = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;")).toBe(true);
     expect(readsTheSetting('const a = process.env["DB_HTTP_BLOCK_PRIVATE_HOSTS"];')).toBe(true);
@@ -158,7 +158,7 @@ const CA_PREFLIGHT = "src/lib/config/ca-bundle-preflight.ts";
 // The package open context hands the material to a package's `open` when the engine's declaration reads it,
 // as the legacy adapter's open hands it to a bundled engine, so it imports the reader.
 
-describe("the operator's CA bundle is read by core alone, and no provider reaches a module that reads it (FND-2 slice 4)", () => {
+describe("control 3.44: the operator's CA bundle is read by core alone, and no provider reaches a module that reads it (FND-2 slice 4)", () => {
   test("the read detector finds NODE_EXTRA_CA_CERTS in a property, an element, a destructuring and the name as a string literal, and ignores a sentence that names it", () => {
     expect(readsTheSetting("const a = process.env.NODE_EXTRA_CA_CERTS;", "probe.ts", CA_VARIABLE)).toBe(true);
     expect(readsTheSetting('const a = process.env["NODE_EXTRA_CA_CERTS"];', "probe.ts", CA_VARIABLE)).toBe(true);
@@ -302,7 +302,7 @@ function readsEnvironmentByDeclaration(source: string, fileName: string): boolea
   return found;
 }
 
-describe("Studio's storage location and a declared state directory's variable are read by core alone, and no provider reaches the module that reads them (FND-2 slice 3)", () => {
+describe("control 3.45: Studio's storage location and a declared state directory's variable are read by core alone, and no provider reaches the module that reads them (FND-2 slice 3)", () => {
   test("the read detector finds STORAGE_SQLITE_PATH and a planted variable in a property, an element, a destructuring and the name as a string literal, and ignores a sentence that names them", () => {
     for (const variable of [STORAGE_VARIABLE, PLANTED_VARIABLE]) {
       expect(readsTheSetting(`const a = process.env.${variable};`, "probe.ts", variable)).toBe(true);
@@ -430,7 +430,7 @@ function tunnelScanPopulation(): string[] {
   return trackedSources(...TUNNEL_SCAN_ROOTS).filter((name) => /\.tsx?$/.test(name));
 }
 
-describe("no provider module reads sshTunnel: core hands the tunnel's outcome under its markers (FND-2 slice 5b)", () => {
+describe("control 3.41: no provider module reads sshTunnel: core hands the tunnel's outcome under its markers (FND-2 slice 5b)", () => {
   test("the read detector finds sshTunnel in a property, an optional chain, an element, a destructuring and the name as a string literal, and ignores a comment and a sentence that names it", () => {
     const reads = (source: string): boolean => readsTheSetting(source, "probe.ts", TUNNEL_FIELD);
     expect(reads("const tunnel = config.sshTunnel;")).toBe(true);

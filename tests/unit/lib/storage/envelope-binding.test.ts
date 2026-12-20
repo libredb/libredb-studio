@@ -65,7 +65,7 @@ function asStored(record: SecretFieldRecord): SecretFieldRecord {
   return JSON.parse(JSON.stringify(walkSecretFields(record, (value) => value, null).connection));
 }
 
-describe("the binding of a version 2 envelope", () => {
+describe("control 3.1: the binding of a version 2 envelope", () => {
   test("the binding of a connection field is the canonical JSON of the format, the table, the owner, the record, the field and the identity digest", () => {
     const identity =
       '{"database":"orders","host":"db.internal","port":5432,"ssl":{"mode":"require"},"type":"postgres","user":"app"}';

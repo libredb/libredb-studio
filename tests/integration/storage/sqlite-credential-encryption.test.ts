@@ -22,7 +22,7 @@ if (!nodeBetterSqliteTestable) {
 }
 
 describe.skipIf(!nodeBetterSqliteTestable)(
-  "credential encryption at rest against a real STORAGE_PROVIDER=sqlite file (posture control 3.1)",
+  "control 3.1: credential encryption at rest against a real STORAGE_PROVIDER=sqlite file",
   () => {
     let tmpDir: string;
     let bundleDir: string;

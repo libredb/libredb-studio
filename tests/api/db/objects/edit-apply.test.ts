@@ -60,7 +60,7 @@ const { SeedConnectionError } = await import("@/lib/seed/resolve-connection");
  * `toJSON()` and `size`, and that file belongs to another task, so the reader here is the one the
  * shipped class actually has.
  */
-describe("POST /api/db/objects/edit-apply", () => {
+describe("control 3.6, 3.43: POST /api/db/objects/edit-apply", () => {
   beforeEach(resetHarness);
 
   test("refuses an unauthenticated caller BEFORE any provider is built", async () => {
@@ -438,7 +438,7 @@ describe("POST /api/db/objects/edit-apply", () => {
   });
 });
 
-describe("POST /api/db/objects/edit-apply answers an outcome's sentences through the connection's scrub", () => {
+describe("control 3.43: POST /api/db/objects/edit-apply answers an outcome's sentences through the connection's scrub", () => {
   const password = crypto.randomUUID();
 
   beforeEach(async () => {
@@ -539,7 +539,7 @@ describe("POST /api/db/objects/edit-apply answers an outcome's sentences through
   );
 });
 
-describe("POST /api/db/objects/edit-apply under governance", () => {
+describe("control 3.6, 3.43: POST /api/db/objects/edit-apply under governance", () => {
   const SUBJECT = "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d";
   /** A governed connection as `resolveServedConnection` hands it out: the `seed:` id and the level of its credential. */
   const GOVERNED = { ...CONNECTION, id: "seed:orders", grantLevel: "write" } as DatabaseConnection;

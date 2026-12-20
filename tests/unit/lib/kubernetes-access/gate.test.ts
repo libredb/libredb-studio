@@ -116,7 +116,7 @@ afterEach(() => {
   resetGroupRecords();
 });
 
-describe("connections, with the review on", () => {
+describe("control 0.10, 3.28: connections, with the review on", () => {
   test("keeps a reviewed connection only where the review allows get on its Secret, and never reviews another", async () => {
     api.grants = [getSecret("u-rjs2h", "team-a", "orders-app")];
     expect(await connectionsUnderAccessReview(DEV_A, [ORDERS, ANALYTICS, PLAIN])).toEqual([ORDERS]);
@@ -235,7 +235,7 @@ describe("connections, with the review off", () => {
   });
 });
 
-describe("a connection without the Secret marker", () => {
+describe("control 3.28: a connection without the Secret marker", () => {
   test("is denied by both functions without a request, whatever the session", async () => {
     api.grants = [getSecret("u-rjs2h", "team-a", "orders-app"), getSecret("user-mf77b", "team-a", "orders-app")];
     expect(await connectionsUnderAccessReview(DEV_A, [PLAIN])).toEqual([]);
@@ -246,7 +246,7 @@ describe("a connection without the Secret marker", () => {
   });
 });
 
-describe("one connection", () => {
+describe("control 0.10, 3.28: one connection", () => {
   test("is answered as the list would answer it, and a missing one stays missing without a request", async () => {
     api.grants = [getSecret("u-rjs2h", "team-a", "orders-app")];
     expect(await connectionUnderAccessReview(DEV_A, ORDERS)).toBe(ORDERS);
@@ -430,7 +430,7 @@ describe("the role at sign-in", () => {
   });
 });
 
-describe("connections, in openshift sign-in mode", () => {
+describe("control 3.26, 3.29: connections, in openshift sign-in mode", () => {
   const ISSUER_OS = "https://oauth-openshift.apps.example.com";
   const TOKEN_B = "sha256~not-a-real-token-b";
   const H = "handle-h-not-a-real-handle-0000000000000000";

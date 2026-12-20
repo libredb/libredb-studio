@@ -180,7 +180,7 @@ async function listedFor(session: auth.UserPayload): Promise<string[]> {
   return ((await response.json()) as { connections: { id: string }[] }).connections.map((connection) => connection.id);
 }
 
-describe("with the Kubernetes access review on, the review is the only way to a reviewed connection", () => {
+describe("control 0.10: with the Kubernetes access review on, the review is the only way to a reviewed connection", () => {
   test("every connection route answers a denied reviewed id, an unknown id and a seed the role may not see with the same 404, and builds no provider, for an admin", async () => {
     // An admin, so the admin-only routes reach their connection handling too; the review allows it no Secret, and its
     // role may not see the user-only seed.

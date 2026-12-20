@@ -91,7 +91,7 @@ async function refusal(run: () => Promise<unknown>): Promise<InstanceType<typeof
   throw new Error("expected an AccountError");
 }
 
-describe("local accounts and passkeys", () => {
+describe("control 1.4, 1.8: local accounts and passkeys", () => {
   beforeEach(async () => {
     clearRateLimitState();
     clearTotpReplayState();

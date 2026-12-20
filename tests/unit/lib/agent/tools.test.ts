@@ -2659,7 +2659,7 @@ describe("the contract a tool advertises and the contract it enforces are one co
   }
 });
 
-describe("runReadQueryTool — the allowed path", () => {
+describe("control 3.43: runReadQueryTool, the allowed path", () => {
   test("reaches the database once, on the run's read-only statement session", async () => {
     const h = harness();
 
@@ -2872,7 +2872,7 @@ describe("runReadQueryTool — the allowed path", () => {
   });
 });
 
-describe("runReadQueryTool — a policy denial is not a syntax error", () => {
+describe("control 3.4: runReadQueryTool, a policy denial is not a syntax error", () => {
   test("a write is refused at the input stage and never reaches the provider", async () => {
     const h = harness();
 
@@ -3031,7 +3031,7 @@ describe("runReadQueryTool — a policy denial is not a syntax error", () => {
   );
 });
 
-describe("executeAgentOperation — the approval gate", () => {
+describe("control 3.4: executeAgentOperation, the approval gate", () => {
   test("the approval-gated plan execution can only ever be refused, and never reaches the provider", async () => {
     const h = harness();
 
@@ -3095,7 +3095,7 @@ describe("executeAgentOperation — planning mode is toolless at the execution s
   });
 });
 
-describe("runReadQueryTool — a database error is repairable, bounded, and never retried verbatim", () => {
+describe("control 3.43: runReadQueryTool, a database error is repairable, bounded, and never retried verbatim", () => {
   test("a QueryError becomes the database-error refusal with the engine's own text", async () => {
     const h = harness({}, async () => {
       throw new QueryError('column "ordr_id" does not exist', "postgres", "SELECT ordr_id FROM orders");
@@ -3994,7 +3994,7 @@ describe("the run deadline gates every call", () => {
   });
 });
 
-describe("inspectSchemaTool — the server composes the catalog statement", () => {
+describe("control 3.43: inspectSchemaTool, the server composes the catalog statement", () => {
   test("the model supplies a selector and the server supplies the SQL", async () => {
     const h = harness();
 
@@ -4259,7 +4259,7 @@ describe("readCatalog — the extension-ownership fallback retry", () => {
   // move into its provider package (backlog PP398).
 });
 
-describe("inspectPlanTool — the estimating variant only", () => {
+describe("control 3.4: inspectPlanTool, the estimating variant only", () => {
   test("composes the estimating EXPLAIN for the connection's dialect", async () => {
     const h = harness();
 
@@ -5977,7 +5977,7 @@ function curatedHarness(
   };
 }
 
-describe("inspectOperationsTool — what the engine says about ITSELF", () => {
+describe("control 3.43: inspectOperationsTool, what the engine says about ITSELF", () => {
   /** Runs `body` with a core that records each panel request and counts each health call, then restores the real one. */
   async function recordingCore<T>(body: () => Promise<T>) {
     const panels: MonitoringPanelRequest[] = [];
@@ -6813,7 +6813,7 @@ function jsonObjectsIn(text: string): unknown[] {
   return objects;
 }
 
-describe("present_answer records which result IS the answer, and how to show it", () => {
+describe("control 3.43: present_answer records which result IS the answer, and how to show it", () => {
   const ANSWER_CORRELATION = "corr-answer";
 
   /** The read that produced the answer, as the ledger holds it: a draft, then a result. */
@@ -7948,7 +7948,7 @@ describe("an engine the review record does not list", () => {
   });
 });
 
-describe("provider text that carries the connection's credential", () => {
+describe("control 3.43: provider text that carries the connection's credential", () => {
   const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
   const credentialed: DatabaseConnection = { ...connection, password };
   const forms = secretForms([password]);
@@ -8072,7 +8072,7 @@ describe("provider text that carries the connection's credential", () => {
   });
 });
 
-describe("a statement failure's record", () => {
+describe("control 3.43: a statement failure's record", () => {
   /** Settles a refused outcome as a database error, or throws naming what it was instead. */
   const databaseError = (outcome: Awaited<ReturnType<typeof runReadQueryTool>>) => {
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
@@ -8309,7 +8309,7 @@ describe("a name Studio's own sentence takes from the inventory", () => {
   });
 });
 
-describe("database content names the provider that relayed it", () => {
+describe("control 3.43: database content names the provider that relayed it", () => {
   /** The header line of the only database fence in `text`. */
   const databaseFenceHeader = (text: string): string => {
     const headers = text.split("\n").filter((line) => line.includes("[UNTRUSTED DATABASE CONTENT"));
@@ -8404,7 +8404,7 @@ describe("database content names the provider that relayed it", () => {
   });
 });
 
-describe("Studio's own refusal of a sent statement's answer", () => {
+describe("control 3.43: Studio's own refusal of a sent statement's answer", () => {
   /** Settles a refused outcome as a database error, or throws naming what it was instead. */
   const databaseError = (outcome: Awaited<ReturnType<typeof runReadQueryTool>>) => {
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {

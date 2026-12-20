@@ -269,7 +269,7 @@ function servedTables(): AgentAvailabilityTables {
   }
 }
 
-describe("workflowAvailability", () => {
+describe("control 3.42: workflowAvailability", () => {
   const statementWorkflows = ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const;
 
   // The workflow classifier is offered exactly these (F2), so a run is never classified into one Start refuses.
@@ -661,7 +661,7 @@ describe("workflowAvailability", () => {
   });
 });
 
-describe("workflow availability on a package engine's record", () => {
+describe("control 3.42: workflow availability on a package engine's record", () => {
   /**
    * The records of four admitted package engines: two with no register row, one requesting a statement language and
    * one requesting none, one whose row grants one reading and no language, and one whose row grants a language and no

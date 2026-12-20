@@ -172,7 +172,7 @@ function operatorOn(changes: Record<string, string | null> = {}): string[] {
 const values = parse(readFileSync(join(CHART_DIR, "values.yaml"), "utf8"));
 const helpers = readFileSync(join(CHART_DIR, "templates/_helpers.tpl"), "utf8");
 
-describe("openshift.consolePlugin values", () => {
+describe("control 3.37: openshift.consolePlugin values", () => {
   test("default off, with no namespace, the pinned image and the template's server size", () => {
     expect(values.openshift.consolePlugin).toEqual({
       enabled: false,
@@ -241,7 +241,7 @@ describe("openshift.consolePlugin values", () => {
   });
 });
 
-describe("the console plugin guards, each naming the value to change", () => {
+describe("control 3.37: the console plugin guards, each naming the value to change", () => {
   test("PLUGIN_ON renders, so every case below fails on the value it changes", () => {
     const docs = render(PLUGIN_ON);
     expect(docs.filter((doc) => doc.kind === "ConsoleLink").map((doc) => doc.metadata.name)).toEqual([
@@ -435,7 +435,7 @@ describe("the console plugin guards, each naming the value to change", () => {
   });
 });
 
-describe("the plugin server and the ConsolePlugin", () => {
+describe("control 3.37: the plugin server and the ConsolePlugin", () => {
   const docs = render(PLUGIN_ON);
 
   test("the ConsolePlugin libredb-studio is cluster-scoped and points at the server's Service", () => {
@@ -594,7 +594,7 @@ describe("the plugin server and the ConsolePlugin", () => {
   });
 });
 
-describe("the plugin server's NetworkPolicy", () => {
+describe("control 3.37: the plugin server's NetworkPolicy", () => {
   test("admits only the console's namespace on 9443 and allows no egress", () => {
     const docs = render(PLUGIN_ON);
     const policy = one(docs, "NetworkPolicy", SERVER);
@@ -635,7 +635,7 @@ describe("the plugin server's NetworkPolicy", () => {
  * Guard (6) in action. helm template has no cluster, so lookup returns nothing; a private copy of the chart
  * replaces the one lookup call with the Namespace a project request creates, which carries openshift.io/requester.
  */
-describe("guard (6) with a Namespace in place of the lookup", () => {
+describe("control 3.37: guard (6) with a Namespace in place of the lookup", () => {
   const LOOKUP = 'lookup "v1" "Namespace" "" $checked';
   const REQUESTED = '(dict "metadata" (dict "annotations" (dict "openshift.io/requester" "dev-a")))';
   let requested: string;
@@ -943,7 +943,7 @@ describe("security control 3.37 and the chart's release notes", () => {
  * chart renders may change the console's configuration (consoles.operator.openshift.io), which only a cluster admin
  * edits to turn the plugin on.
  */
-describe("across every render of this file", () => {
+describe("control 3.37: across every render of this file", () => {
   test("console-plugin.yaml renders no Job, CronJob, ClusterRole or ClusterRoleBinding", () => {
     const fromPlugin = RENDERED.flatMap(sourced).filter(({ source }) =>
       source.endsWith("/templates/console-plugin.yaml"),

@@ -252,7 +252,7 @@ describe("without governance, with rows only the Kubernetes access review may li
   });
 });
 
-describe("under governance", () => {
+describe("control 0.8: under governance", () => {
   const ORDERS = admittedConnection("orders", { name: "Orders", write: true });
   const BILLING = admittedConnection("billing", { name: "Billing" });
   const CRM = admittedConnection("crm", { name: "CRM", write: true });
