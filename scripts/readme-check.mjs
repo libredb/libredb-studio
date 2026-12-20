@@ -26,9 +26,10 @@
  *      health check passes - the same failure four deployment channels have
  *      now shipped (#232, Unraid, #307, #901).
  *   3. Every localized README carries a translation-lag banner: a blockquote
- *      above its first heading holding a markdown link that reaches README.md
- *      from the translation's own directory (two directories up from docs/i18n/),
- *      so the check reads the link the way GitHub resolves it. This one is about
+ *      above its first heading holding a relative markdown link that reaches
+ *      README.md from the translation's own directory (two directories up from
+ *      docs/i18n/), read as GitHub resolves a relative link; a root-absolute link
+ *      is refused, since not every renderer resolves one. This one is about
  *      what the guard cannot check. Invariants 1 and 2 cover the install
  *      commands and one warning; feature lists, counts, dates and
  *      measured numbers are outside its universe, so a localized file can be
@@ -72,7 +73,7 @@ const MISSING_WARNING = `no plain-HTTP login warning (expected a blockquote nami
 /** The target of every markdown link on a line, plain or in angle brackets. */
 const LINK_TARGET = /\]\(\s*(?:<([^>]*)>|([^)\s]+))/g;
 
-const MISSING_BANNER = `no translation-lag banner (expected a blockquote above the first heading linking to ${CANONICAL})`;
+const MISSING_BANNER = `no translation-lag banner (expected a blockquote above the first heading with a relative link that reaches ${CANONICAL}, ../../${CANONICAL} from docs/i18n/)`;
 
 /** Splits a markdown row into trimmed cells, dropping the leading/trailing empties. */
 function cells(line) {

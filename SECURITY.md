@@ -52,7 +52,7 @@ This information will help us triage your report more quickly.
 - **Resolution**: We will work with you to understand and resolve the issue quickly
 
 A fix ships in a release, a patch release for a critical issue.
-Each fixed vulnerability is published as a security advisory in the repository's Security tab.
+Security fixes are announced as security advisories in the repository's Security tab.
 
 ### Disclosure Policy
 

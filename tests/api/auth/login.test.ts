@@ -174,11 +174,7 @@ describe("POST /api/auth/login", () => {
   });
 
   // The malformed body's audit-line content and its bounded-log-volume property are covered in
-  // tests/security/login-enumeration.test.ts ("what the audit trail records"), not here: that
-  // suite runs as its own bun process, isolated from tests/api/db/maintenance.test.ts's
-  // mock.module("@/lib/audit", ...) stub (an incomplete getServerAuditBuffer with no .getAll) -
-  // mock.module is process-wide, and this file shares a process with that stub whenever `bun run
-  // test` runs tests/unit, tests/api and tests/integration together.
+  // tests/security/login-enumeration.test.ts ("what the audit trail records"), not here.
 
   test("still returns 400 when the login_failure audit emit throws for a malformed body", async () => {
     const logSpy = spyOn(console, "log").mockImplementation(() => {

@@ -54,12 +54,6 @@ afterAll(forgetHostCore);
  * so without its own audit event a run that stopped on its own deadline would leave
  * no trace at all — which is exactly the silent-decision failure mode the M1 layer
  * was built to avoid.
- *
- * It lives in tests/security rather than beside the tool unit tests because
- * `tests/api/db/maintenance.test.ts` replaces `@/lib/audit` process-wide via
- * `mock.module`, and `bun run test` runs tests/unit, tests/api and tests/integration
- * in one process. tests/security is its own invocation with no such stub, so these
- * assertions are deterministic here and would be file-order-dependent there.
  */
 
 const SQL_SENTINEL = "zt7q_salary_column_sentinel";

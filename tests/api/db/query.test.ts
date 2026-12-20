@@ -1244,12 +1244,9 @@ describe("POST /api/db/query — the editor path stays outside the agent policy 
 
   /**
    * Read from disk rather than asserted through a behaviour, deliberately. The
-   * behavioural version of this check would be "the route emits no
-   * agent_operation audit event", and it cannot fail: `bun run test` runs this
-   * directory in one process with tests/api/db/maintenance.test.ts, whose
-   * `mock.module("@/lib/audit")` replaces `emitAuditEvent` itself
-   * process-wide, so no destination — buffer or stdout — would see an emission
-   * even if the glue WERE wired in. A source-level invariant has no such hole.
+   * behavioural version of this check, "the route emits no agent_operation
+   * audit event", holds only for the requests a test sends; the import check
+   * covers every /api/db route, including one no test drives.
    *
    * `discoverRoutes` is reused rather than re-walked here (it lives under
    * tests/security/helpers because the security enumerations were its first

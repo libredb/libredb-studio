@@ -213,6 +213,21 @@ describe("hasTranslationBanner", () => {
     expect(hasTranslationBanner(`# Title\n\n${banner}\n\n## Quick Start\n`, ZH)).toBe(true);
   });
 
+  test("accepts a link written in angle brackets, as CommonMark allows", () => {
+    const banner = "> This translation may lag behind the [English version](<../../README.md>).";
+    expect(hasTranslationBanner(`# Title\n\n${banner}\n\n## Quick Start\n`, ZH)).toBe(true);
+  });
+
+  test("accepts a link with a query, which still names README.md", () => {
+    const banner = "> This translation may lag behind the [English version](../../README.md?plain=1).";
+    expect(hasTranslationBanner(`# Title\n\n${banner}\n\n## Quick Start\n`, ZH)).toBe(true);
+  });
+
+  test("rejects a root-absolute link, which not every renderer resolves", () => {
+    const banner = "> This translation may lag behind the [English version](/README.md).";
+    expect(hasTranslationBanner(`# Title\n\n${banner}\n\n## Quick Start\n`, ZH)).toBe(false);
+  });
+
   test("rejects a banner that sits below the first heading", () => {
     expect(hasTranslationBanner(`# Title\n\n## Quick Start\n\n${BANNER}\n`, ZH)).toBe(false);
   });

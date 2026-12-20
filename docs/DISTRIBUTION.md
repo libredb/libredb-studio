@@ -450,6 +450,12 @@ Download URL pattern:
 Every release carries `libredb-studio-<version>.cdx.json`, a CycloneDX 1.7 SBOM of the production dependency closure, attached as a release asset and signed with a GitHub build-provenance attestation.
 It covers all three ecosystems the release is built from, npm, Go and Rust, and so describes the dependency closure of the npm package, the standalone tarballs, the Windows zip, the `.deb` and `.rpm` packages, the snap, the AppImage and the desktop package alike.
 
+Verify the SBOM:
+
+```bash
+gh attestation verify libredb-studio-<version>.cdx.json --repo libredb/libredb-studio
+```
+
 It does **not** describe the pinned Node.js runtime that `packaging/linux/fetch-node.sh` and `packaging/windows/fetch-node.sh` download and bundle into every one of those artefacts except the npm package.
 That runtime is the largest single binary in most of them, it is fetched by a shell script rather than resolved from a lockfile, and the SBOM's only `node`-named component is `pkg:npm/@types/node`, a type-declarations package with no relationship to the runtime that ships.
 This is a known gap.
@@ -476,15 +482,9 @@ Maintained by hand, read from the two fetch scripts.
 The digests are pinned in the scripts rather than taken from the `SHASUMS256.txt` served alongside the download, so a compromised origin cannot supply a tampered tarball together with a matching checksum file.
 The version and the digests move together when the pin is bumped; `package.json`'s `engines.node` floor (`>=24.0.0`) is the lower bound the pin must stay at or above.
 
-Verify the SBOM:
-
-```bash
-gh attestation verify libredb-studio-<version>.cdx.json --repo libredb/libredb-studio
-```
-
 ### Container image
 
-The container image is not covered by that document, because the image is built after the release is published and this project's releases are immutable.
+The container image is not covered by the release SBOM, because the image is built after the release is published and this project's releases are immutable.
 Its SBOM is generated daily from the published image, and you can regenerate it yourself from any digest at any time.
 A tag such as `:0.9.67` is mutable, it resolves to whatever manifest it currently points at, so resolve it to the immutable digest first:
 

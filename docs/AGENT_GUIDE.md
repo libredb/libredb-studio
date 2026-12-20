@@ -19,8 +19,9 @@ Where a sentence here needs the mechanism behind it, it links there instead of r
 
 - [Where the agent is](#where-the-agent-is)
 - [What a run is](#what-a-run-is)
-- [The four workflows](#the-four-workflows)
+- [Investigate, Optimize, Assess and Operate](#investigate-optimize-assess-and-operate)
 - [What you see while a run goes](#what-you-see-while-a-run-goes)
+- [Auto-execute: when the run runs the answer in your editor](#auto-execute-when-the-run-runs-the-answer-in-your-editor)
 - [What "answered" means](#what-answered-means)
 - [The budget meter's numbers](#the-budget-meters-numbers)
 - [When the model is refused](#when-the-model-is-refused)
@@ -327,8 +328,9 @@ would look at, with no statement and no refusal — is marked **unanswered**.
 
 ---
 
-## The four workflows
+## Investigate, Optimize, Assess and Operate
 
+Analyze, the fifth workflow, is described above with the answer it presents.
 Each workflow changes three things: what the model is told the run is FOR, which tools it is offered,
 and the bar its verdict is judged against.
 

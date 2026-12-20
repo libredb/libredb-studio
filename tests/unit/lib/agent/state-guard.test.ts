@@ -199,11 +199,9 @@ describe("assertPersistableState — CLASS_INSTANCE", () => {
    * platform classes with the two in-repo run-state classes a run loop could
    * plausibly be tempted to persist.
    *
-   * The real `pg` Pool and PostgreSQLProvider are deliberately NOT imported
-   * here: `mock.module` is process-wide and two unit suites already mock `pg`
-   * (the process-per-file reason in the docblock of `tests/runner/execute.ts`), so importing the driver into
-   * this file would make it load-order dependent. Locally declared classes
-   * carrying those names are the same input to a prototype check.
+   * Locally declared classes carrying the names of the `pg` Pool and a
+   * provider class stand in for the real ones: a prototype check reads only
+   * the prototype, so loading a driver would add nothing.
    */
   class Pool {
     readonly totalCount = 0;

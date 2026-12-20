@@ -71,12 +71,8 @@ const connection: DatabaseConnection = {
 };
 
 /**
- * `bun run test` runs this file in the same process as every route test under tests/api (see
- * package.json's "test" script), several of which fire an audit/log call that outlives the
- * request and only actually reaches `logger.warn` on a later microtask tick - one that can land
- * inside this file's `spyOn` window regardless of which test happens to be running at the time.
- * Filtering by the module's own message keeps these assertions about OUR warning, not about
- * however much unrelated logging the rest of the suite happens to have in flight.
+ * Filtering by the module's own message keeps these assertions about this module's warning, not
+ * about any other `logger.warn` call that lands inside the `spyOn` window.
  */
 function ownWarnings(warn: ReturnType<typeof spyOn<typeof logger, "warn">>): string[] {
   return warn.mock.calls.map((call) => call[0]).filter((message) => message.startsWith(UNDECRYPTABLE_WARNING_PREFIX));
