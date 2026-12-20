@@ -2,7 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountAllowsRun, changeAccount, createAccount, removeAccount, seedAccountsIfEmpty } from "@/lib/local-accounts";
+import {
+  accountAllowsRun,
+  changeAccount,
+  createAccount,
+  removeAccount,
+  seedAccountsIfEmpty,
+} from "@/lib/local-accounts";
 import { closeStorageProvider, getStorageProvider } from "@/lib/storage/factory";
 
 // Whether the account a run acts as may still read: a run outlives the session that started it, so its drive asks the

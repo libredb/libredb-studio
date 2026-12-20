@@ -38,6 +38,8 @@ import { servedResolveOver } from "../helpers/served-resolve";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
+import * as realLocalAccounts from "@/lib/local-accounts";
+import { connectionIdentity } from "@/lib/agent/context-snapshot";
 
 // PostgreSQL is served from its provider package (#3177) with its function table, as boot admits it: the run reads its
 // record, and its package's declarations stand for the engine's capabilities and labels.
@@ -62,6 +64,7 @@ const CONNECTION = { id: "seed:sales", name: "Sales", type: "postgres" } as unkn
 const { SeedConnectionError } = realResolveConnection;
 const mockResolveConnection = mock(async () => CONNECTION);
 const mockCreateAgentModel = mock(async () => ({ provider: "gemini", modelId: "gemini-3-pro" }));
+const mockAccountAllowsRun = mock(async (_username: string) => true);
 
 let investigationCalls: { runId: string; resources: AgentToolResources }[] = [];
 
@@ -75,6 +78,7 @@ mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: servedResolveOver(mockResolveConnection),
 }));
+mock.module("@/lib/local-accounts", () => ({ ...realLocalAccounts, accountAllowsRun: mockAccountAllowsRun }));
 mock.module("@/lib/agent/model-adapter", () => ({ createAgentModel: mockCreateAgentModel }));
 mock.module("@/lib/agent/investigation", () => ({ runInvestigation: mockRunInvestigation }));
 
@@ -104,6 +108,7 @@ beforeEach(() => {
   configureAgentModel();
   investigationCalls = [];
   mockResolveConnection.mockClear();
+  mockAccountAllowsRun.mockClear();
 });
 
 afterEach(() => {
@@ -985,5 +990,98 @@ describe("AGENT_MAX_ARTIFACTS", () => {
 
   test("holds every artifact the busiest workflow can produce, on all the runs assumed at once", () => {
     expect(AGENT_MAX_ARTIFACTS).toBeGreaterThanOrEqual(LARGEST_STATEMENT_CEILING * ASSUMED_CONCURRENT_RUNS);
+  });
+});
+
+/*
+  A run on a user's own stored connection (#3632). Its connection is the store row its owner may edit while the run is
+  open, so each drive asks again whether the run's account may still read, and holds the connection to the address and
+  login the run started on: a new password, a new name or a new colour is the same database, another server is not.
+*/
+describe("driveAgentRun on an own: connection", () => {
+  const OWN = {
+    id: "own:c1",
+    name: "Mine",
+    color: "#112233",
+    type: "postgres",
+    host: "a.example",
+    port: 5432,
+    database: "shop",
+    user: "reader",
+    password: ["first", "secret"].join("-"),
+  } as unknown as DatabaseConnection;
+
+  async function openOwnRun(runId: string): Promise<void> {
+    const engine = servedEngineRecord("postgres");
+    await (await getAgentRunService()).start({
+      mode: "agent",
+      actor: ACTOR,
+      connectionId: "own:c1",
+      connectionIdentity: connectionIdentity(OWN as never, engine.connection.agentIdentityFields),
+      objective: "why is checkout slow",
+      runId,
+    });
+  }
+
+  async function finishedEvent(runId: string): Promise<Record<string, unknown> | undefined> {
+    const report = await (await getAgentRunService()).status(runId);
+    return report?.record.events.find((event) => event.kind === "run-finished") as Record<string, unknown> | undefined;
+  }
+
+  afterEach(() => {
+    mockResolveConnection.mockImplementation(async () => CONNECTION);
+    mockAccountAllowsRun.mockImplementation(async () => true);
+  });
+
+  test("an own: run whose account is disabled fails before its connection is resolved", async () => {
+    await openOwnRun("arun_own_disabled");
+    mockAccountAllowsRun.mockImplementation(async () => false);
+
+    await expect(driveAgentRun("arun_own_disabled")).rejects.toThrow(
+      "The account this run belongs to is disabled or removed, so the run stops before reading its connection.",
+    );
+
+    expect(mockAccountAllowsRun).toHaveBeenCalledWith("ada");
+    expect(await finishedEvent("arun_own_disabled")).toMatchObject({
+      status: "failed",
+      reason: "connection-unresolvable",
+    });
+    expect(mockResolveConnection).not.toHaveBeenCalled();
+  });
+
+  test("an own: run whose connection now names another server fails before any session opens", async () => {
+    await openOwnRun("arun_own_moved");
+    mockResolveConnection.mockImplementation(async () => ({ ...OWN, host: "b.example" }) as DatabaseConnection);
+
+    await expect(driveAgentRun("arun_own_moved")).rejects.toThrow(
+      "This run's connection was changed while the run was open: its address or login is not the one the run started on. Start a new run on the connection as it is now.",
+    );
+
+    expect(await finishedEvent("arun_own_moved")).toMatchObject({ status: "failed", reason: "connection-changed" });
+    expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_moved");
+  });
+
+  test("a new password, a new name or a new colour keeps an own: run going", async () => {
+    const edits = [{ password: ["second", "secret"].join("-") }, { name: "Renamed" }, { color: "#445566" }] as const;
+    for (const [index, edit] of edits.entries()) {
+      const runId = `arun_own_edit_${index}`;
+      await openOwnRun(runId);
+      mockResolveConnection.mockImplementation(async () => ({ ...OWN, ...edit }) as DatabaseConnection);
+
+      await driveAgentRun(runId);
+    }
+
+    expect(investigationCalls.map((call) => call.runId)).toEqual(edits.map((_, index) => `arun_own_edit_${index}`));
+  });
+
+  test("a seed run reads no account and compares no identity", async () => {
+    await openRun("arun_seed_unread");
+    // The seed connection resolves to another server than any identity a run could hold, and the run still drives.
+    mockResolveConnection.mockImplementation(async () => ({ ...CONNECTION, host: "b.example" }) as DatabaseConnection);
+
+    await driveAgentRun("arun_seed_unread");
+
+    expect(mockAccountAllowsRun).not.toHaveBeenCalled();
+    expect(investigationCalls.map((call) => call.runId)).toContain("arun_seed_unread");
   });
 });
