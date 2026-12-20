@@ -556,7 +556,7 @@ const FAILURE_SENTENCES = {
     "Agent mode runs on this engine, but not against this server or target: a compatible server whose read-only enforcement is not measured, or an in-memory database. Plan mode and the operations workflow still work.",
   "connection-unresolvable": "This run's database connection no longer resolves on the server.",
   "connection-changed":
-    "This run's database connection was changed while the run was open, so the run stopped before reading it. Start a new run to read the connection as it is now.",
+    "This run's database connection was changed while the run was open: its address, its login or its connection string is not the one the run started on, so the run stopped before reading it. Start a new run to read the connection as it is now.",
   "provider-unknown": "No provider for this run's connection type is installed in this LibreDB Studio.",
   internal: "The server could not carry this run. The reason is in the server log.",
 } as const satisfies Record<AgentRunFailureReason, string>;

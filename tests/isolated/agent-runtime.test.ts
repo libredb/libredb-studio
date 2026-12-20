@@ -996,8 +996,9 @@ describe("AGENT_MAX_ARTIFACTS", () => {
 
 /*
   A run on a user's own stored connection (#3632). Its connection is the store row its owner may edit while the run is
-  open, so each drive asks again whether the run's account may still read, and holds the connection to the address and
-  login the run started on: a new password, a new name or a new colour is the same database, another server is not.
+  open, so each drive asks again whether the run's account may still read, and holds the connection to the address, the
+  login and the connection string the run started on: a new password, a new name or a new colour is the same database,
+  another server is not.
 */
 describe("driveAgentRun on an own: connection", () => {
   const OWN = {
@@ -1012,13 +1013,13 @@ describe("driveAgentRun on an own: connection", () => {
     password: ["first", "secret"].join("-"),
   } as unknown as DatabaseConnection;
 
-  async function openOwnRun(runId: string): Promise<void> {
+  async function openOwnRun(runId: string, connection: DatabaseConnection = OWN): Promise<void> {
     const engine = servedEngineRecord("postgres");
     await (await getAgentRunService()).start({
       mode: "agent",
       actor: ACTOR,
       connectionId: "own:c1",
-      connectionIdentity: connectionIdentity(OWN as never, engine.connection.agentIdentityFields),
+      connectionIdentity: connectionIdentity(connection as never, engine.connection.agentIdentityFields),
       objective: "why is checkout slow",
       runId,
     });
@@ -1055,11 +1056,37 @@ describe("driveAgentRun on an own: connection", () => {
     mockResolveConnection.mockImplementation(async () => ({ ...OWN, host: "b.example" }) as DatabaseConnection);
 
     await expect(driveAgentRun("arun_own_moved")).rejects.toThrow(
-      "This run's connection was changed while the run was open: its address or login is not the one the run started on. Start a new run on the connection as it is now.",
+      "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.",
     );
 
     expect(await finishedEvent("arun_own_moved")).toMatchObject({ status: "failed", reason: "connection-changed" });
     expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_moved");
+  });
+
+  /*
+    Studio cannot read an engine's connection string engine-neutrally, so the identity compares it whole: a new password
+    inside it is a changed connection, and the sentence names the connection string beside the address and the login.
+  */
+  test("a new password inside a connection string stops an own: run as changed", async () => {
+    const withString = (password: string) =>
+      ({
+        ...OWN,
+        host: undefined,
+        port: undefined,
+        database: undefined,
+        user: undefined,
+        password: undefined,
+        connectionString: ["postgres://reader:", password, "@a.example:5432/shop"].join(""),
+      }) as unknown as DatabaseConnection;
+    await openOwnRun("arun_own_string", withString(["first", "secret"].join("-")));
+    mockResolveConnection.mockImplementation(async () => withString(["second", "secret"].join("-")));
+
+    await expect(driveAgentRun("arun_own_string")).rejects.toThrow(
+      "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.",
+    );
+
+    expect(await finishedEvent("arun_own_string")).toMatchObject({ status: "failed", reason: "connection-changed" });
+    expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_string");
   });
 
   test("a new password, a new name or a new colour keeps an own: run going", async () => {

@@ -518,9 +518,10 @@ export type AgentRunFailureReason =
   /** The run's persisted connection no longer resolves on the server. */
   | "connection-unresolvable"
   /**
-   * The run's connection is a user's own stored connection (#3632), and its address or login was changed while the run
-   * was open, so the run stopped before reading it: the run's evidence and its statements belong to the database it
-   * started on. A new password, name or colour does not reach it.
+   * The run's connection is a user's own stored connection (#3632), and its address, its login or its connection string
+   * was changed while the run was open, so the run stopped before reading it: the run's evidence and its statements
+   * belong to the database it started on. A new password, name or colour does not reach it, unless the password is
+   * inside the connection string, which is compared whole.
    */
   | "connection-changed"
   /**
