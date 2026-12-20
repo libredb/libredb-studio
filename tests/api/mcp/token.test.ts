@@ -35,6 +35,9 @@ const { forgetServerCatalog } = await import("@/lib/db/server-catalog");
 const { createHostCore } = await import("@/lib/provider-host/core/host-core");
 const { forgetHostCore, installHostCore } = await import("@/lib/provider-host/instance");
 const { plantMcpSqlSeeds } = await import("../../helpers/mcp-planted-sql-seed");
+const { closeStorageProvider, getStorageProvider } = await import("@/lib/storage/factory");
+const { forgetStorageLocation } = await import("@/lib/data-dir");
+const { resetStorageEncryptionKey } = await import("@/lib/storage/encryption");
 const { removeScratch, scratchDirectory } = await import("../../helpers/provider-artifacts");
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-token-route-"));
@@ -141,6 +144,72 @@ describe("GET /api/mcp/token", () => {
     fixtures.writeSeedFile(dir, [seed("admins", { roles: ["admin"] }), seed("silent", { mcp: null })]);
     await signIn("bob", "user");
     expect((await (await GET()).json()).visibleConnections).toBe(0);
+  });
+
+  describe("with Agent, Plan and MCP on the caller's own stored connections (#3632)", () => {
+    const KEYS = ["LIBREDB_AI_ON_USER_CONNECTIONS", "NEXT_PUBLIC_AUTH_PROVIDER", "STORAGE_PROVIDER", "STORAGE_SQLITE_PATH"];
+    const saved = new Map<string, string | undefined>();
+    let storeDir = "";
+
+    beforeEach(() => {
+      for (const key of KEYS) saved.set(key, process.env[key]);
+      storeDir = mkdtempSync(join(tmpdir(), "libredb-mcp-token-own-"));
+      process.env.LIBREDB_AI_ON_USER_CONNECTIONS = "true";
+      process.env.NEXT_PUBLIC_AUTH_PROVIDER = "local";
+      process.env.STORAGE_PROVIDER = "sqlite";
+      process.env.STORAGE_SQLITE_PATH = join(storeDir, "store.db");
+      forgetStorageLocation();
+      resetStorageEncryptionKey();
+    });
+
+    afterEach(async () => {
+      await closeStorageProvider();
+      for (const key of KEYS) {
+        const value = saved.get(key);
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      forgetStorageLocation();
+      resetStorageEncryptionKey();
+      rmSync(storeDir, { recursive: true, force: true });
+    });
+
+    /** Bob's stored account, which a local session is read against, and his connections: one ticked, one not. */
+    async function storeBobs(): Promise<void> {
+      const store = (await getStorageProvider())!;
+      const now = new Date().toISOString();
+      await store.insertAccount({
+        email: "bob",
+        passwordHash: "not-a-hash",
+        role: "user",
+        totpSecret: null,
+        totpPending: null,
+        disabled: false,
+        sessionVersion: 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const record = (id: string, mcp?: true) => ({ id, name: id, type: sql, host: "bob-db", createdAt: new Date(), mcp });
+      await store.setCollection("bob", "connections", [record("c1", true), record("c2")]);
+    }
+
+    test("the count includes the caller's own ticked connections", async () => {
+      await storeBobs();
+      await signIn("bob", "user", { sessionVersion: 1 });
+
+      expect((await (await GET()).json()).visibleConnections).toBe(2);
+    });
+
+    test("the count reads the session's identity provider subject, which owns no local account's row", async () => {
+      await storeBobs();
+      await signIn("bob", "user", {
+        sessionVersion: 1,
+        idpSubject: "sub-bob",
+        idpIssuer: "https://issuer.example.test",
+      });
+
+      expect((await (await GET()).json()).visibleConnections).toBe(1);
+    });
   });
 
   test("names everything enabling it needs when it is off", async () => {

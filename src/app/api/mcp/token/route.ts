@@ -69,6 +69,8 @@ export async function GET(): Promise<Response> {
     username: session.username,
     role: session.role,
     claimRoles: session.claimRoles,
+    idpSubject: session.idpSubject,
+    idpIssuer: session.idpIssuer,
   }).visibleConnections();
   const readable = visible !== MCP_CONNECTIONS_UNREADABLE;
   return NextResponse.json(
