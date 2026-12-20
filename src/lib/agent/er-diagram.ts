@@ -294,7 +294,7 @@ function groupByPair(relations: readonly Relation[]): readonly (readonly Relatio
  * by the application", and both of those are readings of an absence that was never
  * established. A role can be narrower than the database it reads: measured live on the
  * seeded dvdrental, 18 foreign keys in `pg_constraint` and 0 rows visible to the
- * `SELECT`-only role this repository's own demo script prescribes, and an investigation
+ * `SELECT`-only role a least-privilege agent connection uses, and an investigation
  * answered "there are no declared foreign key constraints between tables in the
  * database", confidently, citing a snapshot that genuinely contained nothing. The read
  * is fixed at its source (the engine's relations read takes its constraint catalog, which needs
