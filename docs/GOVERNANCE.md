@@ -34,7 +34,7 @@ With it set, Studio runs in governance mode, and the governance source is its on
 
 ## Conformance files
 
-Studio publishes three files at every release tag, and a control plane pins all three from one tag, each with a `.sha256` of its bytes:
+Every release tag carries three files, and a control plane vendors all three from one tag and records the SHA-256 of each file's bytes itself; Studio publishes no checksum files:
 
 | File | What it is |
 | --- | --- |
@@ -45,27 +45,10 @@ Studio publishes three files at every release tag, and a control plane pins all 
 A control plane never edits a vendored file; it vendors a newer release instead.
 The manifest is generated from `src/lib/governance/contract.ts`, `src/lib/governance/settings-registry.ts` and the engine catalog of the bundled provider packages (`src/lib/governance/engine-catalog.ts`) with `bun scripts/generate-governance-manifest.ts --write`, and Studio's unit tests fail when the checked-in file differs from what the code builds by a single byte.
 
-With these files a control plane can:
-
-- check after its migrations that every object exists with the listed kind, columns, base types, nullability, CHECK value sets and grants;
-- run every listed statement as `libredb_studio` with its sample parameters;
-- generate its settings allowlist from the registry;
-- build its connection form for each engine from that engine's entry in the [engine catalog](#engine-catalog), so Studio never skips a connection the control plane created;
-- reproduce every envelope of the vectors byte for byte with its own sealer.
+With these files a control plane checks after its migrations that every object exists with the listed kind, columns, base types, nullability, CHECK value sets and grants, runs every listed statement as `libredb_studio` with its sample parameters, generates its settings allowlist from the registry, builds each engine's connection form from the [engine catalog](#engine-catalog) so Studio never skips a connection it created, and reproduces every envelope of the vectors byte for byte with its own sealer.
 
 An installer pairs a control plane only with the Studio release whose files that control plane vendored.
-
-Studio holds itself to the same manifest.
-Its live check, `tests/live/governance-live-check.ts`, builds a governance source in a throwaway PostgreSQL 17 database from the manifest alone, with `tests/helpers/governance/fixture-ddl.ts`: the roles, one source table per read view with exactly the published columns and CHECKs, the views with the published options, the grants, and a statement-level trigger on each source table that sends the view's notification kind.
-It seeds connections sealed to a fresh key and runs Studio's own snapshot loader as `libredb_studio`, so a view shape, a grant or a statement that drifts from the manifest fails Studio's CI before a control plane meets it.
-It also runs Studio's change notification listener against that database, and checks that a deleted grant refuses its connection within a second through the trigger's notification alone.
-And it inserts query events through Studio's own sink as `libredb_studio`, which holds only INSERT on `query_events_v1`, and checks that a retried batch adds no duplicate and that a row the table's CHECK refuses is dropped alone while the rest of its batch lands.
-Run it against a disposable server as a superuser, because it creates and drops a database and the roles:
-
-```sh
-LIBREDB_LIVE_POSTGRES_URL='postgresql://postgres:<password>@127.0.0.1:55432/postgres?sslmode=disable' \
-  bun tests/live/governance-live-check.ts
-```
+Studio's CI holds Studio to the same manifest with `tests/live/governance-live-check.ts`.
 
 ## Schema and roles
 
@@ -132,8 +115,8 @@ It prints one banner that names every variable to fix and never prints a secret,
 - The server's own cloud identity, for every provider package that offers a metadata endpoint.
 - MCP and the agent, until a later Studio release runs them under governance.
 
-A governed connection carries no agent credential: a definition holding `agentUser` or `agentPassword` is refused as `DEFINITION_HAS_SECRET` and the credential envelope has no agent key, and since the agent and MCP are off under governance in this contract version, the seed file's agent credential does not reach a governed deployment.
-So a row's `mcp_enabled` is left off, and the row still served, for an engine MCP reads only under an agent credential.
+A governed connection carries no agent credential: a definition holding `agentUser` or `agentPassword` is skipped as `DEFINITION_HAS_SECRET`, and an envelope has no agent key.
+So for an engine MCP reads only under an agent credential, a row's `mcp_enabled` is left off and the row is still served.
 
 ## Sign-in
 
@@ -145,7 +128,7 @@ Studio checks the session of every request against these rules:
 - A password, passkey or launch session carries no subject and is refused, and so is a session whose subject is empty or whose issuer is not `OIDC_ISSUER`.
   With `OIDC_ISSUER` unset or not a URL every session is refused, and a changed `OIDC_ISSUER` ends the sessions of the previous issuer.
 - A session issued at or before its subject's latest `revoked_before` in [`bridge.session_revocations_v1`](#row-semantics) is refused, typically within a second of the commit that adds the row, because its change notification reloads the snapshot.
-  An instance whose shutdown hooks have started, at SIGTERM or SIGINT or, where Studio's handler owns the exit, once the drain ends, at most 5 seconds after the signal, applies no such row until it exits ([operating notes](#operating-notes)).
+  An instance whose shutdown hooks have started applies no such row until it exits ([operating notes](#operating-notes)).
   A session's issue time is its token's `iat`, in whole seconds, so a session signed within the second of `revoked_before` counts as issued before it.
   A sign-in after that second gets a session the row does not refuse, so a control plane that means to keep someone out also disables them at the identity provider.
 - The OIDC callback applies the same rule to the session it is about to mint: when the subject's latest `revoked_before` is at or after the current second, as when the control plane's clock runs ahead of Studio's or the row's `revoked_before` cannot be read, the sign-in ends on `/login?error=oidc_session_revoked` with no session, and the audit trail records `login_failure` with reason `oidc_session_revoked`.
@@ -165,11 +148,8 @@ The identity provider needs:
 - No pairwise subject mapper on Studio's client or on the control plane's.
   The control plane writes a grant under the `sub` it sees and Studio matches it against the `sub` of the session, so both clients must see the same `sub` for a user.
 
-`docs/OIDC.md` describes the session claims and a Keycloak realm set up this way.
-
-The identity provider's `sub` also keys each user's server storage in Studio: their saved queries, history and the rest of their workspace are filed under `sub:` followed by the subject, never under the email.
-So a later email change at the identity provider does not move a user's storage, and the next sign-in finds the same rows.
-`docs/STORAGE.md` describes the key under governance mode.
+[OIDC.md](OIDC.md) describes the session claims and a Keycloak realm set up this way.
+Each user's server storage is filed under `sub:` followed by the subject, never under the email, so an email change at the identity provider moves nothing ([STORAGE.md](STORAGE.md)).
 
 ## Objects
 
@@ -224,7 +204,6 @@ Four conventions need stating:
 `bridge.settings_v1` exposes only allowlisted keys published by contract 1, with the values of the [runtime settings](#runtime-settings) registry.
 
 `bridge.session_revocations_v1` is deny-only: a control plane can make a user sign in again with it, and never grant anything.
-Studio refuses a session issued at or before its subject's `revoked_before`.
 A row whose `revoked_before` Studio cannot read revokes every session of its subject, as `infinity` would, because reading it as no revocation would let through the sessions it was meant to end.
 A row without a readable subject can match no session and revokes nothing.
 Studio logs both at error level as `Governance revocation rows unreadable`, with the number of each, and neither fails the load, which would hold back every other revocation.
@@ -234,7 +213,7 @@ Studio logs both at error level as `Governance revocation rows unreadable`, with
 `bridge.query_events_v1`:
 
 - `connection_id` is the `bridge.connections_v1` id, also for a refused request, so every row joins the control plane's list of connections.
-- Studio generates `event_id`, a UUIDv7, before its first attempt, so a retry with `ON CONFLICT DO NOTHING` is idempotent for a role that can only insert.
+- Studio generates `event_id`, a UUIDv7, when it records the event and keeps it across retries, so a batch sent again with `ON CONFLICT DO NOTHING` after an insert that landed adds nothing, for a role that can only insert.
 - `started_at` and `finished_at` are wall-clock times, `duration_ms` comes from a monotonic clock, and the database stamps `received_at`, which the view does not show.
 - `source` and `transaction_outcome` are open vocabularies checked only by format, `^[a-z][a-z-]{0,31}$`, so an older governance source never refuses a newer Studio.
   Show an unknown value as it is.
@@ -247,8 +226,7 @@ Studio logs both at error level as `Governance revocation rows unreadable`, with
 
 Grants decide what each person sees and which credential Studio uses for them:
 
-- A connection is visible to a person only while their identity provider subject holds an effective grant on it in `bridge.grants_v1`.
-  Studio compares `expires_at` with its own clock at every decision, so an expired grant hides the connection without a notification.
+- A connection is visible to a person only while their identity provider subject holds an effective grant on it in `bridge.grants_v1`, and an expired grant hides it without a notification.
 - The role decides nothing about visibility: an admin sees only the connections granted to them, because the admin role opens the admin pages and maintenance only.
 - Monitoring is admin-only under governance: `POST /api/db/monitoring` answers 403 to a session whose role is not `admin` before it resolves a connection, and records the denial as `permission_denied` with reason `insufficient_role`.
   Users who share a read principal would otherwise see each other's statements in `pg_stat_activity`.
@@ -261,7 +239,7 @@ What a person sees in the connection list:
 
 - `GET /api/connections/policy` answers `{"customConnections": false, "governance": true, "statementCapture": "redacted"}`, so the editor offers no connection of the person's own.
   `statementCapture` is the active `queryLog.statementCapture`, and while it is `full` the editor shows the one-line notice "Statements you run are recorded in full in this server's query log."
-  Without governance the answer has neither `governance` nor `statementCapture`, as before.
+  Without governance the answer has neither `governance` nor `statementCapture`.
 - A person with no grants sees "No databases have been granted to you yet. Ask an administrator for access." instead of the list.
 - While Studio cannot serve its snapshot, `GET /api/connections/managed` answers 503 `GOVERNANCE_UNAVAILABLE`, never an empty list.
   The connection list then shows a banner that connection access is temporarily unavailable, keeps the connections it already listed, and never shows the no-grants message.
@@ -293,10 +271,9 @@ When a reload takes a person's access to a connection away or changes it, Studio
 - A provider of that person still opening when the reload closes their providers is closed as soon as it has connected, and never kept.
   A request that was waiting for that open is answered 503 `CONNECTION_ERROR`, saying the connection was closed while it was opening and nothing was sent.
 - The person's next request on the connection is answered from the new snapshot: 404 `CONNECTION_NOT_FOUND` without a grant, or 409 `TRANSACTION_CREDENTIAL_CHANGED` when their transaction was open under a level or credential that changed.
-- A provider idle for 30 minutes, and every provider at a shutdown Studio's handler owns ([DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server)), is closed the same way.
-  At a shutdown this holds for every provider, not only a person's own: a provider every person shares is closed under the same deadline.
+- A provider idle for 30 minutes is closed the same way, and so is every provider, a shared one included, at a shutdown Studio's handler owns ([DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server)).
 
-Without governance every person who opens a connection with the same credential shares one provider, as before.
+Without governance every person who opens a connection with the same credential shares one provider.
 
 ## Snapshot protocol
 
@@ -317,10 +294,8 @@ COMMIT;
 - Studio reads `bridge.contract` first, and stops as `incompatible` without touching any `_v1` object when no published version is one it supports.
 - It names its columns and never selects `*`, and it reads only the columns of the version it supports, so a column appended within version 1 never breaks an older Studio.
 - The new snapshot replaces the old one at once.
-  Opened credentials are cached by the SHA-256 of their envelope together with the additional authenticated data they opened under, and never logged.
-- On every reload Studio compares the effective grants with the previous snapshot and closes exactly the database sessions of the subject and connection pairs that lost access, a grant that expired since the previous reload included, or whose level or read or write envelope changed.
-  It closes them with no rollback step, as [Per-user providers](#per-user-providers) describes.
-- A load uses at most 4 pooled connections, a 5 second connect timeout, a 10 second statement timeout and a 20 second deadline for the whole load.
+- On every reload Studio compares the effective grants with the previous snapshot and closes exactly the database sessions of the subject and connection pairs that lost access or whose level or envelope changed, as [Per-user providers](#per-user-providers) describes.
+- A load's connections and timeouts are in [operating notes](#operating-notes).
 
 ## Change notification
 
@@ -337,8 +312,7 @@ The channel is also published as `notify_channel` in `bridge.contract`.
 
 - Send the notification from statement-level `AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE` triggers on every table behind those views.
   PostgreSQL delivers it only after commit, folds duplicates within a transaction and sends nothing on rollback.
-- Any role that can connect can notify this channel, so the payload is only a hint.
-  Studio parses it, never reads data from it, folds notifications into one reload per 250 milliseconds and always reloads the whole snapshot.
+- Any role that can connect can notify this channel, so the payload is only a hint: Studio parses it, never reads data from it, and always reloads the whole snapshot.
 - The first notification opens a window of 250 milliseconds, and when it closes one reload runs for every notification that arrived in it.
   That reload starts after any load already under way has ended, so a change that commits while a load runs is in the next snapshot.
 - Studio also reloads every `GOVERNANCE_REFRESH_MS`, 30 seconds by default, which covers a lost notification.
@@ -360,7 +334,7 @@ Studio's listener is one dedicated connection with TCP keepalive, outside the po
 | `polling` | The server refused `LISTEN`, as a hot standby or a transaction pooler does, so only the periodic reload keeps the snapshot current, and Studio tries `LISTEN` again with the same backoff. |
 | `deaf` | Two pings in a row did not come back, and Studio reconnects. |
 
-The connection behind `GOVERNANCE_POSTGRES_URL` must therefore reach the primary, directly or through a session-mode pooler.
+So the connection behind `GOVERNANCE_POSTGRES_URL` must reach the primary, directly or through a session-mode pooler, because neither a hot standby nor a transaction-mode pooler carries `LISTEN`.
 
 ## Freshness and readiness
 
@@ -387,13 +361,9 @@ The connection behind `GOVERNANCE_POSTGRES_URL` must therefore reach the primary
 - `contract.active` is null whenever no snapshot is served: while loading, misconfigured or incompatible, even when an older snapshot is kept for the admin status.
 
 `GET /api/ready` is the readiness probe, and liveness stays on `GET /api/db/health`, which depends on nothing.
-The route reads the in-process state only and never opens a user database.
-It only reads the state and never starts a load, so an anonymous caller cannot keep loads running during an outage.
-The background refresher already retries every 4 to 6 seconds while the snapshot is absent or old.
-
+The route reads the in-process state only: it never opens a user database and never starts a load, so an anonymous caller cannot keep loads running during an outage.
 The manifest publishes the body as JSON Schema with an example for each status.
-A background refresher retries every 5 seconds with jitter while the snapshot is absent or expired, so an instance that started before PostgreSQL becomes ready on its own, and the process never exits because the database is down.
-An unavailable governance source never ends a session either: data routes answer 503 instead, so an outage sets off no wave of sign-ins.
+An instance that started before PostgreSQL becomes ready on its own, through the reloads of [operating notes](#operating-notes), and the process never exits because the database is down.
 
 ## Operating notes
 
@@ -404,16 +374,14 @@ How an instance keeps its snapshot current:
 - One load runs at a time: a load asked for while another is under way, such as by the readiness probe, joins that load instead of starting a second one.
 - A snapshot's age counts from the moment its load started, so its data is never older than its age says.
 - A load that finds the schema, an object or a column missing, or a privilege of Studio's role missing, makes the state `misconfigured` at once, even when the snapshot in use is recent, and data routes answer 503 until a load succeeds.
-  Its `detail` names the object Studio read, then the server's message and SQLSTATE, such as `bridge.grants_v1: permission denied for view grants_v1 (SQLSTATE 42501)`.
+  The message of that failure, in the log and in the [admin status](#admin-status)'s `lastError`, names the object Studio read, then the server's message and SQLSTATE, such as `bridge.grants_v1: permission denied for view grants_v1 (SQLSTATE 42501)`.
   PostgreSQL reports a schema missing from a qualified name as 42P01 and a schema without `USAGE` as 42501, so either way the message names the schema.
 - No common contract version makes the state `incompatible` at once, in the same way.
-- Any other failure, such as an outage, a refused connection or a timeout, keeps the snapshot in use: the state turns `degraded` once that snapshot is `GOVERNANCE_REFRESH_MS` old, and `unavailable` once it is `GOVERNANCE_MAX_STALENESS_MS` old.
-  A snapshot that reaches the maximum staleness is `unavailable` even when no load has failed.
+- Any other failure, such as an outage, a refused connection or a timeout, keeps the snapshot in use, and its age sets the state, as [freshness and readiness](#freshness-and-readiness) gives it; a snapshot that reaches the maximum staleness is `unavailable` even when no load has failed.
 - The first load that succeeds again serves at once, and Studio logs the first load and every failed load with its cause, never with a value or a credential.
 
 How an instance connects to the governance source:
 
-- `GOVERNANCE_POSTGRES_URL` must reach the primary, directly or through a session-mode pooler, because neither a hot standby nor a transaction-mode pooler carries the listener's `LISTEN`.
 - Set `sslmode=verify-full` in the URL wherever the network between Studio and PostgreSQL is not isolated, and make the certificate authority that signed the server's certificate known to Studio, with `sslrootcert` naming its file in the URL or with `NODE_EXTRA_CA_CERTS`.
   Studio's PostgreSQL driver treats `sslmode=require` as `verify-full` too, so a trusted certificate authority is needed either way.
 - Always set `sslmode`: a URL without it gets the same TLS setting `STORAGE_POSTGRES_URL` gets, which encrypts a connection to a remote host without verifying the server, and leaves a connection to a local one unencrypted.
@@ -421,14 +389,8 @@ How an instance connects to the governance source:
 - Each pooled connection names itself `libredb-studio-governance` in `application_name`, and the listener's connection `libredb-studio-governance-listener`, so they show up as such in `pg_stat_activity`.
 - A load waits at most 5 seconds for a connection, each statement runs under a `statement_timeout` of 10 seconds and is abandoned by Studio after 15, and the whole load gives up after 20 seconds, so a governance source that hangs never holds a load for long.
   Studio closes the connection of a load that gave up, and a statement still running on it keeps its server process busy until it ends, at most the 10 seconds of `statement_timeout`, because PostgreSQL notices a closed connection only when it next reads from it.
-- Where Studio's handler owns the exit (`NEXT_MANUAL_SIG_HANDLE=true`, which the images and every launcher on Node.js set), on SIGTERM or SIGINT Studio first stops accepting connections and waits at most 5 seconds for the requests in flight, so their query events are in the insert.
-  A request that starts after the drain, on a connection whose next request had already begun, is not waited for ([DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server)).
-  It then inserts the [query events](#query-events) it still holds, for at most 4 seconds, and closes the listener's connection and the governance pool, waiting at most 5 seconds for all of it, then closes its connections to the users' databases and exits ([DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server)).
-- Where Next.js's handler owns the exit, where the variable is unset or empty, as on Bun or for a `server.js` no launcher starts, on SIGTERM or SIGINT Studio inserts the query events it still holds, for at most 4 seconds, and closes the listener's connection and the governance pool, waiting at most 5 seconds for all of it.
-  That insert runs beside Next.js's own shutdown and is cut when Next.js exits, within milliseconds on an idle server, so query events still queued can be lost.
-  Next.js then goes on serving the requests in flight and the connections open at the signal until they end.
-  When the process recorded a query event before the signal, the insert at the signal closed the query event sink once it ended, so the query events of the statements run after that are never inserted; without such an event the sink stays open and inserts them as usual.
-  Studio's line at the exit counts every event left unsent as `queryEventsLost`, unless the platform's SIGKILL ends the process, and `queryLog.onSinkFailure` set to `refuse` refuses those statements instead ([query events](#query-events)).
+- On SIGTERM or SIGINT the shutdown hooks insert the [query events](#query-events) Studio still holds, for at most 4 seconds, and close the listener's connection and the governance pool, waiting at most 5 seconds for all of it.
+  [DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server) describes the drain before them, which handler owns the exit, and the closes after them.
 - Closing the listener and stopping the reloads when the shutdown hooks start, at the signal where Next.js's handler owns the exit and after the drain where Studio's does, means that from then on the instance applies no further change of grants or sessions, a revocation included: until the process exits it authorizes requests by the snapshot it held then.
 
 ## Admin status
@@ -488,8 +450,7 @@ ON CONFLICT (instance_id) DO UPDATE SET studio_version = EXCLUDED.studio_version
 ```
 
 - The parameters are bound in the order of the column list, `$1` to `$12`.
-- `instance_id` is `GOVERNANCE_INSTANCE_ID`, which matches `^[A-Za-z0-9._:-]{1,128}$` and stays the same across restarts, so a recreated container or pod updates the same row.
-  An installer of a one-replica install sets it to `libredb-studio`, as the manifest's samples do.
+- `instance_id` is `GOVERNANCE_INSTANCE_ID`, as [instance id](#instance-id) describes.
 - The first beat writes `started_at`, the process start time.
   Every later beat sets each reported column and `last_seen_at = now()` and never changes `started_at`, so read liveness from `last_seen_at`.
 - `studio_version` is the version of the Studio build, and `supported_contracts` the contract versions it reads, `{1}` in this release.
@@ -685,7 +646,7 @@ A control plane may set these keys through `bridge.settings_v1`, and no others:
 | `agent.enabled` | boolean | | `LIBREDB_AGENT_ENABLED` | the query agent switch |
 | `mcp.enabled` | boolean | | `LIBREDB_MCP_ENABLED` | the MCP endpoint switch, checked again on every request |
 | `query.timeoutMs` | integer | 1000 to 3600000 | 60000 | the statement timeout of every governed connection |
-| `provider.poolMaxPerUser` | integer | 1 to 10 | 3 | the pool size of each user's database sessions, for sessions opened after the change; the metadata session, which the tree, monitoring and health reads and a kill run on, is apart from it |
+| `provider.poolMaxPerUser` | integer | 1 to 10 | 3 | the pool size of each user's [per-user provider](#per-user-providers), apart from its metadata session |
 | `queryLog.statementCapture` | string | `none`, `redacted`, `full` | `none` | the query event builder, and a notice in the editor when it is `full` |
 | `queryLog.maxStatementBytes` | integer | 256 to 65536 | 4096 | the query event builder, which cuts a captured statement to this many UTF-8 bytes |
 | `queryLog.onSinkFailure` | string | `continue`, `refuse` | `continue` | the check that runs before every recorded execution |
@@ -702,10 +663,9 @@ A control plane may set these keys through `bridge.settings_v1`, and no others:
 - The last snapshot's values stay in force while a later load fails.
 - Route handlers apply runtime values, and the proxy, which runs before them on every request, never reads them.
 - Security posture is never a runtime setting: sign-in, keys, session lifetime, custom connections, samples, CSP and HSTS stay in the environment.
-- `ai.enabled` set to `false` makes `POST /api/ai/explain`, `POST /api/ai/describe-schema`, `POST /api/ai/query-safety` and every other route of the AI bucket answer a signed-in caller with 403 and the code `AI_DISABLED`, before any LLM provider is built and before the rate limit is spent.
-  A caller without a session still gets 401.
-  `true`, or no value, leaves the routes as the environment configured them: without an LLM configuration they keep answering as they do without governance.
-- `agent.enabled` feeds the agent's switch and `mcp.enabled` the MCP endpoint's, which `/api/mcp` reads again on every request; each wins over `LIBREDB_AGENT_ENABLED` or `LIBREDB_MCP_ENABLED`, and the model, the ledger and the MCP URL and token label stay prerequisites in the environment.
+- `ai.enabled` set to `false` refuses a signed-in caller of every route of the AI bucket, such as `POST /api/ai/explain`, before any LLM provider is built and before the rate limit is spent; a caller without a session still gets 401.
+  `true`, or no value, leaves the routes as the environment configured them.
+- For `agent.enabled` and `mcp.enabled` the model, the ledger and the MCP URL and token label stay prerequisites in the environment.
 - In this contract version Studio keeps the agent and MCP off in governance mode whatever `agent.enabled` and `mcp.enabled` say, so a control plane shows those two keys read-only.
   The admin status reports each of them with `held: true` and the note `MCP and agent governance ship in v1.1`.
 - A control plane chooses the capture mode it sets.
@@ -730,9 +690,9 @@ Studio records one query event per executed unit:
 | --- | --- |
 | `editor` | One per editor statement; `explain` is set for a plan request. |
 | `multi-query` | One per executed unit of a multi-statement run, with `unit_index`; units that never ran leave no row. |
-| `transaction` | One per statement in an interactive transaction (`transaction_outcome` `open`), plus one when it ends: `committed`, `rolled-back`, `timed-out` or `unknown`. All rows of one transaction share `transaction_id`. |
-| `object-edit` | One per applied object edit, with `correlation_id` set to the edit plan's id and the statement the plan sends: its statements one per line, or its command line. The status is `success` when the edit applied, and `error` for any other outcome, with the engine's code when it refused the edit, and no code when that code holds a credential of the connection; an apply refused with `AUDIT_UNAVAILABLE` records one `refused` event instead. |
-| `maintenance` | One per administrator maintenance action, with status `error` when the action threw, the engine reported it did not run or Studio stopped waiting for it at its deadline, and `cancelled` when its request left before or while it ran. The statement is NULL, because the engine's provider builds it and Studio's route never sees its text; an action refused with `AUDIT_UNAVAILABLE` records one `refused` event instead. |
+| `transaction` | One per statement in an interactive transaction (`transaction_outcome` `open`), plus one when it ends, as below. |
+| `object-edit` | One per applied object edit, with `correlation_id` set to the edit plan's id and the statement the plan sends: its statements one per line, or its command line. The status is `success` when the edit applied, and `error` for any other outcome, with the engine's code when it refused the edit, and no code when that code holds a credential of the connection. |
+| `maintenance` | One per administrator maintenance action, with status `error` when the action threw, the engine reported it did not run or Studio stopped waiting for it at its deadline, and `cancelled` when its request left before or while it ran. The statement is NULL, because the engine's provider builds it and Studio's route never sees its text. |
 | `profile` | One per data profile run (`POST /api/db/profile`), which reads aggregates of user data. Its statement is the profiled object's path as the route quotes it into its reads, such as `"public"."orders"`, or, where the engine's package writes the read, the request it writes; its `statement_type` is `SELECT` on every engine, and `row_count` is NULL. A profile whose request left while a read ran records `cancelled` with `QUERY_CANCELLED`, and one whose read passed its deadline, its statement timeout plus 10 s, records `error` with `TIMEOUT_ERROR`. |
 | `key-scan` | One per page of a key scan (`POST /api/db/keys/scan`), which reads key names. Its statement is the page request, `SCAN <cursor> [MATCH <pattern>] COUNT <count>` on every engine that walks a key space, its `statement_type` is `OTHER`, and `row_count` is the number of keys the page returned. |
 
@@ -742,26 +702,32 @@ The rows of one interactive transaction share `transaction_id`, a UUID Studio ge
 `BEGIN` and the transaction status record nothing, and each statement request records one `open` row with the text submitted, with `status` `error` when it failed.
 Exactly one terminal row ends a transaction, with `statement_type` `OTHER`:
 
-- `committed`, statement `COMMIT`, for the person's commit.
-- `rolled-back`, statement `ROLLBACK`, for the person's rollback and for the rollbacks Studio makes itself: when the grant level or credential under the transaction changed (409 `TRANSACTION_CREDENTIAL_CHANGED`, with `status` `error` when Studio could not confirm the rollback), and when a reload takes the grant away and closes the person's providers.
-  A reload that closes them while a call of the person's is still running on the transaction records `unknown` instead, since that call, a `COMMIT` among them, may end the transaction before the close ends it.
-  A close that fails records nothing and keeps the transaction's record, because the transaction may still be open, and is logged as `Governance teardown failed` with `transactionOutcome` `unknown`; the path that later sees the transaction end records its row.
-- `timed-out`, with no statement and `status` `cancelled`, when the database driver rolled the transaction back at its five-minute limit, which Studio notices at most 1 second after the limit or at the person's next request.
-- `unknown`, when Studio cannot tell how the transaction ended.
-  With no statement and `status` `cancelled` when Studio found the transaction ended after a call it had stopped waiting for: a `COMMIT` it stopped waiting for may have committed, so neither `timed-out` nor `rolled-back` is claimed, and the same holds for any other end Studio sees in that state, its own rollbacks included.
-  The same row ends a transaction a new `BEGIN` of the person's replaced before any other path recorded its end, which happens when it ended while one of their calls was still running on it.
-  With statement `COMMIT` and `status` `error` when a `COMMIT` failed after it may have reached the database and left no transaction: the database may have committed it or rolled it back, so check the data before the work runs again.
-  With statement `ROLLBACK` when the grant level or credential under the transaction changed while a call of the person's was still running on it, or after a call whose outcome Studio does not know when no transaction was left to roll back: that call may have ended the transaction before Studio's rollback, which the 409 `TRANSACTION_CREDENTIAL_CHANGED` then answers with `rolledBack` `false`.
-  With no statement and `status` `success` when a statement or script the person ran answered and left no transaction open: it may have ended the transaction itself, a typed `COMMIT` or `ROLLBACK` or an implicit commit, or the database driver's five-minute limit may have ended it while the statement ran.
+| `transaction_outcome` | `statement` | `status` | Cause |
+| --- | --- | --- | --- |
+| `committed` | `COMMIT` | `success` | The person's commit. |
+| `rolled-back` | `ROLLBACK` | `success` | The person's rollback. |
+| `rolled-back` | `ROLLBACK` | `success`, or `error` when Studio could not confirm the rollback | Studio's own rollback after the grant level or credential under the transaction changed (409 `TRANSACTION_CREDENTIAL_CHANGED`). |
+| `rolled-back` | `ROLLBACK` | `success` | A reload took the grant away and closed the person's providers. |
+| `rolled-back` | `COMMIT` | `error` | A `COMMIT` failed, the transaction ended, and the `COMMIT` cannot have reached the database. |
+| `rolled-back` | `ROLLBACK` | `error` | A `ROLLBACK` failed and the transaction ended with it. |
+| `rolled-back` | the statement's own text | `error` | A statement failed and left no transaction open: a typed `COMMIT` the server ended in failure, or a statement answered 503 `TRANSACTION_LOST` because the transaction's database session ended. |
+| `timed-out` | NULL | `cancelled` | The database driver rolled the transaction back at its five-minute limit, which Studio notices at most 1 second after the limit or at the person's next request. |
+| `unknown` | NULL | `cancelled` | Studio found the transaction ended after a call it had stopped waiting for, or a new `BEGIN` of the person's replaced the transaction before any other path recorded its end, which happens when it ended while one of their calls was still running on it. |
+| `unknown` | `ROLLBACK` | `success` | A reload closed the person's providers while a call of theirs was still running on the transaction: that call, a `COMMIT` among them, may end the transaction before the close ends it. |
+| `unknown` | `ROLLBACK` | `success`, or `error` when Studio could not confirm the rollback | The grant level or credential changed while a call of the person's was still running on the transaction, or after a call whose outcome Studio does not know when no transaction was left to roll back: that call may have ended the transaction before Studio's rollback, and the 409 `TRANSACTION_CREDENTIAL_CHANGED` answers with `rolledBack` `false`. |
+| `unknown` | `COMMIT` | `error` | A `COMMIT` failed after it may have reached the database and left no transaction: the database may have committed it or rolled it back, so check the data before the work runs again. |
+| `unknown` | NULL | `success` | A statement or script the person ran answered, after its `open` row, and left no transaction open: it may have ended the transaction itself, a typed `COMMIT` or `ROLLBACK` or an implicit commit, or the driver's five-minute limit may have ended it while the statement ran. |
 
-A `COMMIT` that fails records `status` `error`: `open` when the transaction is still open or its state unknown, `rolled-back` when it ended and the `COMMIT` cannot have reached the database, and `unknown` when it ended otherwise, as above.
-A `ROLLBACK` that fails records `status` `error`: `rolled-back` when the transaction ended with it, else `open`.
-A statement, `COMMIT` or `ROLLBACK` whose caller left or whose deadline passed records an `open` row with `status` `error` and code `QUERY_CANCELLED` or `TIMEOUT_ERROR`, keeps the transaction, and may still have run.
-Until that call has settled, nothing about the transaction's state is known: a `BEGIN`, statement, `COMMIT` or `ROLLBACK` the person sends meanwhile is refused with 409 `TRANSACTION_CALL_RUNNING` before it reaches the database and records nothing, since it would queue behind that call, which may end the transaction first.
-A statement that itself ends the transaction, such as a typed `COMMIT`, records its `open` row and then the terminal `unknown` row above.
-A statement that fails and leaves no transaction open records the terminal `rolled-back` row with its own text and `status` `error` instead: a typed `COMMIT` the server ended in failure, or a statement answered 503 `TRANSACTION_LOST` because the transaction's database session ended.
-A statement, `COMMIT` or `ROLLBACK` request from a person who holds no open transaction on the connection, such as one sent right after the five-minute limit, is refused with 400 `QUERY_ERROR` and the sentence `No active transaction` before anything reaches the database, so no statement runs in a transaction without its row.
-It is the sentence the database providers answer for a statement outside a transaction, so the editor leaves transaction mode on either.
+A `COMMIT` Studio stopped waiting for may have committed, so after such a call neither `timed-out` nor `rolled-back` is claimed: any other end Studio sees in that state, its own rollbacks included, is recorded `unknown` too.
+A reload's close that fails records nothing and keeps the transaction's record, because the transaction may still be open, and is logged as `Governance teardown failed` with `transactionOutcome` `unknown`; the path that later sees the transaction end records its row.
+
+The other rules of a transaction's rows:
+
+- A `COMMIT` or `ROLLBACK` that fails and leaves the transaction open, or its state unknown, records an `open` row with `status` `error`.
+- A statement, `COMMIT` or `ROLLBACK` whose caller left or whose deadline passed records an `open` row with `status` `error` and code `QUERY_CANCELLED` or `TIMEOUT_ERROR`, keeps the transaction, and may still have run.
+  Until that call has settled, a `BEGIN`, statement, `COMMIT` or `ROLLBACK` the person sends is refused with 409 `TRANSACTION_CALL_RUNNING` before it reaches the database and records nothing, since it would queue behind that call, which may end the transaction first.
+- A statement, `COMMIT` or `ROLLBACK` request from a person who holds no open transaction on the connection, such as one sent right after the five-minute limit, is refused with 400 `QUERY_ERROR` and the sentence `No active transaction` before anything reaches the database, so no statement runs in a transaction without its row.
+  It is the sentence the database providers answer for a statement outside a transaction, so the editor leaves transaction mode on either.
 
 How the editor and a multi-statement run record:
 
@@ -772,31 +738,30 @@ How the editor and a multi-statement run record:
 - The `multi-query` events of one request share one `correlation_id`, a UUIDv7, and `unit_index` counts its units from 0.
   A run stops at its first failing unit, so the units after it leave no row.
 - A request for a well-formed `seed:` id that Studio refuses before anything runs records one `refused` event with the refusal's API code in `error_code`.
-  For a connection the caller holds no grant on, or while the snapshot cannot be served, `engine` and `access_level` are NULL; for a refusal of the admission gate (`AUDIT_UNAVAILABLE`) they are set.
+  For a connection the caller holds no grant on, or while the snapshot cannot be served, `engine` and `access_level` are NULL.
+  A refusal of the admission gate, an object edit's apply and a maintenance action included, records one `refused` row with its route's source, the connection's engine and access level, and `error_code` `AUDIT_UNAVAILABLE`.
 - A request Studio rejects as malformed, such as one without a statement or a plan request for a statement the engine cannot explain, leaves no row, because nothing ran.
-- `error_code` of a failed statement is the SQLSTATE the driver reported, else Studio's API code for the error, such as `QUERY_ERROR`.
-Catalog and metadata reads, schema browsing, monitoring, health checks and pool statistics are not query events.
+- `error_code` of a failed statement is the SQLSTATE or the driver's code, else Studio's API code for the error, such as `QUERY_ERROR`, cut to 64 characters, in every mode.
+- Catalog and metadata reads, schema browsing, monitoring, health checks and pool statistics are not query events.
 
 Delivery:
 
 - Studio queues events in memory, at most 10000, and inserts them every second or at 500 rows with one multi-row `INSERT ... ON CONFLICT DO NOTHING`, and once more when it shuts down.
   An insert carries at most 500 events from the head of the queue and may take 10 seconds, and an event leaves the queue once the database holds it or refused it for good.
 - When the queue is full, Studio drops the newest event and counts it in `dropped`, so the events already queued keep their order, and logs the first drop of each spell of a full queue.
-- Studio generates each `event_id` when it records the event and keeps it across retries, so a batch sent again after an insert that did land, whose answer was lost, adds nothing.
 - A transient failure (SQLSTATE classes 08, 53300, 57P01 to 57P03, 40001, 40P01, or a timeout) keeps the batch and backs off from 1 to 30 seconds: the next insert waits 1 second, then 2, 4, 8 and 16, and then 30 until one succeeds.
   Any other SQLSTATE outside classes 22 and 23, such as 42501 for a missing privilege, is handled the same way and shows in the sink state's `lastSqlstate`, and each failed insert is logged with its SQLSTATE or, for a failure without one, its message.
 - A permanent failure (classes 22 and 23) splits the batch: its rows go in one by one, in order, and only the rows the database refuses again are dropped and counted in `rejected`.
   Each is logged as one line on standard output, `{"type":"query_event_rejected","event_id":"<uuid>","sqlstate":"23514","constraint":"query_event_not_future"}`, which carries neither the statement nor the server's message, because that can quote the row; `constraint` is null when the server names none.
   A refusal for good is not a reason to wait, so Studio does not back off after it.
-- At shutdown Studio inserts every queued event at once, batch after batch and without waiting out a backoff, for at most 4 seconds, and logs how many events it could not send.
-  The insert runs only when the process recorded an event before the shutdown hooks started, which is the signal where Next.js's handler owns the exit and the end of the drain where Studio's does, and it sends the events recorded while it runs.
-  It then closes the query event sink: an event recorded after it is queued and never sent.
-  Where Studio's handler owns the exit, as in the images and under every launcher on Node.js, it first waits at most 5 seconds for the requests in flight, so their events are in the insert, and the process waits for the insert; where Next.js's handler owns it, where the variable is unset or empty, as on Bun or for a `server.js` no launcher starts, the insert starts at the signal and Next.js's exit can cut it ([DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server)).
-  Either way, the line Studio logs as the process exits, unless the platform's SIGKILL ends it, counts the events left unsent, those recorded after the insert included, as `queryEventsLost`, and where Studio's handler owns the exit any such event makes the exit code 143 or 130.
+- When the shutdown hooks start, Studio inserts every queued event at once, batch after batch and without waiting out a backoff, for at most 4 seconds, sends the events recorded while that insert runs, and logs how many events it could not send.
+  The insert runs only when the process recorded an event before the hooks started, and it then closes the query event sink: an event recorded after it is queued and never sent.
+  Where Studio's handler owns the exit, the drain before the hooks puts the events of the requests in flight into the insert and the process waits for it; where Next.js's handler owns the exit, Next.js's exit can cut the insert ([DISTRIBUTION.md](DISTRIBUTION.md#stopping-the-server)).
+  The line Studio logs as the process exits, unless the platform's SIGKILL ends it, counts the events left unsent, those recorded after the insert included, as `queryEventsLost`, and where Studio's handler owns the exit any such event makes the exit code 143 or 130.
   An uncaught exception ends the process without that insert ([DISTRIBUTION.md](DISTRIBUTION.md#uncaught-errors-and-restarts)): the events still queued are not inserted, and the line Studio logs for that exit counts them as `queryEventsLost`.
   The count includes an insert under way, whose rows may have landed, so the count is at most what was lost.
 - With `queryLog.onSinkFailure` set to `refuse`, Studio refuses new executions with 503 `AUDIT_UNAVAILABLE` while it is backing off or its queue is at least 90% full, which is 9000 events, and from the shutdown's insert on, which closes the query event sink, until the process exits.
-  It checks before a statement reaches the database, for an interactive transaction's `BEGIN`, statements, `COMMIT` and `ROLLBACK` alike, so a refused request runs nothing, and it admits executions again once an insert settles its whole batch and the queue holds fewer than 9000 events; the refusal after the shutdown's insert lasts until the exit.
+  It checks before a statement reaches the database, for an interactive transaction's `BEGIN`, statements, `COMMIT` and `ROLLBACK` alike, so a refused request runs nothing, and outside a shutdown it admits executions again once an insert settles its whole batch and the queue holds fewer than 9000 events.
   A row the database refused for good never trips it, because Studio drops that row and goes on without backing off.
   The sink state's `backingOff` and `queued`, in the [heartbeat](#heartbeat) and on the [admin status](#admin-status), show when the backoff or the full queue applies; the refusal after the shutdown's insert shows in neither.
 - With `continue`, the default, Studio keeps executing while it cannot record query events: their events wait in the queue, and once it is full the newest are dropped and counted in `dropped`.
@@ -807,7 +772,7 @@ Capture follows `queryLog.statementCapture`, which is `none` while the control p
 | --- | --- | --- | --- |
 | `none` | NULL | NULL | NULL |
 | `redacted` | the statement with every string, number and comment replaced by `?` and white space collapsed, cut to `queryLog.maxStatementBytes` | the lowercase hex SHA-256 of the whole redacted text | NULL |
-| `full` | the statement as submitted, with the value after `PASSWORD` or `IDENTIFIED BY` and the user information of every URI replaced by `[REDACTED]`, cut to `queryLog.maxStatementBytes` | NULL | the error text, masked the same way and cut to 1000 characters; on the `editor`, `multi-query`, `transaction`, `key-scan` and `profile` events, an error text that holds a credential of the connection is stored as Studio's withheld sentence |
+| `full` | the statement as submitted, with the value after `PASSWORD` or `IDENTIFIED BY` and the user information of every URI replaced by `[REDACTED]`, cut to `queryLog.maxStatementBytes` | NULL | the error text, masked the same way and cut to 1000 characters, except as the list below says |
 
 - The statement is the text the user submitted, never one Studio built around it, such as an `EXPLAIN` or an added row limit.
 - A statement is cut at `queryLog.maxStatementBytes` UTF-8 bytes on a character boundary, and `statement_truncated` is true when it was.
@@ -822,9 +787,7 @@ Capture follows `queryLog.statementCapture`, which is `none` while the control p
   A `SELECT` behind a `WITH` whose CTE body writes takes the type of that write, so `WITH d AS (DELETE … RETURNING *) SELECT * FROM d` is `DELETE`, and a `MERGE` or `UPSERT` body is `OTHER`.
   A `profile` row is `SELECT` and a `key-scan` row `OTHER` on every engine, because their statement names what was read rather than being a statement the user wrote.
 - The statement of a `profile` or `key-scan` row is captured like any statement of its engine, under that engine's granted redaction, so under `redacted` a quoted SQL name is kept.
-- A request the admission gate refuses records one `refused` row with its route's source, the connection's engine and access level, and `error_code` `AUDIT_UNAVAILABLE`.
 - `explain` is `plan` for a plan request that only estimates and `analyze` for one that runs the statement.
-- `error_code` is the SQLSTATE, the driver's code or the API code of a refusal, cut to 64 characters, in every mode.
 
 Bind parameter values, result rows and credentials are never recorded: a row has no column for them.
 Studio stores text so that a row is never refused for its shape: `username` is cut to 320 characters, `connection_name`, `correlation_id` and `transaction_id` to 128, a NUL character becomes U+FFFD, and `client_ip` is set only when the client address is an IP address.
@@ -885,8 +848,7 @@ Each vector records these fields:
 | `expected` | `ok` when Studio opens the envelope to `plaintext`, otherwise the code it fails with. |
 
 From a vector's `recipientPublicKey`, `binding`, `plaintext` and `ephemeralPrivateKey`, a control plane's sealer must produce its `envelope` byte for byte, and its key id, canonical JSON and additional authenticated data must equal `kid`, `definitionJcs` and `aadHex`.
-The positive vectors cover the canary, text beyond ASCII, the characters canonical JSON escapes, a nested `ssl` object with a PEM `caCert`, numbers and booleans, key order, the write level, all nine plaintext keys and a credential key of the binding's engine.
-The negative vectors cover every code above: `FORMAT` for base64url that is not the canonical encoding of its bytes and for padded standard base64, `UNKNOWN_KID`, `AUTH_FAILED` for a changed level, connection id, engine, host and TLS mode and for a flipped ciphertext bit, `LOW_ORDER_POINT` for two points of small order, and `PLAINTEXT_INVALID` for an unknown key, for a credential key only another engine lists and for a value that is not a string.
+The negative vectors cover every code above, and each vector's `description` says what it shows.
 Each vector is opened with the `credentials` keys the manifest lists for the engine of its binding, and with none for an engine the manifest does not list, such as the canary's.
 An `lsb1` vector never changes; a change to one would be a new format, `lsb2`.
 
@@ -905,7 +867,7 @@ Studio holds the private keys that open envelopes in a keyring file, at the path
 - Studio reads the file once, when it starts, and keeps the keys for the life of the process, so a changed keyring takes effect when Studio restarts.
 - Studio refuses to start, naming `GOVERNANCE_PRIVATE_KEYS_FILE` and the reason, when the file cannot be read or is not JSON, when its `version` is not 1, when it lists no key or more than 16, when a key is not the unpadded base64url of 32 bytes, or when two keys have the same `kid`.
 - Neither that message nor any log line carries key material: Studio logs the key ids it loaded and nothing else.
-- Opened credentials stay in Studio's memory, cached under the SHA-256 of their envelope together with the additional authenticated data they opened under, so a cached credential is never served for any binding but its own.
+- Opened credentials stay in Studio's memory and are never logged, cached under the SHA-256 of their envelope together with the additional authenticated data they opened under, so a cached credential is never served for any binding but its own.
 
 The control plane holds only the public key, as the unpadded base64url of its raw 32 bytes, and seals to it.
 OpenSSL makes a key pair, and prints the private key for the keyring, the public key for the control plane and its `kid`:
