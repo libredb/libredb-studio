@@ -24,6 +24,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { rowWritableObjects } from "@/lib/db/detailed-object";
 import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
+import type { OwnConnectionsAvailability } from "@/lib/own-connections/vocabulary";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
 import { PLANTED_SAMPLE_NAME, PLANTED_SAMPLE_SEED_ID } from "../helpers/planted-declared-sample";
 
@@ -3529,7 +3530,7 @@ describe("the custom connections policy", () => {
   });
 
   test("exposes whether the user's own connections are available, from the policy it read", async () => {
-    const ownConnections = { available: false, unmet: ["STORAGE_LOCAL", "SWITCH_OFF"] };
+    const ownConnections: OwnConnectionsAvailability = { available: false, unmet: ["STORAGE_LOCAL", "SWITCH_OFF"] };
     mockGlobalFetch(routes({ json: { customConnections: true, ownConnections } }));
 
     const { result } = renderHook(() => useConnectionManager(true));

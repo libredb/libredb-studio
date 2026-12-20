@@ -7,6 +7,7 @@ import {
   readConnectionPolicy,
 } from "@/lib/connection-policy";
 import { logger } from "@/lib/logger";
+import type { OwnConnectionsAvailability } from "@/lib/own-connections/vocabulary";
 import type { DatabaseConnection } from "@/lib/types";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 
@@ -145,7 +146,10 @@ describe("readConnectionPolicy", () => {
     expect((await readConnectionPolicy()).ownConnections).toEqual({ available: true, unmet: [] });
     restoreGlobalFetch();
 
-    const ownConnections = { available: false, unmet: ["GOVERNANCE_HOLD", "STORAGE_LOCAL", "SWITCH_OFF"] };
+    const ownConnections: OwnConnectionsAvailability = {
+      available: false,
+      unmet: ["GOVERNANCE_HOLD", "STORAGE_LOCAL", "SWITCH_OFF"],
+    };
     mockGlobalFetch({
       "/api/connections/policy": {
         json: { customConnections: false, governance: true, statementCapture: "full", ownConnections },

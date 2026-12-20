@@ -477,6 +477,8 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/openshift-auth/state": "signs and verifies the OpenShift sign-in state cookie with jose; computation only",
     "@/lib/openshift-auth/token-store":
       "the in-process store of the OpenShift users' access tokens; data only, opens nothing",
+    "@/lib/own-connections/availability":
+      "reads the switches and settings that decide whether Agent, Plan and MCP may use a user's own connections from process.env; opens nothing",
     "@/lib/password-hash": "scrypt for stored account passwords; no provider",
     "@/lib/logger": "structured logging",
     "@/lib/non-finite": "writes NaN and the infinities in held rows as words; pure, imports nothing",
