@@ -147,7 +147,7 @@ function answerOf(lookup: LookupFunction, host: string): Promise<{ error: unknow
   });
 }
 
-describe("the open context of a provider package's engine", () => {
+describe("control 3.50: the open context of a provider package's engine", () => {
   test("the open context carries the deadline, the connect budget and only the fields the declaration admits", () => {
     const password = randomUUID();
     const agentPassword = randomUUID();
@@ -633,7 +633,7 @@ describe("a declared path variable the environment reader hands a package", () =
   });
 });
 
-describe("the read-only switch a package's open is handed", () => {
+describe("control 3.8: the read-only switch a package's open is handed", () => {
   test("the policy refuses writes exactly where the connection's read-only switch is on, whatever the session", () => {
     // `plain`'s grant requires read roots, without which its read-only statement session is refused before the policy.
     const refuseWrites = (fields: Record<string, unknown>, execution: Record<string, unknown>) =>
@@ -769,7 +769,7 @@ describe("the socket egress service of a package's open", () => {
   });
 });
 
-describe("the metadata egress service of a package's open", () => {
+describe("control 3.40: the metadata egress service of a package's open", () => {
   const suffix = randomUUID().replaceAll("-", "_").toUpperCase();
   const OPT_IN = `ACME_OC_IDENTITY_${suffix}`;
   const HOST = `ACME_OC_METADATA_${suffix}`;
@@ -962,7 +962,7 @@ describe("the SSH tunnel a package's open runs through", () => {
   });
 });
 
-describe("the local file a package's open is handed", () => {
+describe("control 3.45: the local file a package's open is handed", () => {
   /** `engine` opening a local file by its database alone: it leaves its connection string record out (#3253). */
   const opensFileByDatabase = (engine: EditableEngine): void => {
     opensLocalFile(engine);

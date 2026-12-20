@@ -57,7 +57,7 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-describe("Test Connection refuses an inline connection that sets a seed-only field, before any provider is built", () => {
+describe("control 3.48: Test Connection refuses an inline connection that sets a seed-only field, before any provider is built", () => {
   /**
    * The stand-in's record, crafted to declare three fields for itself with no dialog, which only an operator's seed file
    * sets (`connection.operatorOnlyFields`, the list the resolve reads).

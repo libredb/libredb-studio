@@ -113,7 +113,7 @@ function errorLines(run: () => void): string[] {
   }
 }
 
-describe("packageFailureAnswer", () => {
+describe("control 3.43: packageFailureAnswer", () => {
   test("packageFailureAnswer answers a Studio failure as itself, a package's host defect as its defect on both grants, and a package's open failure as a not-sent connection error by grant", () => {
     const studioRefusal = new StudioOffsetRefusal(randomUUID());
     const studioDefect = refused([{ rule: "request-scope-not-offered", pointer: "/scope" }]);

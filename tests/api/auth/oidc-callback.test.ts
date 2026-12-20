@@ -141,7 +141,7 @@ async function mintedSession() {
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-describe("GET /api/auth/oidc/callback", () => {
+describe("control 1.10, 1.11: GET /api/auth/oidc/callback", () => {
   beforeEach(() => {
     mockDecryptState.mockClear();
     mockGetOIDCConfig.mockClear();

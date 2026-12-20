@@ -72,7 +72,7 @@ afterAll(() => {
   removeKeyringFiles();
 });
 
-describe("loadKeyring", () => {
+describe("control 3.23: loadKeyring", () => {
   test("a duplicate kid, a 31-byte key or an empty key list is refused and the error names no key material", () => {
     const first = testKey();
     const second = testKey();

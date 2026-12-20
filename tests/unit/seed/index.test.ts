@@ -48,7 +48,7 @@ const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
  */
 let planted: PlantedDeclaredSample;
 
-describe("seed/index orchestrator", () => {
+describe("control 3.28: seed/index orchestrator", () => {
   beforeEach(() => {
     resetCache();
     resetPlaintextWarnings();

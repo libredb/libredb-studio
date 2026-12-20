@@ -100,7 +100,7 @@ const credentialOf = (connection: ManagedConnection | null) => {
   return { id, user, password, queryTimeout, literal, grantLevel };
 };
 
-describe("without governance", () => {
+describe("control 0.8: without governance", () => {
   test("lists exactly what getManagedConnections lists for the caller's role, whatever the subject", async () => {
     expect(await visibleConnections(ALICE)).toEqual(await getManagedConnections(["user"]));
     expect(await visibleConnections(ADMIN, { credential: "read" })).toEqual(await getManagedConnections(["admin"]));

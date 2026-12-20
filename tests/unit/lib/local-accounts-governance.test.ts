@@ -92,7 +92,7 @@ const failedLoad = (kind: LoadFailure["kind"]): LoadFailure => ({
   publicDetail: kind,
 });
 
-describe("storedAccountAllows under governance", () => {
+describe("control 1.10: storedAccountAllows under governance", () => {
   test("governance refuses an OIDC session without idpSubject", async () => {
     expect(await storedAccountAllows({ role: "user", username: "alice@example.com", idpIssuer: ISSUER })).toBe(false);
     // openid-client accepts `sub: ""`, so an empty subject counts as missing.

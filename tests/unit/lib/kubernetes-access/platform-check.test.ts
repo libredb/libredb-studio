@@ -62,7 +62,7 @@ afterEach(() => {
   setSystemTime();
 });
 
-describe("a cluster that serves config.openshift.io/v1", () => {
+describe("control 3.31: a cluster that serves config.openshift.io/v1", () => {
   test("refuses every ServiceAccount review with platform, sends none, and is asked once per process", async () => {
     api.platformAnswer = OPENSHIFT_PLATFORM;
     api.grants = [GRANT];

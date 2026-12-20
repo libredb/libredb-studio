@@ -40,7 +40,7 @@ function openContextOf(engine: EngineRecord) {
   });
 }
 
-describe("a served engine's open is handed the egress decision core took (FND-2 slice 2b)", () => {
+describe("control 0.6: a served engine's open is handed the egress decision core took (FND-2 slice 2b)", () => {
   for (const flag of ["true", "false"]) {
     test(`every served engine's open context carries the process's decision by identity, DB_HTTP_BLOCK_PRIVATE_HOSTS=${flag}`, () => {
       setEgressFlag(flag);

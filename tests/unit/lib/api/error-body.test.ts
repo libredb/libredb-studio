@@ -307,7 +307,7 @@ const ROWS: readonly Row[] = [
   },
 ];
 
-describe("databaseErrorBody", () => {
+describe("control 3.43: databaseErrorBody", () => {
   test.each(ROWS.map((row) => [row.name, row] as const))("%s", (_name, row) => {
     expect(JSON.parse(JSON.stringify(databaseErrorBody(row.error)))).toEqual(
       JSON.parse(JSON.stringify({ body: row.body, log: row.log })),

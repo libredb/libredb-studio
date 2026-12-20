@@ -79,7 +79,7 @@ const fileCatalog = () => FILE_CATALOG;
 beforeAll(() => installServerCatalog(fileCatalog()));
 afterAll(forgetServerCatalog);
 
-describe("GET /api/connections/managed", () => {
+describe("control 3.39, 3.48: GET /api/connections/managed", () => {
   beforeEach(() => {
     resetCache();
     // Reset mock to default admin session
@@ -921,7 +921,7 @@ describe("a seed entry whose type names no provider (FND-1)", () => {
   revoked reaches the list quickly. While the snapshot cannot be served the route answers 503, never an empty list a
   browser would read as "nothing granted".
 */
-describe("GET /api/connections/managed under governance", () => {
+describe("control 0.8, 1.11: GET /api/connections/managed under governance", () => {
   const T = Date.parse("2026-10-15T08:00:00.000Z");
   const TLS_KEY = "CANARY-GOVERNED-TLS-CLIENT-KEY";
   const URI = "postgresql://writer:CANARY-GOVERNED-URI-PASSWORD@orders.db.example.internal/orders";

@@ -101,7 +101,7 @@ const legacyInitialize = (protocolVersion: string) =>
     { version: null },
   );
 
-describe("the default legacy client", () => {
+describe("control 3.43: the default legacy client", () => {
   test("connects on 2025-11-25, lists the tools in registration order and calls one", async () => {
     const warn = spyOn(logger, "warn");
     const session = await connectClient(serve);

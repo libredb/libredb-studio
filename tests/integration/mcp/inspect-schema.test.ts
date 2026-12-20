@@ -678,7 +678,7 @@ describe("failures", () => {
   });
 });
 
-describe("the audit sequence", () => {
+describe("control 3.7: the audit sequence", () => {
   test("writes the decision, with the bare seed id, before the outcome, under one correlation id", async () => {
     await direct({ connection_id: "seed:shop" });
     const [decision, outcome] = mcpEvents();
@@ -1559,7 +1559,7 @@ describe("default arguments", () => {
   });
 });
 
-describe("a provider's text on inspect_schema", () => {
+describe("control 3.43: a provider's text on inspect_schema", () => {
   const password = fixedcredential;
 
   /** A one-table provider whose index read is refused with `sentence`, as ClickHouse refuses it on ACCESS_DENIED. */

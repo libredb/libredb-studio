@@ -172,7 +172,7 @@ describe.each(Object.entries(CSVS))("the %s CSV", (_name, file) => {
   });
 });
 
-describe("the bundle CSV's controller", () => {
+describe("control 3.36: the bundle CSV's controller", () => {
   const deployments = csv(CSVS.bundle).spec.install.spec.deployments;
   const manager = deployments[0]?.spec.template.spec.containers.find((container) => container.name === "manager");
 

@@ -68,7 +68,7 @@ async function ids(): Promise<string[]> {
   return (await getKubernetesDiscoveredConnections(deps())).map((entry) => entry.connection.id);
 }
 
-describe("kubernetes-discovery-loader", () => {
+describe("control 3.35: kubernetes-discovery-loader", () => {
   beforeEach(() => {
     // The MongoDB Community and the PostgreSQL kinds are declared by their provider packages and mapped by their
     // functions, as a deployment bundles them.

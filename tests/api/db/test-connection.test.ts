@@ -164,7 +164,7 @@ const validConnection = {
 };
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/db/test-connection", () => {
+describe("control 3.43: POST /api/db/test-connection", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockOpenDouble.mockClear();

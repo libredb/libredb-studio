@@ -49,7 +49,7 @@ beforeEach(() => {
   getServerAuditBuffer().clear();
 });
 
-describe("emitAuditEvent", () => {
+describe("control 3.2: emitAuditEvent", () => {
   test("writes exactly one JSON object carrying only allowlisted keys", () => {
     const line = captureLine(() =>
       emitAuditEvent({

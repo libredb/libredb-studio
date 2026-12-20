@@ -101,7 +101,7 @@ afterEach(() => {
   consoleSpy.mockRestore();
 });
 
-describe("agent execution audit — what must never be recorded", () => {
+describe("control 3.5: agent execution audit, what must never be recorded", () => {
   test("an allowed execution records no statement text and no session identifier", async () => {
     await executeAuditedOperation(
       params({ operationId: "sql.query.read", target: {}, input: { sql: `SELECT ${SQL_SENTINEL} FROM staff` } }),

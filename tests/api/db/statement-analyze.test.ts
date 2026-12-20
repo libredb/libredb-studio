@@ -216,7 +216,7 @@ afterEach(() => {
   seedIndex.resetCache();
 });
 
-describe("POST /api/db/statement/analyze under governance, on the connections granted to the caller", () => {
+describe("control 3.43: POST /api/db/statement/analyze under governance, on the connections granted to the caller", () => {
   let forgetStandIn: () => void = () => undefined;
   beforeEach(() => {
     process.env.GOVERNANCE_SOURCE = "postgres";

@@ -557,7 +557,7 @@ describe("filterByRoles: the read-only mode (#1089)", () => {
   });
 });
 
-describe("filterByRoles: the agent credential", () => {
+describe("control 3.38: filterByRoles: the agent credential", () => {
   servingLibreDB();
   const pair = { agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" };
 
@@ -629,7 +629,7 @@ describe("projectSeedFileConnection: the agent credential grant it reads", () =>
   );
 });
 
-describe("the reserved role", () => {
+describe("control 3.28: the reserved role", () => {
   const CALLERS: string[][] = [
     ["*"],
     ["admin"],

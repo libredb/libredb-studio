@@ -79,7 +79,7 @@ function reachedSpecifiers(entry: string): string[] {
   return [...specifiers];
 }
 
-describe("the connection-field vocabulary (src/lib/db/connection-fields.ts)", () => {
+describe("control 3.41: the connection-field vocabulary (src/lib/db/connection-fields.ts)", () => {
   // Rows keeping today's lists had LibreDB's as their last row: no engine is served by the legacy path since its move
   // into its provider package (#3182), and the rows go with the legacy machinery (backlog PP398).
 

@@ -182,7 +182,7 @@ const validConnection = {
 };
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/db/query", () => {
+describe("control 3.5, 3.43: POST /api/db/query", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateEditorSession.mockClear();
@@ -2589,7 +2589,7 @@ describe("POST /api/db/query: a body that is not a JSON object", () => {
 });
 
 // ─── The server's confirmation of a run (FND-5) ─────────────────────────────
-describe("POST /api/db/query: the server's confirmation of a run", () => {
+describe("control 3.47: POST /api/db/query: the server's confirmation of a run", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   const session = { role: "user" as const, username: "alice", iat: 1_700_000_000 };
   let warn: ReturnType<typeof spyOn>;

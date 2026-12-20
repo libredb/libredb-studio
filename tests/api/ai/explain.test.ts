@@ -111,7 +111,7 @@ const { POST } = await import("@/app/api/ai/explain/route");
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-describe("POST /api/ai/explain", () => {
+describe("control 0.11: POST /api/ai/explain", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockCreateLLMProvider.mockClear();

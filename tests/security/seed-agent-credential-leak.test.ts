@@ -229,7 +229,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("a seed's agent secret", () => {
+describe("control 3.38: a seed's agent secret", () => {
   test("reaches the provider, and no managed list, MCP answer, log line or audit event", async () => {
     await installStoppedPostgres();
     writeSeedFile(dir, [AGENT_SEED]);

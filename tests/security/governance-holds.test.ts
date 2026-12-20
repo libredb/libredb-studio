@@ -178,7 +178,7 @@ async function callAgentHandler(key: string, method: string, handler: Handler): 
   return handler(request, { params: Promise.resolve(params) });
 }
 
-describe("governance holds MCP and the agent off", () => {
+describe("control 0.3: governance holds MCP and the agent off", () => {
   test("the walk finds the agent routes, the probe among them", () => {
     const keys = AGENT_ROUTES.map(([key]) => key);
     expect(keys.length).toBeGreaterThanOrEqual(7);

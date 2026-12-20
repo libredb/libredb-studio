@@ -96,7 +96,7 @@ const OWN_LIMIT =
 const KEYSET = "ORDER BY a unique field, and for the next page add WHERE that field > the last value read";
 const NO_OFFSET = `This engine's SQL has no OFFSET, so this query cannot be paged with offset. Page it in SQL: ${KEYSET}.`;
 
-describe("the texts", () => {
+describe("control 3.43: the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(moreRowsThanPageableHint("postgres")).toBe(

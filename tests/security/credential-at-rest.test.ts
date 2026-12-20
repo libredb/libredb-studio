@@ -255,7 +255,7 @@ async function initialized(inner: CaptureProvider) {
   return provider;
 }
 
-describe("no plaintext credential reaches the server store", () => {
+describe("control 3.1: no plaintext credential reaches the server store", () => {
   test("through a single-collection write, the path the sync hook uses on every change", async () => {
     const inner = new CaptureProvider();
     await (await initialized(inner)).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);

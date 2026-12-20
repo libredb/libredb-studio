@@ -72,7 +72,7 @@ async function refusal(token: string, offered: RunConfirmationBinding, clock = a
   return verdict.valid ? undefined : verdict.reason;
 }
 
-describe("the run confirmation token (FND-5)", () => {
+describe("control 3.47: the run confirmation token (FND-5)", () => {
   beforeEach(() => {
     forgetUsedRunConfirmations();
   });

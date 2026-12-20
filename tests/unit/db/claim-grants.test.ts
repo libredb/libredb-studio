@@ -273,7 +273,7 @@ function grantOf(
   );
 }
 
-describe("Studio's grant of each policy and MCP claim", () => {
+describe("control 3.49: Studio's grant of each policy and MCP claim", () => {
   test("for every published engine, each granted policy and MCP claim is its register row's, and no engine is refused at open", () => {
     const members = [
       "writeReach",

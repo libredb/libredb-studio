@@ -143,7 +143,7 @@ function checkCustody(): void {
   }
 }
 
-describe("token custody in openshift sign-in", () => {
+describe("control 3.26: token custody in openshift sign-in", () => {
   test("a sign-in, a signed-in request and a sign-out", async () => {
     cluster.tokenAnswer = { ...cluster.tokenAnswer, refresh_token: REFRESH_TOKEN };
     const store = spyOn(tokenStore, "storeOpenShiftSession");

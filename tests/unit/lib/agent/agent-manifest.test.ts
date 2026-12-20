@@ -87,7 +87,7 @@ const ACMEREAD = "acmeread" as AgentDeclaredLanguageId;
 const DECLARED_TEXT = composedTextOf(acmereadText());
 const DECLARED_PACKS = { ...BUNDLED_CLIENT_PACKS, acmeread: composeDeclaredClientPack(DECLARED_TEXT) };
 
-describe("AGENT_LANGUAGE_COPY", () => {
+describe("control 3.42: AGENT_LANGUAGE_COPY", () => {
   test("the SQL copy is the words the agent rules have always used", () => {
     expect(AGENT_LANGUAGE_COPY.sql).toMatchObject({
       noun: "statement",

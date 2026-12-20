@@ -258,7 +258,7 @@ async function mcpStatus(token: string): Promise<number> {
   return (await mcpRoute.POST(legacyPost({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { token }))).status;
 }
 
-describe("passkey registration security properties", () => {
+describe("control 1.4, 1.8: passkey registration security properties", () => {
   // Adding and removing a sign-in factor needs the current password in the same request.
   test("a session cookie alone cannot add or remove a passkey", async () => {
     const email = await newAccount();

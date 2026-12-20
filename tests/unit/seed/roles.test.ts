@@ -8,7 +8,7 @@ import { LiteralSeedEntrySchema } from "@/lib/seed/types";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
-describe("seedRolesOf", () => {
+describe("control 3.28: seedRolesOf", () => {
   const originalEnv = process.env.OIDC_ROLE_PREFIX;
 
   beforeEach(() => {

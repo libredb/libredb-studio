@@ -103,7 +103,7 @@ test("the session the factory opened is the fake", async () => {
   expect(await withCatalog(FAKE, openedPackageStandIn)).toBeInstanceOf(FakePackageProvider);
 });
 
-describe("the files Studio protects and the file a provider opens do not move with the working directory (FND-2 slice 3)", () => {
+describe("control 3.45: the files Studio protects and the file a provider opens do not move with the working directory (FND-2 slice 3)", () => {
   test("after the working directory changes, LibreDB connections to Studio's storage database, its sidecars and the bootstrap file are refused by absolute path before the session is opened", async () => {
     process.chdir(later);
     const answers: [string, string, string | null][] = [];

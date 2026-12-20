@@ -37,7 +37,7 @@ afterEach(() => consoleSpy.mockRestore());
 
 const BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
 
-describe("a package engine's composed statements", () => {
+describe("control 3.4: a package engine's composed statements", () => {
   test("a package engine's availability probe and statistics pass the statement guard and are sent as composed on the session the run's profile names", async () => {
     for (const mode of ["planning", "agent"] as const) {
       getServerAuditBuffer().clear();
@@ -193,7 +193,7 @@ const STATEMENTS: readonly AgentStatisticsStatement[] = ["availability", "estima
 
 const NOTHING_OPENED = { metadataTree: 0, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 };
 
-describe("an engine the review record does not list", () => {
+describe("control 3.42: an engine the review record does not list", () => {
   test("its statistics read sends neither statement, opens nothing and answers that the engine is not reviewed, in plan mode and in agent mode", async () => {
     for (const mode of MODES) {
       getServerAuditBuffer().clear();

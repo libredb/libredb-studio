@@ -7,7 +7,7 @@ import { verifyAuthEnvAtBoot } from "@/lib/config/auth-preflight";
  * surfaced as a 503 when a user tried to log in, while GET /api/db/health kept
  * reporting "healthy". The preflight turns that into a boot-time hard exit.
  */
-describe("config/auth-preflight verifyAuthEnvAtBoot", () => {
+describe("control 1.11: config/auth-preflight verifyAuthEnvAtBoot", () => {
   const origSecret = process.env.JWT_SECRET;
 
   afterEach(() => {

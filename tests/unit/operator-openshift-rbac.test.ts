@@ -261,7 +261,7 @@ function render(args: string[]): Array<Record<string, unknown>> {
     .filter((doc): doc is Record<string, unknown> => doc != null);
 }
 
-describe("the manager ClusterRole", () => {
+describe("control 3.36: the manager ClusterRole", () => {
   test("is exactly the reviewed list of cluster-wide rules", () => {
     expect(rbacObject("role.yaml").kind).toBe("ClusterRole");
     expect(rbacObject("role.yaml").metadata.name).toBe("manager-role");
@@ -414,7 +414,7 @@ describe("the manager rights together", () => {
   });
 });
 
-describe("the openshift render under the operator", () => {
+describe("control 3.37: the openshift render under the operator", () => {
   const docs = render(OPENSHIFT_RENDER);
 
   test("renders a Role in the release namespace and in every discovered namespace, so the check below checks both", () => {

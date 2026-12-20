@@ -43,7 +43,7 @@ const sdk403 = async (response: Response, message: string) => {
   expect(await response.json()).toEqual({ jsonrpc: "2.0", error: { code: -32000, message }, id: null });
 };
 
-describe("through proxy(), Origin on every method", () => {
+describe("control 1.3: through proxy(), Origin on every method", () => {
   test("a GET from a foreign Origin gets the SDK's 403: the check checkOrigin does not make", async () => {
     await sdk403(
       await proxy(originHostRequest("GET", { origin: "http://evil.example", host: "localhost:3000" })),
@@ -162,7 +162,7 @@ describe("through proxy(), Host on a loopback bind", () => {
   });
 });
 
-describe("through proxy(), the two new 403s are audited", () => {
+describe("control 1.4: through proxy(), the two new 403s are audited", () => {
   test("the Origin 403 writes origin_mismatch and the Host 403 writes mcp_host_not_allowed, metered", async () => {
     process.env.RATE_LIMIT_ANON_MAX = "1";
     const spy = spyOn(console, "log").mockImplementation(() => {});

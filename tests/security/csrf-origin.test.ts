@@ -45,7 +45,7 @@ afterEach(() => {
   }
 });
 
-describe("a cross-site state-changing request", () => {
+describe("control 1.3: a cross-site state-changing request", () => {
   test("is refused on the query route, the primary target", async () => {
     const res = await proxy(post("/api/db/query", { origin: "https://evil.example" }));
 

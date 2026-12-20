@@ -128,7 +128,7 @@ function tokenOf(decision: Awaited<ReturnType<typeof gateRun>>): string {
   return (decision.body.confirmation as { token: string }).token;
 }
 
-describe("the run confirmation gate (FND-5)", () => {
+describe("control 3.47: the run confirmation gate (FND-5)", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let warn: ReturnType<typeof spyOn>;
   let error: ReturnType<typeof spyOn>;

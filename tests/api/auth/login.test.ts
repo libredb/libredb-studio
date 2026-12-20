@@ -22,7 +22,7 @@ mock.module("@/lib/auth", () => ({
 const { POST } = await import("@/app/api/auth/login/route");
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/auth/login", () => {
+describe("control 1.10, 1.12: POST /api/auth/login", () => {
   // Snapshot the env vars these tests mutate and always restore them in
   // afterEach — so a failing assertion mid-test can never leak env state into
   // later tests (a plain restore() at the end of a test body would be skipped

@@ -416,7 +416,7 @@ describe("the deadline and the signal", () => {
   });
 });
 
-describe("the audit sequence", () => {
+describe("control 3.7: the audit sequence", () => {
   // The cases of run_read_query on the fake legacy provider left with PostgreSQL's legacy provider (#3177): the stand-in
   // is LibreDB now, which run_read_query does not serve, and no legacy engine left that it serves is free to stand in. A
   // provider package SQL engine's run_read_query is held in tests/integration/mcp/run-statement-package-engine.test.ts.
@@ -576,7 +576,7 @@ describe("an error answer's record", () => {
 // A provider package's engine whose register row grants every MCP statement claim and the SQL statement language: no
 // statement tool serves it while its record offers no execution profile, so run_read_query refuses it by name, naming
 // inspect_schema, before any acquisition, and records no statement text.
-describe("a connection of an engine a provider package serves", () => {
+describe("control 3.43: a connection of an engine a provider package serves", () => {
   afterEach(() => {
     forgetServerCatalog();
   });

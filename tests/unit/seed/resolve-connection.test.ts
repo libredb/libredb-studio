@@ -68,7 +68,7 @@ const privateHostsBlocked = (body: ConnectionBody, session: Principal): Promise<
     return context.egress.blocksPrivateHosts;
   });
 
-describe("resolve-connection", () => {
+describe("control 3.39, 3.48: resolve-connection", () => {
   beforeEach(() => {
     resetCache();
   });
@@ -952,7 +952,7 @@ describe("resolve-connection with SEED_LITERAL_VALUES toggled on a warm operator
   caller's own grants alone, so nothing tells a caller which ids exist. The snapshot is built directly
   (tests/helpers/governance/granted-snapshot.ts) and the clock is frozen, so each case states its grants and its time.
 */
-describe("resolve-connection under governance", () => {
+describe("control 0.8: resolve-connection under governance", () => {
   const T = Date.parse("2026-10-15T08:00:00.000Z");
   const ORDERS = admittedConnection("orders", { write: true });
   const BILLING = admittedConnection("billing");

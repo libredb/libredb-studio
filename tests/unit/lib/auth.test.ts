@@ -60,7 +60,7 @@ const {
 // Tests — use real jose sign/verify with JWT_SECRET from tests/setup.ts
 // ============================================================================
 
-describe("auth", () => {
+describe("control 1.13: auth", () => {
   beforeEach(() => {
     mockCookieStore = {};
     mockSetCalls = [];

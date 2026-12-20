@@ -83,7 +83,7 @@ function look(hostname: string, all: boolean): Promise<Looked> {
   });
 }
 
-describe("LINK_LOCAL_NETWORKS", () => {
+describe("control 0.6: LINK_LOCAL_NETWORKS", () => {
   test("lists IPv4 link-local, IPv6 link-local, AWS's IPv6 metadata address and the NAT64 form, in that order", () => {
     expect(LINK_LOCAL_NETWORKS).toEqual([
       ["169.254.0.0", 16, "ipv4"],

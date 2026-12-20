@@ -3,14 +3,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  checkDeclarations,
   checkPosture,
   engineOwner,
   findControlTable,
+  formatListing,
   isExecuted,
   linkTargets,
   parseTables,
   PROGRAMME_CONTROL_IDS,
+  readDeclarations,
   readEngineLayout,
+  SDK_EVIDENCE,
 } from "../../scripts/security-check.mjs";
 import { plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { shippedEngineIds } from "../helpers/shipped-engines";
@@ -721,7 +725,350 @@ describe("the ENGINE check", () => {
   });
 });
 
-describe("security-check CLI", () => {
+describe("readDeclarations", () => {
+  /** The declarations and refusals of one source string, read as the file `tests/unit/x.test.ts`. */
+  const read = (source: string, file = "tests/unit/x.test.ts") => readDeclarations(file, source);
+
+  test("a plain describe titled 'control <id>: ...' declares that id, at the line of its call", () => {
+    expect(read('import { describe } from "bun:test";\n\ndescribe("control 1.1: x", () => {});\n')).toEqual({
+      declarations: [{ file: "tests/unit/x.test.ts", line: 3, ids: ["1.1"], title: "control 1.1: x" }],
+      refusals: [],
+    });
+  });
+
+  test("a title may declare several ids, comma and space separated", () => {
+    expect(read('describe("control 3.32, 3.33: x", () => {});').declarations.map((d) => d.ids)).toEqual([
+      ["3.32", "3.33"],
+    ]);
+  });
+
+  test("a nested describe, test.describe and describe.skipIf and describe.if declare too", () => {
+    const source = [
+      'describe("outer", () => {',
+      '  describe("control 1.2: nested", () => {});',
+      "});",
+      'test.describe("control 1.3: playwright", () => {});',
+      'describe.skipIf(process.platform === "win32")("control 3.1: conditional", () => {});',
+      'describe.if(true)("control 3.2: conditional", () => {});',
+      "describe(`control 3.6: a template without substitutions`, () => {});",
+    ].join("\n");
+
+    expect(read(source)).toEqual({
+      declarations: [
+        { file: "tests/unit/x.test.ts", line: 2, ids: ["1.2"], title: "control 1.2: nested" },
+        { file: "tests/unit/x.test.ts", line: 4, ids: ["1.3"], title: "control 1.3: playwright" },
+        { file: "tests/unit/x.test.ts", line: 5, ids: ["3.1"], title: "control 3.1: conditional" },
+        { file: "tests/unit/x.test.ts", line: 6, ids: ["3.2"], title: "control 3.2: conditional" },
+        {
+          file: "tests/unit/x.test.ts",
+          line: 7,
+          ids: ["3.6"],
+          title: "control 3.6: a template without substitutions",
+        },
+      ],
+      refusals: [],
+    });
+  });
+
+  test("a declaration inside a comment does not count", () => {
+    const source = ['// describe("control 1.1: x", () => {});', '/* describe("control 1.2: y", () => {}); */'].join(
+      "\n",
+    );
+
+    expect(read(source)).toEqual({ declarations: [], refusals: [] });
+  });
+
+  test("a title that names a control in the middle is prose, not a declaration", () => {
+    expect(read('describe("the seal of control 3.6: x", () => {});')).toEqual({ declarations: [], refusals: [] });
+  });
+
+  for (const [what, call, reason] of [
+    [
+      "describe.skip",
+      'describe.skip("control 1.1: x", () => {});',
+      "describe.skip is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
+    ],
+    [
+      "describe.todo",
+      'describe.todo("control 1.1: x");',
+      "describe.todo is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
+    ],
+    [
+      "describe.each",
+      'describe.each([1, 2])("control 1.1: x %d", () => {});',
+      "describe.each is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
+    ],
+    [
+      "test.describe.skip",
+      'test.describe.skip("control 1.1: x", () => {});',
+      "test.describe.skip is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
+    ],
+    ["test", 'test("control 1.1: x", () => {});', "test declares a control: declare it on a describe"],
+    ["it", 'it("control 1.1: x", () => {});', "it declares a control: declare it on a describe"],
+    [
+      "an upper-case prefix",
+      'describe("Control 1.1: x", () => {});',
+      "malformed declaration 'Control 1.1: x': expected 'control <id>, <id>: <text>' with ids ascending",
+    ],
+    [
+      "a missing colon",
+      'describe("control 1.1 x", () => {});',
+      "malformed declaration 'control 1.1 x': expected 'control <id>, <id>: <text>' with ids ascending",
+    ],
+    [
+      "a list without the space",
+      'describe("control 1.1,3.2: x", () => {});',
+      "malformed declaration 'control 1.1,3.2: x': expected 'control <id>, <id>: <text>' with ids ascending",
+    ],
+    [
+      "ids out of order",
+      'describe("control 3.10, 3.9: x", () => {});',
+      "malformed declaration 'control 3.10, 3.9: x': expected 'control <id>, <id>: <text>' with ids ascending",
+    ],
+    [
+      "a title with substitutions",
+      "describe(`control ${id}: x`, () => {});",
+      "a declaration whose title has substitutions cannot be read without running it",
+    ],
+  ]) {
+    test(`refuses ${what} by file and line`, () => {
+      expect(read(`\n${call}`)).toEqual({
+        declarations: [],
+        refusals: [{ file: "tests/unit/x.test.ts", line: 2, reason }],
+      });
+    });
+  }
+
+  test("a .tsx file parses", () => {
+    const source = 'describe("control 0.1: x", () => {\n  render(<div title="a" />);\n});\n';
+
+    expect(read(source, "tests/security/x.test.tsx").declarations.map((d) => d.ids)).toEqual([["0.1"]]);
+  });
+});
+
+/** The declarations of the clean page: each row's linked test declares that row. */
+const CLEAN_DECLARATIONS = PROGRAMME_CONTROL_IDS.map((id) => ({
+  file: `tests/security/c-${id}.test.ts`,
+  line: 3,
+  ids: [id],
+  title: `control ${id}: x`,
+}));
+
+function runDeclarations(overrides: Record<string, unknown> = {}) {
+  return checkDeclarations({
+    posture: page(cleanRows()),
+    declarations: CLEAN_DECLARATIONS,
+    refusals: [],
+    discoveredTests: DISCOVERED_TESTS,
+    playwrightConfig: PLAYWRIGHT_CONFIG,
+    securityTestFiles: CLEAN_SECURITY_TESTS,
+    sdkEvidence: {},
+    ...overrides,
+  });
+}
+
+/** The clean declarations with control `id`'s replaced by `replacement`. */
+function declarationsWith(id: string, ...replacement: { file: string; line: number; ids: string[]; title: string }[]) {
+  return [...CLEAN_DECLARATIONS.filter((d) => d.ids[0] !== id), ...replacement];
+}
+
+describe("checkDeclarations", () => {
+  test("a page and declarations in sync produce no violations", () => {
+    expect(runDeclarations()).toEqual([]);
+  });
+
+  test("FORM: a refusal readDeclarations made is reported by file and line", () => {
+    expect(
+      runDeclarations({ refusals: [{ file: "tests/unit/a.test.tsx", line: 7, reason: "test declares a control" }] }),
+    ).toEqual(["tests/unit/a.test.tsx:7: test declares a control"]);
+  });
+
+  test("FORM: a declaration in a helper or a disabled file is refused, as no runner executes it", () => {
+    const violations = runDeclarations({
+      declarations: [
+        ...CLEAN_DECLARATIONS,
+        { file: "tests/helpers/x.ts", line: 4, ids: ["0.1"], title: "control 0.1: x" },
+        { file: "tests/unit/a.test.ts.disabled", line: 5, ids: ["0.2"], title: "control 0.2: x" },
+      ],
+    });
+
+    expect(violations).toContain(
+      `tests/helpers/x.ts:4: declares control 0.1 in a file no runner executes (not collected by tests/run-tests.ts)`,
+    );
+    expect(violations).toContain(
+      `tests/unit/a.test.ts.disabled:5: declares control 0.2 in a file no runner executes (not collected by tests/run-tests.ts)`,
+    );
+  });
+
+  test("NAME: a declaration of an id that is no row is refused, and a retired id is refused as retired", () => {
+    const violations = runDeclarations({
+      declarations: [
+        ...CLEAN_DECLARATIONS,
+        { file: "tests/unit/a.test.tsx", line: 9, ids: ["9.9"], title: "control 9.9: x" },
+        { file: "tests/unit/a.test.tsx", line: 12, ids: ["3.9"], title: "control 3.9: x" },
+      ],
+    });
+
+    expect(violations).toContain("tests/unit/a.test.tsx:9: declares control 9.9, which is no row of docs/SECURITY.md");
+    expect(violations).toContain("tests/unit/a.test.tsx:12: declares control 3.9, a retired id of docs/SECURITY.md");
+  });
+
+  test("RUN: an Implemented or Partial row no executed test declares is refused", () => {
+    const rows = cleanRows();
+    rows[1] = row("0.2", "Partial", "[`t`](../tests/security/c-0.2.test.ts)");
+
+    const violations = runDeclarations({ posture: page(rows), declarations: declarationsWith("0.2") });
+
+    expect(violations).toContain("docs/SECURITY.md: control 0.2 claims 'Partial' but no executed test declares it");
+  });
+
+  test("RUN: a row whose only declaration is in a file the runner does not collect is refused", () => {
+    const declarations = declarationsWith("0.1", {
+      file: "tests/security/c-0.1.test.ts",
+      line: 3,
+      ids: ["0.1"],
+      title: "control 0.1: x",
+    });
+    const discoveredTests = new Set([...DISCOVERED_TESTS].filter((f) => f !== "tests/security/c-0.1.test.ts"));
+
+    const violations = runDeclarations({ declarations, discoveredTests });
+
+    expect(violations).toContain("docs/SECURITY.md: control 0.1 claims 'Implemented' but no executed test declares it");
+  });
+
+  test("RUN: an e2e declaration counts only while playwright's testDir is the e2e directory", () => {
+    const rows = cleanRows();
+    rows[11] = row("1.1", "Implemented", "[`e2e`](../e2e/security-headers.spec.ts)");
+    const declarations = declarationsWith("1.1", {
+      file: "e2e/security-headers.spec.ts",
+      line: 37,
+      ids: ["1.1"],
+      title: "control 1.1: x",
+    });
+    const securityTestFiles = CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-1.1.test.ts");
+    const moved = 'export default defineConfig({ testDir: "./other" });';
+
+    expect(runDeclarations({ posture: page(rows), declarations, securityTestFiles })).toEqual([]);
+    expect(
+      runDeclarations({ posture: page(rows), declarations, securityTestFiles, playwrightConfig: moved }),
+    ).toContain("docs/SECURITY.md: control 1.1 claims 'Implemented' but no executed test declares it");
+  });
+
+  test("ACCOUNT: a tests/security file that declares no control is refused", () => {
+    expect(runDeclarations({ securityTestFiles: [...CLEAN_SECURITY_TESTS, "tests/security/orphan.test.ts"] })).toEqual([
+      "docs/SECURITY.md: tests/security/orphan.test.ts declares no control - declare the row it verifies or delete the test",
+    ]);
+  });
+
+  test("CLAIM: a 'Not implemented' row a test declares is refused", () => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Not implemented", "[`t`](../tests/security/c-0.1.test.ts)");
+
+    expect(runDeclarations({ posture: page(rows) })).toEqual([
+      "docs/SECURITY.md: control 0.1 is 'Not implemented' but tests/security/c-0.1.test.ts:3 declares it - raise its status or drop the declaration",
+    ]);
+  });
+
+  describe("SDK", () => {
+    const TAG = "@libredb/provider-sdk@0.2.0";
+    const PINNED_TEST = `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/tests/net/tls.test.ts`;
+
+    /** The clean page whose control 0.1 also links `url` in its Verified by cell. */
+    function pageLinking(url: string) {
+      const rows = cleanRows();
+      rows[0] = row("0.1", "Implemented", `[\`t\`](../tests/security/c-0.1.test.ts), [\`sdk\`](${url})`);
+      return page(rows);
+    }
+
+    test("an entry that names a row and the pinned SDK tests its row links is clean", () => {
+      expect(runDeclarations({ posture: pageLinking(PINNED_TEST), sdkEvidence: { "0.1": [PINNED_TEST] } })).toEqual([]);
+    });
+
+    for (const [what, url] of [
+      ["a branch name", "https://github.com/libredb/libredb-studio-plugins/blob/main/sdk/tests/net/tls.test.ts"],
+      ["an SDK source file", `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/src/net/tls.ts`],
+    ]) {
+      test(`an entry naming ${what} is refused`, () => {
+        expect(runDeclarations({ posture: pageLinking(url), sdkEvidence: { "0.1": [url] } })).toEqual([
+          `scripts/security-check.mjs: SDK_EVIDENCE for control 0.1 names ${url}, which is not a test under sdk/tests/ of the plugins repository at a release tag of the SDK`,
+        ]);
+      });
+    }
+
+    test("an entry naming no row is refused", () => {
+      expect(runDeclarations({ sdkEvidence: { "9.9": [PINNED_TEST] } })).toContain(
+        "scripts/security-check.mjs: SDK_EVIDENCE names control 9.9, which is no row of docs/SECURITY.md",
+      );
+    });
+
+    test("an entry and the page's links must name the same SDK tests, in both directions", () => {
+      const other = `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/tests/net/request.test.ts`;
+
+      expect(runDeclarations({ posture: pageLinking(PINNED_TEST), sdkEvidence: { "0.1": [other] } })).toEqual([
+        `scripts/security-check.mjs: SDK_EVIDENCE for control 0.1 names ${other}, which its Verified by cell does not link`,
+        `docs/SECURITY.md: control 0.1 links ${PINNED_TEST} in its Verified by cell, which SDK_EVIDENCE does not name`,
+      ]);
+    });
+
+    test("the shipped SDK_EVIDENCE names only pinned SDK tests", () => {
+      const urls = Object.values(SDK_EVIDENCE).flat();
+
+      expect(urls.length).toBeGreaterThan(0);
+      for (const url of urls) expect(url).toMatch(/\/blob\/@libredb\/provider-sdk@[0-9.]+\/sdk\/tests\//);
+    });
+  });
+
+  test("EQUIVALENCE: a linked verifier that does not declare its row is refused", () => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", "[`t`](../tests/security/c-0.1.test.ts), [`a`](../tests/unit/a.test.tsx)");
+
+    expect(runDeclarations({ posture: page(rows) })).toEqual([
+      "docs/SECURITY.md: control 0.1 links tests/unit/a.test.tsx in its Verified by cell, but no describe of tests/unit/a.test.tsx declares control 0.1",
+    ]);
+  });
+
+  test("EQUIVALENCE: a declaration whose file its row does not link is refused", () => {
+    const declarations = [
+      ...CLEAN_DECLARATIONS,
+      { file: "tests/unit/a.test.tsx", line: 8, ids: ["0.1"], title: "control 0.1: x" },
+    ];
+
+    expect(runDeclarations({ declarations })).toEqual([
+      "tests/unit/a.test.tsx:8: declares control 0.1, but control 0.1's Verified by cell does not link tests/unit/a.test.tsx",
+    ]);
+  });
+});
+
+describe("formatListing", () => {
+  test("prints the rows in id order, each with its declarations' file:line and title, then its SDK tests", () => {
+    const posture = page([
+      row("1.10", "Implemented", "x"),
+      row("1.2", "Partial", "x"),
+      row("0.1", "Not implemented", "-"),
+    ]);
+    const declarations = [
+      { file: "tests/unit/b.test.ts", line: 9, ids: ["1.2", "1.10"], title: "control 1.2, 1.10: both" },
+      { file: "tests/unit/a.test.ts", line: 4, ids: ["1.10"], title: "control 1.10: one" },
+    ];
+    const sdk =
+      "https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.2.0/sdk/tests/a.test.ts";
+
+    expect(formatListing({ posture, declarations, sdkEvidence: { "1.2": [sdk] } })).toEqual(
+      [
+        "0.1  Not implemented",
+        "1.2  Partial",
+        "  tests/unit/b.test.ts:9  control 1.2, 1.10: both",
+        `  ${sdk}  (the provider SDK's test)`,
+        "1.10  Implemented",
+        "  tests/unit/a.test.ts:4  control 1.10: one",
+        "  tests/unit/b.test.ts:9  control 1.2, 1.10: both",
+        "",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("control 3.3: security-check CLI", () => {
   // This verifies control 3.3 ("This page is checked against the repository on every build"):
   // every other test above proves the RULES are right against synthetic fixtures, but 3.3 is a
   // claim about docs/SECURITY.md itself, and only running the checker against the actual
@@ -730,6 +1077,17 @@ describe("security-check CLI", () => {
     const result = Bun.spawnSync(["node", SCRIPT]);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toContain("OK");
+    expect(result.stdout.toString()).toMatch(
+      /^OK: 66 controls, \d+ declarations in \d+ test files, \d+ security tests accounted for$/m,
+    );
+  });
+
+  test("--list prints every row with its declarations, then runs the checks with the same exit status", () => {
+    const result = Bun.spawnSync(["node", SCRIPT, "--list"]);
+    const stdout = result.stdout.toString();
+
+    expect(result.exitCode).toBe(0);
+    expect(stdout).toMatch(/^3\.3 {2}Implemented\n {2}tests\/unit\/security-check\.test\.ts:\d+ {2}control 3\.3: /m);
+    expect(stdout).toMatch(/^OK: 66 controls, /m);
   });
 });

@@ -180,7 +180,7 @@ describe("the contract table", () => {
   });
 });
 
-describe("kubernetesConnectionId", () => {
+describe("control 3.35: kubernetesConnectionId", () => {
   it("kubernetesConnectionId is k8s-<slug>- and the first 32 hex of sha256 of the key", () => {
     const id = kubernetesConnectionId("cnpg", "team-a/orders");
     expect(id).toBe(`k8s-cnpg-${createHash("sha256").update("team-a/orders").digest("hex").slice(0, 32)}`);
@@ -218,7 +218,7 @@ describe("kubernetesConnectionId", () => {
   });
 });
 
-describe("mapKubernetesDatabase", () => {
+describe("control 3.34: mapKubernetesDatabase", () => {
   it("maps a Cluster's <name>-app Secret: user, password, database and port from the Secret", () => {
     expect(mapKubernetesDatabase(database())).toEqual({
       ok: true,

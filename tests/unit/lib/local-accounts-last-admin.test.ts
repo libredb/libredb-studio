@@ -29,7 +29,7 @@ async function enabledAdmins(): Promise<string[]> {
     .map((account) => account.email);
 }
 
-describe("the last enabled admin under concurrent changes", () => {
+describe("control 1.7: the last enabled admin under concurrent changes", () => {
   beforeAll(() => {
     for (const key of KEYS) savedEnv[key] = process.env[key];
     process.env.STORAGE_PROVIDER = "sqlite";

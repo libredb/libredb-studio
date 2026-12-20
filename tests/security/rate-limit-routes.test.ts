@@ -71,7 +71,7 @@ afterEach(() => {
   delete process.env.RATE_LIMIT_AI_MAX;
 });
 
-describe("the AI budget", () => {
+describe("control 1.2: the AI budget", () => {
   test("rejects with 429 once the budget is spent", async () => {
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {

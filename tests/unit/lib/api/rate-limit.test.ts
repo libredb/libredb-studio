@@ -41,7 +41,7 @@ afterEach(() => {
   }
 });
 
-describe("parsePositiveInt", () => {
+describe("control 1.2: parsePositiveInt", () => {
   test("takes the fallback when the variable is unset", () => {
     expect(parsePositiveInt(undefined, 5, 100)).toBe(5);
   });

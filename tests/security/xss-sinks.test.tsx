@@ -10,7 +10,7 @@ const SVG_PAYLOAD = "<svg onload=alert(1)>";
 
 afterEach(cleanup);
 
-describe("renderInline", () => {
+describe("control 0.1: renderInline", () => {
   test("renders an HTML payload as text, never as an element", () => {
     const { container } = render(<div>{renderInline(IMG_PAYLOAD)}</div>);
 

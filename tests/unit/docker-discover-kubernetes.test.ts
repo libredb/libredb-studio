@@ -1499,7 +1499,7 @@ describe("Secret ownership", () => {
   });
 });
 
-describe("reserved names", () => {
+describe("control 3.32: reserved names", () => {
   const SUFFIXES = [
     "-ca",
     "-server",
@@ -1902,7 +1902,7 @@ describe("reserved names", () => {
   });
 });
 
-describe("the Service check", () => {
+describe("control 3.34: the Service check", () => {
   const DATA = { username: "orders", password: PASSWORD_A, dbname: "orders", port: "5432" };
   const SERVICE_PATH = "/api/v1/namespaces/team-a/services/orders-rw";
 
@@ -2060,7 +2060,7 @@ describe("the Service check", () => {
   });
 });
 
-describe("Secret checks per kind", () => {
+describe("control 3.33: Secret checks per kind", () => {
   const caseOf = (slug: string, user?: string) =>
     GOLDEN_CASES.find((c) => goldenRow(c).slug === slug && (user === undefined || c.user === user)) as GoldenCase;
 

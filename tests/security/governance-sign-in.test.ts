@@ -157,7 +157,7 @@ async function holdSession(session: UserPayload): Promise<string> {
 
 const sessionCleared = (): boolean => deletedCookies.some((cookie) => cookie.name === SESSION_COOKIE);
 
-describe("getSession() under governance", () => {
+describe("control 1.10: getSession() under governance", () => {
   for (const [kind, session] of Object.entries(REFUSED_SESSIONS)) {
     test(`refuses ${kind} and clears its cookie`, async () => {
       await holdSession(session);

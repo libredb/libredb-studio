@@ -26,7 +26,7 @@ import {
 
 openOidcOwnerStore();
 
-describe("legacyKeyCandidates", () => {
+describe("control 1.14: legacyKeyCandidates", () => {
   const cases: [string, Claims, [string, OwnerClaimEvidence][]][] = [
     ["the subject alone", { sub: "s1" }, [["s1", "subject"]]],
     [

@@ -74,7 +74,7 @@ function auditCalls(fetchMock: ReturnType<typeof mockGlobalFetch>): string[] {
     .filter((url: string) => url.includes("/api/admin/audit"));
 }
 
-describe("AuditTab", () => {
+describe("control 1.4: AuditTab", () => {
   afterEach(() => {
     cleanup();
   });

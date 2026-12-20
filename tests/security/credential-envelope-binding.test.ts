@@ -35,7 +35,7 @@ import { sealVersionOne, sealVersionOneSpelled } from "../helpers/storage-envelo
 
 const KEYS = ["STORAGE_PROVIDER", "STORAGE_SQLITE_PATH", "JWT_SECRET", "STORAGE_ENCRYPTION_KEY"] as const;
 
-describe("a sealed credential opens only where it was stored", () => {
+describe("control 3.1: a sealed credential opens only where it was stored", () => {
   const saved: Record<string, string | undefined> = {};
   const dir = mkdtempSync(join(tmpdir(), "libredb-envelope-binding-"));
   const path = join(dir, "store.db");

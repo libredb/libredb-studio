@@ -33,7 +33,7 @@ afterEach(() => {
 
 const view = (host: string | null, forwardedProto: string | null = null) => ({ host, forwardedProto });
 
-describe("secureCookieDecision()", () => {
+describe("control 1.13: secureCookieDecision()", () => {
   test("is off outside production, whatever the request", () => {
     expect(secureCookieDecision(view("studio.example.com"))).toBe(false);
     expect(secureCookieDecision(undefined)).toBe(false);

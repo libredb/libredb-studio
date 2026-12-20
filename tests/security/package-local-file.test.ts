@@ -194,7 +194,7 @@ function doorCalls(files: readonly string[]): Record<string, string[]> {
   return calls;
 }
 
-describe("the local file of a provider package's engine", () => {
+describe("control 3.45: the local file of a provider package's engine", () => {
   // The census parses every source file under src and vscode-extension/src: about 1.2 s idle, and it timed out at
   // 5,128 ms on CI beside a 4-job shard (run 46575612213), so it states 60 s, about twelve times that.
   test("only the one open function's package arm builds a package's open context, and only the contract session calls a package's open", () => {

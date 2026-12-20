@@ -61,7 +61,7 @@ const ROWS: { name: string; key: string; first: Claims; other: Claims }[] = [
   },
 ];
 
-describe("rows an earlier release filed under a claim two accounts share", () => {
+describe("control 1.14: rows an earlier release filed under a claim two accounts share", () => {
   for (const { name, key, first, other } of ROWS) {
     test(`${name}: only the confirmed account reads them`, async () => {
       const secret = randomUUID();

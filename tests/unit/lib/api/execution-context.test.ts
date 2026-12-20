@@ -51,7 +51,7 @@ const INLINE: DatabaseConnection = {
   createdAt: new Date(0),
 };
 
-describe("editorExecutionContext on a connection only its requester uses", () => {
+describe("control 3.17: editorExecutionContext on a connection only its requester uses", () => {
   test("an admin keeps the full editor reach on an inline connection", () => {
     expect(editorExecutionContext(ADMIN, INLINE)).toEqual({ allowExternalFileAccess: true });
   });
@@ -173,7 +173,7 @@ describe("editorExecutionContext on the copy each caller resolves of one seed", 
  * provider cache key and the transaction key frame, and `ownerPoolMax`, the pool size of that user's provider. Without
  * governance neither field is set, so the factory keys, pools and shares providers exactly as before.
  */
-describe("editorExecutionContext names the owner under governance", () => {
+describe("control 0.9: editorExecutionContext names the owner under governance", () => {
   const SUBJECT_MISSING = "Under governance every provider belongs to one user";
   /** An OIDC session: the username for display, the subject for identity. The subject of an LDAP-federated user. */
   const ALICE = { role: "user", username: "alice@example.com", idpSubject: "f:ldap-1:alice" };

@@ -153,7 +153,7 @@ beforeEach(() => {
   building = Promise.resolve();
 });
 
-describe("testConnection", () => {
+describe("control 3.43: testConnection", () => {
   let errorLog: ReturnType<typeof spyOn> | undefined;
   afterEach(() => {
     errorLog?.mockRestore();

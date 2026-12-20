@@ -137,7 +137,7 @@ afterEach(() => {
   consoleSpy.mockRestore();
 });
 
-describe("a run that stops on its own deadline is auditable", () => {
+describe("control 3.5: a run that stops on its own deadline is auditable", () => {
   test("an exhausted deadline records an agent_operation failure with its own reason code", async () => {
     const outcome = await runReadQueryTool(context(), { sql: `SELECT ${SQL_SENTINEL} FROM staff` });
 

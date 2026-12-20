@@ -137,7 +137,7 @@ function addedByReadings(words: readonly string[], candidates: readonly string[]
   return added;
 }
 
-describe("the shared matching on realistic server text", () => {
+describe("control 3.43: the shared matching on realistic server text", () => {
   test("the corpus is the captured server text it is meant to be", () => {
     expect(texts.length).toBeGreaterThan(MIN_CORPUS_TEXTS);
   });

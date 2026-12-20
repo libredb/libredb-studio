@@ -119,7 +119,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("GET /api/mcp/token", () => {
+describe("control 1.11: GET /api/mcp/token", () => {
   test("answers 401 without a session", async () => {
     expect((await GET()).status).toBe(401);
   });

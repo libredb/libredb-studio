@@ -114,7 +114,7 @@ const validConnection = {
 };
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/db/cancel", () => {
+describe("control 3.43: POST /api/db/cancel", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateProvider.mockClear();
@@ -331,7 +331,7 @@ describe("POST /api/db/cancel", () => {
 // that user's own provider: the execution context names the session's identity provider subject as the owner, for the
 // editor request that starts a statement and for the cancel alike. So a query id another user's provider runs is
 // unknown to the caller's own provider, whoever names it.
-describe("POST /api/db/cancel under governance", () => {
+describe("control 0.9: POST /api/db/cancel under governance", () => {
   const ALICE: MockSession = {
     role: "user",
     username: "alice@example.com",

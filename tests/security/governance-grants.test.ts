@@ -310,7 +310,7 @@ function withoutComments(source: string): string {
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
-describe("the connection route inventory", () => {
+describe("control 0.8: the connection route inventory", () => {
   // A listing bug that found nothing would make every route test below pass vacuously.
   test("the connection route inventory finds at least today's 22 routes", () => {
     expect(Object.keys(CONNECTION_ROUTES).length).toBeGreaterThanOrEqual(22);

@@ -18,7 +18,7 @@ function refusal(run: () => unknown): Error {
   throw new Error("expected the call to throw");
 }
 
-describe("validateHost", () => {
+describe("control 0.6: validateHost", () => {
   const accepted: [label: string, input: string, host: string][] = [
     ["a single-label name", "localhost", "localhost"],
     ["a dotted name", "db.example.com", "db.example.com"],

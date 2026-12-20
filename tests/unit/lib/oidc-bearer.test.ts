@@ -51,7 +51,7 @@ async function expectDenied(token: string, reason = "bearer_token_invalid") {
   expect(await authenticate(token)).toEqual({ kind: "denied", reason } as BearerAuthentication);
 }
 
-describe("bearerTokenFrom", () => {
+describe("control 1.11: bearerTokenFrom", () => {
   test("reads the Bearer scheme, case-insensitively", () => {
     expect(bearerTokenFrom("Bearer abc.def.ghi")).toBe("abc.def.ghi");
     expect(bearerTokenFrom("bearer abc.def.ghi")).toBe("abc.def.ghi");

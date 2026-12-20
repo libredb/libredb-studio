@@ -1082,7 +1082,7 @@ const shapeOf = ({ origin, form, use }: HiddenImport): object => ({
 /** A binding as the tests below read it: what it binds, without where. */
 const boundAs = ({ origin, fn, local }: Binding): object => ({ origin, fn, local });
 
-describe("the census reads every import form", () => {
+describe("control 3.28: the census reads every import form", () => {
   const FILE = "src/lib/census-probe/caller.ts";
 
   test("named, aliased and destructured imports bind the gated function under their local names", () => {

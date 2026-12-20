@@ -124,7 +124,7 @@ afterEach(() => {
   resetStorageEncryptionKey();
 });
 
-describe("delegation", () => {
+describe("control 3.1: delegation", () => {
   test("initialize, isHealthy and close reach the inner provider unchanged", async () => {
     const inner = stubProvider();
     const provider = withCredentialEncryption(inner);

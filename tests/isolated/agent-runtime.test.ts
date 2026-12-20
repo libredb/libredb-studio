@@ -120,7 +120,7 @@ afterAll(async () => {
   expect(await releaseLedgerFolders()).toEqual([]);
 });
 
-describe("getAgentRunService", () => {
+describe("control 3.43: getAgentRunService", () => {
   test("builds a service over the durable backend, whose runs read back", async () => {
     await openRun("arun_readback");
 

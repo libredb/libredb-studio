@@ -2872,7 +2872,7 @@ describe("runReadQueryTool — the allowed path", () => {
   });
 });
 
-describe("runReadQueryTool — a policy denial is not a syntax error", () => {
+describe("control 3.4: runReadQueryTool, a policy denial is not a syntax error", () => {
   test("a write is refused at the input stage and never reaches the provider", async () => {
     const h = harness();
 
@@ -7948,7 +7948,7 @@ describe("an engine the review record does not list", () => {
   });
 });
 
-describe("provider text that carries the connection's credential", () => {
+describe("control 3.43: provider text that carries the connection's credential", () => {
   const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
   const credentialed: DatabaseConnection = { ...connection, password };
   const forms = secretForms([password]);

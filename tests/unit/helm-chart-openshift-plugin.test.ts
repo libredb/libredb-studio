@@ -172,7 +172,7 @@ function operatorOn(changes: Record<string, string | null> = {}): string[] {
 const values = parse(readFileSync(join(CHART_DIR, "values.yaml"), "utf8"));
 const helpers = readFileSync(join(CHART_DIR, "templates/_helpers.tpl"), "utf8");
 
-describe("openshift.consolePlugin values", () => {
+describe("control 3.37: openshift.consolePlugin values", () => {
   test("default off, with no namespace, the pinned image and the template's server size", () => {
     expect(values.openshift.consolePlugin).toEqual({
       enabled: false,

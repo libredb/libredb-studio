@@ -401,7 +401,7 @@ beforeEach(() => {
 // The guard, and the ordering it depends on
 // ============================================================================
 
-describe("the shared guard", () => {
+describe("control 3.43: the shared guard", () => {
   test("refuses a caller with no session before parsing the body", async () => {
     mockGetSession.mockResolvedValueOnce(null as unknown as { role: string; username: string });
 

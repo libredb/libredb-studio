@@ -506,7 +506,7 @@ const HASH_COMMENT_CASES: readonly Omit<Case, "type">[] = [
   },
 ];
 
-describe("analyzeStatement", () => {
+describe("control 3.47: analyzeStatement", () => {
   test("the table holds the 46 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
     // W15, a trigger body, the batch cases (`BATCH_CASES`), the `#` comment cases (`HASH_COMMENT_CASES`) and the
     // procedural cases (`PROCEDURAL_CASES`) run on a package engine whose grammar reads one (the

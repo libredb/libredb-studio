@@ -75,7 +75,7 @@ function account(email: string, totpSecret: string | null, totpPending: string |
 const rowOf = (store: MemoryStorageProvider, owner: string): DatabaseConnection[] =>
   JSON.parse(store.row(owner, "connections") ?? "null");
 
-describe("resealStore", () => {
+describe("control 3.1: resealStore", () => {
   test("re-seals every v1 and unsealed connection value of every row as v2 bound to its place", async () => {
     const store = new MemoryStorageProvider();
     const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];

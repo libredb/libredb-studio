@@ -65,7 +65,7 @@ function refusal(read: () => unknown): string {
   throw new Error("expected the reader to refuse the environment");
 }
 
-describe("the switch", () => {
+describe("control 3.30: the switch", () => {
   test("is off while unset or empty, and its variable is KUBERNETES_ACCESS_REVIEW", () => {
     expect(ACCESS_REVIEW_ENV).toBe("KUBERNETES_ACCESS_REVIEW");
     expect(accessReviewSwitch()).toBe("off");

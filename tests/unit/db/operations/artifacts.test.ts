@@ -23,7 +23,7 @@ const artifact = (correlationId: string, runId: string, createdAtMs: number, val
   value,
 });
 
-describe("ExecutionArtifactStore construction", () => {
+describe("control 3.5: ExecutionArtifactStore construction", () => {
   test.each([
     ["ttlMs of zero", { ttlMs: 0, maxArtifacts: 4 }],
     ["a fractional ttlMs", { ttlMs: 1.5, maxArtifacts: 4 }],

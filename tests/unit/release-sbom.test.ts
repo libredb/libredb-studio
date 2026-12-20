@@ -47,7 +47,7 @@ const rename = sbomSteps.find((s) => s.name === "Name and version the SBOM's roo
 const publishRelease = workflow.jobs["publish-release"];
 const verify = (publishRelease?.steps ?? []).find((s) => s.run?.includes("missing required asset"));
 
-describe("the release SBOM job", () => {
+describe("control 2.2: the release SBOM job", () => {
   test("exists", () => {
     expect(sbom).toBeDefined();
   });

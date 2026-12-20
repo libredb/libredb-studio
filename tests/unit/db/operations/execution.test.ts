@@ -91,7 +91,7 @@ afterEach(() => {
   consoleSpy.mockRestore();
 });
 
-describe("executeAuditedOperation — allowed execution", () => {
+describe("control 3.5: executeAuditedOperation, allowed execution", () => {
   test("reports the allow decision and the provider result to its caller", async () => {
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore<{ rows: { id: number }[] }>({ ttlMs: 60_000, maxArtifacts: 8 });

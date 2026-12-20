@@ -275,7 +275,7 @@ beforeEach(() => {
   activeProvider = createMockProvider();
 });
 
-describe("POST /api/db/keys/scan", () => {
+describe("control 3.43: POST /api/db/keys/scan", () => {
   test("refuses an engine with no key space to walk, in this route's own words", async () => {
     activeProvider = createMockProvider({ type: "postgres" });
 

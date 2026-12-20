@@ -17,7 +17,7 @@ import {
 } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
 
-describe("data-dir getDataDir()", () => {
+describe("control 3.45: data-dir getDataDir()", () => {
   let origStoragePath: string | undefined;
 
   beforeEach(() => {

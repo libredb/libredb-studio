@@ -262,7 +262,7 @@ function withSecondCallDeadline<T>(ms: number, run: () => Promise<T>): Promise<T
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/db/profile", () => {
+describe("control 3.43: POST /api/db/profile", () => {
   beforeEach(async () => {
     await freshState();
     mockGetSession.mockClear();

@@ -105,7 +105,7 @@ function textNotSqlEngine() {
   return { record, engine };
 }
 
-describe("a grammar its register row did not review", () => {
+describe("control 3.47: a grammar its register row did not review", () => {
   test("a grammar Studio did not review asks about every statement", () => {
     // A planted package engine whose row reviews no grammar: the legacy engine that stood here, the embedded store, is
     // this file's decides-alone stand-in since PostgreSQL's move into its provider package (#3177).

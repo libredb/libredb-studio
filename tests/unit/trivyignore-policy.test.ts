@@ -34,7 +34,7 @@ const vulnerabilities = doc.vulnerabilities ?? [];
 
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
-describe(".trivyignore.yaml suppression policy", () => {
+describe("control 2.1: .trivyignore.yaml suppression policy", () => {
   test("parses as a YAML document with a vulnerabilities list", () => {
     expect(Array.isArray(vulnerabilities)).toBe(true);
   });

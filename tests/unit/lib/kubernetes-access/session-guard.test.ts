@@ -37,7 +37,7 @@ test("the marker is a cookie of its own", () => {
   expect(ACCESS_REVIEW_RETRY_COOKIE).toBe("access-review-retry");
 });
 
-describe("a session whose subject has a live record", () => {
+describe("control 1.12: a session whose subject has a live record", () => {
   test("is kept, and a marker left by an earlier miss is cleared", () => {
     recordGroups(ISSUER, "u-rjs2h", [], T - 1000);
     expect(groupsRecordCheck(SESSION, undefined, T)).toEqual({ kind: "kept", clearMarker: false });

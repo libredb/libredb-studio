@@ -16,7 +16,7 @@ import { publishedServerCatalog } from "../../../helpers/planted-client-catalog"
  * (`src/lib/agent/posture.ts`) - carried their own copy of that join, so the next engine
  * would have reopened it in two places. One helper, tested here, is what closes it.
  */
-describe("namedList", () => {
+describe("control 3.42: namedList", () => {
   test("one name is itself and two are joined with 'and'", () => {
     expect(namedList([])).toBe("");
     expect(namedList(["PostgreSQL"])).toBe("PostgreSQL");

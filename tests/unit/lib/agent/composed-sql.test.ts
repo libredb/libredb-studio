@@ -51,7 +51,7 @@ const PLANTED = plantedSqlOverlay();
 /** Runs `read` over the planted engine's id with its catalog installed. */
 const onPlanted = (read: (id: string) => void) => withCatalog(PLANTED.catalog, () => read(PLANTED.id));
 
-describe("composeCatalogRead — the relation and index inventories (#329 T8)", () => {
+describe("control 3.4: composeCatalogRead, the relation and index inventories (#329 T8)", () => {
   test("every kind on every served dialect is a statement the guard admits", () =>
     // No legacy engine composes since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the
     // served dialect read here is the planted package engine's (backlog PP398).

@@ -116,7 +116,7 @@ afterEach(() => {
   resetGroupRecords();
 });
 
-describe("connections, with the review on", () => {
+describe("control 0.10, 3.28: connections, with the review on", () => {
   test("keeps a reviewed connection only where the review allows get on its Secret, and never reviews another", async () => {
     api.grants = [getSecret("u-rjs2h", "team-a", "orders-app")];
     expect(await connectionsUnderAccessReview(DEV_A, [ORDERS, ANALYTICS, PLAIN])).toEqual([ORDERS]);
@@ -430,7 +430,7 @@ describe("the role at sign-in", () => {
   });
 });
 
-describe("connections, in openshift sign-in mode", () => {
+describe("control 3.26, 3.29: connections, in openshift sign-in mode", () => {
   const ISSUER_OS = "https://oauth-openshift.apps.example.com";
   const TOKEN_B = "sha256~not-a-real-token-b";
   const H = "handle-h-not-a-real-handle-0000000000000000";

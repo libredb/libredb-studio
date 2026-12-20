@@ -89,7 +89,7 @@ afterEach(() => {
   }
 });
 
-describe("a launch token that must not create a session", () => {
+describe("control 1.9: a launch token that must not create a session", () => {
   test("any token is refused while launch sign-in is not configured", async () => {
     delete process.env.LAUNCH_TOKEN_SECRET;
     expect((await launch(await sign(claims()))).status).toBe(404);

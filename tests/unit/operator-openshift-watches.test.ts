@@ -240,7 +240,7 @@ function schemaAcceptsString(schema: SchemaNode, key: string): boolean {
   return admits(node);
 }
 
-describe("operator/watches.yaml", () => {
+describe("control 3.36: operator/watches.yaml", () => {
   test("is read by the helm-operator release whose override parsing this file describes", () => {
     expect(readFileSync(DOCKERFILE, "utf8")).toContain("FROM quay.io/operator-framework/helm-operator:v1.42.3\n");
   });
@@ -383,7 +383,7 @@ describe("the dropped Subscription variable", () => {
   });
 });
 
-describe("the console plugin under the operator", () => {
+describe("control 3.37: the console plugin under the operator", () => {
   test("runs in the operator's own namespace, the cluster Studio's, with the pinned image, whatever the resource asks", () => {
     const run = renderAsOperator(OPERATOR_ENV);
     expect(run.exitCode).toBe(0);

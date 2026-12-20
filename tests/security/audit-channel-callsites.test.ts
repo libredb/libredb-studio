@@ -119,7 +119,7 @@ const BUFFER_PUSH_ALLOWLIST: Record<string, { pushes: number; reason: string }> 
 
 const REAL_USES = findAuditBufferUses(SRC_DIR);
 
-describe("the authoritative audit channel has no unlisted bypass", () => {
+describe("control 3.2: the authoritative audit channel has no unlisted bypass", () => {
   // Non-vacuity for the real scan: today two files push to the buffer (src/lib/audit.ts and the
   // admin audit route). If this drops to zero the enumeration below proves nothing.
   test("the scan finds today's buffer push sites", () => {

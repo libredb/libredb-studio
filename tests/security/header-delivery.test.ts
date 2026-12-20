@@ -43,7 +43,7 @@ function expectHardened(response: Response): void {
   expect(response.headers.get("content-security-policy-report-only")).toBeNull();
 }
 
-describe("every response the proxy returns carries the security headers", () => {
+describe("control 1.1: every response the proxy returns carries the security headers", () => {
   test("the login page for an anonymous visitor", async () => {
     expectHardened(await proxy(request("/login")));
   });

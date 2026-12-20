@@ -83,7 +83,7 @@ const WITH_METADATA_ENDPOINT = governedCatalog([
 const optInSentence = (name: string, packageNames: string): string =>
   `${name} is "true": the provider package ${packageNames} would hand its sessions the server's own identity from its metadata endpoint in place of the credential a grant selects, so unset it`;
 
-describe("governance/preflight verifyGovernanceCatalogAtBoot", () => {
+describe("control 3.40: governance/preflight verifyGovernanceCatalogAtBoot", () => {
   test("an allowed engine the installed catalog serves passes, silently", () => {
     process.env.GOVERNANCE_ALLOWED_ENGINES = GOVERNED_ENGINE;
     const run = runCheck(SERVED_AND_REFUSED);

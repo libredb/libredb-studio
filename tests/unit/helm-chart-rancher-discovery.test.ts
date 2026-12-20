@@ -118,7 +118,7 @@ const ON = ["--set", "discovery.kubernetes.enabled=true", "--set", "discovery.ku
 /** The Role and RoleBinding in each discovered namespace carry the release namespace, as two releases may discover one namespace. */
 const NAMESPACED_ROLE = `${NAMESPACE}.libredb-studio-discovery`;
 
-describe("discovery.kubernetes is off by default", () => {
+describe("control 3.32: discovery.kubernetes is off by default", () => {
   test("the default install renders no exporter, RBAC, export Secret, mount or variable", () => {
     const docs = render([]);
     expect(docs.some((doc) => doc.metadata.name.includes("discovery"))).toBe(false);

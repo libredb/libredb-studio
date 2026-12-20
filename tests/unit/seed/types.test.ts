@@ -736,7 +736,7 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
  * with a root generated at run time, so no engine's root grammar is implied: PostgreSQL, which held them, is a provider
  * package's engine (#3177), whose seeds the seed file's schema reads.
  */
-describe("SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
+describe("control 3.39: SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
   servingLibreDB();
   it("refuses read roots on a seed of an engine whose grant reads none, in Studio's sentence, and takes them where a crafted row states the grant", () => {
     const root = `root-${randomUUID()}`;
@@ -793,7 +793,7 @@ describe("SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
  * only on an engine whose write reach is not open, never a reference, never a default, and only on a
  * managed seed.
  */
-describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
+describe("control 3.8: SeedConnectionSchema: the read-only mode (#1089)", () => {
   beforeEach(plantKeeping);
   afterEach(forgetServerCatalog);
 
@@ -1197,7 +1197,7 @@ const installedWhile = <T>(catalog: ServerCatalog, read: () => T): T => {
  * refusal names the connection and the field, never the value. A reference is unknown at load, so only what the file
  * shows is refused.
  */
-describe("SeedConnectionSchema: an agent credential", () => {
+describe("control 3.38: SeedConnectionSchema: an agent credential", () => {
   /** Where each engine's seed points: LibreDB's package takes a file path and refuses a host. */
   const LOCATION: Readonly<Record<string, Record<string, unknown>>> = { libredb: { database: "/data/app.libredb" } };
   const base = (type: string, fields: Record<string, unknown> = {}) => ({

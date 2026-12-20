@@ -2010,7 +2010,7 @@ describe("POST /api/db/multi-query: a body that is not a JSON object", () => {
 });
 
 // ─── The server's confirmation of a run (FND-5) ─────────────────────────────
-describe("POST /api/db/multi-query: the server's confirmation of a run", () => {
+describe("control 3.47: POST /api/db/multi-query: the server's confirmation of a run", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   const session = { role: "user" as const, username: "alice", iat: 1_700_000_000 };
   const SCRIPT = "SELECT 1; DROP TABLE t";
@@ -2237,7 +2237,7 @@ describe("POST /api/db/multi-query: the server's confirmation of a run", () => {
  * sends nothing. The unit deadline itself is held by tests/unit/lib/api/editor-script.test.ts and its bounded child;
  * here a core of the test's answers the stop.
  */
-describe("POST /api/db/multi-query: the host core", () => {
+describe("control 3.43: POST /api/db/multi-query: the host core", () => {
   /** A request to this route that the test can abort. */
   function leavingRequest(body: Record<string, unknown>, signal: AbortSignal): Request {
     return new Request("http://localhost:3000/api/db/multi-query", {

@@ -173,7 +173,7 @@ const REFUSED: readonly { readonly variable: string; readonly value: string | un
   { variable: "GOVERNANCE_PRIVATE_KEYS_FILE", value: path.join(path.dirname(KEYRING_FILE), "absent.json") },
 ];
 
-describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
+describe("control 3.23: governance/preflight verifyGovernanceEnvAtBoot", () => {
   test("a governance install as docs/GOVERNANCE.md configures it passes, silently", () => {
     const run = runPreflight();
     expect(run.passed).toBe(true);

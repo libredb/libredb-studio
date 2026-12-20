@@ -35,7 +35,7 @@ function oidcSession(overrides: Partial<UserPayload> = {}): UserPayload {
   return { role: "user", username: "alice@example.com", idpSubject: "kc-user-1", idpIssuer: ISSUER, ...overrides };
 }
 
-describe("storageOwnerKey", () => {
+describe("control 1.15: storageOwnerKey", () => {
   test("in local mode the key is the session's username, also for a session that carries an IdP subject", () => {
     expect(storageOwnerKey({ username: "admin@libredb.org" })).toBe("admin@libredb.org");
     expect(storageOwnerKey(oidcSession())).toBe("alice@example.com");

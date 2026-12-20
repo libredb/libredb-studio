@@ -94,7 +94,7 @@ afterEach(() => {
   resetOpenShiftSessions();
 });
 
-describe("the role at sign-in", () => {
+describe("control 3.30: the role at sign-in", () => {
   test("is admin when a fresh self review allows update on Studio's Deployment, and user when it denies", async () => {
     cluster.grants = [{ user: "dev-a", ...UPDATE_STUDIO }];
     expect(await selfReviewSignInRole(ACCESS_TOKEN)).toBe("admin");

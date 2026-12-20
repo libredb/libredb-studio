@@ -178,7 +178,7 @@ async function withCore<T>(core: HostCore, body: () => Promise<T>): Promise<T> {
   }
 }
 
-describe("checkEditorQuery", () => {
+describe("control 3.43: checkEditorQuery", () => {
   test("a large text passes on an engine that declares no text bound", () => {
     expect(
       checkEditorQuery({

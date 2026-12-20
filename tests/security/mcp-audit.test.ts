@@ -148,7 +148,7 @@ async function callTool(name: string, args: Record<string, unknown>, id: number 
   );
 }
 
-describe("a call whose decision cannot be recorded does not run", () => {
+describe("control 3.7: a call whose decision cannot be recorded does not run", () => {
   test("run_read_query never reaches queryReadOnly, and the client reads only the fixed sentence", async () => {
     failAuditLines("audit sink unavailable at the log volume");
     const reads = countMethod(FakePackageProvider.prototype, "queryReadOnly");

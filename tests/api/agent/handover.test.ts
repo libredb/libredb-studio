@@ -210,7 +210,7 @@ afterEach(() => {
 // held by tests/api/agent/handover-package-engine.test.ts ("a package engine's open that outlasts its record's connect
 // budget answers 504 not-sent"); the acquisition goes with the legacy machinery in M18a (backlog PP398).
 
-describe("POST /api/agent/runs/[runId]/handover", () => {
+describe("control 3.4: POST /api/agent/runs/[runId]/handover", () => {
   // The replays here ran on the legacy execution-profile acquisition, which no record reaches since LibreDB, the last
   // legacy engine, moved into its provider package (#3182). Their claims on a package engine's replay are held by
   // tests/api/agent/handover-package-engine.test.ts: "an auto-executed answer of a package engine is replayed on its
@@ -352,7 +352,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
 // read-only execute under the host core, its page budget and its budget refusal kinds are held engine-neutrally by
 // tests/unit/lib/api/read-only-execute.test.ts and tests/unit/lib/api/package-errors.test.ts (backlog PP398).
 
-describe("a replay whose provider's text carries the connection's credential", () => {
+describe("control 3.43: a replay whose provider's text carries the connection's credential", () => {
   // The failures here were raised by the legacy acquisition or its provider, which no record reaches since LibreDB moved
   // into its provider package (#3182); every word a package's error kind carries to a client passes core's scrub on route
   // answers, refusals and warnings, held by tests/security/package-error-kind-scrub.test.ts, and a package replay's

@@ -125,7 +125,7 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-describe("the routes answer a connection to Studio's own storage database with the reserved sentence (FND-2 slice 3)", () => {
+describe("control 3.45: the routes answer a connection to Studio's own storage database with the reserved sentence (FND-2 slice 3)", () => {
   test("Test Connection answers a connection of an engine that opens a local file to the storage database with the reserved sentence and creates nothing", async () => {
     const response = await withCatalog(POSTURED, () =>
       testConnectionPost(

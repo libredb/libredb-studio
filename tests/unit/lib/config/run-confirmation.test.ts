@@ -11,7 +11,7 @@ import { DatabaseConfigError } from "@/lib/db/errors";
  * carries none: in `advisory` mode, the default, such a request runs and its answer says it ran unconfirmed; in
  * `required` mode it is answered 428. A value Studio cannot read is refused by name, never read as advisory.
  */
-describe("the run confirmation mode (FND-5)", () => {
+describe("control 3.47: the run confirmation mode (FND-5)", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
 
   afterEach(() => {

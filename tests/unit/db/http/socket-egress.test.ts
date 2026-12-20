@@ -56,7 +56,7 @@ function refusal(run: () => unknown): Error {
   throw new Error("expected the call to throw");
 }
 
-describe("the four results for a name", () => {
+describe("control 0.6: the four results for a name", () => {
   test.each([
     ["blocking", true, guardedLinkLocalRefusingLookup],
     ["allowing", true, linkLocalRefusingLookup],

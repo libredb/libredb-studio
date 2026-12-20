@@ -35,7 +35,7 @@ const CATALOG = publishedClientCatalog();
 /** LibreDB's published connection form, the entry the synthetic entries below spread. */
 const LIBREDB: ConnectionFormSpec = engineConnectionForm(CATALOG, "libredb");
 
-describe("db-ui-config", () => {
+describe("control 3.41: db-ui-config", () => {
   describe("engineConnectionForm", () => {
     test("exposes the expected labels and default ports", () => {
       // LibreDB's published form, an engine with no port.

@@ -68,7 +68,7 @@ async function signedInAt(mintedAt: number, payload: UserPayload = DEV_A): Promi
 
 const names = (op: string) => writes.filter((write) => write.op === op).map((write) => write.name);
 
-describe("an OIDC session with the review on", () => {
+describe("control 1.12: an OIDC session with the review on", () => {
   test("is served while its subject's groups record is live, and touches no cookie", async () => {
     await signedInAt(T - 60_000);
     recordGroups(ISSUER, "u-rjs2h", [], T - 60_000);

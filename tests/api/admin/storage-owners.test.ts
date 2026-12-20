@@ -57,7 +57,7 @@ async function fileWithUnreadable(secret: string): Promise<void> {
   sql("DELETE FROM user_storage WHERE user_id = 'parked'");
 }
 
-describe("who may ask", () => {
+describe("control 1.14: who may ask", () => {
   test("no session is 401, and a user who is no administrator is 403 and changes nothing", async () => {
     await fileUnder(KEY, randomUUID());
     resetCookieJar();

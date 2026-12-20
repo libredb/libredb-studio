@@ -183,7 +183,7 @@ function hostPathRefusal(value: DatabaseConnection): unknown {
   }
 }
 
-describe("core decides the file a local-file connection opens (FND-2 slice 3)", () => {
+describe("control 3.45: core decides the file a local-file connection opens (FND-2 slice 3)", () => {
   test.each(FILE_TYPES)(
     "%s with a relative database is admitted as that path resolved against the working directory, and its database is unchanged",
     (type) => {

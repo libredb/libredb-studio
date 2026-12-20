@@ -77,7 +77,7 @@ const validConnection = {
   database: "testdb",
 };
 
-describe("POST /api/db/maintenance audit type safety", () => {
+describe("control 3.2: POST /api/db/maintenance audit type safety", () => {
   beforeEach(() => {
     clearRateLimitState();
     getServerAuditBuffer().clear();

@@ -25,7 +25,7 @@ afterAll(forgetServerCatalog);
  * anything else, so a connection the caller supplies is refused here, the one place an inline
  * record becomes a provider's input. A seed stays reachable whichever way it is named.
  */
-describe("resolve-connection with custom connections switched off", () => {
+describe("control 0.7: resolve-connection with custom connections switched off", () => {
   beforeEach(() => {
     resetCache();
     process.env.ALLOW_CUSTOM_CONNECTIONS = "false";

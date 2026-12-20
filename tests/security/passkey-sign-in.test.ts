@@ -258,7 +258,7 @@ function rowContents(): Record<string, unknown[]> {
   }
 }
 
-describe("passkey sign-in security properties", () => {
+describe("control 1.4, 1.8: passkey sign-in security properties", () => {
   // The expected origin comes only from PASSKEY_ORIGIN.
   test("an assertion for another origin is refused whatever Host and X-Forwarded-Host say", async () => {
     const owner = await enrol();

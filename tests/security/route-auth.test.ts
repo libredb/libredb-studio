@@ -143,7 +143,7 @@ mock.module("@/lib/llm/types", () => ({
 const { guardRoute } = await import("@/lib/api/require-session");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 
-describe("guardRoute", () => {
+describe("control 0.3: guardRoute", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetSession.mockClear();

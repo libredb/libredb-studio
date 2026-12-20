@@ -74,7 +74,7 @@ const SERVING_POSTGRES = servingCommittedPackages("provider-postgres", "provider
  */
 const LIBREDBKV = "libredbkv" as AgentStatementLanguageId;
 
-describe("mcpStatementEngines", () => {
+describe("control 3.42: mcpStatementEngines", () => {
   test("answers the served records themselves, each the one its id keys in the served map", async () => {
     // LibreDB's language, under the catalog serving its provider package (#3182).
     await withCatalog(SERVING_POSTGRES, () => {

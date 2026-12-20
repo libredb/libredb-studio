@@ -275,7 +275,7 @@ afterEach(() => {
   else process.env.GOVERNANCE_SOURCE = savedSource;
 });
 
-describe("buildQueryEvent", () => {
+describe("control 3.24: buildQueryEvent", () => {
   test("capture none gives null statement, fingerprint and error_message with statement_type from analyzeQuery", () => {
     const statements = [
       ["SELECT id FROM orders WHERE total > 100", "SELECT"],

@@ -113,7 +113,7 @@ function expectNoForm(where: string, text: string): void {
   for (const form of forms) expect(text.includes(form), `${where} holds a form of the password`).toBe(false);
 }
 
-describe("on the agent path", () => {
+describe("control 3.43: on the agent path", () => {
   const scenarios: [string, (form: string) => (sql: string) => Promise<QueryResult>][] = [
     [
       "an engine error",

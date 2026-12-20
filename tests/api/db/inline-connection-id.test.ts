@@ -103,7 +103,7 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-describe("an inline connection without an id is refused with 400 CONFIG_ERROR (#1539)", () => {
+describe("control 1.15: an inline connection without an id is refused with 400 CONFIG_ERROR (#1539)", () => {
   for (const [name, { handler, extra }] of Object.entries(routes)) {
     test(`${name}: answers 400 CONFIG_ERROR, "Connection ID is required"`, async () => {
       const { status, body } = await post(handler, bodyWithoutId(extra));

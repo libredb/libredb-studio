@@ -103,7 +103,7 @@ function writeSeedFile(connections: Record<string, unknown>[]): void {
   resetCache();
 }
 
-describe("seed/index with the Kubernetes discovery source", () => {
+describe("control 3.28: seed/index with the Kubernetes discovery source", () => {
   beforeEach(() => {
     // The MongoDB Community and CloudNativePG rows' engines are served by their provider packages, as a deployment
     // bundles them.

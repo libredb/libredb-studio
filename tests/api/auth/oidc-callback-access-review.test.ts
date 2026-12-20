@@ -149,7 +149,7 @@ const auditLines = () =>
     }
   });
 
-describe("with the access review on", () => {
+describe("control 1.12: with the access review on", () => {
   test("a Rancher local user without a groups claim signs in as a user, with an empty groups record", async () => {
     const response = await signIn();
     expect(response.headers.get("location")).toBe("https://studio.example.com/");

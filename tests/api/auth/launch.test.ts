@@ -118,7 +118,7 @@ afterEach(() => {
   }
 });
 
-describe("POST /api/auth/launch configuration", () => {
+describe("control 1.9: POST /api/auth/launch configuration", () => {
   test("answers 404 while launch sign-in is off, before any budget or audit", async () => {
     delete process.env.LAUNCH_TOKEN_SECRET;
     const response = await send({ token: await mint() }, freshAddress());

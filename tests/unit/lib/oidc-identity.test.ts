@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { comparableIssuer, emailDomainOf, isEmailDomainAllowed, oidcUsername } from "@/lib/oidc-identity";
 
-describe("comparableIssuer", () => {
+describe("control 1.11: comparableIssuer", () => {
   test("drops one trailing slash and normalizes the host, and is null for a value that is not a URL", () => {
     expect(comparableIssuer("https://IdP.example.test/")).toBe("https://idp.example.test");
     expect(comparableIssuer("https://idp.example.test/realms/libredb")).toBe("https://idp.example.test/realms/libredb");

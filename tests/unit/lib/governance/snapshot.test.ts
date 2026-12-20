@@ -206,7 +206,7 @@ const failure = () => {
   return failed;
 };
 
-describe("one load", () => {
+describe("control 1.10: one load", () => {
   test("one load issues exactly the manifest's snapshot statements inside one REPEATABLE READ READ ONLY transaction", async () => {
     serve({ connections: [connectionRow("orders")], grants: [grantRow("alice", "orders", "read")] });
 

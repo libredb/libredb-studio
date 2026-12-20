@@ -79,7 +79,7 @@ function recordFetch(): FetchRecorder {
   };
 }
 
-describe("registration options", () => {
+describe("control 1.8: registration options", () => {
   test("registration options require a discoverable credential and user verification, offer EdDSA, ES256 and RS256, and time out after 300 seconds", async () => {
     const challenge = challengeOf(1);
     const excluded = isoBase64URL.fromBuffer(new Uint8Array(16).fill(9));

@@ -45,7 +45,7 @@ const config = Bun.TOML.parse(raw) as {
 };
 const allowlists = config.allowlists ?? [];
 
-describe(".gitleaks.toml", () => {
+describe("control 2.1: .gitleaks.toml", () => {
   test("extends gitleaks' own rule set instead of vendoring a copy", () => {
     // A vendored rule set stops moving when the pinned scanner moves, and the
     // gap is invisible: the scan still passes, it just stops looking for the

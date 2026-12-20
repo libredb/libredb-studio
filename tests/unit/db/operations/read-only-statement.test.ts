@@ -89,7 +89,7 @@ function settled<T>(promise: Promise<T>): Promise<T | unknown> {
   );
 }
 
-describe("a statement's answer held by holdReadOnlyRows", () => {
+describe("control 3.4: a statement's answer held by holdReadOnlyRows", () => {
   test("refuses an answer with more rows than the budget, in the row sentence every provider uses", async () => {
     const { provider } = providerAnswering(async () => answer([{ id: 1 }, { id: 2 }, { id: 3 }]));
     const error = await settled(

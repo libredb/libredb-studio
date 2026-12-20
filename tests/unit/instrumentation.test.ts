@@ -124,7 +124,7 @@ async function waitFor(cond: () => boolean, timeoutMs = 3000): Promise<void> {
   }
 }
 
-describe("instrumentation register()", () => {
+describe("control 0.6: instrumentation register()", () => {
   let orig: Record<string, string | undefined>;
   let tmpDir: string;
   /**

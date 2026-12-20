@@ -34,7 +34,7 @@ async function readViolations(page: Page): Promise<Violation[]> {
   return await page.evaluate(() => (window as unknown as { __cspViolations: Violation[] }).__cspViolations);
 }
 
-test.describe("Content-Security-Policy against the real asset surface", () => {
+test.describe("control 1.1: Content-Security-Policy against the real asset surface", () => {
   // Login, the async SQLite seed, Monaco, the ELK layout and two snapdom captures.
   test.describe.configure({ timeout: 240_000 });
 

@@ -282,7 +282,7 @@ afterAll(() => {
 const ROUTES = Object.keys(handlers);
 const OPEN_TO_EVERY_ROLE = ROUTES.filter((route) => !ADMIN_ONLY.has(route));
 
-describe("each handle-opening route passes the posture the session and the connection decide", () => {
+describe("control 3.17: each handle-opening route passes the posture the session and the connection decide", () => {
   test.each(OPEN_TO_EVERY_ROLE)("%s: a user's inline LibreDB connection is denied file access", async (route) => {
     role = "user";
     expect(await postureFrom(route, INLINE)).toEqual({ allowExternalFileAccess: false });

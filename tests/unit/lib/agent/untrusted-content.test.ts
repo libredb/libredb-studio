@@ -40,7 +40,7 @@ function bodyOf(fenced: string): string {
   return fenced.slice(start, end);
 }
 
-describe("fenceUntrustedContent — the envelope", () => {
+describe("control 3.43: fenceUntrustedContent, the envelope", () => {
   test("carries both markers and puts the content between them", () => {
     const fenced = fenceUntrustedContent("orders\ncustomers", source);
 

@@ -336,7 +336,7 @@ function constructed(className: string, where: (file: { file: string }) => boole
   return FILES.filter(where).flatMap(({ census }) => census.constructions.get(className) ?? []);
 }
 
-describe("who wrote a refusal", () => {
+describe("control 3.43: who wrote a refusal", () => {
   test("the scan finds a construction and not a comment naming one", () => {
     const planted = [
       "// new ExecutionProfileError('x', 'UNSUPPORTED_PROFILE')",

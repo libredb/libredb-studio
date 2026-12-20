@@ -13,7 +13,7 @@ import { setExtraCaCerts } from "../../../helpers/extra-ca-certs";
  * material, for the providers whose TLS library does not read Node's store (FND-2 slice 4). The first read decides for
  * the life of the process, as Node's own read at start does.
  */
-describe("the trust material, read once per process from the file NODE_EXTRA_CA_CERTS names (FND-2 slice 4)", () => {
+describe("control 3.44: the trust material, read once per process from the file NODE_EXTRA_CA_CERTS names (FND-2 slice 4)", () => {
   const original = process.env.NODE_EXTRA_CA_CERTS;
   const slot = Symbol.for("libredb-studio.trust-material");
   let dir: string;

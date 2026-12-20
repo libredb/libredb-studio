@@ -98,7 +98,7 @@ const CANARIES = [
   "CANARY-SNOWFLAKE-PASSPHRASE",
 ];
 
-describe("the classification is exhaustive by construction", () => {
+describe("control 3.1: the classification is exhaustive by construction", () => {
   // These three assertions are a tripwire, not the mechanism. The MECHANISM is that each map is
   // typed Record<keyof T, FieldClass>, so a new interface field breaks `bun run typecheck` before
   // any test runs. What these pin is the opposite direction: a field DELETED from the map (or a

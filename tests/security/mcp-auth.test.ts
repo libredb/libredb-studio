@@ -88,7 +88,7 @@ const expectChallenge = async (response: Response, description: string) => {
   expect(await response.json()).toEqual({ error: "invalid_token", error_description: description });
 };
 
-describe("through proxy(), a request to /api/mcp", () => {
+describe("control 0.3: through proxy(), a request to /api/mcp", () => {
   test("without Authorization gets 401, the challenge, a JSON body and no Location", async () => {
     await expectChallenge(await proxy(mcpRequest("POST")), "Missing Authorization header");
   });
@@ -200,7 +200,7 @@ describe("through proxy(), the rest of the application", () => {
   });
 });
 
-describe("through proxy(), a refusal on /api/mcp is audited", () => {
+describe("control 1.4: through proxy(), a refusal on /api/mcp is audited", () => {
   test("a forged bearer writes one line: anonymous, mcp_token_invalid, POST /api/mcp", async () => {
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {

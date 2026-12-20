@@ -188,7 +188,7 @@ function createDefaultParams(overrides?: Record<string, unknown>) {
 // =============================================================================
 let addToHistorySpy: ReturnType<typeof spyOn>;
 
-describe("useQueryExecution", () => {
+describe("control 3.47: useQueryExecution", () => {
   beforeEach(() => {
     mockToastSuccess.mockClear();
     mockToastError.mockClear();

@@ -95,7 +95,7 @@ const CUSTOM: DatabaseConnection = {
   createdAt: new Date("2026-10-15T00:00:00Z"),
 };
 
-describe("POST /api/db/disconnect", () => {
+describe("control 0.9: POST /api/db/disconnect", () => {
   test("returns 400 when the body names no connection", async () => {
     const req = createMockRequest("/api/db/disconnect", {
       method: "POST",

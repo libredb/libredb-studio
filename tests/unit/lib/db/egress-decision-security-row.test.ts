@@ -18,7 +18,7 @@ const GUARD_BULLET = LIMITS.slice(
   LIMITS.indexOf("- **Browser `localStorage` holds"),
 );
 
-describe("control 0.6 names the egress decision", () => {
+describe("control 0.6: the posture page names the egress decision", () => {
   test.each([
     "src/lib/db/egress-decision.ts",
     "src/lib/config/egress-preflight.ts",

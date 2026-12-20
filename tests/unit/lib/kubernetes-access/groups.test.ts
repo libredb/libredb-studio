@@ -30,7 +30,7 @@ afterEach(() => {
   delete process.env.AUTH_SESSION_TTL_SECONDS;
 });
 
-describe("the groups claim", () => {
+describe("control 1.12: the groups claim", () => {
   test("absent or null is an empty list, as Rancher sends a user without group principals", () => {
     expect(readGroupsClaim({ sub: "u-rjs2h" })).toEqual({ ok: true, groups: [] });
     expect(readGroupsClaim({ sub: "u-rjs2h", groups: null })).toEqual({ ok: true, groups: [] });

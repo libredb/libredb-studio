@@ -292,7 +292,7 @@ function importedNames(file: SourceText): string[] {
   });
 }
 
-describe("the claim record readers", () => {
+describe("control 3.49: the claim record readers", () => {
   test("only the grant reader imports the grant register, and the scan finds each way a module could import it", () => {
     const files = [...sourceFiles("src"), ...sourceFiles("vscode-extension/src")];
 

@@ -110,7 +110,7 @@ function corpusTexts(): string[] {
   return [...requests, ...GRAMMAR_REFUSED, ...NOT_PLAIN];
 }
 
-describe("the console-route reader", () => {
+describe("control 3.47: the console-route reader", () => {
   test("a declared console-route reader answers each route's class, and unreadable text asks", () => {
     const reader = consoleRouteReader(CONSOLE_ROUTE_MONACO_ID, CONSOLE_ROUTE_DATA);
     for (const [text, klass] of CLASSED) {

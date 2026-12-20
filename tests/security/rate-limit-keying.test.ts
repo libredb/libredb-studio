@@ -34,7 +34,7 @@ afterEach(() => {
   }
 });
 
-describe("an attacker rotating X-Forwarded-For", () => {
+describe("control 1.2: an attacker rotating X-Forwarded-For", () => {
   test("earns a fresh client bucket every time, which is why it is not the only bucket", () => {
     process.env.RATE_LIMIT_LOGIN_MAX = "2";
 

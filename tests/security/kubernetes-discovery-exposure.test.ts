@@ -245,7 +245,7 @@ afterAll(async () => {
 
 const deps = { now: () => T0, fileSeedIds: async () => new Set<string>() };
 
-describe("Kubernetes discovery exposure", () => {
+describe("control 3.32, 3.33, 3.34, 3.35: Kubernetes discovery exposure", () => {
   test("no reserved or key-bearing Secret is requested, whatever the resource says (row 3.32)", () => {
     const requested = api.seen
       .map((seen) => seen.path)

@@ -124,7 +124,7 @@ const { POST } = await import("@/app/api/ai/query-safety/route");
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-describe("POST /api/ai/query-safety", () => {
+describe("control 0.11: POST /api/ai/query-safety", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockCreateLLMProvider.mockClear();

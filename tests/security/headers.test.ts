@@ -14,7 +14,7 @@ import { HSTS_MAX_AGE_SECONDS, securityHeaders, studioCspDirectives } from "@/li
 /** Sources that cannot name a foreign host. */
 const LOCAL_SOURCES = new Set(["'self'", "'none'", "'unsafe-inline'", "data:", "blob:"]);
 
-describe("studioCspDirectives", () => {
+describe("control 1.1: studioCspDirectives", () => {
   test("admits no source that could name an origin the operator does not control", () => {
     for (const [directive, sources] of Object.entries(studioCspDirectives())) {
       for (const source of sources) {

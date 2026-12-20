@@ -95,7 +95,7 @@ async function hosts(caller: McpCaller): Promise<(string | undefined)[]> {
   return visible.map((connection) => connection.host);
 }
 
-describe("an MCP token and another user's ticked connection", () => {
+describe("control 1.16: an MCP token and another user's ticked connection", () => {
   test.each(["user", "admin"] as const)("another user's token, of role %s, never lists or opens it", async (role) => {
     await store("ada@example.com", [pg("c1", "ada-db")]);
 

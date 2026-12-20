@@ -196,7 +196,7 @@ const packings = (snapshot: AgentContextSnapshot): readonly string[] => [
   packOperationsInventory(snapshot, RELAYED_BY),
 ];
 
-describe("a kind whose names are withheld", () => {
+describe("control 3.43: a kind whose names are withheld", () => {
   test("is counted and never listed, and its names reach neither the capture nor either packing", async () => {
     const { snapshot, harness } = await captured();
 

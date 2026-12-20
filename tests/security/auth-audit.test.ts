@@ -89,7 +89,7 @@ beforeEach(() => {
   mockDiscoverProvider.mockImplementation(async () => "mock-config");
 });
 
-describe("logout", () => {
+describe("control 1.4: logout", () => {
   test("records the identity that was destroyed, not an anonymous one", async () => {
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {

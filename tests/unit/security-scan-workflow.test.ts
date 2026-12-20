@@ -96,7 +96,7 @@ function imageArgument(block: string): string | undefined {
 
 const PINNED_IMAGE_ARG = /^"?\$(TRIVY_IMAGE|GITLEAKS_IMAGE)"?$/;
 
-describe("security-scan.yml wiring", () => {
+describe("control 2.1: security-scan.yml wiring", () => {
   test("runs on pull requests, on main, on a schedule and on demand", () => {
     // The four together are the control: pull requests get the deterministic
     // scan, main and the cron get the gate, dispatch is how a maintainer

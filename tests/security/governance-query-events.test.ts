@@ -78,7 +78,7 @@ function leakyInput(engine: string, statement: string): QueryEventInput {
   } as QueryEventInput;
 }
 
-describe("query event capture", () => {
+describe("control 3.24: query event capture", () => {
   test("no capture mode stores a bind parameter value, a result row or a password literal", () => {
     for (const statementCapture of CAPTURES) {
       const policy: QueryEventPolicy = { statementCapture, maxStatementBytes: 4096 };

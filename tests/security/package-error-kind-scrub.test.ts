@@ -149,7 +149,7 @@ async function post(
 const sentence = (call: string, code: string) =>
   `The provider package's ${call} failed (${code}); the server's log holds its words.`;
 
-describe("every word a package's error kind carries to a client passes core's scrub", () => {
+describe("control 3.43: every word a package's error kind carries to a client passes core's scrub", () => {
   test("every word a package's error kind carries to a client, a key or name it chose included, passes core's scrub on route answers, refusals and warnings", async () => {
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);

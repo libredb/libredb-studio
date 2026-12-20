@@ -47,7 +47,7 @@ const TWO = "\u00e9"; // 2 bytes in UTF-8
 const THREE = "\u20ac"; // 3 bytes
 const FOUR = "\u{10348}"; // 4 bytes, a surrogate pair in UTF-16
 
-describe("the constants", () => {
+describe("control 3.43: the constants", () => {
   test("carry the bounds and the notice the design fixes", () => {
     expect([MCP_RESULT_CAP_BYTES, MCP_PROVIDER_ROW_CAP, MCP_PROVIDER_BYTE_CAP]).toEqual([32_768, 1_000, 1_048_576]);
     expect(MCP_ENGINE_MESSAGE_CAP_BYTES).toBe(4_096);

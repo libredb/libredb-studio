@@ -30,7 +30,7 @@ beforeEach(() => {
   recorded.length = 0;
 });
 
-describe("queryEventRequest", () => {
+describe("control 3.43: queryEventRequest", () => {
   test("names the session's subject, username and role, and the client address", () => {
     expect(request).toEqual({
       source: "editor",

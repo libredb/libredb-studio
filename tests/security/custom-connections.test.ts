@@ -209,7 +209,7 @@ afterAll(() => {
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a connection the caller supplied", () => {
+describe("control 0.7: with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a connection the caller supplied", () => {
   beforeEach(() => {
     clearRateLimitState();
     process.env.ALLOW_CUSTOM_CONNECTIONS = "false";

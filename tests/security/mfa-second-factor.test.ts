@@ -58,7 +58,7 @@ async function read(res: Response): Promise<LoginBody> {
   return (await res.json()) as LoginBody;
 }
 
-describe("control 1.6 — a password alone does not open a TOTP-protected account", () => {
+describe("control 1.6: a password alone does not open a TOTP-protected account", () => {
   const ENV_KEYS = ["ADMIN_PASSWORD", "USER_PASSWORD", "ADMIN_TOTP_SECRET", "USER_TOTP_SECRET"] as const;
   const snapshot: Record<string, string | undefined> = {};
   let nowSpy: ReturnType<typeof spyOn<DateConstructor, "now">>;

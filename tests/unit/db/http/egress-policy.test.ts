@@ -19,7 +19,7 @@ afterEach(() => {
   setEgressFlag(original);
 });
 
-describe("opt-in HTTP database destination policy", () => {
+describe("control 0.6: opt-in HTTP database destination policy", () => {
   test.each([
     ["loopback", "127.0.0.1"],
     ["other loopback", "127.4.5.6"],

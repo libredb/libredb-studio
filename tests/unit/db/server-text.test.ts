@@ -21,7 +21,7 @@ const base64At = (value: string, offset: 1 | 2) =>
     .slice(offset === 1 ? 2 : 3);
 const hex = (length: number) => crypto.randomUUID().replace(/-/g, "").slice(0, length);
 
-describe("secretForms", () => {
+describe("control 3.43: secretForms", () => {
   test("lists the secret, its base64 at each byte offset without padding, and its URI-encoded form", () => {
     const secret = `${hex(8)}"<&\u00e9/\\${hex(8)}`;
     expect(secretForms([secret])).toEqual([

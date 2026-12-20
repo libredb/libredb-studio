@@ -128,7 +128,7 @@ function firstArgument(source: string, open: number): string {
   throw new Error("unbalanced call");
 }
 
-describe("every module that touches a cookie store takes the cookie's name from its scope", () => {
+describe("control 1.13: every module that touches a cookie store takes the cookie's name from its scope", () => {
   test("the guard sees every cookie API, under any variable name", () => {
     for (const source of [
       "const res = NextResponse.next(); res.cookies.set('x', '1');",

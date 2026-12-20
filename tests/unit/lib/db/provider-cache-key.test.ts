@@ -85,7 +85,7 @@ describe("providerCacheKey frames the read-only mode (#1089)", () => {
  * record grants it since DuckDB moved into its provider package, so LibreDB's installed record is crafted to (`READS`),
  * and every other record reads none.
  */
-describe("providerCacheKey frames the file-access posture of an engine that reads one, and only its", () => {
+describe("control 3.17: providerCacheKey frames the file-access posture of an engine that reads one, and only its", () => {
   const store: DatabaseConnection = {
     id: "store",
     name: "Store",
@@ -327,7 +327,7 @@ describe("providerCacheKey frames every public field that decides who a connecti
  * Each package declares its field with the cache key role, so each still moves its engine's key, framed among the
  * declared fields, and its former fixed place keeps the empty text.
  */
-describe("providerCacheKey frames the sign-in method, the location, the region, the namespace list and the authentication database their engines declare (#3309)", () => {
+describe("control 3.40: providerCacheKey frames the sign-in method, the location, the region, the namespace list and the authentication database their engines declare (#3309)", () => {
   const MOVED = servingCommittedPackages(
     "provider-snowflake",
     "provider-bigquery",
@@ -459,7 +459,7 @@ describe("providerCacheKey frames the literal-mode seed-file marker", () => {
  * was. An engine granted a single-writer file, one handle per file, leaves the owner out, because a provider per
  * user would be a second handle on the file.
  */
-describe("providerCacheKey frames the owner of a per-user provider", () => {
+describe("control 0.9: providerCacheKey frames the owner of a per-user provider", () => {
   const libredb: DatabaseConnection = {
     id: "store",
     name: "Store",

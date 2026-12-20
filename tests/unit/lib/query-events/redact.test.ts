@@ -202,7 +202,7 @@ function cheapestOfThree(probe: () => void): number {
   return elapsed;
 }
 
-describe("redactStatement", () => {
+describe("control 3.24: redactStatement", () => {
   test("every redaction vector produces its redacted text and fingerprint", () => {
     const produced = VECTORS.map((vector) => ({ name: vector.name, ...redactStatement(vector.input, vector.engine) }));
     const pinned = VECTORS.map((vector) => ({

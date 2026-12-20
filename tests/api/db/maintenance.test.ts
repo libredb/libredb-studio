@@ -240,7 +240,7 @@ async function freshState(): Promise<void> {
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/db/maintenance", () => {
+describe("control 3.43: POST /api/db/maintenance", () => {
   beforeEach(freshState);
 
   test.each<[string, string]>([

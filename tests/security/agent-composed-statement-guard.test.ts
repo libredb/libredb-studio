@@ -60,7 +60,7 @@ function twoStatementProbe(): PlantedSqlOverlay {
   return { ...planted, marker };
 }
 
-describe("a composed statistics statement the statement guard refuses", () => {
+describe("control 3.4, 3.5: a composed statistics statement the statement guard refuses", () => {
   test("under the operations profile a statistics availability probe the guard refuses is never sent, and is audited with no statement text", async () => {
     const planted = twoStatementProbe();
     await withCatalog(planted.catalog, async () => {

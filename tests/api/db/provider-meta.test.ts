@@ -76,7 +76,7 @@ const validConnection = {
 };
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/db/provider-meta", () => {
+describe("control 3.43: POST /api/db/provider-meta", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetSession.mockClear();

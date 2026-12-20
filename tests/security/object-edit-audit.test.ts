@@ -52,7 +52,7 @@ import {
  * because `mock.module()` is process-wide and two copies of one route-mock stack drift in the
  * direction that makes both suites pass (D69).
  */
-describe("object edit apply: the audited write (control 3.6)", () => {
+describe("control 3.6: object edit apply: the audited write (control 3.6)", () => {
   beforeEach(resetHarness);
 
   test("every apply emits exactly two events sharing one correlation id", async () => {

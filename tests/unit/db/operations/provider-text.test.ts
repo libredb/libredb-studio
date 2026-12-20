@@ -124,7 +124,7 @@ const generatedJwt = () =>
 const providerPaths = () => secretPaths().filter((path) => !path.startsWith("sshTunnel."));
 const tunnelPaths = () => secretPaths().filter((path) => path.startsWith("sshTunnel."));
 
-describe("providerTextScrub", () => {
+describe("control 3.43: providerTextScrub", () => {
   test.each(providerPaths().flatMap((path) => (["profiled", "any"] as const).map((reach) => [path, reach] as const)))(
     "withholds a text holding the value of any secret-class field a provider receives: %s (%s)",
     (path, reach) => {

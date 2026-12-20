@@ -55,7 +55,7 @@ function makeRequest(url = "http://localhost:3000/api/auth/logout") {
 }
 
 // ─── Tests (local auth mode) ────────────────────────────────────────────────
-describe("POST /api/auth/logout (local)", () => {
+describe("control 1.11: POST /api/auth/logout (local)", () => {
   beforeEach(() => {
     mockLogout.mockClear();
     mockBuildLogoutUrl.mockClear();

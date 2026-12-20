@@ -92,7 +92,7 @@ async function failsClosed(code: string, run: () => Promise<string>): Promise<vo
   }
 }
 
-describe("the scope", () => {
+describe("control 3.27: the scope", () => {
   test("Studio asks for exactly user:info user:check-access, whatever other variables say", async () => {
     process.env.OIDC_SCOPE = "openid profile user:full";
     process.env.OPENSHIFT_SCOPE = "user:full";
@@ -291,7 +291,7 @@ describe("the redirect URI", () => {
   });
 });
 
-describe("no role or record from groups, headers or cookie fields", () => {
+describe("control 3.30: no role or record from groups, headers or cookie fields", () => {
   test("groups on users/~, forged group headers and a groups cookie field change nothing and are recorded nowhere", async () => {
     cluster.user = { ...cluster.user, groups: ["system:cluster-admins", "admins"] };
     const live = await new SignJWT({ role: "user", username: "dev-a", groups: ["system:cluster-admins"] })

@@ -42,7 +42,7 @@ async function present(session: UserPayload): Promise<void> {
   cookieJar.set("auth-token", { value: await signJWT(session) });
 }
 
-describe("a cookie session from before the upgrade", () => {
+describe("control 1.14: a cookie session from before the upgrade", () => {
   const OLD: UserPayload = { role: "user", username: KEY, idpSubject: "s1", idpIssuer: ISSUER };
 
   test("is signed out once, reads nothing meanwhile, and the next sign-in's session holds", async () => {
