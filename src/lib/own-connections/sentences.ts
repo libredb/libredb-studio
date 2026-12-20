@@ -174,7 +174,7 @@ export const SEED_CONNECTION_AI_ACCESS_SENTENCE =
 
 /** What the AI access panel says in place of the agent credential fields of an engine that takes none. */
 export function ownNoAgentCredentialSentence(engineLabel: string): string {
-  return `${engineLabel} takes no agent credential: a read of this connection runs under its own login, where ${engineLabel} accepts that login as read-only.`;
+  return `${engineLabel} takes no agent credential: any read of this connection runs under its own login, where ${engineLabel} accepts that login as read-only.`;
 }
 
 /**

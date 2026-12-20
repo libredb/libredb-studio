@@ -226,7 +226,7 @@ describe("the connection dialog's AI access panel", () => {
 
   test("says an engine that takes no agent credential reads under the connection's own login, claiming no read", () => {
     expect(ownNoAgentCredentialSentence("Acme")).toBe(
-      "Acme takes no agent credential: a read of this connection runs under its own login, where Acme accepts that login as read-only.",
+      "Acme takes no agent credential: any read of this connection runs under its own login, where Acme accepts that login as read-only.",
     );
   });
 
