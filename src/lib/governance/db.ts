@@ -19,7 +19,7 @@ import { logger } from "@/lib/logger";
 import { pgSslConfig } from "@/lib/pg-ssl";
 import { governancePostgresUrl } from "./config";
 
-/** The pool options docs/GOVERNANCE.md#snapshot-protocol states, beside the URL and its TLS setting. */
+/** The pool options docs/GOVERNANCE.md#operating-notes states, beside the URL and its TLS setting. */
 const POOL_OPTIONS = {
   max: 4,
   connectionTimeoutMillis: 5000,

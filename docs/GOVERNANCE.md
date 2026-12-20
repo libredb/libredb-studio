@@ -34,7 +34,7 @@ With it set, Studio runs in governance mode, and the governance source is its on
 
 ## Conformance files
 
-Every release tag carries three files, and a control plane vendors all three from one tag and records the SHA-256 of each file's bytes itself; Studio publishes no checksum files:
+Every release tag carries three files, and a control plane vendors all three from one tag and records the SHA-256 of each file's bytes itself; Studio publishes no checksum files for them:
 
 | File | What it is |
 | --- | --- |
@@ -45,7 +45,7 @@ Every release tag carries three files, and a control plane vendors all three fro
 A control plane never edits a vendored file; it vendors a newer release instead.
 The manifest is generated from `src/lib/governance/contract.ts`, `src/lib/governance/settings-registry.ts` and the engine catalog of the bundled provider packages (`src/lib/governance/engine-catalog.ts`) with `bun scripts/generate-governance-manifest.ts --write`, and Studio's unit tests fail when the checked-in file differs from what the code builds by a single byte.
 
-With these files a control plane checks after its migrations that every object exists with the listed kind, columns, base types, nullability, CHECK value sets and grants, runs every listed statement as `libredb_studio` with its sample parameters, generates its settings allowlist from the registry, builds each engine's connection form from the [engine catalog](#engine-catalog) so Studio never skips a connection it created, and reproduces every envelope of the vectors byte for byte with its own sealer.
+With these files a control plane checks after its migrations that every object exists with the listed kind, columns, base types, nullability, CHECK value sets and grants, runs every listed statement as `libredb_studio` with its sample parameters, generates its settings allowlist from the registry, builds each engine's connection form from the [engine catalog](#engine-catalog) so Studio never skips a connection the control plane created, and reproduces every envelope of the vectors byte for byte with its own sealer.
 
 An installer pairs a control plane only with the Studio release whose files that control plane vendored.
 Studio's CI holds Studio to the same manifest with `tests/live/governance-live-check.ts`.
@@ -371,7 +371,7 @@ How an instance keeps its snapshot current:
 
 - Studio starts its first load when the server starts, without delaying the start, so data routes answer 503 `GOVERNANCE_UNAVAILABLE` until that load succeeds.
 - It loads again whenever the snapshot reaches the age `GOVERNANCE_REFRESH_MS`, and every 4 to 6 seconds while it has no snapshot or one older than that, whether or not any request arrives.
-- One load runs at a time: a load asked for while another is under way, such as by the readiness probe, joins that load instead of starting a second one.
+- One load runs at a time: a load the refresher asks for while another is under way joins that load, and a change notification that arrives while a load runs gets a load of its own after that one.
 - A snapshot's age counts from the moment its load started, so its data is never older than its age says.
 - A load that finds the schema, an object or a column missing, or a privilege of Studio's role missing, makes the state `misconfigured` at once, even when the snapshot in use is recent, and data routes answer 503 until a load succeeds.
   The message of that failure, in the log and in the [admin status](#admin-status)'s `lastError`, names the object Studio read, then the server's message and SQLSTATE, such as `bridge.grants_v1: permission denied for view grants_v1 (SQLSTATE 42501)`.
@@ -700,14 +700,14 @@ A later version adds `agent`, `agent-handover` and `mcp` once the agent and MCP 
 
 The rows of one interactive transaction share `transaction_id`, a UUID Studio generates when `BEGIN` succeeds.
 `BEGIN` and the transaction status record nothing, and each statement request records one `open` row with the text submitted, with `status` `error` when it failed.
-Exactly one terminal row ends a transaction, with `statement_type` `OTHER`:
+Exactly one terminal row ends a transaction; its `statement_type` is `OTHER`, except on the row that carries a statement's own text, which has that statement's type:
 
 | `transaction_outcome` | `statement` | `status` | Cause |
 | --- | --- | --- | --- |
 | `committed` | `COMMIT` | `success` | The person's commit. |
 | `rolled-back` | `ROLLBACK` | `success` | The person's rollback. |
 | `rolled-back` | `ROLLBACK` | `success`, or `error` when Studio could not confirm the rollback | Studio's own rollback after the grant level or credential under the transaction changed (409 `TRANSACTION_CREDENTIAL_CHANGED`). |
-| `rolled-back` | `ROLLBACK` | `success` | A reload took the grant away and closed the person's providers. |
+| `rolled-back` | `ROLLBACK` | `success` | A reload took the grant away or changed it, and closed the person's providers. |
 | `rolled-back` | `COMMIT` | `error` | A `COMMIT` failed, the transaction ended, and the `COMMIT` cannot have reached the database. |
 | `rolled-back` | `ROLLBACK` | `error` | A `ROLLBACK` failed and the transaction ended with it. |
 | `rolled-back` | the statement's own text | `error` | A statement failed and left no transaction open: a typed `COMMIT` the server ended in failure, or a statement answered 503 `TRANSACTION_LOST` because the transaction's database session ended. |
@@ -718,7 +718,7 @@ Exactly one terminal row ends a transaction, with `statement_type` `OTHER`:
 | `unknown` | `COMMIT` | `error` | A `COMMIT` failed after it may have reached the database and left no transaction: the database may have committed it or rolled it back, so check the data before the work runs again. |
 | `unknown` | NULL | `success` | A statement or script the person ran answered, after its `open` row, and left no transaction open: it may have ended the transaction itself, a typed `COMMIT` or `ROLLBACK` or an implicit commit, or the driver's five-minute limit may have ended it while the statement ran. |
 
-A `COMMIT` Studio stopped waiting for may have committed, so after such a call neither `timed-out` nor `rolled-back` is claimed: any other end Studio sees in that state, its own rollbacks included, is recorded `unknown` too.
+A `COMMIT` Studio stopped waiting for may have committed, so after such a call neither `timed-out` nor `rolled-back` is claimed: any other end Studio sees in that state is recorded `unknown` too, Studio's own rollback included when it found no transaction or could not be confirmed.
 A reload's close that fails records nothing and keeps the transaction's record, because the transaction may still be open, and is logged as `Governance teardown failed` with `transactionOutcome` `unknown`; the path that later sees the transaction end records its row.
 
 The other rules of a transaction's rows:
@@ -739,7 +739,7 @@ How the editor and a multi-statement run record:
   A run stops at its first failing unit, so the units after it leave no row.
 - A request for a well-formed `seed:` id that Studio refuses before anything runs records one `refused` event with the refusal's API code in `error_code`.
   For a connection the caller holds no grant on, or while the snapshot cannot be served, `engine` and `access_level` are NULL.
-  A refusal of the admission gate, an object edit's apply and a maintenance action included, records one `refused` row with its route's source, the connection's engine and access level, and `error_code` `AUDIT_UNAVAILABLE`.
+  A refusal of the admission gate, an object edit's apply and a maintenance action included, records one `refused` row with its route's source, the connection's engine and access level, and `error_code` `AUDIT_UNAVAILABLE`; an interactive transaction's `BEGIN`, statement, `COMMIT` or `ROLLBACK` the gate refuses records none.
 - A request Studio rejects as malformed, such as one without a statement or a plan request for a statement the engine cannot explain, leaves no row, because nothing ran.
 - `error_code` of a failed statement is the SQLSTATE or the driver's code, else Studio's API code for the error, such as `QUERY_ERROR`, cut to 64 characters, in every mode.
 - Catalog and metadata reads, schema browsing, monitoring, health checks and pool statistics are not query events.
