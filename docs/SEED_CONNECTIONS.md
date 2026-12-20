@@ -432,7 +432,7 @@ Studio can list the databases a CapRover server runs as managed connections for 
 An exporter reads the Docker socket and writes a file, the export, and Studio turns every database it recognises there into a connection.
 It is off unless `SEED_DISCOVERY_PATH` names the export inside Studio's container, and always off in [governance mode](#governance-mode).
 The template `deploy/caprover/libredb-studio-autoconnect.yml` sets it up, and [`deploy/caprover/README.md`](../deploy/caprover/README.md#auto-connect-variant) describes it and how to add discovery to an existing install.
-What the Docker socket costs is in [SECURITY.md](./SECURITY.md#known-limits).
+What the Docker socket costs is in [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#known-limits).
 
 ### The exporter
 
@@ -587,6 +587,9 @@ The exporter checks each row in this order, and the first failure is the row's p
 
 A Secret belongs to its resource when it carries an ownerReference to the resource or the owner label its kind declares, or, for a Secret the resource's author supplies, is tied to nothing.
 Without that rule, whoever may create a resource in a discovered namespace could name another workload's Secret and have its credentials sent to a Service of their choosing.
+The rule proves less than ownership: an untied `kubernetes.io/basic-auth` Secret of another workload in the same namespace passes it, so discover only namespaces whose editors may already read each other's Secrets, which the built-in `edit` role allows.
+The Service check is no boundary on its own either: an editor may forge a Service's controller ownerReference, may write a selector-less Service's endpoints on a cluster upgraded from before Kubernetes 1.22 or through a database pod's ServiceAccount, and a Service with a selector routes to any pod of the namespace that carries its labels.
+An egress NetworkPolicy that limits Studio's pod to the discovered namespaces is the network control for the Service check.
 
 A 403, a 404 for a missing CRD, a list over 16 MiB a page or over 100 pages of 10 (more than 1000 resources of one kind), or more than 4096 reserved names withdraws that one namespace as `forbidden`, `crd_missing` or `limit_exceeded`, and the others are exported.
 Any other failure, such as an unreachable API server, a 401 or a 5xx, fails the scan, and the export keeps its last good scan.
@@ -599,7 +602,7 @@ It never logs a value, and a setting it cannot honour stops it at start with exi
 RBAC cannot narrow `get secrets` by name, and resource editors choose part of every per-user Secret name, so the exporter never requests a Secret whose name is reserved for an operator's key material or internal credentials.
 Each kind declares the names it reserves: spec fields that name such a Secret, whole names and suffixes, and the exporter reserves the union over every kind it discovers.
 Only the listed kinds reserve, so discover every operator kind that runs in a discovered namespace.
-A Secret that some other field names and that is tied to nothing passes the ownership rule, which is a [known limit](./SECURITY.md#known-limits).
+A Secret that some other field names and that is tied to nothing passes the ownership rule, which is a [known limit](./SECURITY_CONTROLS.md#known-limits).
 Because every page is listed before any Secret is requested, an editor of any listed resource can withdraw another row of the namespace by naming its Secret in such a field; the row's reason names that resource, so an admin can find it.
 
 ### What every Kubernetes-discovered connection gets
@@ -612,6 +615,7 @@ Because every page is listed before any Secret is requested, an editor of any li
 
 The link `/?connection=seed%3A<id>` opens one ([Linking to a connection](#linking-to-a-connection)).
 Two rows that map to one id are both left out, because list order, which the namespaces' editors control, would otherwise pick the winner.
+A TLS mode that is on does not verify the server's certificate, because an operator's CA Secret can also hold the CA's private key, which the exporter never reads; a kind that declares a TLS switch field (`tlsField`) connects with TLS only while its resource turns that switch on.
 `SEED_KUBERNETES_DISCOVERY_CLUSTER_DOMAIN`, `cluster.local` by default and `discovery.kubernetes.clusterDomain` in the chart, is the domain every host ends in; a value that is not a DNS name, or whose first label is `svc`, lists no discovered database and reports each as skipped.
 
 ### Kubernetes freshness and state

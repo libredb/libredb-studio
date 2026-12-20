@@ -103,7 +103,7 @@ import { securityHeaders, type SecurityHeaderOptions } from "./src/lib/security/
  *   that branch returns allowed while the embedding document's COEP is `unsafe-none`, which nothing
  *   here sets. What stays open is the same-SITE, cross-ORIGIN case - a sibling subdomain under the
  *   operator's own registrable domain does get the cookie and can time an authenticated endpoint.
- *   That residual is stated under "Known limits" in docs/SECURITY.md rather than closed with a
+ *   That residual is stated under "Known limits" in docs/SECURITY_CONTROLS.md rather than closed with a
  *   baked constant.
  */
 

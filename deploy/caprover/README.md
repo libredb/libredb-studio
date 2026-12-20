@@ -84,7 +84,7 @@ What it adds to the plain template:
 - **Studio settings.**
   `SEED_DISCOVERY_PATH` turns the discovery source on, `SEED_CACHE_TTL_MS=5000` re-reads the export at most every 5 seconds, and both built-in samples are off, so only the CapRover databases are listed.
   Discovered connections are listed for the admin login only.
-  A non-admin handle of an engine whose grant reads the file-access posture opens with file access denied (control 3.17 in [`docs/SECURITY.md`](../../docs/SECURITY.md)); what such a handle can still read is that engine's own claim, so do not count on it to keep the export from the standard login.
+  A non-admin handle of an engine whose grant reads the file-access posture opens with file access denied (control 3.17 in [`docs/SECURITY_CONTROLS.md`](../../docs/SECURITY_CONTROLS.md)); what such a handle can still read is that engine's own claim, so do not count on it to keep the export from the standard login.
   The admin login can read it, so treat that login as holding every discovered database's password.
   Still give the standard login only to someone you trust: it reaches each connection's own database as the connection's DB user, and a connection that names a database file on the server is not limited to a directory (issue [#125](https://github.com/libredb/libredb-studio/issues/125)).
 - **Apps to skip.**

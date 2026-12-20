@@ -415,7 +415,7 @@ describe("the provider install switch is read by one module (#3539)", () => {
   });
 });
 
-// The SSH tunnel is core's (FND-2 slice 5b, docs/SECURITY.md control 3.41): core decides and opens it, and builds every
+// The SSH tunnel is core's (FND-2 slice 5b, docs/SECURITY_CONTROLS.md control 3.41): core decides and opens it, and builds every
 // provider from a copy of the connection without `sshTunnel`, the tunnel's local endpoint in `host` and `port`, its far
 // end under `TUNNEL_FAR_END`. So no provider module, and no shared module a provider
 // is built on, reads `sshTunnel`, with no exception. The scan is of direct reads and does not follow imports: core

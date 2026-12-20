@@ -87,7 +87,7 @@ bun run chart:check                                 # appVersion == package.json
 bun run readme:check                                # localized READMEs match README.md
 bun run providers:docs:check                        # provider list and README engine blocks match the manifests
 bun run models:docs:check                           # model roster block of docs/llms/README.md matches measured-profiles.json
-bun run security:check                              # docs/SECURITY.md vs the repository, both directions
+bun run security:check                              # docs/SECURITY_CONTROLS.md vs the repository, both directions
 helm lint charts/libredb-studio --strict
 make -C operator bundle && git diff --exit-code operator/   # only AFTER committing, see below
 ```

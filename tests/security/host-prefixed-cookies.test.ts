@@ -1,5 +1,5 @@
 /**
- * Host-prefixed cookie names (docs/SECURITY.md, control 1.13).
+ * Host-prefixed cookie names (docs/SECURITY_CONTROLS.md, control 1.13).
  *
  * Whenever Studio's auth cookies carry the Secure flag, every cookie Studio sets has a `__Host-` name, so a browser
  * holds it only with Secure, host-only, at Path=/ and without a Domain; every reader and deleter uses that name alone.

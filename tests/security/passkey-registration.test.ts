@@ -1,5 +1,5 @@
 /**
- * Security properties of passkey registration and management (docs/SECURITY.md, control 1.8),
+ * Security properties of passkey registration and management (docs/SECURITY_CONTROLS.md, control 1.8),
  * pinned through the real routes, the real @simplewebauthn/server and a real SQLite store.
  * Each test says in a comment what it guards; refusal reasons are read from the libredb.audit.v1 stdout line.
  */

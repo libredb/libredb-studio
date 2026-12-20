@@ -1,6 +1,14 @@
 /**
  * @file The server's confirmation gate on a run (FND-5).
  *
+ * The gate is an explicit second step, not an authorization check: whoever holds a session can ask for a token and send
+ * it back, so a token proves that the run it confirms is the one the server classified, never that a person read the
+ * dialog, and a typed value proves that the request carries the expected text, not that a person typed it. The
+ * production escalation reads the environment of the connection the request resolved, which for an inline connection,
+ * and in the VS Code extension for the person's own `libredb.connections` entry, is what the caller sent, so there it
+ * guards against a mistake and is no control. A token is accepted once per process, so behind several replicas at most
+ * once by each within its lifetime.
+ *
  * `POST /api/db/query`, `POST /api/db/multi-query` and `POST /api/db/transaction` (its `query` action) call `gateRun`
  * after their own field checks and before the admission gate and any provider, and so does the VS Code extension's
  * backend child on every `query/run` (route `vscode/query/run`, vscode-extension/ARCHITECTURE.md), each handing it the server
@@ -12,6 +20,10 @@
  * grammar (`EngineRecord.statementGrammar`, none where the declaration states no SQL text), the claims that loosen the
  * gate the record grants (`EngineRecord.grants`) and how it reads the explain claim (`EngineRecord.explainReading`),
  * every statement asked where no register row reviewed that grammar, as none can where the record holds none.
+ *
+ * The classification reads the whole submitted text on the event loop: about 0.015 ms for an ordinary statement and
+ * about 63 ms per 1,000,000 UTF-16 code units, so about 0.69 s at the largest body the routes read, measured on
+ * 2026-11-22 under Bun 1.4.4, where the same routes already spend about 1.17 s applying the row limit to that text.
  *
  * A row read on the server only (`refusesOnServer`, a row whose reader is its package's own) refuses first, in every
  * mode: once the field's shape is read, a statement its reader refuses is answered 400 with the reader's sentence and

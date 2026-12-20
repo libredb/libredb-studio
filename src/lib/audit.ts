@@ -51,8 +51,8 @@ export type AuditEventType =
    * So an `applied` event is now as wide as the write in the one way a count can make it. It still
    * says how many statements ran and never which, and it still describes one statement whose
    * effects reach past the addressed routine by the plan's own consequence list, which for this
-   * strategy is empty. `docs/SECURITY.md` control 3.6 carries both limits, and this docblock is
-   * the shipped source's copy of them: if one moves, move the other in the same commit.
+   * strategy is empty. This docblock is the one statement of both limits, which control 3.6 of
+   * docs/SECURITY_CONTROLS.md rests on.
    */
   | "object_edit"
   // Phase 1 auth events

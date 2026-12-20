@@ -215,25 +215,6 @@ describe("the OperatorHub install", () => {
   });
 });
 
-describe("the wording of docs/SECURITY.md row 3.36 and its note", () => {
-  const SECURITY = readFileSync(join(import.meta.dir, "../../docs/SECURITY.md"), "utf8");
-
-  test("its row names every cluster-wide right, the namespace read and the metrics auth reviews included", () => {
-    const row = SECURITY.split("\n").find((line) => line.startsWith("| 3.36 |")) ?? "";
-    expect(row).toContain("`get` Secrets, Services and Namespaces");
-    expect(row).toContain("token and subject access reviews");
-  });
-
-  test("its note is a paragraph of its own and states the premises the install steps check", () => {
-    expect(SECURITY).toContain("\n\n**3.36.** ");
-    const note = SECURITY.slice(SECURITY.indexOf("**3.36.** "));
-    const text = note.slice(0, note.indexOf("\n\n"));
-    expect(text).toContain("`oc adm policy who-can`");
-    expect(text).toContain("one install");
-    expect(text).toContain("`serviceAccountName`");
-  });
-});
-
 describe("the Helm install section", () => {
   test("names no cluster admin install of a team Studio", () => {
     const helm = section(readFileSync(DOC, "utf8"), "## Install with Helm");

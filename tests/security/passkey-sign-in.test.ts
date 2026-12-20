@@ -1,5 +1,5 @@
 /**
- * Security properties of passkey sign-in (docs/SECURITY.md, control 1.8), pinned through the real routes, the real
+ * Security properties of passkey sign-in (docs/SECURITY_CONTROLS.md, control 1.8), pinned through the real routes, the real
  * @simplewebauthn/server and a real SQLite store. Each test says in a comment what it guards. Every refusal is
  * read twice: the uniform 401 the caller sees, and the reason the libredb.audit.v1 stdout line records, since the
  * reason is the only place the cases differ.

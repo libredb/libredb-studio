@@ -1,6 +1,6 @@
 /**
  * Threat: one signed-in user of a governed connection reaching another user's database session through Studio's
- * shared server process (docs/SECURITY.md, control 0.9), on an engine an admitted provider package serves.
+ * shared server process (docs/SECURITY_CONTROLS.md, control 0.9), on an engine an admitted provider package serves.
  *
  * Under governance each user's requests run on a package session of their own, keyed by the session's identity
  * provider subject, so two users granted the same level on the same connection, which resolve to the same record and

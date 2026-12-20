@@ -163,7 +163,8 @@ export function DatabaseDocs({ schema, schemaContext, databaseType, capabilities
     downloadText(md, "text/markdown", "database-docs.md");
   };
 
-  // Simple markdown rendering for AI docs
+  // Simple markdown rendering for AI docs. It builds React elements and never an HTML string, so model output cannot
+  // become markup, and an edit to these rules cannot bring that sink back (control 0.1).
   const renderMarkdown = (text: string) => {
     return text.split("\n").map((line, i) => {
       if (line.startsWith("## "))

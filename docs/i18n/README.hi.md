@@ -135,7 +135,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | Sign-in | [OpenID Connect](../OIDC.md), [two-factor](../MFA.md), [passkeys](../PASSKEYS.md), [launch links](../LAUNCH.md) |
 | Connections और storage | [seed connections](../SEED_CONNECTIONS.md), [storage](../STORAGE.md), [provider सूची](../DATABASE_PROVIDERS.md) |
 | AI | [agent guide](../AGENT_GUIDE.md), [machine से बाहर क्या जाता है](../AGENT_DATA_FLOW.md), [local models](../llms/README.md), [MCP](../MCP.md) |
-| सुरक्षा | [security controls](../SECURITY.md), [vulnerability की report करना](../../SECURITY.md) |
+| सुरक्षा | [security controls](../SECURITY_CONTROLS.md), [vulnerability की report करना](../../SECURITY.md) |
 | अंदरूनी ढाँचा | [architecture](../ARCHITECTURE.md), [API](../API_DOCS.md), [provider packages](https://github.com/libredb/libredb-studio-plugins) |
 
 ## योगदान करें

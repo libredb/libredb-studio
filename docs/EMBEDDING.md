@@ -72,12 +72,20 @@ Import the package's stylesheet once, after Tailwind CSS, with the cascade layer
 
 `@libredb/studio/providers` opens connections on your server with the provider packages the package carries.
 `getOrCreateProvider(connection, options, context)` answers a cached provider for a `DatabaseConnection`, and its `listContainers`, `countObjects` and `listObjects` take the arguments of the `onObjectsFetch` methods of the same names, without the connection id.
-Without a context the provider opens with file access denied; `{ allowExternalFileAccess: true }` as the third argument grants it, which [SECURITY.md](./SECURITY.md#embedded-file-connection-boundaries) explains.
+Without a context the provider opens with file access denied; `{ allowExternalFileAccess: true }` as the third argument grants it, which [Embedded file connection boundaries](#embedded-file-connection-boundaries) explains.
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
 The first open admits the carried packages; `admitBundledProviders()` admits them on an explicit call and answers which packages it admitted and which it refused.
 `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on the provider cache, and `createLLMProvider`, `getDefaultProvider` and `resetDefaultProvider` build the AI model clients.
+
+## Embedded file connection boundaries
+
+The file a connection names under a grant that opens a local file (`opensLocalFile`) is never reserved server state or a credential file, through a filesystem alias neither, while other database files in the same directory stay usable.
+Each file a connection names in a field its engine's grant names as a host path (`hostPathFields`) passes the same check, refused by name with its field.
+Core makes these checks for every role in the package's open context, before the package's `open` is called, and hands the package the absolute paths it admitted (control 3.45 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls)).
+A connection the posture denies file access, on an engine whose grant refuses such a handle (`deniedFileAccessRefusal`), is refused with that grant's sentence before Studio reads any path it names.
+Such a connection needs trusted file access: Studio denies it to non-admin callers and on managed connections shared with non-admin roles, agent and MCP use included, and an embedder grants it with `{ allowExternalFileAccess: true }` in the server-owned execution context.
 
 ## Subpath exports
 
@@ -128,4 +136,4 @@ export default {
 - `allowWebAuthnGet: true` drops the `publickey-credentials-get` denial, for passkey sign-in.
 
 `studioCspDirectives(options)` answers the policy as directives, for a config that composes its own header.
-Read the policy before you adopt it: it permits inline scripts, and [SECURITY.md](./SECURITY.md#notes-on-individual-rows), row 1.1, explains that trade-off and the two delivery paths a Next.js app has for these headers.
+Read the policy before you adopt it: it permits inline scripts, a trade-off [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#known-limits) states, and `next.config.ts` records which headers each of a Next.js app's two delivery paths carries.

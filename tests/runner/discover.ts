@@ -12,8 +12,8 @@
  * and list one file twice under two names, while skipping it drops its tests silently.
  *
  * `scripts/security-check.mjs` asks this module (through `bun tests/run-tests.ts
- * --list`) whether a test named by `docs/SECURITY.md`, or a test that declares a
- * control in a describe title, is actually executed, so the discovery rule is also
+ * --list`) whether a test that declares a control of `docs/SECURITY_CONTROLS.md` in a
+ * describe title is actually executed, so the discovery rule is also
  * the repository's definition of "this test runs".
  */
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";

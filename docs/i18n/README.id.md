@@ -135,7 +135,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | Login | [OpenID Connect](../OIDC.md), [dua faktor](../MFA.md), [passkey](../PASSKEYS.md), [tautan launch](../LAUNCH.md) |
 | Koneksi dan penyimpanan | [seed connection](../SEED_CONNECTIONS.md), [penyimpanan](../STORAGE.md), [daftar provider](../DATABASE_PROVIDERS.md) |
 | AI | [panduan agent](../AGENT_GUIDE.md), [data yang keluar dari mesin](../AGENT_DATA_FLOW.md), [model lokal](../llms/README.md), [MCP](../MCP.md) |
-| Keamanan | [kontrol keamanan](../SECURITY.md), [melaporkan kerentanan](../../SECURITY.md) |
+| Keamanan | [kontrol keamanan](../SECURITY_CONTROLS.md), [melaporkan kerentanan](../../SECURITY.md) |
 | Internal | [arsitektur](../ARCHITECTURE.md), [API](../API_DOCS.md), [paket provider](https://github.com/libredb/libredb-studio-plugins) |
 
 ## Kontribusi

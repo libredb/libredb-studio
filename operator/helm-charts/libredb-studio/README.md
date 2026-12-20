@@ -43,7 +43,7 @@ With Terraform, the `helm` provider's `helm_release` resource installs the chart
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.137 \
+  --version 0.1.138 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```

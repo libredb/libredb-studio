@@ -22,7 +22,7 @@ import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 
 /**
  * Studio's own storage files are refused by name when a session of an engine granted a local file is opened, before
- * its package is asked to open anything (FND-2 slice 3, docs/SECURITY.md control 3.45): the factory's one open
+ * its package is asked to open anything (FND-2 slice 3, docs/SECURITY_CONTROLS.md control 3.45): the factory's one open
  * function (`openEngineOnce`) admits the file a connection names against the storage location this process keeps. Each
  * test sets STORAGE_SQLITE_PATH to its own scratch directory and takes the location again (`forgetStorageLocation`),
  * and one that sets it later takes it again there too.

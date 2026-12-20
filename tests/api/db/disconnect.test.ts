@@ -138,7 +138,7 @@ describe("POST /api/db/disconnect", () => {
   });
 });
 
-// ─── Caller-scoped disconnect without governance (docs/SECURITY.md, note 0.9) ───
+// ─── Caller-scoped disconnect without governance (docs/SECURITY_CONTROLS.md, control 0.9) ───
 //
 // Without governance every caller of a connection shares its provider, so the route cannot scope a disconnect by owner.
 // It resolves the caller's own record through resolveServedConnection, for any engine, and removes only the cache entries
@@ -308,7 +308,7 @@ describe("POST /api/db/disconnect without governance", () => {
 //
 // Under governance every user of a connection has providers of their own, so a disconnect removes only the caller's:
 // the route names the session's identity provider subject as the owner. Without the scope, any signed-in user could
-// tear down every other user's providers of a connection by naming its id (docs/SECURITY.md, note 0.9).
+// tear down every other user's providers of a connection by naming its id (docs/SECURITY_CONTROLS.md, control 0.9).
 describe("control 0.9: POST /api/db/disconnect under governance", () => {
   let savedSource: string | undefined;
 

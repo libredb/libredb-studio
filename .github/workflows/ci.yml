@@ -103,13 +103,12 @@ jobs:
 
       - name: Security posture drift guard (control 3.3)
         # Same reasoning as the two guards above: inside the required check so it actually gates.
-        # docs/SECURITY.md claims which controls exist and names what verifies each one, and each
-        # verifying test declares its rows in a describe title ("control 1.1: ..."); this fails the
-        # build when a row points at a file that is missing or never runs, when a security test exists
-        # that no row accounts for or that declares no control, when a control claims to be
-        # implemented with no executed test declaring it, when a declaration is malformed, names no
-        # row or sits in a file no runner executes, when the page's links and the declarations differ
-        # in either direction, or when the page links an engine's own file or test.
+        # docs/SECURITY_CONTROLS.md states which controls exist, and each verifying test declares its
+        # rows in a describe title ("control 1.1: ..."); this fails the build when a control claims to
+        # be implemented with no executed test declaring it, when a security test declares no control,
+        # when a declaration is malformed, names no row or a retired one, or sits in a file no runner
+        # executes or in an engine's own test, when the control table holds a link or a gap in its ids,
+        # or when the page links an engine's own file or test.
         run: bun run security:check
 
       - name: Isolation ratchet counters (report only)

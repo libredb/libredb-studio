@@ -42,7 +42,7 @@ export async function register(): Promise<void> {
 
   // Third, Studio's storage location: STORAGE_SQLITE_PATH resolved against the working directory now, kept for the life
   // of the process and logged once, so the files a connection may never open are the ones this boot writes, whatever
-  // the working directory is later (FND-2 slice 3, docs/SECURITY.md 3.45). Before the auth bootstrap, which writes its
+  // the working directory is later (FND-2 slice 3, docs/SECURITY_CONTROLS.md 3.45). Before the auth bootstrap, which writes its
   // credentials file into that directory.
   const { storageLocation } = await import("@/lib/data-dir");
   storageLocation();

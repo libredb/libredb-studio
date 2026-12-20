@@ -1,6 +1,6 @@
 /**
  * Threat: a signed-in account opening a Kubernetes-discovered database whose credential Secret its Kubernetes roles do
- * not let it read, or learning that such a database exists (docs/SECURITY.md, control 0.10).
+ * not let it read, or learning that such a database exists (docs/SECURITY_CONTROLS.md, control 0.10).
  *
  * With `KUBERNETES_ACCESS_REVIEW` on, a connection that names its Kubernetes Secret carries the reserved role the role
  * filter never selects, so the review is its only gate. This file proves the gate on the routes themselves: every route that turns a request body into a

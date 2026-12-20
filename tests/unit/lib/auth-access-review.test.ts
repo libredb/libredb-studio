@@ -1,5 +1,5 @@
 /**
- * getSession() with the Kubernetes access review on (docs/SECURITY.md, control 1.12).
+ * getSession() with the Kubernetes access review on (docs/SECURITY_CONTROLS.md, control 1.12).
  *
  * An OIDC cookie session is served only while its subject's groups record is live. One that lost it, after a restart
  * or an eviction, is refused: its cookie is cleared, so the browser signs in again silently, and the retry marker

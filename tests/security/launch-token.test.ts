@@ -1,5 +1,5 @@
 /**
- * Control 1.9 (docs/SECURITY.md): a platform launch token signs in only while launch sign-in is configured and
+ * Control 1.9 (docs/SECURITY_CONTROLS.md): a platform launch token signs in only while launch sign-in is configured and
  * never under OIDC, only as HS256 typed libredb-launch+jwt under this server's launch secret for its issuer and
  * audience, issued for at most 60 seconds, and once, even when the replay memory is full; it never replaces a
  * session for another account, never reaches an account that has a password or another platform identity,

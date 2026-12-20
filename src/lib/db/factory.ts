@@ -810,7 +810,7 @@ function startIdleSweep(): void {
  * editor entry {@link findCachedEditorEntry} answers for the connection and the recorded key
  * (docs/GOVERNANCE.md#per-user-providers). And without
  * governance the disconnect route removes only the entries the caller's own record names, its editor entry and its
- * execution-profile entries, by the key scope of `removeProvider` (docs/SECURITY.md, note 0.9). And provider-meta reads
+ * execution-profile entries, by the key scope of `removeProvider` (docs/SECURITY_CONTROLS.md, control 0.9). And provider-meta reads
  * the run controls of the caller's own open editor session (`cachedSessionRunControls` in
  * src/lib/api/session-run-controls.ts). The package does not re-export it.
  */
@@ -1879,7 +1879,7 @@ function sameUser(agentUser: string | undefined, user: string | undefined): bool
  *   holds under that key with the metadata frame, the record's own metadata session.
  *   No other entry goes: one opened with another record of the same id, or under another file-access
  *   posture, is cached under another key. Without governance every caller of a connection shares its provider, so a disconnect may remove only
- *   what the caller's own record names (docs/SECURITY.md, note 0.9). The key frames the server and the credentials, so
+ *   what the caller's own record names (docs/SECURITY_CONTROLS.md, control 0.9). The key frames the server and the credentials, so
  *   naming a connection id reaches nothing.
  *
  * The SSH tunnel serves every entry of the connection, so a scoped removal closes it only once no entry of any cache

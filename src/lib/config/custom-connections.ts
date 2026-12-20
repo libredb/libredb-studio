@@ -30,7 +30,9 @@ import { logger } from "@/lib/logger";
  * The rule is enforced in `resolveServedConnection`
  * (`src/lib/seed/resolve-connection.ts`), the one place an inline connection becomes a provider's
  * input; `GET /api/connections/policy` reports it
- * to the editor so the editor stops offering what the server would refuse.
+ * to the editor so the editor stops offering what the server would refuse. The agent runtime and the MCP endpoint
+ * never take a connection from the request; with the switch off they also lose each user's own stored
+ * connections (`ownConnectionsAvailability`, `src/lib/own-connections/availability.ts`).
  */
 
 /** The sentence every refusal carries, on every route that builds a provider. */

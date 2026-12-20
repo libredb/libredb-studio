@@ -29,7 +29,7 @@ export const dynamic = "force-dynamic";
  *
  * The bound does not stop one signed-in user from holding much of the event loop: at one slot per request, the `query`
  * bucket's default 120 a minute buy up to about 26 s of CPU time in every minute. That is a known limit in
- * docs/SECURITY.md.
+ * docs/SECURITY_CONTROLS.md.
  *
  * An engine whose statement language's confirmation reader is its package's own is read here by that reader, through
  * its record's row, on the event loop as every other reader is: the row hands it a text of at most the SDK's

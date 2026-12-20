@@ -136,7 +136,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | 로그인 | [OpenID Connect](../OIDC.md), [2단계 인증](../MFA.md), [패스키](../PASSKEYS.md), [실행 링크](../LAUNCH.md) |
 | 연결과 스토리지 | [시드 연결](../SEED_CONNECTIONS.md), [스토리지](../STORAGE.md), [provider 목록](../DATABASE_PROVIDERS.md) |
 | AI | [에이전트 가이드](../AGENT_GUIDE.md), [머신 밖으로 나가는 데이터](../AGENT_DATA_FLOW.md), [로컬 모델](../llms/README.md), [MCP](../MCP.md) |
-| 보안 | [보안 통제](../SECURITY.md), [취약점 신고](../../SECURITY.md) |
+| 보안 | [보안 통제](../SECURITY_CONTROLS.md), [취약점 신고](../../SECURITY.md) |
 | 내부 구조 | [아키텍처](../ARCHITECTURE.md), [API](../API_DOCS.md), [provider 패키지](https://github.com/libredb/libredb-studio-plugins) |
 
 ## 기여

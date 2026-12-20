@@ -1,7 +1,7 @@
 /**
  * The button a user presses: Test Connection on a connection the browser supplies inline that sets a field only the
  * operator's seed file may set (the read roots, `refuseReadRoots` in src/lib/seed/resolve-connection.ts, or a field
- * its engine declares with no dialog, docs/SECURITY.md control 3.48). The route resolves the connection with the real
+ * its engine declares with no dialog, docs/SECURITY_CONTROLS.md control 3.48). The route resolves the connection with the real
  * `resolveServedConnection`, which refuses it by name with 400, so nothing is opened. The session is mocked to an
  * administrator, and the factory is replaced so an open would show here.
  */

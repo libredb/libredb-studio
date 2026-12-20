@@ -132,7 +132,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | Sign-in | [OpenID Connect](docs/OIDC.md), [two-factor](docs/MFA.md), [passkeys](docs/PASSKEYS.md), [launch links](docs/LAUNCH.md) |
 | Connections and storage | [seed connections](docs/SEED_CONNECTIONS.md), [storage](docs/STORAGE.md), [provider list](docs/DATABASE_PROVIDERS.md) |
 | AI | [agent guide](docs/AGENT_GUIDE.md), [what leaves the machine](docs/AGENT_DATA_FLOW.md), [local models](docs/llms/README.md), [MCP](docs/MCP.md) |
-| Security | [security controls](docs/SECURITY.md), [reporting a vulnerability](SECURITY.md) |
+| Security | [security controls](docs/SECURITY_CONTROLS.md), [reporting a vulnerability](SECURITY.md) |
 | Internals | [architecture](docs/ARCHITECTURE.md), [API](docs/API_DOCS.md), [provider packages](https://github.com/libredb/libredb-studio-plugins) |
 
 ## Contributing
