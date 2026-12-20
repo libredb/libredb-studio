@@ -136,10 +136,9 @@ function requestedConnectionId({ connection, connectionId }: ConnectionBody): st
   if (connection?.id != null && typeof connection.id !== "string") {
     throw new SeedConnectionError("Invalid connection ID format", 400);
   }
-  const claimedId =
-    connection?.id?.startsWith("seed:") || (connection?.id !== undefined && isOwnConnectionId(connection.id))
-      ? connection.id
-      : undefined;
+  // A null id claims nothing: it stays on the inline path, where a route refuses the missing id itself (#1539).
+  const id = connection?.id;
+  const claimedId = typeof id === "string" && (id.startsWith("seed:") || isOwnConnectionId(id)) ? id : undefined;
   return connectionId ?? claimedId;
 }
 

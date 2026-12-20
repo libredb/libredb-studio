@@ -192,6 +192,23 @@ describe("resolve-connection", () => {
   });
 
   /*
+   * An inline record whose id is null claims no namespace: it reaches the inline path as before the `own:` claim, where
+   * a route refuses the missing id itself (#1539), rather than throwing the runtime's own TypeError from the claim check.
+   */
+  it("resolves an inline connection whose id is null on the inline path", async () => {
+    const inline = {
+      id: null,
+      name: "Null id",
+      type: "postgres",
+      host: "db.example.com",
+      createdAt: new Date(),
+    } as unknown as DatabaseConnection;
+
+    const { connection } = await resolveServedConnection({ connection: inline }, { role: "user", username: "test" });
+    expect([connection.id, connection.host, connection.managed]).toEqual([null, "db.example.com", false]);
+  });
+
+  /*
    * An inline record whose `type` is missing or empty names no provider, one whose `type` is present and not text is
    * not a type id, and one whose `type` is a string that is not exactly a type id names none either (FND-1): each is
    * refused by naming the type, with the one refusal the factory raises, before any route reads a per-engine table or builds a provider.

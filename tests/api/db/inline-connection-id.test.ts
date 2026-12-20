@@ -112,6 +112,13 @@ describe("an inline connection without an id is refused with 400 CONFIG_ERROR (#
       expect(body.code).toBe("CONFIG_ERROR");
     });
 
+    test(`${name}: answers the same 400 for an id that is null`, async () => {
+      const body = bodyWithoutId(extra) as { connection: Record<string, unknown> };
+      body.connection.id = null;
+      const { status, body: answer } = await post(handler, body);
+      expect([status, answer.error, answer.code]).toEqual([400, "Connection ID is required", "CONFIG_ERROR"]);
+    });
+
     test(`${name}: opens no provider and caches nothing`, async () => {
       await clearProviderCache();
       await post(handler, bodyWithoutId(extra));
