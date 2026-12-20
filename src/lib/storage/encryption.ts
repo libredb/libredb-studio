@@ -121,7 +121,7 @@ export function requireStorageEncryptionKey(): void {
  * Throws when no usable key material exists. That is deliberate and fails CLOSED: a write that
  * could not encrypt must not fall back to writing the credential in the clear. The caller is
  * PUT /api/storage/connections, whose 500 the sync hook reports as syncError without blocking the
- * UI (docs/STORAGE.md, "Graceful Degradation").
+ * UI (docs/STORAGE.md, "When the server cannot be reached").
  */
 export function sealSecret(plaintext: string, binding: EnvelopeBinding): string {
   const iv = randomBytes(IV_BYTES);

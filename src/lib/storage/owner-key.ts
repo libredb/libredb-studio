@@ -1,6 +1,6 @@
 /**
- * The key a session's server storage rows are filed under, the `user_id` of `user_storage` (docs/STORAGE.md, User
- * Scoping & Security).
+ * The key a session's server storage rows are filed under, the `user_id` of `user_storage` (docs/STORAGE.md, "Whose rows
+ * a session reads").
  *
  * In local sign-in mode it is the session's username, the account's email. Under governance, in oidc mode and in
  * openshift mode (where the subject is the OpenShift user's uid), it is `sub:` followed by the identity provider's

@@ -1,7 +1,7 @@
 /**
  * The table definitions docs/STORAGE.md prints are the ones `initialize()` creates: a DBA who creates the tables by hand
- * before an upgrade (docs/STORAGE.md, "Manual Table Creation (Optional)") must end with the store the server would have
- * made. Both places that print them, the manual steps and the schema reference, are read, for both engines.
+ * before an upgrade (docs/STORAGE.md, "Manual Table Creation") must end with the store the server would have made. The
+ * document prints them once per engine, and that one copy is read.
  */
 import { describe, expect, mock, test } from "bun:test";
 import { EventEmitter } from "node:events";
@@ -47,11 +47,11 @@ function printed(engine: "sqlite" | "postgres"): string[][] {
   );
   return full
     .filter((block) => block.includes("TIMESTAMPTZ") === (engine === "postgres"))
-    .map((block) => definitions(block).filter((statement) => !statement.includes("idx_user_storage_user_id")));
+    .map((block) => definitions(block));
 }
 
 describe("the documented storage schema", () => {
-  test("on SQLite, both printed schemas are what initialize creates", async () => {
+  test("on SQLite, the printed schema is what initialize creates", async () => {
     const dir = mkdtempSync(join(tmpdir(), "libredb-documented-schema-"));
     const file = join(dir, "store.db");
     try {
@@ -65,18 +65,18 @@ describe("the documented storage schema", () => {
       const created = rows.map(({ sql }) =>
         sql.replace(/^CREATE (TABLE|UNIQUE INDEX|INDEX) /, "CREATE $1 IF NOT EXISTS "),
       );
-      expect(printed("sqlite")).toEqual([definitions(created.join(";")), definitions(created.join(";"))]);
+      expect(printed("sqlite")).toEqual([definitions(created.join(";"))]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("on PostgreSQL, both printed schemas are what initialize creates", async () => {
+  test("on PostgreSQL, the printed schema is what initialize creates", async () => {
     const provider = new PostgresStorageProvider("postgresql://localhost:5432/test");
     await provider.initialize();
     await provider.close();
     const created = definitions(sent.join(";"));
     expect(created).toHaveLength(14);
-    expect(printed("postgres")).toEqual([created, created]);
+    expect(printed("postgres")).toEqual([created]);
   });
 });
