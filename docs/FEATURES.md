@@ -67,6 +67,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Source tab:** an object's definition opens read-only, and where the engine declares an edit it is applied after a preview.
 - **ER diagram:** tables and their foreign keys, laid out automatically, with search, a minimap below a few hundred tables, and PNG or SVG export.
 - **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it.
+  The DDL is a draft to review before it runs: it records no constraint names, and it drops a removed table before any other change.
 - **Snapshot timeline:** saved snapshots on a timeline; any two are compared.
 
 ## Administration

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seeds a Weaviate service of database-compose.yml for the vector fixtures (README.md beside this file).
+"""Seeds a Weaviate service of database-compose.yml for the vector fixtures (the fixture README).
 
   seed.py --url URL [--api-key-file FILE] [--cacert FILE] [--reader-key-out FILE]
                                                     create what is missing; a second run does no work

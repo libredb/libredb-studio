@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Seeds a Qdrant service of database-compose.yml for the vector fixtures
-(docker/qdrant/README.md).
+(the fixture README).
 
   seed.py --url URL [--api-key-file FILE]              create what is missing; a second run does no work
   seed.py --url URL [--api-key-file FILE] --verify     read every seeded object back, print a report, exit 1 on a difference

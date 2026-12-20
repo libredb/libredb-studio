@@ -4,8 +4,8 @@ This document explains how the LibreDB Studio VS Code extension in `vscode-exten
 It is written for the owner and for contributors who know the web app and want to find their way around the extension.
 Every claim names a file and a symbol; when the code and this page disagree, the code wins.
 
-The release runbook lives in [docs/DISTRIBUTION.md, "VS Code extension (Marketplace)"](DISTRIBUTION.md#vs-code-extension-marketplace).
-The user-facing description is [`vscode-extension/README.md`](../vscode-extension/README.md).
+The release runbook lives in [docs/DISTRIBUTION.md, "VS Code extension (Marketplace)"](../docs/DISTRIBUTION.md#vs-code-extension-marketplace).
+The user-facing description is [`vscode-extension/README.md`](README.md).
 
 ## 1. The big picture
 
@@ -76,7 +76,7 @@ A bundle that crosses its boundary fails the build.
 | `dist/webview/results.js` | `src/webview/main.tsx` | The Results webview (browser, IIFE) | React, Studio's `ResultsGridView` and the small UI pieces it uses, the view's store and reducer | `webviewViolations` and `webviewOutputViolations`: nothing external, never `next`, Monaco, `sonner` or a driver, one copy each of `react`, `react-dom` and `get-nonce`, no host or backend code, no input under `src/lib/db/engine-catalog` or `src/lib/db/providers`, no grant register module, none of the SDK but its SQL, row helper and vector entries (`WEBVIEW_SDK_ENTRIES`), one IIFE script with no `eval` or `new Function` |
 
 The same build also writes `dist/webview/results.css` with the Tailwind CLI from `src/webview/results.css` (checked by `stylesheetViolations`), renders the tree's engine logos into `media/engines/` through `scripts/engine-icons.tsx`, from the icon each bundled package's manifest presentation declares, writes the Marketplace icon, copies the root `LICENSE`, and writes `THIRD_PARTY_NOTICES.txt` from the three metafiles.
-It also writes the extension's bundled providers directory, `dist/providers/`, with Studio's own bundled step (`writeBundledProviders` in `scripts/bundled-providers.mjs` runs `bun scripts/bundled-providers.ts`): the packages `distribution/bundled/package.json` lists and their lock, as a server payload ships them ([DISTRIBUTION.md](DISTRIBUTION.md), "Bundled providers directory"), so the build needs Bun on `PATH`.
+It also writes the extension's bundled providers directory, `dist/providers/`, with Studio's own bundled step (`writeBundledProviders` in `scripts/bundled-providers.mjs` runs `bun scripts/bundled-providers.ts`): the packages `distribution/bundled/package.json` lists and their lock, as a server payload ships them ([DISTRIBUTION.md](../docs/DISTRIBUTION.md), "Bundled providers directory"), so the build needs Bun on `PATH`.
 A step that fails stops the build and leaves no `dist/providers/`.
 `.vscodeignore` lets only those outputs, `media/` and the package's text files into the VSIX, and `scripts/check-vsix.mjs` requires the bundled lock and allows only the locked packages' artifact files beside it.
 `vscode-jsonrpc` is the extension's only runtime dependency in `package.json`.
@@ -465,5 +465,5 @@ Select Rows asks the child for `objects/selectStatement`, which writes the state
 7. `src/host/connections/add-connection-flow.ts` and `connection-store.ts`: profiles, secrets and Add Connection.
 8. `scripts/bundle-checks.mjs`: the rules that keep each bundle inside its boundary.
 
-For releases, read [docs/DISTRIBUTION.md, "VS Code extension (Marketplace)"](DISTRIBUTION.md#vs-code-extension-marketplace).
-For what the person sees, read [`vscode-extension/README.md`](../vscode-extension/README.md).
+For releases, read [docs/DISTRIBUTION.md, "VS Code extension (Marketplace)"](../docs/DISTRIBUTION.md#vs-code-extension-marketplace).
+For what the person sees, read [`vscode-extension/README.md`](README.md).

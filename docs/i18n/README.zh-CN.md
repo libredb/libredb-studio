@@ -131,7 +131,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | 主题 | 文档 |
 | :--- | :--- |
-| 安装、配置、升级 | [docs/DISTRIBUTION.md](../DISTRIBUTION.md)、[.env.example](../../.env.example)、[VS Code 扩展](../VSCODE_EXTENSION.md) |
+| 安装、配置、升级 | [docs/DISTRIBUTION.md](../DISTRIBUTION.md)、[.env.example](../../.env.example)、[VS Code 扩展](../../vscode-extension/README.md) |
 | Kubernetes | [Helm chart](../../charts/libredb-studio/README.md)、[chart 设计](../HELM_CHART.md)、[OpenShift](../OPENSHIFT.md)、[Rancher](../RANCHER.md) |
 | 登录 | [OpenID Connect](../OIDC.md)、[双因素认证](../MFA.md)、[通行密钥](../PASSKEYS.md)、[启动链接](../LAUNCH.md) |
 | 连接与存储 | [种子连接](../SEED_CONNECTIONS.md)、[存储](../STORAGE.md)、[provider 列表](../DATABASE_PROVIDERS.md) |

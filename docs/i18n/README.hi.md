@@ -131,7 +131,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | विषय | दस्तावेज़ |
 | :--- | :--- |
-| इंस्टॉल, configuration, upgrade | [docs/DISTRIBUTION.md](../DISTRIBUTION.md), [.env.example](../../.env.example), [VS Code एक्सटेंशन](../VSCODE_EXTENSION.md) |
+| इंस्टॉल, configuration, upgrade | [docs/DISTRIBUTION.md](../DISTRIBUTION.md), [.env.example](../../.env.example), [VS Code एक्सटेंशन](../../vscode-extension/README.md) |
 | Kubernetes | [Helm chart](../../charts/libredb-studio/README.md), [chart का design](../HELM_CHART.md), [OpenShift](../OPENSHIFT.md), [Rancher](../RANCHER.md) |
 | Sign-in | [OpenID Connect](../OIDC.md), [two-factor](../MFA.md), [passkeys](../PASSKEYS.md), [launch links](../LAUNCH.md) |
 | Connections और storage | [seed connections](../SEED_CONNECTIONS.md), [storage](../STORAGE.md), [provider सूची](../DATABASE_PROVIDERS.md) |

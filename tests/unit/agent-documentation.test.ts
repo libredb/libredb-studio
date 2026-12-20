@@ -310,7 +310,6 @@ const ENGINE_CLAIM_FILES = [
   "DOCKERHUB.md",
   "docs/AGENT.md",
   "docs/AGENT_GUIDE.md",
-  "docs/AGENT_DEMO.md",
   "deploy/railway/TEMPLATE_OVERVIEW.md",
   "deploy/digitalocean/assets/description-long.md",
   "deploy/rancher/CATALOG_LISTING.md",

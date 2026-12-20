@@ -6,7 +6,7 @@
 # valid for one year, so a fixture older than that is started over by removing the
 # oxia-auth-material volume with the containers that use it.
 # The image is alpine/openssl. Every file is world-readable, because the host-side tools copy
-# them out with `docker cp` (README.md); they protect nothing but a loopback-only fixture.
+# them out with `docker cp` (the fixture README); they protect nothing but a loopback-only fixture.
 set -eu
 cd "$1"
 [ -f .complete ] && { echo "auth material already in $1"; exit 0; }

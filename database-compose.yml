@@ -1,6 +1,6 @@
-# Each engine's fixture kit (its README, seed and certificate scripts) sits under docker/ or in its
-# provider package's tests/fixtures/docker/, and its provider's captures under tests/fixtures/ or in
-# that package's tests/fixtures/. The comments below name those files by role and file name, not by
+# Each engine's seed and certificate scripts sit under docker/ (docker/README.md), and its fixture
+# README and its provider's captures sit in its provider package's tests/fixtures/ in
+# libredb/libredb-studio-plugins. The comments below name those files by role and file name, not by
 # path, so moving a kit changes only the mounts and the commands that read it.
 #
 # Shared configuration for every Druid process. Druid is configured entirely through
@@ -1375,7 +1375,7 @@ services:
     entrypoint: &rabbitmq-entry
       - /bin/sh
       - -c
-      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see docker/rabbitmq/README.md" >&2; exit 1; }; exec docker-entrypoint.sh rabbitmq-server
+      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, export it as the comment on the rabbitmq service in database-compose.yml says" >&2; exit 1; }; exec docker-entrypoint.sh rabbitmq-server
     volumes:
       # The image enables rabbitmq_management and rabbitmq_prometheus only; the Test Connection
       # queue check needs rabbitmq_stream_management, so the plugin list is mounted.
@@ -1494,7 +1494,7 @@ services:
     entrypoint: &rabbitmq-cluster-entry
       - /bin/sh
       - -c
-      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see docker/rabbitmq/README.md" >&2; exit 1; }; printf '%s' "$$RABBITMQ_FIXTURE_COOKIE" > /var/lib/rabbitmq/.erlang.cookie && chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie && chmod 400 /var/lib/rabbitmq/.erlang.cookie && exec docker-entrypoint.sh rabbitmq-server
+      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, export it as the comment on the rabbitmq service in database-compose.yml says" >&2; exit 1; }; printf '%s' "$$RABBITMQ_FIXTURE_COOKIE" > /var/lib/rabbitmq/.erlang.cookie && chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie && chmod 400 /var/lib/rabbitmq/.erlang.cookie && exec docker-entrypoint.sh rabbitmq-server
     volumes: &rabbitmq-cluster-mounts
       - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
       - ./docker/rabbitmq/cluster.conf:/etc/rabbitmq/conf.d/20-cluster.conf:ro
@@ -3119,9 +3119,9 @@ services:
 
   # ---------------------------------------------------------------------------------------
   # S3-compatible object storage (the s3 provider). The four servers the provider is verified on
-  # (docker/s3/s3/README.md): MinIO, built here from its last community release because MinIO
+  # (the engine's fixture README): MinIO, built here from its last community release because MinIO
   # publishes no image any more, and the region-strict MinIO variant, both behind profiles
-  # because that build is frozen and unpatched (the MinIO kit's README); Silo, Garage and RustFS,
+  # because that build is frozen and unpatched (the MinIO fixture README); Silo, Garage and RustFS,
   # pulled and pinned by tag and digest. Each server's principals and objects come from one-shots
   # that create what is missing and leave what exists. The engine's fixture README describes the servers,
   # the principals and every seeded object.

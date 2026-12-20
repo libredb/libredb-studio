@@ -251,7 +251,7 @@ How each channel brings the server back after code 70:
 | Desktop app | The shell, after 1, 5 and 15 s, three times in one app session, then it shows the server's last lines | the failure page, and the `[server]` lines on the shell's stderr |
 
 Platforms not listed here apply their own policy to a container that exits with a non-zero code.
-The VS Code extension does not run this server: its backend child runs no Next.js, keeps Node.js's own handling of an uncaught exception, and is restarted by the extension ([VSCODE_EXTENSION.md](VSCODE_EXTENSION.md)).
+The VS Code extension does not run this server: its backend child runs no Next.js, keeps Node.js's own handling of an uncaught exception, and is restarted by the extension ([vscode-extension/ARCHITECTURE.md](../vscode-extension/ARCHITECTURE.md)).
 
 ## Stopping the server
 

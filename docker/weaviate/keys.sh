@@ -4,7 +4,7 @@
 #   keys.sh <directory>
 # Runs once: a second start finds the marker and leaves everything as it is; to start over, remove the weaviate-keys
 # volume with the containers that use it. Every file is world-readable, because the host-side harnesses copy them
-# out with `docker cp` (README.md); they protect nothing but a loopback-only fixture.
+# out with `docker cp` (the fixture README); they protect nothing but a loopback-only fixture.
 #   root.key                     the key of user root, the one RBAC root user on weaviate-auth and weaviate-tls
 #   ca.pem, server.pem, server.key  the certificate weaviate-tls serves
 #   auth/reader.key, tls/reader.key are written later by the seed, which creates db user reader with role viewer

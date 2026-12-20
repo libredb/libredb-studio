@@ -149,7 +149,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | موضوع | دستاویزات |
 | :--- | :--- |
-| انسٹال، configuration، upgrade | [docs/DISTRIBUTION.md](../DISTRIBUTION.md)، [.env.example](../../.env.example)، [VS Code ایکسٹینشن](../VSCODE_EXTENSION.md) |
+| انسٹال، configuration، upgrade | [docs/DISTRIBUTION.md](../DISTRIBUTION.md)، [.env.example](../../.env.example)، [VS Code ایکسٹینشن](../../vscode-extension/README.md) |
 | Kubernetes | [Helm chart](../../charts/libredb-studio/README.md)، [chart کا ڈیزائن](../HELM_CHART.md)، [OpenShift](../OPENSHIFT.md)، [Rancher](../RANCHER.md) |
 | Sign-in | [OpenID Connect](../OIDC.md)، [two-factor تصدیق](../MFA.md)، [passkeys](../PASSKEYS.md)، [launch links](../LAUNCH.md) |
 | Connections اور اسٹوریج | [seed connections](../SEED_CONNECTIONS.md)، [اسٹوریج](../STORAGE.md)، [providers کی فہرست](../DATABASE_PROVIDERS.md) |

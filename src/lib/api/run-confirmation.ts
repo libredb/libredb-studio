@@ -3,7 +3,7 @@
  *
  * `POST /api/db/query`, `POST /api/db/multi-query` and `POST /api/db/transaction` (its `query` action) call `gateRun`
  * after their own field checks and before the admission gate and any provider, and so does the VS Code extension's
- * backend child on every `query/run` (route `vscode/query/run`, docs/VSCODE_EXTENSION.md), each handing it the server
+ * backend child on every `query/run` (route `vscode/query/run`, vscode-extension/ARCHITECTURE.md), each handing it the server
  * catalog's record of the connection's engine. It classifies the submitted statement with `confirmationVerdict`, the one
  * verdict function the web editor's dialog and `POST /api/db/statement/analyze` read too, over the reading of the
  * engine's record (`readingOfRecord`), for every engine alike and never by the connection's type: the record's

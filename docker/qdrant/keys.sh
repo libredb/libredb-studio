@@ -4,7 +4,7 @@
 #   keys.sh <directory>
 # Runs once: a second start finds the marker and leaves everything as it is; to start over, remove the qdrant-keys
 # volume with the containers that use it. Every file is world-readable, because the host-side harnesses copy them
-# out with `docker cp` (README.md); they protect nothing but a loopback-only fixture.
+# out with `docker cp` (the fixture README); they protect nothing but a loopback-only fixture.
 #   auth/  qdrant-auth: admin.key, read-only.key, local.yaml (keys and JWT RBAC)
 #   tls/   qdrant-tls: the same three, local.yaml with TLS on REST
 #   mtls/  qdrant-mtls: the same three, local.yaml with TLS that verifies the client's certificate

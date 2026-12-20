@@ -131,7 +131,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | Topik | Dokumen |
 | :--- | :--- |
-| Instalasi, konfigurasi, upgrade | [docs/DISTRIBUTION.md](../DISTRIBUTION.md), [.env.example](../../.env.example), [ekstensi VS Code](../VSCODE_EXTENSION.md) |
+| Instalasi, konfigurasi, upgrade | [docs/DISTRIBUTION.md](../DISTRIBUTION.md), [.env.example](../../.env.example), [ekstensi VS Code](../../vscode-extension/README.md) |
 | Kubernetes | [Helm chart](../../charts/libredb-studio/README.md), [desain chart](../HELM_CHART.md), [OpenShift](../OPENSHIFT.md), [Rancher](../RANCHER.md) |
 | Login | [OpenID Connect](../OIDC.md), [dua faktor](../MFA.md), [passkey](../PASSKEYS.md), [tautan launch](../LAUNCH.md) |
 | Koneksi dan penyimpanan | [seed connection](../SEED_CONNECTIONS.md), [penyimpanan](../STORAGE.md), [daftar provider](../DATABASE_PROVIDERS.md) |

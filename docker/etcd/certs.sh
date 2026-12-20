@@ -6,7 +6,7 @@
 # remove the etcd-auth-certs volume with the containers that use it.
 # The image is alpine/openssl. P-256 keys, which etcd, Node and Bun all read, in a fraction of
 # the time RSA takes. Every file is world-readable, because the host-side clients copy them out
-# with `docker cp` (README.md); they protect nothing but a loopback-only fixture.
+# with `docker cp` (the fixture README); they protect nothing but a loopback-only fixture.
 set -eu
 cd "$1"
 [ -f .complete ] && { echo "certificates already in $1"; exit 0; }
