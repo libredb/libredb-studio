@@ -112,7 +112,7 @@ describe("parseTables and findControlTable", () => {
       "3.49",
       "3.50",
     ]);
-    expect(PROGRAMME_CONTROL_IDS).toHaveLength(65);
+    expect(PROGRAMME_CONTROL_IDS).toHaveLength(66);
   });
 
   test("ignores a table that is not the control table", () => {

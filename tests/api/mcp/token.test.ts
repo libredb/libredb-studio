@@ -147,7 +147,12 @@ describe("GET /api/mcp/token", () => {
   });
 
   describe("with Agent, Plan and MCP on the caller's own stored connections (#3632)", () => {
-    const KEYS = ["LIBREDB_AI_ON_USER_CONNECTIONS", "NEXT_PUBLIC_AUTH_PROVIDER", "STORAGE_PROVIDER", "STORAGE_SQLITE_PATH"];
+    const KEYS = [
+      "LIBREDB_AI_ON_USER_CONNECTIONS",
+      "NEXT_PUBLIC_AUTH_PROVIDER",
+      "STORAGE_PROVIDER",
+      "STORAGE_SQLITE_PATH",
+    ];
     const saved = new Map<string, string | undefined>();
     let storeDir = "";
 
@@ -189,7 +194,14 @@ describe("GET /api/mcp/token", () => {
         createdAt: now,
         updatedAt: now,
       });
-      const record = (id: string, mcp?: true) => ({ id, name: id, type: sql, host: "bob-db", createdAt: new Date(), mcp });
+      const record = (id: string, mcp?: true) => ({
+        id,
+        name: id,
+        type: sql,
+        host: "bob-db",
+        createdAt: new Date(),
+        mcp,
+      });
       await store.setCollection("bob", "connections", [record("c1", true), record("c2")]);
     }
 

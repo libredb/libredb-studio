@@ -599,6 +599,15 @@ const ENGINE_CATALOG_REFUSAL =
   "the server engine catalog's refusal of a connection's type, Studio's sentence naming only the operator's type and the closed refusal codes";
 
 /**
+ * The reason a listed connection's `unavailable` sentence is no provider text: `McpConnectionContext.unavailable`
+ * (src/lib/mcp/context.ts) answers a seed's sentence from src/lib/mcp/availability.ts, and a user's own connection's
+ * from the owner's sentences or the refusal the stored resolve's check wrote (#3632); no package's code runs to build
+ * one.
+ */
+const LISTED_UNAVAILABLE =
+  "Studio's sentence why no MCP open can serve a listed connection: a seed's from availability.ts, a user's own connection's from the owner's sentences or the stored resolve's refusal";
+
+/**
  * The reason the value a provider package's entry threw at its import at boot is logged without the one scrub: the
  * scrub withholds the credentials of the connection a provider was handed, and at boot no connection exists and none
  * has reached a package, so there is nothing for it to withhold. The package runs in Studio's process with the
@@ -703,6 +712,9 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "a description of which inspectTable answers only the index sentence, through engineMessage, which scrubs it",
   [`${mcp("tools", "list-connections.ts")}: listed: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${mcp("availability.ts")}: mcpConnectionUnavailable: refusal.message`]: ENGINE_CATALOG_REFUSAL,
+  [`${mcp("context.ts")}: reachableTypes: this.unavailable`]: LISTED_UNAVAILABLE,
+  [`${mcp("tools", "list-connections.ts")}: listed: context.unavailable`]: LISTED_UNAVAILABLE,
+  [`${mcp("tools", "run-statement.ts")}: runStatement: tool.context.unavailable`]: LISTED_UNAVAILABLE,
   [`${providerHost("boot.ts")}: refusedOf: refusal.name`]:
     "a refused package's name, the identifier the providers lock and admission record it by, never an error's name",
   [`${providerHost("composed-admission.ts")}: refusedOf: refusal.name`]:

@@ -108,14 +108,16 @@ describe("a package engine on a connection route", () => {
     expect(seedAnswer.engine).toBe(served.engine);
   });
 
-  // Beside it, the stored resolve's read of a principal's own connections and its check of one record (#3632), which
-  // the MCP listing reads its user's connections through so it applies the same checks; neither resolves an id. And
-  // the refusal of a store that cannot be read, which a run records apart from a connection that does not resolve.
+  // Beside it, the stored resolve's read of a principal's own connections, its check of one record and the shape of a
+  // record as a user's own connection (#3632), which the MCP listing reads its user's connections through so it
+  // applies the same checks and lists a refused record without operator trust; none resolves an id. And the refusal of
+  // a store that cannot be read, which a run records apart from a connection that does not resolve.
   test("the served resolve is the one resolve the module exports", async () => {
     expect(Object.keys(await import("@/lib/seed/resolve-connection")).sort()).toEqual([
       "OwnConnectionsUnreadableError",
       "SeedConnectionError",
       "checkOwnConnection",
+      "ownConnectionOf",
       "readOwnConnections",
       "resolveServedConnection",
     ]);

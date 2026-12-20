@@ -38,7 +38,9 @@ function serve(
 }
 
 /** A policy answer whose `ownConnections` member is `ownConnections`. */
-const policyWith = (ownConnections: object): MockFetchResponse => ({ json: { customConnections: true, ownConnections } });
+const policyWith = (ownConnections: object): MockFetchResponse => ({
+  json: { customConnections: true, ownConnections },
+});
 
 beforeEach(() => {
   Object.defineProperty(globalThis.navigator, "clipboard", {

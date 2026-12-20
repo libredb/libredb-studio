@@ -242,9 +242,7 @@ export class McpConnectionContext {
     const visible = await this.visibleConnections();
     if (visible === MCP_CONNECTIONS_UNREADABLE) return visible;
     return new Set(
-      visible
-        .filter((connection) => this.unavailable(connection) === null)
-        .map((connection) => connection.type),
+      visible.filter((connection) => this.unavailable(connection) === null).map((connection) => connection.type),
     );
   }
 

@@ -13,7 +13,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { forgetStorageLocation } from "@/lib/data-dir";
-import { forgetServerCatalog, installServerCatalog, type ServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import {
   isOwnMcpConnection,
@@ -216,7 +221,12 @@ describe("a ticked connection that fails a check is listed with its sentence", (
     process.env.JWT_SECRET = "mcp-own-connections-another-secret-32";
     resetStorageEncryptionKey();
   };
-  const cases: readonly (readonly [string, Partial<DatabaseConnection>, (() => void | Promise<void>) | null, () => string])[] = [
+  const cases: readonly (readonly [
+    string,
+    Partial<DatabaseConnection>,
+    (() => void | Promise<void>) | null,
+    () => string,
+  ])[] = [
     [
       "not exposable",
       {},
@@ -239,9 +249,7 @@ describe("a ticked connection that fails a check is listed with its sentence", (
       "file access denied to the caller's role",
       {},
       () =>
-        serving(
-          craftedCatalog({ postgres: { deniedFileAccessRefusal: "A denied handle is refused." } }, {}, postgres),
-        ),
+        serving(craftedCatalog({ postgres: { deniedFileAccessRefusal: "A denied handle is refused." } }, {}, postgres)),
       () => ownMcpFileAccessSentence(label()),
     ],
     [
@@ -276,9 +284,7 @@ describe("a ticked connection that fails a check is listed with its sentence", (
   });
 
   test("an admin's own connection of an engine that refuses a denied handle is open to its owner", async () => {
-    serving(
-      craftedCatalog({ postgres: { deniedFileAccessRefusal: "A denied handle is refused." } }, {}, postgres),
-    );
+    serving(craftedCatalog({ postgres: { deniedFileAccessRefusal: "A denied handle is refused." } }, {}, postgres));
     await store("root@example.com", [pg("c1", "root-db", { mcp: true })]);
 
     const { owner, own } = await ownListed({ username: "root@example.com", role: "admin" });
@@ -307,7 +313,9 @@ describe("a listing that never empties in silence", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       expect(ids(await listedBy(ada))).toEqual([...seedIds, "own:c1"]);
-      const skipped = warn.mock.calls.filter(([, meta]) => (meta as { route?: string })?.route === "mcp/own-connections");
+      const skipped = warn.mock.calls.filter(
+        ([, meta]) => (meta as { route?: string })?.route === "mcp/own-connections",
+      );
       expect(skipped.map(([, meta]) => meta)).toEqual([
         { route: "mcp/own-connections", user: "ada@example.com" },
         { route: "mcp/own-connections", user: "ada@example.com", connectionId: "c3" },

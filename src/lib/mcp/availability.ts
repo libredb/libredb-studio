@@ -76,5 +76,7 @@ export function ownMcpConnectionUnavailable(caller: McpCaller, connection: OwnMc
   if (grants.agentCredentialRequired && connection.agentUser === undefined && connection.agentPassword === undefined)
     return ownMcpCredentialRequiredSentence(displayName);
   if (grants.deniedFileAccessRefusal === null) return null;
-  return editorExecutionContext(caller, connection).allowExternalFileAccess ? null : ownMcpFileAccessSentence(displayName);
+  return editorExecutionContext(caller, connection).allowExternalFileAccess
+    ? null
+    : ownMcpFileAccessSentence(displayName);
 }
