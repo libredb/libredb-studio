@@ -1,6 +1,7 @@
 import type { DatabaseConnection } from "@/lib/types";
 import { getSeedConnectionByIdUnfiltered } from "./index";
 import { resolveVaultCredentials } from "./credential-resolver";
+import { isRecord } from "@/lib/is-record";
 import { logger } from "@/lib/logger";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -358,9 +359,9 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
 
 /**
  * The caller's own stored connection an `own:` id names (#3632): malformed ids first, as any malformed id is refused,
- * then the feature's availability, then one read of the caller's own row and the record whose `id` is the stored id,
- * checked by `checkOwnConnection`. No other owner's row is read, so a miss names no one, and the admin role reaches
- * nothing more than any other.
+ * then the feature's availability, then one read of the caller's own row and the record, among its object elements,
+ * whose `id` is the stored id, checked by `checkOwnConnection`. No other owner's row is read, so a miss names no one,
+ * and the admin role reaches nothing more than any other.
  *
  * @throws {SeedConnectionError} 400 for an empty stored id or one in the `seed:` namespace, which is an editable seed
  * copy and never a user connection; 403 OWN_CONNECTIONS_UNAVAILABLE naming every unmet condition; 503 when the store
@@ -376,7 +377,7 @@ async function resolveOwnConnection(effectiveId: OwnConnectionId, session: Princ
     throw new SeedConnectionError(ownConnectionsRefusal(opened.unmet), 403, ApiErrorCode.OWN_CONNECTIONS_UNAVAILABLE);
   }
   const read = await readOwnConnections(session, opened.store);
-  const record = read?.records.find((stored) => stored.id === storedId);
+  const record = read?.records.find((stored: unknown) => isRecord(stored) && stored.id === storedId);
   if (read == null || record === undefined) {
     throw new SeedConnectionError(OWN_CONNECTION_NOT_FOUND_MESSAGE, 404, ApiErrorCode.CONNECTION_NOT_FOUND);
   }

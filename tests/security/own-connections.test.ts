@@ -155,6 +155,14 @@ describe("the stored resolve of an own: id", () => {
     ]);
   });
 
+  test("a stored element that is not an object is passed over, so the owner's record beside it opens", async () => {
+    await store("ada@example.com", [null as never, 5 as never, pg("c1", "ada-db")]);
+
+    const { connection } = await resolveServedConnection({ connectionId: "own:c1" }, session("ada@example.com"));
+
+    expect(connection).toMatchObject({ id: "own:c1", host: "ada-db" });
+  });
+
   test("the same stored id under two owners opens each owner's own record", async () => {
     await store("ada@example.com", [pg("c1", "ada-db")]);
     await store("bob@example.com", [pg("c1", "bob-db")]);
