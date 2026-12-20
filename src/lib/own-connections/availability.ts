@@ -11,7 +11,7 @@ import { getStorageProviderType } from "@/lib/storage/provider-type";
  * storage on this server, and every condition that keeps them off (#3632).
  *
  * The conditions are listed in the order of `OWN_CONNECTIONS_UNMET`: the agent's holds as the
- * agent decides them (governance, the Kubernetes access review, a sign-in mode other than local or
+ * agent decides them (governance, the cluster access review, a sign-in mode other than local or
  * oidc), custom connections switched off, storage kept only in the browser, and the
  * `LIBREDB_AI_ON_USER_CONNECTIONS` switch off. Under governance custom connections are off too, and
  * the governance hold already names that cause, so they are not listed again.
