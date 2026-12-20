@@ -1,6 +1,6 @@
 /**
- * The matchers of `tests/unit/no-missing-document-citations.test.ts`: which document paths, section titles and
- * provider contract clause ids a tracked file cites, and which of them name nothing the repository holds.
+ * The matchers of `tests/unit/no-missing-document-citations.test.ts`: which document paths, section titles, anchors
+ * and provider contract clause ids a tracked file cites, and which of them name nothing the repository holds.
  *
  * A document path is repository-relative when its first directory is a top-level directory of the repository, or
  * when it opens with `./` or `../`; such a path names a tracked file as written, against the citing file's own
@@ -14,6 +14,21 @@
  * A section title cited after a document path, in the forms `docs/<name>.md, "Title"` and `docs/<name>.md ("Title"`,
  * is a heading of that document, word for word; the title of a path that names no tracked file is not read again.
  *
+ * An anchor cited directly after a document path (`docs/<name>.md#<anchor>`) is an anchor of that document, as
+ * `tests/helpers/markdown-anchors.ts` computes GitHub's, percent-decoded and compared as written. So is the anchor of
+ * a URL into this repository's tree in any file, Markdown included, linked or not: a Markdown document on main
+ * (`https://github.com/libredb/libredb-studio/blob/main/<path>.md#<anchor>`, or `tree/main`), the repository's root
+ * (`https://github.com/libredb/libredb-studio#<anchor>`, also with a trailing `/` or a query such as
+ * `?tab=readme-ov-file`, an anchor of README.md, which GitHub shows there, except `#readme`, GitHub's own), and a
+ * Markdown document under a templated repository and ref
+ * (`https://github.com/${REPOSITORY}/blob/${VERSION}/<path>.md#<anchor>`, as a release workflow prints it), read
+ * against the tree as it stands, since the release it names is cut from it; any repository variable is taken for
+ * this repository (the one such URL outside tests, in `.github/workflows/release-artifacts.yml`, sets it from
+ * `github.repository`). A Markdown link of that form is
+ * `tests/unit/doc-links.test.ts`'s too, so a broken one fails both tests, as a broken relative link
+ * `docs/<name>.md#<anchor>` already does; a URL whose path names no tracked file is that test's or nobody's. An
+ * anchor that does not decode is a finding too.
+ *
  * The provider contract has no clause ids: it is numbered by its own sections and says where each rule lives, so a
  * clause id (`C-n`, `M-n`, `S-n`, `E-n`, `V-n`) names nothing and the rule its sentence states is written out.
  *
@@ -21,9 +36,10 @@
  * or JSON description and a runtime message all cite the same way. A file with a NUL byte is binary and not read.
  */
 import { posix } from "node:path";
+import { markdownAnchors } from "./markdown-anchors";
 import { matchesAny } from "./repo-text-scope";
 
-export type DocumentCitationRule = "missing-document" | "missing-heading" | "clause-id";
+export type DocumentCitationRule = "missing-document" | "missing-heading" | "missing-anchor" | "clause-id";
 
 export interface DocumentCitationFinding {
   readonly path: string;
@@ -33,12 +49,14 @@ export interface DocumentCitationFinding {
   readonly text: string;
 }
 
-/** What the matchers know of the repository: its tracked files and the headings of each tracked document. */
+/** What the matchers know of the repository: its tracked files and the headings and anchors of each document. */
 export interface CitationContext {
   readonly tracked: ReadonlySet<string>;
   readonly topLevel: ReadonlySet<string>;
   /** The headings of a tracked Markdown document, as `markdownHeadings` reads them. */
   readonly headings: (document: string) => readonly string[];
+  /** The anchors GitHub generates for a tracked Markdown document, as `markdownAnchors` computes them. */
+  readonly anchors: (document: string) => ReadonlySet<string>;
 }
 
 /**
@@ -81,6 +99,26 @@ const PINNED = /^@[0-9a-f]{7,40}(?!\w)/;
 /** A section title after a document path: `, "Title"` or ` ("Title"`, past the path's closing backtick. */
 const TITLE_AFTER = /^`?(?:,\s*|\s*\(\s*)"([^"\n]+)"/;
 
+/** An anchor directly after a document path: `#`, then letters, marks, numbers, `_`, `-` and `%` (escapes). */
+const ANCHOR_AFTER = /^#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/u;
+
+/**
+ * A link to this repository's tree, with its anchor: the root, with or without a trailing slash and a query (group 1
+ * unset, README.md), a Markdown document on main (group 1), or a Markdown document under a templated repository and
+ * ref, `${REPOSITORY}/blob/${VERSION}/` (group 2).
+ */
+const MAIN_BRANCH_ANCHOR =
+  /https:\/\/github\.com\/(?:libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md)|\/?(?:\?[^\s#"'`<>()]*)?)|\$\{\w+\}\/(?:blob|tree)\/(?:main|\$\{\w+\})\/([^\s#?"'`<>()]+\.md))#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/gu;
+
+/** The anchor as written, percent-decoded; null when it does not decode. */
+function decodedAnchor(anchor: string): string | null {
+  try {
+    return decodeURIComponent(anchor);
+  } catch {
+    return null;
+  }
+}
+
 /** A provider contract clause id: a family letter, a hyphen and a number, standing alone (a sentence may end after it). */
 export const CLAUSE_ID = /(?<![\w./-])[CMSEV]-\d+[a-z]?(?![\w-]|\.\w)/g;
 
@@ -105,6 +143,7 @@ export function citationContext(tracked: readonly string[], read: (path: string)
     tracked.filter((file) => file.includes("/")).map((file) => file.slice(0, file.indexOf("/"))),
   );
   const cache = new Map<string, readonly string[]>();
+  const anchorCache = new Map<string, ReadonlySet<string>>();
   return {
     tracked: files,
     topLevel,
@@ -115,6 +154,14 @@ export function citationContext(tracked: readonly string[], read: (path: string)
         cache.set(document, headings);
       }
       return headings;
+    },
+    anchors: (document) => {
+      let anchors = anchorCache.get(document);
+      if (anchors === undefined) {
+        anchors = markdownAnchors(document, read(document));
+        anchorCache.set(document, anchors);
+      }
+      return anchors;
     },
   };
 }
@@ -136,7 +183,7 @@ export function resolveDocument(path: string, cited: string, context: CitationCo
   return null;
 }
 
-/** The citations in one tracked file that name no document, no heading of their document, or a clause id. */
+/** The citations in one tracked file that name no document, no heading or anchor of their document, or a clause id. */
 export function documentCitationFindings(
   path: string,
   source: string,
@@ -144,6 +191,10 @@ export function documentCitationFindings(
 ): DocumentCitationFinding[] {
   if (!citationScope(path) || !readsText(source)) return [];
   const found: DocumentCitationFinding[] = [];
+  const hasAnchor = (document: string, anchor: string): boolean => {
+    const decoded = decodedAnchor(anchor);
+    return decoded !== null && context.anchors(document).has(decoded);
+  };
   source.split("\n").forEach((text, index) => {
     const add = (rule: DocumentCitationRule, cited: string): void => {
       found.push({ path, line: index + 1, rule, text: cited });
@@ -158,6 +209,16 @@ export function documentCitationFindings(
       const title = TITLE_AFTER.exec(after);
       if (title !== null && !context.headings(document).includes(title[1]))
         add("missing-heading", `${cited}, "${title[1]}"`);
+      const anchor = ANCHOR_AFTER.exec(after);
+      if (anchor !== null && !hasAnchor(document, anchor[1])) add("missing-anchor", `${cited}#${anchor[1]}`);
+    }
+    for (const match of text.matchAll(MAIN_BRANCH_ANCHOR)) {
+      const [whole, main, templated, anchor] = match;
+      const root = main === undefined && templated === undefined;
+      const document = root ? "README.md" : decodedAnchor(main ?? templated);
+      if (root && anchor === "readme") continue;
+      if (document !== null && context.tracked.has(document) && !hasAnchor(document, anchor))
+        add("missing-anchor", whole);
     }
     for (const match of text.matchAll(CLAUSE_ID)) add("clause-id", match[0]);
   });

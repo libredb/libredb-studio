@@ -1,0 +1,473 @@
+/**
+ * The Markdown anchor reader (tests/helpers/markdown-anchors.ts), held to the anchors GitHub generated for this
+ * repository's own documents.
+ *
+ * Each expected anchor of a case that names a file, and of the repeated headings, was read from GitHub's rendering
+ * of that file on main (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept: application/vnd.github.html"`,
+ * the `id="user-content-..."` of each heading), so the test pins GitHub's behaviour without a network call. The other
+ * cases hold the rules the helper's docblock states, each held to GitHub's rendering of the case's own input
+ * (`gh api markdown -f mode=markdown -f text=<input>`) on 2026-12-20. That endpoint reads no front matter, so of the
+ * front matter cases a `----` first line and a `---` after a blank first line, which open none, are held to it; that a
+ * `...` line closes nothing stands on GitHub's rendering of a public file whose front matter closes with `...`; and
+ * that a `--- x` line closes nothing stands on the rule alone, not yet confirmed on GitHub.
+ */
+import { describe, expect, test } from "bun:test";
+import {
+  explicitAnchors,
+  githubSlug,
+  headingAnchors,
+  headingTexts,
+  markdownAnchors,
+} from "../helpers/markdown-anchors";
+
+describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
+  test.each([
+    [
+      "an ampersand between spaces (docs/DISTRIBUTION.md)",
+      "# Distribution & Install Guide",
+      "distribution--install-guide",
+    ],
+    ["a colon and an ampersand (docs/STORAGE.md)", "# Part 1: Setup & Configuration", "part-1-setup--configuration"],
+    ["parentheses (docs/DISTRIBUTION.md)", "### Network exposure (bind address)", "network-exposure-bind-address"],
+    [
+      "a number and a slash (docs/HELM_CHART.md)",
+      "## 6. ConfigMap / Environment Variables",
+      "6-configmap--environment-variables",
+    ],
+    ["a dot inside a number (docs/OIDC.md)", "### Adding SAML 2.0", "adding-saml-20"],
+    [
+      "a code span keeping its underscores (docs/STORAGE.md)",
+      "### A Named Schema (`STORAGE_POSTGRES_SCHEMA`)",
+      "a-named-schema-storage_postgres_schema",
+    ],
+    ["a code span with an asterisk (docs/STORAGE.md)", "### Why Not `NEXT_PUBLIC_*`?", "why-not-next_public_"],
+    ["an intraword underscore (docs/HELM_CHART.md)", "### Terraform (helm_release)", "terraform-helm_release"],
+    [
+      "quotes and a colon (docs/STORAGE.md)",
+      '### Store Outage: 503 "ACCOUNT_STORE_UNAVAILABLE"',
+      "store-outage-503-account_store_unavailable",
+    ],
+    ["an em dash", '## Act 1 \u2014 "it knows my database" (2 minutes)', "act-1--it-knows-my-database-2-minutes"],
+    [
+      "an em dash, a period and a sentence end",
+      "### Door 1 \u2014 You created the database. The editor is already beside it.",
+      "door-1--you-created-the-database-the-editor-is-already-beside-it",
+    ],
+    [
+      "strong emphasis and a plus (deploy/railway/PUBLISH.md)",
+      '### Optional variables (add via "+ New Variable" and mark **Optional**)',
+      "optional-variables-add-via--new-variable-and-mark-optional",
+    ],
+    ["CJK with a full-width question mark", "### 为什么选择 LibreDB Studio？", "为什么选择-libredb-studio"],
+    [
+      "CJK with full-width parentheses around a code span",
+      "### 嵌入到你自己的应用中（`@libredb/studio`）",
+      "嵌入到你自己的应用中libredbstudio",
+    ],
+    ["Hangul", "### LibreDB Studio가 필요한 이유", "libredb-studio가-필요한-이유"],
+    [
+      "RTL text inside an HTML span",
+      '## <span dir="rtl">ایک اور database tool کیوں؟</span>',
+      "ایک-اور-database-tool-کیوں",
+    ],
+    [
+      "nested HTML spans",
+      '### <span dir="rtl"><span dir="ltr">Database agent (read-only)</span></span>',
+      "database-agent-read-only",
+    ],
+    ["an HTML heading (README.md)", '<h1 align="center">LibreDB Studio</h1>', "libredb-studio"],
+  ])("%s", (_name, source, anchor) => {
+    expect(headingAnchors("x.md", source)).toEqual([anchor]);
+  });
+
+  test("numbers a repeated heading in document order (docs/STORAGE.md)", () => {
+    const source = [
+      "### What Happens Automatically",
+      "### Verify",
+      "### Manual Table Creation (Optional)",
+      "### What Happens Automatically",
+      "### Verify",
+      "### Manual Table Creation (Optional)",
+    ].join("\n\n");
+    expect(headingAnchors("x.md", source)).toEqual([
+      "what-happens-automatically",
+      "verify",
+      "manual-table-creation-optional",
+      "what-happens-automatically-1",
+      "verify-1",
+      "manual-table-creation-optional-1",
+    ]);
+  });
+
+  test("a suffix that collides with a literal heading is passed over, as many times as it takes, as github-slugger does", () => {
+    expect(headingAnchors("x.md", "# Foo-1\n# Foo\n# Foo")).toEqual(["foo-1", "foo", "foo-2"]);
+    expect(headingAnchors("x.md", "# Foo\n# Foo\n# Foo-1\n# Foo")).toEqual(["foo", "foo-1", "foo-1-1", "foo-2"]);
+  });
+
+  test.each([
+    ["a tab after the marks", "##\tTab", ["tab"]],
+    ["trailing whitespace", "## Title  ", ["title"]],
+    ["three leading spaces", "   ### three", ["three"]],
+    ["an HTML heading after the end of a comment", "<!--\n--> <h2>Title</h2>", ["title"]],
+    ["a symbol before an underscore, which can open", "## a+_b_", ["ab"]],
+    ["an opener between a pair, which pairs no more", "## *a _b* c_", ["a-_b-c_"]],
+    ["a closer that takes the nearest opener", "## _a _b_ c_", ["a-b-c"]],
+    ["a code span padded on one side only, kept", "## x` a`", ["x-a"]],
+    ["an empty heading, which takes no anchor and no number", "#\n\n## ##\n\n# x", ["x"]],
+    ["a heading whose slug is empty, which takes no anchor but a number", "## !!!\n\n# -1\n\n## !!!", ["-1", "-2"]],
+    ["an underscore run longer than the run that closes it", "## __a_ b", ["_a-b"]],
+    ["a fence past three spaces in a list item", "1. item\n\n     ```\n   # Not a heading\n     ```\n\n# A", ["a"]],
+    ["a block-level tag past three spaces, which is code", "    <div>\n# A", ["a"]],
+    ["a closing block-level tag", "</table> text\n# A\n\n# B", ["b"]],
+    ["a block-level tag that interrupts a paragraph", "text\n<div> x\n# A\n\n# B", ["b"]],
+    ["a block-level tag with a tab before its attributes", '<div\tclass="x"> text\n# A\n\n# B', ["b"]],
+    ["a self-closed block-level tag", "<div/> text\n# A\n\n# B", ["b"]],
+    ["the block-level tags p, summary and h3", "<p> text\n# A\n\n<summary> text\n# B\n\n</h3> text\n# C\n\n# D", ["d"]],
+    ["a line of spaces and tabs, which ends an HTML block", "<div>\n \t \n# A", ["a"]],
+    ["a line of a no-break space, which does not end an HTML block", "<div>\n\u00a0\n# A\n\n# B", ["b"]],
+    ["source, a block-level tag of GFM", '<source src="x"> text\n# A\n\n# B', ["b"]],
+    ["search, which GFM does not hold block-level", "<search> text\n# A\n\n# B", ["a", "b"]],
+    ["a line holding only some other tag", "<divider>\n# One", []],
+    ["a line holding only a tag with attributes", "<img src=\"x.png\" alt='a b' width=10 />\n# A\n\n# B", ["b"]],
+    ["a line holding only a closing tag", "</span>\n# A\n\n# B", ["b"]],
+    ["a line holding only a tag, after a heading", '# Top\n<img src="x.png">\n# A\n\n# B', ["top", "b"]],
+    ["a line holding only a tag, after an empty heading", '#\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a line holding only a tag, after a list item's first line", '- item\n<img src="x.png">\n# A', []],
+    ["a line holding only a tag, inside a paragraph it cannot interrupt", 'text\n<img src="x.png">\n# A', ["a"]],
+    ["a line holding only a tag, after a blank line", 'text\n\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a line holding only a tag, after a thematic break", '***\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a line holding only a tag, after a comment", '<!-- x -->\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a line holding only a tag, after indented code", '    code\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    [
+      "a comment opened inside a paragraph that a heading ends",
+      "text <!-- note\n# Two\n-->\n\n# Three",
+      ["two", "three"],
+    ],
+    [
+      "a comment opened inside a paragraph that a heading holding its end ends",
+      "text <!-- a\n# Two -->\n# Three",
+      ["two---", "three"],
+    ],
+    ["a comment opened in a heading", "# One <!-- open\n# Two\n-->\n\n# Three", ["one----open", "two", "three"]],
+    ["the comment <!-->", "<!-->\n# A\n\n# B", ["a", "b"]],
+    ["the comment <!--->", "<!--->\n# A\n\n# B", ["a", "b"]],
+    ["a comment opener in indented code", "text\n\n    <!--\n\n# A\n\n-->\n\n# B", ["a", "b"]],
+    ["a comment opener in a fence", "```\n<!--\n```\n# A", ["a"]],
+    ["a block-level tag after three spaces", "   <div> x\n# A\n\n# B", ["b"]],
+    ["a line holding only a tag after three spaces", '   <img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a comment opener after three spaces", "   <!--\n# A\n-->\n\n# B", ["b"]],
+    ["a line holding only a tag, after a block quote's first line", '> quote\n<img src="x.png">\n# A', []],
+    ["a line holding only a tag, after an ordered list item's first line", '1. item\n<img src="x.png">\n# A', []],
+    [
+      "a line holding only a tag, after a line indented inside a paragraph",
+      'text\n    more\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag, after a fence that ended a paragraph",
+      'text\n```\nx\n```\n<img src="x.png">\n# A\n\n# B',
+      ["b"],
+    ],
+    ["a line holding an incomplete tag", '<img src="x.png"\n# A', ["a"]],
+    ["a line holding only a tag with an attribute that has no value", "<input disabled>\n# A\n\n# B", ["b"]],
+    ["a tilde fence whose info string holds a backtick", "~~~ a`b\n# Not\n~~~\n# A", ["a"]],
+    ["two spaces after the marks", "##  Two  spaces", ["two--spaces"]],
+    ["an HTML heading in a code span", "`<h2>x</h2>`\n\n# A", ["a"]],
+    ["an HTML heading in indented code", "    <h2>x</h2>\n\n# A", ["a"]],
+    ["an HTML heading that only a close of its own level closes", "<h2>a</h3> b</h2>", ["a-b"]],
+    ["an HTML heading inside an ATX heading, which ends the ATX heading's text", "# One <h2>Two</h2>", ["one-", "two"]],
+    ["an HTML heading inside an ATX heading after two spaces", "#  One <h2>Two</h2>", ["one-", "two"]],
+    ["text after an HTML heading inside an ATX heading", "## One <h3>Two</h3> three\n\n# B", ["one-", "two", "b"]],
+    ["a line holding only a tag, after a list item's continuation line", '- item\n  more\n<img src="x.png">\n# A', []],
+    ["a line holding only a tag, after a lazy line of a list item", '- item\nmore\n<img src="x.png">\n# A', []],
+    ["a line holding only a tag, after a lazy line of a block quote", '> q\nmore\n<img src="x.png">\n# A', []],
+    [
+      "a line holding only a tag, after a list item's paragraph past a blank line",
+      '- item\n\n  para\n<img src="x.png">\n# A',
+      [],
+    ],
+    ["a line holding only a tag, indented inside a list item's paragraph", '- item\n  <img src="x.png">\n# A', ["a"]],
+    [
+      "a line holding only a tag, after a paragraph past a block quote and a blank line",
+      '> q\n\n  text\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    ["a line holding only a tag, after a paragraph under an empty list item", '-\nmore\n<img src="x.png">\n# A', ["a"]],
+    [
+      "a line holding only a tag, after an item numbered 2, which cannot interrupt a paragraph",
+      'text\n2. item\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    ["a line holding only a tag, after a table row", '| a |\n|---|\n| b |\n<img src="x.png">\n# A', []],
+    [
+      "a line holding only a tag, after a table row without a pipe",
+      '| a |\n|---|\n| b |\ntext\n<img src="x.png">\n# A',
+      [],
+    ],
+    [
+      "a line holding only a tag, after a table whose header ends a paragraph",
+      'text\n| a |\n|---|\n<img src="x.png">\n# A',
+      [],
+    ],
+    ["a line holding only a tag, after a table of no outer pipes", 'a | b\n--|--\n<img src="x.png">\n# A', []],
+    [
+      "a line holding only a tag, after a table whose header holds an escaped pipe",
+      '| a \\| b |\n|---|\n<img src="x.png">\n# A',
+      [],
+    ],
+    [
+      "a line holding only a tag, after a delimiter row of another cell count",
+      '| a | b |\n|---|\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    ["a line holding only a tag, after a table of no pipes", 'a\n:-:\n<img src="x.png">\n# A', []],
+    [
+      "a line holding only a tag, after a paragraph under a line of hyphens alone",
+      '!!!\n--\nmore\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag, after a table and a blank line",
+      '| a |\n|---|\n\ntext\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+  ])("reads %s as GitHub does", (_name, source, anchors) => {
+    expect(headingAnchors("x.md", source)).toEqual(anchors);
+  });
+
+  test("the slug keeps letters, marks, numbers, connector punctuation and hyphens, and does not collapse hyphens", () => {
+    expect(githubSlug("A  -- B_c ¿Ñ? 9")).toBe("a-----b_c-ñ-9");
+    expect(githubSlug("नमस्ते")).toBe("नमस्ते");
+  });
+
+  test("the slug keeps an alphabetic symbol and a letter number, and drops any other number that is not a digit", () => {
+    expect(githubSlug("x² + y²")).toBe("x--y");
+    expect(githubSlug("H₂O")).toBe("ho");
+    expect(githubSlug("½ cup")).toBe("-cup");
+    expect(githubSlug("Ⓐ and Ⅳ")).toBe("ⓐ-and-ⅳ");
+  });
+});
+
+describe("headingTexts", () => {
+  test.each([
+    ["a closing run of marks", "## Title ##", "Title"],
+    ["a closing run after a tab", "## foo\t##", "foo"],
+    ["a hash that closes nothing", "## C# and F#", "C# and F#"],
+    ["a code span", "## Run `bun run test` now", "Run bun run test now"],
+    ["a link", "## See [the guide](guide.md#part) here", "See the guide here"],
+    ["an image, which contributes nothing", "## ![logo](logo.png) Features", " Features"],
+    ["emphasis", "## *one* **two** _three_ ~~four~~", "one two three four"],
+    ["an underscore run longer than the run that closes it", "## __a_ b", "_a b"],
+    ["a backslash escape", "## a\\_b\\*", "a_b*"],
+    ["an entity", "## a &lt; b &#8212; c", "a < b \u2014 c"],
+    ["an entity inside a code span, kept as written", "## `&lt;`", "&lt;"],
+    ["an HTML tag and a comment", "## a <sup>2</sup><!-- note --> b", "a 2 b"],
+    ["an autolink", "## <https://example.com>", "https://example.com"],
+    ["an email autolink", "## <a@b.co> x", "a@b.co x"],
+    ["brackets and parentheses that are no link", "## [a] b (c)", "[a] b (c)"],
+    ["a backslash before a character it does not escape, kept", "## a\\b c", "a\\b c"],
+    ["a hex entity", "## a &#x2014; b &#X41;", "a \u2014 b A"],
+    ["a NUL or out-of-range numeric entity as the replacement character", "## a&#0;b&#1114112;", "a\ufffdb\ufffd"],
+    ["an entity that stands for a delimiter, kept as text", "## &#42;a&#42;", "*a*"],
+    ["an escaped delimiter, kept as text", "## \\*a\\* \\_b\\_", "*a* _b_"],
+    ["a delimiter inside a code span, kept as text", "## `*a*` `_b_`", "*a* _b_"],
+    ["a code span padded by one space on each side, unpadded", "## ` a ` `  b  `", "a  b "],
+    ["a code span of spaces only, kept as written", "## x`  `y", "x  y"],
+    ["a backtick run that closes nothing, as text", "## a ` b", "a ` b"],
+    ["an intraword underscore pair", "## snake_case_name", "snake_case_name"],
+    ["an intraword underscore that cannot open", "## a_b c_", "a_b c_"],
+    ["an intraword underscore that cannot close", "## _a b_c", "_a b_c"],
+    ["strikethrough runs of different length, which do not pair", "## ~~a~ b", "~~a~ b"],
+    ["delimiters of different kinds, which do not pair", "## *a_ b", "*a_ b"],
+    ["an escaped bracket in a link's text", "## [a\\]b](x.md) c", "a]b c"],
+    ["a bracket pair nested in a link's text", "## [a [b] c](x.md) d", "a [b] c d"],
+    ["an HTML heading's tags and comment, dropped", "<h2><b>a</b><!-- x --> c</h2>", "a c"],
+    ["an HTML heading's entities, resolved", "<h2>a &amp; b &#x41;</h2>", "a & b A"],
+    ["an HTML heading written in upper case", "<H2>Title</H2>", "Title"],
+    ["a no-break space around the content, kept as CommonMark keeps it", "## \u00a0a\u00a0", "\u00a0a\u00a0"],
+  ])("renders %s", (_name, source, text) => {
+    expect(headingTexts("x.md", source)).toEqual([text]);
+  });
+
+  test.each([
+    ["a fenced line", "```md\n# Not a heading\n```"],
+    ["a line indented four spaces", "    # Not a heading"],
+    ["a hash with no space after it", "#Not a heading"],
+    ["a line inside a tilde fence of a list item", "1. item\n\n   ~~~\n   # Not a heading\n   ~~~"],
+    ["a fence that a fence of the other character does not close", "```\n~~~\n# Not a heading\n```"],
+    ["a fence that a shorter run does not close", "````\n```\n# Not a heading\n````"],
+    ["a fence that a run with text after it does not close", "```\n``` x\n# Not a heading\n```"],
+    ["seven marks", "####### Not a heading"],
+    ["an empty heading of a closing run only", "## ##"],
+    ["a line inside an HTML comment block", "<!--\n# Not a heading\n-->"],
+    ["the line that closes an HTML comment", "<!--\n# Not a heading -->"],
+    ["a line inside an HTML block opened by a block-level tag", "<div>\n## Not a heading\n</div>"],
+    ["an upper-case block-level tag with attributes", "<DETAILS open> text\n# Not a heading"],
+    ["YAML front matter", "---\nname: x\n# a comment\n---"],
+    ["a seventh-level HTML heading", "<h7>Not a heading</h7>"],
+    ["a tag whose name only starts with h2", "<h2x>Not a heading</h2x>"],
+  ])("reads no heading in %s", (_name, source) => {
+    expect(headingTexts("x.md", source)).toEqual([]);
+  });
+
+  test("a backtick line whose info string holds a backtick opens no fence, and a CRLF text reads as LF", () => {
+    expect(headingTexts("x.md", "```a`b\n# One\r\n# Two\r\n")).toEqual(["One", "Two"]);
+  });
+
+  test("an HTML block ends at a blank line, and a block-level tag is read by its whole name", () => {
+    expect(headingTexts("x.md", "<div>\n# Not a heading\n\n# One\n</div>")).toEqual(["One"]);
+    expect(headingTexts("x.md", "<divider> text\n# One")).toEqual(["One"]);
+  });
+
+  test("front matter opens on a first line `---` alone and closes only at the next `---` line", () => {
+    expect(headingTexts("x.md", "---\nx: 1\n...\n# One\n---\n# Two")).toEqual(["Two"]);
+    expect(headingTexts("x.md", "---\n--- x\n# One\n---\n# Two")).toEqual(["Two"]);
+    expect(headingTexts("x.md", "----\n# One\n----")).toEqual(["One"]);
+    expect(headingTexts("x.md", "\n---\n# One\n---")).toEqual(["One"]);
+  });
+
+  test("a fence inside an HTML block is HTML text, and does not open", () => {
+    expect(headingTexts("x.md", "<div>\n```\n\n# One")).toEqual(["One"]);
+  });
+
+  test("an unclosed front matter block is refused by file", () => {
+    expect(() => headingTexts("x.md", "---\nname: x\n# a comment\n")).toThrow(
+      "x.md: the front matter opened on line 1 is never closed",
+    );
+  });
+
+  test("an unclosed HTML comment that opens a line is refused by file and the line it opened on", () => {
+    expect(() => headingTexts("x.md", "# One\n<!-- note\n# Two\n")).toThrow(
+      "x.md: the HTML comment opened on line 2 is never closed",
+    );
+  });
+
+  test("a named entity ENTITIES does not hold is refused by file and line", () => {
+    expect(() => headingTexts("x.md", "\n## a &bogus; b")).toThrow(
+      "x.md: line 2 holds the entity &bogus;, which ENTITIES does not name",
+    );
+  });
+
+  test("an unclosed code fence is refused by file and the line it opened on", () => {
+    expect(() => headingTexts("x.md", "text\n```ts\n# a\n")).toThrow(
+      "x.md: the code fence opened on line 2 is never closed",
+    );
+  });
+
+  test("an ATX heading that holds nothing before an HTML heading is refused by file and line", () => {
+    expect(() => headingTexts("x.md", "\n# <h2>x</h2>")).toThrow(
+      "x.md: line 2 holds an ATX heading with no text before an HTML heading",
+    );
+  });
+
+  test("an HTML comment that outlives the HTML block it opened in is refused by file and line", () => {
+    expect(() => headingTexts("x.md", "<div>\n<!-- x\n\n# A\n\n-->\n\n# B")).toThrow(
+      "x.md: the HTML comment opened on line 2 outlives its HTML block, which ends on line 3",
+    );
+    expect(() => headingTexts("x.md", '<span>\ntext <!-- <a id="a"></a>\n\n# A\n\n-->\n\n# B')).toThrow(
+      "x.md: the HTML comment opened on line 2 outlives its HTML block, which ends on line 3",
+    );
+  });
+
+  test("an HTML heading split over lines is refused by file and line", () => {
+    expect(() => headingTexts("x.md", "\n<h2>\nTitle\n</h2>")).toThrow(
+      "x.md: line 2 opens an HTML heading it does not close",
+    );
+  });
+});
+
+describe("explicitAnchors and markdownAnchors", () => {
+  test("reads a name or id attribute of an HTML tag outside code", () => {
+    const source =
+      '<a name="install"></a>\n<div id=\'top\' class="x">\n\n`<a id="in-code">`\n```\n<a id="fenced">\n```';
+    expect(explicitAnchors("x.md", source)).toEqual(["install", "top"]);
+  });
+
+  test("leaves out an attribute inside an HTML comment, and reads one after the comment closes", () => {
+    expect(explicitAnchors("x.md", '<!-- <a name="gone"></a> -->\n<!--\n<a id="gone-too">\n-->')).toEqual([]);
+    expect(explicitAnchors("x.md", '<!-- <a id="gone"> --> <a id="one">\n<!--\nx\n--> <a id="two">')).toEqual([
+      "one",
+      "two",
+    ]);
+    expect(explicitAnchors("x.md", '<a id="one"> <!-- <a id="gone">\n-->')).toEqual(["one"]);
+  });
+
+  test("reads an attribute after a comment opener that is text: unclosed in its paragraph, or escaped", () => {
+    expect(explicitAnchors("x.md", 'text <!-- <a id="gone"></a>\nmore --> <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", 'text <!-- <a id="gone"></a>\nmore\nthird --> <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", 'text <!-- <a id="kept"></a>\n\n--> <a id="y"></a>')).toEqual(["kept", "y"]);
+    expect(explicitAnchors("x.md", '\\<!-- <a id="x"></a>\n-->')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '# One <!-- <a id="a"></a>\ntext -->')).toEqual(["a"]);
+  });
+
+  test.each([
+    ["a heading", 'text <!-- <a id="a"></a>\n# Two\n-->'],
+    ["a fence", 'text <!-- <a id="a"></a>\n```\n-->\n```'],
+    ["a thematic break", 'text <!-- <a id="a"></a>\n***\n-->'],
+    ["a comment block", 'text <!-- <a id="a"></a>\n<!-- b -->'],
+    ["a block-level tag", 'text <!-- <a id="a"></a>\n<div> -->'],
+  ])("reads an attribute past a comment opener whose paragraph %s ends", (_name, source) => {
+    expect(explicitAnchors("x.md", source)).toEqual(["a"]);
+  });
+
+  test.each([
+    ["a bullet list item", 'text <!-- <a id="a"></a>\n- item --> <a id="b"></a>', ["a", "b"]],
+    ["a plus list item", 'text <!-- <a id="a"></a>\n+ item --> <a id="b"></a>', ["a", "b"]],
+    ["an ordered list item numbered 1", 'text <!-- <a id="a"></a>\n1. item --> <a id="b"></a>', ["a", "b"]],
+    [
+      "an ordered list item numbered 1 with a parenthesis",
+      'text <!-- <a id="a"></a>\n1) item --> <a id="b"></a>',
+      ["a", "b"],
+    ],
+    ["a block quote", 'text <!-- <a id="a"></a>\n> q --> <a id="b"></a>', ["a", "b"]],
+    [
+      "an ordered list item numbered 2, which does not end it",
+      'text <!-- <a id="a"></a>\n2. item --> <a id="b"></a>',
+      ["b"],
+    ],
+  ])("reads the attributes around a comment opener whose paragraph %s may end", (_name, source, anchors) => {
+    expect(explicitAnchors("x.md", source)).toEqual(anchors);
+  });
+
+  test("leaves out an attribute in indented code, and reads one indented inside a list item", () => {
+    expect(explicitAnchors("x.md", '    <a id="x"></a>\n\n# A')).toEqual([]);
+    expect(explicitAnchors("x.md", '- item\n\n    <a id="x"></a>')).toEqual(["x"]);
+  });
+
+  test("reads an attribute only of a tag GitHub keeps, and leaves out an empty one", () => {
+    expect(
+      explicitAnchors(
+        "x.md",
+        '<foo id="f1">\n\n<span id="s1">x</span> <abbr id="ab">y</abbr> <section name="se">z</section>',
+      ),
+    ).toEqual(["s1", "se"]);
+    expect(
+      explicitAnchors(
+        "x.md",
+        '<table id="t"><thead id="h"><tr id="r"><th id="c">x</th></tr></thead><tbody id="b"><tr><td id="d">y</td></tr></tbody></table>',
+      ),
+    ).toEqual(["t", "h", "r", "c", "b", "d"]);
+    expect(explicitAnchors("x.md", '<a id="">x</a> <a id="z">')).toEqual(["z"]);
+  });
+
+  test("reads the first attribute named id and the first named name, in any case and quoted or not, not one that ends in it", () => {
+    expect(explicitAnchors("x.md", '<a data-id="no" data-name="no" ID="up" id="dup">')).toEqual(["up"]);
+    expect(explicitAnchors("x.md", '<a NAME="Up"></a> <a name=plain></a> <a id=first id="second"></a>')).toEqual([
+      "Up",
+      "plain",
+      "first",
+    ]);
+    expect(explicitAnchors("x.md", '<a name="n" id="i"></a> <a id = "spaced"></a>')).toEqual(["n", "i", "spaced"]);
+  });
+
+  test("reads an attribute inside an HTML block and leaves out one in front matter", () => {
+    expect(explicitAnchors("x.md", '---\nx: <a id="no">\n---\n<div id="top">\n<a name="in-block">')).toEqual([
+      "top",
+      "in-block",
+    ]);
+  });
+
+  test("holds every heading anchor and every explicit anchor", () => {
+    expect([...markdownAnchors("x.md", '# Intro\n<a id="here"></a>\n## Intro')]).toEqual(["intro", "intro-1", "here"]);
+  });
+});
