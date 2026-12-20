@@ -76,11 +76,29 @@ Without it, bun applies a default list that rebuilds any package shipping a `bin
 `bun run test` runs [`tests/run-tests.ts`](../tests/run-tests.ts), and every other `test:*` script is that runner with a narrower selection.
 It runs every `*.test.ts` and `*.test.tsx` file under `tests/`, except a `live/` directory directly under it, whose files drive real engines and are run by hand.
 Each file runs in its own Bun process, several at a time (`--jobs=N`).
+The default of one job per available CPU follows CPU affinity and a cgroup CPU limit but not a memory limit; in a memory-limited container, or when a file is killed by SIGKILL from outside the runner, lower it with `--jobs=N`.
 A process per file is the isolation the suite needs: Bun's `mock.module()` is process-wide with no undo, so a file that mocks a module would change it for every file in the same process.
 So one file is run by naming it, `bun tests/run-tests.ts tests/unit/x.test.ts`, never with bare `bun test` over a directory.
 The runner is TypeScript rather than shell so that the one command behaves the same on Linux, macOS and Windows.
 A pull request runs the suite on Linux; CI also runs it on Windows on each push to `main`, and on macOS once a day ([`macos-daily.yml`](../.github/workflows/macos-daily.yml)), since a hosted macOS runner can wait for over an hour before it starts.
 `--list` prints what would run.
+
+### Tools a test needs
+
+A test file that runs `helm` opens with `// @requires helm`, and [`tests/unit/test-runner-requirements.test.ts`](../tests/unit/test-runner-requirements.test.ts) fails a file that runs it without the marker.
+Where `helm` is not on `PATH` or the chart's PostgreSQL dependency is not built, the runner does not start those files and lists them under "Files not run on this machine" with the command that fixes it; selecting only such files is an error.
+CI sets `LIBREDB_REQUIRE_HELM=1`, which stops the run instead, so the chart tests are never left out of a gate.
+The dependency tarball is gitignored, so a fresh clone builds it with `helm repo add bitnami https://charts.bitnami.com/bitnami` and `helm dependency build charts/libredb-studio --skip-refresh`.
+
+The packaging tests run the `packaging/` shell scripts and unpack what they produce, with a POSIX shell, `tar`, `zip`, `unzip` and `7z`.
+A missing tool turns the tests that need it into skips whose titles give the reason, the summary lists them, and the run still ends green.
+On Windows [`tests/helpers/posix-tools.ts`](../tests/helpers/posix-tools.ts) takes a tool from `PATH`, except WSL's `bash` and `sh` in System32, and otherwise from the Git for Windows installation it finds through `git --exec-path`, and spawns each by absolute path, since PowerShell's `PATH` lacks them.
+Git for Windows has no `zip`, so the Azure package tests skip there, and no `7z`, which the standalone zip tests look for at `C:\Program Files\7-Zip\7z.exe` and then on `PATH`.
+Assertions about file modes skip on Windows.
+On macOS the tests look for `7z` by that name, so an installation that provides only `7zz` skips the standalone zip tests.
+
+No `.env` file or `data/` directory is needed: `tests/setup.ts`, which `bunfig.toml` preloads into every test process, pins the credentials the suite runs under.
+Bun still loads a `.env` at the repository root into each test process, so a variable `tests/setup.ts` does not pin, such as `LLM_API_KEY` or `SEED_CONFIG_PATH`, can fail a file; move the `.env` aside when a local run fails and CI passes.
 
 ### What a file's verdict is read from, and how a run ends
 
