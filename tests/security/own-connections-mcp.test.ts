@@ -96,14 +96,12 @@ async function hosts(caller: McpCaller): Promise<(string | undefined)[]> {
 }
 
 describe("an MCP token and another user's ticked connection", () => {
-  test("another user's token, admin included, never lists or opens it", async () => {
+  test.each(["user", "admin"] as const)("another user's token, of role %s, never lists or opens it", async (role) => {
     await store("ada@example.com", [pg("c1", "ada-db")]);
 
-    for (const role of ["user", "admin"] as const) {
-      const bob = new McpConnectionContext({ username: "bob@example.com", role });
-      expect(await bob.visibleConnections()).toEqual([]);
-      expect(await bob.resolve("own:c1")).toBeNull();
-    }
+    const bob = new McpConnectionContext({ username: "bob@example.com", role });
+    expect(await bob.visibleConnections()).toEqual([]);
+    expect(await bob.resolve("own:c1")).toBeNull();
     expect(await hosts({ username: "ada@example.com", role: "user" })).toEqual(["ada-db"]);
   });
 
