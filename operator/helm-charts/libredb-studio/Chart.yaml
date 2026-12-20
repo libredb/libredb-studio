@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.135
-appVersion: "2.4.0"
+version: 0.1.136
+appVersion: "2.5.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -391,10 +391,15 @@ annotations:
   # LIBREDB_AI_ON_USER_CONNECTIONS only when true, so an install that does not set it renders
   # as before. Agent, Plan and MCP then reach a user's own stored connections only with an
   # application image that reads the variable: appVersion 2.4.0 does not.
+  # False: 0.1.136 tracks app release 2.5.0, the first application image that reads
+  # LIBREDB_AI_ON_USER_CONNECTIONS, so config.aiOnUserConnections (0.1.135) takes effect with it.
+  # The rest of the upgrade is the image, with provider SDK 0.7.0 and its bundled packages; the
+  # node-opcua the OPC UA package moved from was in no published advisory's range. Beyond the
+  # default image, no template, value or default moves.
   artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.4.0
+      image: ghcr.io/libredb/libredb-studio:2.5.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -411,7 +416,9 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "config.aiOnUserConnections writes LIBREDB_AI_ON_USER_CONNECTIONS=true, so Agent, Plan and MCP may use a connection a user keeps in server storage; false writes nothing, and an application image after 2.4.0 reads it"
+    - "The default image is 2.5.0, the first that reads config.aiOnUserConnections; set to true, it lets Agent, Plan and MCP use a connection a user keeps in server storage, each user reaching only their own"
+    - "The README names 2.5.0 as the first image that reads config.aiOnUserConnections; no template, value or default moves"
+    - "Track app release 2.5.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"

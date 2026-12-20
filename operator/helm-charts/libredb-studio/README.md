@@ -41,7 +41,7 @@ helm install libredb libredb/libredb-studio \
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.135 \
+  --version 0.1.136 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -922,7 +922,7 @@ helm uninstall libredb
 | `config.bindAddress` | Container bind address (`HOSTNAME`): empty lets the image resolve one, preferring a verified dual-stack `::`; `::` forces it; `0.0.0.0` pins IPv4 | `""` |
 | `config.storageProvider` | Storage: local, sqlite, postgres | `local` |
 | `config.storagePostgresSchema` | Schema of the PostgreSQL storage tables (`STORAGE_POSTGRES_SCHEMA`); empty writes nothing. Studio never creates it. Required under governance | `""` |
-| `config.aiOnUserConnections` | `true` writes `LIBREDB_AI_ON_USER_CONNECTIONS=true`, so Agent, Plan and MCP may use a connection a user keeps in server storage, each user reaching only their own; needs `config.storageProvider` `sqlite` or `postgres` and custom connections on, and an application image after 2.4.0 ([A user's own connections](#a-users-own-connections)) | `false` |
+| `config.aiOnUserConnections` | `true` writes `LIBREDB_AI_ON_USER_CONNECTIONS=true`, so Agent, Plan and MCP may use a connection a user keeps in server storage, each user reaching only their own; needs `config.storageProvider` `sqlite` or `postgres` and custom connections on, and application image 2.5.0 or later ([A user's own connections](#a-users-own-connections)) | `false` |
 | `config.oidcPublicUrl` | Browser-facing URL with `config.basePath` as its path (`OIDC_PUBLIC_URL`), written only under `authProvider=oidc`; empty writes nothing and the origin comes from the request | `""` |
 | `config.oidcUserRoles` | Role values that make a user (`OIDC_USER_ROLES`); empty writes nothing. Required under governance | `""` |
 | `config.oidcPrompt` | Prompt sent on sign-in (`OIDC_PROMPT`): `login`, `omit`, `consent` or `select_account`; empty writes nothing | `""` |
@@ -1054,7 +1054,7 @@ A typical OpenShift install, with the Route, the cluster's trusted CA bundle and
 
 ```bash
 helm install studio libredb/libredb-studio \
-  --version 0.1.135 \
+  --version 0.1.136 \
   --set openshiftRoute.enabled=true \
   --set openshift.trustedCABundle.enabled=true \
   --set openshift.topology.partOf=libredb \
@@ -1095,7 +1095,7 @@ openshift:
 ```
 
 ```bash
-helm install studio libredb/libredb-studio --version 0.1.135 --namespace data -f openshift-values.yaml
+helm install studio libredb/libredb-studio --version 0.1.136 --namespace data -f openshift-values.yaml
 ```
 
 The chart annotates the ServiceAccount with `serviceaccounts.openshift.io/oauth-redirectreference.first`, naming the Route, and `serviceaccounts.openshift.io/oauth-redirecturi.first`, the callback path under `config.basePath`, so the OAuth server accepts that one callback.
