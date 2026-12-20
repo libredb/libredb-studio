@@ -40,7 +40,7 @@ An error is answered with a JSON body and the HTTP status:
 | 401 | No session, or the database refused the credentials (`AUTH_ERROR`, sometimes with a `fixStatement`) |
 | 403 | Not allowed: the role, the origin, or the database's own permission |
 | 404 | No such route or record, or a feature this server has turned off |
-| 409 | The browser's workspace belongs to another account than the one signed in (`WORKSPACE_OWNER_MISMATCH`), or a storage route has nothing to serve an OIDC user yet (`STORAGE_OWNER_PENDING`, `STORAGE_OWNER_ISSUER`, [STORAGE.md](STORAGE.md#oidc-users)) |
+| 409 | The browser's workspace belongs to another account than the one signed in (`WORKSPACE_OWNER_MISMATCH`), a storage route has nothing to serve an OIDC user yet (`STORAGE_OWNER_PENDING`, `STORAGE_OWNER_ISSUER`, [STORAGE.md](STORAGE.md#oidc-users)), an `own:` connection holds a secret the server could not open, or a hand-over's `own:` connection was changed since its run started ([Naming a connection](#naming-a-connection)) |
 | 413 | The body is larger than the route reads |
 | 429 | Rate limited (`RATE_LIMITED`) |
 | 499 | The query was cancelled (`QUERY_CANCELLED`) |
@@ -64,6 +64,7 @@ An `own:` id is opened only from the caller's own storage row, while `GET /api/c
 While any is unmet an `own:` id is answered 403 `OWN_CONNECTIONS_UNAVAILABLE`, with a sentence for each condition.
 An empty id after `own:`, or one that starts with `seed:`, is answered 400; an id the caller has no connection under is answered 404 `CONNECTION_NOT_FOUND`, whoever else may hold it; a store that cannot be read is answered 503.
 A stored connection that breaks a rule, such as an agent credential its engine does not take, is answered 400 with what to change, and one with a secret the server could not open is answered 409 naming the field to enter again ([STORAGE.md](STORAGE.md#connections-the-server-opens-for-their-owner)).
+The hand-over of an agent run on an `own:` connection whose address, login or connection string changed since the run started is answered 409; a new run starts on the connection as it is now.
 
 ## Routes
 
@@ -101,7 +102,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/storage-owners` | GET, POST | admin | Lists the storage rows an earlier release filed under an OIDC user's claims and who offered for them; approves, rejects or deletes them ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |
-| `/api/connections/policy` | GET | session | What the server allows this user to do with connections, with `ownConnections`, as below. |
+| `/api/connections/policy` | GET | session | What the server allows this user to do with connections, with `ownConnections`, as above ([Naming a connection](#naming-a-connection)). |
 | `/api/connections/import` | POST | session | Reads connections from an imported file's text. |
 | `/api/connections/paste` | POST | session | Reads one connection from a pasted connection string. |
 | `/api/db/test-connection` | POST | session | Opens a connection once and reports whether it works. |

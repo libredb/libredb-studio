@@ -42,7 +42,8 @@ connections:
 ```
 
 The opt-in is per connection; `defaults.mcp` is refused.
-The seed file refuses `mcp: true` on an engine whose record does not expose it to MCP clients, and on an engine whose record requires a read credential (`agentUser` and `agentPassword`) or read roots (`agentReadRoots`) the entry does not give.
+The seed file keeps `mcp: true` as written, also on an engine whose record does not expose it to MCP clients: `list_connections` lists such a connection with `unavailable`, and no MCP tool opens it.
+On an engine whose record requires a read credential (`agentUser` and `agentPassword`) or read roots (`agentReadRoots`) the entry does not give, an MCP tool refuses the connection when it opens it.
 Where a connection has an agent credential, MCP reads under it.
 Which engines are exposed, and which run statements for MCP clients, is in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md); the seed fields are in [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md).
 
@@ -63,10 +64,11 @@ The switch only adds reach: MCP still needs the variables above.
 In the standalone app the user ticks Expose to MCP clients in the connection dialog's AI access panel; it is off by default.
 Editing a connection loads its own tick, and a save writes what the box shows; where no panel is drawn, as in the published library, an edit saves the tick as it was loaded.
 A duplicate starts unticked and keeps the source's agent credential.
-An import fills only a new connection: it clears the whole form, the tick and the agent credential included, fills text fields only and never sets the tick; while a connection is being edited it fills nothing.
+An import fills only a new connection; while a connection is being edited it fills nothing.
+It keeps the type, the environment, a name already typed, the read-only and object scan choices and the query timeout, clears every other field, the tick and the agent credential included, then fills the entry's fields and its SSL mode, and never sets the tick.
 A ticked connection is listed after the seeds, under the id `own:<id>`, to its owner's tokens alone: no other user's token lists or opens it, an admin's included.
 Every call reads the owner's stored connections again and checks the ticked ones as the agent does: the agent credential against its engine's form, each secret the server could not open, and the engine's grants.
-One that fails a check is still listed, with `unavailable` saying what its owner changes in the connection's AI access panel.
+One that fails a check is still listed, with `unavailable` saying what keeps it from being read.
 
 ## Getting a token
 
@@ -152,11 +154,12 @@ The plugin's [README](../plugins/libredb-studio/README.md) is its privacy statem
 | 500 | `LIBREDB_MCP_ENABLED` has an unrecognized value, or the server has no version; the body names which. |
 | 503 | The account store cannot be read, so the token's owner cannot be checked. |
 
-A user's own connection that `list_connections` does not show is not ticked, or the server does not allow user connections: `/settings/mcp` says which condition is not met.
+A user's own connection that `list_connections` does not show is not ticked, is outside the call's `environment` filter, or the server does not allow user connections, which `/settings/mcp` names by condition.
+A token whose caller has no owner key on this server, such as one minted under another sign-in mode or issuer, lists none of the user's own connections.
 A ticked record without a text `id`, `type` or `name`, with an empty `id`, or with an `environment` or `database` that is not text, cannot be listed, so it is left out with a warning in the server log; so is a stored element that is not an object.
 A ticked id in the `seed:` namespace is an editable seed copy, never a user's connection, and is left out without a warning.
 Every other ticked connection that fails a check is listed, with its refusal as `unavailable`.
-Any other error of a check, and a store that cannot be read, fails the whole listing, seed connections included, with the `-32603` answer above and a line in the server log.
+Any other error of a check, and a store that cannot be read, fails the whole listing, seed connections included: `tools/list` answers the `-32603` above, every tool answers that the connection configuration could not be read, and the server log has a line.
 
 A tool answer that starts with "The database refused or failed the call:" carries the engine's own error.
 An answer saying a statement was refused before it was sent means nothing reached the database.
