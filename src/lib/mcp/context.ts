@@ -3,7 +3,7 @@ import type { Role } from "@/lib/auth";
 import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import type { ReadOnlyStatementTarget, TreeTarget } from "@/lib/api/session-target";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { StudioProfileRefusal } from "@/lib/db/errors";
+import { ProviderUnavailableError, StudioProfileRefusal, UnknownProviderError } from "@/lib/db/errors";
 import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -13,7 +13,12 @@ import { ownConnectionsStore } from "@/lib/own-connections/store";
 import { isOwnConnectionId, type OwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { getManagedConnections, seedRolesOf, type ManagedConnection } from "@/lib/seed";
 import { resolveVaultCredentials } from "@/lib/seed/credential-resolver";
-import { checkOwnConnection, ownConnectionOf, readOwnConnections } from "@/lib/seed/resolve-connection";
+import {
+  checkOwnConnection,
+  ownConnectionOf,
+  readOwnConnections,
+  SeedConnectionError,
+} from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
 import { mcpConnectionUnavailable, ownMcpConnectionUnavailable } from "./availability";
 import { redactError } from "./serializer";
@@ -45,6 +50,17 @@ export function isOwnMcpConnection(connection: McpListedConnection): connection 
 /** The name an audit event gives the connection: the seed id of a seed, the own: id of a user's connection. */
 export function mcpConnectionName(connection: McpListedConnection): string {
   return isOwnMcpConnection(connection) ? connection.id : connection.seedId;
+}
+
+/** Whether `error` is one of the refusals `checkOwnConnection` documents, which a listing keeps as its sentence. */
+function isOwnConnectionRefusal(
+  error: unknown,
+): error is SeedConnectionError | UnknownProviderError | ProviderUnavailableError {
+  return (
+    error instanceof SeedConnectionError ||
+    error instanceof UnknownProviderError ||
+    error instanceof ProviderUnavailableError
+  );
 }
 
 /** Whether a stored record's optional text member is left out or text, as list_connections lists it. */
@@ -354,15 +370,15 @@ export class McpConnectionContext {
 
   /**
    * The caller's own stored connections ticked Expose to MCP clients, in stored order, while the feature is available,
-   * each as `checkOwnConnection` returns it or, when a check throws, as the record with the same members dropped and the
-   * refusal kept (`refusals`). A stored element that is not an object, and a ticked record without a text `id`, `type`
+   * each as `checkOwnConnection` returns it or, when a check refuses it with one of its documented refusals, as the record
+   * with the same members dropped and the refusal kept (`refusals`); any other error propagates. A stored element that is not an object, and a ticked record without a text `id`, `type`
    * or `name`, or with an `environment` or `database` that is not text, cannot be listed as a connection
    * (`listedConnectionSchema` holds those members as text), so it is left out with a warning line rather than failing
    * the whole listing; a stored id in the `seed:`
    * namespace is an editable seed copy, never a user connection. A caller with no owner key here has none.
    *
    * @throws {SeedConnectionError} When the store cannot be read (`readOwnConnections`), which `load` answers as
-   * MCP_CONNECTIONS_UNREADABLE.
+   * MCP_CONNECTIONS_UNREADABLE, as it answers any error of a check that is not a refusal.
    */
   private async ownTicked(): Promise<readonly OwnMcpConnection[]> {
     const opened = await ownConnectionsStore();
@@ -397,8 +413,9 @@ export class McpConnectionContext {
       try {
         listed.push(checkOwnConnection(record, read).connection as OwnMcpConnection);
       } catch (error) {
+        if (!isOwnConnectionRefusal(error)) throw error;
         const refused = ownConnectionOf(record) as OwnMcpConnection;
-        this.refusals.set(refused, (error as Error).message);
+        this.refusals.set(refused, error.message);
         listed.push(refused);
       }
     }

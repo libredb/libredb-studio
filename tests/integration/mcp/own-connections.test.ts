@@ -41,6 +41,7 @@ import {
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import * as credentialResolver from "@/lib/seed/credential-resolver";
+import * as resolveConnection from "@/lib/seed/resolve-connection";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as storageFactory from "@/lib/storage/factory";
 import type { DatabaseConnection } from "@/lib/types";
@@ -398,6 +399,25 @@ describe("a listing that never empties in silence", () => {
     } finally {
       await session.close();
       warn.mockRestore();
+    }
+  });
+
+  test("a check that fails with anything but a refusal is the unreadable answer with its log line", async () => {
+    await store("ada@example.com", [pg("c1", "ada-db", { mcp: true })]);
+    const check = spyOn(resolveConnection, "checkOwnConnection").mockImplementation(() => {
+      throw new TypeError("a defect in the check");
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const failed = context(ada);
+      expect(await failed.visibleConnections()).toBe(MCP_CONNECTIONS_UNREADABLE);
+      expect(await failed.unreadableSource()).toBe("own-connections");
+      expect(error.mock.calls.map(([message]) => message)).toEqual([
+        "Could not read the caller's own stored connections for MCP",
+      ]);
+    } finally {
+      check.mockRestore();
+      error.mockRestore();
     }
   });
 
