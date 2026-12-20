@@ -7,6 +7,7 @@ import { StudioProfileRefusal } from "@/lib/db/errors";
 import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
+import { isRecord } from "@/lib/is-record";
 import { logger } from "@/lib/logger";
 import { ownConnectionsStore } from "@/lib/own-connections/store";
 import { isOwnConnectionId, type OwnConnectionId } from "@/lib/own-connections/vocabulary";
@@ -354,9 +355,10 @@ export class McpConnectionContext {
   /**
    * The caller's own stored connections ticked Expose to MCP clients, in stored order, while the feature is available,
    * each as `checkOwnConnection` returns it or, when a check throws, as the record with the same members dropped and the
-   * refusal kept (`refusals`). A ticked record without a text `id`, `type` or `name`, or with an `environment` or
-   * `database` that is not text, cannot be listed as a connection (`listedConnectionSchema` holds those members as
-   * text), so it is left out with a warning line rather than failing the whole listing; a stored id in the `seed:`
+   * refusal kept (`refusals`). A stored element that is not an object, and a ticked record without a text `id`, `type`
+   * or `name`, or with an `environment` or `database` that is not text, cannot be listed as a connection
+   * (`listedConnectionSchema` holds those members as text), so it is left out with a warning line rather than failing
+   * the whole listing; a stored id in the `seed:`
    * namespace is an editable seed copy, never a user connection. A caller with no owner key here has none.
    *
    * @throws {SeedConnectionError} When the store cannot be read (`readOwnConnections`), which `load` answers as
@@ -369,8 +371,10 @@ export class McpConnectionContext {
     if (read === null) return [];
     const listed: OwnMcpConnection[] = [];
     for (const record of read.records) {
-      if (record.mcp !== true) continue;
-      const { id, type, name, environment, database } = record as unknown as Readonly<Record<string, unknown>>;
+      const element: unknown = record;
+      if (isRecord(element) && element.mcp !== true) continue;
+      const members: Readonly<Record<string, unknown>> = isRecord(element) ? element : {};
+      const { id, type, name, environment, database } = members;
       if (
         typeof id !== "string" ||
         id === "" ||

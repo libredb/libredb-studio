@@ -327,6 +327,41 @@ describe("a listing that never empties in silence", () => {
     }
   });
 
+  test("a stored element that is not an object is left out with the warning, and list_connections still answers", async () => {
+    await store("ada@example.com", [
+      null as never,
+      5 as never,
+      "text" as never,
+      [1] as never,
+      pg("c1", "ada-db", { mcp: true }),
+    ]);
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const session = await connectClient(handlerServe(testAuthInfo({ username: ada.username, role: "user" })));
+    try {
+      const result = (await session.client.callTool({ name: "list_connections", arguments: {} })) as {
+        isError?: boolean;
+        structuredContent?: { connections: Array<{ id: string }> };
+      };
+      expect(result.isError).toBeUndefined();
+      expect(result.structuredContent?.connections.map((connection) => connection.id)).toEqual([...seedIds, "own:c1"]);
+      const skipped = warn.mock.calls.filter(
+        ([, meta]) => (meta as { route?: string })?.route === "mcp/own-connections",
+      );
+      expect(skipped).toHaveLength(4);
+      expect(new Set(skipped.map(([message]) => message))).toEqual(
+        new Set([
+          "A stored connection ticked for MCP is missing a text id, type or name, or holds an environment or database that is not text, so it is not listed",
+        ]),
+      );
+      expect(skipped.map(([, meta]) => meta)).toEqual(
+        Array.from({ length: 4 }, () => ({ route: "mcp/own-connections", user: "ada@example.com" })),
+      );
+    } finally {
+      await session.close();
+      warn.mockRestore();
+    }
+  });
+
   test("a ticked record whose name, environment or database is not text is left out of list_connections", async () => {
     await store("ada@example.com", [
       { id: "c3", type: "postgres", host: "h", mcp: true } as never,
