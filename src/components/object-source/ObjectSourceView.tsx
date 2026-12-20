@@ -531,8 +531,8 @@ function activePart(document: ObjectSourceDocument, activePartId: string | undef
  * NOT `QueryEditor`, and the four reasons are measured rather than stylistic: that component
  * hardcodes `readOnly: false` with no prop to change it, installs a Run action and a Cmd+Enter
  * binding unconditionally on mount, renders an execute toolbar, and takes a closed
- * `language` union reachable only through a tab's type, which `CLAUDE.md` forbids
- * extending. A definition opened in it would offer to EXECUTE itself.
+ * `language` union reachable only through a tab's type, whose editor language `docs/ARCHITECTURE.md`
+ * makes a contract registry row, not a union to extend. A definition opened in it would offer to EXECUTE itself.
  *
  * `readOnly: true` is NOT a security boundary and this component does not pretend otherwise.
  * MEASURED on `@monaco-editor/react` 4.7.0: it blocks USER edits only, and the `value` effect

@@ -42,7 +42,7 @@ After any change that could break what a user does first, before it merges or be
 - any of the five providers;
 - a Next.js, Bun, React or Playwright upgrade, or a change to `next.config.ts`.
 
-It is not a substitute for the required gate set in `CLAUDE.md`, nor for `bun run test:e2e`.
+It is not a substitute for the required gate set in `AGENTS.md`, nor for `bun run test:e2e`.
 It does not cover OIDC or OpenShift sign-in, `STORAGE_PROVIDER=postgres`, the npm package or the Docker image (`/cut-release` Phase 7 smokes the published image), or the other providers.
 
 ## Arguments

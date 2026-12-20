@@ -50,7 +50,7 @@ import {
  *   which server it reaches, and the mode changes neither.
  * - The file-access posture (the non-admin file-access change), for an engine that opens its
  *   editor handle under one: the engine record's `readsFileAccessPosture` grant answers which, so this is
- *   not a `connection.type` branch (CLAUDE.md), and today two embedded engines answer true. A denied
+ *   not a `connection.type` branch (`tests/unit/lib/no-engine-branches.test.ts`), and today two embedded engines answer true. A denied
  *   editor handle opens with external access turned off and a full-reach one without it, so the
  *   two must never share a cached handle: a caller of one posture would otherwise be handed the
  *   other's handle. (A seed a non-admin role can use gets one posture for every role in
@@ -159,7 +159,7 @@ export async function frameCacheKey(
   // keeps every other engine's key unchanged. A denied handle must not be shared with a full-reach one
   // on the same connection, so its key carries this extra segment (the non-admin file-access
   // change), on the profiled key too, which always passes a definite posture. The
-  // engine is read from its record's `readsFileAccessPosture` grant, not a `connection.type` branch (CLAUDE.md).
+  // engine is read from its record's `readsFileAccessPosture` grant, not a `connection.type` branch (`tests/unit/lib/no-engine-branches.test.ts`).
   if (readsPosture && allowExternalFileAccess === false) {
     parts.push(`${connection.type}-deny-file-access`);
   }
@@ -177,7 +177,7 @@ export async function frameCacheKey(
  *
  * A provider per user on such an engine would be a second handle on one file, which one such engine lets checkpoint
  * over the first one's committed rows and another refuses, so the `singleWriterFile` grant of the connection's engine
- * record decides it before any provider exists, not a `connection.type` branch (CLAUDE.md). Governance admits no engine
+ * record decides it before any provider exists, not a `connection.type` branch (`tests/unit/lib/no-engine-branches.test.ts`). Governance admits no engine
  * whose record's `grants.opensLocalFile` or `grants.singleWriterFile` is true (src/lib/governance/admission.ts), so
  * Studio never names an owner here for an engine that drops it; an embedder of the factory that does gets the one
  * shared handle. The key and the factory both ask this, so the entry the factory records and the key it is cached under

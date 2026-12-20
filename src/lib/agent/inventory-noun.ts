@@ -22,7 +22,7 @@ import type { AgentEngineLabels } from "./engine-view";
  *
  * The product already knew the right word and only the UI was being told it.
  * `ProviderLabels.entityName` is "Table" on every SQL engine, and "Collection",
- * "Datasource", "Key Pattern" or "Key Prefix" on others - declared by the provider, which is where `CLAUDE.md` says
+ * "Datasource", "Key Pattern" or "Key Prefix" on others - declared by the provider, which is where `tests/unit/lib/no-engine-branches.test.ts` says
  * engine behaviour belongs. So this reads the label rather than the connection's type, and
  * an engine added later arrives with its own noun instead of being spelled "table"
  * until somebody notices.

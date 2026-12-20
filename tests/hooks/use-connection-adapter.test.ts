@@ -623,7 +623,7 @@ describe("useConnectionAdapter", () => {
   // ── The no-scan escape hatch, embedded (#765) ──────────────────────────────
   //
   // The two shells render different chrome and a change verified in one is not verified
-  // in the other (CLAUDE.md), so the deferral is asserted here on its own terms: this hook
+  // in the other (AGENTS.md), so the deferral is asserted here on its own terms: this hook
   // is the embedded shell's whole connection layer, and the host is the only party that
   // can declare the flag.
   describe("deferring the object scan", () => {
@@ -744,7 +744,7 @@ describe("useConnectionAdapter", () => {
 // This shell has NO object routes: it holds no credentials and calls back into its host for
 // every reading, so unlike the standalone app it cannot fetch an inventory and tag anything
 // itself. What it can do is stop flattening what the host already knows, which is what
-// `onSchemaFetch` returning `DetailedObject[]` buys. CLAUDE.md is explicit that the two
+// `onSchemaFetch` returning `DetailedObject[]` buys. AGENTS.md is explicit that the two
 // shells are different chrome and that a change verified in one is not verified in the
 // other, so the same property is asserted here rather than inferred from the other hook.
 describe("useConnectionAdapter and the object model", () => {

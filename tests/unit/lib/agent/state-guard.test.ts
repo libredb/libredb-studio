@@ -201,7 +201,7 @@ describe("assertPersistableState — CLASS_INSTANCE", () => {
    *
    * The real `pg` Pool and PostgreSQLProvider are deliberately NOT imported
    * here: `mock.module` is process-wide and two unit suites already mock `pg`
-   * (the coverage-isolation rule in CLAUDE.md), so importing the driver into
+   * (the process-per-file reason in the docblock of `tests/runner/execute.ts`), so importing the driver into
    * this file would make it load-order dependent. Locally declared classes
    * carrying those names are the same input to a prototype check.
    */

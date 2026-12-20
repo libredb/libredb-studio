@@ -388,7 +388,7 @@ describe("what the runner prints", () => {
     // Never bare `bun test ./file`: it takes no --jobs, which the SIGKILL reason above
     // tells the reader to lower, and it reads the verdict off the console instead of the
     // junit report, so a file calling process.exit(0) reads green when re-run that way.
-    // It is also the form CONTRIBUTING.md and CLAUDE.md tell contributors not to use.
+    // It is also the form CONTRIBUTING.md and AGENTS.md tell contributors not to use.
     expect(text).not.toContain("bun test ./");
   });
 

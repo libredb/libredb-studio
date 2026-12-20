@@ -360,7 +360,7 @@ afterEach(() => {
 /**
  * The embedded shell's half of the object source seam (#789 Phase 2).
  *
- * CLAUDE.md's rule is the reason this file exists beside `source-tab.test.tsx`: the two shells
+ * AGENTS.md's rule is the reason this file exists beside `source-tab.test.tsx`: the two shells
  * render different chrome, so a UI change verified in one is not verified in the other. This
  * one ships NO API routes, so the seam is a host callback and `globalThis.fetch` is replaced in
  * every test to prove no route is asked.
