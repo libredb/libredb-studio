@@ -1105,7 +1105,10 @@ describe("driveAgentRun on an own: connection", () => {
       "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.",
     );
 
-    expect(await finishedEvent("arun_own_unrecorded")).toMatchObject({ status: "failed", reason: "connection-changed" });
+    expect(await finishedEvent("arun_own_unrecorded")).toMatchObject({
+      status: "failed",
+      reason: "connection-changed",
+    });
     expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_unrecorded");
   });
 
