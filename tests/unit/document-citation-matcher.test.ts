@@ -23,6 +23,7 @@ const DOCUMENTS: Readonly<Record<string, string>> = {
   "packages/acme/docs/acme.md": "# Acme\n\n## Read-only\n",
   "packages/acme-sdk/CONTRACT.md": "# Provider contract\n\n## Errors\n",
   "README.md": "# Studio\n",
+  "docs/i18n/README.zh-CN.md": "# 快速开始\n",
 };
 const TRACKED = [...Object.keys(DOCUMENTS), "src/lib/db/factory.ts", "packages/acme/src/index.ts"];
 const context: CitationContext = citationContext(TRACKED, (path) => DOCUMENTS[path] ?? "");
@@ -153,6 +154,41 @@ describe("documentCitationFindings", () => {
       "missing-anchor https://github.com/${REPOSITORY}/blob/${VERSION}/docs/TOOLCHAIN.md#gone",
     ],
     [
+      "a missing anchor in a link to a document on main through tree",
+      "https://github.com/libredb/libredb-studio/tree/main/docs/TOOLCHAIN.md#gone",
+      "missing-anchor https://github.com/libredb/libredb-studio/tree/main/docs/TOOLCHAIN.md#gone",
+    ],
+    [
+      "a missing anchor in a templated link through tree",
+      "https://github.com/${REPOSITORY}/tree/${REF}/docs/TOOLCHAIN.md#gone",
+      "missing-anchor https://github.com/${REPOSITORY}/tree/${REF}/docs/TOOLCHAIN.md#gone",
+    ],
+    [
+      "a missing anchor in a templated link on main",
+      "https://github.com/${REPOSITORY}/blob/main/docs/TOOLCHAIN.md#gone",
+      "missing-anchor https://github.com/${REPOSITORY}/blob/main/docs/TOOLCHAIN.md#gone",
+    ],
+    [
+      "a missing non-ASCII anchor after a path",
+      "see docs/TOOLCHAIN.md#快速 here",
+      "missing-anchor docs/TOOLCHAIN.md#快速",
+    ],
+    [
+      "a missing non-ASCII anchor in a link to this repository's main branch",
+      "https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#快速 here",
+      "missing-anchor https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#快速",
+    ],
+    [
+      "a missing anchor of this repository's root with a trailing slash",
+      "https://github.com/libredb/libredb-studio/#gone",
+      "missing-anchor https://github.com/libredb/libredb-studio/#gone",
+    ],
+    [
+      "a missing anchor of this repository's root on its readme tab",
+      "https://github.com/libredb/libredb-studio?tab=readme-ov-file#gone",
+      "missing-anchor https://github.com/libredb/libredb-studio?tab=readme-ov-file#gone",
+    ],
+    [
       "a malformed percent escape in an anchor",
       "https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
       "missing-anchor https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
@@ -202,6 +238,16 @@ describe("documentCitationFindings", () => {
     ],
     ["a link to another repository", "https://github.com/libredb/other/blob/main/docs/TOOLCHAIN.md#gone"],
     ["an anchor of this repository's root", "https://github.com/libredb/libredb-studio#studio"],
+    ["an anchor of this repository's root with a trailing slash", "https://github.com/libredb/libredb-studio/#studio"],
+    [
+      "an anchor of this repository's readme tab",
+      "https://github.com/libredb/libredb-studio?tab=readme-ov-file#studio",
+    ],
+    [
+      "GitHub's own readme anchor on the readme tab",
+      "https://github.com/libredb/libredb-studio?tab=readme-ov-file#readme",
+    ],
+    ["a non-ASCII anchor of the document", "docs/i18n/README.zh-CN.md#快速开始"],
     ["GitHub's own readme anchor of this repository's root", "https://github.com/libredb/libredb-studio#readme"],
     ["an anchor of a templated link", "https://github.com/${REPOSITORY}/tree/${REF}/docs/TOOLCHAIN.md#toolchain"],
     ["a templated repository root", "https://github.com/${REPOSITORY}#gone"],

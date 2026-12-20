@@ -18,10 +18,13 @@
  * `tests/helpers/markdown-anchors.ts` computes GitHub's, percent-decoded and compared as written. So is the anchor of
  * a URL into this repository's tree in any file, Markdown included, linked or not: a Markdown document on main
  * (`https://github.com/libredb/libredb-studio/blob/main/<path>.md#<anchor>`, or `tree/main`), the repository's root
- * (`https://github.com/libredb/libredb-studio#<anchor>`, an anchor of README.md, which GitHub shows there, except
- * `#readme`, GitHub's own), and a Markdown document under a templated repository and ref
+ * (`https://github.com/libredb/libredb-studio#<anchor>`, also with a trailing `/` or a query such as
+ * `?tab=readme-ov-file`, an anchor of README.md, which GitHub shows there, except `#readme`, GitHub's own), and a
+ * Markdown document under a templated repository and ref
  * (`https://github.com/${REPOSITORY}/blob/${VERSION}/<path>.md#<anchor>`, as a release workflow prints it), read
- * against the tree as it stands, since the release it names is cut from it. A Markdown link of that form is
+ * against the tree as it stands, since the release it names is cut from it; any repository variable is taken for
+ * this repository (the one such URL outside tests, in `.github/workflows/release-artifacts.yml`, sets it from
+ * `github.repository`). A Markdown link of that form is
  * `tests/unit/doc-links.test.ts`'s too, so a broken one fails both tests, as a broken relative link
  * `docs/<name>.md#<anchor>` already does; a URL whose path names no tracked file is that test's or nobody's. An
  * anchor that does not decode is a finding too.
@@ -100,12 +103,12 @@ const TITLE_AFTER = /^`?(?:,\s*|\s*\(\s*)"([^"\n]+)"/;
 const ANCHOR_AFTER = /^#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/u;
 
 /**
- * A link to this repository's tree, with its anchor: the root (group 1 unset, README.md), a Markdown document on
- * main (group 1), or a Markdown document under a templated repository and ref, `${REPOSITORY}/blob/${VERSION}/`
- * (group 2).
+ * A link to this repository's tree, with its anchor: the root, with or without a trailing slash and a query (group 1
+ * unset, README.md), a Markdown document on main (group 1), or a Markdown document under a templated repository and
+ * ref, `${REPOSITORY}/blob/${VERSION}/` (group 2).
  */
 const MAIN_BRANCH_ANCHOR =
-  /https:\/\/github\.com\/(?:libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md))?|\$\{\w+\}\/(?:blob|tree)\/(?:main|\$\{\w+\})\/([^\s#?"'`<>()]+\.md))#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/gu;
+  /https:\/\/github\.com\/(?:libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md)|\/?(?:\?[^\s#"'`<>()]*)?)|\$\{\w+\}\/(?:blob|tree)\/(?:main|\$\{\w+\})\/([^\s#?"'`<>()]+\.md))#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/gu;
 
 /** The anchor as written, percent-decoded; null when it does not decode. */
 function decodedAnchor(anchor: string): string | null {

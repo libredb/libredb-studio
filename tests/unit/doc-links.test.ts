@@ -257,6 +257,12 @@ describe("anchors in the tracked Markdown", () => {
     const tracked = trackedFiles(ROOT);
     const markdown = tracked.filter((file) => file.endsWith(".md"));
     const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+    const checked = markdown.flatMap((file) =>
+      readLinks(file, read(file)).filter((link) => linkAnchor(file, link, tracked) !== null),
+    );
+    expect(checked.length, "the tracked Markdown holds links with an anchor, so the check reads them").toBeGreaterThan(
+      0,
+    );
     expect(
       missingAnchors(markdown, tracked, read),
       "links to an anchor their document does not have: point each at the heading the document has now",
@@ -338,6 +344,7 @@ describe("a link to this repository's main branch", () => {
     const at = (target: string) => mainBranchPath("x.md", { line: 1, target });
     expect(at("https://github.com/libredb/libredb-studio#one-click-deploy")).toBe("");
     expect(at("https://github.com/libredb/libredb-studio/")).toBe("");
+    expect(at("https://github.com/libredb/libredb-studio?tab=readme-ov-file#one-click-deploy")).toBe("");
     expect(at("https://github.com/libredb/libredb-studio/issues")).toBeNull();
     expect(at("https://github.com/libredb/libredb-studio-plugins#part")).toBeNull();
     expect(at("https://github.com/libredb/libredb-studio/blob/main/docs/A%20B.md#part")).toBe("docs/A B.md");
@@ -389,6 +396,11 @@ describe("a link's anchor", () => {
     const at = (target: string) => linkAnchor("docs/a.md", { line: 1, target }, tracked);
     expect(at("#part")).toEqual({ document: "docs/a.md", anchor: "part" });
     expect(at(`${base}#one-click-deploy`)).toEqual({ document: "README.md", anchor: "one-click-deploy" });
+    expect(at(`${base}/#one-click-deploy`)).toEqual({ document: "README.md", anchor: "one-click-deploy" });
+    expect(at(`${base}?tab=readme-ov-file#one-click-deploy`)).toEqual({
+      document: "README.md",
+      anchor: "one-click-deploy",
+    });
     expect(at("b.md#part-two")).toEqual({ document: "docs/b.md", anchor: "part-two" });
     expect(at("./b.md?plain=1#part")).toEqual({ document: "docs/b.md", anchor: "part" });
     expect(at(`${base}/blob/main/docs/b.md#%E5%BF%AB%E9%80%9F`)).toEqual({ document: "docs/b.md", anchor: "快速" });

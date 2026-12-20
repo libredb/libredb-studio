@@ -5,7 +5,9 @@
  * Each expected anchor of a case that names a file, and of the repeated headings, was read from GitHub's rendering
  * of that file on main (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept: application/vnd.github.html"`,
  * the `id="user-content-..."` of each heading), so the test pins GitHub's behaviour without a network call. The other
- * cases hold the CommonMark and github-slugger rules the helper's docblock states.
+ * cases hold the rules the helper's docblock states, each held to GitHub's rendering of the case's own input
+ * (`gh api markdown -f mode=markdown -f text=<input>`) on 2026-12-20; that endpoint renders no front matter, so the
+ * front matter cases stand on GitHub's rendering of a public file whose front matter closes with `...`.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -108,6 +110,59 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
     expect(headingAnchors("x.md", "# Foo\n# Foo\n# Foo-1\n# Foo")).toEqual(["foo", "foo-1", "foo-1-1", "foo-2"]);
   });
 
+  test.each([
+    ["a tab after the marks", "##\tTab", ["tab"]],
+    ["trailing whitespace", "## Title  ", ["title"]],
+    ["three leading spaces", "   ### three", ["three"]],
+    ["an HTML heading after the end of a comment", "<!--\n--> <h2>Title</h2>", ["title"]],
+    ["a symbol before an underscore, which can open", "## a+_b_", ["ab"]],
+    ["an opener between a pair, which pairs no more", "## *a _b* c_", ["a-_b-c_"]],
+    ["a closer that takes the nearest opener", "## _a _b_ c_", ["a-b-c"]],
+    ["a code span padded on one side only, kept", "## x` a`", ["x-a"]],
+    ["an empty heading, which takes no anchor and no number", "#\n\n## ##\n\n# x", ["x"]],
+    ["a heading whose slug is empty, which takes no anchor but a number", "## !!!\n\n# -1\n\n## !!!", ["-1", "-2"]],
+    ["an underscore run longer than the run that closes it", "## __a_ b", ["_a-b"]],
+    ["a fence past three spaces in a list item", "1. item\n\n     ```\n   # Not a heading\n     ```\n\n# A", ["a"]],
+    ["a block-level tag past three spaces, which is code", "    <div>\n# A", ["a"]],
+    ["a closing block-level tag", "</table> text\n# A\n\n# B", ["b"]],
+    ["a block-level tag that interrupts a paragraph", "text\n<div> x\n# A\n\n# B", ["b"]],
+    ["a block-level tag with a tab before its attributes", '<div\tclass="x"> text\n# A\n\n# B', ["b"]],
+    ["a self-closed block-level tag", "<div/> text\n# A\n\n# B", ["b"]],
+    ["the block-level tags p, summary and h3", "<p> text\n# A\n\n<summary> text\n# B\n\n</h3> text\n# C\n\n# D", ["d"]],
+    ["a line of spaces and tabs, which ends an HTML block", "<div>\n \t \n# A", ["a"]],
+    ["a line of a no-break space, which does not end an HTML block", "<div>\n\u00a0\n# A\n\n# B", ["b"]],
+    ["source, a block-level tag of GFM", '<source src="x"> text\n# A\n\n# B', ["b"]],
+    ["search, which GFM does not hold block-level", "<search> text\n# A\n\n# B", ["a", "b"]],
+    ["a line holding only some other tag", "<divider>\n# One", []],
+    ["a line holding only a tag with attributes", "<img src=\"x.png\" alt='a b' width=10 />\n# A\n\n# B", ["b"]],
+    ["a line holding only a closing tag", "</span>\n# A\n\n# B", ["b"]],
+    ["a line holding only a tag, after a heading", '# Top\n<img src="x.png">\n# A\n\n# B', ["top", "b"]],
+    ["a line holding only a tag, after an empty heading", '#\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a line holding only a tag, after a list item's first line", '- item\n<img src="x.png">\n# A', []],
+    ["a line holding only a tag, inside a paragraph it cannot interrupt", 'text\n<img src="x.png">\n# A', ["a"]],
+    ["a line holding only a tag, after a blank line", 'text\n\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a line holding only a tag, after a thematic break", '***\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a line holding only a tag, after a comment", '<!-- x -->\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    ["a line holding only a tag, after indented code", '    code\n<img src="x.png">\n# A\n\n# B', ["b"]],
+    [
+      "a comment opened inside a paragraph that a heading ends",
+      "text <!-- note\n# Two\n-->\n\n# Three",
+      ["two", "three"],
+    ],
+    [
+      "a comment opened inside a paragraph that a heading holding its end ends",
+      "text <!-- a\n# Two -->\n# Three",
+      ["two---", "three"],
+    ],
+    ["a comment opened in a heading", "# One <!-- open\n# Two\n-->\n\n# Three", ["one----open", "two", "three"]],
+    ["the comment <!-->", "<!-->\n# A\n\n# B", ["a", "b"]],
+    ["the comment <!--->", "<!--->\n# A\n\n# B", ["a", "b"]],
+    ["a comment opener in indented code", "text\n\n    <!--\n\n# A\n\n-->\n\n# B", ["a", "b"]],
+    ["a comment opener in a fence", "```\n<!--\n```\n# A", ["a"]],
+  ])("reads %s as GitHub does", (_name, source, anchors) => {
+    expect(headingAnchors("x.md", source)).toEqual(anchors);
+  });
+
   test("the slug keeps letters, marks, numbers, connector punctuation and hyphens, and does not collapse hyphens", () => {
     expect(githubSlug("A  -- B_c ¿Ñ? 9")).toBe("a-----b_c-ñ-9");
     expect(githubSlug("नमस्ते")).toBe("नमस्ते");
@@ -124,16 +179,21 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
 describe("headingTexts", () => {
   test.each([
     ["a closing run of marks", "## Title ##", "Title"],
+    ["a closing run after a tab", "## foo\t##", "foo"],
     ["a hash that closes nothing", "## C# and F#", "C# and F#"],
     ["a code span", "## Run `bun run test` now", "Run bun run test now"],
     ["a link", "## See [the guide](guide.md#part) here", "See the guide here"],
     ["an image, which contributes nothing", "## ![logo](logo.png) Features", " Features"],
     ["emphasis", "## *one* **two** _three_ ~~four~~", "one two three four"],
+    ["an underscore run longer than the run that closes it", "## __a_ b", "_a b"],
     ["a backslash escape", "## a\\_b\\*", "a_b*"],
     ["an entity", "## a &lt; b &#8212; c", "a < b \u2014 c"],
     ["an entity inside a code span, kept as written", "## `&lt;`", "&lt;"],
     ["an HTML tag and a comment", "## a <sup>2</sup><!-- note --> b", "a 2 b"],
     ["an autolink", "## <https://example.com>", "https://example.com"],
+    ["an email autolink", "## <a@b.co> x", "a@b.co x"],
+    ["brackets and parentheses that are no link", "## [a] b (c)", "[a] b (c)"],
+    ["a backslash before a character it does not escape, kept", "## a\\b c", "a\\b c"],
     ["a hex entity", "## a &#x2014; b &#X41;", "a \u2014 b A"],
     ["a NUL or out-of-range numeric entity as the replacement character", "## a&#0;b&#1114112;", "a\ufffdb\ufffd"],
     ["an entity that stands for a delimiter, kept as text", "## &#42;a&#42;", "*a*"],
@@ -166,12 +226,14 @@ describe("headingTexts", () => {
     ["a fence that a shorter run does not close", "````\n```\n# Not a heading\n````"],
     ["a fence that a run with text after it does not close", "```\n``` x\n# Not a heading\n```"],
     ["seven marks", "####### Not a heading"],
+    ["an empty heading of a closing run only", "## ##"],
     ["a line inside an HTML comment block", "<!--\n# Not a heading\n-->"],
     ["the line that closes an HTML comment", "<!--\n# Not a heading -->"],
     ["a line inside an HTML block opened by a block-level tag", "<div>\n## Not a heading\n</div>"],
-    ["an upper-case block-level tag with attributes", "<DETAILS open>\n# Not a heading"],
+    ["an upper-case block-level tag with attributes", "<DETAILS open> text\n# Not a heading"],
     ["YAML front matter", "---\nname: x\n# a comment\n---"],
     ["a seventh-level HTML heading", "<h7>Not a heading</h7>"],
+    ["a tag whose name only starts with h2", "<h2x>Not a heading</h2x>"],
   ])("reads no heading in %s", (_name, source) => {
     expect(headingTexts("x.md", source)).toEqual([]);
   });
@@ -180,10 +242,15 @@ describe("headingTexts", () => {
     expect(headingTexts("x.md", "```a`b\n# One\r\n# Two\r\n")).toEqual(["One", "Two"]);
   });
 
-  test("an HTML block ends at a blank line, and front matter ends at its closing line", () => {
+  test("an HTML block ends at a blank line, and a block-level tag is read by its whole name", () => {
     expect(headingTexts("x.md", "<div>\n# Not a heading\n\n# One\n</div>")).toEqual(["One"]);
-    expect(headingTexts("x.md", "<divider>\n# One")).toEqual(["One"]);
-    expect(headingTexts("x.md", "---\n# a: x\n...\n# One\n---\n# Two")).toEqual(["One", "Two"]);
+    expect(headingTexts("x.md", "<divider> text\n# One")).toEqual(["One"]);
+  });
+
+  test("front matter opens on a first line `---` alone and closes only at the next `---` line", () => {
+    expect(headingTexts("x.md", "---\nx: 1\n...\n# One\n---\n# Two")).toEqual(["Two"]);
+    expect(headingTexts("x.md", "---\n--- x\n# One\n---\n# Two")).toEqual(["Two"]);
+    expect(headingTexts("x.md", "----\n# One\n----")).toEqual(["One"]);
     expect(headingTexts("x.md", "\n---\n# One\n---")).toEqual(["One"]);
   });
 
@@ -197,8 +264,8 @@ describe("headingTexts", () => {
     );
   });
 
-  test("an unclosed HTML comment is refused by file and the line it opened on", () => {
-    expect(() => headingTexts("x.md", "# One\ntext <!-- note\n# Two\n")).toThrow(
+  test("an unclosed HTML comment that opens a line is refused by file and the line it opened on", () => {
+    expect(() => headingTexts("x.md", "# One\n<!-- note\n# Two\n")).toThrow(
       "x.md: the HTML comment opened on line 2 is never closed",
     );
   });
@@ -238,8 +305,31 @@ describe("explicitAnchors and markdownAnchors", () => {
     expect(explicitAnchors("x.md", '<a id="one"> <!-- <a id="gone">\n-->')).toEqual(["one"]);
   });
 
-  test("reads an attribute named id or name, not one that ends in it, and not one in upper case", () => {
-    expect(explicitAnchors("x.md", '<a data-id="no" data-name="no" ID="no" id="yes">')).toEqual(["yes"]);
+  test("reads an attribute after a comment opener that is text: unclosed in its paragraph, or escaped", () => {
+    expect(explicitAnchors("x.md", 'text <!-- <a id="gone"></a>\nmore --> <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", 'text <!-- <a id="kept"></a>\n\n--> <a id="y"></a>')).toEqual(["kept", "y"]);
+    expect(explicitAnchors("x.md", '\\<!-- <a id="x"></a>\n-->')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '# One <!-- <a id="a"></a>\ntext -->')).toEqual(["a"]);
+  });
+
+  test.each([
+    ["a heading", 'text <!-- <a id="a"></a>\n# Two\n-->'],
+    ["a fence", 'text <!-- <a id="a"></a>\n```\n-->\n```'],
+    ["a thematic break", 'text <!-- <a id="a"></a>\n***\n-->'],
+    ["a comment block", 'text <!-- <a id="a"></a>\n<!-- b -->'],
+    ["a block-level tag", 'text <!-- <a id="a"></a>\n<div> -->'],
+  ])("reads an attribute past a comment opener whose paragraph %s ends", (_name, source) => {
+    expect(explicitAnchors("x.md", source)).toEqual(["a"]);
+  });
+
+  test("reads the first attribute named id and the first named name, in any case and quoted or not, not one that ends in it", () => {
+    expect(explicitAnchors("x.md", '<a data-id="no" data-name="no" ID="up" id="dup">')).toEqual(["up"]);
+    expect(explicitAnchors("x.md", '<a NAME="Up"></a> <a name=plain></a> <a id=first id="second"></a>')).toEqual([
+      "Up",
+      "plain",
+      "first",
+    ]);
+    expect(explicitAnchors("x.md", '<a name="n" id="i"></a> <a id = "spaced"></a>')).toEqual(["n", "i", "spaced"]);
   });
 
   test("reads an attribute inside an HTML block and leaves out one in front matter", () => {

@@ -5,36 +5,48 @@
  * application/vnd.github.html"`, whose headings carry `id="user-content-<anchor>"`).
  *
  * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same anchors):
- * - YAML front matter is not read: a first line `---` opens it and the next `---` or `...` line closes it (GitHub
- *   renders it as a table, with no anchor); an unclosed one is refused by file;
+ * - YAML front matter is not read: a first line `---` opens it and the next `---` line closes it (GitHub renders it
+ *   as a table, with no anchor, and a `...` line closes nothing); an unclosed one is refused by file;
  * - lines inside a fenced code block are not read, under the fence rule of `tests/unit/doc-links.test.ts`: the fence
  *   opens with three or more backticks or tildes at any indentation and closes with the same character, at least as
  *   long, with nothing after it; a backtick opener whose info string holds a backtick is not a fence; an unclosed
  *   fence is refused by file and line;
- * - an HTML comment is not read: the line that opens one (`<!--`) and every line up to the one that closes it
- *   (`-->`) hold no Markdown heading, and the comment's own text holds no anchor; an unclosed comment is refused by
- *   file and line, since it would hide every later heading;
- * - a line that opens with a block-level tag (`<div>`, `<details>`, `<h2>`, `</table>` and the other names of
- *   CommonMark's HTML block type 6, after at most three spaces) and every line up to the next blank line are an HTML
- *   block: they hold no Markdown heading and open no fence, and their HTML headings and attributes are read. The
- *   other HTML block types (`<pre>`, `<script>`, a line holding only some other tag) are not told apart, so an ATX
- *   line under one reads as a heading GitHub does not render;
+ * - a blank line holds only spaces and tabs; a paragraph is open after a line of text that is not blank, a heading,
+ *   a thematic break, part of an HTML block, the first line of a list item or block quote, or a line indented four
+ *   spaces with no paragraph open (indented code); list items and block quotes are not otherwise tracked;
+ * - an HTML block holds no Markdown heading and opens no fence, and its HTML headings and attributes are read. A line
+ *   opens one after at most three spaces with `<!--` (type 2, to the line holding `-->`; an unclosed one is refused
+ *   by file and line, since it would hide every later heading), with a block-level tag of GFM (type 6: `<div>`,
+ *   `<details>`, `<h2>`, `</table>` and the other names of CommonMark 0.29's list, so `<source>` and not `<search>`),
+ *   or, with no paragraph open, holding only a complete open or closing tag (type 7: `<img src="x.png">`,
+ *   `</span>`); types 6 and 7 run to the next blank line. Types 1, 3, 4 and 5 (`<pre>`, `<script>`, `<style>`, `<?`,
+ *   `<!X`, `<![CDATA[`) are not told apart, so a `<pre>` line alone is read as type 7 and an ATX line under one of
+ *   the others reads as a heading GitHub does not render;
+ * - an HTML comment is not read: its text holds no anchor, and the `-->` that closes it may overlap the `<!--`, so
+ *   `<!-->` is a whole comment. A `<!--` inside an HTML block runs to the next `-->` whatever lies between; one in a
+ *   line of paragraph text closes only before its paragraph ends (at a blank line or a line opening a heading, a
+ *   fence, a thematic break or an HTML block of type 2 or 6), and is text otherwise, as one in a heading line that
+ *   does not close there, one in indented code and an escaped `\<!--` are;
  * - a Markdown heading is an ATX heading: at most three spaces, one to six `#`, then a space, a tab or the line end
- *   (CommonMark); a closing run of `#` drops only after a space or a tab. No tracked document uses a setext heading
+ *   (CommonMark); trailing spaces and tabs drop, and a closing run of `#` drops only after a space or a tab. An
+ *   empty heading (`#` alone) takes no anchor and no number. No tracked document uses a setext heading
  *   (a text line underlined with `=` or `-`; measured 2026-12-20: every such pair is a YAML front matter end or an
  *   empty list item), and a heading nested in a block quote or past a list item's indentation is not read either;
  *   a link to one fails the check rather than passing it;
  * - an HTML heading `<h1>` to `<h6>`, in any case, outside code gets an anchor as a Markdown heading does (GitHub
  *   gives the centred `<h1>` of README.md the anchor `libredb-studio`); one that does not close on its own line is
  *   refused;
- * - an explicit anchor is the `name` or `id` attribute, in lower case, of an HTML tag outside code, comments and
- *   front matter, as written; an attribute that only ends in one (`data-id`) or is written in upper case (`ID=`) is
- *   not read, so a link to it fails rather than passes.
+ * - an explicit anchor is the value, as written, of the first `id` and the first `name` attribute of an HTML tag
+ *   outside code spans, fences, comments and front matter, its name in any case and its value quoted or not (`ID=x`
+ *   is read and a later `id="y"` of the same tag is not, as GitHub reads them); an attribute that only ends in one
+ *   (`data-id`) is not read.
  *
  * A heading's text is what GitHub renders: a code span keeps its content as written; a link keeps its text and loses
  * its destination; an image contributes nothing, since its alt text is an attribute and not text (so a heading
  * `![logo](x.png) Features` reads ` Features`); emphasis, strong emphasis and strikethrough lose their delimiters,
- * under the CommonMark flanking rules (an intraword `_`, as in `helm_release`, is text); an HTML tag and an inline
+ * under the CommonMark flanking rules (an intraword `_`, as in `helm_release`, is text), a closing run taking the
+ * nearest earlier opening run of its character two delimiters at a time while both hold two (so `__a_ b` reads
+ * `_a b`), and a strikethrough run only one of its own length; an HTML tag and an inline
  * comment drop and the text between tags stays; a backslash escape and an entity resolve outside code spans; an
  * autolink is its URL. A named entity outside `ENTITIES` is refused by file and line, since guessing it would invent
  * an anchor; a numeric entity of zero or past U+10FFFF is the replacement character. A reference-style link
@@ -48,10 +60,11 @@
  * Alphabetic property: the letters, the letter numbers such as `Ⅳ` and the alphabetic symbols such as `Ⓐ`), a mark,
  * a decimal digit, a connector punctuation (`_`), a space or a hyphen removed, each space made a hyphen, hyphens not
  * collapsed; so `x² + y²` gives `x--y`. github-slugger's `regex.js` lists those classes as Unicode 13 assigned them,
- * so a character Unicode assigned later is kept here and removed there; no tracked heading holds one. A
- * repeated slug takes `-1`, `-2` and so on in document order, passing over a suffix an earlier heading already
- * holds, so `Foo`, `Foo`, `Foo-1` give `foo`, `foo-1`, `foo-1-1`. Explicit anchors stand beside the heading anchors
- * and do not take part in the numbering.
+ * while GitHub keeps a letter or mark Unicode assigned later (measured 2026-12-20 for Unicode 14, 15 and 15.1), as
+ * the runtime's Unicode classes here do. A repeated slug takes `-1`, `-2` and so on in document order, passing over
+ * a suffix an earlier heading already holds, so `Foo`, `Foo`, `Foo-1` give `foo`, `foo-1`, `foo-1-1`. A heading
+ * whose slug is empty (`## !!!`) takes its place in the numbering and gets no anchor. Explicit anchors stand beside
+ * the heading anchors and do not take part in the numbering.
  */
 
 interface ProseLine {
@@ -71,28 +84,69 @@ const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const CLOSING_RUN = /(?:^|[ \t]+)#+[ \t]*$/;
 const HTML_HEADING = /<h([1-6])\b[^>]*>/gi;
 const TAG = /<[A-Za-z][\w-]*(?:\s[^<>]*)?\/?>/g;
-const ANCHOR_ATTRIBUTE = /(?:^|\s)(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-const FRONT_MATTER_END = /^(?:---|\.\.\.)[ \t]*$/;
+const ANCHOR_ATTRIBUTE = /(?:^|\s)(id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+const FRONT_MATTER_END = /^---[ \t]*$/;
+const BLANK = /^[ \t]*$/;
+const INDENTED = /^(?: {4}| {0,3}\t)/;
+const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const LIST_ITEM_OR_QUOTE = /^ {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))/;
+const COMMENT_BLOCK = /^ {0,3}<!--/;
 
-/** The tag names that open a CommonMark HTML block of type 6, which runs to the next blank line. */
+/** The tag names that open an HTML block of type 6 in GFM (CommonMark 0.29), which runs to the next blank line. */
 const BLOCK_TAG_NAMES =
   "address article aside base basefont blockquote body caption center col colgroup dd details dialog " +
   "dir div dl dt fieldset figcaption figure footer form frame frameset h[1-6] head header hr html " +
-  "iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section " +
+  "iframe legend li link main menu menuitem nav noframes ol optgroup option p param section source " +
   "summary table tbody td tfoot th thead title tr track ul";
 const BLOCK_TAG = new RegExp(`^ {0,3}</?(?:${BLOCK_TAG_NAMES.split(" ").join("|")})(?:[ \t>]|/>|$)`, "i");
 
+/** A line holding only a complete open or closing tag, which opens an HTML block of type 7 outside a paragraph. */
+const ATTRIBUTE = String.raw`\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>\x60]+|'[^']*'|"[^"]*"))?`;
+const LONE_TAG = new RegExp(
+  String.raw`^ {0,3}<(?:[A-Za-z][A-Za-z0-9-]*(?:${ATTRIBUTE})*\s*\/?|\/[A-Za-z][A-Za-z0-9-]*\s*)>[ \t]*$`,
+);
+
 const blank = (text: string): string => " ".repeat(text.length);
 
-/** `text` with each HTML comment blanked, read in one pass, and whether its last comment is still open at its end. */
-function blankComments(text: string): { readonly visible: string; readonly open: boolean } {
+/** True when a fence line opens a fence: a backtick opener whose info string holds a backtick opens none. */
+const opensFence = (opener: RegExpExecArray | null): opener is RegExpExecArray =>
+  opener !== null && !(opener[1].startsWith("`") && opener[2].includes("`"));
+
+/** True when `raw` ends an open paragraph: a blank line, or one that opens a heading, a fence, a break or an HTML block. */
+const endsParagraph = (raw: string): boolean =>
+  BLANK.test(raw) ||
+  ATX.test(raw) ||
+  opensFence(FENCE.exec(raw)) ||
+  THEMATIC_BREAK.test(raw) ||
+  COMMENT_BLOCK.test(raw) ||
+  BLOCK_TAG.test(raw);
+
+/** True when a `-->` closes the inline comment opened on `raws[from]` before its paragraph ends. */
+function closesInParagraph(raws: readonly string[], from: number): boolean {
+  for (const raw of raws.slice(from + 1)) {
+    if (endsParagraph(raw)) return false;
+    if (raw.includes("-->")) return true;
+  }
+  return false;
+}
+
+/**
+ * `text` with each HTML comment blanked, read in one pass, and the index of its last comment when that one is still
+ * open at its end (-1 when none is); a `<!--` after a backslash opens none, and the `-->` may overlap the `<!--`.
+ */
+function blankComments(text: string): { readonly visible: string; readonly open: number } {
   let visible = "";
   let index = 0;
   for (;;) {
     const open = text.indexOf("<!--", index);
-    if (open === -1) return { visible: visible + text.slice(index), open: false };
-    const close = text.indexOf("-->", open + 4);
-    if (close === -1) return { visible: visible + text.slice(index, open) + blank(text.slice(open)), open: true };
+    if (open === -1) return { visible: visible + text.slice(index), open: -1 };
+    if (text[open - 1] === "\\") {
+      visible += text.slice(index, open + 4);
+      index = open + 4;
+      continue;
+    }
+    const close = text.indexOf("-->", open + 2);
+    if (close === -1) return { visible: visible + text.slice(index, open) + blank(text.slice(open)), open };
     visible += text.slice(index, open) + blank(text.slice(open, close + 3));
     index = close + 3;
   }
@@ -109,23 +163,27 @@ function proseLines(file: string, source: string): ProseLine[] {
     first = close + 1;
   }
   let fence: { readonly marker: string; readonly line: number } | null = null;
-  let comment: number | null = null;
+  let comment: { readonly line: number; readonly block: boolean } | null = null;
   let block = false;
+  let paragraph = false;
   for (let index = first; index < raws.length; index++) {
     const line = index + 1;
     const raw = raws[index];
     let prefix = "";
     let rest = raw;
+    let htmlBlock: boolean = block;
     if (comment !== null) {
       const end = raw.indexOf("-->");
       if (end === -1) {
-        lines.push({ line, raw, visible: blank(raw), htmlBlock: true });
+        lines.push({ line, raw, visible: blank(raw), htmlBlock: comment.block });
         continue;
       }
       prefix = blank(raw.slice(0, end + 3));
       rest = raw.slice(end + 3);
+      htmlBlock = block || comment.block;
     } else if (block) {
-      block = raw.trim() !== "";
+      block = !BLANK.test(raw);
+      htmlBlock = block;
     } else {
       const opener = FENCE.exec(raw);
       if (fence !== null) {
@@ -137,19 +195,32 @@ function proseLines(file: string, source: string): ProseLine[] {
         if (closes) fence = null;
         continue;
       }
-      if (opener !== null && !(opener[1].startsWith("`") && opener[2].includes("`"))) {
+      if (opensFence(opener)) {
         fence = { marker: opener[1], line };
+        paragraph = false;
         continue;
       }
-      block = BLOCK_TAG.test(raw);
+      block = BLOCK_TAG.test(raw) || (!paragraph && LONE_TAG.test(raw));
+      htmlBlock = block || COMMENT_BLOCK.test(raw);
     }
-    const htmlBlock = block || comment !== null;
-    const scanned = blankComments(rest.replace(CODE_SPAN, blank));
-    comment = scanned.open ? line : null;
-    lines.push({ line, raw, visible: prefix + scanned.visible, htmlBlock });
+    const atx: boolean = !htmlBlock && ATX.test(raw);
+    const text: boolean = paragraph || !INDENTED.test(raw);
+    const code = rest.replace(CODE_SPAN, blank);
+    const scanned = blankComments(code);
+    let visible = scanned.visible;
+    if (scanned.open === -1) comment = null;
+    else if (htmlBlock) comment = { line, block: true };
+    else if (!atx && text && closesInParagraph(raws, index)) comment = { line, block: false };
+    else {
+      comment = null;
+      visible = visible.slice(0, scanned.open) + code.slice(scanned.open);
+    }
+    paragraph =
+      !htmlBlock && !atx && text && !BLANK.test(raw) && !THEMATIC_BREAK.test(raw) && !LIST_ITEM_OR_QUOTE.test(raw);
+    lines.push({ line, raw, visible: prefix + visible, htmlBlock });
   }
   if (fence !== null) throw new Error(`${file}: the code fence opened on line ${fence.line} is never closed`);
-  if (comment !== null) throw new Error(`${file}: the HTML comment opened on line ${comment} is never closed`);
+  if (comment !== null) throw new Error(`${file}: the HTML comment opened on line ${comment.line} is never closed`);
   return lines;
 }
 
@@ -301,7 +372,7 @@ function inlineText(source: string, where: string): string {
 const isSpace = (char: string | undefined): boolean => char === undefined || /\s/u.test(char);
 const isPunctuation = (char: string | undefined): boolean => char !== undefined && /[\p{P}\p{S}]/u.test(char);
 
-/** The text with each matched emphasis, strong emphasis and strikethrough delimiter run dropped (CommonMark flanking). */
+/** The text with each matched emphasis, strong emphasis and strikethrough delimiter dropped, as the docblock pairs them. */
 function dropEmphasis(text: string): string {
   const runs = [...text.matchAll(/(\*+|_+|~+)/g)].map((match) => {
     const start = match.index;
@@ -315,33 +386,36 @@ function dropEmphasis(text: string): string {
       start,
       end,
       run: match[0],
+      count: match[0].length,
       opens: underscore ? left && (!right || isPunctuation(before)) : left,
       closes: underscore ? right && (!left || isPunctuation(after)) : right,
     };
   });
-  const dropped = new Set<number>();
   const openers: (typeof runs)[number][] = [];
   for (const run of runs) {
-    const opener = run.closes
-      ? openers.findLast(
-          (candidate) =>
-            candidate.run[0] === run.run[0] && (run.run[0] !== "~" || candidate.run.length === run.run.length),
-        )
-      : undefined;
-    if (opener !== undefined) {
-      openers.splice(openers.indexOf(opener));
-      dropped.add(opener.start);
-      dropped.add(run.start);
-    } else if (run.opens) openers.push(run);
+    while (run.closes && run.count > 0) {
+      const at = openers.findLastIndex(
+        (candidate) =>
+          candidate.run[0] === run.run[0] && (run.run[0] !== "~" || candidate.run.length === run.run.length),
+      );
+      if (at === -1) break;
+      const opener = openers[at];
+      const used = run.run[0] === "~" ? run.count : Math.min(opener.count, run.count) >= 2 ? 2 : 1;
+      opener.count -= used;
+      run.count -= used;
+      openers.splice(opener.count === 0 ? at : at + 1);
+    }
+    if (run.opens && run.count > 0) openers.push(run);
   }
-  return runs
-    .filter((run) => dropped.has(run.start))
-    .reduceRight((kept, run) => kept.slice(0, run.start) + kept.slice(run.end), text);
+  return runs.reduceRight(
+    (kept, run) => kept.slice(0, run.start) + run.run.slice(0, run.count) + kept.slice(run.end),
+    text,
+  );
 }
 
-/** The rendered text of an ATX heading's raw content, under the rules of the module docblock. */
+/** The rendered text of an ATX heading's raw content, its closing run dropped, under the rules of the module docblock. */
 function markdownHeadingText(content: string, where: string): string {
-  return unmark(dropEmphasis(inlineText(content.replace(CLOSING_RUN, ""), where)));
+  return unmark(dropEmphasis(inlineText(content, where)));
 }
 
 /** The rendered text of each heading of `source`, Markdown and HTML, in document order. */
@@ -351,7 +425,8 @@ export function headingTexts(file: string, source: string): string[] {
     const where = `${file}: line ${line}`;
     const atx = htmlBlock ? null : ATX.exec(raw);
     if (atx !== null) {
-      texts.push(markdownHeadingText(atx[2] ?? "", where));
+      const content = (atx[2] ?? "").replace(CLOSING_RUN, "");
+      if (content !== "") texts.push(markdownHeadingText(content, where));
       continue;
     }
     for (const open of visible.matchAll(HTML_HEADING)) {
@@ -371,10 +446,10 @@ export function githubSlug(text: string): string {
   return text.toLowerCase().replace(REMOVED, "").replaceAll(" ", "-");
 }
 
-/** The anchor of each heading of `source` in document order, a repeat numbered as github-slugger numbers it. */
+/** The anchor of each heading of `source` in document order, a repeat numbered as the module docblock states. */
 export function headingAnchors(file: string, source: string): string[] {
   const occurrences = new Map<string, number>();
-  return headingTexts(file, source).map((text) => {
+  return headingTexts(file, source).flatMap((text) => {
     const original = githubSlug(text);
     let anchor = original;
     while (occurrences.has(anchor)) {
@@ -383,16 +458,21 @@ export function headingAnchors(file: string, source: string): string[] {
       anchor = `${original}-${count}`;
     }
     occurrences.set(anchor, 0);
-    return anchor;
+    return anchor === "" ? [] : [anchor];
   });
 }
 
 /** The `name` and `id` attributes of the HTML tags of `source` outside code and comments, as written. */
 export function explicitAnchors(file: string, source: string): string[] {
   return proseLines(file, source).flatMap(({ visible }) =>
-    [...visible.matchAll(TAG)].flatMap((tag) =>
-      [...tag[0].matchAll(ANCHOR_ATTRIBUTE)].map((attribute) => attribute[1] ?? attribute[2]),
-    ),
+    [...visible.matchAll(TAG)].flatMap((tag) => {
+      const named = new Set<string>();
+      return [...tag[0].matchAll(ANCHOR_ATTRIBUTE)].flatMap(([, attribute, double, single, bare]) => {
+        if (named.has(attribute.toLowerCase())) return [];
+        named.add(attribute.toLowerCase());
+        return [double ?? single ?? bare];
+      });
+    }),
   );
 }
 
