@@ -669,13 +669,44 @@ function misplacement(call) {
   }
 }
 
-/** Whether a describe call's callback registers a test: a call to `test` or `it`, of any form, at any depth. */
+/** A test that runs: `test` or `it`, bare or followed by `.each()`, `.skipIf()`, `.if()`, `.concurrent` or `.failing`. */
+const RUNNING_TEST = /^(?:test|it)(?:\.each\(\)|\.skipIf\(\)|\.if\(\)|\.concurrent|\.failing)?$/;
+
+/** A describe call by its callee: `describe` and `test.describe`, of any form. */
+const DESCRIBE_CALL = /^(?:describe|test\.describe)(?:\.|$)/;
+
+/**
+ * The describe forms whose tests run: the `DECLARING_FORMS` and `describe.each()`, which runs its tests once per row
+ * but is not admitted as a place to declare.
+ */
+const HOLDING_FORMS = new Set([...DECLARING_FORMS, "describe.each()"]);
+
+/**
+ * Whether a `.skipIf(cond)(...)` or `.if(cond)(...)` call never runs, because its condition is the literal `true` or
+ * `false` that skips it.
+ */
+function neverRuns(call) {
+  const condition = call.expression;
+  if (!ts.isCallExpression(condition) || !ts.isPropertyAccessExpression(condition.expression)) return false;
+  const kind = condition.arguments[0]?.kind;
+  if (condition.expression.name.text === "skipIf") return kind === ts.SyntaxKind.TrueKeyword;
+  if (condition.expression.name.text === "if") return kind === ts.SyntaxKind.FalseKeyword;
+  return false;
+}
+
+/**
+ * Whether a describe call's callback registers a test that runs (`RUNNING_TEST`), at any depth, looking into a nested
+ * describe only when it is on one of the `HOLDING_FORMS`. A skipping condition that is a literal never runs, so
+ * `it.skipIf(true)` and a describe under `describe.skipIf(true)` register nothing; a hook, `test.skip`, `test.todo` and
+ * Playwright's `test.use` and `test.describe.configure` register nothing either.
+ */
 function registersTest(call) {
   const callback = call.arguments.slice(1).find((arg) => ts.isArrowFunction(arg) || ts.isFunctionExpression(arg));
   const holds = (node) => {
     if (ts.isCallExpression(node)) {
-      const root = calleeName(node.expression)?.split(".")[0];
-      if (root === "test" || root === "it") return true;
+      const callee = calleeName(node.expression) ?? "";
+      if (RUNNING_TEST.test(callee)) return !neverRuns(node);
+      if (DESCRIBE_CALL.test(callee) && (!HOLDING_FORMS.has(callee) || neverRuns(node))) return false;
     }
     return ts.forEachChild(node, holds) ?? false;
   };
@@ -687,13 +718,16 @@ function registersTest(call) {
  * never counts and no test runs. A declaration is a describe whose title starts `control <id>, <id>: `
  * (`DECLARATION`) on one of the `DECLARING_FORMS`, placed where it runs: at the file's top level, or directly in the
  * callback of an enclosing describe on one of the `DECLARING_FORMS` that is itself placed so, at any depth
- * (`misplacement`), and whose callback registers a test (`registersTest`). Returned as `declarations`, each
+ * (`misplacement`), and whose callback registers a test that runs (`registersTest`). Returned as `declarations`, each
  * `{ file, line, ids, title }` at the line of its call, and `refusals`, each `{ file, line, reason }`: a title that
  * sets out to declare (`DECLARATION_START`) and sits on a test or on a describe form that is not admitted
  * (`describe.skip`, `describe.todo`, `describe.each`, `describe.only`, `describe.concurrent`, `test.describe.skip`
  * and the like), has substitutions, is malformed, sits inside anything else (an if, a loop, a function no admitted
- * describe calls, a test, a describe form that is not admitted, an expression), or registers no test. A `.tsx` or
- * `.jsx` file, in any case and with any suffix after it, is parsed as TSX.
+ * describe calls, a test, a describe form that is not admitted, an expression), or registers no test that runs. Only
+ * a literal title on a call whose callee is a chain of names rooted at `describe`, `test` or `it` is read: a title
+ * built from a variable or a concatenation, or a call through an alias, is neither counted nor refused, and
+ * `EQUIVALENCE` still names a linked row that no readable title declares. A `.tsx` or `.jsx` file, in any case and
+ * with any suffix after it, is parsed as TSX.
  */
 export function readDeclarations(file, source) {
   const kind = /\.[jt]sx(?:\.|$)/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;

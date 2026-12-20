@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-describe("control 3.8: docs/SECURITY.md row 3.8", () => {
+describe("the wording of docs/SECURITY.md row 3.8", () => {
   const security = readFileSync(join(import.meta.dir, "..", "..", "..", "docs", "SECURITY.md"), "utf8");
   const row = security.split("\n").find((line) => line.startsWith("| 3.8 |")) ?? "";
 

@@ -507,45 +507,6 @@ describe("the open context of a provider package's engine", () => {
     expect(open({})).toEqual({ ...DEFAULT_POOL_CONFIG, min: 0, max: 2 });
     expect(open({ owner: "sub-1", ownerPoolMax: 7 })).toEqual({ ...DEFAULT_POOL_CONFIG, min: 0, max: 2 });
   });
-
-  test("the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements", () => {
-    // `plain`'s grant requires read roots, without which its read-only statement session is refused before the policy.
-    const policy = (execution: Record<string, unknown>) => {
-      const { readOnly, sendsStatements, refuseWrites } = packageOpenContext({
-        connection: connectionOf(plain, { agentReadRoots: [randomUUID()] }),
-        engine: plain,
-        execution,
-        deadline: Date.now() + 1000,
-        signal,
-      }).policy;
-      return { readOnly, sendsStatements, refuseWrites };
-    };
-    expect(policy({ readOnly: true, sendsStatements: true })).toEqual({
-      readOnly: true,
-      sendsStatements: true,
-      refuseWrites: false,
-    });
-    // readOnly without sendsStatements is the read-only metadata session's policy: read-only, sending no statement.
-    for (const execution of [{ readOnly: true }, { readOnly: true, sendsStatements: false }]) {
-      expect({ execution, policy: policy(execution) }).toEqual({
-        execution,
-        policy: { readOnly: true, sendsStatements: false, refuseWrites: false },
-      });
-    }
-    // sendsStatements without readOnly, or neither, is the editor's policy: a statement-sending session is read-only
-    // here.
-    const editorLike: Record<string, unknown>[] = [
-      { sendsStatements: true },
-      {},
-      { readOnly: false, sendsStatements: true },
-    ];
-    for (const execution of editorLike) {
-      expect({ execution, policy: policy(execution) }).toEqual({
-        execution,
-        policy: { readOnly: false, sendsStatements: false, refuseWrites: false },
-      });
-    }
-  });
 });
 
 describe("a declared path variable the environment reader hands a package", () => {
@@ -633,7 +594,46 @@ describe("a declared path variable the environment reader hands a package", () =
   });
 });
 
-describe("control 3.8: the read-only switch a package's open is handed", () => {
+describe("control 3.8: the read-only policy a package's open is handed", () => {
+  test("the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements", () => {
+    // `plain`'s grant requires read roots, without which its read-only statement session is refused before the policy.
+    const policy = (execution: Record<string, unknown>) => {
+      const { readOnly, sendsStatements, refuseWrites } = packageOpenContext({
+        connection: connectionOf(plain, { agentReadRoots: [randomUUID()] }),
+        engine: plain,
+        execution,
+        deadline: Date.now() + 1000,
+        signal,
+      }).policy;
+      return { readOnly, sendsStatements, refuseWrites };
+    };
+    expect(policy({ readOnly: true, sendsStatements: true })).toEqual({
+      readOnly: true,
+      sendsStatements: true,
+      refuseWrites: false,
+    });
+    // readOnly without sendsStatements is the read-only metadata session's policy: read-only, sending no statement.
+    for (const execution of [{ readOnly: true }, { readOnly: true, sendsStatements: false }]) {
+      expect({ execution, policy: policy(execution) }).toEqual({
+        execution,
+        policy: { readOnly: true, sendsStatements: false, refuseWrites: false },
+      });
+    }
+    // sendsStatements without readOnly, or neither, is the editor's policy: a statement-sending session is read-only
+    // here.
+    const editorLike: Record<string, unknown>[] = [
+      { sendsStatements: true },
+      {},
+      { readOnly: false, sendsStatements: true },
+    ];
+    for (const execution of editorLike) {
+      expect({ execution, policy: policy(execution) }).toEqual({
+        execution,
+        policy: { readOnly: false, sendsStatements: false, refuseWrites: false },
+      });
+    }
+  });
+
   test("the policy refuses writes exactly where the connection's read-only switch is on, whatever the session", () => {
     // `plain`'s grant requires read roots, without which its read-only statement session is refused before the policy.
     const refuseWrites = (fields: Record<string, unknown>, execution: Record<string, unknown>) =>

@@ -25,6 +25,13 @@ const SCRIPT = path.resolve(import.meta.dir, "../../scripts/security-check.mjs")
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 
 /**
+ * A test that runs the CLI waits for a node process that parses about 1,160 test files. Four copies of the checker at
+ * once on one core (`taskset -c 0`), the way a slow CI runner is reproduced, took 9.4 to 10.6 s each, and up to 17.9 s
+ * on a loaded machine, past bun's 5 s default that failed both CLI tests on CI, so these tests state their own bound.
+ */
+const CLI_TIMEOUT = 30_000;
+
+/**
  * The guard's own guard. Phase 2's digest-pinning check was structurally unable to fail; these
  * cases exist so this one is not. Each violation family gets a case that PRODUCES it.
  */
@@ -928,6 +935,66 @@ describe("readDeclarations", () => {
       ],
     });
   });
+
+  for (const [what, body] of [
+    ["only a hook", "beforeEach(() => {});"],
+    ["only test.skip", 'test.skip("t", () => {});'],
+    ["only test.todo", 'test.todo("t");'],
+    ["only it.skipIf(true)", 'it.skipIf(true)("t", () => {});'],
+    ["only test.if(false)", 'test.if(false)("t", () => {});'],
+    ["its tests only under a nested describe.skip", 'describe.skip("parked", () => {\n    test("t", () => {});\n  });'],
+    [
+      "its tests only under a nested describe.skipIf(true)",
+      'describe.skipIf(true)("parked", () => {\n    test("t", () => {});\n  });',
+    ],
+    [
+      "its tests only under a nested Playwright test.describe.skip",
+      'test.describe.skip("parked", () => {\n    test("t", () => {});\n  });',
+    ],
+    ["only Playwright's test.beforeEach", "test.beforeEach(async () => {});"],
+    ["only Playwright's test.use", 'test.use({ locale: "en" });'],
+    ["only Playwright's test.describe.configure", 'test.describe.configure({ mode: "serial" });'],
+    ["only an empty nested test.describe", 'test.describe("inner", () => {});'],
+  ]) {
+    test(`refuses a declaring describe that holds ${what}, since no test of it runs`, () => {
+      expect(read(`describe("control 0.2: x", () => {\n  ${body}\n});`)).toEqual({
+        declarations: [],
+        refusals: [
+          {
+            file: "tests/unit/x.test.ts",
+            line: 1,
+            reason:
+              "describe declares a control but registers no test: declare it on the describe whose tests verify the control",
+          },
+        ],
+      });
+    });
+  }
+
+  test("counts a test bare or followed by .each(), .skipIf(), .if(), .concurrent or .failing, under describe.each too", () => {
+    const source = [
+      `describe("control 0.1: each", () => {\n  test.each([1])("t %d", () => {});\n});`,
+      `describe("control 0.2: skipIf", () => {\n  it.skipIf(process.platform === "win32")("t", () => {});\n});`,
+      `describe("control 0.3: if", () => {\n  test.if(true)("t", () => {});\n});`,
+      `describe("control 0.4: concurrent", () => {\n  test.concurrent("t", async () => {});\n});`,
+      `describe("control 0.5: failing", () => {\n  it.failing("t", () => {});\n});`,
+      `describe("control 0.6: nested", () => {\n  describe.skipIf(false)("inner", () => {\n    ${TEST};\n  });\n});`,
+      `describe("control 0.7: table", () => {\n  describe.each([1])("row %d", () => {\n    ${TEST};\n  });\n});`,
+    ].join("\n");
+
+    expect(read(source)).toEqual({
+      declarations: ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"].map((id) => {
+        const line = source.split("\n").findIndex((text) => text.includes(`"control ${id}: `));
+        return {
+          file: "tests/unit/x.test.ts",
+          line: line + 1,
+          ids: [id],
+          title: source.split("\n")[line].split('"')[1],
+        };
+      }),
+      refusals: [],
+    });
+  });
 });
 
 /** The declarations of the clean page: each row's linked test declares that row. */
@@ -1243,6 +1310,32 @@ describe("runCheck", () => {
     );
   });
 
+  test("a declaration that spells Control in upper case with no escape is read and refused", () => {
+    const result = runCheck(
+      fixture({ [EXTRA]: 'describe("Control 0.1: x", () => {\n  test("t", () => {});\n});\n' }),
+      [],
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `ERROR: ${EXTRA}:1: malformed declaration 'Control 0.1: x': expected 'control <id>, <id>: <text>' with ids ascending\n`,
+    );
+  });
+
+  test(
+    "the CLI run on --root of a repository out of sync exits 1 and writes the violation to stderr",
+    () => {
+      const result = Bun.spawnSync(["node", SCRIPT, "--root", fixture({ [EXTRA]: DECLARES })]);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString()).toBe("");
+      expect(result.stderr.toString()).toContain(
+        `ERROR: ${EXTRA}:1: declares control 0.1, but control 0.1's Verified by cell does not link ${EXTRA}\n`,
+      );
+    },
+    CLI_TIMEOUT,
+  );
+
   test("a helper, a disabled test and a script of any suffix or case are read, so their declarations are refused", () => {
     const files = [
       "tests/helpers/suite.ts",
@@ -1286,21 +1379,29 @@ describe("control 3.3: security-check CLI", () => {
   // every other test above proves the RULES are right against synthetic fixtures, but 3.3 is a
   // claim about docs/SECURITY.md itself, and only running the checker against the actual
   // repository proves that claim.
-  test("passes against the real docs/SECURITY.md and the real repository", () => {
-    const result = Bun.spawnSync(["node", SCRIPT]);
+  test(
+    "passes against the real docs/SECURITY.md and the real repository",
+    () => {
+      const result = Bun.spawnSync(["node", SCRIPT]);
 
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toMatch(
-      /^OK: 66 controls, \d+ declarations in \d+ test files, \d+ security tests accounted for$/m,
-    );
-  });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toMatch(
+        /^OK: 66 controls, \d+ declarations in \d+ test files, \d+ security tests accounted for$/m,
+      );
+    },
+    CLI_TIMEOUT,
+  );
 
-  test("--list prints every row with its declarations, then runs the checks with the same exit status", () => {
-    const result = Bun.spawnSync(["node", SCRIPT, "--list"]);
-    const stdout = result.stdout.toString();
+  test(
+    "--list prints every row with its declarations, then runs the checks with the same exit status",
+    () => {
+      const result = Bun.spawnSync(["node", SCRIPT, "--list"]);
+      const stdout = result.stdout.toString();
 
-    expect(result.exitCode).toBe(0);
-    expect(stdout).toMatch(/^3\.3 {2}Implemented\n {2}tests\/unit\/security-check\.test\.ts:\d+ {2}control 3\.3: /m);
-    expect(stdout).toMatch(/^OK: 66 controls, /m);
-  });
+      expect(result.exitCode).toBe(0);
+      expect(stdout).toMatch(/^3\.3 {2}Implemented\n {2}tests\/unit\/security-check\.test\.ts:\d+ {2}control 3\.3: /m);
+      expect(stdout).toMatch(/^OK: 66 controls, /m);
+    },
+    CLI_TIMEOUT,
+  );
 });

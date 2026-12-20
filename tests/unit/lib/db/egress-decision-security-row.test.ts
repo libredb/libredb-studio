@@ -18,7 +18,7 @@ const GUARD_BULLET = LIMITS.slice(
   LIMITS.indexOf("- **Browser `localStorage` holds"),
 );
 
-describe("control 0.6: the posture page names the egress decision", () => {
+describe("the posture page names the egress decision", () => {
   test.each([
     "src/lib/db/egress-decision.ts",
     "src/lib/config/egress-preflight.ts",
@@ -32,7 +32,6 @@ describe("control 0.6: the posture page names the egress decision", () => {
     "tests/unit/lib/db/egress-decision.test.ts",
     "tests/unit/lib/config/egress-preflight.test.ts",
     "tests/unit/instrumentation.test.ts",
-    "tests/unit/lib/db/egress-decision-security-row.test.ts",
     "tests/unit/lib/db/provider-environment-scan.test.ts",
     "tests/security/provider-egress-decision.test.ts",
   ])("verified by %s", (file) => {
