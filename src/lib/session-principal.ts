@@ -37,7 +37,9 @@ export function sessionPrincipal({ username, idpSubject, idpIssuer }: SessionIde
  * non-empty strings whose second is already its own comparable issuer is one, which is every text `sessionPrincipal`
  * writes for a subject; any other text is a username, and answers null.
  */
-export function principalSubject(principal: string): { readonly idpSubject: string; readonly idpIssuer: string } | null {
+export function principalSubject(
+  principal: string,
+): { readonly idpSubject: string; readonly idpIssuer: string } | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(principal);
