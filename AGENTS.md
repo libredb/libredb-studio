@@ -45,7 +45,7 @@ Run this gate locally: it covers most of `Lint, Typecheck and Build` and `Unit &
 bun install --frozen-lockfile && bun run bundled:install && (cd vscode-extension && npm ci --ignore-scripts) \
   && bun run format && bun run lint && bun run typecheck && bun run knip \
   && bun run chart:check && bun run channels:showcase:check && bun run readme:check \
-  && bun run providers:docs:check && bun run security:check && bun run test && bun run build
+  && bun run providers:docs:check && bun run models:docs:check && bun run security:check && bun run test && bun run build
 ```
 
 CI also runs `build:lib`, `attw`, `lib:closure`, `lib:load`, `lib:lock`, and `gofmt`, `go vet` and `go test` over `packaging/windows/launcher`, and enforces line coverage in its own required job.
@@ -74,6 +74,7 @@ The required `Secret Scan`, `Engine Smoke - Build Payload` and `Out-of-tree Prov
 Change these only through their generator, then commit the output; a check or test fails on drift, except for the Next.js blocks, which `next dev` rewrites.
 
 - `bun run providers:docs`: `docs/DATABASE_PROVIDERS.md` and the README engine blocks.
+- `bun run models:docs`: the model roster block of `docs/llms/README.md`.
 - `bun run bundled:review`: `distribution/bundled-review.json`.
 - `bun run shortcuts:sync`: the shortcut line of `docs/FEATURES.md`.
 - `bun run channels:showcase`, `bun run editor:languages` and `bun run yaml:entry:generate`: the `*.generated.*` files under `src/lib/distribution/`, `src/lib/editor/` and `src/lib/yaml/`.

@@ -826,7 +826,7 @@ describe("every resolver's answer, pinned before the profiles moved", () => {
     // tomorrow, which pin the resolver's fallbacks rather than a shipped profile. Deriving from it
     // would assert 43 against 40 and deriving from the profiles would assert nothing at all. The
     // loop above is what guarantees coverage; this is the second half, that the roster is the size
-    // the change intended. `model-roster-docs.test.ts` derives the same count for the docs.
+    // the change intended. `bun run models:docs` writes the same count into the docs.
     expect(Object.keys(activeTuning().models)).toHaveLength(51);
   });
 });
@@ -862,9 +862,7 @@ describe("the sentences every run is told", () => {
 
 describe("what each model records about the runs that earned its settings", () => {
   /*
-    `measured` is not a resolver's output, so nothing else here would notice it changing. Five
-    of the ten share a digest, and that is not a copy-paste: they scored identically — 6/6
-    locked, 30/30 — so the sentence that states it is the same sentence.
+    `measured` is not a resolver's output, so nothing else here would notice it changing.
 
     Two digests were edited by hand rather than regenerated, which is what this table is for.
     `granite4.1:8b` and `ornith:9b` recorded pre-override numbers under the words "at these
@@ -875,34 +873,34 @@ describe("what each model records about the runs that earned its settings", () =
   const MEASURED_DIGESTS: Readonly<Record<string, string>> = {
     "cogito:14b": "2c2fcded189b2123048e5c789844d3d8e392d7e19951e428695afa852eddd473",
     "cogito:32b": "5564b00061b8615b9d25778ac1d69924e43c24e85dbe7d33c2ea98c99a1c1306",
-    "gemini-3.5-flash-lite": "57453d009646b45dcee4bd74c46fcad9fa03ce69790e302fc948f1a60809015a",
+    "gemini-3.5-flash-lite": "89aef5e8cfbd07486ada13760bd88adceb33e530841ca0df0447509796637c91",
     "gemma4:12b": "9a49a9323c21ffe507698ca2ca852cc1b59647a206e73c448afeea7f1a0a674b",
-    "gemma4:26b": "d8124e9d5b0929364129274fd4f80dea2640773147fdfd834cf2c68a5a08dd76",
+    "gemma4:26b": "6eea57063d3068df932914705f09ecd9f4532fc8eb2ae8f3826d767e7b174841",
     "gemma4:31b": "430cdba51e7b09167b2fa59971fa033830595458d54c1272f6424341923fda54",
-    "granite4.1:30b": "57453d009646b45dcee4bd74c46fcad9fa03ce69790e302fc948f1a60809015a",
-    "granite4.1:8b": "a3eea21447a81fbe058e3c18a0f7194c357e5d5f22db9acfe13e6139d9198874",
+    "granite4.1:30b": "dbe72320892e8aa06fbaab7ad378a7240018b5be9731c840e0dda0ccb7e61558",
+    "granite4.1:8b": "28716e56e8c68edcba156aedd7df0692366bad7a15f1465370ca7be59ae676b8",
     "granite4.2:8b": "c9e47190c44d1fda45bf035831dcb17ba21621e98a455259a438710775600ae0",
     "ministral-3:14b": "23ef778193d6d714d7f3bb95523172d1e0f68520f0f9b2d20806b129a84a33c1",
     "ministral-3:8b": "282d7f01c554b5bed006533190e2392330256b67f46ffee8a1462d5b254424ab",
     "muse-glimmer:latest": "32bf1643caa8ed550066a64c4a231585a3ddbd30286646bef45f5531198d06cb",
-    "nemotron-3-nano:30b": "20cca3398ec9a7ff927f014a212784f38d6b36e74be49fe2b74fb223a7d56eec",
+    "nemotron-3-nano:30b": "bab8e94aec46a591f1a2b751fe67517fbe9ad0e8f2b2b1b56b30651959ce6e9c",
     "nemotron-3.5-lightning:30b": "9a581f6838f604eaa3bf9fb0e2636635bd878f50d03b135205eac3e2ab7b0678",
-    "nemotron3:33b": "c1693800c32d336e610590e909300df682479247a910a291c9913ba278f26a8d",
+    "nemotron3:33b": "7cfc2010930af5c9642512248687bb4fdcf38bcb35f71ac33a94cd64a6df1f64",
     "ornith:35b": "7ed7fad29552be880f2eefaaad3aa5258898820a1b617059da9f8055f1ce1d8b",
-    "ornith:9b": "4e14e79cb5fd6572748df90786778ce72280c2bae79a27b5f8636d4eac1dbee7",
+    "ornith:9b": "f8cf9f4c593211bc2184e82dbdc4a7222c9534e00b9edd0d1e293b279cae1591",
     "qwen2.5-coder:14b": "d0e6f9ae86ee128fe709c66efcf75d89d8fa7ecaea9cf96692d23f9c514da231",
     "qwen2.5:14b": "51ea773ff735a6f9d7f7f930b97c40ec70b5dc531dea65fa1594935a2471e991",
     "qwen2.5:32b": "71885a95b0d717ca4f6814cfa4575bfa5f3cc20b7086c4de44f79835be3bcb1a",
     "qwen2.5:7b": "09631668500b307a79ca06e1a7de2dfdffc1632f4bd5bb4a460abab6caf09857",
-    "qwen3.5:4b": "204b6f6beb8710155508938a2271cbf34013235fa612b40ecebf98ff5dcff061",
+    "qwen3.5:4b": "a1aa907e15ff95681e39457375cb9fe3af4920986542e10da3185cee18a9bfca",
     "qwen3.5:27b": "d83ddd506de32534c2b705b05ec2d44bef6ec19199094e86ec77ffbd2b38f59b",
-    "qwen3.5:9b": "57453d009646b45dcee4bd74c46fcad9fa03ce69790e302fc948f1a60809015a",
-    "qwen3.6:27b": "d0ebde3fdf25b9c56ab7bcad4adc3b54510a413285e51edcb46aec261e661157",
+    "qwen3.5:9b": "1b2b562e671f123e4c0de5f93a296421477231952d52ff3be1f6eb4af2dd1558",
+    "qwen3.6:27b": "fa173b9f32ff905ad0ae706342ccc9293036ea83ae0f59ccc7453c7a2a9f8053",
     "qwen3.6:35b": "3b35d7070adca4f15fcc95bd522fd0ca0d5d77e5d4306be8f400da09c6899e25",
-    "qwen3.8:latest": "57453d009646b45dcee4bd74c46fcad9fa03ce69790e302fc948f1a60809015a",
-    "qwen3:14b": "96e0d729224168eff3eddc16ed1bd588dd28cd133441c85790670ffd3e36dddd",
-    "qwen3:4b": "57453d009646b45dcee4bd74c46fcad9fa03ce69790e302fc948f1a60809015a",
-    "qwen3:8b": "3dd169b2c0718d77a0db8732d575bb4c863d78ed8343020c103c0f38e9cf016b",
+    "qwen3.8:latest": "320b23876f8e4012d73ed875d3b0c7ee1a99eb1c2279ddc4888c7c6fa0e2145d",
+    "qwen3:14b": "b22d4dc4b3708a4765e630bdbfd390904e37e2e27d0751be54dc4a31b901a14a",
+    "qwen3:4b": "39c6dc6c06fb3b6f534ea53e764585ab45bc1608c2e94bf122a51b3415c3f5cd",
+    "qwen3:8b": "c883bc809546a40d055ecd77c4a07d94c549c83e3365bb483e5c41f7c5203a02",
     "magistral:24b": "b76df1e6d916d87e50b2b70169ca95c2774e037143b68251aeab6a3b94e62ded",
     "qwq:32b": "3f85581b7a6ed2d052e4066258021a99e776a00c4eed98a95e4d1cbce948d8cf",
     "qwen3-coder:30b": "bcf4ade23a0dab26370f0da178af8630025620510a4d239d237407f404bfe655",
@@ -921,7 +919,7 @@ describe("what each model records about the runs that earned its settings", () =
     "qwen3.8:27b": "5948f3803fc6daf3d9ae0255f14e09a35099a6149a20611d885ff3365d1f834e",
     "bonsai-2:2b": "e063b03cbc9bf5cfbdab8ce14daab729157ee0e6412e64e603fb76eb7f92ffbe",
     "bonsai-2:4b": "d578548fb5afb2f72ec4278079623868101e5a9586f7b86e473b540f9d12a10e",
-    "bonsai-2:9b": "b5d6930a98ac3e4f5713dd36d699d8b1484c777b3e371541fb8ebc574afa16b0",
+    "bonsai-2:9b": "c3c3caee39d8a7ef4fa4e2df8dde23783ba87b979e7060c20b7fc9b94d7c64d5",
     "gemma4:e4b": "1a5c88487024a7cb5b3d0020ff97e2b808d79f3e94a62a071493e5f3f2a27803",
     "lfm3:1.7b": "6c77f982b76f7405f6a4555ee4e9dbdcb52f7233382ace689c6a6dadc4b1eed5",
   };

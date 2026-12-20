@@ -170,6 +170,8 @@
     "readme:check": "node scripts/readme-check.mjs",
     "providers:docs": "bun scripts/providers-doc.ts --write",
     "providers:docs:check": "bun scripts/providers-doc.ts --check",
+    "models:docs": "bun scripts/models-doc.ts --write",
+    "models:docs:check": "bun scripts/models-doc.ts --check",
     "bundled:install": "cd distribution/bundled && bun install --frozen-lockfile --ignore-scripts --linker=hoisted",
     "bundled:review": "bun scripts/bundled-review.ts --write",
     "shortcuts:sync": "bun scripts/sync-shortcuts.mjs",
