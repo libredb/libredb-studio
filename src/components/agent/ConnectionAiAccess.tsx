@@ -21,6 +21,7 @@ import {
   ownAgentFieldNotTextSentence,
   ownConnectionsUnavailableSentence,
   ownEngineLimitSentences,
+  ownMcpCredentialRequiredSentence,
   ownNoAgentCredentialSentence,
   SEED_CONNECTION_AI_ACCESS_SENTENCE,
 } from "@/lib/own-connections/sentences";
@@ -152,6 +153,12 @@ function OwnConnectionAiAccess({
     credentialForm === null ? [] : credentialForm === "secret" ? ["agentPassword"] : AGENT_FIELDS;
   // A field the engine's form does not take is drawn while it holds a value, so the refusal under it can be acted on.
   const drawn = AGENT_FIELDS.filter((field) => taken.includes(field) || values[field] !== "");
+  // MCP lists a ticked connection unavailable by the server's rule when its engine is read only under an agent
+  // credential and the connection a save would write sets no agent field (`ownMcpConnectionUnavailable`).
+  const mcpCredentialMissing =
+    form.mcp &&
+    engine.grants.agentCredentialRequired &&
+    AGENT_FIELDS.every((field) => record[field] === undefined);
   return (
     <>
       <StateLine ownConnections={ownConnections} />
@@ -200,6 +207,11 @@ function OwnConnectionAiAccess({
         />
         <span className="text-xs font-medium text-fg-secondary">Expose to MCP clients</span>
       </label>
+      {mcpCredentialMissing && (
+        <p data-testid="connection-ai-access-mcp-refusal" role="alert" className="text-xs text-warning">
+          {ownMcpCredentialRequiredSentence(label)}
+        </p>
+      )}
     </>
   );
 }

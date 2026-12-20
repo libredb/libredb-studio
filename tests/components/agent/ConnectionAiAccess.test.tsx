@@ -17,6 +17,7 @@ import {
   ownConnectionsUnavailableSentence,
   ownEngineLimitSentences,
   ownAgentFieldNotTextSentence,
+  ownMcpCredentialRequiredSentence,
   ownNoAgentCredentialSentence,
   SEED_CONNECTION_AI_ACCESS_SENTENCE,
 } from "@/lib/own-connections/sentences";
@@ -139,6 +140,27 @@ describe("ConnectionAiAccess", () => {
     fireEvent.change(screen.getByLabelText("Agent user"), { target: { value: "" } });
     expect(drawnLabels()).toEqual(["Agent secret"]);
     expect(screen.queryByTestId("connection-ai-access-refusal-agentUser")).toBeNull();
+  });
+
+  test("a ticked connection its engine lets MCP read only under an agent credential says so while it sets none", () => {
+    const required = catalogWith({
+      agentCredential: { form: "dedicated-pair", supersededBy: [] },
+      agentCredentialRequired: true,
+    });
+    renderOpen({ edit: { ...OWN, mcp: true }, catalog: required });
+    const mcpRefusal = () => screen.queryByTestId("connection-ai-access-mcp-refusal")?.textContent ?? null;
+    expect(mcpRefusal()).toBe(ownMcpCredentialRequiredSentence(LABEL));
+    fireEvent.change(screen.getByLabelText("Agent user"), { target: { value: "reader" } });
+    expect(mcpRefusal()).toBeNull();
+    fireEvent.change(screen.getByLabelText("Agent user"), { target: { value: "" } });
+    expect(mcpRefusal()).toBe(ownMcpCredentialRequiredSentence(LABEL));
+    fireEvent.click(screen.getByTestId("connection-ai-access-mcp"));
+    expect(mcpRefusal()).toBeNull();
+  });
+
+  test("a ticked connection with no agent credential is not refused where its engine does not require one", () => {
+    renderOpen({ edit: { ...OWN, mcp: true }, catalog: catalogWith({ agentCredentialRequired: false }) });
+    expect(screen.queryByTestId("connection-ai-access-mcp-refusal")).toBeNull();
   });
 
   test("available: the state line says what the fields do", () => {
