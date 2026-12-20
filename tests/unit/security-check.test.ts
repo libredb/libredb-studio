@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +15,7 @@ import {
   PROGRAMME_CONTROL_IDS,
   readDeclarations,
   readEngineLayout,
+  runCheck,
   SDK_EVIDENCE,
 } from "../../scripts/security-check.mjs";
 import { plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
@@ -729,15 +731,20 @@ describe("readDeclarations", () => {
   /** The declarations and refusals of one source string, read as the file `tests/unit/x.test.ts`. */
   const read = (source: string, file = "tests/unit/x.test.ts") => readDeclarations(file, source);
 
+  /** A test a declaring describe registers, so its callback is not empty. */
+  const TEST = 'test("t", () => {})';
+
   test("a plain describe titled 'control <id>: ...' declares that id, at the line of its call", () => {
-    expect(read('import { describe } from "bun:test";\n\ndescribe("control 1.1: x", () => {});\n')).toEqual({
+    expect(
+      read(`import { describe, test } from "bun:test";\n\ndescribe("control 1.1: x", () => {\n  ${TEST}\n});\n`),
+    ).toEqual({
       declarations: [{ file: "tests/unit/x.test.ts", line: 3, ids: ["1.1"], title: "control 1.1: x" }],
       refusals: [],
     });
   });
 
   test("a title may declare several ids, comma and space separated", () => {
-    expect(read('describe("control 3.32, 3.33: x", () => {});').declarations.map((d) => d.ids)).toEqual([
+    expect(read(`describe("control 3.32, 3.33: x", () => ${TEST});`).declarations.map((d) => d.ids)).toEqual([
       ["3.32", "3.33"],
     ]);
   });
@@ -745,12 +752,12 @@ describe("readDeclarations", () => {
   test("a nested describe, test.describe and describe.skipIf and describe.if declare too", () => {
     const source = [
       'describe("outer", () => {',
-      '  describe("control 1.2: nested", () => {});',
+      `  describe("control 1.2: nested", () => ${TEST});`,
       "});",
-      'test.describe("control 1.3: playwright", () => {});',
-      'describe.skipIf(process.platform === "win32")("control 3.1: conditional", () => {});',
-      'describe.if(true)("control 3.2: conditional", () => {});',
-      "describe(`control 3.6: a template without substitutions`, () => {});",
+      `test.describe("control 1.3: playwright", () => ${TEST});`,
+      `describe.skipIf(process.platform === "win32")("control 3.1: conditional", () => ${TEST});`,
+      `describe.if(true)("control 3.2: conditional", () => ${TEST});`,
+      `describe(\`control 3.6: a template without substitutions\`, () => ${TEST});`,
     ].join("\n");
 
     expect(read(source)).toEqual({
@@ -786,22 +793,22 @@ describe("readDeclarations", () => {
     [
       "describe.skip",
       'describe.skip("control 1.1: x", () => {});',
-      "describe.skip is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
+      "describe.skip is not an admitted describe form: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
     ],
     [
       "describe.todo",
       'describe.todo("control 1.1: x");',
-      "describe.todo is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
+      "describe.todo is not an admitted describe form: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
     ],
     [
       "describe.each",
       'describe.each([1, 2])("control 1.1: x %d", () => {});',
-      "describe.each is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
+      "describe.each is not an admitted describe form: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
     ],
     [
       "test.describe.skip",
       'test.describe.skip("control 1.1: x", () => {});',
-      "test.describe.skip is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
+      "test.describe.skip is not an admitted describe form: a control is declared only on describe, describe.skipIf, describe.if or test.describe",
     ],
     ["test", 'test("control 1.1: x", () => {});', "test declares a control: declare it on a describe"],
     ["it", 'it("control 1.1: x", () => {});', "it declares a control: declare it on a describe"],
@@ -839,10 +846,87 @@ describe("readDeclarations", () => {
     });
   }
 
-  test("a .tsx file parses", () => {
-    const source = 'describe("control 0.1: x", () => {\n  render(<div title="a" />);\n});\n';
+  test("a .tsx file parses as TSX, so JSX text the TS kind reads as a comment does not hide a declaration", () => {
+    // Read as TS, `<code>` is a type assertion and the `/*` in its text opens a comment that runs to the end.
+    const source = `const hint = <code>tests/*.test.ts</code>;\n\ndescribe("control 0.1: x", () => {\n  ${TEST};\n});\n`;
 
     expect(read(source, "tests/security/x.test.tsx").declarations.map((d) => d.ids)).toEqual([["0.1"]]);
+    expect(read(source, "tests/security/x.TEST.TSX").declarations.map((d) => d.ids)).toEqual([["0.1"]]);
+  });
+
+  test("a declaration on a nested describe is read when every describe around it is an admitted form", () => {
+    const source = [
+      'describe("outer", () => {',
+      '  describe.skipIf(process.platform === "win32")("conditional", () => {',
+      '    test.describe("playwright", async () => {',
+      '      describe.if(true)("gated", function () {',
+      `        describe("control 0.2: nested", () => ${TEST});`,
+      "      });",
+      "    });",
+      "  });",
+      "});",
+      `describe("concise", () => describe("control 0.3: x", () => ${TEST}));`,
+    ].join("\n");
+
+    expect(read(source)).toEqual({
+      declarations: [
+        { file: "tests/unit/x.test.ts", line: 5, ids: ["0.2"], title: "control 0.2: nested" },
+        { file: "tests/unit/x.test.ts", line: 10, ids: ["0.3"], title: "control 0.3: x" },
+      ],
+      refusals: [],
+    });
+  });
+
+  const PLACEMENT =
+    "a declaration sits only at the file's top level or directly in the callback of a describe, describe.skipIf, describe.if or test.describe placed the same way";
+  const DECLARING = `describe("control 0.2: x", () => {\n    ${TEST};\n  });`;
+  for (const [what, source, inside] of [
+    ["inside a parked describe.skip", `describe.skip("parked", () => {\n  ${DECLARING}\n});`, "describe.skip"],
+    ["inside describe.todo", `describe.todo("parked", () => {\n  ${DECLARING}\n});`, "describe.todo"],
+    ["inside describe.each", `describe.each([1])("parked %d", () => {\n  ${DECLARING}\n});`, "describe.each"],
+    // The form is substituted, so scripts/only-check.mjs does not read this source text as a focused call.
+    ["inside describe.only", `${"describe.only"}("focused", () => {\n  ${DECLARING}\n});`, "describe.only"],
+    ["inside a test", `test("outer", () => {\n  ${DECLARING}\n});`, "test"],
+    ["inside an if", `if (false) {\n  ${DECLARING}\n}`, "an if statement"],
+    ["under an if without a block", `if (false)\n  ${DECLARING}`, "an if statement"],
+    ["inside a loop", `for (const x of []) {\n  ${DECLARING}\n}`, "a loop"],
+    ["inside a function", `function parked() {\n  ${DECLARING}\n}`, "a function that is not a describe's callback"],
+    [
+      "inside an arrow no describe calls",
+      `const parked = () => {\n  ${DECLARING}\n};`,
+      "a function that is not a describe's callback",
+    ],
+    [
+      "under a describe that sits inside describe.skip",
+      `describe.skip("parked", () => {\n  describe("inner", () => {\n  ${DECLARING}\n  });\n});`,
+      "describe.skip",
+    ],
+    ["as the value of an expression", `const suite = ${DECLARING}`, "a VariableDeclaration"],
+  ]) {
+    test(`refuses a declaration ${what}, naming what it sits in`, () => {
+      const line = source.split("\n").findIndex((text) => text.includes("control 0.2")) + 1;
+
+      expect(read(source)).toEqual({
+        declarations: [],
+        refusals: [
+          { file: "tests/unit/x.test.ts", line, reason: `describe declares a control inside ${inside}: ${PLACEMENT}` },
+        ],
+      });
+    });
+  }
+
+  test("refuses a declaring describe whose callback registers no test, beside the describe that holds the tests", () => {
+    const source = `describe("control 0.2: x", () => {});\ndescribe("the real tests", () => ${TEST});\ndescribe("control 0.3: y");`;
+    const reason =
+      "describe declares a control but registers no test: declare it on the describe whose tests verify the control";
+
+    expect(read(source)).toEqual({
+      declarations: [],
+      refusals: [
+        { file: "tests/unit/x.test.ts", line: 1, reason },
+        { file: "tests/unit/x.test.ts", line: 3, reason },
+      ],
+    });
   });
 });
 
@@ -987,6 +1071,7 @@ describe("checkDeclarations", () => {
     for (const [what, url] of [
       ["a branch name", "https://github.com/libredb/libredb-studio-plugins/blob/main/sdk/tests/net/tls.test.ts"],
       ["an SDK source file", `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/src/net/tls.ts`],
+      ["a query", `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/tests/net/tls.test.ts?plain=1`],
     ]) {
       test(`an entry naming ${what} is refused`, () => {
         expect(runDeclarations({ posture: pageLinking(url), sdkEvidence: { "0.1": [url] } })).toEqual([
@@ -1065,6 +1150,134 @@ describe("formatListing", () => {
         "",
       ].join("\n"),
     );
+  });
+});
+
+describe("runCheck", () => {
+  const roots: string[] = [];
+  afterAll(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  /** The fixture's one security test, which declares every row in one title. */
+  const ALL = "tests/security/all.test.ts";
+  /** A test file the fixture's runner runs and the fixture's page does not link. */
+  const EXTRA = "tests/unit/extra.test.ts";
+  const sdkEvidence = SDK_EVIDENCE as Record<string, string[]>;
+
+  /**
+   * A repository the checker runs in, `files` added to it, each tracked by git: a page whose every row is Implemented
+   * and verified by `ALL` (and by the SDK's tests `SDK_EVIDENCE` names for it), `ALL` declaring every row, a runner
+   * whose `--list` answers `ALL` and `EXTRA`, a playwright config and a bundled list naming no package.
+   */
+  function fixture(files: Record<string, string> = {}): string {
+    const root = mkdtempSync(path.join(tmpdir(), "security-check-cli-"));
+    roots.push(root);
+    const rows = PROGRAMME_CONTROL_IDS.map((id) =>
+      row(
+        id,
+        "Implemented",
+        [`[\`all\`](../${ALL})`, ...(sdkEvidence[id] ?? []).map((url) => `[\`sdk\`](${url})`)].join(", "),
+        "-",
+      ),
+    );
+    const tree: Record<string, string> = {
+      ...plantedBundledList([]),
+      "docs/SECURITY.md": page(rows),
+      "playwright.config.ts": PLAYWRIGHT_CONFIG,
+      "tests/run-tests.ts": `if (process.argv.includes("--list")) console.log(${JSON.stringify(`${ALL}\n${EXTRA}`)});\n`,
+      [ALL]: `describe("control ${PROGRAMME_CONTROL_IDS.join(", ")}: all", () => {\n  test("t", () => {});\n});\n`,
+      ...files,
+    };
+    for (const [file, text] of Object.entries(tree)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+    execFileSync("git", ["init", "--quiet"], { cwd: root });
+    execFileSync("git", ["add", "--all"], { cwd: root });
+    return root;
+  }
+
+  /** A file that declares control 0.1 on a describe holding a test. */
+  const DECLARES = 'describe("control 0.1: x", () => {\n  test("t", () => {});\n});\n';
+
+  test("a repository in sync passes, read from the files git tracks", () => {
+    expect(runCheck(fixture(), [])).toEqual({
+      status: 0,
+      stdout: "OK: 66 controls, 1 declarations in 1 test files, 1 security tests accounted for\n",
+      stderr: "",
+    });
+  });
+
+  test("a declaration the page does not link fails the run", () => {
+    const result = runCheck(fixture({ [EXTRA]: DECLARES }), []);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `ERROR: ${EXTRA}:1: declares control 0.1, but control 0.1's Verified by cell does not link ${EXTRA}\n`,
+    );
+  });
+
+  test("a refusal of the reader fails the run", () => {
+    const result = runCheck(fixture({ [EXTRA]: 'test("control 0.1: x", () => {});\n' }), []);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`ERROR: ${EXTRA}:1: test declares a control: declare it on a describe\n`);
+  });
+
+  test("a declaration with substitutions or spelled with escapes is read and refused, whatever the file's text holds", () => {
+    const result = runCheck(
+      fixture({
+        "tests/unit/substituted.test.ts": "describe(`control ${id}: x`, () => {});\n",
+        "tests/unit/escaped.test.ts": 'describe("\\u0043ontrol 0.1: x", () => {});\n',
+      }),
+      [],
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "ERROR: tests/unit/substituted.test.ts:1: a declaration whose title has substitutions cannot be read without running it\n",
+    );
+    expect(result.stderr).toContain(
+      "ERROR: tests/unit/escaped.test.ts:1: malformed declaration 'Control 0.1: x': expected 'control <id>, <id>: <text>' with ids ascending\n",
+    );
+  });
+
+  test("a helper, a disabled test and a script of any suffix or case are read, so their declarations are refused", () => {
+    const files = [
+      "tests/helpers/suite.ts",
+      "tests/unit/a.test.ts.bak2",
+      "tests/unit/b.test.ts.DISABLED",
+      "tests/unit/C.TEST.TS",
+    ];
+    const result = runCheck(fixture(Object.fromEntries(files.map((file) => [file, DECLARES]))), []);
+
+    expect(result.status).toBe(1);
+    for (const file of files) {
+      expect(result.stderr).toContain(
+        `ERROR: ${file}:1: declares control 0.1 in a file no runner executes (not collected by tests/run-tests.ts)\n`,
+      );
+    }
+  });
+
+  test("a tracked file missing from the working tree is named, not thrown", () => {
+    const root = fixture({ [EXTRA]: DECLARES });
+    rmSync(path.join(root, EXTRA));
+
+    const result = runCheck(root, []);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      `ERROR: ${EXTRA}: tracked by git but missing from the working tree - restore it, or remove it with git rm\n`,
+    );
+  });
+
+  test("--list prints the listing and still fails the run on a violation", () => {
+    const result = runCheck(fixture({ [EXTRA]: 'test("control 0.1: x", () => {});\n' }), ["--list"]);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toStartWith(`0.1  Implemented\n  ${ALL}:1  control 0.1, `);
+    expect(result.stderr).toContain(`ERROR: ${EXTRA}:1: test declares a control: declare it on a describe\n`);
   });
 });
 

@@ -27,6 +27,7 @@
  * Beside them, `checkDeclarations` reads the other direction: a test declares the controls it verifies in the
  * title of a describe, `describe("control 1.1, 3.2: ...")` (`readDeclarations`, from the syntax tree, never by
  * running it), and FORM, NAME, RUN, ACCOUNT, CLAIM, SDK and EQUIVALENCE hold those declarations to the page.
+ * `runCheck` runs both sides over a repository root and returns the exit status and the output, which the CLI prints.
  * EQUIVALENCE holds the (file, row) pairs of the Verified by links equal to the declared ones, which is what lets the
  * links leave the page with no evidence lost. `--list` prints each row with the declarations of it.
  *
@@ -311,6 +312,7 @@ function proseLinks(markdown) {
  * script, which drifted twice: the list omitted `tests/evals`, and a file could sit
  * in `tests/isolated/` without being named by any group. The runner's own discovery
  * rule is the repository's definition of "this test runs", so the gate asks it.
+ * Returned as `{ files }`, or `{ error }` when the runner could not answer.
  */
 function discoveredTestFiles(root) {
   // Windows installs bun either as `bun.exe` (the setup action) or as a `bun.cmd`
@@ -328,15 +330,16 @@ function discoveredTestFiles(root) {
     ? spawnSync(`bun ${TEST_RUNNER} --list`, { cwd: root, encoding: "utf8", shell: true })
     : spawnSync("bun", [TEST_RUNNER, "--list"], { cwd: root, encoding: "utf8" });
   if (listed.status !== 0) {
-    console.error(`ERROR: could not ask ${TEST_RUNNER} what it runs: ${listed.stderr || listed.error}`);
-    process.exit(1);
+    return { error: `could not ask ${TEST_RUNNER} what it runs: ${listed.stderr || listed.error}` };
   }
-  return new Set(
-    listed.stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean),
-  );
+  return {
+    files: new Set(
+      listed.stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  };
 }
 
 /** Splits a markdown row into trimmed cells, dropping the leading and trailing empties. */
@@ -591,8 +594,14 @@ export const SDK_EVIDENCE = {
   "3.50": [`${SDK_RELEASE}/net/tls.test.ts`],
 };
 
-/** The forms whose title may declare a control: they register a describe that runs. */
+/**
+ * The admitted describe forms: a declaration's own describe is one of them, and so is every describe around it. Each
+ * registers a describe that runs.
+ */
 const DECLARING_FORMS = new Set(["describe", "describe.skipIf()", "describe.if()", "test.describe"]);
+
+/** The admitted forms as a message names them. */
+const ADMITTED = "describe, describe.skipIf, describe.if or test.describe";
 
 /** A title that sets out to declare a control: `control`, in any case, then a digit. */
 const DECLARATION_START = /^control\s*\d/i;
@@ -625,16 +634,69 @@ function calleeName(expression) {
   return null;
 }
 
+/** What a node a declaration sits in is, as a refusal names it. */
+function enclosing(node) {
+  if (ts.isCallExpression(node)) return (calleeName(node.expression) ?? "a call").replace(/\(\)/g, "");
+  if (ts.isIfStatement(node)) return "an if statement";
+  if (ts.isIterationStatement(node, false)) return "a loop";
+  if (ts.isFunctionLike(node)) return "a function that is not a describe's callback";
+  return `a ${ts.SyntaxKind[node.kind]}`;
+}
+
+/**
+ * What a declaring call sits in that keeps it from running where it is written, or null when nothing does: the call
+ * is a statement of the file's top level, or a statement (or the whole body) of a function passed to an enclosing
+ * call on one of the `DECLARING_FORMS` that is placed the same way, up to the top level.
+ */
+function misplacement(call) {
+  let node = call;
+  for (;;) {
+    let callback;
+    if (ts.isArrowFunction(node.parent) && node.parent.body === node) {
+      callback = node.parent;
+    } else {
+      const statement = node.parent;
+      if (!ts.isExpressionStatement(statement)) return enclosing(statement);
+      if (ts.isSourceFile(statement.parent)) return null;
+      if (!ts.isBlock(statement.parent)) return enclosing(statement.parent);
+      callback = statement.parent.parent;
+    }
+    if (!ts.isArrowFunction(callback) && !ts.isFunctionExpression(callback)) return enclosing(callback);
+    const outer = callback.parent;
+    if (!ts.isCallExpression(outer) || !outer.arguments.slice(1).includes(callback)) return enclosing(callback);
+    if (!DECLARING_FORMS.has(calleeName(outer.expression))) return enclosing(outer);
+    node = outer;
+  }
+}
+
+/** Whether a describe call's callback registers a test: a call to `test` or `it`, of any form, at any depth. */
+function registersTest(call) {
+  const callback = call.arguments.slice(1).find((arg) => ts.isArrowFunction(arg) || ts.isFunctionExpression(arg));
+  const holds = (node) => {
+    if (ts.isCallExpression(node)) {
+      const root = calleeName(node.expression)?.split(".")[0];
+      if (root === "test" || root === "it") return true;
+    }
+    return ts.forEachChild(node, holds) ?? false;
+  };
+  return callback !== undefined && holds(callback.body);
+}
+
 /**
  * The controls one source file declares, read from its syntax tree and never by running it, so a comment
  * never counts and no test runs. A declaration is a describe whose title starts `control <id>, <id>: `
- * (`DECLARATION`), at any depth, on one of the `DECLARING_FORMS`. Returned as `declarations`, each
+ * (`DECLARATION`) on one of the `DECLARING_FORMS`, placed where it runs: at the file's top level, or directly in the
+ * callback of an enclosing describe on one of the `DECLARING_FORMS` that is itself placed so, at any depth
+ * (`misplacement`), and whose callback registers a test (`registersTest`). Returned as `declarations`, each
  * `{ file, line, ids, title }` at the line of its call, and `refusals`, each `{ file, line, reason }`: a title that
- * sets out to declare (`DECLARATION_START`) and is malformed, has substitutions, sits on a describe form that does
- * not run (`describe.skip`, `describe.todo`, `describe.each`, `test.describe.skip` and the like) or on a test.
+ * sets out to declare (`DECLARATION_START`) and sits on a test or on a describe form that is not admitted
+ * (`describe.skip`, `describe.todo`, `describe.each`, `describe.only`, `describe.concurrent`, `test.describe.skip`
+ * and the like), has substitutions, is malformed, sits inside anything else (an if, a loop, a function no admitted
+ * describe calls, a test, a describe form that is not admitted, an expression), or registers no test. A `.tsx` or
+ * `.jsx` file, in any case and with any suffix after it, is parsed as TSX.
  */
 export function readDeclarations(file, source) {
-  const kind = /\.[jt]sx(?:\.|$)/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const kind = /\.[jt]sx(?:\.|$)/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const declarations = [];
   const refusals = [];
@@ -653,7 +715,8 @@ export function readDeclarations(file, source) {
               : "";
         // A template's head stops at its first substitution, so `control ${id}: ...` is read by its word alone.
         if (DECLARATION_START.test(text) || (ts.isTemplateExpression(title) && /^control\b/i.test(text))) {
-          const form = callee.replace(/\(\)$/, "").replace(/\(\)/g, "");
+          const form = callee.replace(/\(\)/g, "");
+          const misplaced = misplacement(node);
           const ids = DECLARATION.exec(text)?.[1].split(", ");
           if (!callee.startsWith("describe") && !callee.startsWith("test.describe")) {
             refusals.push({ file, line, reason: `${form} declares a control: declare it on a describe` });
@@ -661,7 +724,7 @@ export function readDeclarations(file, source) {
             refusals.push({
               file,
               line,
-              reason: `${form} is not a describe that runs: a control is declared only on describe, describe.skipIf, describe.if or test.describe`,
+              reason: `${form} is not an admitted describe form: a control is declared only on ${ADMITTED}`,
             });
           } else if (ts.isTemplateExpression(title)) {
             refusals.push({
@@ -675,6 +738,18 @@ export function readDeclarations(file, source) {
               line,
               reason: `malformed declaration '${text}': expected 'control <id>, <id>: <text>' with ids ascending`,
             });
+          } else if (misplaced !== null) {
+            refusals.push({
+              file,
+              line,
+              reason: `${form} declares a control inside ${misplaced}: a declaration sits only at the file's top level or directly in the callback of a ${ADMITTED} placed the same way`,
+            });
+          } else if (!registersTest(node)) {
+            refusals.push({
+              file,
+              line,
+              reason: `${form} declares a control but registers no test: declare it on the describe whose tests verify the control`,
+            });
           } else {
             declarations.push({ file, line, ids, title: text });
           }
@@ -687,34 +762,52 @@ export function readDeclarations(file, source) {
   return { declarations, refusals };
 }
 
-/** A tracked file under tests/ or e2e/ that may hold a describe: a script of any module kind, a disabled one included. */
-const DECLARATION_CANDIDATE = /\.[cm]?[jt]sx?(?:\.[a-z]+)?$/;
+/**
+ * A tracked file under tests/ or e2e/ that may hold a describe: a script of any module kind, in any case, a disabled
+ * or backed-up one included (`x.test.ts.disabled`, `x.test.ts.bak2`, `X.TEST.TS`); a declaration file (`.d.ts`) is not.
+ */
+const DECLARATION_CANDIDATE = /\.[cm]?[jt]sx?(?:\.[^./]+)*$/i;
+const TYPE_DECLARATION = /\.d\.[cm]?ts$/i;
+
+/**
+ * The prefilter, exactly as wide as what `readDeclarations` acts on: a title it accepts or refuses reads `control`, in
+ * any case, once its escapes are read, so its source holds that word or a backslash (`\u0063ontrol` reads `control`).
+ */
+const MAY_DECLARE = /control|\\/i;
 
 /**
  * Every declaration and refusal of the repository: the tracked files under tests/ and e2e/ (`git ls-files`, for
- * the reason scripts/only-check.mjs gives: CI checks out tracked files only), narrowed to the scripts whose text
- * mentions a control by a cheap prefilter, then each read by `readDeclarations`. A helper and a disabled test are
- * read too, so a declaration no runner executes is refused rather than missed.
+ * the reason scripts/only-check.mjs gives: CI checks out tracked files only), narrowed to the scripts
+ * (`DECLARATION_CANDIDATE`) whose text may declare (`MAY_DECLARE`), then each read by `readDeclarations`. A helper and
+ * a disabled test are read too, so a declaration no runner executes is refused rather than missed. A tracked file
+ * missing from the working tree is returned in `missing`, so it is named rather than read.
  */
 function declarationsFromRepository(root) {
   const listed = execFileSync("git", ["ls-files", "-z", "--", "tests", "e2e"], { cwd: root, encoding: "utf8" });
   const declarations = [];
   const refusals = [];
+  const missing = [];
   for (const file of listed.split("\0")) {
-    if (!DECLARATION_CANDIDATE.test(file) || file.endsWith(".d.ts")) continue;
+    if (!DECLARATION_CANDIDATE.test(file) || TYPE_DECLARATION.test(file)) continue;
+    if (!fs.existsSync(path.join(root, file))) {
+      missing.push(file);
+      continue;
+    }
     const source = fs.readFileSync(path.join(root, file), "utf8");
-    if (!/control\s*\d/i.test(source)) continue;
+    if (!MAY_DECLARE.test(source)) continue;
     const read = readDeclarations(file, source);
     declarations.push(...read.declarations);
     refusals.push(...read.refusals);
   }
-  return { declarations, refusals };
+  return { declarations, refusals, missing };
 }
 
 /**
  * The declaration side, beside `checkPosture`'s link side. Returns violation messages (empty = in sync):
  *
- *   FORM         a refusal `readDeclarations` made, and a declaration in a file no runner executes (`isExecuted`)
+ *   FORM         a refusal `readDeclarations` made (a declaration on a test or a describe form that is not admitted,
+ *                with substitutions, malformed, outside the top level and the callbacks of admitted describes, or
+ *                registering no test), and a declaration in a file no runner executes (`isExecuted`)
  *   NAME         a declaration names a row of the page; a retired id and an unknown one are refused
  *   RUN          every Implemented or Partial row is declared by a test a runner executes
  *   ACCOUNT      every tests/security/*.test.ts(x) file declares a control
@@ -849,13 +942,17 @@ export function formatListing({ posture, declarations, sdkEvidence }) {
   return `${lines.join("\n")}\n`;
 }
 
-function main(argv) {
-  const rootFlag = argv.indexOf("--root");
-  const root = rootFlag === -1 ? path.resolve(import.meta.dirname, "..") : argv[rootFlag + 1];
+/**
+ * The whole check over the repository at `root`, as the CLI runs it: `checkPosture` and `checkDeclarations` over what
+ * the repository holds, with `--list` in `argv` printing `formatListing` first. Returns `{ status, stdout, stderr }`:
+ * status 0 and the OK line when nothing is violated, else status 1 and one ERROR line per violation, `--list` or not.
+ */
+export function runCheck(root, argv) {
+  const out = [];
+  const err = [];
   const posturePath = path.join(root, POSTURE);
   if (!fs.existsSync(posturePath)) {
-    console.error(`ERROR: ${POSTURE} not found in ${root}`);
-    process.exit(1);
+    return { status: 1, stdout: "", stderr: `ERROR: ${POSTURE} not found in ${root}\n` };
   }
   const securityDir = path.join(root, SECURITY_TEST_DIR);
   const securityTestFiles = fs.existsSync(securityDir)
@@ -867,12 +964,13 @@ function main(argv) {
     : [];
 
   const posture = fs.readFileSync(posturePath, "utf8");
-  const discoveredTests = discoveredTestFiles(root);
+  const discovered = discoveredTestFiles(root);
+  if (discovered.error) return { status: 1, stdout: "", stderr: `ERROR: ${discovered.error}\n` };
+  const discoveredTests = discovered.files;
   const playwrightConfig = fs.readFileSync(path.join(root, PLAYWRIGHT_CONFIG), "utf8");
-  const { declarations, refusals } = declarationsFromRepository(root);
+  const { declarations, refusals, missing } = declarationsFromRepository(root);
 
-  if (argv.includes("--list"))
-    process.stdout.write(formatListing({ posture, declarations, sdkEvidence: SDK_EVIDENCE }));
+  if (argv.includes("--list")) out.push(formatListing({ posture, declarations, sdkEvidence: SDK_EVIDENCE }));
 
   const violations = [
     ...checkPosture({
@@ -892,17 +990,30 @@ function main(argv) {
       securityTestFiles,
       sdkEvidence: SDK_EVIDENCE,
     }),
+    ...missing.map(
+      (file) => `${file}: tracked by git but missing from the working tree - restore it, or remove it with git rm`,
+    ),
   ];
 
   if (violations.length > 0) {
-    for (const violation of violations) console.error(`ERROR: ${violation}`);
-    console.error(`\nFix: bring ${POSTURE} back in line with the repository in this PR.`);
-    process.exit(1);
+    for (const violation of violations) err.push(`ERROR: ${violation}\n`);
+    err.push(`\nFix: bring ${POSTURE} back in line with the repository in this PR.\n`);
+    return { status: 1, stdout: out.join(""), stderr: err.join("") };
   }
   const files = new Set(declarations.map(({ file }) => file));
-  console.log(
-    `OK: ${PROGRAMME_CONTROL_IDS.length} controls, ${declarations.length} declarations in ${files.size} test files, ${securityTestFiles.length} security tests accounted for`,
+  out.push(
+    `OK: ${PROGRAMME_CONTROL_IDS.length} controls, ${declarations.length} declarations in ${files.size} test files, ${securityTestFiles.length} security tests accounted for\n`,
   );
+  return { status: 0, stdout: out.join(""), stderr: "" };
+}
+
+function main(argv) {
+  const rootFlag = argv.indexOf("--root");
+  const root = rootFlag === -1 ? path.resolve(import.meta.dirname, "..") : argv[rootFlag + 1];
+  const { status, stdout, stderr } = runCheck(root, argv);
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  process.exitCode = status;
 }
 
 // CLI entry only when executed directly (the unit test imports this module).
