@@ -49,7 +49,7 @@ import {
   describedByHint,
 } from "@/components/ConnectionFieldControl";
 import { motion, AnimatePresence } from "framer-motion";
-import { CONNECTION_FORM_DEFAULTS, useConnectionForm } from "@/hooks/use-connection-form";
+import { CONNECTION_FORM_DEFAULTS, type ConnectionForm, useConnectionForm } from "@/hooks/use-connection-form";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
@@ -61,9 +61,6 @@ import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 
 /** The heading of each location's group in the engine picker, where its declaration places an engine. */
 const LOCATION_HEADINGS: Readonly<Record<EngineLocation, string>> = { external: "External", embedded: "Embedded" };
-
-/** The connection form the dialog draws: the form hook's answer. */
-type ConnectionForm = ReturnType<typeof useConnectionForm>;
 
 /**
  * What each SSL mode actually does, in the panel where it is chosen.

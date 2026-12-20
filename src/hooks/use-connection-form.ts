@@ -129,11 +129,12 @@ const FIELD_OWNERSHIP: Record<keyof DatabaseConnection, FieldOwnership> = {
   group: "preserved",
   managed: "preserved",
   seedId: "preserved",
-  agentUser: "preserved",
-  agentPassword: "preserved",
+  // The AI access panel's boxes own the agent credential and the MCP tick (#3632): emptying a box, or unticking, has to
+  // CLEAR it. Where no panel is drawn (the published library) no control changes them, so an edit saves them as loaded.
+  agentUser: "edited",
+  agentPassword: "edited",
   agentReadRoots: "preserved",
-  // The AI access panel's box owns it where the app draws one; with no box, an edit keeps the tick as loaded.
-  mcp: "preserved",
+  mcp: "edited",
 };
 
 const SSL_OWNERSHIP: Record<keyof SSLConfig, FieldOwnership> = {
@@ -245,6 +246,10 @@ export const CONNECTION_FORM_DEFAULTS = {
   sshPassword: "",
   sshPrivateKey: "",
   sshPassphrase: "",
+  // The AI access panel (#3632): the agent credential, and the tick that lists the connection to the owner's MCP tokens.
+  agentUser: "",
+  agentPassword: "",
+  mcp: false,
   // Every core field the dialog's one renderer draws, as the empty box, which is also where choosing an engine starts
   // it. A leftover credential, context or choice would reach the next connection, another server,
   // as one nobody typed for it, so each is reset with the rest.
@@ -289,6 +294,10 @@ const TARGET_SCOPED: Record<keyof ConnectionFormDefaults, boolean> = {
   sshPassword: false,
   sshPrivateKey: false,
   sshPassphrase: false,
+  // An agent credential signs in to the server it was typed for, as the login does; the MCP tick says nothing about it.
+  agentUser: true,
+  agentPassword: true,
+  mcp: false,
 };
 
 const TARGET_SCOPED_FIELDS = (Object.keys(TARGET_SCOPED) as (keyof ConnectionFormDefaults)[]).filter(
@@ -804,6 +813,11 @@ export function useConnectionForm({
   const [sshPrivateKey, setSSHPrivateKey] = useState(D.sshPrivateKey);
   const [sshPassphrase, setSSHPassphrase] = useState(D.sshPassphrase);
 
+  // AI access (#3632): drawn by the standalone app's AI access panel alone.
+  const [agentUser, setAgentUser] = useState(D.agentUser);
+  const [agentPassword, setAgentPassword] = useState(D.agentPassword);
+  const [mcp, setMcp] = useState(D.mcp);
+
   // Every connection-scoped setter but the drawn fields', keyed like the defaults. A mapped type over the defaults'
   // keys, so a field added to CONNECTION_FORM_DEFAULTS without a setter here fails the
   // typecheck instead of silently surviving the reset below. Memoized over nothing
@@ -841,6 +855,9 @@ export function useConnectionForm({
       sshPassword: setSSHPassword,
       sshPrivateKey: setSSHPrivateKey,
       sshPassphrase: setSSHPassphrase,
+      agentUser: setAgentUser,
+      agentPassword: setAgentPassword,
+      mcp: setMcp,
     }),
     [],
   );
@@ -1015,6 +1032,10 @@ export function useConnectionForm({
       // Overwritten for the same reason: a connection that never accepted a cleartext password must
       // show an unticked box, or the last one edited is saved onto it.
       setAllowInsecureAuth(editConnection.allowInsecureAuth === true);
+      // Overwritten for the same reason: the next save writes what the panel shows.
+      setAgentUser(editConnection.agentUser ?? "");
+      setAgentPassword(editConnection.agentPassword ?? "");
+      setMcp(editConnection.mcp === true);
       // SSL
       if (editConnection.ssl) {
         setSSLMode(editConnection.ssl.mode);
@@ -1290,6 +1311,10 @@ export function useConnectionForm({
       ...(allowInsecureAuth && addressedFields.has("allowInsecureAuth") && sslMode === "disable"
         ? { allowInsecureAuth: true }
         : {}),
+      // Written only when they say something, like the choices above (#3632).
+      ...(agentUser !== "" ? { agentUser } : {}),
+      ...(agentPassword !== "" ? { agentPassword } : {}),
+      ...(mcp ? { mcp: true } : {}),
     });
   }, [
     sslMode,
@@ -1316,6 +1341,9 @@ export function useConnectionForm({
     skipObjectScan,
     readOnly,
     allowInsecureAuth,
+    agentUser,
+    agentPassword,
+    mcp,
     fieldValues,
     declaredValues,
     engineCatalog,
@@ -1885,9 +1913,22 @@ export function useConnectionForm({
     sshPassphrase,
     setSSHPassphrase,
 
+    // AI access
+    agentUser,
+    setAgentUser,
+    agentPassword,
+    setAgentPassword,
+    mcp,
+    setMcp,
+
     // Handlers
     handleTestConnection,
     handleConnect,
+    /**
+     * The connection a save would write from the fields as they stand, for a reader that checks it before the save,
+     * as the AI access panel checks its agent credential (#3632). Only once an engine is chosen.
+     */
+    buildConnection,
     handlePasteConnectionString,
     applyImported,
     readImportOnServer,
@@ -1899,3 +1940,6 @@ export function useConnectionForm({
     credentialWarning,
   };
 }
+
+/** The connection form the dialog draws: the form hook's answer. */
+export type ConnectionForm = ReturnType<typeof useConnectionForm>;
