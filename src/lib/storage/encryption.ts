@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { getJwtSecret, JWT_SECRET_MIN_LENGTH } from "@/lib/config/auth-env";
-import type { CredentialEnvelopeState } from "./types";
+import type { CredentialEnvelopeState, RefusalReason } from "./types";
 import { BINDING_FORMAT, bindingAad, type EnvelopeBinding } from "./envelope-binding";
 import { isEnvelopeClaim } from "./envelope-claim";
 
@@ -230,9 +230,6 @@ function isWellFormedEnvelope(stored: string, version: string): boolean {
   if (parts.length !== 3 || parts[0] !== version) return false;
   return envelopeSegments(parts[1], parts[2]) !== null;
 }
-
-/** Why a stored value was not handed back: it does not open here, or it is version 1 or unsealed after retirement. */
-export type RefusalReason = "unopenable" | "retired";
 
 export type StoredSecretRead = { kind: "opened"; value: string } | { kind: "refused"; reason: RefusalReason };
 

@@ -1,12 +1,6 @@
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { logger } from "@/lib/logger";
-import {
-  type ConnectionReadResult,
-  decryptConnections,
-  encryptConnections,
-  type OmittedSecret,
-  rebindConnections,
-} from "./connection-secrets";
+import { decryptConnections, encryptConnections, rebindConnections } from "./connection-secrets";
 import { readStoredSecret, requireStorageEncryptionKey, sealSecret } from "./encryption";
 import { type AccountFactorField, accountBinding } from "./envelope-binding";
 import { requiresVersionTwo, VERSION_TWO_NOT_RECORDED } from "./envelope-settings";
@@ -14,11 +8,13 @@ import { subjectOwnerKey } from "./owner-key";
 import { StoredConnectionsUnreadable } from "./types";
 import type {
   AccountUpdateOptions,
+  ConnectionReadResult,
   AccountWriteOptions,
   CredentialEnvelopeState,
   OwnerClaimOffer,
   OwnerClaimRefusal,
   OwnerRowsMove,
+  OmittedSecret,
   OwnerRowsMoveResult,
   PasskeyMatch,
   PasskeyRegistrationWrite,

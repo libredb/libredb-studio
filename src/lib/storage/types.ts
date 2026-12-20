@@ -2,7 +2,6 @@ import type { DatabaseConnection, QueryHistoryItem, SavedQuery, SchemaSnapshot, 
 import type { AuditEvent } from "../audit";
 import type { MaskingConfig } from "../data-masking";
 import type { ThresholdConfig } from "../monitoring-thresholds";
-import type { ConnectionReadResult } from "./connection-secrets";
 
 /**
  * All persistable collections and their data types.
@@ -192,6 +191,29 @@ export interface SealedStorageProvider extends ServerStorageProvider {
  * been re-sealed and refuses them by name (`v1-retired`).
  */
 export type CredentialEnvelopeState = "v1-accepted" | "v1-retired";
+
+/** Why a stored value was not handed back: it does not open here, or it is version 1 or unsealed after retirement. */
+export type RefusalReason = "unopenable" | "retired";
+
+/**
+ * Why a secret value was not handed back: the store's read rule (`RefusalReason`), or one of the rules of
+ * ./connection-secrets.ts.
+ */
+export type OmissionReason = RefusalReason | "mixed" | "not-text" | "unbindable" | "engine-unserved";
+
+/** A secret value a read or a re-seal did not open, named by its connection's id and its field path. */
+export interface OmittedSecret {
+  id: unknown;
+  path: string;
+  reason: OmissionReason;
+}
+
+/** A read of an owner's connections (`decryptConnections` in ./connection-secrets.ts). */
+export interface ConnectionReadResult {
+  connections: DatabaseConnection[];
+  /** Every secret that was not handed back, by connection and path. The caller reports them once, not per field. */
+  omitted: OmittedSecret[];
+}
 
 /** The `storage_meta` key whose row records the credential envelope state. */
 export const CREDENTIAL_ENVELOPE_KEY = "credential_envelope";

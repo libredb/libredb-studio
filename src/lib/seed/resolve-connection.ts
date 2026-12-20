@@ -26,9 +26,8 @@ import {
 } from "@/lib/own-connections/sentences";
 import { ownConnectionsStore } from "@/lib/own-connections/store";
 import { isOwnConnectionId, type OwnConnectionId, ownConnectionId, storedIdOf } from "@/lib/own-connections/vocabulary";
-import type { OmittedSecret } from "@/lib/storage/connection-secrets";
 import { ownConnectionsOwnerKey } from "@/lib/storage/owner-key";
-import type { SealedStorageProvider } from "@/lib/storage/types";
+import type { OmittedSecret, SealedStorageProvider } from "@/lib/storage/types";
 
 export class SeedConnectionError extends Error {
   constructor(

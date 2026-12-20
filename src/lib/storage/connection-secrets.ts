@@ -2,7 +2,6 @@ import {
   isVersionOneEnvelope,
   isVersionTwoEnvelope,
   openSecret,
-  type RefusalReason,
   sealSecret,
   type StoredSecret,
   storedSecretRead,
@@ -18,7 +17,13 @@ import {
   walkSecretFields,
   withoutSecretPaths,
 } from "./secret-fields";
-import { ConnectionWriteRefused, type CredentialEnvelopeState } from "./types";
+import {
+  type ConnectionReadResult,
+  ConnectionWriteRefused,
+  type CredentialEnvelopeState,
+  type OmissionReason,
+  type OmittedSecret,
+} from "./types";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -69,18 +74,8 @@ import type { DatabaseConnection } from "@/lib/types";
  */
 export { type FieldClass, SECRET_FIELD_MAPS } from "./secret-fields";
 
-/** Why a secret value was not handed back: the store's read rule (`RefusalReason`), or one of the rules above. */
-export type OmissionReason = RefusalReason | "mixed" | "not-text" | "unbindable" | "engine-unserved";
-
 /** The classes of a stored record's engine, by its `type`, or null where the server serves no record of it. */
 export type StoredFieldClassesOf = (type: unknown) => DeclaredFieldClasses | null;
-
-/** A secret value a read or a re-seal did not open, named by its connection's id and its field path. */
-export interface OmittedSecret {
-  id: unknown;
-  path: string;
-  reason: OmissionReason;
-}
 
 /** The connection's id as a report names it: as the store holds it, `null` when absent. */
 function idOf(connection: DatabaseConnection): unknown {
@@ -270,12 +265,6 @@ export function encryptConnections(
     }
     return written;
   });
-}
-
-export interface ConnectionReadResult {
-  connections: DatabaseConnection[];
-  /** Every secret that was not handed back, by connection and path. The caller reports them once, not per field. */
-  omitted: OmittedSecret[];
 }
 
 /**
