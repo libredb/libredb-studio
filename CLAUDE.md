@@ -20,7 +20,6 @@ It runs **two ways**, as a standalone Next.js app and as a published npm package
 
 ## GitHub
 
-* Repo: https://github.com/libredb/libredb-studio
 * Image (canonical): `ghcr.io/libredb/libredb-studio:latest` — use GHCR in every copy-paste example (Docker Hub `libredb/libredb-studio` is a mirror only)
 * Helm: repo `https://libredb.org/libredb-studio/` · OCI `oci://ghcr.io/libredb/charts/libredb-studio` · [ArtifactHub](https://artifacthub.io/packages/helm/libredb-studio/libredb-studio)
 
@@ -29,17 +28,8 @@ It runs **two ways**, as a standalone Next.js app and as a published npm package
 ```bash
 bun install              # deps (Bun preferred)
 bun run bundled:install  # the bundled provider set, before bun run test
-bun dev                  # dev server (Turbopack)
-bun run build            # production build
-bun run format           # Biome formatter check (format:fix to write); CSS/JSON excluded
-bun run lint             # oxlint, then its type-aware run (three promise rules), then the focused-test guard
-bun run lint:oxc         # oxlint's first step only
-bun run typecheck        # TypeScript 7 strict, the native tsc
 bun run test             # every test file under tests/ (except its live/), one bun process per file
-bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components
 bun run test:e2e         # Playwright (builds and starts its own servers; see playwright.config.ts)
-bun run test:coverage    # coverage report (merged lcov)
-bun run coverage:check   # every line of src/ runs, except the blocks scripts/coverage-accepted-lines.json names
 bun run build:lib        # tsup, then rollup-plugin-dts for declarations → @libredb/studio package dist (see rule below)
 bun run attw             # type-resolution check against the packed tarball (run build:lib first)
 bun run bundled:review   # rewrite distribution/bundled-review.json, the bundled engines' grants and confirmation records (a test holds it)
@@ -50,11 +40,7 @@ bun run channels:showcase:check  # login channel showcase drift guard (#425)
 bun run readme:check             # localized README drift guard (#317)
 bun run providers:docs:check     # generated provider list and README engine blocks (providers:docs writes them)
 bun run security:check           # security posture drift guard
-# VS Code extension (vscode-extension/, npm; after the root bun install; docs/TOOLCHAIN.md "VS Code extension")
-(cd vscode-extension && npm ci --ignore-scripts && npm run build)   # host and child bundles, metafile checks, notices
-(cd vscode-extension && npm run test:unit && npm run coverage:check) # its own coverage floor, unit leg only
-(cd vscode-extension && LIBREDB_BACKEND_RUNTIME=node npm run test:integration)  # or =vscode (P5)
-(cd vscode-extension && xvfb-run -a npm run test:e2e && npm run package)        # e2e needs a display on Linux
+# VS Code extension: its build, test and package commands are in vscode-extension/CLAUDE.md
 ```
 
 > **Toolchain rationale (Biome formatter-only, oxlint as the only linter, the narrow type-aware layer, attw) lives in `docs/TOOLCHAIN.md`.** Read it before changing any lint, format or packaging config.
@@ -89,7 +75,7 @@ A clean local pass is still not a guarantee: the same job also runs `build:lib`,
 
 ### Rules & patterns
 
-A provider package lives in libredb/libredb-studio-plugins, which holds its code and tests 1:1 per type-id; Studio pins the published set in `distribution/bundled/package.json` and the SDK in `package.json`. A provider or SDK change is released there first; Studio then bumps the exact pin, runs the install that rewrites that pin's lockfile (the root `bun install` for the SDK, `bun install --ignore-scripts --linker=hoisted` inside `distribution/bundled/` for the set, since `bundled:install` is frozen), then `bun run bundled:install`, `bun run bundled:review`, `bun run providers:docs` and `bun scripts/generate-governance-manifest.ts --write`, and commits what the last three rewrite with the bump (`docs/TOOLCHAIN.md`, "The provider SDK and the bundled set").
+A provider package lives in libredb/libredb-studio-plugins, which holds its code and tests 1:1 per type-id; Studio pins the published set in `distribution/bundled/package.json` and the SDK in `package.json`. A provider or SDK change is released there first and reaches Studio as an exact pin bump, whose lockfile install and generator runs are in `docs/TOOLCHAIN.md`, "The provider SDK and the bundled set".
 
 - **DB abstraction:** Strategy Pattern. A provider package is written against the provider SDK (`@libredb/provider-sdk`, published from the plugins repository) and loaded by the host (`src/lib/provider-host/`). Inside `src/lib/db`, never branch on the type id; drive behaviour through capabilities/labels. Outside the provider layer, a per-engine fact is a row of a contract registry, never a type-id branch: the engine catalog, the connection group (`CONNECTION_FIELDS`, `SEED_ONLY_FIELDS`, the connection form and the connection string), the execution UI with its fence aliases, the query dialects, each tab type's editor language and each editor language's accent, the SQL grammar rows of `src/lib/db/sql-grammar/`, the SQL writing rows of `src/lib/db/sql-writing/`, the migration DDL rows of `src/lib/db/migration-ddl/` and the dialect request templates `src/lib/db/query-generators/` writes a tree click's text from are read from the record each engine's provider package serves from its manifest, with a declared function bound by its vocabulary name to Studio's shared SQL writing and migration DDL functions or to the package's own function on Studio's server, never in the browser; the redaction a query event keeps a statement under is the engine record's grant from its register row (`src/lib/db/sql-grammar/statement-redaction.ts`); `tests/unit/lib/no-engine-branches.test.ts` fails on any other branch on an engine id the published provider packages serve, outside its registries and its false positives with their reasons, and its debt list is empty, so a new branch is moved into a contract rather than listed.
 - **Core imports into provider directories:** `src/lib/db/providers/` is gone since the legacy providers' deletion (#3204); `tests/unit/lib/db/provider-imports.test.ts` fails on a core import of any file that comes back there, and its allowlists are empty and only shrink. A statement language's confirmation row lives in its core family module (`src/lib/languages/<language>/` or `src/lib/sql/`), not beside a provider.
