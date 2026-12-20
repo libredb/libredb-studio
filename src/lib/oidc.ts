@@ -133,6 +133,10 @@ let cachedConfig: client.Configuration | null = null;
 let cacheExpiry = 0;
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+/**
+ * The provider's discovery document as openid-client's Configuration, cached for five minutes per process, so a sign-in
+ * does not fetch `/.well-known/openid-configuration` each time. A changed provider setting reaches Studio within that.
+ */
 export async function discoverProvider(oidcConfig?: OIDCConfig): Promise<client.Configuration> {
   const now = Date.now();
   if (cachedConfig && now < cacheExpiry) {
@@ -473,8 +477,10 @@ export function getPublicOrigin(request: Request): string {
 
 /**
  * Build the OIDC provider's logout URL.
- * Auth0: /v2/logout?client_id=...&returnTo=...
- * Generic: use the discovered end_session_endpoint.
+ * Auth0, recognised by an issuer host on auth0.com: /v2/logout?client_id=...&returnTo=...
+ * Zitadel, recognised by a role claim that names `zitadel` (its project-roles URN), not by host: /oidc/v1/end_session.
+ * Generic: the discovered end_session_endpoint. A provider that advertises none, such as Google, makes openid-client
+ * throw, so the answer is null and logout ends Studio's session only.
  * `idTokenHint` is added as `id_token_hint` on the Zitadel and generic end-session paths; Auth0's /v2/logout takes
  * no such parameter, so its URL stays the same.
  */
