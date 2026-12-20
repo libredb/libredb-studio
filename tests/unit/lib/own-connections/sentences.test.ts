@@ -192,18 +192,18 @@ describe("the connection dialog's AI access panel", () => {
   });
 
   test("names each limit of an engine, in the order no agent read, read roots, not offered to MCP", () => {
-    expect(ownEngineLimitSentences("Acme", { agentExecution: false, readRootsRequired: true, exposable: false })).toEqual(
-      [
-        "Studio runs no Agent or Plan read on Acme, so Agent and Plan cannot read this connection.",
-        ownReadRootsSentence("Acme"),
-        "LibreDB Studio does not offer Acme to MCP clients, so Expose to MCP clients lets no token read this connection.",
-      ],
-    );
+    expect(
+      ownEngineLimitSentences("Acme", { agentExecution: false, readRootsRequired: true, exposable: false }),
+    ).toEqual([
+      "Studio runs no Agent or Plan read on Acme, so Agent and Plan cannot read this connection.",
+      ownReadRootsSentence("Acme"),
+      "LibreDB Studio does not offer Acme to MCP clients, so Expose to MCP clients lets no token read this connection.",
+    ]);
   });
 
   test("names none for an engine with no limit", () => {
-    expect(ownEngineLimitSentences("Acme", { agentExecution: true, readRootsRequired: false, exposable: true })).toEqual(
-      [],
-    );
+    expect(
+      ownEngineLimitSentences("Acme", { agentExecution: true, readRootsRequired: false, exposable: true }),
+    ).toEqual([]);
   });
 });

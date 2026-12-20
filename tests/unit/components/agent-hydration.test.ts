@@ -214,6 +214,8 @@ describe("the agent rail's module boundary", () => {
     // reason the rail is: what may not reach a rail module may not reach a module the
     // rail renders, and a card that pulled in the grid would be a grid in the rail.
     "AnswerCard.tsx",
+    // The connection dialog's AI access panel (#3632): no rail module, but in this tree, so scanned with it.
+    "ConnectionAiAccess.tsx",
     "ConsentCard.tsx",
     "SafetyStrip.tsx",
     "hydration.ts",

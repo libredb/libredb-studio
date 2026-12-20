@@ -3,6 +3,7 @@ import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { useEffect } from "react";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
@@ -68,13 +69,11 @@ function Harness({ edit, fromSeedFile, ownConnections, onConnect }: Omit<PanelPr
     editConnection: edit ?? OWN,
     onTestConnection: async () => ({ success: true }),
   });
-  latestForm = form;
+  useEffect(() => {
+    latestForm = form;
+  });
   return (
-    <ConnectionAiAccess
-      form={form}
-      fromSeedFile={fromSeedFile ?? false}
-      ownConnections={ownConnections ?? AVAILABLE}
-    />
+    <ConnectionAiAccess form={form} fromSeedFile={fromSeedFile ?? false} ownConnections={ownConnections ?? AVAILABLE} />
   );
 }
 
@@ -92,8 +91,7 @@ const LABELS = ["Agent user", "Agent password", "Agent secret"];
 const drawnLabels = () => LABELS.filter((label) => screen.queryByLabelText(label) !== null);
 
 /** Every text input and box in the panel. */
-const controls = () =>
-  [...screen.getByTestId("connection-ai-access").querySelectorAll("input")] as HTMLInputElement[];
+const controls = () => [...screen.getByTestId("connection-ai-access").querySelectorAll("input")] as HTMLInputElement[];
 
 describe("ConnectionAiAccess", () => {
   test("is closed until its toggle is pressed", () => {
