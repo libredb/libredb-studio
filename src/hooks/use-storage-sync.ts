@@ -27,7 +27,7 @@ import { registerWorkspaceSync } from "@/lib/storage/sign-out";
 import type { SessionOwnerState } from "@/lib/storage/session-owner";
 import { readSignedInOwner, readStorageOwnerState } from "@/lib/storage/workspace-owner";
 import { logger } from "@/lib/logger";
-import { storageHoldSentence } from "@/components/studio/StorageOwnerNotice";
+import { storageHoldSentence } from "@/lib/storage/hold-sentences";
 
 const DEBOUNCE_MS = 500;
 /** First retry delay after a failed push or owner read; doubles per consecutive failure. */

@@ -48,7 +48,7 @@ mock.module("@/lib/storage", () => ({
 }));
 
 import { type StorageFlushResult, type StorageSyncState, useStorageSync } from "@/hooks/use-storage-sync";
-import { storageHoldSentence } from "@/components/studio/StorageOwnerNotice";
+import { storageHoldSentence } from "@/lib/storage/hold-sentences";
 import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import { workspaceTabsKey } from "@/lib/storage/local-storage";
 import { heldWorkspaceOwner, holdWorkspaceOwner } from "@/lib/config/base-path";
