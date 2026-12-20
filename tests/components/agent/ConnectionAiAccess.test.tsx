@@ -88,6 +88,13 @@ function renderOpen(props: PanelProps = {}) {
 
 const LABELS = ["Agent user", "Agent password", "Agent secret"];
 
+/** The input type of each agent credential field: the user in clear text, the password and the secret masked. */
+const INPUT_TYPES: Record<string, string> = {
+  "Agent user": "text",
+  "Agent password": "password",
+  "Agent secret": "password",
+};
+
 /** The labels of the agent credential fields drawn, in their order. */
 const drawnLabels = () => LABELS.filter((label) => screen.queryByLabelText(label) !== null);
 
@@ -107,9 +114,12 @@ describe("ConnectionAiAccess", () => {
     [{ form: "pair", supersededBy: [] }, ["Agent user", "Agent password"]],
     [{ form: "dedicated-pair", supersededBy: [] }, ["Agent user", "Agent password"]],
     [{ form: "secret", supersededBy: [] }, ["Agent secret"]],
-  ] as const)("the agent credential grant %j draws %j", (agentCredential, labels) => {
+  ] as const)("the agent credential grant %j draws %j, the password and the secret masked", (agentCredential, labels) => {
     renderOpen({ catalog: catalogWith({ agentCredential }) });
     expect(drawnLabels()).toEqual([...labels]);
+    expect(labels.map((label) => (screen.getByLabelText(label) as HTMLInputElement).type)).toEqual(
+      labels.map((label) => INPUT_TYPES[label]),
+    );
   });
 
   test("an engine that takes no agent credential says it reads under the connection's own login", () => {
