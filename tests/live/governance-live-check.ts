@@ -7,6 +7,12 @@
  * `jsonb` (with its keys reordered) and still opens the envelope sealed for it, and that a missing privilege surfaces
  * as the SQLSTATE the freshness rules map to `misconfigured`.
  *
+ * It holds Studio to the same manifest a control plane vendors (docs/GOVERNANCE.md#conformance-files), so a view shape,
+ * a grant or a statement that drifts from the manifest fails Studio's CI before a control plane meets it. Among its
+ * cases: a deleted grant refuses its connection within a second through the trigger's notification alone, a retried
+ * query event batch adds no duplicate, and a row the table's CHECK refuses is dropped alone while the rest of its batch
+ * lands.
+ *
  * As the superuser in the URL, the script creates a throwaway database, builds the governance source in it from
  * `tests/fixtures/governance/contract-v1.json` with tests/helpers/governance/fixture-ddl.ts, seeds connections whose
  * credentials the test sealer sealed to a keyring file of a fresh key, and runs Studio's own loader as
