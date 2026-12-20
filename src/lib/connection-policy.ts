@@ -1,5 +1,6 @@
 import { appFetch } from "@/lib/config/base-path";
 import { logger } from "@/lib/logger";
+import { isOwnConnectionsUnmet, type OwnConnectionsAvailability } from "@/lib/own-connections/vocabulary";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -23,6 +24,12 @@ export interface ConnectionPolicy {
    * `queryLog.statementCapture`: the editor tells the user when it is `full`. Absent without governance.
    */
   readonly statementCapture?: StatementCapture;
+  /**
+   * Whether Agent, Plan and MCP may use a connection the user keeps in Studio's server storage, and
+   * every condition that keeps them off (#3632). Absent when the policy could not be read, or named a
+   * condition this browser does not know: the browser then says it could not read it (`POLICY_UNREAD`).
+   */
+  readonly ownConnections?: OwnConnectionsAvailability;
 }
 
 /** The capture modes of `queryLog.statementCapture` (docs/GOVERNANCE.md). */
@@ -30,6 +37,13 @@ export type StatementCapture = "none" | "redacted" | "full";
 
 const isStatementCapture = (value: unknown): value is StatementCapture =>
   value === "none" || value === "redacted" || value === "full";
+
+/** The server's answer, only when every condition it names is one this browser knows. */
+const isOwnConnectionsAvailability = (value: unknown): value is OwnConnectionsAvailability => {
+  if (typeof value !== "object" || value === null) return false;
+  const { available, unmet } = value as { available?: unknown; unmet?: unknown };
+  return typeof available === "boolean" && Array.isArray(unmet) && unmet.every(isOwnConnectionsUnmet);
+};
 
 /** Today's behaviour, and what a policy that could not be read leaves in place. */
 export const CUSTOM_CONNECTIONS_ALLOWED: ConnectionPolicy = { customConnections: true };
@@ -82,8 +96,9 @@ export function mergeVisibleOrder(previous: string[], reorderedVisible: string[]
 
 /**
  * Reads the policy. Only an explicit `customConnections: false` withholds anything, only an
- * explicit `governance: true` reports governance, and only governance carries a `statementCapture`
- * that names one of its modes.
+ * explicit `governance: true` reports governance, only governance carries a `statementCapture`
+ * that names one of its modes, and `ownConnections` is carried only when it names conditions this
+ * browser knows.
  *
  * A read that fails, or answers another shape, keeps the editor as it was before the switch
  * existed, and every failure but a missing route says so in the console. That is not a security
@@ -105,8 +120,11 @@ export async function readConnectionPolicy(): Promise<ConnectionPolicy> {
       customConnections?: unknown;
       governance?: unknown;
       statementCapture?: unknown;
+      ownConnections?: unknown;
     };
-    const policy = body.customConnections === false ? CUSTOM_CONNECTIONS_REFUSED : CUSTOM_CONNECTIONS_ALLOWED;
+    const allowance = body.customConnections === false ? CUSTOM_CONNECTIONS_REFUSED : CUSTOM_CONNECTIONS_ALLOWED;
+    const { ownConnections } = body;
+    const policy = isOwnConnectionsAvailability(ownConnections) ? { ...allowance, ownConnections } : allowance;
     if (body.governance !== true) return policy;
     const { statementCapture } = body;
     return isStatementCapture(statementCapture)
