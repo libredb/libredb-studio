@@ -4,14 +4,18 @@ import React, { useEffect, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { appFetch } from "@/lib/config/base-path";
-import { readConnectionPolicy } from "@/lib/connection-policy";
+import {
+  OWN_CONNECTIONS_PENDING,
+  type OwnConnectionsKnown,
+  ownConnectionsKnownOf,
+  readConnectionPolicy,
+} from "@/lib/connection-policy";
 import { mcpClientConfigs } from "@/lib/mcp/client-config";
 import {
   MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownConnectionsRefusal,
   ownConnectionsUnavailableSentence,
 } from "@/lib/own-connections/sentences";
-import type { OwnConnectionsAvailability } from "@/lib/own-connections/vocabulary";
 
 /**
  * The MCP settings screen (#246), in its simplest form; its visual design is later work.
@@ -48,12 +52,6 @@ type Status =
   | { readonly kind: "loaded"; readonly status: McpStatus };
 
 /**
- * What the screen knows of the policy's `ownConnections` answer: nothing before its read answers, so no sentence is
- * drawn; `unread` when the read failed or carried no answer this browser knows (`readConnectionPolicy`).
- */
-type OwnConnections = { readonly state: "pending" } | { readonly state: "unread" } | OwnConnectionsAvailability;
-
-/**
  * The connection count's sentence; at zero it names the ways a connection is listed, the user's own tick only while
  * MCP may list the user's own connections (`ownAvailable`).
  */
@@ -70,9 +68,10 @@ function connectionsSentence(count: number | null, ownAvailable: boolean): strin
 }
 
 /** The own connections paragraph: how to expose one while available, else the sentence of every unmet condition. */
-function ownConnectionsSentence(own: Exclude<OwnConnections, { readonly state: "pending" }>): string {
-  if ("state" in own) return ownConnectionsUnavailableSentence("POLICY_UNREAD");
-  return own.available ? MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE : ownConnectionsRefusal(own.unmet);
+function ownConnectionsSentence(own: Exclude<OwnConnectionsKnown, { readonly state: "pending" }>): string {
+  if (own.state === "unread") return ownConnectionsUnavailableSentence("POLICY_UNREAD");
+  const { available, unmet } = own.availability;
+  return available ? MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE : ownConnectionsRefusal(unmet);
 }
 
 export function McpSettings() {
@@ -80,7 +79,8 @@ export function McpSettings() {
   const [minted, setMinted] = useState<MintedToken | null>(null);
   const [refusal, setRefusal] = useState<MintRefusal | null>(null);
   const [minting, setMinting] = useState(false);
-  const [ownConnections, setOwnConnections] = useState<OwnConnections>({ state: "pending" });
+  // Nothing is drawn of the user's own connections before the policy read answers (OWN_CONNECTIONS_PENDING).
+  const [ownConnections, setOwnConnections] = useState<OwnConnectionsKnown>(OWN_CONNECTIONS_PENDING);
 
   useEffect(() => {
     let current = true;
@@ -92,9 +92,7 @@ export function McpSettings() {
       .then((status) => current && setLoaded({ kind: "loaded", status }))
       .catch(() => current && setLoaded({ kind: "failed" }));
     // The policy read answers every failure as a policy without `ownConnections`, so it never rejects.
-    void readConnectionPolicy().then(
-      (policy) => current && setOwnConnections(policy.ownConnections ?? { state: "unread" }),
-    );
+    void readConnectionPolicy().then((policy) => current && setOwnConnections(ownConnectionsKnownOf(policy)));
     return () => {
       current = false;
     };
@@ -166,9 +164,12 @@ export function McpSettings() {
           </ul>
         )}
         <p>
-          {connectionsSentence(status.visibleConnections, "available" in ownConnections && ownConnections.available)}
+          {connectionsSentence(
+            status.visibleConnections,
+            ownConnections.state === "answered" && ownConnections.availability.available,
+          )}
         </p>
-        {!("state" in ownConnections && ownConnections.state === "pending") && (
+        {ownConnections.state !== "pending" && (
           <p data-testid="mcp-own-connections">{ownConnectionsSentence(ownConnections)}</p>
         )}
       </section>
