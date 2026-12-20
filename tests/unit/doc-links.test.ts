@@ -257,6 +257,7 @@ describe("anchors in the tracked Markdown", () => {
     const tracked = trackedFiles(ROOT);
     const markdown = tracked.filter((file) => file.endsWith(".md"));
     const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+    expect(markdown.length, "the tracked Markdown is listed, so the check has files to read").toBeGreaterThan(0);
     const checked = markdown.flatMap((file) =>
       readLinks(file, read(file)).filter((link) => linkAnchor(file, link, tracked) !== null),
     );
@@ -427,12 +428,12 @@ describe("a link's anchor", () => {
 
   test("names each link to an anchor its document does not have by file, line and target", () => {
     const texts: Record<string, string> = {
-      "docs/a.md": "# Intro\n\n[ok](#intro)\n[gone](#outro)\n[ok](b.md#setup--run)\n[gone](b.md#Setup)",
+      "docs/a.md": "# Intro\n\n[ok](#intro)\n[gone](#outro)\n[ok](b.md#setup--run)\n[gone](b.md#Setup--run)",
       "docs/b.md": `## Setup & run\n[ok](${base}/blob/main/docs/a.md#intro)\n[gone](${base}/blob/main/docs/a.md#intro-1)`,
     };
     expect(missingAnchors(["docs/a.md", "docs/b.md"], ["docs/a.md", "docs/b.md"], (file) => texts[file])).toEqual([
       "docs/a.md: line 4 #outro",
-      "docs/a.md: line 6 b.md#Setup",
+      "docs/a.md: line 6 b.md#Setup--run",
       `docs/b.md: line 3 ${base}/blob/main/docs/a.md#intro-1`,
     ]);
   });

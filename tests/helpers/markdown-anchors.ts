@@ -1,8 +1,9 @@
 /**
  * The anchors GitHub generates for a Markdown document, so a link or a citation that names `<document>#<anchor>` can
- * be checked without a network call. `tests/unit/markdown-anchors.test.ts` holds each rule to an anchor GitHub
- * rendered for a file of this repository (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept:
- * application/vnd.github.html"`, whose headings carry `id="user-content-<anchor>"`).
+ * be checked without a network call. `tests/unit/markdown-anchors.test.ts` holds each rule to GitHub's rendering: of a
+ * file of this repository for a case that names one (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept:
+ * application/vnd.github.html"`, whose headings carry `id="user-content-<anchor>"`), and of the case's own input
+ * (`gh api markdown`) for the others.
  *
  * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same anchors):
  * - YAML front matter is not read: a first line `---` opens it and the next `---` line closes it (GitHub renders it
@@ -12,8 +13,17 @@
  *   long, with nothing after it; a backtick opener whose info string holds a backtick is not a fence; an unclosed
  *   fence is refused by file and line;
  * - a blank line holds only spaces and tabs; a paragraph is open after a line of text that is not blank, a heading,
- *   a thematic break, part of an HTML block, the first line of a list item or block quote, or a line indented four
- *   spaces with no paragraph open (indented code); list items and block quotes are not otherwise tracked;
+ *   a thematic break, part of an HTML block, a list item or block quote line (every `>` line, and a list marker
+ *   line; with a paragraph open only a bullet, `1.` or `1)` with text, or a `>`, interrupts it), part of a table, or
+ *   a line indented four spaces with no paragraph open (indented code, whose text holds no anchor);
+ * - a list item or block quote line opens a container: a list item's container holds the lines indented under it
+ *   (across a blank line) and its lazy lines, and a block quote's holds its lazy lines and ends at a blank line; a
+ *   lazy line is an unindented text line while a paragraph is open in the container. A paragraph inside a container
+ *   is not open for a line outside it, so a lone tag after a lazy line opens an HTML block of type 7, as GitHub's
+ *   parser does; a line indented under a list item is never indented code there;
+ * - a table opens at a delimiter row (cells of hyphens with optional colons, not hyphens alone) under a paragraph
+ *   line with as many cells, counted at the unescaped pipes, and runs to a blank line or a line that opens another
+ *   block; it holds no paragraph;
  * - an HTML block holds no Markdown heading and opens no fence, and its HTML headings and attributes are read. A line
  *   opens one after at most three spaces with `<!--` (type 2, to the line holding `-->`; an unclosed one is refused
  *   by file and line, since it would hide every later heading), with a block-level tag of GFM (type 6: `<div>`,
@@ -23,23 +33,38 @@
  *   `<!X`, `<![CDATA[`) are not told apart, so a `<pre>` line alone is read as type 7 and an ATX line under one of
  *   the others reads as a heading GitHub does not render;
  * - an HTML comment is not read: its text holds no anchor, and the `-->` that closes it may overlap the `<!--`, so
- *   `<!-->` is a whole comment. A `<!--` inside an HTML block runs to the next `-->` whatever lies between; one in a
+ *   `<!-->` is a whole comment. A `<!--` inside an HTML block runs to the next `-->` whatever lies between, and one
+ *   that a blank line reaches while the HTML block of type 6 or 7 it opened in ends there is refused by file and
+ *   line, since GitHub's HTML then hides the rest of the document up to a `-->` the reader cannot place; one in a
  *   line of paragraph text closes only before its paragraph ends (at a blank line or a line opening a heading, a
- *   fence, a thematic break or an HTML block of type 2 or 6), and is text otherwise, as one in a heading line that
- *   does not close there, one in indented code and an escaped `\<!--` are;
+ *   fence, a thematic break, a list item or block quote that interrupts a paragraph, or an HTML block of type 2 or
+ *   6), and is text otherwise, as one in a heading line that does not close there, one in indented code and an
+ *   escaped `\<!--` are;
  * - a Markdown heading is an ATX heading: at most three spaces, one to six `#`, then a space, a tab or the line end
  *   (CommonMark); trailing spaces and tabs drop, and a closing run of `#` drops only after a space or a tab. An
- *   empty heading (`#` alone) takes no anchor and no number. No tracked document uses a setext heading
+ *   empty heading (`#` alone) takes no anchor and no number. An HTML heading on an ATX line ends the ATX heading's
+ *   text where it opens (`# One <h2>Two</h2>` gives `one-` and `two`, and text after the HTML heading belongs to
+ *   neither), and an ATX heading with no text before one is refused by file and line, since GitHub then numbers an
+ *   empty slug it gives no other heading. No tracked document uses a setext heading
  *   (a text line underlined with `=` or `-`; measured 2026-12-20: every such pair is a YAML front matter end or an
- *   empty list item), and a heading nested in a block quote or past a list item's indentation is not read either;
- *   a link to one fails the check rather than passing it;
+ *   empty list item);
  * - an HTML heading `<h1>` to `<h6>`, in any case, outside code gets an anchor as a Markdown heading does (GitHub
- *   gives the centred `<h1>` of README.md the anchor `libredb-studio`); one that does not close on its own line is
- *   refused;
- * - an explicit anchor is the value, as written, of the first `id` and the first `name` attribute of an HTML tag
- *   outside code spans, fences, comments and front matter, its name in any case and its value quoted or not (`ID=x`
- *   is read and a later `id="y"` of the same tag is not, as GitHub reads them); an attribute that only ends in one
- *   (`data-id`) is not read.
+ *   gives the centred `<h1>` of README.md the anchor `libredb-studio`), and only a close of its own level closes it;
+ *   one that does not close on its own line is refused;
+ * - an explicit anchor is the value, as written and not empty, of the first `id` and the first `name` attribute of an
+ *   HTML tag GitHub keeps (`ANCHOR_TAGS`, measured 2026-12-20; it strips `<foo>` and `<abbr>` with their attributes)
+ *   outside code spans, indented code, fences, comments and front matter, its name in any case and its value quoted
+ *   or not (`ID=x` is read and a later `id="y"` of the same tag is not, as GitHub reads them); an attribute that only
+ *   ends in one (`data-id`) is not read.
+ *
+ * Known gaps, each measured on GitHub on 2026-12-20 and held by no tracked document. The reader misses an anchor
+ * GitHub renders, so a link to it fails the check rather than passing it, for a setext heading, a heading nested in a
+ * block quote or past a list item's indentation, an `id` on a tag split over lines, and a heading after a lone tag
+ * line that follows an unindented line under a list item whose first line is a heading (`- # h`), which it reads as
+ * lazy. It reports an anchor GitHub does not render, so a broken link passes, for an ATX line under an HTML block of
+ * type 1, 3, 4 or 5, an `id` in code indented eight spaces under a list item, an `id` on a table part (`<td>`,
+ * `<tr>`) outside a table, where GitHub drops it, and a heading after a line `<div` whose `>` never comes, which
+ * GitHub's HTML swallows.
  *
  * A heading's text is what GitHub renders: a code span keeps its content as written; a link keeps its text and loses
  * its destination; an image contributes nothing, since its alt text is an attribute and not text (so a heading
@@ -51,10 +76,10 @@
  * autolink is its URL. A named entity outside `ENTITIES` is refused by file and line, since guessing it would invent
  * an anchor; a numeric entity of zero or past U+10FFFF is the replacement character. A reference-style link
  * (`[text][label]`) keeps its brackets and its label, since the reader does not collect link definitions. An emoji
- * shortcode (`:rocket:`) is not resolved. On 2026-12-20 every heading anchor of every tracked
- * Markdown file matched GitHub's rendering of main, in order; no tracked heading held an image, an entity, an
- * autolink or a shortcode and no document held an explicit anchor, so those rules stand on CommonMark and are not
- * yet held to GitHub's own output.
+ * shortcode (`:rocket:`) is not resolved. On 2026-12-20 every heading anchor of every tracked Markdown file matched
+ * GitHub's rendering of main, in order, and no tracked document held an explicit anchor; the image, entity, autolink,
+ * shortcode and explicit anchor rules, which no tracked heading exercised, are held by cases checked against GitHub's
+ * rendering of their own input.
  *
  * The slug is github-slugger's: the text in lower case, every character that is not alphabetic (Unicode's
  * Alphabetic property: the letters, the letter numbers such as `Ⅳ` and the alphabetic symbols such as `Ⓐ`), a mark,
@@ -82,14 +107,28 @@ const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const CODE_SPAN = /(`+)(?:.*?[^`])?\1(?!`)/g;
 const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 const CLOSING_RUN = /(?:^|[ \t]+)#+[ \t]*$/;
+const ATX_OPENING = /^ {0,3}#{1,6}[ \t]*/;
 const HTML_HEADING = /<h([1-6])\b[^>]*>/gi;
-const TAG = /<[A-Za-z][\w-]*(?:\s[^<>]*)?\/?>/g;
+const TAG = /<([A-Za-z][\w-]*)(?:\s[^<>]*)?\/?>/g;
+/** The tags whose `id` and `name` GitHub keeps (measured 2026-12-20); it strips any other tag with its attributes. */
+const ANCHOR_TAGS = new Set(
+  (
+    "a b blockquote br code dd del details div dl dt em h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre " +
+    "q rp rt ruby s samp section source span strike strong sub summary sup table tbody td tfoot th thead tr tt ul var"
+  ).split(" "),
+);
 const ANCHOR_ATTRIBUTE = /(?:^|\s)(id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const FRONT_MATTER_END = /^---[ \t]*$/;
 const BLANK = /^[ \t]*$/;
 const INDENTED = /^(?: {4}| {0,3}\t)/;
 const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const LIST_ITEM_OR_QUOTE = /^ {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))/;
+const LIST_ITEM_OR_QUOTE = /^ {0,3}(>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))(.*)$/;
+/** A list item or block quote line that may interrupt a paragraph: a bullet or `1` with content, or any `>`. */
+const INTERRUPTING_ITEM_OR_QUOTE = /^ {0,3}(>|(?:[-+*]|1[.)])(?=[ \t]+\S))(.*)$/;
+const LEADING_SPACE = /^[ \t]/;
+/** A line of hyphens alone underlines a setext heading rather than delimiting a table. */
+const SETEXT_DASHES = /^ {0,3}-+[ \t]*$/;
+const DELIMITER_ROW = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 const COMMENT_BLOCK = /^ {0,3}<!--/;
 
 /** The tag names that open an HTML block of type 6 in GFM (CommonMark 0.29), which runs to the next blank line. */
@@ -108,16 +147,29 @@ const LONE_TAG = new RegExp(
 
 const blank = (text: string): string => " ".repeat(text.length);
 
+/** The number of cells of a table row: split at each unescaped pipe, past one leading and one trailing pipe. */
+function cellCount(row: string): number {
+  return row
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/).length;
+}
+
 /** True when a fence line opens a fence: a backtick opener whose info string holds a backtick opens none. */
 const opensFence = (opener: RegExpExecArray | null): opener is RegExpExecArray =>
   opener !== null && !(opener[1].startsWith("`") && opener[2].includes("`"));
 
-/** True when `raw` ends an open paragraph: a blank line, or one that opens a heading, a fence, a break or an HTML block. */
+/**
+ * True when `raw` ends an open paragraph: a blank line, or one that opens a heading, a fence, a break, a list item or
+ * block quote that may interrupt a paragraph, or an HTML block of type 2 or 6.
+ */
 const endsParagraph = (raw: string): boolean =>
   BLANK.test(raw) ||
   ATX.test(raw) ||
   opensFence(FENCE.exec(raw)) ||
   THEMATIC_BREAK.test(raw) ||
+  INTERRUPTING_ITEM_OR_QUOTE.test(raw) ||
   COMMENT_BLOCK.test(raw) ||
   BLOCK_TAG.test(raw);
 
@@ -163,9 +215,13 @@ function proseLines(file: string, source: string): ProseLine[] {
     first = close + 1;
   }
   let fence: { readonly marker: string; readonly line: number } | null = null;
-  let comment: { readonly line: number; readonly block: boolean } | null = null;
+  let comment: { readonly line: number; readonly block: boolean; readonly cut: boolean } | null = null;
   let block = false;
   let paragraph = false;
+  /** The list item or block quote the last lines belong to, and whether a paragraph is open inside it. */
+  let container: "list" | "quote" | null = null;
+  let inner = false;
+  let table = false;
   for (let index = first; index < raws.length; index++) {
     const line = index + 1;
     const raw = raws[index];
@@ -175,6 +231,10 @@ function proseLines(file: string, source: string): ProseLine[] {
     if (comment !== null) {
       const end = raw.indexOf("-->");
       if (end === -1) {
+        if (comment.cut && BLANK.test(raw))
+          throw new Error(
+            `${file}: the HTML comment opened on line ${comment.line} outlives its HTML block, which ends on line ${line}`,
+          );
         lines.push({ line, raw, visible: blank(raw), htmlBlock: comment.block });
         continue;
       }
@@ -198,25 +258,49 @@ function proseLines(file: string, source: string): ProseLine[] {
       if (opensFence(opener)) {
         fence = { marker: opener[1], line };
         paragraph = false;
+        table = false;
+        inner = false;
+        if (container !== "list" || !LEADING_SPACE.test(raw)) container = null;
         continue;
       }
-      block = BLOCK_TAG.test(raw) || (!paragraph && LONE_TAG.test(raw));
+      const continuesInner: boolean = container === "list" && inner && LEADING_SPACE.test(raw);
+      block = BLOCK_TAG.test(raw) || (!paragraph && !continuesInner && LONE_TAG.test(raw));
       htmlBlock = block || COMMENT_BLOCK.test(raw);
     }
     const atx: boolean = !htmlBlock && ATX.test(raw);
-    const text: boolean = paragraph || !INDENTED.test(raw);
+    const text: boolean = paragraph || container === "list" || !INDENTED.test(raw);
     const code = rest.replace(CODE_SPAN, blank);
     const scanned = blankComments(code);
     let visible = scanned.visible;
     if (scanned.open === -1) comment = null;
-    else if (htmlBlock) comment = { line, block: true };
-    else if (!atx && text && closesInParagraph(raws, index)) comment = { line, block: false };
+    else if (htmlBlock) comment = { line, block: true, cut: block };
+    else if (!atx && text && closesInParagraph(raws, index)) comment = { line, block: false, cut: false };
     else {
       comment = null;
       visible = visible.slice(0, scanned.open) + code.slice(scanned.open);
     }
-    paragraph =
-      !htmlBlock && !atx && text && !BLANK.test(raw) && !THEMATIC_BREAK.test(raw) && !LIST_ITEM_OR_QUOTE.test(raw);
+    if (prefix === "" && !htmlBlock && !text) visible = blank(raw);
+    const textLine: boolean = !htmlBlock && !atx && text && !BLANK.test(raw) && !THEMATIC_BREAK.test(raw);
+    const item: RegExpExecArray | null = htmlBlock
+      ? null
+      : (paragraph ? INTERRUPTING_ITEM_OR_QUOTE : LIST_ITEM_OR_QUOTE).exec(raw);
+    if (BLANK.test(raw)) inner = false;
+    else if (item !== null) {
+      container = item[1] === ">" ? "quote" : "list";
+      inner = item[2].trim() !== "";
+    } else if (container === "list" && LEADING_SPACE.test(raw)) inner = textLine;
+    else if (!(container !== null && inner && textLine)) {
+      container = null;
+      inner = false;
+    }
+    if (table) table = textLine && item === null;
+    else
+      table =
+        paragraph &&
+        DELIMITER_ROW.test(raw) &&
+        !SETEXT_DASHES.test(raw) &&
+        cellCount(raw) === cellCount(raws[index - 1]);
+    paragraph = textLine && item === null && container === null && !table;
     lines.push({ line, raw, visible: prefix + visible, htmlBlock });
   }
   if (fence !== null) throw new Error(`${file}: the code fence opened on line ${fence.line} is never closed`);
@@ -425,9 +509,15 @@ export function headingTexts(file: string, source: string): string[] {
     const where = `${file}: line ${line}`;
     const atx = htmlBlock ? null : ATX.exec(raw);
     if (atx !== null) {
-      const content = (atx[2] ?? "").replace(CLOSING_RUN, "");
-      if (content !== "") texts.push(markdownHeadingText(content, where));
-      continue;
+      const start = ATX_OPENING.exec(raw)?.[0].length ?? 0;
+      const nested = new RegExp(HTML_HEADING.source, "i").exec(visible.slice(start));
+      if (nested === null) {
+        const content = (atx[2] ?? "").replace(CLOSING_RUN, "");
+        if (content !== "") texts.push(markdownHeadingText(content, where));
+        continue;
+      }
+      if (nested.index === 0) throw new Error(`${where} holds an ATX heading with no text before an HTML heading`);
+      texts.push(markdownHeadingText(raw.slice(start, start + nested.index), where));
     }
     for (const open of visible.matchAll(HTML_HEADING)) {
       const from = open.index + open[0].length;
@@ -466,11 +556,13 @@ export function headingAnchors(file: string, source: string): string[] {
 export function explicitAnchors(file: string, source: string): string[] {
   return proseLines(file, source).flatMap(({ visible }) =>
     [...visible.matchAll(TAG)].flatMap((tag) => {
+      if (!ANCHOR_TAGS.has(tag[1].toLowerCase())) return [];
       const named = new Set<string>();
       return [...tag[0].matchAll(ANCHOR_ATTRIBUTE)].flatMap(([, attribute, double, single, bare]) => {
         if (named.has(attribute.toLowerCase())) return [];
         named.add(attribute.toLowerCase());
-        return [double ?? single ?? bare];
+        const value = double ?? single ?? bare;
+        return value === "" ? [] : [value];
       });
     }),
   );

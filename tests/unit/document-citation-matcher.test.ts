@@ -24,6 +24,8 @@ const DOCUMENTS: Readonly<Record<string, string>> = {
   "packages/acme-sdk/CONTRACT.md": "# Provider contract\n\n## Errors\n",
   "README.md": "# Studio\n",
   "docs/i18n/README.zh-CN.md": "# 快速开始\n",
+  "docs/a b.md": "# Spaced\n",
+  "docs/MARKS.md": "# a_b\n\n## नमस्ते\n",
 };
 const TRACKED = [...Object.keys(DOCUMENTS), "src/lib/db/factory.ts", "packages/acme/src/index.ts"];
 const context: CitationContext = citationContext(TRACKED, (path) => DOCUMENTS[path] ?? "");
@@ -189,6 +191,16 @@ describe("documentCitationFindings", () => {
       "missing-anchor https://github.com/libredb/libredb-studio?tab=readme-ov-file#gone",
     ],
     [
+      "GitHub's readme anchor in a link to a document other than the root",
+      "https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#readme",
+      "missing-anchor https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#readme",
+    ],
+    [
+      "a missing anchor in a link whose path is percent-encoded",
+      "https://github.com/libredb/libredb-studio/blob/main/docs/a%20b.md#gone",
+      "missing-anchor https://github.com/libredb/libredb-studio/blob/main/docs/a%20b.md#gone",
+    ],
+    [
       "a malformed percent escape in an anchor",
       "https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
       "missing-anchor https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
@@ -248,6 +260,12 @@ describe("documentCitationFindings", () => {
       "https://github.com/libredb/libredb-studio?tab=readme-ov-file#readme",
     ],
     ["a non-ASCII anchor of the document", "docs/i18n/README.zh-CN.md#快速开始"],
+    ["an anchor holding an underscore", "docs/MARKS.md#a_b"],
+    ["an anchor holding combining marks", "docs/MARKS.md#नमस्ते"],
+    [
+      "an anchor of a link whose path is percent-encoded",
+      "https://github.com/libredb/libredb-studio/blob/main/docs/a%20b.md#spaced",
+    ],
     ["GitHub's own readme anchor of this repository's root", "https://github.com/libredb/libredb-studio#readme"],
     ["an anchor of a templated link", "https://github.com/${REPOSITORY}/tree/${REF}/docs/TOOLCHAIN.md#toolchain"],
     ["a templated repository root", "https://github.com/${REPOSITORY}#gone"],
