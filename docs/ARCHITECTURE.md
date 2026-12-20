@@ -11,7 +11,7 @@ Studio runs in three shapes, and each draws its own chrome around the same edito
   Every server channel runs that payload: the Docker images, the Helm chart, the OpenShift operator, the npx launcher, the desktop app and the system packages ([DISTRIBUTION.md](DISTRIBUTION.md)).
   The page is [`src/components/Studio.tsx`](../src/components/Studio.tsx).
 - **The npm package `@libredb/studio`.** Its launcher, [`bin/studio.js`](../bin/studio.js), downloads and verifies the standalone payload of its version and starts it, and serves `providers lock`.
-  Its library, built by `bun run build:lib` from [`src/exports/`](../src/exports/), lets another app embed the workspace: `@libredb/studio/workspace` exports `StudioWorkspace` ([`src/workspace/`](../src/workspace/)), which reaches the host app's server through callbacks the host passes, and `@libredb/studio/providers` gives that server the provider factory over the provider packages the library's build carries.
+  Its library, built by `bun run build:lib` from [`src/exports/`](../src/exports/), lets another app embed the workspace: `@libredb/studio/workspace` exports `StudioWorkspace` ([`src/workspace/`](../src/workspace/)), which reaches the host app's server through callbacks the host passes, and `@libredb/studio/providers` gives that server the provider factory over the provider packages the library's build carries ([EMBEDDING.md](EMBEDDING.md)).
 - **The VS Code extension** ([`vscode-extension/`](../vscode-extension/), [VSCODE_EXTENSION.md](VSCODE_EXTENSION.md)).
   Its host ([`vscode-extension/src/host/`](../vscode-extension/src/host/)) forks a backend child ([`vscode-extension/src/backend/`](../vscode-extension/src/backend/)) that runs Studio's database layer and provider host under Node.js, and draws results in a webview ([`vscode-extension/src/webview/`](../vscode-extension/src/webview/)).
 
@@ -92,6 +92,15 @@ What leaves Studio for a model provider is described in [AGENT_DATA_FLOW.md](AGE
 
 [SECURITY.md](SECURITY.md) lists the controls and the tests that hold each one.
 The boundaries the code keeps: the proxy and each route both check the session; a provider package is admitted only through its lock and admission, and its code runs only on the server; the browser never holds a seeded connection's secrets; and an exception nobody catches ends the process ([DISTRIBUTION.md](DISTRIBUTION.md#uncaught-errors-and-restarts)).
+
+## The stack
+
+The versions are those [`package.json`](../package.json) pins.
+
+- Next.js with the App Router, React and TypeScript; Bun installs the dependencies, runs the dev server and runs the tests.
+- Tailwind CSS with theme variables ([ui/theming.md](ui/theming.md)), and Radix UI primitives in the shadcn/ui layout ([`components.json`](../components.json)).
+- The Monaco editor; TanStack Table and TanStack Virtual for the results grid and the object tree; Recharts for charts; React Flow with an ELK layout for the schema diagram.
+- `jose` signs and verifies the session, `openid-client` runs the OIDC and OpenShift sign-in, and `@simplewebauthn/server` checks passkeys.
 
 ## Where the rest lives
 

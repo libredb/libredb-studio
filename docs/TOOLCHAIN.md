@@ -79,6 +79,7 @@ Each file runs in its own Bun process, several at a time (`--jobs=N`).
 A process per file is the isolation the suite needs: Bun's `mock.module()` is process-wide with no undo, so a file that mocks a module would change it for every file in the same process.
 So one file is run by naming it, `bun tests/run-tests.ts tests/unit/x.test.ts`, never with bare `bun test` over a directory.
 The runner is TypeScript rather than shell so that the one command behaves the same on Linux, macOS and Windows.
+A pull request runs the suite on Linux; CI also runs it on Windows on each push to `main`, and on macOS once a day ([`macos-daily.yml`](../.github/workflows/macos-daily.yml)), since a hosted macOS runner can wait for over an hour before it starts.
 `--list` prints what would run.
 
 ### What a file's verdict is read from, and how a run ends
@@ -96,6 +97,18 @@ A golden test compares the current tree with files checked into the repository.
 `UPDATE_GOLDEN=1` makes such a test write its files from the current tree and then throw, so a rewrite is never a silent pass, and a CI run with the variable set fails.
 [`tests/unit/golden-update-guard.test.ts`](../tests/unit/golden-update-guard.test.ts) holds both halves: every read of the variable is the condition of an `if` that always ends in a throw, and no workflow and no root `package.json` script names it.
 The plan view's goldens are rewritten with `PLAN_GOLDENS=write` ([`tests/helpers/plan-goldens.ts`](../tests/helpers/plan-goldens.ts)).
+
+### End-to-end tests
+
+`bun run test:e2e` runs the Playwright suite under [`e2e/`](../e2e/) against a production build: [`playwright.config.ts`](../playwright.config.ts) builds the app and starts its servers itself, so there is no separate build step.
+It needs the browsers once: `bunx playwright install chromium webkit`.
+The suite runs in desktop Chromium; several specs run under projects of their own, some against further server processes on other ports, and the config says why for each.
+The `security-headers` spec also runs in WebKit (`webkit-security`).
+In CI the suite runs on push to `main`, not on a pull request, inside Playwright's container image; the functional smoke spec needs a Docker daemon, so it runs in a job of its own.
+Subpath deployment has its own run, `bun run test:e2e:base-path` ([SUBPATH.md](SUBPATH.md)).
+
+The product is a browser application, so a browser bug is a product bug.
+Beyond the one WebKit spec, Safari and older WebKit regressions, mobile layout, and the WebKitGTK engine behind the Linux desktop build need real devices; the project is tested with BrowserStack.
 
 ## Coverage measurement
 

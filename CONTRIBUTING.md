@@ -297,7 +297,7 @@ bun run bundled:install
 # Copy environment example
 cp .env.example .env.local
 
-# Start development server
+# Start development server, then open http://localhost:3000
 bun dev
 ```
 
@@ -357,13 +357,25 @@ docker compose -f docker/postgres.yml up -d
 # User: postgres, Password: postgres
 ```
 
-**Includes:**
-- PostgreSQL 17 with `pg_stat_statements` enabled
-- E-commerce sample schema (customers, products, orders)
-- 100+ records across multiple tables
-- Pre-built views for reporting
+It runs PostgreSQL 18 with `pg_stat_statements` preloaded, so the monitoring dashboard has real statement statistics to show.
+The init scripts in [`docker/postgres-init/`](docker/postgres-init/) create the `libredb_dev` database and an `app` schema of an e-commerce shop: 25 customers, 30 products and 100 orders, with their categories, order items, reviews, addresses, inventory movements, coupons and an audit log, plus reporting views (`order_summary`, `product_sales_summary`, `customer_lifetime_value`, `daily_sales`).
+The scripts run only on a fresh data directory, so `docker compose -f docker/postgres.yml down -v` removes the volume when you want them to run again.
 
-> This is especially useful for testing the **Monitoring Dashboard** features.
+[`database-compose.yml`](database-compose.yml) runs one container per engine the repository tests against:
+
+```bash
+# Every service without a profile
+docker compose -f database-compose.yml up -d
+
+# One service
+docker compose -f database-compose.yml up -d postgres
+
+# Stop and remove all data
+docker compose -f database-compose.yml down -v
+```
+
+Some services sit behind a compose profile, so a bare `up -d` does not start them; the file names each service's profile, port and credentials.
+Its `postgres` service loads the same sample data without preloading `pg_stat_statements`, and it uses the same container name and host port as `docker/postgres.yml`, so run one of the two at a time.
 
 ### Project Structure
 
@@ -392,7 +404,8 @@ bun run lint             # oxlint, then its type-aware run
 bun run typecheck        # TypeScript strict
 bun run knip             # unused files, exports and dependencies (run npm ci in vscode-extension/ first)
 bun run test             # every test file, one bun process each; never bare `bun test`. Without Helm the chart tests are listed as not run, see Prerequisites
-bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components
+bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components (each script in package.json names its directories)
+bun run test:e2e         # Playwright end-to-end suite; builds and starts its own servers (docs/TOOLCHAIN.md, "End-to-end tests")
 bun run test:coverage    # coverage report (merged lcov)
 bun run coverage:check   # every line of src/ runs, except the accepted list's
 bun run readme:check     # localized README drift guard

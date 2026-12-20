@@ -24,9 +24,11 @@
  *   package holds no `docs/<engine id>.md`, or whose package.json does not state the `repository.url`
  *   `PLUGINS_REPOSITORY_URL` and a string `repository.directory`, is refused by its package and its engine, and
  *   nothing at all is written: no engine is listed without its document's link;
- * - in each of `README_FILES`, the lines from the line `BLOCK_START` to the line `BLOCK_END`, both included: a table of
- *   the engine names, each with the products its compatibility rows name besides its own display name, and a link to
- *   the list, relative to the README's own directory (one directory up from a translation in docs/i18n/).
+ * - in each of `README_FILES`, the lines from the line `BLOCK_START` to the line `BLOCK_END`, both included: the
+ *   generated note, then an HTML table of the engine names in the list's order, `ENGINES_PER_ROW` to a row, each row
+ *   one source line and the last padded with empty cells, each name with the products its compatibility rows name
+ *   besides its own display name in a `<sub>` line under it, every text HTML-escaped; then one sentence linking the
+ *   list, relative to the README's own directory (one directory up from a translation in docs/i18n/).
  *   The block is the same in the ten files but for that link, so a translation never restates an engine by hand. A
  *   README that does not hold each marker exactly once, as a line of its own, start before end, is refused by name,
  *   and nothing at all is written.
@@ -251,16 +253,33 @@ function renderList(engines: readonly ListedEngine[], packageCount: number): str
   return `${[head, ...engines.map(engineSection)].join("\n\n")}\n`;
 }
 
+/** The engines in one row of a README's table. */
+const ENGINES_PER_ROW = 4;
+
+/** `text` as HTML text: each character HTML gives a meaning to is written as its entity. */
+function htmlText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+/** An engine's cell of a README's table: its name, and under it the products its compatibility rows name besides it. */
+function engineCell({ engine, products }: ListedEngine): string {
+  const others = [...new Set(products.map((row) => row.product))].filter((product) => product !== engine.displayName);
+  const name = htmlText(engine.displayName);
+  return others.length === 0 ? name : `${name}<br><sub>${htmlText(others.join(", "))}</sub>`;
+}
+
 /** The block of the README at `file`, its markers included; it links the provider list relative to the README's directory. */
 function renderBlock(engines: readonly ListedEngine[], file: string): string {
-  const lines = [BLOCK_START, GENERATED_NOTE, "", "| Engine | Other compatible products |", "| :--- | :--- |"];
-  for (const { engine, products } of engines) {
-    const others = [...new Set(products.map((row) => row.product))].filter((product) => product !== engine.displayName);
-    lines.push(`| ${cell(engine.displayName)} | ${cell(others.join(", "))} |`);
+  const lines = [BLOCK_START, GENERATED_NOTE, "", "<table>"];
+  for (let start = 0; start < engines.length; start += ENGINES_PER_ROW) {
+    const row = engines.slice(start, start + ENGINES_PER_ROW).map(engineCell);
+    while (row.length < ENGINES_PER_ROW) row.push("");
+    lines.push(`<tr>${row.map((text) => `<td>${text}</td>`).join("")}</tr>`);
   }
   lines.push(
+    "</table>",
     "",
-    `Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](${path.posix.relative(path.posix.dirname(file), PROVIDERS_DOC)}).`,
+    `Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](${path.posix.relative(path.posix.dirname(file), PROVIDERS_DOC)}).`,
     BLOCK_END,
   );
   return lines.join("\n");

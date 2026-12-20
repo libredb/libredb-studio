@@ -1,11 +1,18 @@
 <p align="center">
-  <img src="../../public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="../../public/logo.svg" width="160" alt="LibreDB Studio のロゴ" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
 
 <p align="center">
-  <strong>ノートPCではなく、データの隣にデプロイするデータベースエディタ。</strong>
+  ノートPCではなく、データの隣にデプロイするデータベースエディタ。
+</p>
+
+<p align="center">
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <a href="https://www.npmjs.com/package/@libredb/studio"><img src="https://img.shields.io/npm/v/@libredb/studio" alt="npm version"></a>
+  <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
+  <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
 <p align="center">
@@ -22,341 +29,131 @@
 </p>
 
 <p align="center">
-  PostgreSQL プロジェクトに掲載：
-  <a href="https://www.postgresql.org/about/news/libredb-studio-an-open-source-self-hosted-sql-ide-for-postgresql-in-the-browser-3368/">News</a>
-  ·
-  <a href="https://wiki.postgresql.org/wiki/PostgreSQL_Clients#LibreDB_Studio">PostgreSQL Clients</a>
-  ·
-  <a href="https://www.postgresql.org/download/products/1/#:~:text=LibreDB%20Studio">Software Catalogue</a>
-  ·
-  <a href="https://wiki.postgresql.org/wiki/Community_Guide_to_PostgreSQL_GUI_Tools#LibreDB_Studio">Community Guide to GUI Tools</a>
-  ·
-  <a href="https://wiki.postgresql.org/wiki/Design_Tools#LibreDB_Studio">Design Tools</a>
-</p>
-<p align="center">
-  <a href="https://node-oracledb.readthedocs.io/en/latest/user_guide/appendix_b.html#libredb-studio">Oracle</a>、
-  <a href="https://planet.mysql.com/showcase/?search=LibreDB">MySQL</a>、
-  <a href="https://redis.io/docs/latest/develop/tools/#libredb-studio">Redis</a>、
-  <a href="https://valkey.io/participants/#:~:text=LibreDB%20Studio%20connects%20to%20Valkey">Valkey</a>、
-  <a href="https://clickhouse.com/docs/integrations/connectors/tools/gui#libredb-studio">ClickHouse Visual Interfaces</a>、
-  <a href="https://clickhouse.com/docs/integrations/connectors/sql-clients/libredb-studio">ClickHouse SQL Clients</a>、
-  <a href="https://mariadb.com/docs/server/clients-and-utilities/graphical-and-enhanced-clients/libredb-studio">MariaDB Graphical Clients</a>、
-  <a href="https://ecohub.mariadb.org/database-management/libredb-studio">MariaDB Ecosystem Hub</a>、
-  <a href="https://trino.io/ecosystem/client-application#libredb-studio">Trino</a>、
-  <a href="https://docs.yugabyte.com/stable/integrations/tools/libredb-studio/">YugabyteDB</a>、
-  <a href="https://www.tigerdata.com/docs/integrate/query-administration/libredb-studio">TimescaleDB</a>、
-  <a href="https://www.dragonflydb.io/docs/integrations/libredb-studio">DragonflyDB</a>、
-  <a href="https://microsoft.github.io/garnet/docs/welcome/compatibility#gui-tools">Garnet</a>、
-  <a href="https://opensearch.org/community-projects/#:~:text=LibreDB%20Studio">OpenSearch</a>、
-  <a href="https://duckdb.org/docs/preview/guides/sql_editors/libredb_studio">DuckDB</a>、
-  <a href="https://docs.starrocks.io/docs/integrations/IDE_integrations/LibreDB_Studio/">StarRocks</a>、
-  <a href="https://docs.databend.com/guides/connect/sql-clients/libredb-studio">Databend</a>、
-  <a href="https://docs.scylladb.com/stable/get-started/gui-clients/libredb-studio.html">ScyllaDB</a>、
-  <a href="https://docs.couchbase.com/server/current/third-party/integrations.html#standalone-query-and-admin-tools">Couchbase</a>、
-  <a href="https://etcd.io/docs/v3.7/integrations/#:~:text=LibreDB%20Studio">etcd</a>、
-  <a href="https://prometheus.io/docs/operating/integrations/#:~:text=LibreDB%20Studio">Prometheus</a>、
-  <a href="https://docs.influxdata.com/influxdb/v2/tools/libredb-studio/">InfluxDB</a>、
-  <a href="https://www.rabbitmq.com/client-libraries/devtools#:~:text=LibreDB%20Studio">RabbitMQ</a>、
-  <a href="https://docs.risingwave.com/integrations/visualization/libredb-studio">RisingWave</a>、
-  <a href="https://www.prisma.io/docs/guides/postgres/viewing-data#2e-connect-to-prisma-postgres-using-libredb-studio">Prisma Postgres</a>、
-  <a href="https://cloudberry.apache.org/docs/ecosystem/sql-clients/libredb-studio/">Apache Cloudberry</a>、
-  <a href="https://doris.apache.org/docs/4.x/connection-integration/data-integration/libredb-studio/">Apache Doris</a>、
-  <a href="https://cwiki.apache.org/confluence/display/KAFKA/Ecosystem#:~:text=LibreDB%20Studio">Apache Kafka</a>、
-  <a href="https://cassandra.apache.org/_/ecosystem.html">Apache Cassandra</a>、
-  <a href="https://druid.apache.org/libraries/#:~:text=LibreDB%20Studio">Apache Druid</a>、
-  <a href="https://github.com/oxia-db/oxia/blob/main/ADOPTERS.md#adopters-list">Oxia</a>
-  の公式ドキュメントにも掲載
+  <img src="../../public/screenshots/hero-demo.gif" alt="LibreDB Studio でクエリを実行し、結果を表示しているところ" width="100%" />
 </p>
 
-<p align="center">
-  <img src="../../public/screenshots/hero-demo.gif" width="100%" />
-</p>
+> この README は英語版の翻訳であり、英語版の更新に追いついていない場合があります。
+> 内容が食い違う場合は[英語版](../../README.md)が優先されます。
 
-<p align="center">
-  <a href="https://github.com/libredb/libredb-studio"><img src="https://img.shields.io/github/stars/libredb/libredb-studio?style=social" alt="GitHub stars"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
-  <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src="../../.github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
-  <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
-</p>
+LibreDB Studioはチーム向けのブラウザベースのデータベースIDEで、コンテナ、Helm chart、OpenShift Operator、PaaS上のワンクリックテンプレート、あるいは自分の製品に組み込むライブラリとして、データベースの隣にデプロイします。
+Studioは各データベースにそのネットワークの内側から接続するため、データベースのポートをインターネットに公開する必要はありません。
+各エンジンはプロバイダパッケージとして組み込まれるため、SQLとNoSQLのデータベース、メッセージブローカー、オブジェクトストレージ、産業用プロトコルのいずれでも、同じエクスプローラ、エディタ、結果グリッドが使えます。
+シングルサインオン、ロール、監査ログ、AI機能も、すべてMITライセンスで提供されます。
 
-<p align="center">
-  <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js" alt="Next.js 16"></a>
-  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React 19"></a>
-  <a href="https://hub.docker.com/r/libredb/libredb-studio?tag=latest"><img src="https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker" alt="Docker Support"></a>
-  <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/badge/Kubernetes-Compatible-326CE5?logo=kubernetes" alt="Kubernetes Compatible"></a>
-</p>
+LibreDB StudioはPostgreSQLプロジェクトに掲載されているほか、Oracle、MySQL、Redis、ClickHouse、MariaDB、DuckDBをはじめとする[多くのプロジェクト](../LISTINGS.md)のドキュメントやエコシステムのページにも掲載されています。
 
-<p align="center">
-  <a href="#クイックスタート"><strong>Quick Start</strong></a> •
-  <a href="../../README.md#live-test"><strong>Live Demo</strong></a> •
-  <a href="#インストール方法"><strong>Install Options</strong></a> •
-  <a href="../../README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
-</p>
+## 機能
 
-> この日本語 README はコミュニティによる翻訳で、英語版より古い場合があります。内容が食い違うときは[英語版](../../README.md)が正です。
+- エンジンが対応していればTLSとSSHトンネルを使って接続でき、接続はブラウザ内、またはサーバ上のSQLiteかPostgreSQLに保存されます（[ストレージ](../STORAGE.md)）。
+- スキーマを理解する補完、タブ、保存済みクエリを備えたMonacoエディタがあり、エンジンが対応していればEXPLAINの実行計画を視覚的に表示できます。
+- 列フィルタ、ピボットテーブル、チャート、CSV・JSON・SQLへのエクスポートを備えた仮想化結果グリッドがあり、エンジンが対応していればインライン編集もできます。
+- エンジンが対応していれば、ER図、マイグレーションDDL付きのスキーマ差分、スナップショットタイムラインも使えます。
+- Gemini、OpenAI、Ollama、または任意のOpenAI互換モデルで動く読み取り専用のデータベースエージェントが、クエリを起草して結果を読み、主張の根拠としてその結果を引用するレポートを書きます（[エージェントガイド](../AGENT_GUIDE.md)）。
+- 既定では無効のMCPサーバを通じて、自分のAIクライアントから、明示的に許可した接続のスキーマを読み、読み取り専用のクエリを実行できます（[MCP](../MCP.md)）。
+- 2要素認証コードとパスキーに対応したローカルアカウント、またはOpenID ConnectまたはOpenShiftによるシングルサインオンを使え、管理者とユーザーのロール、監査ログも備えています。
+- エンジンが対応していれば管理者向けの監視とメンテナンスができ、シード接続を使えば、チームは最初のログイン時から自分たちのデータベースを利用できます（[シード接続](../SEED_CONNECTIONS.md)）。
+
+Studioでできることを領域ごとにすべてまとめたものは [docs/FEATURES.md](../FEATURES.md) にあります。
 
 ## クイックスタート
 
-クローンもビルドも不要。1コマンドでフル機能のSQL IDEが立ち上がります。
-
 ```bash
-# Docker（推奨）
 docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
-
-# または Node.js 24+ で（Dockerなし）
-npx @libredb/studio
 ```
 
-**http://localhost:3000** を開くだけです。初回起動時に管理者パスワードがログに出力されるので、設定ファイルは要りません。
+http://localhost:3000 を開き、初回起動時にターミナルに表示されるパスワードで `admin@libredb.org` としてログインします。
+Dockerがなくても、Node.js 24以降があれば `npx @libredb/studio` で同じことができます。
 
-> localhostでもHTTPSでもない経路（LAN内の `http://192.168.x.x:3000` など）でアクセスする場合は、StudioをHTTPSで提供するか、信頼できるネットワークであれば `AUTH_COOKIE_SECURE=false` を設定してください。どちらもないとブラウザがセッションCookieを破棄し、ヘルスチェックは正常なのに、パスワードでのログインは理由を示すエラーで止まります。
+> ブラウザからlocalhostでもHTTPSでもない経路（LAN内の `http://192.168.x.x:3000` など）でStudioにアクセスする場合は、StudioをHTTPSで提供するか、信頼できるネットワークであれば `AUTH_COOKIE_SECURE=false` を設定してください。
+> どちらもしないとブラウザがセッションCookieを破棄するため、ヘルスチェックは通るものの、パスワードでのログインはその旨を示すエラーで止まります。
 
-Helm、Homebrew、Snap、winget、deb/rpm は[インストール方法](#インストール方法)を参照してください。
+何もインストールせずに試すには、シングルサインオンでログインする [app.libredb.org](https://app.libredb.org) か、`admin@libredb.org` と `Admin!2026`、または `user@libredb.org` と `User!2026` でログインする [trial.libredb.org](https://trial.libredb.org) を開いてください。
 
-## なぜもう一つデータベースツールを作ったのか
+## インストール
 
-マネージドサービスでPostgresを作ると、40秒で使える状態になります。
+| チャネル | コマンド |
+| :--- | :--- |
+| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
+| npx（Node.js 24以降） | `npx @libredb/studio` |
+| Homebrew（6.0.13以降） | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |
+| Snap | `sudo snap install libredb-studio` |
+| winget | `winget install LibreDB.Studio` |
+| Debian、Ubuntu（サーバ） | [リリース](https://github.com/libredb/libredb-studio/releases)から入手して `sudo dpkg -i libredb-studio_<version>_amd64.deb`。RPMとarm64は[パッケージガイド](../DISTRIBUTION.md#linux-packages-deb--rpm)を参照 |
+| デスクトップアプリ | AppImage、Debianパッケージ、またはFlatParkのFlatpak。[デスクトップガイド](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark)を参照 |
+| VS Code拡張機能 | `code --install-extension libredb.libredb-studio` |
 
-そこで中身を見ようとすると、ポートをインターネットに開けるか、デスクトップクライアントを入れてSSHトンネルを掘るか、諦めてシェルから叩くことになります。データベースは40秒。そこに窓を1つ開けるのに午後がまるごと消えます。
+すべてのチャネルについて、設定、イメージのバリエーション、アップグレード方法を [docs/DISTRIBUTION.md](../DISTRIBUTION.md) にまとめています。
+Kubernetesでは[chartのREADME](../../charts/libredb-studio/README.md)から、OpenShiftでは [docs/OPENSHIFT.md](../OPENSHIFT.md) から、Rancherでは [docs/RANCHER.md](../RANCHER.md) から始めてください。
+エディタを自分のReactアプリに組み込むには、npmから `@libredb/studio` をインストールし、[docs/EMBEDDING.md](../EMBEDDING.md) を読んでください。
 
-さらに掛け算になります。アプリはPostgres、ドキュメントはMongo、キャッシュはRedis、イベントはClickHouse。4つのデータベース、4つのクライアント、4組の認証情報。月曜に新しいメンバーが入れば、最初の1行を書く前に、どのデータがどこにあるかを調べ、接続文字列をwikiと3つのDMから探し出し、VPNの権限を待ち、エンジンごとに別々のツールをインストールすることになります。
+## ワンクリックデプロイ
 
-**データベースは移動しました。** Kubernetesの中へ、マネージドクラウドへ、踏み台越しに辿り着く顧客のVPCへ。**しかし、それを読むツールは移動していません。** 今も重量級のデスクトップアプリで、席数課金で、インストールが前提で、「データベースは1つ、PCは1台、担当者は端末を変えない」という想定の上に立っています。
+[![Deploy to Koyeb](https://www.koyeb.com/static/images/deploy/button.svg)](https://app.koyeb.com/deploy?name=libredb-studio&type=docker&image=ghcr.io%2Flibredb%2Flibredb-studio%3Alatest&instance_type=free&regions=fra&instances_min=0&autoscaling_sleep_idle_delay=3900&env%5BADMIN_EMAIL%5D=admin%40libredb.org&env%5BJWT_SECRET%5D=set_a_real_secret&env%5BLLM_API_KEY%5D=your_GEMINI_API_KEY&env%5BLLM_MODEL%5D=gemini-2.5-flash&env%5BLLM_PROVIDER%5D=gemini&env%5BNEXT_PUBLIC_AUTH_PROVIDER%5D=local&env%5BSTORAGE_PROVIDER%5D=local&ports=3000%3Bhttp%3B%2F&hc_protocol%5B3000%5D=tcp&hc_grace_period%5B3000%5D=5&hc_interval%5B3000%5D=30&hc_restart_limit%5B3000%5D=3&hc_timeout%5B3000%5D=5&hc_path%5B3000%5D=%2F&hc_method%5B3000%5D=get)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/libredb/libredb-studio)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
+[![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
+[![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)
+[![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
+[![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
+[![Deploy on ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=ghcr.io/libredb/libredb-studio:latest&port=3000)
+[![Deploy on Pethost](https://pethost.dev/button.svg)](https://console.pethost.dev/?template=libredb-studio)
 
-LibreDB Studioは逆向きです。**データをツールのところへ持ってくるのではなく、ツールがデータのところへ行きます。**
+各プラットフォームで初回起動前に設定が必要な項目は [docs/DISTRIBUTION.md](../DISTRIBUTION.md#one-click-platforms) にあります。
 
-これを真に受けると、好みの問題ではなく仕様になります。
+## 対応エンジン
 
-- データも同僚も自分のマシン上にはいないので、エディタはブラウザで動く必要がある。
-- クエリが必要になる障害は、あなたがノートPCを開くまで待ってくれないので、スマートフォンにも届く必要がある。
-- データベースの隣に置かれるものはすべてそうやって入るので、コンテナ、Helm chart、Operator、ワンクリックテンプレートという形でデプロイされる必要がある。
-- エディタが最も役に立つ場所はそのデータベースを作った製品の内側なので、埋め込み可能である必要がある。
-- 席数課金で機能に段階のあるツールを、自分が持つすべての環境に置くことはできないので、何も出し惜しみしてはならない。**シングルサインオンが有料になった時点で、そのツールは「デフォルトでデプロイできるもの」ではなくなる。**
-
-> MITは気前の良さではなく、このアーキテクチャの要件です。
-
-## 主な機能
-
-### すべてのエンジンを1つのインターフェースで
+エンジン名の下の小さい行には、同じプロバイダで接続できる互換製品を記載しています。
 
 <!-- providers-start -->
 <!-- Generated by `bun run providers:docs` from the manifests of the bundled provider packages: edit a manifest, never this text. -->
 
-| Engine | Other compatible products |
-| :--- | :--- |
-| Apache Cassandra | ScyllaDB |
-| Apache Druid |  |
-| Apache Kafka | Redpanda |
-| Apache Spark |  |
-| BigQuery |  |
-| ClickHouse |  |
-| Couchbase |  |
-| Databend |  |
-| Db2 LUW |  |
-| DuckDB |  |
-| Elasticsearch |  |
-| etcd |  |
-| Firebird |  |
-| Firestore |  |
-| InfluxDB (InfluxQL) |  |
-| InfluxDB 3 (SQL) |  |
-| Kubernetes |  |
-| LibreDB |  |
-| libSQL |  |
-| Milvus |  |
-| Modbus |  |
-| MongoDB | FerretDB |
-| MQTT | Eclipse Mosquitto, EMQX |
-| MTConnect |  |
-| MySQL | MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore |
-| Neo4j |  |
-| NETCONF |  |
-| OPC UA |  |
-| OpenSearch |  |
-| Oracle |  |
-| Oxia |  |
-| PostgreSQL | Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL |
-| Prometheus | VictoriaMetrics |
-| Qdrant |  |
-| RabbitMQ |  |
-| Redis | Valkey, DragonflyDB, KeyDB, Garnet |
-| S3-compatible object storage |  |
-| SNMP |  |
-| Snowflake |  |
-| Sparkplug B |  |
-| SQL Server |  |
-| SQLite |  |
-| Trino |  |
-| Weaviate |  |
+<table>
+<tr><td>Apache Cassandra<br><sub>ScyllaDB</sub></td><td>Apache Druid</td><td>Apache Kafka<br><sub>Redpanda</sub></td><td>Apache Spark</td></tr>
+<tr><td>BigQuery</td><td>ClickHouse</td><td>Couchbase</td><td>Databend</td></tr>
+<tr><td>Db2 LUW</td><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td></tr>
+<tr><td>Firebird</td><td>Firestore</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td></tr>
+<tr><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td><td>Milvus</td></tr>
+<tr><td>Modbus</td><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td></tr>
+<tr><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore</sub></td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
+<tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td></tr>
+<tr><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td></tr>
+<tr><td>S3-compatible object storage</td><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td></tr>
+<tr><td>SQL Server</td><td>SQLite</td><td>Trino</td><td>Weaviate</td></tr>
+</table>
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
+Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
-
-### プロ仕様のSQLエディタ
-
-- **Monacoエンジン**：VS Codeと同じコア。
-- **スキーマを理解する補完**：テーブル名、カラム名、SQLキーワード。
-- **マルチタブ**：タブごとに独立した実行状態。
-- **ビジュアルEXPLAIN**：実行計画をグラフで表示し、ボトルネックを特定。
-- **インタラクティブER図**：実際の外部キーをエッジとして描画、カーディナリティ表示、MiniMap、テーブル検索、PNG/SVGエクスポート。ELK.jsによる自動階層レイアウト。
-- **スキーマ差分とマイグレーション**：接続間・スナップショット間の比較を色分け表示し、マイグレーションSQLを自動生成。
-- **スナップショットタイムライン**：任意の2点をクリックしてスキーマの変遷を比較。
-
-<p align="center">
-  <img src="../../public/screenshots/erd-diagram.png" alt="ER図" width="100%" />
-</p>
-
-### データベースエージェント（読み取り専用）
-
-StudioのAIの中心は、エディタの隣にあるエージェントレールです（このほかに下記のモデル連携機能があります）。
-目的を一文で書き（「どの部署が一番人数が多い？」「このクエリはなぜ遅い？」）Startを押すと、接続中の
-データベースに対してSQLを起草し、返ってきた結果を読み、最後に**すべての主張がその根拠となった読み取りを
-引用する**レポートをまとめます。
-
-- **読み取り専用。しかもデータベース自身が保証する**：エージェントが実行するすべての文は、**エージェント
-  専用の監査付きパイプライン**を通ります。ドライバに触れる前にポリシー判定・監査イベント・予算計上が行われ
-  （`executeAuditedOperation`、`src/lib/db/operations/execution.ts`）。
-  書き込みとDDLはデータベースに届く前に拒否され、`EXPLAIN ANALYZE`は文を実際に実行してしまうため既定で
-  不許可です。このパイプラインはエージェント専用です。あなたがエディタで自分で実行する文はプロバイダを直接
-  呼び出しており（`runEditorQuery` in `src/lib/api/editor-query.ts`）、ここでのポリシー判定も監査も受けません。
-- **3つのワークフロー**：**Investigate**（質問に答える）、**Optimize**（推定プランを比較し、インデックスや
-  書き換えを提案）、**Assess**（テーブルのプロファイリング。件数だけで、値は決して読み出しません）。
-- **勝手には動きません**：エージェントが自分でRunを開始することはなく、エディタに書き込むこともなく、
-  提案した文を実行することもありません。適用するかどうかはあなたのクリックです。
-- **根拠がなければ主張もない**：引用のない主張は記録できません。Runの最後には「Run answered」または
-  「Run did not answer」と明示されます。
-- **上限があり、画面に出ています**：ワークフローにより1Runあたり18〜45文、実行時間360〜900秒、1読み取り200行。
-- **モデルは自分のもの**：Gemini（既定）、OpenAI、Ollama、またはOpenAI互換の任意のエンドポイント。
-  **Agent**モードにはツール呼び出しに対応したモデルが必要で、Ollamaではそれをベンダーの資料ではなく実際の
-  プローブで確かめます。**Plan**モードはツールを必要とせず、プローブも行われないため
-  （the `mode === "planning"` early return in `admitAgentModel`, `src/lib/agent/capability-gate.ts`）、Agentモードで拒否されたモデルでもPlanモードでは使えます。
-  レール自身もそれを案内します。
-- **モデルを設定しなければAIもありません**：`LLM_*` を何も設定していなければレール自体が表示されず、
-  ネットワークの外へは何も出ません。スイッチはキーではない点に注意してください。Ollamaやカスタム
-  エンドポイントはキーなしでモデル設定として成立し、その場合AIは有効になります。何が外部に
-  出るかは[`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md)にあります。
-
-スタンドアロン版のみ：埋め込み用の`@libredb/studio`パッケージにエージェントのUIは含まれません。
-ガイド：[`docs/AGENT_GUIDE.md`](../AGENT_GUIDE.md) ·
-何が外部に出るか：[`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md)
-
-### その他のAI機能（任意・自分のモデルで）
-
-- **ベンダー非依存**：既定はGemini 2.5 Flash。OpenAI、**ローカル／OpenAI互換エンドポイント**（Ollama / LM Studio / LiteLLM）にも対応。
-- **クエリ安全性分析**：DELETE、DROP、TRUNCATEなど破壊的な操作を実行前に評価。
-- **実行計画の解説**：EXPLAINを平易な言葉に翻訳し、改善案を提示。
-- **データプロファイラの要約**：列ごとの統計を文章化。この文脈には各列の `min` / `max`（実際の値）が
-  含まれます。詳細は[`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md)。
-
-**モデルを設定しなければ、AIは一切呼び出されません。** `LLM_*` 未設定の既定状態では、何もネットワークの
-外に出ません。
-
-### データ操作
-
-- **仮想化グリッド**（TanStack）：100万行規模でも滑らかに描画。
-- **インライン編集**：ダブルクリックで値を直接更新（単一テーブルの行更新をSQLが持つエンジンでのみ表示）。
-- **ピボットテーブル**：クライアントサイドで集計関数5種、対応するSQLも生成。
-- **8種類のチャート**：棒、折れ線、円、エリア、散布、ヒストグラム、積み上げ棒、積み上げエリア（Recharts）。設定は保存して再利用可能。
-- **エクスポート**：CSV、JSON。
-
-### 分析・開発ツール
-
-- **AIデータプロファイラ**：カラム統計（NULL率、カーディナリティ、最小最大、サンプル値）とAIによる要約をワンクリックで生成。
-- **ORMコード生成**：ライブスキーマからTypeScript interface、Zod schema、Prisma model、Go struct、Python dataclass、Java POJOを生成。
-- **データベースドキュメント**：ライブスキーマから検索可能なデータディクショナリを自動生成、Markdownエクスポート対応。
-
-### 認証とSSO：すべてMITビルドに含まれます
-
-- **2つのモード**：ローカルのメール／パスワード、またはOIDCシングルサインオン。環境変数で切り替え。
-- **プロバイダを選ばない**：Auth0、Keycloak、Okta、Azure AD、Zitadel、Googleなど、OIDC準拠であれば何でも。
-- **PKCE**：Authorization Code Flow + S256。
-- **ロールマッピング**：claimベースで設定可能。`realm_access.roles` のようなネストしたパスにも対応。
-
-### DBA運用ツール（管理者のみ）
-
-7タブのモニタリング（概要、パフォーマンス、クエリ、セッション、テーブル、ストレージ、コネクションプール）、時系列トレンドグラフ、5〜60秒で調整可能な自動更新、しきい値による色分けアラート。管理者の監査タブには、サーバーの最近の監査イベント（サインイン、権限の拒否、メンテナンス操作、オブジェクトの編集、エージェントとMCPの操作）が、それぞれの背後にいるユーザーとともに表示され、サインインしている管理者自身のクエリ履歴も表示されます。どちらも、現在のフィルタを保ったままCSVまたはJSONとして書き出せます。[ガバナンス](../GOVERNANCE.md#query-events)の下では、Studioは人が実行した各ステートメントのクエリイベントを記録し、コントロールプレーンがその組織全体の記録を保持します。
-
-## インストール方法
-
-| 方法 | コマンド |
-| :--- | :--- |
-| **Docker** | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
-| **npx** | `npx @libredb/studio` |
-| **Helm** | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
-| **Homebrew** | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |
-| **Snap** | `sudo snap install libredb-studio` |
-| **winget** | `winget install LibreDB.Studio` |
-| **deb / rpm**（サーバ版、systemdユニット同梱） | [リリースページ](https://github.com/libredb/libredb-studio/releases/latest) |
-| **デスクトップアプリ**（AppImage / deb） | [リリースページ](https://github.com/libredb/libredb-studio/releases/latest)。ネイティブウィンドウで、サーバはローカルのサイドカーとして動作し、ログイン画面はありません。**上のサーバ版とは別物です。** |
-| **デスクトップアプリ**（Flatpak、サンドボックス） | `flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo`<br>`flatpak --user install flatpark org.libredb.Studio` |
-
-`brew trust` は最初の一度だけ必要です（Homebrew 6+。「unknown command」と出る場合は先に `brew update`）。Docker、Helm、Snapはゼロコンフィグで、初回起動時に生成される管理者パスワードはそれぞれコンテナログ、Podログ、`sudo snap logs libredb-studio` に出力されます。チャネルごとの詳細（コマンド、設定、systemdの使い方、Dockerイメージのタグ体系）は [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md) にあります。
-
-ワンクリックテンプレート：Railway、Dokploy、CapRover、Sealos、Kubero、Cosmos、DigitalOcean Marketplace、Unraid Community Apps、Render Blueprint、Fly.io、Koyeb。一覧は [`docs/CHANNELS.md`](../CHANNELS.md) にあります。
-
-Kubernetes向けにはOpenShift / OLM Operator bundleも用意しています。
-
-### 自分のプロダクトに埋め込む
-
-```bash
-npm i @libredb/studio
-```
-
-Studioはnpmパッケージとしても配布されているので、自分のアプリケーションの中に直接埋め込めます。ユーザーのためにデータベースを作る製品なら、エディタが最も役に立つのはその内側です。
-
-**Studioのセキュリティヘッダを自分のNext.js設定から使う。** `@libredb/studio/security` サブパスは、このポリシーを純粋なデータとして公開しています。`securityHeaders()` が返すのはただの `Record<string, string>` で、その定義元モジュールは何もimportしていません。パスエイリアスもStudioのランタイムもまだ存在しない `next.config.ts` から読み込んでも安全です。
-
-```ts
-// next.config.ts
-import { securityHeaders } from "@libredb/studio/security";
-
-export default {
-  async headers() {
-    return [
-      {
-        source: "/:path*",
-        headers: Object.entries(securityHeaders()).map(([key, value]) => ({ key, value })),
-      },
-    ];
-  },
-};
-```
-
-オプション：`reportOnly` は強制ではなく `Content-Security-Policy-Report-Only` を送ります。`hsts: false` はHSTSを無効化（オブジェクトを渡せばカスタマイズ）。`allowEval` は `'unsafe-eval'` を追加するもので、Reactの**開発**ビルドがこれを必要とします。`monacoVsPath` はMonacoのバンドルが同一オリジンでない場合にそのoriginを追加します。`extra` はディレクティブごとに独自のソースをマージします。`studioCspDirectives()` と `HSTS_MAX_AGE_SECONDS` もエクスポートされており、ポリシーをそのまま送るのではなく組み立てたい設定で使えます。
-
-継承する前にポリシーそのものを読んでください。このCSPはインラインスクリプトを許可します。すべてのドキュメントルートが静的にプリレンダされ、ハイドレーション用のインラインスクリプトにnonceを付けられないからです。したがってこのポリシーが縛るのは、注入されたスクリプトがデータを**どこへ送れるか**であって、実行できるかどうかではありません。このトレードオフと、Next.jsアプリがこれらのヘッダを配送する2つの経路については [`docs/SECURITY.md`](../SECURITY.md) で論じています。
-
-## テストと品質
-
-- ユニット、API、統合、hooks、security、evals、コンポーネントの7層、さらにE2E
-- SonarCloud品質ゲート
-- リリースごとにNode 24 / 26でスモークテスト
-
-```bash
-bun run test           # 全テスト
-bun run test:e2e       # Playwright（ビルドが必要）
-bun run test:coverage  # カバレッジレポート
-```
 
 ## ドキュメント
 
-詳細ドキュメントは現在のところ英語のみです。
-
-- [OIDC設定](../OIDC.md) · [ストレージ](../STORAGE.md)
-- [Helm Chart](../HELM_CHART.md) · [配布チャネル](../CHANNELS.md)
+| トピック | ドキュメント |
+| :--- | :--- |
+| インストール、設定、アップグレード | [docs/DISTRIBUTION.md](../DISTRIBUTION.md)、[.env.example](../../.env.example)、[VS Code拡張機能](../VSCODE_EXTENSION.md) |
+| Kubernetes | [Helm chart](../../charts/libredb-studio/README.md)、[chartの設計](../HELM_CHART.md)、[OpenShift](../OPENSHIFT.md)、[Rancher](../RANCHER.md) |
+| ログイン | [OpenID Connect](../OIDC.md)、[2要素認証](../MFA.md)、[パスキー](../PASSKEYS.md)、[起動リンク](../LAUNCH.md) |
+| 接続とストレージ | [シード接続](../SEED_CONNECTIONS.md)、[ストレージ](../STORAGE.md)、[プロバイダ一覧](../DATABASE_PROVIDERS.md) |
+| AI | [エージェントガイド](../AGENT_GUIDE.md)、[マシンの外に出るデータ](../AGENT_DATA_FLOW.md)、[ローカルモデル](../llms/README.md)、[MCP](../MCP.md) |
+| セキュリティ | [セキュリティ対策](../SECURITY.md)、[脆弱性の報告](../../SECURITY.md) |
+| 内部構造 | [アーキテクチャ](../ARCHITECTURE.md)、[API](../API_DOCS.md)、[プロバイダパッケージ](https://github.com/libredb/libredb-studio-plugins) |
 
 ## コントリビューション
 
-IssueもPRも歓迎です。日本語でも構いません。まず [CONTRIBUTING.md](../../CONTRIBUTING.md) をご覧ください。
+まずは [CONTRIBUTING.md](../../CONTRIBUTING.md) と [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue) から始めてください（各Issueには、完了したことを確かめる方法が書かれています）。
+すべての変更はテストとともにマージされ、変更を加えた人は全員 [CONTRIBUTORS.md](../../CONTRIBUTORS.md) に名前が載っています。
+質問やアイデアは [Discussions](https://github.com/libredb/libredb-studio/discussions) で歓迎しています。
 
-コード・ドキュメント・テストは同じPRの中で揃っている必要があります。
+## スポンサー
+
+LibreDB Studioは無料で、[スポンサーとしての支援](https://github.com/sponsors/libredb)は保守、修正、新しいプロバイダの開発に充てられます。
+
+Docker、BrowserStack、Tailscaleがそれぞれのオープンソースプログラムを通じてこのプロジェクトを支援しており、各社が何を提供しているかは [libredb.org/supporters](https://libredb.org/supporters/) に記載しています。
 
 ## ライセンス
 
-[MIT](../../LICENSE)。CLAなし、エンタープライズ版なし、出し惜しみなし。
+LibreDB StudioはMITライセンス（[LICENSE](../../LICENSE)）で提供されており、依存関係の1つである `elkjs` はEPL-2.0です（[サードパーティライセンス](../THIRD_PARTY_LICENSES.md)）。
 
-<p align="center">
-  データがどこにあっても、どこへ流れていても、データを扱うすべての人のために。
-</p>
+Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
+その他の製品名はすべてそれぞれの所有者の商標であり、LibreDB Studioはそれらの所有者と提携しておらず、その承認も受けておらず、製品名は接続先のシステムを示すためにのみ記載しています。

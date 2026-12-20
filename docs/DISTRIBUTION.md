@@ -16,6 +16,7 @@ how the release pipeline publishes each channel. For a one-line-per-channel over
 | Desktop app (AppImage, .deb, FlatPark) | Linux desktops - an application window, no browser tab | [Desktop app](#desktop-app-appimage-debian-package-flatpark) |
 | Unraid | An Unraid server - one click from the Apps tab | [Unraid](#unraid-community-applications) |
 | Sealos | One-click managed Kubernetes, nothing to install locally | [Sealos](#sealos-app-store) |
+| One-click platforms (DigitalOcean, Koyeb, Render, Railway and others) | A hosted or self-hosted platform that deploys the image from a button or a template | [One-click platforms](#one-click-platforms) |
 
 All non-Docker channels ship or download the same **standalone server payload** (Next.js
 standalone output, started with `node server.js`) built by
@@ -49,6 +50,11 @@ to the server log:
 - Explicitly set environment variables always take precedence; only missing values are generated.
 - If the data dir is not persisted (ephemeral container, no volume), new credentials are
   generated on every recreate.
+- A `JWT_SECRET` you set must be at least 32 characters.
+  A shorter one stops the server at startup with exit code 1 and a banner that says so, rather than starting a server whose every login returns 503.
+  Unset it to have the first start generate one.
+- `USER_PASSWORD` is never generated: without it the lower-privilege user account does not exist.
+- Under `NEXT_PUBLIC_AUTH_PROVIDER=oidc` or `openshift` only the JWT secret is generated, never a password.
 - **The two catalog templates are the exception**, because their install form asks for the
   credentials up front: the [Unraid](#unraid-community-applications) template requires
   `ADMIN_PASSWORD` and `JWT_SECRET`, and the [Sealos](#sealos-app-store) template collects an admin
@@ -93,6 +99,10 @@ covers the address family either one selects.
 
 For anything reachable from a network, prefer a reverse proxy with TLS in front and strict mode
 (`AUTH_BOOTSTRAP=off`) with explicit credentials.
+
+In production the session cookie carries the `Secure` flag, so a browser that reaches Studio over plain HTTP at an address other than localhost (`http://192.168.x.x:3000` on a LAN, for example) drops it.
+The health check still passes, but password sign-in stops with an error that names the cause.
+Serve Studio over HTTPS, or set `AUTH_COOKIE_SECURE=false` on a trusted network; TLS terminated at an ingress or a load balancer needs neither.
 
 A direct run of the `.deb`/`.rpm` wrapper, the Homebrew binary or the snap launcher ignores any
 inherited `HOSTNAME` (empty, or - under Docker - the container ID Next.js would otherwise bind to)
@@ -475,6 +485,9 @@ picks its own bind address at startup and prefers `::`, so it is reachable over 
 without a flag; add `-e HOSTNAME=0.0.0.0` to pin it to IPv4 - see
 [Network exposure](#network-exposure-bind-address).
 
+The published images serve Studio at `/`.
+To serve it under a path such as `/tools/libredb` behind a reverse proxy, build an image with `BASE_PATH` set, as [SUBPATH.md](SUBPATH.md) describes.
+
 Every image carries the lock command for a providers directory as `libredb-studio`, which serves only `providers lock` and `providers install` ([PROVIDER_HOST.md](PROVIDER_HOST.md#from-the-npm-registry-verified)):
 
 ```bash
@@ -531,6 +544,23 @@ already share (#124) - so a new repo-root file leaves every artifact family thro
 
 **Architectures:** every tag is a `linux/amd64` + `linux/arm64` manifest, because images are built
 only from `main`, a release or a manual dispatch.
+
+### Docker Compose
+
+[`docker-compose.example.yml`](../docker-compose.example.yml) pulls `ghcr.io/libredb/libredb-studio:latest`, so it needs no source build.
+It sets the common variables from a `.env` file and leaves the less common ones commented out; [`.env.example`](../.env.example) is the full list.
+
+```bash
+cp docker-compose.example.yml docker-compose.yml
+cp .env.example .env   # then set JWT_SECRET (at least 32 characters) and ADMIN_PASSWORD
+docker compose up -d   # http://localhost:3000
+```
+
+The file refuses to start without `JWT_SECRET` and `ADMIN_PASSWORD`, so it does not use zero-config bootstrap; `USER_PASSWORD` stays optional.
+Storage defaults to `local`, in the browser.
+For server-side storage set `STORAGE_PROVIDER=sqlite` or `postgres`; the comments in the file name each line to uncomment for either, the volume declarations included, and for PostgreSQL its service, `depends_on` and `STORAGE_POSTGRES_URL`.
+The same file works on platforms that deploy a plain Compose file, such as Dokploy, Coolify and Portainer: point them at it and set the secrets as environment variables.
+The repository's own `docker-compose.yml` builds the image from source (`build: .`) and is meant for local development.
 
 ## Helm (Kubernetes)
 
@@ -1519,6 +1549,32 @@ flatpak --user uninstall -y org.libredb.Studio//stable
 flatpak --user remote-delete libredb-flatpark-local
 ```
 
+## One-click platforms
+
+Each platform below has a template that deploys Studio.
+The README has a deploy button for every one of them except Cosmos and Kubero, which install from their own catalogs.
+The table says what each platform's template sets up and what you set before the first start; the linked guide has the rest.
+
+| Platform | What the template sets up | What you set first | Guide |
+|---|---|---|---|
+| DigitalOcean | A Droplet that runs the image under a systemd unit. The first boot generates `JWT_SECRET` and both passwords into `/etc/libredb-studio.env`, with SQLite storage and `AUTH_COOKIE_SECURE=false` for plain HTTP on port 3000. | Nothing. The login message names the file that holds the passwords. | [`deploy/digitalocean/README.md`](../deploy/digitalocean/README.md) |
+| Koyeb | `ADMIN_EMAIL`, a `JWT_SECRET` placeholder that is shorter than 32 characters on purpose, `LLM_*` placeholders and `STORAGE_PROVIDER=local`, on a free instance. | A `JWT_SECRET` of at least 32 characters, or the app stops at boot. An `ADMIN_PASSWORD` left unset is generated and printed to the runtime log, and again after every redeploy or wake from sleep, since the free instance has no disk. | [`deploy/koyeb/README.md`](../deploy/koyeb/README.md) |
+| Render | A Blueprint from [`render.yaml`](../render.yaml) that builds the image from this repository's Dockerfile, with storage in the browser. | `JWT_SECRET` (at least 32 characters), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `USER_EMAIL` and `USER_PASSWORD`, which the Blueprint asks for. Server-side storage needs a paid instance with a disk, or PostgreSQL; `render.yaml` has both commented out. | [`render.yaml`](../render.yaml) |
+| Railway | `JWT_SECRET` and both passwords, generated once, and SQLite on a volume at `/app/data`. | Nothing. The passwords are in the service's Variables. | [`deploy/railway/README.md`](../deploy/railway/README.md) |
+| Sealos | `JWT_SECRET`, strict mode, and SQLite on a 1 GiB volume or a managed PostgreSQL. | An admin email and password. | [Sealos (App Store)](#sealos-app-store) |
+| CapRover | `JWT_SECRET` and both passwords, shown on the last install screen, SQLite on a persistent volume and `AUTH_COOKIE_SECURE=false` for plain HTTP. A second entry, auto-connect, also connects Studio to the databases on the server. | Nothing. The form also takes optional AI settings. | [`deploy/caprover/README.md`](../deploy/caprover/README.md) |
+| Fly.io | The repository's [`fly.toml`](../fly.toml): SQLite on a volume at `/app/data`. | The volume, and `JWT_SECRET` and the account secrets through `fly secrets set`, before the first deploy. | [FLY.md](FLY.md) |
+| Dokploy | `JWT_SECRET` and both passwords, SQLite on a volume and `AUTH_COOKIE_SECURE=false` for plain HTTP. | Nothing. The passwords are on the service's Environment tab. | [`deploy/dokploy/README.md`](../deploy/dokploy/README.md) |
+| Easypanel | `JWT_SECRET` and both passwords, and SQLite on a volume at `/app/data`. | The admin and user emails. The passwords are on the service's Environment tab. | [Template](https://github.com/easypanel-io/templates/tree/main/templates/libredb-studio) |
+| ZopDay | Nothing: the deploy screen holds only the image and port 3000. | Nothing is required, since an unset `JWT_SECRET` and admin password are generated on first start and the password is printed to the log. Set your own `JWT_SECRET` (at least 32 characters) so sessions survive a new container, and `STORAGE_PROVIDER=postgres` with `STORAGE_POSTGRES_URL` for connections that survive a redeploy. | None |
+| Pethost | `JWT_SECRET`, and SQLite on a volume. | `ADMIN_EMAIL` and `ADMIN_PASSWORD`. | [Template](https://github.com/pethost-dev/templates/tree/main/libredb-studio) |
+| Cosmos | `JWT_SECRET` and both passwords, SQLite on a volume at `/app/data`, and a route behind Cosmos's SmartShield proxy. | The app's URL. The passwords are in the servapp's environment variables. | [`deploy/cosmos/README.md`](../deploy/cosmos/README.md) |
+| Kubero | SQLite on a 5Gi volume at `/app/data` and `AUTH_COOKIE_SECURE=false` for plain HTTP, with the passwords and `JWT_SECRET` left empty. | Nothing is required: left empty, the first start generates `JWT_SECRET` and the admin password, prints the password to the log and creates no user account. Fill them in to choose your own. | [`deploy/kubero/README.md`](../deploy/kubero/README.md) |
+
+Where storage stays in the browser (`STORAGE_PROVIDER=local`, as on the Koyeb button, Render's Blueprint and ZopDay), each user's connections live in that user's browser, and an Agent or Plan run cannot start on them, since a run needs a connection the server can open ([AGENT.md](AGENT.md#plan-mode-and-agent-mode)).
+Where a template sets `AUTH_COOKIE_SECURE=false`, the session cookie and every sign-in travel in cleartext until Studio is behind HTTPS; then remove the variable or set it to `true` ([Network exposure](#network-exposure-bind-address)).
+Each template pins an image tag, except the Koyeb and ZopDay buttons and the Cosmos servapp, which pull `latest`, and Render, which builds from source; the [channel inventory](#channel-inventory-and-drift-check) tracks each pin.
+
 ## App catalogs (Unraid, Sealos)
 
 Both channels install the same published container image through a catalog the platform itself
@@ -2253,9 +2309,8 @@ pinned `remote_file` even so - that pin must measure what the catalog actually s
 in-repo templates are held to `package.json` by `chart:check` instead: they once fell 45 patch
 versions behind the catalog before anyone noticed
 ([#268](https://github.com/libredb/libredb-studio/issues/268)), and `chart:bump` now moves them with
-every release. **Dokploy**, **Kubero** and **Cosmos** keep only a README there -
-their descriptors are authored in the upstream catalog repo, so all three are pinned `remote_file`
-and a bump is an upstream PR with nothing to change here. **Several catalog channels keep no
+every release. **Dokploy** and **Kubero** keep only a README there: their descriptors are authored in the upstream catalog repo, so both are pinned `remote_file` and a bump is an upstream PR with nothing to change here.
+**Cosmos** keeps only a README there too, and its servapp pulls `:latest`, so it has no pin to bump. **Several catalog channels keep no
 descriptor here at all.** Two of them are pinned `remote_file` against the repository that does
 hold it - the Sealos template in `labring-actions/templates`, the Unraid CA template in
 `libredb/unraid-templates` - and both are documented under

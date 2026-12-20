@@ -1,11 +1,18 @@
 <p align="center">
-  <img src="public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="public/logo.svg" width="160" alt="LibreDB Studio logo" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
 
 <p align="center">
-  <strong>The database editor that deploys next to your data, not onto your laptop.</strong>
+  The database editor that deploys next to your data, not onto your laptop.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <a href="https://www.npmjs.com/package/@libredb/studio"><img src="https://img.shields.io/npm/v/@libredb/studio" alt="npm version"></a>
+  <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
+  <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
 <p align="center">
@@ -22,1080 +29,132 @@
 </p>
 
 <p align="center">
-  Listed by the PostgreSQL project:
-  <a href="https://www.postgresql.org/about/news/libredb-studio-an-open-source-self-hosted-sql-ide-for-postgresql-in-the-browser-3368/">News</a>
-  ·
-  <a href="https://wiki.postgresql.org/wiki/PostgreSQL_Clients#LibreDB_Studio">PostgreSQL Clients</a>
-  ·
-  <a href="https://www.postgresql.org/download/products/1/#:~:text=LibreDB%20Studio">Software Catalogue</a>
-  ·
-  <a href="https://wiki.postgresql.org/wiki/Community_Guide_to_PostgreSQL_GUI_Tools#LibreDB_Studio">Community Guide to GUI Tools</a>
-  ·
-  <a href="https://wiki.postgresql.org/wiki/Design_Tools#LibreDB_Studio">Design Tools</a>
-</p>
-<p align="center">
-  Also listed in official
-  <a href="https://node-oracledb.readthedocs.io/en/latest/user_guide/appendix_b.html#libredb-studio">Oracle</a>,
-  <a href="https://planet.mysql.com/showcase/?search=LibreDB">MySQL</a>,
-  <a href="https://redis.io/docs/latest/develop/tools/#libredb-studio">Redis</a>,
-  <a href="https://valkey.io/participants/#:~:text=LibreDB%20Studio%20connects%20to%20Valkey">Valkey</a>,
-  <a href="https://clickhouse.com/docs/integrations/connectors/tools/gui#libredb-studio">ClickHouse Visual Interfaces</a>,
-  <a href="https://clickhouse.com/docs/integrations/connectors/sql-clients/libredb-studio">ClickHouse SQL Clients</a>,
-  <a href="https://mariadb.com/docs/server/clients-and-utilities/graphical-and-enhanced-clients/libredb-studio">MariaDB Graphical Clients</a>,
-  <a href="https://ecohub.mariadb.org/database-management/libredb-studio">MariaDB Ecosystem Hub</a>,
-  <a href="https://trino.io/ecosystem/client-application#libredb-studio">Trino</a>,
-  <a href="https://docs.yugabyte.com/stable/integrations/tools/libredb-studio/">YugabyteDB</a>,
-  <a href="https://www.tigerdata.com/docs/integrate/query-administration/libredb-studio">TimescaleDB</a>,
-  <a href="https://www.dragonflydb.io/docs/integrations/libredb-studio">DragonflyDB</a>,
-  <a href="https://microsoft.github.io/garnet/docs/welcome/compatibility#gui-tools">Garnet</a>,
-  <a href="https://opensearch.org/community-projects/#:~:text=LibreDB%20Studio">OpenSearch</a>,
-  <a href="https://duckdb.org/docs/preview/guides/sql_editors/libredb_studio">DuckDB</a>,
-  <a href="https://docs.starrocks.io/docs/integrations/IDE_integrations/LibreDB_Studio/">StarRocks</a>,
-  <a href="https://docs.databend.com/guides/connect/sql-clients/libredb-studio">Databend</a>,
-  <a href="https://docs.scylladb.com/stable/get-started/gui-clients/libredb-studio.html">ScyllaDB</a>,
-  <a href="https://docs.couchbase.com/server/current/third-party/integrations.html#standalone-query-and-admin-tools">Couchbase</a>,
-  <a href="https://etcd.io/docs/v3.7/integrations/#:~:text=LibreDB%20Studio">etcd</a>,
-  <a href="https://prometheus.io/docs/operating/integrations/#:~:text=LibreDB%20Studio">Prometheus</a>,
-  <a href="https://docs.influxdata.com/influxdb/v2/tools/libredb-studio/">InfluxDB</a>,
-  <a href="https://www.rabbitmq.com/client-libraries/devtools#:~:text=LibreDB%20Studio">RabbitMQ</a>,
-  <a href="https://docs.risingwave.com/integrations/visualization/libredb-studio">RisingWave</a>,
-  <a href="https://www.prisma.io/docs/guides/postgres/viewing-data#2e-connect-to-prisma-postgres-using-libredb-studio">Prisma Postgres</a>,
-  <a href="https://cloudberry.apache.org/docs/ecosystem/sql-clients/libredb-studio/">Apache Cloudberry</a>,
-  <a href="https://doris.apache.org/docs/4.x/connection-integration/data-integration/libredb-studio/">Apache Doris</a>,
-  <a href="https://cwiki.apache.org/confluence/display/KAFKA/Ecosystem#:~:text=LibreDB%20Studio">Apache Kafka</a>,
-  <a href="https://cassandra.apache.org/_/ecosystem.html">Apache Cassandra</a>,
-  <a href="https://druid.apache.org/libraries/#:~:text=LibreDB%20Studio">Apache Druid</a>
-  and
-  <a href="https://github.com/oxia-db/oxia/blob/main/ADOPTERS.md#adopters-list">Oxia</a>
-  docs
+  <img src="public/screenshots/hero-demo.gif" alt="LibreDB Studio running a query and showing its results" width="100%" />
 </p>
 
-<p align="center">
-  <img src="public/screenshots/hero-demo.gif" width="100%" />
-</p>
+LibreDB Studio is a browser-based database IDE for teams, deployed next to your databases: as a container, a Helm chart, an OpenShift operator, a one-click template on your PaaS, or a library inside your own product.
+Studio reaches each database from inside its network, so no database port has to face the internet.
+Each engine plugs in as a provider package, so the same explorer, editor and results grid work across SQL and NoSQL databases, message brokers, object storage and industrial protocols.
+Single sign-on, roles, the audit log and the AI features all ship under the MIT license.
 
-<p align="center">
-  <a href="https://github.com/libredb/libredb-studio"><img src="https://img.shields.io/github/stars/libredb/libredb-studio?style=social" alt="GitHub stars"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
-  <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src=".github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
-  <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
-</p>
+LibreDB Studio is listed by the PostgreSQL project and in the documentation or ecosystem pages of Oracle, MySQL, Redis, ClickHouse, MariaDB, DuckDB and [many other projects](docs/LISTINGS.md).
 
-<p align="center">
-  <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js" alt="Next.js 16"></a>
-  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB?logo=react" alt="React 19"></a>
-  <a href="https://hub.docker.com/r/libredb/libredb-studio?tag=latest"><img src="https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker" alt="Docker Support"></a>
-  <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/badge/Kubernetes-Compatible-326CE5?logo=kubernetes" alt="Kubernetes Compatible"></a>
-</p>
+## Features
 
-<p align="center">
-  <a href="#quick-start"><strong>Quick Start</strong></a> •
-  <a href="#live-test"><strong>Live Demo</strong></a> •
-  <a href="#getting-started"><strong>Install Options</strong></a> •
-  <a href="#one-click-deploy"><strong>Deploy Your Own</strong></a>
-</p>
+- Connections over TLS and an SSH tunnel where the engine supports them, kept in the browser or on the server in SQLite or PostgreSQL ([storage](docs/STORAGE.md)).
+- A Monaco editor with schema-aware autocomplete, tabs and saved queries, and visual EXPLAIN plans where the engine supports them.
+- A virtualized results grid with column filters, a pivot table, charts and CSV, JSON or SQL export, plus inline editing where the engine supports it.
+- ER diagrams, schema diff with migration DDL, and a snapshot timeline, where the engine supports them.
+- A read-only database agent that drafts queries, reads the results and writes a report whose claims cite them, with Gemini, OpenAI, Ollama or any OpenAI-compatible model ([agent guide](docs/AGENT_GUIDE.md)).
+- An MCP server, off by default, through which an AI client of your own reads schemas and runs read-only queries on the connections you opt in ([MCP](docs/MCP.md)).
+- Local accounts with two-factor codes and passkeys, or single sign-on through OpenID Connect or OpenShift, with admin and user roles and an audit log.
+- Monitoring and maintenance for admins where the engine supports them, and seed connections that give a team its databases at first sign-in ([seed connections](docs/SEED_CONNECTIONS.md)).
 
----
+Everything Studio does, area by area, is in [docs/FEATURES.md](docs/FEATURES.md).
 
-## Quick Start
-
-Run a full Database Editor in one command, no clone, no build:
+## Quick start
 
 ```bash
-# Docker (recommended)
 docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
-
-# or with Node.js 24+ (no Docker)
-npx @libredb/studio
 ```
 
-Then open **http://localhost:3000**. On first run, the admin password is printed to the log (zero-config).
+Open http://localhost:3000 and sign in as `admin@libredb.org` with the password the first start prints in the terminal.
+With Node.js 24 or later and no Docker, `npx @libredb/studio` does the same.
 
-> If the browser reaches Studio at anything other than localhost or HTTPS (`http://192.168.x.x:3000` on a LAN, for example), serve Studio over HTTPS, or set `AUTH_COOKIE_SECURE=false` on a trusted network. Without either, the browser drops the session cookie: the health check passes, but password sign-in stops with an error that says so.
+> If the browser reaches Studio at anything other than localhost or HTTPS (`http://192.168.x.x:3000` on a LAN, for example), serve Studio over HTTPS, or set `AUTH_COOKIE_SECURE=false` on a trusted network.
+> Without either, the browser drops the session cookie: the health check passes, but password sign-in stops with an error that says so.
 
-> Need Helm, Homebrew, Snap, winget, or deb/rpm? See [all install options](#getting-started).
+To try it without installing anything, open [app.libredb.org](https://app.libredb.org), which signs in with single sign-on, or [trial.libredb.org](https://trial.libredb.org), as `admin@libredb.org` with `Admin!2026` or `user@libredb.org` with `User!2026`.
 
----
+## Install
 
-## Live Test
+| Channel | Command |
+| :--- | :--- |
+| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
+| npx (Node.js 24+) | `npx @libredb/studio` |
+| Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |
+| Snap | `sudo snap install libredb-studio` |
+| winget | `winget install LibreDB.Studio` |
+| Debian, Ubuntu (server) | `sudo dpkg -i libredb-studio_<version>_amd64.deb` from a [release](https://github.com/libredb/libredb-studio/releases); RPM and arm64 in [the package guide](docs/DISTRIBUTION.md#linux-packages-deb--rpm) |
+| Desktop app | AppImage, Debian package or Flatpak from FlatPark, in [the desktop guide](docs/DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark) |
+| VS Code extension | `code --install-extension libredb.libredb-studio` |
 
-> **Try LibreDB Studio instantly without installation!**
+Every channel, with its configuration, image variants and upgrades, is in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+On Kubernetes, start from the [chart README](charts/libredb-studio/README.md); on OpenShift, from [docs/OPENSHIFT.md](docs/OPENSHIFT.md); on Rancher, from [docs/RANCHER.md](docs/RANCHER.md).
+To put the editor inside your own React app, install `@libredb/studio` from npm and read [docs/EMBEDDING.md](docs/EMBEDDING.md).
 
-| Test | URL | Credentials |
-|------|-----|-------------|
-| **Public Test With OIDC** | [app.libredb.org](https://app.libredb.org) | SSO |
-| **Public Test With JWT** | [trial.libredb.org](https://trial.libredb.org) | admin@libredb.org / Admin!2026  user@libredb.org / User!2026 |
+## One-click deploy
 
-The test instance comes with a pre-configured PostgreSQL database via [Seed Connections](#seed-connections-pre-configured-databases). No setup required!
+[![Deploy to Koyeb](https://www.koyeb.com/static/images/deploy/button.svg)](https://app.koyeb.com/deploy?name=libredb-studio&type=docker&image=ghcr.io%2Flibredb%2Flibredb-studio%3Alatest&instance_type=free&regions=fra&instances_min=0&autoscaling_sleep_idle_delay=3900&env%5BADMIN_EMAIL%5D=admin%40libredb.org&env%5BJWT_SECRET%5D=set_a_real_secret&env%5BLLM_API_KEY%5D=your_GEMINI_API_KEY&env%5BLLM_MODEL%5D=gemini-2.5-flash&env%5BLLM_PROVIDER%5D=gemini&env%5BNEXT_PUBLIC_AUTH_PROVIDER%5D=local&env%5BSTORAGE_PROVIDER%5D=local&ports=3000%3Bhttp%3B%2F&hc_protocol%5B3000%5D=tcp&hc_grace_period%5B3000%5D=5&hc_interval%5B3000%5D=30&hc_restart_limit%5B3000%5D=3&hc_timeout%5B3000%5D=5&hc_path%5B3000%5D=%2F&hc_method%5B3000%5D=get)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/libredb/libredb-studio)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)
+[![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)
+[![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)
+[![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)
+[![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](docs/FLY.md)
+[![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)
+[![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)
+[![Deploy on ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=ghcr.io/libredb/libredb-studio:latest&port=3000)
+[![Deploy on Pethost](https://pethost.dev/button.svg)](https://console.pethost.dev/?template=libredb-studio)
 
----
+What each platform asks you to set before the first start is in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md#one-click-platforms).
 
-## Overview
+## Supported engines
 
-You create a Postgres on a managed platform. It is ready in forty seconds. Then you want to look inside it — so you open a port to the internet, dig an SSH tunnel, or install a desktop client on every machine that needs one.
-
-LibreDB Studio goes the other way. It deploys next to the data: a container, a Helm chart, an operator, a one-click template on your PaaS, or `npm i @libredb/studio` inside your own product. Nothing has to face outward.
-
-Every engine comes from a provider package, and Studio itself holds no knowledge of any one of them.
-The same explorer, editor and results grid serve each engine, and ER diagrams, schema diff and monitoring appear wherever an engine has something to report.
-The engines, with each one's connection fields, TLS modes, tunnel support and tested versions, are the generated [provider list](docs/DATABASE_PROVIDERS.md); a developer who wants to add one starts from the [provider author's guide](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/README.md).
-
-And nothing is held back. Single sign-on, ER diagrams, the AI features and the NoSQL engines all ship in the MIT build. MIT is not generosity here, it is a requirement of the architecture: you cannot place a per-seat licensed, feature-gated tool into every environment you own.
-
-### Why LibreDB Studio?
-- **Deploys next to the data**: container, Helm chart, Rancher, OpenShift operator, one-click PaaS template, or embedded via npm.
-- **One interface for every engine**: relational and analytical databases, document and key-value stores, search and vector engines, message brokers, object storage, clusters and industrial devices, each from its provider package ([the list](docs/DATABASE_PROVIDERS.md)).
-- **Runs where you are**: browser, phone, Windows, MacOS, Linux desktop.
-- **A read-only agent, with your own model**: state a question, and the run drafts SQL, reads the results, and writes a report whose claims cite them. Gemini, OpenAI, or a local Ollama with open-source models.
-- **Nothing behind a wall**: RBAC, OIDC single sign-on, the audit log, and ER diagrams all ship under MIT.
-
-<p align="center">
-  <img src="public/screenshots/connection-modal.png" alt="Multi-Database Connection Manager" width="100%" />
-  <br/><em>Connect with SSL/TLS and an SSH tunnel wherever the engine declares them.</em>
-</p>
-
----
-
-[![Ask DeepWiki](.github/assets/deepwiki-badge.svg)](https://deepwiki.com/libredb/libredb-studio)
-
----
-
-## Key Features
-
-### Professional SQL IDE
-- **Monaco Engine**: Powered by the same core as VS Code.
-- **Smart Autocomplete**: Schema-aware suggestions for tables, columns, and SQL keywords.
-- **Command Palette**: Quick access to tables, connections, saved queries, and actions with `Cmd/Ctrl+K`.
-- **Multi-Tab Workspace**: Handle parallel tasks with independent execution states.
-- **Saved Query Backups**: Export the complete saved-query library as JSON. Import validates the file, preserves query metadata and merges new entries, reporting duplicate IDs while keeping existing queries intact; an entry whose connection type names no provider in this Studio is left out by name while the rest import ([details](docs/STORAGE.md#saved-queries-whose-type-this-studio-has-no-provider-for)).
-- **Duplicate Connections**: Open an independent `(copy)` of an editable saved connection in the connection editor, adjust its settings and save. Cancelling leaves the saved connections unchanged; administrator-managed connections cannot be duplicated.
-- **Visual EXPLAIN**: Graphical execution plans to identify performance bottlenecks.
-- **Interactive ER Diagrams**: Visual schema graph with real foreign key edges, cardinality labels, MiniMap navigation, table search/filter, compact mode, and PNG/SVG export. Automatic hierarchical layout powered by ELK.js.
-- **Schema Diff & Migration**: Compare schema snapshots or cross-connection schemas side-by-side. Color-coded diff view (added/removed/modified) with migration DDL wherever the engine declares it.
-- **Snapshot Timeline**: Visual horizontal timeline of schema snapshots. Click any two points to instantly compare and track schema evolution over time.
-
-<p align="center">
-  <img src="public/screenshots/erd-diagram.png" alt="Interactive ER Diagram" width="100%" />
-  <br/><em>Visual schema explorer with interactive ER diagrams powered by ReactFlow.</em>
-</p>
-
-### The Database Agent
-
-Studio's main AI surface is an **agent rail** beside the editor; the model-backed helpers listed
-below it are the others. You state an objective: *"which department has the most employees?"*, *"why
-is this query slow?"*; and press Start. The run drafts SQL against the connected database, reads
-what comes back, and finishes by composing a report whose every claim cites the result it came from.
-
-- **Read-only, enforced by the database rather than by a parser.** Every statement the agent runs
-  goes through the agent's own audited pipeline (a policy decision, an audit event and budget
-  accounting before the driver is touched: `executeAuditedOperation`, `src/lib/db/operations/execution.ts`)
-  under the read-only session the engine's provider package implements. Writes and DDL are refused
-  before the database is reached, and `EXPLAIN ANALYZE` is default-denied because it would run the
-  statement. This pipeline is the agent's alone: statements you run yourself in the editor call the
-  provider directly (`runEditorQuery` in `src/lib/api/editor-query.ts`) and are neither policy-checked
-  nor audited this way.
-- **Agent mode runs statements only on engines Studio grants agent execution**, each through the
-  read-only session its provider package implements. On any other engine an Agent-mode run that sends
-  statements is refused when it is started, before a run is opened. **Plan** mode opens on every connection: the model there is toolless, runs
-  no statement of yours, writes nothing, and drafts a statement for you to run yourself. Its grounding
-  reaches every engine, through the schema reading the sidebar already performs, and a run whose
-  reading fails says so plainly rather than inventing tables.
-- **Five workflows**: **Investigate** (answer a question), **Optimize** (compare estimated plans,
-  propose an index or a rewrite), **Assess** (profile tables, counts only, never values), **Operate**
-  and **Analyze**.
-- **Nothing runs itself.** The agent never starts a run for you, never writes to the editor, and
-  never executes what it recommends. Applying a statement is your click.
-- **Evidence or nothing.** A claim with no citation cannot be composed, and the run states its own
-  verdict — *"Run answered"* or *"Run did not answer"* — beside how it ended.
-- **Bounded, and the meter is on screen**: 18 to 45 statements and a 360 s to 900 s run deadline
-  depending on workflow, 200 rows per read.
-- **Your own model.** Gemini (the default), OpenAI, Ollama, or any OpenAI-compatible endpoint.
-  **Agent** mode needs a model that can call tools — on Ollama, a live probe, not the vendor's page,
-  is what establishes that, and the guide says how to run one. **Plan** mode needs no tools and is
-  never probed (the `mode === "planning"` early return in `admitAgentModel`, `src/lib/agent/capability-gate.ts`), so a model refused for Agent mode can still
-  be used in Plan mode, which is what the rail offers you.
-- **No model configured, no AI.** With no `LLM_*` settings at all, the rail does not render, and
-  nothing leaves your network. Note that a key is not the switch: Ollama and a custom endpoint count
-  as a configured model without one, and then the AI is on. What the agent sends is
-  [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md).
-
-Standalone application only: the embedded `@libredb/studio` package carries no agent surface.
-**Guide:** [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) · **What leaves the machine:**
-[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) · **Which local model to run:**
-[`docs/llms/`](docs/llms/README.md)
-
-### Model-backed helpers
-- **Universal LLM Support**: Defaults to Gemini and serves OpenAI, Ollama, and any OpenAI-compatible endpoint (LM Studio, LiteLLM, vLLM).
-- **Query Safety Analysis**: AI-powered pre-execution risk assessment for destructive queries (DELETE, DROP, TRUNCATE). With no provider configured, the confirmation remains available with a plain query warning. Setting `LLM_PROVIDER` without its credentials is an unfinished setup, so that error stays visible, as do other configuration and service errors.
-- **AI Query Explainer**: EXPLAIN plans translated into plain language with optimization suggestions.
-- **Schema Awareness**: the connected database's schema is sent as context, so an explanation names your own tables and columns.
-- **Data Profiler summary**: the profiler's per-column statistics written up in prose. That context carries each column's `min` and `max`, which are real values from your data; see [Agent Data Flow](docs/AGENT_DATA_FLOW.md).
-
-### Pro Data Management
-- **Universal Data Grid**: Virtualized rendering (TanStack) for millions of rows.
-- **Inline Editing**: Double-click to update values directly in the grid, where the engine declares the row update it needs (the control is hidden elsewhere).
-- **Column Filtering**: Per-column text filters on query results for instant data exploration.
-- **Interactive Pivot Table**: Client-side pivoting with 5 aggregation functions (COUNT, SUM, AVG, MIN, MAX) and SQL generation.
-- **Expert Exporter**: Instant CSV and JSON exports for reporting. CSV import and result export offer comma (default), semicolon and tab separators. Every format the Export menu writes to a file it also copies straight to the clipboard.
-
-### Advanced Data Visualization
-- **8 Chart Types**: Bar, Line, Pie, Area, Scatter, Histogram, Stacked Bar, and Stacked Area charts powered by Recharts. A NULL category is drawn as its own category named `NULL`, the word the results grid shows, and every value stays on its own row's category; a cell holding the text `NULL` reads the same on the axis, and an empty-string category is its own, blank-labelled category.
-- **Data Aggregation**: Group-by with SUM, AVG, COUNT, MIN, MAX aggregation functions. Date grouping by hour, day, week, month, or year.
-- **Chart Persistence**: Save chart configurations and reload them instantly. Manage a library of saved charts.
-- **Chart Dashboard**: Grid view of all saved charts for at-a-glance data overview directly in the bottom panel.
-
-### Display Masking (Preview)
-- **Client-Side Display Layer**: Masks sensitive values in the browser UI — useful for screen sharing, demos, and reducing accidental on-screen exposure. **Not server-enforced**; query API responses still contain full values for authenticated users.
-- **Column-Name Pattern Matching**: 10 built-in patterns (email, phone, credit card, SSN, password, IP, date, financial, and more) match **result column headers** by regex. Works when the output name matches (e.g., `SELECT salary`). Aliases (`salary AS x`) and aggregates (`SUM(salary)`) are not masked today.
-- **Configurable Rules**: Admin panel to add, edit, enable/disable masking patterns. Email, phone, credit card and SSN presets prefill the Add Pattern form so column patterns can be adapted before saving. Custom patterns support regex. Settings stored per-browser in localStorage.
-- **RBAC UI Controls**: User role cannot toggle or reveal masked cells in the UI. Admin role can toggle masking and temporarily reveal individual cells (10s auto-hide).
-- **Export & Clipboard**: CSV, JSON, and SQL INSERT exports, whether saved as a file or copied to the clipboard, use masked display values when masking is active in the UI. This does not prevent access to raw data via the API, browser DevTools, or admin reveal.
-- **UI Coverage**: Grid, mobile card/table views, row detail sheet, and clipboard copy respect the active display mask.
-
-### Analyst & Developer Tools
-- **AI Data Profiler**: One-click table profiling with column statistics (null %, cardinality, min/max, sample values) and AI-powered narrative summaries.
-- **ORM Code Generator**: Generate TypeScript interfaces, Zod schemas, Prisma models, Go structs, Python dataclasses, and Java POJOs from live table schemas.
-- **Test Data Generator**: Fake rows inferred from column names and types (email, phone, name, address and more), written as the insert statement the engine declares.
-- **Database Documentation**: Auto-generated searchable data dictionary from live schema with AI-powered documentation and Markdown export.
-
-<p align="center">
-  <img src="public/screenshots/data-profiler.png" alt="AI Data Profiler" width="80%" />
-  <br/><em>One-click column profiling: null %, cardinality, min/max, and sample values for 300K+ rows.</em>
-</p>
-
-<p align="center">
-  <img src="public/screenshots/code-generator.png" alt="ORM Code Generator" width="80%" />
-  <br/><em>Generate TypeScript interfaces, Prisma models, Go structs, and more from live schemas.</em>
-</p>
-
-### Authentication & SSO
-- **Dual Auth Modes**: Local email/password login or OpenID Connect (OIDC) Single Sign-On; switchable via environment variable.
-- **Vendor-Agnostic OIDC**: Works with any OIDC-compliant provider — Auth0, Keycloak, Okta, Azure AD, Zitadel, Google, and more.
-- **One-Command SSO Demo**: `docker compose -f docker-compose.oidc-demo.yml up` starts Studio with a preconfigured Keycloak so you can try SSO and role mapping locally ([walkthrough](docs/OIDC.md#try-it-locally-with-keycloak)).
-- **PKCE Security**: Authorization Code Flow with Proof Key for Code Exchange (S256) for secure authentication.
-- **Auto Role Mapping**: Configurable claim-based role mapping with dot-notation for nested claims (e.g., `realm_access.roles`).
-- **Provider Logout**: Logout clears both the local JWT session and identity provider session.
-- **Passkeys**: Local accounts in the server store (`STORAGE_PROVIDER=sqlite` or `postgres`) can sign in with a passkey instead of a password and code once `PASSKEY_ORIGIN` names the address people open Studio at ([guide](docs/PASSKEYS.md)).
-- **Launch sign-in**: A platform that hosts Studio can sign its users in with a short-lived signed link and open a seeded connection, once `LAUNCH_TOKEN_SECRET`, `LAUNCH_TOKEN_AUDIENCE` and `LAUNCH_TOKEN_ISSUER` are set ([guide](docs/LAUNCH.md)).
-
-### DBA Maintenance Toolkit (Admin Only)
-- **Live Monitoring Dashboard**: Overview, Performance, Queries, Sessions, Tables and Storage tabs for the panels each engine offers, plus the Connection Pool view wherever the engine offers a panel; a panel an engine has no way to read is named and not drawn.
-- **Time-Series Trend Charts**: Real-time metric trends (connections, cache hit ratio, buffer pool, deadlocks) with auto-refreshing ring buffer history.
-- **Configurable Auto-Refresh**: Polling intervals from 5s to 60s with play/pause control.
-- **Threshold Alerting**: Color-coded health indicators (healthy/warning/critical) for cache hit ratio, connection usage, deadlocks, and buffer pool utilization.
-- **Connection Pool Stats**: Live total/active/idle/waiting pool metrics with utilization progress bars.
-- **One-Click Maintenance**: Trigger the maintenance operations the engine declares, each confirmed before it runs.
-- **Audit Trail**: The admin Audit tab shows the server's recent audit events, such as sign-ins, permission denials, maintenance actions, object edits and agent and MCP operations, each with the user behind it, and the signed-in admin's own query history. Both export as CSV or JSON, respecting the current filters. Under [governance](docs/GOVERNANCE.md#query-events), Studio records a query event for each statement a person runs, and the control plane keeps that organization-wide record.
-
----
-
-## Supported Databases
+Under an engine's name, a smaller line lists the compatible products the same provider connects to.
 
 <!-- providers-start -->
 <!-- Generated by `bun run providers:docs` from the manifests of the bundled provider packages: edit a manifest, never this text. -->
 
-| Engine | Other compatible products |
-| :--- | :--- |
-| Apache Cassandra | ScyllaDB |
-| Apache Druid |  |
-| Apache Kafka | Redpanda |
-| Apache Spark |  |
-| BigQuery |  |
-| ClickHouse |  |
-| Couchbase |  |
-| Databend |  |
-| Db2 LUW |  |
-| DuckDB |  |
-| Elasticsearch |  |
-| etcd |  |
-| Firebird |  |
-| Firestore |  |
-| InfluxDB (InfluxQL) |  |
-| InfluxDB 3 (SQL) |  |
-| Kubernetes |  |
-| LibreDB |  |
-| libSQL |  |
-| Milvus |  |
-| Modbus |  |
-| MongoDB | FerretDB |
-| MQTT | Eclipse Mosquitto, EMQX |
-| MTConnect |  |
-| MySQL | MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore |
-| Neo4j |  |
-| NETCONF |  |
-| OPC UA |  |
-| OpenSearch |  |
-| Oracle |  |
-| Oxia |  |
-| PostgreSQL | Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL |
-| Prometheus | VictoriaMetrics |
-| Qdrant |  |
-| RabbitMQ |  |
-| Redis | Valkey, DragonflyDB, KeyDB, Garnet |
-| S3-compatible object storage |  |
-| SNMP |  |
-| Snowflake |  |
-| Sparkplug B |  |
-| SQL Server |  |
-| SQLite |  |
-| Trino |  |
-| Weaviate |  |
+<table>
+<tr><td>Apache Cassandra<br><sub>ScyllaDB</sub></td><td>Apache Druid</td><td>Apache Kafka<br><sub>Redpanda</sub></td><td>Apache Spark</td></tr>
+<tr><td>BigQuery</td><td>ClickHouse</td><td>Couchbase</td><td>Databend</td></tr>
+<tr><td>Db2 LUW</td><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td></tr>
+<tr><td>Firebird</td><td>Firestore</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td></tr>
+<tr><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td><td>Milvus</td></tr>
+<tr><td>Modbus</td><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td></tr>
+<tr><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore</sub></td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
+<tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td></tr>
+<tr><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td></tr>
+<tr><td>S3-compatible object storage</td><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td></tr>
+<tr><td>SQL Server</td><td>SQLite</td><td>Trino</td><td>Weaviate</td></tr>
+</table>
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
-> **Transport security is Studio's, not each engine's.** The SSH tunnel is opened before the provider connects and the connection is rewritten to the local endpoint, and the SSL/TLS panel offers the modes the engine declares. The provider list says, for each engine, whether it runs through a tunnel and which TLS modes it takes.
-
----
-
-## Tech Stack
-
-| Component | Technology | Target |
-| :--- | :--- | :--- |
-| **Framework** | Next.js 16 (App Router), React 19 | Web, Mobile |
-| **UI Engine** | Tailwind CSS 4, Radix UI, [shadcn/ui](https://ui.shadcn.com/) | Web, Mobile |
-| **Theming** | CSS Variables + `@theme inline` ([Guide](docs/ui/theming.md)) | Web, Mobile |
-| **Editor** | Monaco Editor (VS Code Engine) | Web |
-| **AI** | Multi-Model (Gemini, OpenAI, Ollama, Custom) | Web, Mobile |
-| **Auth** | JWT (`jose`) + OIDC (`openid-client`), PKCE, Role Mapping | Web, Mobile |
-| **Database** | Provider packages, one per engine ([list](docs/DATABASE_PROVIDERS.md)) | Web, Mobile |
-| **Charts** | Recharts (Bar, Line, Pie, Area, Scatter, Histogram, Stacked) | Web, Mobile |
-| **ERD** | React Flow, ELK.js (auto-layout) | Web |
-| **State/Grid** | TanStack Table & Virtual | Web, Mobile |
-| **Deployment** | Docker, Kubernetes | Web |
-
----
-
-## Getting Started
-
-  ### Install
-
-  | Channel | Command | Notes |
-  | :--- | :--- | :--- |
-  | **Docker** | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` | Zero-config: the admin password is printed to the log on first run |
-  | **Helm (Kubernetes)** | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` | Zero-config: first-run admin credentials are printed to the pod log |
-  | **npx** | `npx @libredb/studio` | Linux/macOS/Windows, Node 24+ (24 LTS is the reference runtime); downloads the release server archive |
-  | **Homebrew** | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` | `brew trust` is required once (Homebrew 6+; run `brew update` if unknown) |
-  | **deb / rpm** | `sudo dpkg -i libredb-studio_<version>_amd64.deb` | Attached to each GitHub release; systemd service included |
-  | **Arch Linux (AUR)** | `paru -S libredb-studio-bin` | Prebuilt standalone server with a systemd service; Node.js comes from `nodejs-lts-krypton`. Package staged in [`packaging/aur`](packaging/aur), listing pending ([#971](https://github.com/libredb/libredb-studio/issues/971)) |
-  | **Snap** | `sudo snap install libredb-studio` | Zero-config: the admin password is printed to `sudo snap logs libredb-studio` on first run — [Snap Store listing](https://snapcraft.io/libredb-studio) |
-  | **winget (Windows)** | `winget install LibreDB.Studio` | Portable zip with a bundled Node.js runtime; run `libredb-studio` — [listed in the winget community repository](https://github.com/microsoft/winget-pkgs/tree/master/manifests/l/LibreDB/Studio) |
-  | **Chocolatey (Windows)** | `choco install libredb-studio` | Same standalone zip — [listed in the Chocolatey community repository](https://community.chocolatey.org/packages/libredb-studio); the first push (0.9.59) cleared moderation on 2026-08-24, and every release publishes automatically since ([#114](https://github.com/libredb/libredb-studio/issues/114)) |
-  | **Scoop (Windows)** | `scoop bucket add extras`<br>`scoop install extras/libredb-studio` | Same standalone zip, [listed in the Scoop Extras bucket](https://github.com/ScoopInstaller/Extras/blob/master/bucket/libredb-studio.json); the bucket updates itself from each release |
-  | **Portable zip (Windows)** | `.\libredb-studio.exe` | Download from [GitHub Releases](https://github.com/libredb/libredb-studio/releases); bundled Node runtime, no package manager needed |
-  | **Desktop app (Linux, AppImage)** | `chmod +x libredb-studio-desktop-<version>-linux-x64.AppImage && ./libredb-studio-desktop-<version>-linux-x64.AppImage` | Native window, no browser tab and no login prompt; the server runs as a local sidecar. For a sandboxed build, use the Flatpak row below ([#232](https://github.com/libredb/libredb-studio/issues/232)) |
-  | **Desktop app (Debian/Ubuntu)** | `sudo apt install ./libredb-studio-desktop-<version>_amd64.deb` | Same desktop app, installed into the menu; needs no FUSE and takes WebKitGTK from the distribution. Not the server package — that one is `libredb-studio_<version>_<arch>.deb` |
-  | **Desktop app (Flatpak)** | `flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo`<br>`flatpak --user install flatpark org.libredb.Studio` | Sandboxed desktop app from the [FlatPark](https://flatpark.org/) remote — no filesystem access at all; databases are reached over TCP. Developer-approved listing ([#241](https://github.com/libredb/libredb-studio/issues/241)) |
-
-  > Homebrew, deb/rpm, Snap, the Windows portable zip, winget/Chocolatey/Scoop, the desktop AppImage and Debian package, and the npx launcher consume standalone artifacts attached to each GitHub release. Full per-channel guide — commands, configuration, systemd usage, and the Docker image tag model — in [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md). Channel coverage scorecard (live / pending, by platform and category) — [`docs/CHANNELS.md`](docs/CHANNELS.md).
-
-  ### Quick Start (Docker)
-
-  Run LibreDB Studio with a single command — no clone, no install, no build:
-
-```bash
-docker run \
-  --name libredb-studio \
-  -p 3000:3000 \
-  -e ADMIN_EMAIL=admin@libredb.org \
-  ghcr.io/libredb/libredb-studio:latest
-```
-
-  > **Registry**: `ghcr.io/libredb/libredb-studio` is the primary image (no pull rate limits — preferred for Kubernetes/CI). The same image is also mirrored to Docker Hub as [`libredb/libredb-studio`](https://hub.docker.com/r/libredb/libredb-studio?tag=latest) for convenience.
-
-  > **Variants**: every tag also ships on Alpine. `:latest-alpine` is the same product on a musl base with a much smaller OS attack surface, and `:latest-alpine-slim` is smaller still and leaves out what it must to be; [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model) has the table.
-
-  > **IPv6**: the container picks its own bind address at startup and prefers `::`, which serves IPv4 and IPv6 through one socket — so an IPv6-only host needs no flags. It falls back to `0.0.0.0` where the namespace has no usable IPv6, and logs which it chose. Add `-e HOSTNAME=0.0.0.0` to pin it to IPv4 — details, and the Kubernetes equivalent, in [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#network-exposure-bind-address).
-
-  Open [http://localhost:3000](http://localhost:3000). The command above sets no password, so the first start generates one and prints it to the container log with `docker logs libredb-studio` — sign in as `admin@libredb.org` with the password it printed, or set `ADMIN_PASSWORD` yourself.
-
-  > **Auth env vars (local provider):** `ADMIN_PASSWORD` and `JWT_SECRET` are only required when `AUTH_BOOTSTRAP=off`; otherwise both are generated on first start (see [Zero-config first run](#zero-config-first-run) below). `USER_EMAIL` / `USER_PASSWORD` are optional; omit them to run admin-only (no default user password is ever assumed). `ADMIN_EMAIL` defaults to `admin@libredb.org`. Using OIDC (`NEXT_PUBLIC_AUTH_PROVIDER=oidc`)? None of these are needed.
-
-  > **Tip**: Add `-e LLM_PROVIDER=gemini -e LLM_API_KEY=your_key -e LLM_MODEL=gemini-2.5-flash` to enable AI features.
-
-  ### Zero-config first run
-
-  Starting the server without `JWT_SECRET` / `ADMIN_PASSWORD` works out of the box:
-  the missing values are generated on first start, stored in `<data dir>/auth-bootstrap.json`
-  (file mode 0600), and the admin password is printed once to the server log. Explicitly
-  set environment variables always take precedence. Set `AUTH_BOOTSTRAP=off` to require
-  explicit configuration instead (recommended for production deployments).
-
-  A `JWT_SECRET` you set yourself must be at least 32 characters. A shorter one is a
-  hard error at startup: the server prints what is wrong and exits with code 1, instead
-  of booting into a state where the health check reports healthy but every login returns
-  503. Unset the variable to let the first run generate a strong secret for you.
-
-  ### Linux packages (.deb / .rpm)
-
-  Native packages for Debian/Ubuntu and RHEL/Fedora (amd64 and arm64) are attached to every
-  [GitHub release](https://github.com/libredb/libredb-studio/releases). They bundle the standalone
-  server together with a private Node.js runtime (nothing else to install) and register a systemd service:
-
-```bash
-# Debian / Ubuntu
-sudo dpkg -i libredb-studio_<version>_amd64.deb
-
-# RHEL / Fedora / Rocky
-sudo rpm -i libredb-studio-<version>.x86_64.rpm
-
-# Start the service (first run prints the generated admin password to the journal)
-sudo systemctl enable --now libredb-studio
-journalctl -u libredb-studio
-```
-
-  Configuration lives in `/etc/libredb-studio/env` (loaded by the unit; see the commented template
-  installed there), state (SQLite storage and generated credentials) in `/var/lib/libredb-studio`.
-  The `libredb-studio` command can also be run directly without systemd. Full details for this and
-  every other channel: [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
-
-  ### Prerequisites
-  - [Bun](https://bun.sh/) (Recommended) or Node.js 24+
-  - A database or service to connect to, of an engine in the [provider list](docs/DATABASE_PROVIDERS.md)
-
-  ### Quick Start (Local)
-  1. **Clone & Install**
-     ```bash
-     git clone https://github.com/libredb/libredb-studio.git
-     cd libredb-studio
-     bun install
-     ```
-
-    2. **Configure Environment**
-       Create a `.env.local` file:
-       ```env
-       # Authentication (email/password)
-       ADMIN_EMAIL=admin@libredb.org
-       USER_EMAIL=user@libredb.org
-       JWT_SECRET=your_32_character_random_string
-
-       # Optional: OIDC Single Sign-On (Auth0, Keycloak, Okta, Azure AD, etc.)
-       # NEXT_PUBLIC_AUTH_PROVIDER=oidc
-       # OIDC_ISSUER=https://your-provider.com
-       # OIDC_CLIENT_ID=your_client_id
-       # OIDC_CLIENT_SECRET=your_client_secret
-
-       # LLM Configuration
-       LLM_PROVIDER=gemini # options: gemini, openai, ollama, custom
-       LLM_API_KEY=your_api_key
-       LLM_MODEL=gemini-2.5-flash
-       LLM_API_URL=http://localhost:11434/v1 # optional for local LLMs (Ollama)
-       ```
-
-3. **Launch**
-   ```bash
-   bun dev
-   ```
-   Open [http://localhost:3000](http://localhost:3000)
-
-  ### Embedding in your own app (`@libredb/studio`)
-
-  Studio is published as an npm package as well as a server, so the editor can live inside your own
-  product:
-
-  ```bash
-  npm i @libredb/studio
-  ```
-
-  **The provider packages come with it.**
-  The package carries every bundled provider package under `dist/providers/`, each built in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) with its database driver inside it and that repository's driver patches already applied, so your application installs no driver and applies no patch, with one platform limit.
-  The native addon of a driver that publishes one package per platform is carried for Linux x64, glibc and musl, only (`LIBRARY_INSTALL_TARGETS` in [`scripts/library-providers.ts`](scripts/library-providers.ts)).
-  On a macOS, Windows or Linux arm64 host the library still admits that package, and opening its engine fails with the package's own error naming the missing addon; installing a driver yourself does not change that.
-
-  **Adopt Studio's security headers from your own Next.js config.** The `@libredb/studio/security`
-  subpath publishes the header policy as pure data — `securityHeaders()` returns a plain
-  `Record<string, string>`, and the module it comes from imports nothing, so it is safe to load from
-  a `next.config.ts` where no path alias and no Studio runtime exist yet:
-
-  ```ts
-  // next.config.ts
-  import { securityHeaders } from "@libredb/studio/security";
-
-  export default {
-    async headers() {
-      return [
-        {
-          source: "/:path*",
-          headers: Object.entries(securityHeaders()).map(([key, value]) => ({ key, value })),
-        },
-      ];
-    },
-  };
-  ```
-
-  Options: `reportOnly` emits `Content-Security-Policy-Report-Only` instead of the enforcing header;
-  `hsts: false` disables HSTS (or an object customises it); `allowEval` adds `'unsafe-eval'`, which
-  React's *development* build needs; `monacoVsPath` adds the origin serving Monaco's bundle when it
-  is not same-origin; and `extra` merges your own sources per directive. `studioCspDirectives()` and
-  `HSTS_MAX_AGE_SECONDS` are exported too, for a config that needs to compose the policy rather than
-  send it.
-
-  Read the policy before you inherit it: the CSP permits inline scripts, because every document
-  route is statically prerendered with nonce-less hydration scripts, so what it contains is where an
-  injected script could *send* data, not whether one can run. That trade-off, and the two delivery
-  paths a Next.js app has for these headers, are argued in
-  [`docs/SECURITY.md`](docs/SECURITY.md).
-
----
-
-## Development Databases
-
-Need databases to test with? [`database-compose.yml`](database-compose.yml) runs one container per engine the repository tests against:
-
-```bash
-# Start every default-profile database
-docker compose -f database-compose.yml up -d
-
-# Or start one service
-docker compose -f database-compose.yml up -d postgres
-
-# Start PostgreSQL with sample e-commerce data
-docker compose -f docker/postgres.yml up -d
-
-# Stop and remove all data
-docker compose -f database-compose.yml down -v
-```
-
-Some services sit behind a compose profile, so a bare `up -d` does not start them; the file names each service's profile, port and credentials.
-
-### PostgreSQL Sample Data
-
-The `docker/postgres.yml` setup includes a pre-loaded e-commerce schema:
-
-| Feature | Description |
-|---------|-------------|
-| **PostgreSQL 18** | Official image with `pg_stat_statements` |
-| **pg_stat_statements** | Pre-enabled for query monitoring |
-| **Sample Schema** | E-commerce database (app schema) |
-| **Sample Data** | 25 customers, 30 products, 100 orders |
-| **Views** | Order summary, product sales, customer LTV |
-
-Sample tables: `app.customers`, `app.products`, `app.orders`, `app.order_items`, `app.product_reviews`, `app.categories`, `app.coupons`, `app.audit_log`
-
-> This setup is ideal for testing the **Monitoring Dashboard** features with real `pg_stat_statements` data.
-
----
-
-## Testing
-
-Every change lands with its tests in the same pull request, and CI requires every line of `src/` to run, except a short, named list of lines no test can reach (`bun run coverage:check`).
-
-### Quick Commands
-
-```bash
-# Every test file, each in its own bun process
-bun run test
-
-# Run by layer
-bun run test:unit          # Pure function tests
-bun run test:api           # API route handler tests
-bun run test:integration   # Integration tests: MCP server, seed, storage
-bun run test:hooks         # React hook tests
-bun run test:security      # Security posture tests
-bun run test:evals         # LLM prompt evaluation tests
-bun run test:components    # Component tests (tests/components and tests/isolated)
-
-# Any subset, and what the runner would run
-bun tests/run-tests.ts tests/unit/keyboard-shortcuts.test.ts
-bun tests/run-tests.ts --list
-bun tests/run-tests.ts --jobs=4          # bound the concurrency
-
-# E2E tests (requires build)
-bun run test:e2e           # Playwright browser tests
-
-# Coverage report (lcov)
-bun run test:coverage
-```
-
-### Test Architecture
-
-| Layer | Directory | What it covers |
-|-------|-----------|----------------|
-| **Unit** | `tests/unit/` | Pure functions: SQL reading, connection strings, data masking, query limiter, schema diff, error classes, the grant register, and the packaging and chart manifests; each provider package's tests live in [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) |
-| **API** | `tests/api/` | Route handlers: auth, query, transaction, maintenance, AI endpoints, middleware |
-| **Integration** | `tests/integration/` | The MCP server, seed, storage and packaging layers |
-| **Hooks** | `tests/hooks/` | React hooks: auth, connections, tabs, query execution, transactions, inline editing, monitoring |
-| **Security** | `tests/security/` | The posture `docs/SECURITY.md` claims: route exposure, headers, audit channels, credential handling |
-| **Evals** | `tests/evals/` | LLM prompt behaviour against recorded models |
-| **Components** | `tests/components/`, `tests/isolated/` | UI components with `happy-dom`: Studio, Sidebar, QueryEditor, ResultsGrid, Admin Dashboard, Charts, ERD |
-| **E2E** | `e2e/` | Full browser flows: login, connections, query execution, tabs, export, admin |
-
-### Key Details
-
-- **Test runner**: [`tests/run-tests.ts`](tests/run-tests.ts) over `bun:test`. It discovers every `*.test.ts` and `*.test.tsx` file under `tests/`, except its `live/` directory, so a new test file runs the moment it is added, and it runs each file in its own bun process, several at a time (one per CPU by default, `--jobs=N` to change it).
-- **Why a process per file**: bun's `mock.module()` is process-wide with no undo, and whole-module mocks are the standard pattern in `tests/api/`, so files that share a process contaminate each other.
-- **One command everywhere**: the runner is TypeScript rather than shell so that the command a contributor is told to run works on Linux, macOS and Windows from the platform's own shell.
-- **E2E**: Playwright runs the full suite on Chromium and the `security-headers` spec on WebKit (`webkit-security`), against a production build (`bun run build && bun start`)
-- **CI**: GitHub Actions runs lint + typecheck + build, the required `Unit & Integration Tests` job (four `bun run test --coverage --shard=I/4` shards, merged, then `bun run coverage:check`) on ubuntu, a non-required `Cross-platform Tests` job running `bun run test` on windows-latest on every push to main and on macos-latest daily, E2E tests, and SonarCloud analysis
-- **Coverage**: `bun run test:coverage` is the same runner with `--coverage`, which writes one lcov per test file; `scripts/merge-lcov.mjs` merges them into `coverage/lcov.info` for the gate and for SonarCloud
-
-> **Important**: Always use `bun run test`, never bare `bun test` over a directory. `bun test tests/api` puts every file in one process, where one file's module mock becomes every file's. To run a single file, name it to the runner: `bun tests/run-tests.ts tests/api/proxy.test.ts`.
-
----
-
-## One-Click Deploy
-
-Deploy your own instance of LibreDB Studio with a single click on DigitalOcean, Koyeb, Render, Railway, Sealos, CapRover, Dokploy, Easypanel, ZopDay, or Pethost:
-
- [![Deploy to Koyeb](https://www.koyeb.com/static/images/deploy/button.svg)](https://app.koyeb.com/deploy?name=libredb-studio&type=docker&image=ghcr.io%2Flibredb%2Flibredb-studio%3Alatest&instance_type=free&regions=fra&instances_min=0&autoscaling_sleep_idle_delay=3900&env%5BADMIN_EMAIL%5D=admin%40libredb.org&env%5BJWT_SECRET%5D=set_a_real_secret&env%5BLLM_API_KEY%5D=your_GEMINI_API_KEY&env%5BLLM_MODEL%5D=gemini-2.5-flash&env%5BLLM_PROVIDER%5D=gemini&env%5BNEXT_PUBLIC_AUTH_PROVIDER%5D=local&env%5BSTORAGE_PROVIDER%5D=local&ports=3000%3Bhttp%3B%2F&hc_protocol%5B3000%5D=tcp&hc_grace_period%5B3000%5D=5&hc_interval%5B3000%5D=30&hc_restart_limit%5B3000%5D=3&hc_timeout%5B3000%5D=5&hc_path%5B3000%5D=%2F&hc_method%5B3000%5D=get)  
- [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/libredb/libredb-studio)  
- [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/libredb-studio?referralCode=libredb&utm_medium=integration&utm_source=template&utm_campaign=generic)  
- [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)  
- [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)  
- [![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)  
- [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](docs/FLY.md)  
- [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)  
- [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)  
- [![Deploy on ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=ghcr.io/libredb/libredb-studio:latest&port=3000)  
- [![Deploy on Pethost](https://pethost.dev/button.svg)](https://console.pethost.dev/?template=libredb-studio)  
-
-> **DigitalOcean:** the [Marketplace listing](https://marketplace.digitalocean.com/apps/libredb-studio) creates a preconfigured Droplet. Unique admin credentials are generated on first boot; the welcome message (MOTD) tells you where to find them.
->
-> **CapRover:** open your CapRover dashboard → **Apps → One-Click Apps/Databases**, search for **LibreDB Studio**, and deploy.
->
-> **Koyeb:** set a strong `JWT_SECRET` (at least 32 characters: `openssl rand -base64 32`) and credentials before deploying (Koyeb cannot auto-generate secrets). The prefilled values are deliberately unusable: the secret is shorter than the 32-character minimum, so the app stops at boot and says so rather than running on a secret printed in this file. The button uses `STORAGE_PROVIDER=local`: connection metadata lives in the browser, which suits Koyeb's ephemeral filesystem. For persistence across redeploys, switch to `STORAGE_PROVIDER=postgres` and point `STORAGE_POSTGRES_URL` at a Koyeb managed Postgres or Neon database. The button also fills in `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`, but an agent run starts on a seed connection, or on a connection created in the UI only once `STORAGE_PROVIDER` is `sqlite` or `postgres` and `LIBREDB_AI_ON_USER_CONNECTIONS=true` (see [`docs/AGENT.md`](docs/AGENT.md)), so under the button's `STORAGE_PROVIDER=local` Start stays disabled on a connection created in the UI. See [`deploy/koyeb/`](deploy/koyeb/).
->
-> **Fly.io:** the repo ships a ready [`fly.toml`](fly.toml) — full steps (app name, volume, secrets) in [`docs/FLY.md`](docs/FLY.md).
->
-> **Cosmos:** install in one click from the [Cosmos](https://cosmos-cloud.io) Marketplace — search for **LibreDB Studio**. Cosmos auto-generates secrets, provisions a persistent SQLite volume, and serves the app behind its SmartShield reverse proxy. See [`deploy/cosmos/`](deploy/cosmos/).
->
-> **Dokploy:** install in one click from the [Dokploy template catalog](https://templates.dokploy.com) — in your Dokploy dashboard, **Create Service → Template**, search for **LibreDB Studio**, and deploy. Dokploy auto-generates `ADMIN_PASSWORD`, `USER_PASSWORD`, and `JWT_SECRET`, and persists connections on a SQLite volume behind Traefik. See [`deploy/dokploy/`](deploy/dokploy/).
->
-> **Easypanel:** the button opens the [LibreDB Studio template](https://easypanel.io/templates/libredb-studio), which deploys into an Easypanel server of your own. It asks for the admin and user emails, generates `ADMIN_PASSWORD`, `USER_PASSWORD` and `JWT_SECRET`, and keeps connections on a SQLite volume at `/app/data`. The passwords are on the service's **Environment** tab. The template pins a release, so a new version reaches it when the template in [`easypanel-io/templates`](https://github.com/easypanel-io/templates/tree/main/templates/libredb-studio) is bumped.
->
-> **ZopDay:** the button opens a deploy screen preloaded with the `ghcr.io/libredb/libredb-studio:latest` image on port 3000. Nothing is prefilled, so set `JWT_SECRET` (at least 32 characters — `openssl rand -base64 32`) before launching, or the app stops at boot and says why. Deploy to ZopCloud to have it run managed, or connect an AWS or GCP account you already own so the instance and its connection metadata stay on your own billing and inside your own IAM and VPC rules; Azure (AKS) is in preview. As with Koyeb, the default storage keeps connection metadata in the browser — set `STORAGE_PROVIDER=postgres` and `STORAGE_POSTGRES_URL` for connections that survive redeploys.
->
-> **Pethost:** the button opens the Pethost console with the [LibreDB Studio template](https://pethost.dev/templates/libredb-studio/) selected, and deploys it on a Pethost machine of your own. It runs with `STORAGE_PROVIDER=sqlite` on a volume, so connections and saved queries survive redeploys. It asks for `ADMIN_EMAIL` and `ADMIN_PASSWORD` and generates `JWT_SECRET`. The template pins a release, so a new version reaches it when the template in [`pethost-dev/templates`](https://github.com/pethost-dev/templates/tree/main/libredb-studio) is bumped.
-
-
-### Environment Variables
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `ADMIN_EMAIL` | No | Admin email (default: `admin@libredb.org`) |
-| `ADMIN_PASSWORD` | Yes (generated) | Admin password; auto-generated on first run unless `AUTH_BOOTSTRAP=off` |
-| `USER_EMAIL` | No | Optional user account email (default: `user@libredb.org`) |
-| `USER_PASSWORD` | No | Optional; the lower-privilege user account exists only when set |
-| `JWT_SECRET` | Yes (generated) | JWT secret (min 32 chars); auto-generated on first run unless `AUTH_BOOTSTRAP=off`. A shorter value is fatal: the server refuses to start rather than serve a deployment where every login fails |
-| `AUTH_BOOTSTRAP` | No | `off` disables zero-config generation (strict mode; recommended for production) |
-| `AUTH_COOKIE_SECURE` | No | `false` drops the `Secure` flag from auth cookies. It is needed only when the browser reaches the app over plain HTTP (LAN/home server); not for TLS terminated at an ingress |
-| `NEXT_PUBLIC_AUTH_PROVIDER` | No | `local` (default) or `oidc` for SSO |
-| `OIDC_ISSUER` | No | OIDC issuer URL (required when `oidc`) |
-| `OIDC_CLIENT_ID` | No | OIDC client ID (required when `oidc`) |
-| `OIDC_CLIENT_SECRET` | No | OIDC client secret (required when `oidc`) |
-| `OIDC_ADMIN_ROLES` | No | Comma-separated admin role values (default: `admin`) |
-| `OIDC_ROLE_CLAIM` | No | Claim path for role (e.g. `realm_access.roles`) |
-| `OIDC_SCOPE` | No | OIDC scope (default: `openid profile email`) |
-| `LLM_PROVIDER` | No | AI: `gemini`, `openai`, `ollama`, `custom` (self-hosted OpenAI-compatible endpoint) |
-| `LLM_API_KEY` | No | API key for AI features |
-| `LLM_MODEL` | No | Model name (e.g., `gemini-2.5-flash`) |
-| `LLM_API_URL` | No | API URL for `ollama` and `custom`; required for `custom`, defaults to `http://localhost:11434/v1` for `ollama` |
-| `LLM_MODEL_EFFORT` | No | Reasoning effort, `openai` only: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; unset leaves the model's default, and any other provider refuses it |
-| `STORAGE_PROVIDER` | No | Storage provider: `local` (default), `sqlite`, or `postgres` |
-| `STORAGE_SQLITE_PATH` | No | SQLite file path (e.g. `/app/data/libredb-storage.db`) |
-| `STORAGE_POSTGRES_URL` | No | PostgreSQL connection URL (required when `STORAGE_PROVIDER=postgres`) |
-| `SEED_CONFIG_PATH` | No | Path to seed connections YAML config (see [Seed Connections](#seed-connections-pre-configured-databases)) |
-| `SEED_CACHE_TTL_MS` | No | Seed config cache TTL in ms (default: `60000`) |
-
-> **Tip**: Copy `.env.example` to `.env.local` for local development.
-
----
-
-## Deployment (DevOps)
-
-For a reverse-proxy path such as `/tools/libredb`, build with `BASE_PATH` and follow the
-[subpath deployment guide](docs/SUBPATH.md). Prebuilt images use the root path.
-
-> Maintainers: every distribution channel is inventoried in
-> [`distribution/channels.yaml`](distribution/channels.yaml); `bun run distribution:check`
-> reports version drift across all of them (see
-> [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md#channel-inventory-and-drift-check)).
-
-### Koyeb
-
-1. Use the **Deploy to Koyeb** button under [One-Click Deploy](#one-click-deploy) to run the prebuilt `ghcr.io/libredb/libredb-studio:latest` image.
-2. Set a strong `JWT_SECRET` (32+ characters) in the deploy form before launching. Koyeb cannot auto-generate secrets, and the prefilled one is shorter than the 32-character minimum on purpose, so a deployment left as it stands stops at boot and says why. No password is prefilled: leave `ADMIN_PASSWORD` unset and the app generates one on first run and prints it to the Koyeb runtime log, or set your own. `USER_PASSWORD` is not generated — without it the lower-privilege account does not exist at all, which is the safer default for a public URL.
-3. For connections to survive redeploys, set `STORAGE_PROVIDER=postgres` and `STORAGE_POSTGRES_URL` to a Koyeb managed Postgres or Neon connection string. The button defaults to `STORAGE_PROVIDER=local`, which keeps connection metadata in the browser.
-
-See [`deploy/koyeb/`](deploy/koyeb/) for the complete setup and storage options.
-
-### Railway
-
-LibreDB Studio is available as a one-click [Railway](https://railway.com) template.
-See [`deploy/railway/`](deploy/railway/) for the template definition, install
-instructions, and the publish checklist. The template runs the prebuilt
-`ghcr.io/libredb/libredb-studio` image with SQLite persistence on a Railway
-volume. Note: Docker-image templates require a manual version bump on each
-release (same as CapRover).
-
-### CapRover
-
-LibreDB Studio is published in the official [CapRover One-Click Apps](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml) catalog:
-
-1. **Open your CapRover dashboard** → **Apps → One-Click Apps/Databases**
-2. **Search** for **LibreDB Studio**
-3. **Fill in the variables** (admin/user credentials, optional AI settings)
-4. **Deploy!**
-
-The app runs the prebuilt `ghcr.io/libredb/libredb-studio` image. As with Railway, Docker-image templates require a manual version bump on each release.
-
-The same search also lists **LibreDB Studio (auto-connect)**, from a second template, [`deploy/caprover/libredb-studio-autoconnect.yml`](deploy/caprover/libredb-studio-autoconnect.yml).
-It adds a discovery app that reads the Docker socket so Studio connects itself to the databases CapRover runs whose provider package declares container discovery; read [Platform discovery (CapRover)](docs/SEED_CONNECTIONS.md#platform-discovery-caprover) before choosing it.
-
-### Kubero
-
-LibreDB Studio is listed in the official
-[Kubero template catalog](https://www.kubero.dev/templates) (a self-hosted
-"Heroku alternative for Kubernetes"). From your Kubero dashboard, browse
-**Templates**, search **LibreDB Studio**, fill in the credentials / `JWT_SECRET`,
-and deploy. The template runs the prebuilt `ghcr.io/libredb/libredb-studio` image
-with SQLite persistence on a 5Gi volume at `/app/data`. See
-[`deploy/kubero/`](deploy/kubero/) for install and post-install details. As with
-Railway and CapRover, Docker-image templates require a manual version bump on
-each release.
-
-### Cosmos
-
-LibreDB Studio is listed in the official
-[Cosmos servapp marketplace](https://github.com/azukaar/cosmos-servapps-official)
-([Cosmos](https://cosmos-cloud.io) is a self-hosted server manager and secure
-reverse proxy). From your Cosmos dashboard, open **Marketplace**, search
-**LibreDB Studio**, and install. Cosmos auto-generates the credentials and
-`JWT_SECRET`, provisions a persistent SQLite volume at `/app/data`, and serves
-the app behind a SmartShield-protected route. See
-[`deploy/cosmos/`](deploy/cosmos/) for install and post-install details. As with
-Railway, CapRover, and Kubero, Docker-image templates require a manual version
-bump on each release.
-
-### Render (Recommended for cloud deployment)
-
-LibreDB Studio includes a `render.yaml` Blueprint for one-click deployment:
-
-1. **Fork this repository**
-2. **Connect to Render**: [dashboard.render.com](https://dashboard.render.com) → New → Blueprint
-3. **Select your forked repo** and Render will auto-detect `render.yaml`
-4. **Set Environment Variables** in Render Dashboard:
-5. **Deploy!**
-
-### Docker Compose (Self-Hosted)
-
-Use the ready-to-use [`docker-compose.example.yml`](docker-compose.example.yml) — it pulls the published image (`ghcr.io/libredb/libredb-studio:latest`), so no source build is needed. It documents every supported environment variable (auth, OIDC, storage, LLM, seed connections), with the less-common ones commented out.
-
-```bash
-# 1. Copy the ready-to-use compose file
-cp docker-compose.example.yml docker-compose.yml
-
-# 2. Create your .env (set at least JWT_SECRET / ADMIN_PASSWORD / USER_PASSWORD)
-cp .env.example .env
-
-# 3. Start
-docker compose up -d   # → http://localhost:3000
-```
-
-This file is platform-neutral and works with PaaS tools that consume a plain `docker-compose.yml` (Dokploy, Coolify, Portainer, etc.) — point them at the file and set the secrets as environment variables.
-
-> The repository's default `docker-compose.yml` builds the image from source (`build: .`) and is intended for local development.
-
-### Kubernetes (Helm Chart)
-
-```bash
-helm repo add libredb https://libredb.org/libredb-studio/
-helm install libredb libredb/libredb-studio
-
-# Retrieve the generated admin credentials from the pod log
-kubectl logs deployment/libredb-libredb-studio | grep -A 4 "generated admin credentials"
-```
-
-Or via OCI registry:
-```bash
-helm install libredb oci://ghcr.io/libredb/charts/libredb-studio
-```
-
-For production, provide your own secrets instead of relying on generated ones:
-```bash
-helm install libredb libredb/libredb-studio \
-  --set secrets.jwtSecret=$(openssl rand -base64 32) \
-  --set secrets.adminPassword=MyAdmin123
-```
-
-Features: PostgreSQL subchart, Ingress/TLS, HPA, PDB, NetworkPolicy, ExternalSecrets support. See [charts/libredb-studio/README.md](charts/libredb-studio/README.md) for full documentation.
-
-### Seed Connections (Pre-Configured Databases)
-
-Pre-configure database connections via a YAML config file so users see them immediately after login. Ideal for Platform/SaaS deployments where admins provision databases for teams.
-
-**Features:**
-- Role-based access control (`admin`, `user`, `*` wildcard)
-- Hybrid model: `managed: true` (admin-controlled, not editable in the UI) or `managed: false` (editable copy for user)
-- Credentials injected via `${ENV_VAR}` syntax; a literal password in the file still works and logs a warning
-- Hot-reload: config changes apply within 60s without restart
-- Works with Docker, docker-compose, and Kubernetes (Helm)
-
-**1. Create a config file** (`seed-connections.yaml`):
-
-```yaml
-version: "1"
-
-defaults:
-  managed: true
-  environment: production
-
-connections:
-  - id: "prod-analytics"
-    name: "Production Analytics"
-    type: postgres
-    host: analytics-db.internal
-    port: 5432
-    database: analytics
-    user: "readonly_user"
-    password: "${ANALYTICS_DB_PASSWORD}"
-    roles: ["admin"]
-    color: "#10B981"
-
-  - id: "dev-sandbox"
-    name: "Dev Sandbox"
-    type: mysql
-    host: dev-mysql.internal
-    port: 3306
-    database: sandbox
-    user: "dev_user"
-    password: "${DEV_DB_PASSWORD}"
-    roles: ["*"]
-    managed: false
-```
-
-**2. Mount and configure:**
-
-<details>
-<summary><strong>Docker</strong></summary>
-
-```bash
-docker run -v ./seed-connections.yaml:/app/config/seed-connections.yaml:ro \
-  -e SEED_CONFIG_PATH=/app/config/seed-connections.yaml \
-  -e ANALYTICS_DB_PASSWORD=secret \
-  -e DEV_DB_PASSWORD=devsecret \
-  ghcr.io/libredb/libredb-studio:latest
-```
-</details>
-
-<details>
-<summary><strong>Docker Compose</strong></summary>
-
-```yaml
-services:
-  app:
-    image: ghcr.io/libredb/libredb-studio:latest
-    volumes:
-      - ./seed-connections.yaml:/app/config/seed-connections.yaml:ro
-    environment:
-      SEED_CONFIG_PATH: /app/config/seed-connections.yaml
-      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD}
-      DEV_DB_PASSWORD: ${DEV_DB_PASSWORD}
-```
-</details>
-
-<details>
-<summary><strong>Kubernetes (Helm)</strong></summary>
-
-```yaml
-# values.yaml
-seedConnections:
-  enabled: true
-  config:
-    version: "1"
-    connections:
-      - id: "prod-analytics"
-        name: "Production Analytics"
-        type: postgres
-        host: analytics-db.internal
-        password: "${ANALYTICS_DB_PASSWORD}"
-        roles: ["admin"]
-
-# Credentials via K8s Secret:
-extraEnvFrom:
-  - secretRef:
-      name: seed-db-credentials
-```
-</details>
-
-**Config Reference:**
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `version` | Yes | Must be `"1"` |
-| `defaults` | No | Default values merged into all connections |
-| `connections[].id` | Yes | Unique slug (`[a-z0-9-]+`, max 64 chars) |
-| `connections[].name` | Yes | Display name in UI |
-| `connections[].type` | Yes | The type id of an engine in the [provider list](docs/DATABASE_PROVIDERS.md), such as `postgres` |
-| `connections[].roles` | Yes | `["*"]` (everyone), `["admin"]`, `["user"]`, or `["admin", "user"]` |
-| `connections[].managed` | No | `true` = admin-controlled, not editable in the UI (default), `false` = editable copy for user |
-| `connections[].readOnly` | No | `true` refuses every write on an engine that enforces it; refused on an unmanaged connection |
-| `connections[].password` | No | Use `${ENV_VAR}` syntax for secrets |
-| `connections[].environment` | No | `production`, `staging`, `development`, `local`, `other` |
-| `connections[].group` | No | Group label in sidebar |
-| `connections[].color` | No | Hex color for badge (e.g., `#10B981`) |
-
-**Environment Variables:**
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `SEED_CONFIG_PATH` | `/app/config/seed-connections.yaml` | Path to config file |
-| `SEED_CACHE_TTL_MS` | `60000` | Cache TTL in ms (hot-reload interval) |
-
-### One-Command Vault Demo
-
-[`docker-compose.vault-demo.yml`](docker-compose.vault-demo.yml) starts Studio, PostgreSQL and a dev-mode HashiCorp Vault, plus a one-shot init container that writes the database password into Vault and the seed file into the volume Studio mounts. It pulls the published image, so there's nothing to build, and the connection it defines takes its password from Vault through the reference `${vault:secret/data/prod/postgres#password}` instead of from an environment variable.
-
-```bash
-docker compose -f docker-compose.vault-demo.yml up
-```
-
-Open **http://localhost:3000** and log in with the admin credentials the first run prints to the Studio log, same as the [Quick Start](#quick-start). The sidebar has a **Postgres (password from Vault)** connection — open it and run any statement, and it connects with the password Vault holds. To watch a rotation, change the password in Vault and in PostgreSQL, wait out the 10-second cache the file sets, and open the connection again: it authenticates with the new value, with no container restarted.
-
-> The Vault in that file is dev mode — in-memory, root token, no TLS, no policies — so it's for demonstration only. The reference scheme, the `VAULT_*` variables, the rotation window and both rotation commands are in [`docs/SEED_CONNECTIONS.md`](docs/SEED_CONNECTIONS.md#vault-references); a real deployment starts from HashiCorp's [production hardening guide](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening).
-
----
-
-## Roadmap
-
-- [x] **Phase 1**: Monaco SQL IDE & Multi-Tab Support.
-- [x] **Phase 2**: Multi-Model AI (Gemini, OpenAI, Ollama, Custom) Integration.
-- [x] **Phase 3**: Pro Data Grid & Virtualization.
-- [x] **Phase 4**: Multi-Database Support (PostgreSQL, MySQL, SQLite, MongoDB, Redis).
-- [x] **Phase 5**: Interactive ER Diagrams (Visual Schema Graph).
-- [x] **Phase 6**: Enterprise Foundation (Connection Testing, SSL/TLS, SSH Tunnel, Transaction Control, Query Cancellation).
-- [x] **Phase 7**: AI Intelligence (Query Safety Analysis, AI Query Explainer, AI-generated schema descriptions).
-- [x] **Phase 8**: Analyst & Developer Tools (Data Profiler, Code Generator, Test Data Generator, Pivot Table, Column Filtering, Database Docs).
-- [x] **Phase 9**: Display Masking — Preview (column-name pattern matching, configurable rules, RBAC UI controls, client-side export/clipboard masking).
-- [x] **Phase 10**: Advanced ERD (Real FK Edges, ELK.js Auto-Layout, MiniMap, PNG/SVG Export, Compact Mode, Table Search).
-- [x] **Phase 11**: Schema Diff & Migration (Snapshot Timeline, Cross-Connection Diff, Migration SQL Generation for PostgreSQL, MySQL, SQLite, Oracle, and SQL Server, plus ClickHouse column modifications).
-- [x] **Phase 12**: Advanced Charting (Scatter, Histogram, Stacked Charts, Aggregation, Date Grouping, Chart Save/Load, Chart Dashboard).
-- [x] **Phase 13**: Monitoring Enhancement (Time-Series Trends, Threshold Alerting, Connection Pool Stats, Configurable Polling).
-- [x] **Phase 14**: Enterprise Database Support (Oracle Database via oracledb Thin mode, Microsoft SQL Server via mssql/tedious).
-- [x] **Phase 15**: SSO Integration — Vendor-agnostic OIDC authentication (Auth0, Keycloak, Okta, Azure AD, Zitadel) with PKCE, role mapping, and provider logout.
-- [ ] **Phase 16**: DBA & Monitoring (Lock Dependency Graph, Vacuum Scheduler, Prometheus Export).
-- [ ] **Phase 17**: Enterprise Collaboration (User Identity, Shared Workspaces, SAML 2.0).
-- [ ] **Phase 18**: Server-Enforced Data Masking (SQL output-lineage, deployment-global policy, fail-closed API masking, alias/aggregate coverage).
-- [x] **Phase 19**: Driver-Free Providers — Couchbase (SQL++ over the Query REST API), the first provider that adds no runtime dependency.
-- [x] **Phase 20**: Analytics Databases: ClickHouse ([#264](https://github.com/libredb/libredb-studio/issues/264)) and Apache Druid ([#265](https://github.com/libredb/libredb-studio/issues/265)), both driver-free over HTTP.
-- [x] **Phase 21**: Federated Query: Trino ([#424](https://github.com/libredb/libredb-studio/issues/424)), driver-free over Trino's own client protocol.
-- [x] **Phase 22**: Provider packages: every engine in a provider package of its own, written against the provider SDK and admitted by Studio's provider host.
-
----
-
-## Community & Quality
-
-| Resource | Description |
-|----------|-------------|
-| [DeepWiki](https://deepwiki.com/libredb/libredb-studio) | AI-powered documentation — always up-to-date with the codebase |
-| [SonarCloud](https://sonarcloud.io/project/overview?id=libredb_libredb-studio) | Code quality, security analysis, and technical debt tracking |
-| [Agent Guide](docs/AGENT_GUIDE.md) | Using the agent: a run, the five workflows, what "answered" means, the budget meter, and the Ollama path |
-| [Agent Data Flow](docs/AGENT_DATA_FLOW.md) | What leaves the machine, when, and to which model provider — written from call sites |
-| [Local models](docs/llms/README.md) | Which local model can actually drive an agent run, measured across six surfaces, one page per model |
-| [OIDC SSO](docs/OIDC.md) | SSO setup (Auth0, Keycloak, Okta, Azure AD, Zitadel, Google) + subsystem internals & security model |
-| [Two-Factor Auth](docs/MFA.md) | TOTP on the local provider — generating a secret, enrolling an app, Docker/Helm wiring, and what it does not cover |
-| [Passkeys](docs/PASSKEYS.md) | Passkey sign-in for local accounts in the server store: enabling it, managing passkeys, admin recovery, troubleshooting, and what it does not cover |
-| [Launch sign-in](docs/LAUNCH.md) | Signing people in from a hosting platform with a short-lived launch link: the three variables, the token, accounts in the server store, troubleshooting, and what it does not cover |
-| [Theming Guide](docs/ui/theming.md) | CSS theming, dark mode, and styling customization |
-| [Login Page](docs/ui/login-page.md) | Login page layout, OIDC/local modes, and design system |
-
-### Cross-browser testing
-
-The product is a browser application, so a browser bug is a product bug. CI runs the full Playwright
-suite on desktop Chromium and the `security-headers` spec on WebKit (`webkit-security`). Beyond that
-one WebKit spec, Safari and older WebKit regressions, mobile layout, and the WebKitGTK engine behind
-the Linux desktop build need real devices. This project is tested with BrowserStack.
-
----
-
-## Support
-
-libredb-studio is free and open source. If it helps you or your team, consider
-[sponsoring the project](https://github.com/sponsors/libredb) — your support
-funds maintenance, bug fixes, new database providers, and the ongoing
-development of the open-source edition.
-
-[![Sponsor](https://img.shields.io/badge/Sponsor-libredb-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/libredb)
-
----
+## Documentation
+
+| Topic | Documents |
+| :--- | :--- |
+| Install, configure, upgrade | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md), [.env.example](.env.example), [VS Code extension](docs/VSCODE_EXTENSION.md) |
+| Kubernetes | [Helm chart](charts/libredb-studio/README.md), [chart design](docs/HELM_CHART.md), [OpenShift](docs/OPENSHIFT.md), [Rancher](docs/RANCHER.md) |
+| Sign-in | [OpenID Connect](docs/OIDC.md), [two-factor](docs/MFA.md), [passkeys](docs/PASSKEYS.md), [launch links](docs/LAUNCH.md) |
+| Connections and storage | [seed connections](docs/SEED_CONNECTIONS.md), [storage](docs/STORAGE.md), [provider list](docs/DATABASE_PROVIDERS.md) |
+| AI | [agent guide](docs/AGENT_GUIDE.md), [what leaves the machine](docs/AGENT_DATA_FLOW.md), [local models](docs/llms/README.md), [MCP](docs/MCP.md) |
+| Security | [security controls](docs/SECURITY.md), [reporting a vulnerability](SECURITY.md) |
+| Internals | [architecture](docs/ARCHITECTURE.md), [API](docs/API_DOCS.md), [provider packages](https://github.com/libredb/libredb-studio-plugins) |
+
+## Contributing
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) and a [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue); each one says how to check that it is done.
+Every change lands with its tests, and everyone who has made one is named in [CONTRIBUTORS.md](CONTRIBUTORS.md).
+Questions and ideas are welcome in [Discussions](https://github.com/libredb/libredb-studio/discussions).
 
 ## Sponsors
+
+LibreDB Studio is free, and [sponsoring it](https://github.com/sponsors/libredb) pays for maintenance, fixes and new providers.
 
 <!-- sponsors-start -->
 _Be the first to sponsor libredb-studio!_
 <!-- sponsors-end -->
 
----
-
-## Supporters
-
-Distinct from the sponsors above: these are open-source programmes that cover a
-running cost of the project. A place here cannot be bought, and nothing here is
-an endorsement of libredb-studio by the company named. The full list, what each
-one covers and what attribution is owed in return are at
-[libredb.org/supporters](https://libredb.org/supporters/).
-
-- **[Docker](https://www.docker.com/community/open-source/)** — the
-  Docker-Sponsored Open Source programme behind the `libredb` namespace on
-  Docker Hub, which removes pull rate limits for everyone pulling the public
-  image. The canonical image is still GHCR; this is what keeps the Hub mirror
-  usable without an account. Since 2026-09-01.
-
-- **[BrowserStack](https://www.browserstack.com/open-source)** — the BrowserStack
-  Open Source programme behind the cross-browser testing that runs the full Playwright
-  suite on desktop Chromium and the `security-headers` spec on WebKit (`webkit-security`).
-  Beyond that one WebKit spec, Safari and older WebKit regressions, mobile layout, and the
-  WebKitGTK engine behind the Linux desktop build need real devices. Since 2026-08-31.
-
-- **[Tailscale](https://tailscale.com/opensource)** — the Community on GitHub
-  plan behind the private network maintainers use to reach the database probe
-  hosts, so testing against real engines does not mean exposing database ports
-  to the internet. Since 2026-08-30.
-
----
-
-## Contributing
-
-We welcome contributions from the community! Whether it's a bug fix, a new feature, or documentation improvements:
-1. Fork the Project.
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`).
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`).
-4. Push to the Branch (`git push origin feature/AmazingFeature`).
-5. Open a Pull Request.
-
-Every change here lands with its tests in the same pull request, under the line coverage gate CI
-holds: every line of `src/` runs, except a short, named list. Clearing that bar is worth something, so the people who have are named in
-[`CONTRIBUTORS.md`](CONTRIBUTORS.md) with a link to the change they made. Nothing on that page is
-counted — no merge totals, no line counts — and
-[`CONTRIBUTING.md`](CONTRIBUTING.md#the-contributor-ladder) says why. Start with a
-[`good first issue`](https://github.com/libredb/libredb-studio/labels/good%20first%20issue): each one
-states what "done" looks like as a command you can run yourself.
-
----
+Docker, BrowserStack and Tailscale support the project through their open source programs; [libredb.org/supporters](https://libredb.org/supporters/) says what each one covers.
 
 ## License
 
-Distributed under the MIT License. See `LICENSE` for more information. One direct dependency,
-`elkjs`, is under the reciprocal EPL-2.0; see [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md).
+LibreDB Studio is MIT licensed ([LICENSE](LICENSE)); one dependency, `elkjs`, is under EPL-2.0 ([third-party licenses](docs/THIRD_PARTY_LICENSES.md)).
 
-## Trademarks
-
-Apache, [Apache Kafka](https://kafka.apache.org/), Kafka, [Apache Cassandra](https://cassandra.apache.org/),
-Cassandra, [Apache Druid](https://druid.apache.org/), Druid, [Apache Doris](https://doris.apache.org/),
-Doris, [Apache Cloudberry](https://cloudberry.apache.org/), Cloudberry, [Apache Spark](https://spark.apache.org/),
-Spark and the Apache feather logo are either registered trademarks or trademarks of
-[The Apache Software Foundation](https://www.apache.org/) in the United States and/or other countries.
-LibreDB Studio has no affiliation with and is not endorsed by The Apache Software Foundation. All other
-product names are trademarks of their respective owners and are used here only to name the systems
-LibreDB Studio connects to.
-
-RabbitMQ is a trademark of Broadcom, Inc. in the U.S. and other countries.
-LibreDB Studio has no affiliation with and is not endorsed by Broadcom.
-
----
-
-<p align="center">
-  Built for everyone who works with data, wherever it lives or moves.
-</p>
+Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
+All other product names are trademarks of their respective owners; LibreDB Studio is not affiliated with or endorsed by them and names their products only to say which systems it connects to.

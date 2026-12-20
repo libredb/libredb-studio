@@ -57,7 +57,7 @@ Open the app's domain and log in:
 
 ## Environment variables
 
-See the [main README environment table](../../README.md#environment-variables)
+See [`.env.example`](../../.env.example)
 for the full list. The blueprint sets the minimum for a working deploy
 (`ADMIN_EMAIL`/`ADMIN_PASSWORD`, `USER_EMAIL`/`USER_PASSWORD`, `JWT_SECRET`,
 `STORAGE_PROVIDER=sqlite`, `STORAGE_SQLITE_PATH`); optional AI (`LLM_*`) and
