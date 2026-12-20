@@ -21,7 +21,7 @@ A 404 means MCP is off on that Studio, or the configured address is not Studio's
 A redirect to Studio's sign-in page, which a client may report as an HTML answer or an unexpected content type, means the configured address is outside /api, so it is not Studio's MCP address.
 An empty connection list means no connection is opted in for the token's role and none of the user's own is listed: an operator adds `mcp: true` to a seed connection to opt one in, and where that Studio allows it the user ticks Expose to MCP clients on a connection of their own.
 A `tools/list` answered with the JSON-RPC error `-32603`, or a tool answering that the connection configuration could not be read, means Studio cannot read its seed file or the user's connections it stores, and the operator finds the cause in the server log.
-A connection that carries `unavailable` cannot be read by any tool: report its sentence, which says why and what to change, and call no tool on it.
+A connection that carries `unavailable` cannot be read by any tool: report its sentence, which says why, and call no tool on it.
 
 ## Workflow
 
