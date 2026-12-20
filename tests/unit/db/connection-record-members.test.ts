@@ -33,7 +33,6 @@ const LISTED_CONNECTION_MEMBERS: Record<
   true
 > = {
   roles: true,
-  mcp: true,
   literal: true,
   kubernetesSecret: true,
   sharedWithNonAdminRoles: true,
@@ -51,7 +50,7 @@ describe("the names of a stored connection", () => {
     expect(enumOf("connectionRecordMember").filter((member) => fields.has(member))).toEqual([]);
     // Read roots are a member core reads itself, as the agent credential is, and no field.
     expect(enumOf("connectionRecordMember")).toEqual(expect.arrayContaining(["agentUser", "agentReadRoots"]));
-    // The managed payload's two members outside the record type are named too.
+    // The managed payload's member outside the record type is named too, and so is the MCP tick the record carries.
     expect(enumOf("connectionRecordMember")).toEqual(expect.arrayContaining(["roles", "mcp"]));
   });
 

@@ -663,6 +663,8 @@ export default function Studio() {
       // A new local connection must not be merged back into its source seed on reload.
       seedId: undefined,
       managed: false,
+      // A copy starts unexposed: exposing a connection to MCP is a deliberate act on that one connection.
+      mcp: undefined,
     });
     setIsConnectionModalOpen(true);
   }, []);

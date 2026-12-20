@@ -120,6 +120,8 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // seed differing only here reach the same database with the same credentials, so a run may still be
   // started on the seed's id, where the seed's own mode applies.
   readOnly: "cosmetic",
+  // Who may list the connection over MCP, not which database it reaches or as whom.
+  mcp: "cosmetic",
   type: "resolution",
   host: "resolution",
   port: "resolution",

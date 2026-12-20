@@ -1836,6 +1836,7 @@ describe("Studio", () => {
       group: "team",
       agentUser: "agent_ro",
       agentPassword: "fixture_agent",
+      mcp: true,
       ssl: { mode: "verify-full", caCert: "fixture-ca" },
       sshTunnel: {
         enabled: true,
@@ -1863,7 +1864,10 @@ describe("Studio", () => {
       createdAt: copy.createdAt,
       seedId: undefined,
       managed: false,
+      mcp: undefined,
     });
+    // A copy starts unexposed: exposing a connection to MCP is a deliberate act on that one connection.
+    expect(copy.mcp).toBeUndefined();
     expect(copy.createdAt.getTime()).toBeGreaterThan(source.createdAt.getTime());
     expect(copy.ssl).not.toBe(source.ssl);
     expect(copy.sshTunnel).not.toBe(source.sshTunnel);

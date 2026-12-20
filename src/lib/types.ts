@@ -317,6 +317,12 @@ export interface DatabaseConnection {
    * refuses a connection a caller supplies that carries it. The editor never reads it.
    */
   agentReadRoots?: readonly string[];
+  /**
+   * Exposed to MCP clients (#246): set by an operator on a seed connection, and ticked by a user on a connection of their
+   * own in its AI access, where the server lists it to that user's own MCP tokens alone (#3632). Absent is not exposed.
+   * Never carried by a duplicate or an import: exposing is a deliberate act on one connection.
+   */
+  mcp?: boolean;
 }
 
 export interface ForeignKeySchema {
