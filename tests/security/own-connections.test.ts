@@ -12,12 +12,14 @@ import {
   OWN_CONNECTION_NOT_FOUND_MESSAGE,
   OWN_CONNECTIONS_UNREADABLE_MESSAGE,
   ownAgentCredentialSentence,
+  ownAgentFieldNotTextSentence,
   ownConnectionsRefusal,
   ownSecretUnreadableSentence,
 } from "@/lib/own-connections/sentences";
 import * as credentialResolver from "@/lib/seed/credential-resolver";
 import {
   type ConnectionBody,
+  checkOwnConnection,
   OwnConnectionsUnreadableError,
   resolveServedConnection,
   SeedConnectionError,
@@ -388,6 +390,31 @@ describe("the stored resolve of an own: id", () => {
         engine.connection.fields.filter((field) => field !== "connectionString"),
       ),
     );
+  });
+
+  test("an agent user that is not text answers 400 naming it by its AI access label", async () => {
+    await store("ada@example.com", [pg("c1", "ada-db", { agentUser: 7 as never, agentPassword: "ro-pass" })]);
+
+    const error = await refusal({ connectionId: "own:c1" }, session("ada@example.com"));
+
+    expect(error).toBeInstanceOf(SeedConnectionError);
+    expect([error.statusCode, error.message]).toEqual([400, ownAgentFieldNotTextSentence("agentUser")]);
+  });
+
+  test("an agent password that is not text, which the store's write refuses, is refused by the check too", () => {
+    const record = pg("c1", "ada-db", { agentUser: "ro", agentPassword: { value: 1 } as never });
+
+    const error = (() => {
+      try {
+        checkOwnConnection(record, { records: [record], omitted: [] });
+      } catch (thrown) {
+        return thrown as SeedConnectionError;
+      }
+      throw new Error("checked");
+    })();
+
+    expect(error).toBeInstanceOf(SeedConnectionError);
+    expect([error.statusCode, error.message]).toEqual([400, ownAgentFieldNotTextSentence("agentPassword")]);
   });
 
   test("read roots on a stored connection are refused as on an inline one", async () => {

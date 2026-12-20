@@ -17,11 +17,12 @@ import {
   type VisibilityOptions,
   visibleConnectionById,
 } from "@/lib/governance/visible";
-import { type AgentCredentialFields, agentCredentialRefusals } from "@/lib/db/credential-form-rules";
+import { AGENT_FIELDS, type AgentCredentialFields, agentCredentialRefusals } from "@/lib/db/credential-form-rules";
 import {
   OWN_CONNECTION_NOT_FOUND_MESSAGE,
   OWN_CONNECTIONS_UNREADABLE_MESSAGE,
   ownAgentCredentialSentence,
+  ownAgentFieldNotTextSentence,
   ownConnectionsRefusal,
   ownSecretUnreadableSentence,
 } from "@/lib/own-connections/sentences";
@@ -328,12 +329,14 @@ export function ownConnectionOf(record: DatabaseConnection): EngineConnection {
 /**
  * One record of a read, checked as a stored connection: the read roots, the record and its engine and the fields that
  * engine declares with no dialog, by the functions `resolveInlineConnection` calls; then any secret the read could not
- * open, since the connection is never opened with a field missing; then the agent credential under the engine's form,
- * worded for its owner. The result carries the record under its `own:` id, without the members only the operator
- * grants and with `managed: false`, and resolves no reference: a stored value is the text its owner typed.
+ * open, since the connection is never opened with a field missing; then each agent credential field, which is text
+ * where present, and the agent credential under the engine's form, worded for its owner. The result carries the record
+ * under its `own:` id, without the members only the operator grants and with `managed: false`, and resolves no
+ * reference: a stored value is the text its owner typed.
  *
  * @throws {SeedConnectionError} The refusal of the first rule the record breaks: 400 for the read roots, the record, a
- * field only the operator sets or the agent credential; 409 for a secret that did not open.
+ * field only the operator sets, an agent credential field that is not text or the agent credential; 409 for a secret
+ * that did not open.
  * @throws {UnknownProviderError} From `inlineEngineRecord`.
  * @throws {ProviderUnavailableError} From `inlineEngineRecord`.
  */
@@ -345,6 +348,12 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
   // a secret to enter again, never half of a pair to clear.
   const unopened = read.omitted.filter((entry) => entry.id === record.id).map((entry) => entry.path);
   if (unopened.length > 0) throw new SeedConnectionError(ownSecretUnreadableSentence(unopened), 409);
+  for (const field of AGENT_FIELDS) {
+    const value: unknown = record[field];
+    if (value !== undefined && typeof value !== "string") {
+      throw new SeedConnectionError(ownAgentFieldNotTextSentence(field), 400);
+    }
+  }
   const [credential] = agentCredentialRefusals(
     record as unknown as AgentCredentialFields,
     { credential: engine.grants.agentCredential, connection: () => engine.connection },

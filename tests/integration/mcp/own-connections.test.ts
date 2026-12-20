@@ -31,6 +31,7 @@ import {
 import { inspectSchema, InspectSchemaInputSchema } from "@/lib/mcp/tools/inspect-schema";
 import {
   ownAgentCredentialSentence,
+  ownAgentFieldNotTextSentence,
   ownMcpCredentialRequiredSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
@@ -267,6 +268,12 @@ describe("a ticked connection that fails a check is listed with its sentence", (
       },
     ],
     ["unopenable secret", {}, otherSecret, () => ownSecretUnreadableSentence(["password"])],
+    [
+      "agent user not text",
+      { agentUser: 7 as never, agentPassword: "ro-pass" },
+      null,
+      () => ownAgentFieldNotTextSentence("agentUser"),
+    ],
   ];
 
   test.each(cases)("%s", async (_, extra, setup, sentence) => {

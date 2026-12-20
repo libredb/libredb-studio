@@ -72,6 +72,15 @@ const AGENT_FIELD_LABELS: Readonly<Record<AgentCredentialRefusal["field"], strin
 };
 
 /**
+ * The refusal of a stored connection whose agent credential field is present and not text, which no rule of the
+ * engine's form can read, naming the field by its label in the connection dialog's AI access panel.
+ */
+export function ownAgentFieldNotTextSentence(field: "agentUser" | "agentPassword"): string {
+  const label = AGENT_FIELD_LABELS[field];
+  return `The saved ${label} of this connection is not text, so Studio cannot read it. Enter ${label} again in this connection's AI access and save, or clear it.`;
+}
+
+/**
  * The refusal of a stored connection's agent credential under its engine's form, in the owner's words: each rule says
  * what is wrong and ends with what to change, in the connection's AI access where the change is made there.
  * `engineLabel` is the engine's display name; `separateFields` the fields its connection takes besides a connection

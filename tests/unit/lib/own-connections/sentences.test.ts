@@ -4,6 +4,7 @@ import {
   GOVERNANCE_HOLD_SENTENCE,
   MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentCredentialSentence,
+  ownAgentFieldNotTextSentence,
   ownConnectionsRefusal,
   ownConnectionsUnavailableSentence,
   ownMcpCredentialRequiredSentence,
@@ -143,6 +144,17 @@ describe("the MCP sentences of a user's own connections", () => {
   test("an engine that opens only with full file access names the admin and tells its owner to untick", () => {
     expect(ownMcpFileAccessSentence("Acme")).toBe(
       "Acme opens only with full file access, which Studio grants an admin alone, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.",
+    );
+  });
+});
+
+describe("ownAgentFieldNotTextSentence", () => {
+  test("names the field by its AI access label and tells its owner to enter it again or clear it", () => {
+    expect(ownAgentFieldNotTextSentence("agentUser")).toBe(
+      "The saved Agent user of this connection is not text, so Studio cannot read it. Enter Agent user again in this connection's AI access and save, or clear it.",
+    );
+    expect(ownAgentFieldNotTextSentence("agentPassword")).toBe(
+      "The saved Agent password of this connection is not text, so Studio cannot read it. Enter Agent password again in this connection's AI access and save, or clear it.",
     );
   });
 });
