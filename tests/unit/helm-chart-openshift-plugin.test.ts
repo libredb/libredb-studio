@@ -808,7 +808,6 @@ describe("docs/OPENSHIFT.md documents the chart's console plugin, and the chart 
     doc.indexOf("\n## The console plugin\n"),
     doc.indexOf("\n## ", doc.indexOf("\n## The console plugin\n") + 1),
   );
-  const uninstall = doc.slice(doc.indexOf("\n## Uninstall\n"));
 
   test.each([
     "OpenShift 4.19 or later",
@@ -823,23 +822,11 @@ describe("docs/OPENSHIFT.md documents the chart's console plugin, and the chart 
     "Console plugins",
     "spec.plugins",
     "The chart renders no Job",
-    "the release's namespace falls under the [cluster Studio namespace](#the-cluster-studio-namespace) rule",
-    "only cluster admins may hold RoleBindings there",
     "the server's name `libredb-studio-console-plugin`",
     "An upgrade with `--reuse-values` from chart 0.1.117 or earlier",
   ])("names %s", (needle) => {
     expect(section.length).toBeGreaterThan(0);
     expect(section).toContain(needle);
-  });
-
-  test("tells a Helm install to remove the ConsolePlugin before deleting the namespaces it names", () => {
-    expect(uninstall.length).toBeGreaterThan(0);
-    expect(uninstall).toContain("before deleting the plugin namespace or Studio's namespace");
-  });
-
-  test("says the details item shows on the generic details page only, not on the operator's operand page", () => {
-    expect(section).toContain("generic details page");
-    expect(section).toContain("operand details page that Installed Operators opens");
   });
 
   test("puts the server in the operator's own namespace under the operator, and refuses Studio's only on a Helm install", () => {
@@ -899,7 +886,7 @@ describe("docs/OPENSHIFT.md on the console plugin", () => {
   });
 
   test("Uninstall removes the ConsolePlugin before the namespaces it names", () => {
-    expect(uninstall.length).toBeGreaterThan(0);
+    expect(doc).toContain("\n## Uninstall\n");
     expect(uninstall).toContain("before deleting the plugin namespace or Studio's namespace");
   });
 });

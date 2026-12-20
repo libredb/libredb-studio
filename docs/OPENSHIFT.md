@@ -232,7 +232,7 @@ helm install studio libredb/libredb-studio --namespace data -f openshift-values.
 The chart wires the [OAuth client](#the-oauth-client-studios-serviceaccount) on Studio's ServiceAccount, with a token of `openshift.signIn.tokenExpirationSeconds` (600), and writes the `OPENSHIFT_*` [variables](#variables) and the admin target before `extraEnv`.
 It writes no `ADMIN_PASSWORD`, `USER_EMAIL`, `USER_PASSWORD` or `SEED_CACHE_TTL_MS`, so `seedConnections.cacheTTL` is ignored in this mode; `config.sessionTtlSeconds` and `openshift.signIn.reviewCacheSeconds` override the app's 28800 and 15 seconds.
 
-The render fails, naming the value, for every values set the mode cannot run: `openshiftRoute.enabled` off or `openshiftRoute.host` empty (the host is fixed at install time), `serviceAccount.create=false`, `serviceAccount.name=default` or, with discovery on, the exporter's `<fullname>-discovery`, `serviceAccount.automountServiceAccountToken=true`, `replicaCount` above 1 or `autoscaling.enabled` (the users' tokens and the caches live in one process), `config.oidcRoleClaim`, `mcp.enabled`, `agent.enabled=true`, `accessReview.*` (use `openshift.signIn.*`), `secrets.adminPassword` or `secrets.userPassword`, `governance.enabled`, another OAuth redirect in `serviceAccount.annotations`, an `extraVolumes` entry named `openshift-oauth` or an `extraVolumeMounts` entry at `/var/run/secrets/libredb/openshift`, and an effective `image.tag` that is a version at or below 1.1.0 (a tag that is not a version passes).
+The render fails, naming the value, for every values set the mode cannot run: `openshiftRoute.enabled` off or `openshiftRoute.host` empty (the host is fixed at install time), `serviceAccount.create=false`, `serviceAccount.name=default` or, with discovery on, the exporter's `<fullname>-discovery`, `serviceAccount.automountServiceAccountToken=true`, `replicaCount` above 1 or `autoscaling.enabled` (the users' tokens and the caches live in one process), `config.oidcRoleClaim`, `mcp.enabled`, `agent.enabled=true`, `accessReview.enabled`, `accessReview.cacheSeconds` or `accessReview.signIn` (use `openshift.signIn.*`), `secrets.adminPassword` or `secrets.userPassword`, `governance.enabled`, another OAuth redirect in `serviceAccount.annotations`, an `extraVolumes` entry named `openshift-oauth` or an `extraVolumeMounts` entry at `/var/run/secrets/libredb/openshift`, and an effective `image.tag` that is a version at or below 1.1.0 (a tag that is not a version passes).
 An install wired by hand moves to this mode by dropping those `extraVolumes` and `extraVolumeMounts`, the `OPENSHIFT_*`, `KUBERNETES_ACCESS_REVIEW_ADMIN_*` and `NEXT_PUBLIC_AUTH_PROVIDER` entries of `extraEnv`, and the two annotations, in the upgrade that sets `authProvider=openshift`.
 In every mode, an `extraEnv` `NEXT_PUBLIC_AUTH_PROVIDER` naming another mode than `authProvider` fails the render, and so do `OPENSHIFT_OAUTH_CLIENT_ID` and `OPENSHIFT_OAUTH_TOKEN_FILE` outside this mode.
 
@@ -382,7 +382,7 @@ Studio reads the OAuth metadata from `/.well-known/oauth-authorization-server`, 
 Calls to the API server trust only `OPENSHIFT_API_CA_FILE`; the token call to the OAuth route also trusts Node's roots and `NODE_EXTRA_CA_CERTS`.
 No call of this mode goes through a proxy, whatever `HTTPS_PROXY` and `NODE_USE_ENV_PROXY` say.
 
-The server refuses to boot in this mode when a variable above is invalid, the token file is missing, unreadable or empty, the CA file holds no certificate, or any of `ADMIN_PASSWORD`, `USER_PASSWORD`, `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_ROLES`, `OIDC_USER_ROLES` or `OIDC_ROLE_PREFIX` is set, or `LIBREDB_MCP_ENABLED` or `LIBREDB_AGENT_ENABLED` is switched on.
+The server refuses to boot in this mode when a variable above is invalid, the token file is missing, unreadable or empty, the CA file holds no certificate, or any of `ADMIN_PASSWORD`, `USER_PASSWORD`, `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_ROLES`, `OIDC_USER_ROLES`, `OIDC_ROLE_PREFIX` or `OIDC_ALLOWED_EMAIL_DOMAINS` is set, or `LIBREDB_MCP_ENABLED` or `LIBREDB_AGENT_ENABLED` is switched on.
 It also refuses to boot in `local` or `oidc` mode when `OPENSHIFT_OAUTH_CLIENT_ID`, `OPENSHIFT_OAUTH_TOKEN_FILE` or `OPENSHIFT_PUBLIC_URL` is set, because whoever set them meant this mode.
 
 ### Signing in
@@ -438,14 +438,15 @@ In this mode Studio asks the cluster, with the signed-in user's own token and a 
 A discovered database is listed and opened only for a user whose own RBAC allows `get` on its credential Secret, the answer `oc auth can-i get secret/<name> -n <namespace>` gives that user.
 A Studio admin is a user whose own RBAC allows `update` on Studio's Deployment or LibreDBStudio resource, checked again on every request of an admin session.
 A removed RoleBinding takes effect within the 15-second review cache, and an open tab drops the database at its next refresh, every 10 seconds by default; group changes and deleted tokens can take up to the API server's own authentication cache of about two minutes.
-The review is always on in this mode, and setting `KUBERNETES_ACCESS_REVIEW` to `off`, or a variable that configures only the OIDC mode's review, stops the server at boot.
+Studio cannot shorten that cache, so to cut a user off within the review cache, remove the RoleBinding that grants them.
+The review is always on in this mode, and setting `KUBERNETES_ACCESS_REVIEW` to `off`, or setting `KUBERNETES_ACCESS_REVIEW_API_URL`, `KUBERNETES_ACCESS_REVIEW_TOKEN_PATH` or `KUBERNETES_ACCESS_REVIEW_CA_PATH`, which configure only the OIDC mode's review, stops the server at boot.
 [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#on-openshift-openshift-sign-in) has which failures deny, what is logged, and the known limits.
 
 ## Supported database operators
 
 Discovery lists the databases of the operator resource kinds the bundled provider packages declare, named by slug in `discovery.kubernetes.kinds` (`cnpg` alone by default).
 Name every operator kind that runs in a discovered namespace and only those the cluster serves: a kind whose CRD is not served withdraws every discovered namespace.
-[SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#platform-discovery-kubernetes) has the contract per kind, and a provider package's own document what its kind needs.
+[SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#platform-discovery-kubernetes) has the exporter, its rights and what every discovered connection gets, and a provider package's own document what its kind needs.
 
 ## Browsing the cluster with the Kubernetes provider
 

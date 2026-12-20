@@ -37,6 +37,8 @@ helm install libredb libredb/libredb-studio \
   --set secrets.adminPassword=MyAdmin123
 ```
 
+With Terraform, the `helm` provider's `helm_release` resource installs the chart with these values.
+
 ### OCI Registry Install
 
 ```bash
@@ -51,7 +53,8 @@ helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
 `config.storageProvider` decides where connections and settings are kept.
 
 - `local` (default): the browser's localStorage, nothing on the server.
-- `sqlite`: a file on a volume claim the chart creates. SQLite is single-writer, so keep one replica; with it `autoscaling.enabled` is ignored and the install notes warn.
+- `sqlite`: a file on a volume claim the chart creates.
+  SQLite is single-writer, so keep one replica; with it `autoscaling.enabled` is ignored and the install notes warn.
 - `postgres`: the bundled PostgreSQL or an external database.
 
 ```bash
@@ -90,11 +93,12 @@ Changing the key later leaves the saved connections without their passwords ([do
 
 ## Auth Bootstrap (Zero-Config vs Strict)
 
-The chart follows the application's zero-config bootstrap (`config.authBootstrap: ""` writes no `AUTH_BOOTSTRAP`): when `secrets.jwtSecret` or `secrets.adminPassword` is not set, the first start generates it, prints it once to the pod log and stores it in `/app/data/auth-bootstrap.json`.
+The chart follows the application's zero-config bootstrap (`config.authBootstrap: ""` writes no `AUTH_BOOTSTRAP`): when `secrets.jwtSecret` or `secrets.adminPassword` is not set, the first start generates it and stores it in `/app/data/auth-bootstrap.json`, and prints a generated admin password once to the pod log.
 Values you set always win; only missing ones are generated.
 
 - The default install is admin-only: the non-admin account exists only when `secrets.userPassword` is set.
-- Without persistence `/app/data` is an emptyDir, so generated credentials survive a container restart but not a recreated pod. Set `persistence.enabled=true` or your own secrets for stable ones.
+- Without persistence `/app/data` is an emptyDir, so generated credentials survive a container restart but not a recreated pod.
+  Set `persistence.enabled=true` or your own secrets for stable ones.
 - The credentials appear in the pod log once; with central log collection prefer explicit secrets or strict mode.
 - Each pod would generate its own JWT secret, so the chart refuses `replicaCount` above 1 or `autoscaling.enabled` unless `secrets.jwtSecret` or `secrets.existingSecret` is set.
 
@@ -118,7 +122,7 @@ kubectl exec deploy/libredb-libredb-studio -- cat /app/data/auth-bootstrap.json
 ```
 
 `kubectl logs deployment/...` picks one pod, so with more than one replica name the pod that started first (`kubectl get pods --sort-by=.status.startTime`).
-Deleting `auth-bootstrap.json` makes the next start generate a fresh set, and `LIBREDB_NO_BANNER=1` suppresses the banner.
+Deleting `auth-bootstrap.json` makes the next start generate a fresh set.
 
 ### Serving over plain HTTP (LAN or home server)
 
@@ -210,7 +214,8 @@ There is no switch to turn the agent on: the app derives whether it can run from
 The chart writes `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, inside the volume mounted on `/app/data` in every render, so the ledger is writable under `readOnlyRootFilesystem`; an `extraEnv` entry moves it ([Overriding a variable the chart writes](#overriding-a-variable-the-chart-writes)).
 `GET /api/agent/config` says which condition failed when the agent cannot run.
 
-- `agent.enabled=false` writes `LIBREDB_AGENT_ENABLED=false`, the way to keep AI and have no agent; unset writes nothing, and `true` cannot supply a model. An install that already sets `secrets.llmApiKey` has an agent after an upgrade unless it sets `agent.enabled=false`.
+- `agent.enabled=false` writes `LIBREDB_AGENT_ENABLED=false`, the way to keep AI and have no agent; unset writes nothing, and `true` cannot supply a model.
+  An install that already sets `secrets.llmApiKey` has an agent after an upgrade unless it sets `agent.enabled=false`.
 - `agent.threadContext=false` writes `LIBREDB_AGENT_THREAD_CONTEXT=false`, so no run is told about the earlier runs of its conversation.
 - Run history lives in the ledger, so with `persistence.enabled=false` it is on an emptyDir and goes with the pod; set `persistence.enabled=true` to keep it.
 
@@ -309,6 +314,8 @@ helm install libredb libredb/libredb-studio \
 `config.bindAddress` overrules the container: `"::"` forces a dual-stack listener and `"0.0.0.0"` pins IPv4.
 Do not pin IPv4 behind a dual-stack Service: the Service's IPv6 address then refuses connections while the pod reports ready, and the install notes warn about it.
 `service.ipFamilies` sets the family order and needs a dual-stack `service.ipFamilyPolicy`; its first entry is the primary family and cannot change on a live Service, and `RequireDualStack` fails on a single-stack cluster.
+A `PreferDualStack` Service is not upgraded when the cluster later gains dual-stack, and dropping the second family again needs `service.ipFamilyPolicy=SingleStack` in the same upgrade.
+With `service.type: LoadBalancer` these values govern the cluster IPs only; whether the external address is dual-stack is up to the cloud's load-balancer controller.
 
 ## Rate Limiting Across Replicas
 

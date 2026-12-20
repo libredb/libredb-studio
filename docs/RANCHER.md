@@ -185,7 +185,7 @@ The link is always https, so serve TLS for that host, through `ingress.tls` or i
 `rancher.navLink.iconSrc` takes an https URL or a `data:image/` URI, and the link's `app.kubernetes.io/name` label stays `libredb-studio`, by which the LibreDB Rancher extension finds it.
 
 **Access review.** `accessReview.enabled` turns the review on, names Studio's Deployment as the admin target, and grants Studio's ServiceAccount `create` on `subjectaccessreviews` through a ClusterRole and binding, with a projected token of that account mounted read-only.
-`accessReview.cacheSeconds` (0 to 60), `accessReview.signIn` and `accessReview.tokenExpirationSeconds` (600 to 86400) are written only when set.
+`accessReview.cacheSeconds` (0 to 60) and `accessReview.signIn` are written only when set, and `accessReview.tokenExpirationSeconds` (600 to 86400) sets the projected token's lifetime, 3600 seconds by default.
 Admin then comes only from the review, so no password account is created.
 The render fails, naming the value, beside a setting the review cannot run with: another `authProvider`, `config.oidcRoleClaim`, `mcp.enabled`, `agent.enabled=true`, `governance.enabled`, a local password, or `config.sessionTtlSeconds` unset or above 900.
 With `networkPolicy.enabled` the review also opens egress on 6443; another API server port goes in `networkPolicy.additionalEgress`.
@@ -205,7 +205,8 @@ On community Rancher v2.15.2 with an imported K3s v1.35.5 cluster, CloudNativePG
 - With a live Rancher session, Studio signs in without a form, and a link that names a database keeps it through Rancher's sign-in page.
 - The administrator and the cluster owner sign in as Studio admins; a project member signs in as a user and sees only the database of the project they may read; a Rancher user with no role in the cluster is refused.
 - Compared with Rancher's own answers for local users, the review never allowed more; it denied only Secrets that Rancher grants through `system:authenticated` or `system:cattle:authenticated` alone (see Limits).
-- A Rancher role removed or granted reached the cluster within about a second. By design Studio then follows within the review cache lifetime (`accessReview.cacheSeconds`, 30 when unset), and an open tab's list within that plus the list refresh (`seedConnections.cacheTTL`); scenario R5 of the E2E task measures it.
+- A Rancher role removed or granted reached the cluster within about a second.
+  By design Studio then follows within the review cache lifetime (`accessReview.cacheSeconds`, 30 when unset), and an open tab's list within that plus the list refresh (`seedConnections.cacheTTL`); scenario R5 of the E2E task measures it.
   A loaded Rancher or many clusters can be slower, so the bound is Rancher's own propagation plus those two times.
 - A changed export Secret reached Studio's pod in 41 to 85 seconds, the kubelet's sync delay, so a new database appears within the exporter's interval plus that delay.
 - Signing out of Rancher does not end a Studio session; it lasts until the session lifetime, at most 900 seconds with the review on, after which Studio sends the browser back to Rancher.

@@ -37,7 +37,8 @@ Under `governance.enabled` the chart moves the default readiness path to `/api/r
 ### 3. Storage Modes
 
 - **local** (default): the browser's localStorage only, no server-side persistence.
-- **sqlite**: the chart creates a volume claim. SQLite is single-writer, so the HPA is not rendered with it, and the install notes warn.
+- **sqlite**: the chart creates a volume claim.
+  SQLite is single-writer, so the HPA is not rendered with it, and the install notes warn.
 - **postgres**: `postgresql.enabled=true` deploys the Bitnami subchart and writes `STORAGE_POSTGRES_URL` for it, or `secrets.storagePostgresUrl` names an external database.
 
 `postgresql.enabled` with `config.storageProvider` left at `local` makes the effective provider `postgres` (`_helpers.tpl`), so enabling the subchart is enough.
@@ -110,8 +111,11 @@ Credentials the seed file references resolve from the environment or Vault at ru
 The agent has no on-switch: the app derives whether it can run from a configured model and a writable ledger ([AGENT.md](AGENT.md)), so the chart writes as little as it can.
 
 - `agent.enabled` unset writes no `LIBREDB_AGENT_ENABLED`; `false` writes the off-switch, quoted because `EnvVar.value` is a string.
-- The chart writes `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, inside the volume mounted on `/app/data` in every render, so an install pinned to an older `image.tag` whose Dockerfile lacks that default still gets a writable ledger under `readOnlyRootFilesystem`. `tests/unit/helm-chart-agent.test.ts` holds the two copies equal; the chart writes it before `extraEnv`, so an operator can move it.
-- A release where an agent could run and more than one replica is asked for fails the render, because the default ledger takes file locks on each pod's own `/app/data`, and the one backend that lifts that (`@workflow/world-postgres`) is not in the published image. "Could run" means an inline `secrets.llmApiKey`, `config.llmProvider` set to a key-optional provider (`ollama`, `custom`), or `agent.enabled=true`, so a multi-replica install with no AI keeps rendering. The guard cannot read `secrets.existingSecret`, `extraEnvFrom` or `extraEnv`, and the chart README and the helper's comment say so.
+- The chart writes `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, inside the volume mounted on `/app/data` in every render, so an install pinned to an older `image.tag` whose Dockerfile lacks that default still gets a writable ledger under `readOnlyRootFilesystem`.
+  `tests/unit/helm-chart-agent.test.ts` holds the two copies equal; the chart writes it before `extraEnv`, so an operator can move it.
+- A release where an agent could run and more than one replica is asked for fails the render, because the default ledger takes file locks on each pod's own `/app/data`, and the one backend that lifts that (`@workflow/world-postgres`) is not in the published image.
+  "Could run" means an inline `secrets.llmApiKey`, `config.llmProvider` set to a key-optional provider (`ollama`, `custom`), or `agent.enabled=true`, so a multi-replica install with no AI keeps rendering.
+  The guard cannot read `secrets.existingSecret`, `extraEnvFrom` or `extraEnv`, and the chart README and the helper's comment say so.
 - Run history lives in that ledger, so with `persistence.enabled=false` it goes with the pod; `values.yaml`, the chart README and `NOTES.txt` say so.
 
 ### 10. MCP Server

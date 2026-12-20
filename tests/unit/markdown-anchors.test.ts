@@ -41,7 +41,7 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
       "a-named-schema-storage_postgres_schema",
     ],
     ["a code span with an asterisk (docs/STORAGE.md)", "### Why Not `NEXT_PUBLIC_*`?", "why-not-next_public_"],
-    ["an intraword underscore (docs/HELM_CHART.md)", "### Terraform (helm_release)", "terraform-helm_release"],
+    ["an intraword underscore", "### Terraform (helm_release)", "terraform-helm_release"],
     [
       "quotes and a colon (docs/STORAGE.md)",
       '### Store Outage: 503 "ACCOUNT_STORE_UNAVAILABLE"',
