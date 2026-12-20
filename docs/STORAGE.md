@@ -2344,7 +2344,7 @@ Every row in `user_storage` is scoped by `user_id`:
 
 While `LIBREDB_AI_ON_USER_CONNECTIONS` is on, the server opens a user's stored connection on that user's behalf on any route that names it by its id `own:<id>` ([AGENT.md](./AGENT.md), [MCP.md](./MCP.md#a-users-own-connections)).
 Agent, Plan and MCP name it that way; the editor does not, and keeps sending the connection record from the browser.
-It reads the row of the owner key derived from the verified session, MCP token or run, never from the request, so no one, an admin included, opens another user's connection.
+The server reads the row of the owner key derived from the verified session, MCP token or run, never from the request, so no one, an admin included, opens another user's connection.
 The record is checked as a connection a request supplies is, and opened without the members only the operator's seed file grants.
 A secret the read left out (see [Where a sealed value opens](#where-a-sealed-value-opens)) refuses the connection with a sentence naming the field, so it is never opened with a field missing: the owner enters that field again in the connection dialog and saves.
 
