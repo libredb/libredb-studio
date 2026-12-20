@@ -9,6 +9,7 @@ import {
   candidateVerdicts,
   candidateVersion,
   controlVerdicts,
+  globalStorageDataDirectory,
   ignoredEntries,
   inheritedVariableVerdicts,
   lastTrailLine,
@@ -586,6 +587,16 @@ describe("upgrade-check", () => {
     describe("the state directory's identity files (S1)", () => {
       const [certificate, key] = STATE_DIRECTORY_IDENTITY;
       const before = { [certificate]: "c1", [key]: "k1", [join("opcua-pki", "mutex")]: "m" };
+
+      it("reads both versions' identity in data under the extension's global storage, named by the lower-case id", () => {
+        assert.equal(
+          globalStorageDataDirectory(
+            { userData: "/run/user-data", extensions: "/run/extensions" },
+            "LibreDB.libredb-studio",
+          ),
+          join("/run/user-data", "User", "globalStorage", "libredb.libredb-studio", "data"),
+        );
+      });
 
       it("names the client certificate and key the OPC UA library generates under the state directory", () => {
         assert.deepEqual(STATE_DIRECTORY_IDENTITY, [

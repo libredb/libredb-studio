@@ -27,7 +27,9 @@
 //                      the profile is at fault and the run stops;
 //   candidate          the packed candidate's first activation: the checks of `candidateVerdicts`, and the state
 //                      directory seed's walk, after which the identity files that seed's provider generated in the
-//                      published version must be in the candidate's data directory (`stateIdentityVerdict`, S1);
+//                      published version must be unchanged in the data directory under the extension's global storage,
+//                      which the published version's backend wrote them to and the candidate's reads
+//                      (`globalStorageDataDirectory`, `stateIdentityVerdict`, S1);
 //   candidate-again    a second start: the same checks;
 //   inherited-variable one more start with LIBREDB_BUNDLED_PROVIDERS_DIR in VS Code's environment (`inheritedVariableVerdicts`).
 // The listings of the provider state directories, in the version folders and the global storage, are recorded; the Results
@@ -487,10 +489,20 @@ export function unchangedFilesVerdict(before, after) {
 }
 
 /**
+ * The backend's data directory of the extension `id` in the profile `dirs`: data under the extension's global storage,
+ * which VS Code names by the lower-case id. The host has forked its backend with it since #3439, so 0.6.0, the first
+ * published version with that change, and every later one write the state directory seed's identity there, and the
+ * extension folder's own data stays empty.
+ */
+export function globalStorageDataDirectory(dirs, id) {
+  return join(dirs.userData, "User", "globalStorage", id.toLowerCase(), "data");
+}
+
+/**
  * S1: the candidate's data directory holds each of `files`, the identity files the state directory seed's provider
  * generated in the published version (`STATE_DIRECTORY_IDENTITY` in test/upgrade/seeds.mjs), by SHA-256, so a server
  * that trusted the published version's client certificate still trusts the candidate. `before` and `after` are
- * `listing`s of the two data directories.
+ * `listing`s of the data directory before the update and after the candidate's test.
  */
 export function stateIdentityVerdict(files, before, after) {
   const check = "the state directory's identity files are kept";
@@ -758,7 +770,11 @@ async function upgrade(fromVsix) {
       "keybindings.json": sha256(readFileSync(userFile("keybindings.json"))),
     });
     const before = userFiles();
-    report.recorded.stateDirectory = { beforeUpdate: listing(join(publishedFolder, "data")) };
+    const dataDirectory = globalStorageDataDirectory(dirs, id);
+    report.recorded.stateDirectory = {
+      beforeUpdate: listing(dataDirectory),
+      publishedFolderBeforeUpdate: listing(join(publishedFolder, "data")),
+    };
 
     // 8. The candidate, installed with the CLI into the same profile.
     install(candidate, version);
@@ -797,12 +813,10 @@ async function upgrade(fromVsix) {
       "not exercised: neither published-version phase opens the Results view, so the published version saves no view state for the candidate to read";
     const first = await phase("candidate", candidateFolder, { ...candidatePlan, walks: [stateWalk] });
     report.recorded.stateDirectory.extensionsDirAtActivation = first.extensionsDirAtActivation;
-    // The candidate's data directory is data under its global storage, which VS Code names by the lower-case id.
-    const candidateData = join(dirs.userData, "User", "globalStorage", id.toLowerCase(), "data");
     report.recorded.stateDirectory.afterCandidateTest = {
       published: listing(join(publishedFolder, "data")),
       candidate: listing(join(candidateFolder, "data")),
-      candidateGlobalStorage: listing(candidateData),
+      candidateGlobalStorage: listing(dataDirectory),
     };
     report.recorded.startToReadyMs = { candidate: startToReadyMs(first.log) };
     report.verdicts.push(
@@ -812,7 +826,7 @@ async function upgrade(fromVsix) {
         stateIdentityVerdict(
           STATE_DIRECTORY_IDENTITY,
           report.recorded.stateDirectory.beforeUpdate,
-          listing(candidateData),
+          listing(dataDirectory),
         ),
       ].map((each) => ({
         phase: "candidate",
