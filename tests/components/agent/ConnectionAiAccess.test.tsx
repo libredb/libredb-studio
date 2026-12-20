@@ -16,6 +16,7 @@ import {
   ownAgentCredentialSentence,
   ownConnectionsUnavailableSentence,
   ownEngineLimitSentences,
+  ownAgentFieldNotTextSentence,
   ownNoAgentCredentialSentence,
   SEED_CONNECTION_AI_ACCESS_SENTENCE,
 } from "@/lib/own-connections/sentences";
@@ -221,6 +222,23 @@ describe("ConnectionAiAccess", () => {
       `${LABEL} signs in with this connection's user beside the agent's secret, which has no read-only form. Remove the user from this connection, or clear Agent secret in this connection's AI access.`,
     );
   });
+
+  test.each(["pair", "dedicated-pair"] as const)(
+    "a stored %s agent user that is not text is named as the server names it, and can be entered again",
+    (form) => {
+      renderOpen({
+        edit: { ...OWN, agentUser: 7 as unknown as string, agentPassword: ["x", "y"].join("-") },
+        catalog: catalogWith({ agentCredential: { form, supersededBy: [] } }),
+      });
+      expect(screen.getByTestId("connection-ai-access-refusal-agentUser").textContent).toBe(
+        ownAgentFieldNotTextSentence("agentUser", form),
+      );
+      expect(screen.queryByTestId("connection-ai-access-refusal-agentPassword")).toBeNull();
+      fireEvent.change(screen.getByLabelText("Agent user"), { target: { value: "reader" } });
+      expect(latestForm?.agentUser).toBe("reader");
+      expect(screen.queryByTestId("connection-ai-access-refusal-agentUser")).toBeNull();
+    },
+  );
 
   test("ticking Expose to MCP clients sets the form's mcp", () => {
     renderOpen();

@@ -18,6 +18,7 @@ import {
   agentFieldLabel,
   OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentCredentialSentence,
+  ownAgentFieldNotTextSentence,
   ownConnectionsUnavailableSentence,
   ownEngineLimitSentences,
   ownNoAgentCredentialSentence,
@@ -129,12 +130,18 @@ function OwnConnectionAiAccess({
   const label = engine.client.displayName;
   const credential = engine.grants.agentCredential;
   const limits = ownEngineLimitSentences(label, engine.grants);
-  // Checked on the connection a save would write, the record the server refuses by the same rule.
-  const refusals = agentCredentialRefusals(
-    form.buildConnection() as unknown as AgentCredentialFields,
-    { credential, connection: () => engine.client.connection },
-    () => false,
-  );
+  // Checked on the connection a save would write, by the server's rules in its order: an agent field that is not text
+  // (a stored value the dialog did not write) first, and the engine's form only on a record whose fields are all text.
+  const record: Record<string, unknown> = { ...form.buildConnection() };
+  const notText = AGENT_FIELDS.filter((field) => record[field] !== undefined && typeof record[field] !== "string");
+  const refusals =
+    notText.length > 0
+      ? []
+      : agentCredentialRefusals(
+          record as unknown as AgentCredentialFields,
+          { credential, connection: () => engine.client.connection },
+          () => false,
+        );
   const separate = engine.client.connection.fields.filter((field) => field !== "connectionString");
   const credentialForm = credential?.form ?? null;
   const sentence = (refusal: AgentCredentialRefusal) =>
@@ -174,6 +181,11 @@ function OwnConnectionAiAccess({
             autoCapitalize="off"
             className="h-9 bg-panel border-hairline focus:border-brand-tint/50 text-xs"
           />
+          {notText.includes(field) && (
+            <p data-testid={`connection-ai-access-refusal-${field}`} role="alert" className="text-xs text-warning">
+              {ownAgentFieldNotTextSentence(field, credentialForm)}
+            </p>
+          )}
           <Refusals field={field} refusals={refusals} sentence={sentence} />
         </div>
       ))}
