@@ -314,6 +314,17 @@ export async function readOwnConnections(
 const OPERATOR_MEMBERS = ["roles", "seedId", "literal", "kubernetesSecret", "sharedWithNonAdminRoles", "access"];
 
 /**
+ * A stored record as a user's own connection: under its `own:` id, without the members only the operator grants and
+ * with `managed: false`. The MCP listing gives a record that fails `checkOwnConnection` this shape too, so a refused
+ * record carries no operator trust either.
+ */
+export function ownConnectionOf(record: DatabaseConnection): EngineConnection {
+  const connection: Record<string, unknown> = { ...record, id: ownConnectionId(record.id), managed: false };
+  for (const member of OPERATOR_MEMBERS) delete connection[member];
+  return connection as unknown as EngineConnection;
+}
+
+/**
  * One record of a read, checked as a stored connection: the read roots, the record and its engine and the fields that
  * engine declares with no dialog, by the functions `resolveInlineConnection` calls; then any secret the read could not
  * open, since the connection is never opened with a field missing; then the agent credential under the engine's form,
@@ -342,9 +353,7 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
     const separate = engine.connection.fields.filter((field) => field !== "connectionString");
     throw new SeedConnectionError(ownAgentCredentialSentence(credential, engine.displayName, separate), 400);
   }
-  const connection: Record<string, unknown> = { ...record, id: ownConnectionId(record.id), managed: false };
-  for (const member of OPERATOR_MEMBERS) delete connection[member];
-  return { connection: connection as unknown as EngineConnection, engine };
+  return { connection: ownConnectionOf(record), engine };
 }
 
 /**

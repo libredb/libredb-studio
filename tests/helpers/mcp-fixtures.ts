@@ -13,6 +13,8 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { clearProviderCache } from "@/lib/db/factory";
 import { type ProviderTextScrub, providerTextScrub } from "@/lib/db/operations/provider-text";
+import { mcpConnectionUnavailable } from "@/lib/mcp/availability";
+import type { McpCaller, McpListedConnection } from "@/lib/mcp/context";
 import type { ManagedConnection } from "@/lib/seed";
 import { resetCache } from "@/lib/seed";
 
@@ -196,6 +198,14 @@ export async function resetMcpTestState(): Promise<void> {
  * A fake MCP context's `textScrub`: the scrub of the listed connection, which is what the real one answers for a
  * connection with no Vault reference.
  */
-export async function fakeTextScrub(listed: ManagedConnection): Promise<ProviderTextScrub> {
+export async function fakeTextScrub(listed: McpListedConnection): Promise<ProviderTextScrub> {
   return providerTextScrub(listed, "profiled");
+}
+
+/**
+ * A fake MCP context's `unavailable` for `caller`: a seed's sentence, which is what the real one answers for every
+ * connection a fake lists.
+ */
+export function fakeUnavailable(caller: McpCaller): (connection: ManagedConnection) => string | null {
+  return (connection) => mcpConnectionUnavailable(caller, connection);
 }

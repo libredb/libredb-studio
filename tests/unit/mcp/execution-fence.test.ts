@@ -18,6 +18,7 @@ import { admitSessionPackages, setHooks } from "../../helpers/package-session-fi
 import { STATEMENT_ROW_ENGINE, statementRowCatalog } from "../../helpers/package-statement-row";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { runArmStatement } from "../../helpers/run-arm-statement";
+import { fakeUnavailable } from "../../helpers/mcp-fixtures";
 
 /** The package engine of the served case: its own declared language, its row reviewing no grammar. */
 const FENCE_ENGINE = "acmefencelang";
@@ -118,6 +119,7 @@ describe("a provider package's engine whose row reviews no grammar", () => {
       } as unknown as ManagedConnection;
       const context = {
         caller: { username: "alice", role: "admin" },
+        unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
         resolve: async () => connection,
       } as unknown as McpConnectionContext;
       const result = await runArmStatement(

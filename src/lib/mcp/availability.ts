@@ -1,8 +1,14 @@
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { servedEngineRecord, servedEngineRefusal } from "@/lib/db/server-catalog";
+import {
+  ownMcpCredentialRequiredSentence,
+  ownMcpFileAccessSentence,
+  ownMcpNotOfferedSentence,
+  ownReadRootsSentence,
+} from "@/lib/own-connections/sentences";
 import type { ManagedConnection } from "@/lib/seed";
-import type { McpCaller } from "./context";
+import type { McpCaller, OwnMcpConnection } from "./context";
 
 /**
  * Whether any MCP open of a listed connection can succeed for its caller (#2252, part 2).
@@ -53,4 +59,22 @@ export function mcpConnectionUnavailable(
   if (!grants.exposable) return MCP_ENGINE_NOT_OFFERED_TEXT;
   if (grants.deniedFileAccessRefusal === null) return null;
   return editorExecutionContext(caller, connection).allowExternalFileAccess ? null : MCP_CONNECTION_UNAVAILABLE_TEXT;
+}
+
+/**
+ * Whether any MCP open of a user's own ticked connection (#3632) that passed the stored resolve's checks can succeed
+ * for its owner, read from its engine record's grants as `mcpConnectionUnavailable` reads a seed's, and worded for the
+ * owner, who changes the connection, never for an operator: an engine no MCP client is offered; one read only beneath
+ * read roots, which only a seed declares; one read only under an agent credential, where the connection sets no agent
+ * field; and one that opens only with file access the owner's role is not granted (`editorExecutionContext`). The
+ * engine is named by its record's display name. Otherwise null.
+ */
+export function ownMcpConnectionUnavailable(caller: McpCaller, connection: OwnMcpConnection): string | null {
+  const { grants, displayName } = servedEngineRecord(connection.type);
+  if (!grants.exposable) return ownMcpNotOfferedSentence(displayName);
+  if (grants.readRootsRequired) return ownReadRootsSentence(displayName);
+  if (grants.agentCredentialRequired && connection.agentUser === undefined && connection.agentPassword === undefined)
+    return ownMcpCredentialRequiredSentence(displayName);
+  if (grants.deniedFileAccessRefusal === null) return null;
+  return editorExecutionContext(caller, connection).allowExternalFileAccess ? null : ownMcpFileAccessSentence(displayName);
 }
