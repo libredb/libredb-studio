@@ -1219,6 +1219,43 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.message).toBe("Connection refused");
   });
 
+  // A user's own connection keeps its MCP tick in its stored record. No box of this form draws it, so an edit saves
+  // it as loaded: dropping it would take the connection out of its owner's MCP listing without a word.
+  test("an edit keeps a user's own connection's MCP tick as loaded", async () => {
+    const own: DatabaseConnection = {
+      id: "own-ticked",
+      name: "Ticked",
+      type: "postgres",
+      host: "ticked.example.com",
+      port: 5432,
+      user: "pgadmin",
+      password: "pgpass",
+      database: "tickeddb",
+      mcp: true,
+      createdAt: new Date(0),
+    };
+    const onConnect = mock((_connection: DatabaseConnection) => {});
+    const { result } = renderHook(() =>
+      useConnectionForm({
+        ...defaultProps,
+        editConnection: own,
+        onConnect,
+        onTestConnection: async () => ({ success: true }),
+      }),
+    );
+
+    act(() => {
+      result.current.setName("Ticked again");
+    });
+    await act(async () => {
+      await result.current.handleConnect();
+    });
+
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    const saved = onConnect.mock.calls[0][0];
+    expect([saved.name, saved.mcp]).toEqual(["Ticked again", true]);
+  });
+
   /*
     An edit must not silently drop what this form does not show.
 
