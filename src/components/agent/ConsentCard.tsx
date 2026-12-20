@@ -13,8 +13,7 @@ import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { cn } from "@/lib/utils";
 
 /**
- * The consent step (see the "Auto-execute: when the run runs the answer in your editor"
- * section of `docs/AGENT_GUIDE.md`, and its "Three things about that step" discussion),
+ * The consent step (see the "Auto-execute" section of `docs/AGENT_GUIDE.md`),
  * lifted out of `AgentRail.tsx` unchanged in what it decides.
  *
  * It replaced the pre-start checkbox entirely. That checkbox rendered wherever the workflow
