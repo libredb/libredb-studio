@@ -1316,6 +1316,24 @@ describe("AgentRail", () => {
       expect(view.queryByTestId("agent-storage-flush-error")).toBeNull();
     });
 
+    // The error is about the copy of the connection it was flushed for: another connection selected has none.
+    test("a failed flush's error goes when another connection is selected", async () => {
+      const failure = "The storage server could not save the change. It is retried.";
+      const flushStorage = mock(async (): Promise<StorageFlushResult> => ({ ok: false, error: failure }));
+      mockAgentFetch([STARTED_LINE]);
+      const view = render(<AgentRail {...OWN_PROPS} flushStorage={flushStorage} />);
+
+      fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "why is checkout slow" } });
+      await act(async () => {
+        fireEvent.click(view.getByTestId("agent-start"));
+      });
+      expect(view.getByTestId("agent-storage-flush-error").textContent).toBe(failure);
+
+      view.rerender(<AgentRail {...DEFAULT_PROPS} flushStorage={flushStorage} />);
+
+      expect(view.queryByTestId("agent-storage-flush-error")).toBeNull();
+    });
+
     test("a start on an operator's connection does not flush storage", async () => {
       const flushStorage = mock(async (): Promise<StorageFlushResult> => ({ ok: true }));
       const fetchMock = mockAgentFetch([STARTED_LINE]);

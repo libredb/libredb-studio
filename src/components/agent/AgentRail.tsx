@@ -880,6 +880,13 @@ export const AgentRail = React.memo(function AgentRail({
   /** A start on a user's own connection waits for its storage flush; the error of the last one that failed. */
   const [flushing, setFlushing] = useState(false);
   const [flushError, setFlushError] = useState<string | null>(null);
+  // The error is about the copy of the connection it was flushed for, so it goes when another one is selected; adjusted
+  // during render against the connection last seen, as the box below is against the run it was emptied for.
+  const [flushErrorConnection, setFlushErrorConnection] = useState(connectionId);
+  if (connectionId !== flushErrorConnection) {
+    setFlushErrorConnection(connectionId);
+    setFlushError(null);
+  }
   /**
    * A start that is decided but not made, waiting on the one consent this surface asks
    * for. Null in every other state, so the consent step exists exactly while a start is
@@ -1418,10 +1425,13 @@ export const AgentRail = React.memo(function AgentRail({
     setFlushError(null);
     if (!isOwnConnectionId(onConnection)) return true;
     setFlushing(true);
-    const flushed = await flushStorage();
-    setFlushing(false);
-    if (!flushed.ok) setFlushError(flushed.error);
-    return flushed.ok;
+    try {
+      const flushed = await flushStorage();
+      if (!flushed.ok) setFlushError(flushed.error);
+      return flushed.ok;
+    } finally {
+      setFlushing(false);
+    }
   };
 
   const handleStart = async (): Promise<void> => {
