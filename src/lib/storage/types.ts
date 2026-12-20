@@ -2,6 +2,7 @@ import type { DatabaseConnection, QueryHistoryItem, SavedQuery, SchemaSnapshot, 
 import type { AuditEvent } from "../audit";
 import type { MaskingConfig } from "../data-masking";
 import type { ThresholdConfig } from "../monitoring-thresholds";
+import type { ConnectionReadResult } from "./connection-secrets";
 
 /**
  * All persistable collections and their data types.
@@ -168,6 +169,12 @@ export interface SealableStorageProvider extends ServerStorageProvider {
  * another owner, since every sealed credential is bound to the owner it is stored under (./envelope-binding.ts).
  */
 export interface SealedStorageProvider extends ServerStorageProvider {
+  /**
+   * The owner's connections opened, and every secret left out with its reason, reported to the log as `getCollection`
+   * does; `{ connections: [], omitted: [] }` for an owner with no row. A reader that opens a connection on the owner's
+   * behalf reads this, so a secret that does not open refuses the connection instead of opening it without the field.
+   */
+  readConnections(userId: string): Promise<ConnectionReadResult>;
   /**
    * File every `user_storage` row of `move.legacyKey` under `move.subject`'s key, its credentials sealed again for that
    * key, in one transaction: the claim becomes `moved` and every undecided claim of another subject on the key becomes
