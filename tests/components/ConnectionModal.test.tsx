@@ -1501,6 +1501,28 @@ describe("ConnectionModal", () => {
     expect(mockSetTestResult).toHaveBeenCalledWith(null);
   });
 
+  // #3632: the AI access panel is the standalone shell's, handed in; the dialog draws it after the SSL / TLS and SSH
+  // panels and outside their file-engine condition.
+  test("the panel a shell passes is drawn for a network and a file engine alike", () => {
+    const edited = { id: "own-pg", name: "Own", type: "postgres", createdAt: new Date(0) };
+    const aiAccessPanel = mock((form: { readonly type: string | null }, editing: { readonly id: string } | null) =>
+      React.createElement("div", { "data-testid": "shell-ai-access" }, `${form.type} ${editing?.id ?? "new"}`),
+    );
+    for (const type of ["postgres", "sqlite"]) {
+      mockFormOverrides = { type };
+      const { getByTestId, unmount } = render(
+        React.createElement(ConnectionModal, createDefaultProps({ aiAccessPanel, editConnection: edited })),
+      );
+      expect(getByTestId("shell-ai-access").textContent).toBe(`${type} own-pg`);
+      unmount();
+    }
+  });
+
+  test("a shell that passes no panel draws none", () => {
+    const { queryByTestId } = render(React.createElement(ConnectionModal, createDefaultProps()));
+    expect(queryByTestId("shell-ai-access")).toBeNull();
+  });
+
   // ── 32. SQLite type renders the file path input and its onChange updates database ──
 
   test("SQLite type renders Database File Path input and updates on change", () => {

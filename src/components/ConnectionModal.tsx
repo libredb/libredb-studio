@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,7 @@ import {
   describedByHint,
 } from "@/components/ConnectionFieldControl";
 import { motion, AnimatePresence } from "framer-motion";
-import { CONNECTION_FORM_DEFAULTS, useConnectionForm } from "@/hooks/use-connection-form";
+import { CONNECTION_FORM_DEFAULTS, type ConnectionForm, useConnectionForm } from "@/hooks/use-connection-form";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
@@ -61,9 +61,6 @@ import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 
 /** The heading of each location's group in the engine picker, where its declaration places an engine. */
 const LOCATION_HEADINGS: Readonly<Record<EngineLocation, string>> = { external: "External", embedded: "Embedded" };
-
-/** The connection form the dialog draws: the form hook's answer. */
-type ConnectionForm = ReturnType<typeof useConnectionForm>;
 
 /**
  * What each SSL mode actually does, in the panel where it is chosen.
@@ -151,6 +148,20 @@ export interface ConnectionModalProps {
   onReadConnectionPaste?: (type: string, text: string) => Promise<ServerPasteAnswer>;
 }
 
+/**
+ * The dialog's props in Studio's own pages: the published props and the AI access panel (#3632). The published
+ * `ConnectionModal` (src/workspace/library-components.tsx) declares `ConnectionModalProps` alone and hands no panel, so
+ * the package's declarations carry neither the member nor the form it is handed.
+ */
+export interface StudioConnectionModalProps extends ConnectionModalProps {
+  /**
+   * The AI access panel the standalone app draws for the chosen engine, handed the form and the connection being
+   * edited: drawn after the SSL / TLS and SSH panels, for every engine. Only the app's shell
+   * (src/components/studio/StudioOverlays.tsx) passes one.
+   */
+  aiAccessPanel?: (form: ConnectionForm, editConnection: DatabaseConnection | null) => ReactNode;
+}
+
 export function ConnectionModal({
   isOpen,
   onClose,
@@ -159,7 +170,8 @@ export function ConnectionModal({
   onTestConnection,
   onReadConnectionImport,
   onReadConnectionPaste,
-}: ConnectionModalProps) {
+  aiAccessPanel,
+}: StudioConnectionModalProps) {
   const isMobile = useIsMobile();
   const engineCatalog = useEngineCatalog();
   const form = useConnectionForm({
@@ -513,7 +525,9 @@ export function ConnectionModal({
             ))}
           </div>
 
-          {type !== null && <ChosenEngineForm type={type} form={form} />}
+          {type !== null && (
+            <ChosenEngineForm type={type} form={form} aiAccess={aiAccessPanel?.(form, editConnection ?? null)} />
+          )}
 
           {/*
             THE ANSWER COMES TO THE PRESS. This panel is the last child of the dialog's SCROLLING
@@ -712,11 +726,20 @@ export function ConnectionModal({
 
 /**
  * Everything of the connection dialog that reads the chosen engine: the wire-compatibility hint, the import panel, the
- * address and field body, Advanced, and the SSL / TLS and SSH panels. Drawn only once an engine is chosen, since a new
+ * address and field body, Advanced, the SSL / TLS and SSH panels, and the AI access panel a shell hands in. Drawn only once an engine is chosen, since a new
  * connection names none until the person chooses one; the dialog's footer
  * draws Test Connection and Establish Connection under the same condition.
  */
-function ChosenEngineForm({ type, form }: { readonly type: string; readonly form: ConnectionForm }) {
+function ChosenEngineForm({
+  type,
+  form,
+  aiAccess,
+}: {
+  readonly type: string;
+  readonly form: ConnectionForm;
+  /** The shell's AI access panel, drawn last for every engine; absent in the published library. */
+  readonly aiAccess: ReactNode;
+}) {
   const {
     host,
     setHost,
@@ -1386,6 +1409,8 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           )}
         </div>
       )}
+
+      {aiAccess}
     </>
   );
 }

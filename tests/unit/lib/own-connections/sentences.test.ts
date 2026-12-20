@@ -1,18 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import {
   ACCESS_REVIEW_HOLD_SENTENCE,
+  agentFieldLabel,
   GOVERNANCE_HOLD_SENTENCE,
   MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentCredentialSentence,
+  OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentFieldNotTextSentence,
   ownConnectionsRefusal,
   ownConnectionsUnavailableSentence,
+  ownEngineLimitSentences,
   ownMcpCredentialRequiredSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
   ownMcpTooLargeSentence,
+  ownNoAgentCredentialSentence,
   ownReadRootsSentence,
   ownSecretUnreadableSentence,
+  SEED_CONNECTION_AI_ACCESS_SENTENCE,
   SIGN_IN_MODE_HOLD_SENTENCE,
 } from "@/lib/own-connections/sentences";
 
@@ -75,18 +80,52 @@ describe("ownSecretUnreadableSentence", () => {
   });
 });
 
+describe("agentFieldLabel", () => {
+  test.each([
+    ["agentUser", null, "Agent user"],
+    ["agentUser", "pair", "Agent user"],
+    ["agentUser", "secret", "Agent user"],
+    ["agentPassword", null, "Agent password"],
+    ["agentPassword", "pair", "Agent password"],
+    ["agentPassword", "dedicated-pair", "Agent password"],
+    ["agentPassword", "secret", "Agent secret"],
+  ] as const)("labels %s under the form %p as %p", (field, form, label) => {
+    expect(agentFieldLabel(field, form)).toBe(label);
+  });
+});
+
 describe("ownAgentCredentialSentence", () => {
   const sentence = (refusal: Parameters<typeof ownAgentCredentialSentence>[0]) =>
-    ownAgentCredentialSentence(refusal, "Acme", ["host", "port", "user"]);
+    ownAgentCredentialSentence(refusal, "Acme", ["host", "port", "user"], "pair");
+  const secretSentence = (refusal: Parameters<typeof ownAgentCredentialSentence>[0]) =>
+    ownAgentCredentialSentence(refusal, "Acme", ["host", "port", "user"], "secret");
+
+  test.each([
+    [
+      { rule: "secret-alone", field: "agentUser" },
+      "An agent credential on Acme is a secret alone. Clear Agent user in this connection's AI access.",
+    ],
+    [
+      { rule: "secret-beside-user", field: "agentPassword" },
+      "Acme signs in with this connection's user beside the agent's secret, which has no read-only form. Remove the user from this connection, or clear Agent secret in this connection's AI access.",
+    ],
+  ] as const)(
+    "words %o on an engine whose agent credential is a secret, naming the Agent secret box",
+    (refusal, expected) => {
+      expect(secretSentence(refusal)).toBe(expected);
+    },
+  );
+
+  test("names agentPassword Agent password on an engine that takes no agent credential", () => {
+    expect(ownAgentCredentialSentence({ rule: "takes-none", field: "agentPassword" }, "Acme", [], null)).toBe(
+      "Acme takes no agent credential, so Agent, Plan and MCP cannot run under one. Clear Agent password in this connection's AI access.",
+    );
+  });
 
   test.each([
     [
       { rule: "takes-none", field: "agentPassword" },
       "Acme takes no agent credential, so Agent, Plan and MCP cannot run under one. Clear Agent password in this connection's AI access.",
-    ],
-    [
-      { rule: "secret-alone", field: "agentUser" },
-      "An agent credential on Acme is a password alone. Clear Agent user in this connection's AI access.",
     ],
     [
       { rule: "half-pair", field: "agentPassword", missing: "agentUser" },
@@ -107,10 +146,6 @@ describe("ownAgentCredentialSentence", () => {
     [
       { rule: "published-default", field: "agentPassword", warning: "This is the image's published default pair." },
       "This is the image's published default pair. An agent credential exists to narrow what Agent, Plan and MCP can do, and a published default narrows nothing. Give the agent a credential of its own in this connection's AI access.",
-    ],
-    [
-      { rule: "secret-beside-user", field: "agentPassword" },
-      "Acme signs in with this connection's user beside the agent's password, which has no read-only form. Remove the user from this connection, or clear Agent password in this connection's AI access.",
     ],
   ] as const)("words %o for the owner", (refusal, expected) => {
     expect(sentence(refusal)).toBe(expected);
@@ -151,11 +186,19 @@ describe("the MCP sentences of a user's own connections", () => {
 
 describe("ownAgentFieldNotTextSentence", () => {
   test("names the field by its AI access label and tells its owner to enter it again or clear it", () => {
-    expect(ownAgentFieldNotTextSentence("agentUser")).toBe(
+    expect(ownAgentFieldNotTextSentence("agentUser", "pair")).toBe(
       "The saved Agent user of this connection is not text, so Studio cannot read it. Enter Agent user again in this connection's AI access and save, or clear it.",
     );
-    expect(ownAgentFieldNotTextSentence("agentPassword")).toBe(
+    expect(ownAgentFieldNotTextSentence("agentPassword", "pair")).toBe(
       "The saved Agent password of this connection is not text, so Studio cannot read it. Enter Agent password again in this connection's AI access and save, or clear it.",
+    );
+  });
+});
+
+describe("ownAgentFieldNotTextSentence on an engine whose agent credential is a secret alone", () => {
+  test("names the password field Agent secret, as the AI access panel labels it there", () => {
+    expect(ownAgentFieldNotTextSentence("agentPassword", "secret")).toBe(
+      "The saved Agent secret of this connection is not text, so Studio cannot read it. Enter Agent secret again in this connection's AI access and save, or clear it.",
     );
   });
 });
@@ -165,5 +208,41 @@ describe("ownMcpTooLargeSentence", () => {
     expect(ownMcpTooLargeSentence("own:c1")).toBe(
       "The connection own:c1 cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.",
     );
+  });
+});
+
+describe("the connection dialog's AI access panel", () => {
+  test("says what this server allows for a user's own connections, claiming no read of this one", () => {
+    expect(OWN_CONNECTIONS_AVAILABLE_SENTENCE).toBe(
+      "This server lets Agent, Plan and MCP use your own connections, as far as each connection's engine allows. Tick Expose to MCP clients to offer this connection to your MCP tokens.",
+    );
+  });
+
+  test("says a connection from the seed file has its AI access set there", () => {
+    expect(SEED_CONNECTION_AI_ACCESS_SENTENCE).toBe(
+      "This connection comes from the operator's seed file, so its AI access is set there.",
+    );
+  });
+
+  test("says an engine that takes no agent credential reads under the connection's own login, claiming no read", () => {
+    expect(ownNoAgentCredentialSentence("Acme")).toBe(
+      "Acme takes no agent credential: any read of this connection runs under its own login, where Acme accepts that login as read-only.",
+    );
+  });
+
+  test("names each limit of an engine, in the order no agent read, read roots, not offered to MCP", () => {
+    expect(
+      ownEngineLimitSentences("Acme", { agentExecution: false, readRootsRequired: true, exposable: false }),
+    ).toEqual([
+      "Studio runs no Agent or Plan read on Acme, so Agent and Plan cannot read this connection.",
+      ownReadRootsSentence("Acme"),
+      "LibreDB Studio does not offer Acme to MCP clients, so Expose to MCP clients lets no token read this connection.",
+    ]);
+  });
+
+  test("names none for an engine with no limit", () => {
+    expect(
+      ownEngineLimitSentences("Acme", { agentExecution: true, readRootsRequired: false, exposable: true }),
+    ).toEqual([]);
   });
 });

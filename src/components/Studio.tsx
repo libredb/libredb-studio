@@ -2023,6 +2023,7 @@ export default function Studio() {
         editingConnection={editingConnection}
         onCloseConnectionModal={closeConnectionModal}
         onConnectConnection={handleConnect}
+        ownConnections={conn.ownConnections}
         createTableModalOpen={isCreateTableModalOpen}
         createTableContainer={createTableContainer}
         onCloseCreateTable={closeCreateTable}

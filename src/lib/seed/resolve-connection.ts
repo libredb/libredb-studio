@@ -351,7 +351,10 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
   for (const field of AGENT_FIELDS) {
     const value: unknown = record[field];
     if (value !== undefined && typeof value !== "string") {
-      throw new SeedConnectionError(ownAgentFieldNotTextSentence(field), 400);
+      throw new SeedConnectionError(
+        ownAgentFieldNotTextSentence(field, engine.grants.agentCredential?.form ?? null),
+        400,
+      );
     }
   }
   const [credential] = agentCredentialRefusals(
@@ -361,7 +364,10 @@ export function checkOwnConnection(record: DatabaseConnection, read: OwnConnecti
   );
   if (credential !== undefined) {
     const separate = engine.connection.fields.filter((field) => field !== "connectionString");
-    throw new SeedConnectionError(ownAgentCredentialSentence(credential, engine.displayName, separate), 400);
+    throw new SeedConnectionError(
+      ownAgentCredentialSentence(credential, engine.displayName, separate, engine.grants.agentCredential?.form ?? null),
+      400,
+    );
   }
   return { connection: ownConnectionOf(record), engine };
 }

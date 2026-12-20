@@ -254,6 +254,14 @@ function reachesSameDatabase(
 }
 
 /**
+ * Whether a connection came from the operator's seed file: it carries a seedId. A stored record whose seedId is null
+ * or empty is the user's own, read the same by the agent rail and the connection dialog's AI access panel (#3632).
+ */
+export function hasSeedOrigin(conn: Pick<DatabaseConnection, "seedId">): boolean {
+  return Boolean(conn.seedId);
+}
+
+/**
  * The id a run may be STARTED on, or the reason there is none — the server cannot
  * re-resolve this connection to the same database later, or it could not read its own
  * seed configuration and so nothing has been established either way (B37).
@@ -282,7 +290,7 @@ export function resolveAgentRunConnectionId(
   declared: readonly string[],
   ownConnections: OwnConnectionsKnown,
 ): AgentRunConnection {
-  if (!conn.seedId) return ownRunConnection(conn, ownConnections);
+  if (!hasSeedOrigin(conn)) return ownRunConnection(conn, ownConnections);
   if (conn.managed) return { id: `seed:${conn.seedId}` };
 
   // An unread seed list is not an empty one (B37). Comparing against seeds nobody has

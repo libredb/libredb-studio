@@ -388,6 +388,7 @@ describe("the stored resolve of an own: id", () => {
         { rule: "half-pair", field: "agentUser", missing: "agentPassword" },
         engine.displayName,
         engine.connection.fields.filter((field) => field !== "connectionString"),
+        engine.grants.agentCredential?.form ?? null,
       ),
     );
   });
@@ -398,7 +399,10 @@ describe("the stored resolve of an own: id", () => {
     const error = await refusal({ connectionId: "own:c1" }, session("ada@example.com"));
 
     expect(error).toBeInstanceOf(SeedConnectionError);
-    expect([error.statusCode, error.message]).toEqual([400, ownAgentFieldNotTextSentence("agentUser")]);
+    expect([error.statusCode, error.message]).toEqual([
+      400,
+      ownAgentFieldNotTextSentence("agentUser", servedEngineRecord("postgres").grants.agentCredential?.form ?? null),
+    ]);
   });
 
   test("an agent password that is not text, which the store's write refuses, is refused by the check too", () => {
@@ -414,7 +418,13 @@ describe("the stored resolve of an own: id", () => {
     })();
 
     expect(error).toBeInstanceOf(SeedConnectionError);
-    expect([error.statusCode, error.message]).toEqual([400, ownAgentFieldNotTextSentence("agentPassword")]);
+    expect([error.statusCode, error.message]).toEqual([
+      400,
+      ownAgentFieldNotTextSentence(
+        "agentPassword",
+        servedEngineRecord("postgres").grants.agentCredential?.form ?? null,
+      ),
+    ]);
   });
 
   test("read roots on a stored connection are refused as on an inline one", async () => {

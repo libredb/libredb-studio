@@ -44,7 +44,9 @@ import {
  * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants,
  * empty for every engine whose grammar no register row reviewed; and the storage class granted to each field the engine
  * declares for itself (`connectionFieldClasses`, in declaration order), which the connection dialog reads to mask and
- * require a declared secret, empty for an engine that declares none.
+ * require a declared secret, empty for an engine that declares none; and the grants the standalone app's AI access
+ * panel reads for a user's own connection (#3632): the agent credential's form, whether an agent read needs one, whether
+ * the engine is read only beneath read roots, and whether it is offered to MCP clients.
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -59,6 +61,10 @@ export type ClientEngineGrants = Pick<
   | "reviewedGrammar"
   | "confirmExemptForms"
   | "connectionFieldClasses"
+  | "agentCredential"
+  | "agentCredentialRequired"
+  | "readRootsRequired"
+  | "exposable"
 >;
 
 /**

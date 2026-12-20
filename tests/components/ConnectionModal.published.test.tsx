@@ -49,6 +49,31 @@ describe("the published ConnectionModal in a host that renders no engine catalog
     expect(screen.getByRole("button", { name: /Test Connection/ })).toBeTruthy();
   });
 
+  test("the library's connection dialog draws no AI access panel", () => {
+    hostDialog({ id: "p", name: "DB", type: "postgres", host: "db.internal", createdAt: new Date(0) });
+
+    expect(screen.queryByTestId("connection-ai-access-toggle")).toBeNull();
+  });
+
+  test("a host that hands the library's dialog an AI access panel still gets none drawn", () => {
+    const aiAccessPanel = mock(() => <div data-testid="host-ai-access" />);
+    // The published props declare no such member: a host can hand it only around the types, as plain JavaScript does.
+    const props = { aiAccessPanel } as unknown as Record<string, never>;
+    render(
+      <ConnectionModal
+        isOpen
+        onClose={mock(() => {})}
+        onConnect={mock<(conn: DatabaseConnection) => void>(() => {})}
+        editConnection={{ id: "p", name: "DB", type: "postgres", host: "db.internal", createdAt: new Date(0) }}
+        onTestConnection={mock(async () => ({ success: true }))}
+        {...props}
+      />,
+    );
+
+    expect(screen.queryByTestId("host-ai-access")).toBeNull();
+    expect(aiAccessPanel).not.toHaveBeenCalled();
+  });
+
   test("reads an engine's grants from the library's catalog: the SSH tunnel Studio grants the edited engine is offered", () => {
     hostDialog({ id: "p", name: "DB", type: "postgres", host: "db.internal", createdAt: new Date(0) });
 

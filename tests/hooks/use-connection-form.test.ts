@@ -1321,6 +1321,103 @@ describe("useConnectionForm", () => {
     });
   });
 
+  describe("the agent credential and the MCP tick (#3632)", () => {
+    const AGENT_PASSWORD = ["agent", "pw"].join("_");
+    const ownConnection: DatabaseConnection = {
+      id: "own-pg",
+      name: "Own",
+      type: "postgres",
+      host: "db.example.com",
+      port: 5432,
+      user: "pgadmin",
+      database: "mydb",
+      agentUser: "agent_ro",
+      agentPassword: AGENT_PASSWORD,
+      mcp: true,
+      createdAt: new Date(0),
+    };
+
+    /** The connection `onConnect` was handed on its `call`th save. */
+    const savedAt = (onConnect: { mock: { calls: unknown[][] } }, call: number) =>
+      onConnect.mock.calls[call][0] as DatabaseConnection;
+
+    test("agent fields and mcp load from the edited connection and save as edited", async () => {
+      const onConnect = mock((_connection: DatabaseConnection) => {});
+      const { result } = renderHook(() =>
+        useConnectionForm({
+          ...defaultProps,
+          editConnection: ownConnection,
+          onConnect,
+          onTestConnection: async () => ({ success: true }),
+        }),
+      );
+      expect([result.current.agentUser, result.current.agentPassword, result.current.mcp]).toEqual([
+        "agent_ro",
+        AGENT_PASSWORD,
+        true,
+      ]);
+
+      // Emptied and unticked: the form owns them, so the save carries none of them.
+      act(() => {
+        result.current.setAgentUser("");
+        result.current.setAgentPassword("");
+        result.current.setMcp(false);
+      });
+      await act(async () => {
+        await result.current.handleConnect();
+      });
+      const cleared = savedAt(onConnect, 0);
+      expect(["agentUser", "agentPassword", "mcp"].filter((key) => key in cleared)).toEqual([]);
+      expect(cleared.user).toBe("pgadmin");
+    });
+
+    test("a new connection saves the agent fields and the tick it was given", async () => {
+      const onConnect = mock((_connection: DatabaseConnection) => {});
+      const { result } = renderHook(() =>
+        useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
+      );
+      act(() => result.current.setType("postgres"));
+      act(() => {
+        result.current.setAgentUser("reader");
+        result.current.setAgentPassword(["reader", "pw"].join("_"));
+        result.current.setMcp(true);
+      });
+      await act(async () => {
+        await result.current.handleConnect();
+      });
+      const saved = savedAt(onConnect, 0);
+      expect([saved.agentUser, saved.agentPassword, saved.mcp]).toEqual(["reader", "reader_pw", true]);
+    });
+
+    test("with no control changing them they round-trip as loaded", async () => {
+      const onConnect = mock((_connection: DatabaseConnection) => {});
+      const { result } = renderHook(() =>
+        useConnectionForm({
+          ...defaultProps,
+          editConnection: ownConnection,
+          onConnect,
+          onTestConnection: async () => ({ success: true }),
+        }),
+      );
+      act(() => result.current.setName("Renamed"));
+      await act(async () => {
+        await result.current.handleConnect();
+      });
+      const saved = savedAt(onConnect, 0);
+      expect([saved.agentUser, saved.agentPassword, saved.mcp]).toEqual([
+        ownConnection.agentUser,
+        ownConnection.agentPassword,
+        true,
+      ]);
+    });
+
+    test("another engine clears the agent credential and keeps the MCP tick", () => {
+      const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: ownConnection }));
+      act(() => result.current.setType(OPEN_OTHER_THAN_POSTGRES));
+      expect([result.current.agentUser, result.current.agentPassword, result.current.mcp]).toEqual(["", "", true]);
+    });
+  });
+
   // Read roots never reach the browser, so they decide nothing here: the run resolves the seed's own roots on the
   // server, and an editable copy without them is still the seed.
   test("a seed's editable copy without read roots stays eligible", () => {
