@@ -43,6 +43,12 @@ const MAX_MESSAGE_LENGTH = 300;
 const STORE_FAILURE_MESSAGE = "The storage server could not save the change. It is retried.";
 /** Shown for a push that got no answer. */
 const UNREACHABLE_MESSAGE = "The storage server could not be reached. The change is retried.";
+/**
+ * What a flush answers while the storage mode was never read: the server may store connections, and none of this page's
+ * changes were sent to it.
+ */
+const MODE_UNREAD_MESSAGE =
+  "This browser's changes were not sent: the server's storage was not read when the page loaded. Reload the page to read it again.";
 
 /** What a storage route answers instead of a write while it keeps nothing for the caller (src/lib/storage/owner-refusal.ts). */
 const OWNER_REFUSALS: Readonly<Record<string, OwnerRefusalReason>> = {
@@ -137,7 +143,8 @@ export function useStorageSync(): StorageSyncState {
    */
   const keptCollectionsRef = useRef<Set<string>>(new Set());
   const retryDelayRef = useRef(RETRY_BASE_MS);
-  const serverModeRef = useRef(false);
+  /** Whether the server stores this browser's changes, as its storage config answered; null until it answered. */
+  const serverModeRef = useRef<boolean | null>(null);
   /** The push in flight, so a sign-out can wait for it while the session cookie is still valid. */
   const inFlightRef = useRef<Promise<unknown> | null>(null);
   /**
@@ -343,6 +350,8 @@ export function useStorageSync(): StorageSyncState {
 
   // ── Flush now: a start on a user's own connection waits for the server to take the copy ──
   const flush = useCallback(async (): Promise<StorageFlushResult> => {
+    // An unread mode is not the local one: the server may store connections that this page never pushed to.
+    if (serverModeRef.current === null) return { ok: false, error: MODE_UNREAD_MESSAGE };
     if (!serverModeRef.current) return { ok: true };
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     await inFlightRef.current;
@@ -495,6 +504,7 @@ export function useStorageSync(): StorageSyncState {
         const res = await appFetch("/api/storage/config");
         if (!res.ok || cancelled) return;
         const config = (await res.json()) as StorageConfigResponse;
+        if (!config.serverMode) serverModeRef.current = false;
 
         if (config.serverMode && !cancelled) {
           // The browser copy belongs to the signed-in account. Without the account's name the
