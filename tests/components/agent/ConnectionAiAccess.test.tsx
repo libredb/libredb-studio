@@ -115,13 +115,16 @@ describe("ConnectionAiAccess", () => {
     [{ form: "pair", supersededBy: [] }, ["Agent user", "Agent password"]],
     [{ form: "dedicated-pair", supersededBy: [] }, ["Agent user", "Agent password"]],
     [{ form: "secret", supersededBy: [] }, ["Agent secret"]],
-  ] as const)("the agent credential grant %j draws %j, the password and the secret masked", (agentCredential, labels) => {
-    renderOpen({ catalog: catalogWith({ agentCredential }) });
-    expect(drawnLabels()).toEqual([...labels]);
-    expect(labels.map((label) => (screen.getByLabelText(label) as HTMLInputElement).type)).toEqual(
-      labels.map((label) => INPUT_TYPES[label]),
-    );
-  });
+  ] as const)(
+    "the agent credential grant %j draws %j, the password and the secret masked",
+    (agentCredential, labels) => {
+      renderOpen({ catalog: catalogWith({ agentCredential }) });
+      expect(drawnLabels()).toEqual([...labels]);
+      expect(labels.map((label) => (screen.getByLabelText(label) as HTMLInputElement).type)).toEqual(
+        labels.map((label) => INPUT_TYPES[label]),
+      );
+    },
+  );
 
   test("an engine that takes no agent credential says it reads under the connection's own login", () => {
     renderOpen({ catalog: catalogWith({ agentCredential: null }) });

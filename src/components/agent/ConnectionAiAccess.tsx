@@ -156,9 +156,7 @@ function OwnConnectionAiAccess({
   // MCP lists a ticked connection unavailable by the server's rule when its engine is read only under an agent
   // credential and the connection a save would write sets no agent field (`ownMcpConnectionUnavailable`).
   const mcpCredentialMissing =
-    form.mcp &&
-    engine.grants.agentCredentialRequired &&
-    AGENT_FIELDS.every((field) => record[field] === undefined);
+    form.mcp && engine.grants.agentCredentialRequired && AGENT_FIELDS.every((field) => record[field] === undefined);
   return (
     <>
       <StateLine ownConnections={ownConnections} />
