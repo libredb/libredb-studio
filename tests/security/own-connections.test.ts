@@ -20,7 +20,12 @@ import { type ConnectionBody, resolveServedConnection, SeedConnectionError } fro
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import * as storageFactory from "@/lib/storage/factory";
 import { type DatabaseConnection, LITERAL_SEED_FILE, OPERATOR_SEED } from "@/lib/types";
-import { servingCommittedPackages } from "../helpers/committed-package-catalog";
+import {
+  servingCommittedPackages,
+  servingCommittedPackagesBeside,
+  withCatalogInPlaceOf,
+} from "../helpers/committed-package-catalog";
+import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../helpers/package-catalog";
 
 /**
  * Threat: a signed-in user, or a run or an MCP token acting for one, reaches a connection another user keeps in
@@ -46,7 +51,8 @@ const KEYS = [
 const saved = new Map<string, string | undefined>();
 let dir: string;
 
-beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+const SERVED = servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(SERVED));
 afterAll(forgetServerCatalog);
 
 beforeEach(() => {
@@ -353,6 +359,39 @@ describe("the stored resolve of an own: id", () => {
 
     expect([error.statusCode, error.message]).toEqual([400, inline.message]);
     expect(error.message).toStartWith("agentReadRoots is set only on a seed connection");
+  });
+
+  /*
+   * A planted engine declares a field for itself with no dialog, such as a host path field, set only by the operator's
+   * seed file: a stored record of that engine that sets it is refused as an inline record is, so no owner's own typed
+   * path reaches Agent, Plan or MCP.
+   */
+  test("a field only the operator sets is refused on a stored connection as on an inline one", async () => {
+    const engineId = "acmestoredonly";
+    const pkg = admittedFor(
+      `${engineId}-pkg`,
+      admittedManifest(engineId, withOperatorOnlyFields(["acmeCertificatePath"])),
+    );
+    const row = packageRow(pkg, engineId, {
+      connectionFieldClasses: [{ field: "acmeCertificatePath", class: "identity" }],
+    });
+    const planted = { type: engineId, acmeCertificatePath: "/etc/ssl/private/key.pem" } as never;
+
+    const [inline, error] = await withCatalogInPlaceOf(
+      () => SERVED,
+      servingCommittedPackagesBeside([pkg], [row], "provider-postgres"),
+      async () => {
+        // The row is written under the planted catalog too, since the store binds a record's fields by its engine.
+        await store("ada@example.com", [pg("c1", "ada-db", planted)]);
+        return [
+          await refusal({ connection: pg("c9", "ada-db", planted) }, session("ada")),
+          await refusal({ connectionId: "own:c1" }, session("ada@example.com")),
+        ];
+      },
+    );
+
+    expect([error.statusCode, error.message]).toEqual([400, inline.message]);
+    expect(error.message).toStartWith("acmeCertificatePath is set only on a seed connection");
   });
 
   test("a stored record of an engine the server does not serve is refused by name, as an inline one is", async () => {
