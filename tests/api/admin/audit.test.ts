@@ -49,7 +49,7 @@ const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
 
-// The route's own role-denial audit line. Unlike the display-buffer push above, this one goes
+// The route's own audit line for a role denial. Unlike the display-buffer push above, this one goes
 // through emitAuditEvent — the authoritative channel — so it is mocked separately and asserted on
 // directly rather than through the buffer.
 const mockEmitAuditEvent = mock((_event: Record<string, unknown>) => {});

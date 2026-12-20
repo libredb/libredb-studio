@@ -2,8 +2,8 @@
  * Unit tests for .trivyignore.yaml's suppression policy (security programme
  * control 2.1).
  *
- * Why a test for YAML: .trivyignore.yaml's own header and SECURITY.md both
- * promise that every suppression carries a written justification and an
+ * Why a test for YAML: .trivyignore.yaml's own header promises that every
+ * suppression carries a written justification and an
  * expiry date no more than 90 days out. Measured on Trivy 0.73.0 against a
  * real advisory, none of that is mechanically enforced by the scanner itself:
  * an entry with no `expired_at` suppresses forever, an entry with no
@@ -55,7 +55,7 @@ describe(".trivyignore.yaml suppression policy", () => {
 
   test("every suppression carries a statement of meaningful length", () => {
     // "Not exploitable" on its own is not a statement - the file's own header
-    // and SECURITY.md both require a reachability argument or a named
+    // requires a reachability argument or a named
     // blocking dependency. A length floor cannot verify the argument is
     // sound, but it is the mechanical minimum a written justification implies,
     // and it is exactly what was missing before this test existed.

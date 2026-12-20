@@ -546,7 +546,7 @@ jobs:
           # source SBOM on the release covers the application closure; this one
           # adds the OS layer of one variant, and anyone can regenerate it from
           # the immutable digest at any time with the command documented in
-          # SECURITY.md.
+          # docs/DISTRIBUTION.md.
           #
           # Same $IMAGE_REF the vuln scan above used, not a second `:latest`
           # resolved independently - a release retagging `:latest` between the

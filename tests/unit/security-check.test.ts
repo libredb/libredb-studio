@@ -722,10 +722,10 @@ describe("the ENGINE check", () => {
 });
 
 describe("security-check CLI", () => {
-  // This is the real verifier for control 0.4 ("The security policy states only what the code
-  // does"): every other test above proves the RULES are right against synthetic fixtures, but 0.4
-  // is a claim about docs/SECURITY.md itself, and only running the checker against the actual
-  // repository proves that claim. Docs/SECURITY.md's own 0.4 row links this test.
+  // This verifies control 3.3 ("This page is checked against the repository on every build"):
+  // every other test above proves the RULES are right against synthetic fixtures, but 3.3 is a
+  // claim about docs/SECURITY.md itself, and only running the checker against the actual
+  // repository proves that claim.
   test("passes against the real docs/SECURITY.md and the real repository", () => {
     const result = Bun.spawnSync(["node", SCRIPT]);
 

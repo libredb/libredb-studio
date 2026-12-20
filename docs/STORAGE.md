@@ -1067,6 +1067,7 @@ On PostgreSQL the re-seal blocks writes, not reads, for its duration; a start pr
   exactly as an SSH key and its passphrase are. The connection dialog does not draw a saved key
   again (it shows that one is entered, with Show key and Replace key), which keeps it off a screen
   share; it does not change what the browser stores.
+- **A read returns the credentials to their owner in plaintext.** `GET /api/storage` hands the signed-in owner each sealed value that opens, because the connection dialog redisplays a saved password for editing and reuse.
 - **Anyone who can read the server's environment can read the credentials.** The key lives there.
   This protects a stolen database file or dump on its own; it is not a vault.
 - **For `STORAGE_PROVIDER=sqlite` with no `STORAGE_ENCRYPTION_KEY` set, a backup or volume snapshot

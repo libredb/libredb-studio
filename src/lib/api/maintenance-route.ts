@@ -40,9 +40,9 @@ export interface MaintenanceRequest<Target extends string | undefined> {
 
 /**
  * The shared path of `POST /api/db/maintenance` and `POST /api/db/maintenance/preview`, run after each route's guard
- * and admin check, which stay in the route files (the role-denial table of docs/SECURITY.md reads them there). In this
- * order, nothing opened or run for a request refused on the way: a JSON object body; the connection and the record of
- * its engine (`resolveServedConnection`), for any engine the server serves;
+ * and admin check, which stay in the route files. In this order, nothing opened or run for a request refused on the
+ * way: a JSON object body; the connection and the record of its engine (`resolveServedConnection`), for any engine
+ * the server serves;
  * `type` present and text; `container` text or absent; `target` as `form.readTarget` reads it; the operation listed in
  * the record's maintenance, before any session opens (`400 FACET_NOT_OFFERED`, outcome not-sent); a catalog the record
  * does not offer, refused by name before any open; the open, of the record's metadata session for a run's
