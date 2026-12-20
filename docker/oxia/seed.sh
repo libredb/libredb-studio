@@ -7,7 +7,7 @@
 # writes the marker /libredb-fixture/seeded last, with the set's name as its value, so a
 # reader that finds the marker knows every other key is there.
 # Keys the CLI cannot write (U+0000 cannot pass through an argument) and the 20,000 bulk keys
-# are added by tests/live/oxia-seed-raw.ts. README.md lists every key and its writer.
+# are added by tests/live/oxia-seed-raw.ts. The fixture README lists every key and its writer.
 # No seeded value reaches the server's 64 MiB WAL segment: the largest is 17 MiB.
 set -eu
 TARGET=${1:?host:port}

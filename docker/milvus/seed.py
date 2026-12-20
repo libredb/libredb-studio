@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Seeds the milvus service of database-compose.yml for the vector fixtures
-(docker/milvus/README.md).
+(the fixture README).
 
   seed.py --uri URI --credentials DIR    create what is missing; a second run on a seeded server does no work
   seed.py --uri URI --verify             read every seeded object back, print a report, exit 1 on a difference

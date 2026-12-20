@@ -355,7 +355,7 @@ export function createHandlers(
   registry: ConnectionRegistry = new ConnectionRegistry(),
 ): BackendHandlers {
   // The run confirmation's issuer: this child's own secret and session, drawn once and held only in its memory, so a
-  // token from another child or from before a restart is not verifiable (docs/VSCODE_EXTENSION.md section 7).
+  // token from another child or from before a restart is not verifiable (vscode-extension/ARCHITECTURE.md section 7).
   const issuer = runConfirmationIssuerForProcess(RUN_CONFIRMATION_USER);
   /**
    * The run gate's request for a statement on an open record, with the server catalog's record of its engine, as the

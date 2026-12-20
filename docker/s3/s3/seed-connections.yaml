@@ -1,6 +1,6 @@
 version: "1"
 
-# Seed connections for the S3 fixtures of docker/s3/s3/README.md: one per target and principal, for the browser pass and
+# Seed connections for the S3 fixtures of the fixture README: one per target and principal, for the browser pass and
 # agent plan mode (a connection made in the browser reaches an agent run only where the server opens a user's own stored
 # connections, which it does not by default). Load it with
 # SEED_CONFIG_PATH=docker/s3/s3/seed-connections.yaml. Every connection is managed and read-only, and every target is

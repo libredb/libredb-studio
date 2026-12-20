@@ -132,7 +132,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | 주제 | 문서 |
 | :--- | :--- |
-| 설치, 설정, 업그레이드 | [docs/DISTRIBUTION.md](../DISTRIBUTION.md), [.env.example](../../.env.example), [VS Code 확장](../VSCODE_EXTENSION.md) |
+| 설치, 설정, 업그레이드 | [docs/DISTRIBUTION.md](../DISTRIBUTION.md), [.env.example](../../.env.example), [VS Code 확장](../../vscode-extension/README.md) |
 | Kubernetes | [Helm chart](../../charts/libredb-studio/README.md), [chart 설계](../HELM_CHART.md), [OpenShift](../OPENSHIFT.md), [Rancher](../RANCHER.md) |
 | 로그인 | [OpenID Connect](../OIDC.md), [2단계 인증](../MFA.md), [패스키](../PASSKEYS.md), [실행 링크](../LAUNCH.md) |
 | 연결과 스토리지 | [시드 연결](../SEED_CONNECTIONS.md), [스토리지](../STORAGE.md), [provider 목록](../DATABASE_PROVIDERS.md) |

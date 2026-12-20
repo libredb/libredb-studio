@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The only writer of the InfluxDB fixtures (README.md beside it). Studio never runs it, and the evidence harness
+# The only writer of the InfluxDB fixtures (the fixture README). Studio never runs it, and the evidence harness
 # never imports or runs it.
 #
 #   seed.sh            the read principals, then home.lp and edge.lp, on influxdb1, influxdb2 and influxdb3

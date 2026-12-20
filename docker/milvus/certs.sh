@@ -4,7 +4,7 @@
 #   certs.sh <directory>
 # Runs once: a second start finds the marker and leaves everything as it is; to start over, remove the milvus-certs
 # volume with the containers that use it. RSA keys, as the research's servers used. Every file is mode 644, because
-# the Milvus image runs as uid 999 and the host-side harnesses copy them out with `docker cp` (README.md); they
+# the Milvus image runs as uid 999 and the host-side harnesses copy them out with `docker cp` (the fixture README); they
 # protect nothing but a loopback-only fixture.
 set -eu
 cd "$1"

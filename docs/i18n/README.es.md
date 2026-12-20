@@ -131,7 +131,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | Tema | Documentos |
 | :--- | :--- |
-| Instalar, configurar, actualizar | [docs/DISTRIBUTION.md](../DISTRIBUTION.md), [.env.example](../../.env.example), [extensión de VS Code](../VSCODE_EXTENSION.md) |
+| Instalar, configurar, actualizar | [docs/DISTRIBUTION.md](../DISTRIBUTION.md), [.env.example](../../.env.example), [extensión de VS Code](../../vscode-extension/README.md) |
 | Kubernetes | [chart de Helm](../../charts/libredb-studio/README.md), [diseño del chart](../HELM_CHART.md), [OpenShift](../OPENSHIFT.md), [Rancher](../RANCHER.md) |
 | Inicio de sesión | [OpenID Connect](../OIDC.md), [doble factor](../MFA.md), [passkeys](../PASSKEYS.md), [enlaces de acceso](../LAUNCH.md) |
 | Conexiones y almacenamiento | [conexiones predefinidas](../SEED_CONNECTIONS.md), [almacenamiento](../STORAGE.md), [lista de proveedores](../DATABASE_PROVIDERS.md) |

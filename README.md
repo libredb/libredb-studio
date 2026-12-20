@@ -128,7 +128,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | Topic | Documents |
 | :--- | :--- |
-| Install, configure, upgrade | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md), [.env.example](.env.example), [VS Code extension](docs/VSCODE_EXTENSION.md) |
+| Install, configure, upgrade | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md), [.env.example](.env.example), [VS Code extension](vscode-extension/README.md) |
 | Kubernetes | [Helm chart](charts/libredb-studio/README.md), [chart design](docs/HELM_CHART.md), [OpenShift](docs/OPENSHIFT.md), [Rancher](docs/RANCHER.md) |
 | Sign-in | [OpenID Connect](docs/OIDC.md), [two-factor](docs/MFA.md), [passkeys](docs/PASSKEYS.md), [launch links](docs/LAUNCH.md) |
 | Connections and storage | [seed connections](docs/SEED_CONNECTIONS.md), [storage](docs/STORAGE.md), [provider list](docs/DATABASE_PROVIDERS.md) |

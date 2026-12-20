@@ -131,7 +131,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | トピック | ドキュメント |
 | :--- | :--- |
-| インストール、設定、アップグレード | [docs/DISTRIBUTION.md](../DISTRIBUTION.md)、[.env.example](../../.env.example)、[VS Code拡張機能](../VSCODE_EXTENSION.md) |
+| インストール、設定、アップグレード | [docs/DISTRIBUTION.md](../DISTRIBUTION.md)、[.env.example](../../.env.example)、[VS Code拡張機能](../../vscode-extension/README.md) |
 | Kubernetes | [Helm chart](../../charts/libredb-studio/README.md)、[chartの設計](../HELM_CHART.md)、[OpenShift](../OPENSHIFT.md)、[Rancher](../RANCHER.md) |
 | ログイン | [OpenID Connect](../OIDC.md)、[2要素認証](../MFA.md)、[パスキー](../PASSKEYS.md)、[起動リンク](../LAUNCH.md) |
 | 接続とストレージ | [シード接続](../SEED_CONNECTIONS.md)、[ストレージ](../STORAGE.md)、[プロバイダ一覧](../DATABASE_PROVIDERS.md) |
