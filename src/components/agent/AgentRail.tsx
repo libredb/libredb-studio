@@ -1262,6 +1262,9 @@ export const AgentRail = React.memo(function AgentRail({
     the LATEST render on the other, and the shell's connection can move under both.
   */
   const beginRun = async (decided: AgentDecidedStart & { readonly autoExecute: boolean }): Promise<void> => {
+    // Immediately before the run is posted, and before a replaced run is stopped: a consent step may have stood while
+    // the connection was edited or the copy went on hold, so a flush at the press of Start would not cover it.
+    if (!(await storageFlushed(decided.connection.id))) return;
     if (decided.replacesOpenRun && !(await run.cancel())) {
       setReplaceFailed(true);
       return;
@@ -1407,9 +1410,9 @@ export const AgentRail = React.memo(function AgentRail({
     what they want never depends on the least reliable component in the path.
   */
   /**
-   * Whether a start on `onConnection` may send its first request. On a user's own connection the server opens the copy
-   * it stores, so the browser's pending changes are pushed first; a push that failed is said under Start and the start
-   * sends nothing.
+   * Whether a request of a start on `onConnection` may be sent: the classification, and the start itself. On a user's
+   * own connection the server opens the copy it stores, so the browser's pending changes are pushed first; a push that
+   * failed is said under Start and the start sends nothing.
    */
   const storageFlushed = async (onConnection: string): Promise<boolean> => {
     setFlushError(null);
@@ -1427,7 +1430,6 @@ export const AgentRail = React.memo(function AgentRail({
     // Taken HERE, at the click, and carried through both paths below: everything after
     // this line can happen after the shell has moved to another database.
     const connection: AgentStartConnection = { id: connectionId, name: connectionName, type: connectionType };
-    if (!(await storageFlushed(connection.id))) return;
 
     if (workflowChoice !== "automatic") {
       hold({
@@ -1443,6 +1445,8 @@ export const AgentRail = React.memo(function AgentRail({
       return;
     }
 
+    // The classification reads the connection on the server too; `beginRun` flushes again before the start.
+    if (!(await storageFlushed(connection.id))) return;
     setClassifying(true);
     // The connection the run is opened on, so the objective is classified in that engine's own terms, and the mode
     // taken at this click, so it is classified only into a workflow that opens there in that mode. The mode axis is
@@ -1475,15 +1479,16 @@ export const AgentRail = React.memo(function AgentRail({
     moment a run opens, the question it was asking was gone too, leaving nothing to
     start again with.
   */
-  const handleChangeWorkflow = async (next: AgentRunWorkflowType): Promise<void> => {
-    if (connectionId === null) return;
+  const handleChangeWorkflow = (next: AgentRunWorkflowType): void => {
+    // A replacement whose flush is still out is the one this press would replace again: a second stop and a second
+    // run, the first left running unfollowed.
+    if (connectionId === null || flushing) return;
     // A new attempt, so the last one's failure notice goes with it rather than standing
     // over a request that has not been answered yet.
     setReplaceFailed(false);
     // Snapshotted at this click for the reason `handleStart`'s is: this one can raise
     // the consent step too, and the shell can move while it stands.
     const connection: AgentStartConnection = { id: connectionId, name: connectionName, type: connectionType };
-    if (!(await storageFlushed(connection.id))) return;
     setWorkflowChoice(next);
     setChangeOpen(false);
     hold({
@@ -2593,7 +2598,7 @@ export const AgentRail = React.memo(function AgentRail({
                     <ChangeWorkflowButton
                       key={candidate}
                       candidate={candidate}
-                      onSelect={(workflow) => void handleChangeWorkflow(workflow)}
+                      onSelect={(workflow) => handleChangeWorkflow(workflow)}
                     />
                   ))}
                 </div>

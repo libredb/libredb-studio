@@ -1246,7 +1246,7 @@ describe("AgentRail", () => {
     const sentenceTexts = (view: RenderResult) =>
       view.queryAllByTestId("agent-own-connections-unavailable").map((p) => p.textContent);
 
-    test("an own: start flushes storage before it posts", async () => {
+    test("an own: start flushes storage before it classifies and again before it posts", async () => {
       const events: string[] = [];
       let land: () => void = () => {};
       const flushStorage = mock(
@@ -1279,10 +1279,17 @@ describe("AgentRail", () => {
       await act(async () => {
         land();
       });
+      // The classification is answered, and the start waits for a second flush: the user may have edited the
+      // connection while it was out.
+      await waitFor(() => expect(flushStorage).toHaveBeenCalledTimes(2));
+      expect(events).not.toContain("/api/agent/runs");
+      await act(async () => {
+        land();
+      });
       await waitFor(() => expect(events).toContain("/api/agent/runs"));
-      expect(events.slice(0, 3)).toEqual(["flushed", "/api/agent/classify", "/api/agent/runs"]);
+      expect(events.slice(0, 4)).toEqual(["flushed", "/api/agent/classify", "flushed", "/api/agent/runs"]);
       expect(startBodyOf(fetchMock).connectionId).toBe("own:c1");
-      expect(flushStorage).toHaveBeenCalledTimes(1);
+      expect(flushStorage).toHaveBeenCalledTimes(2);
     });
 
     test("a failed flush posts nothing and shows its error", async () => {
@@ -4105,6 +4112,32 @@ describe("AgentRail", () => {
       return view;
     }
 
+    // The consent step can stand while the user edits the connection or the copy goes on hold, so the flush that
+    // matters is the one immediately before the run is posted, not the one at the press of Start.
+    test("on a user's own connection the run is flushed for when the consent step is answered", async () => {
+      const failure = "The storage server could not save the change. It is retried.";
+      let answer: StorageFlushResult = { ok: true };
+      const flushStorage = mock(async (): Promise<StorageFlushResult> => answer);
+      const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
+      const view = analyze({ connectionId: { id: "own:c1" }, flushStorage });
+      fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
+      await act(async () => {
+        fireEvent.click(view.getByTestId("agent-start"));
+      });
+      expect(view.queryByTestId("agent-consent")).not.toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+      const flushesBeforeConsent = flushStorage.mock.calls.length;
+
+      answer = { ok: false, error: failure };
+      await act(async () => {
+        fireEvent.click(view.getByTestId("agent-consent-open"));
+      });
+
+      expect(flushStorage).toHaveBeenCalledTimes(flushesBeforeConsent + 1);
+      expect(view.getByTestId("agent-storage-flush-error").textContent).toBe(failure);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     test("there is no such control before a run is started: it lives in the consent step", () => {
       // The pre-start checkbox is gone rather than relocated. It rendered wherever the
       // workflow happened to be Analyze, which is a state the user could leave without
@@ -6008,9 +6041,48 @@ describe("AgentRail", () => {
           fireEvent.click(view.getByTestId("agent-change-workflow-operations"));
         });
 
-        expect(flushStorage).toHaveBeenCalledTimes(2);
+        // Two for the start (before its classification and before its post), one for the replacement.
+        expect(flushStorage).toHaveBeenCalledTimes(3);
         expect(view.getByTestId("agent-storage-flush-error").textContent).toBe(failure);
         expect(openRequests(fetchMock)).toHaveLength(1);
+        expect(deleteCalls(fetchMock)).toEqual([]);
+      });
+
+      // The change panel closes at the first press, as it does on an operator's connection, and a press while the
+      // replacement's flush is out opens nothing more: one stop and one replacement.
+      test("a second press while a replacement's flush is out opens no second replacement", async () => {
+        let land: () => void = () => {};
+        const flushStorage = mock(async (): Promise<StorageFlushResult> => ({ ok: true }));
+        const fetchMock = mockClassifiedFetch(classified("query-optimization"));
+        const view = render(
+          <AgentRail {...DEFAULT_PROPS} connectionId={{ id: "own:c1" }} flushStorage={flushStorage} />,
+        );
+        await startWith(view, "why is checkout slow");
+        await view.findByTestId("agent-opened-as");
+
+        flushStorage.mockImplementation(
+          () =>
+            new Promise<StorageFlushResult>((resolve) => {
+              land = () => resolve({ ok: true });
+            }),
+        );
+        fireEvent.click(view.getByTestId("agent-opened-as-change"));
+        await act(async () => {
+          fireEvent.click(view.getByTestId("agent-change-workflow-operations"));
+        });
+        expect(view.queryByTestId("agent-change-workflow-database-assessment")).toBeNull();
+
+        fireEvent.click(view.getByTestId("agent-opened-as-change"));
+        await act(async () => {
+          fireEvent.click(view.getByTestId("agent-change-workflow-database-assessment"));
+        });
+        await act(async () => {
+          land();
+        });
+
+        await waitFor(() => expect(openRequests(fetchMock)).toHaveLength(2));
+        expect(openRequests(fetchMock).map((body) => body.workflowType)).toEqual(["query-optimization", "operations"]);
+        expect(deleteCalls(fetchMock)).toHaveLength(1);
       });
 
       test("a replacement continues what the replaced run continued, not the run it replaces", async () => {
