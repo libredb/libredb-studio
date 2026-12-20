@@ -1,9 +1,10 @@
 /**
- * No tracked file cites a document that is not there, a section its document does not have, or a provider contract
- * clause id.
+ * No tracked file cites a document that is not there, a section or an anchor its document does not have, or a
+ * provider contract clause id.
  *
  * A citation of a retired document or of a renamed section sends the reader nowhere, and nothing tells them it went
- * stale. The provider contract (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/CONTRACT.md) is numbered by its own sections and carries no
+ * stale. An anchor is printed by released launchers and chart READMEs too, so a heading rename fails here instead of
+ * breaking them silently. The provider contract (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/CONTRACT.md) is numbered by its own sections and carries no
  * clause ids, so a `C-n`, `M-n`, `S-n`, `E-n` or `V-n` names nothing: a sentence states its rule instead, and names
  * the code, the test or the contract section that holds it.
  *
@@ -89,6 +90,10 @@ describe("no missing document citations", () => {
 
   test("a section title cited after a document path is a heading of that document", () => {
     expect(refused("missing-heading"), "cite the heading the document has now").toEqual([]);
+  }, 120_000);
+
+  test("an anchor cited after a document path, or in a link to this repository's main branch, is an anchor of that document", () => {
+    expect(refused("missing-anchor"), "cite the anchor of the heading the document has now").toEqual([]);
   }, 120_000);
 
   test("no tracked file cites a provider contract clause id", () => {

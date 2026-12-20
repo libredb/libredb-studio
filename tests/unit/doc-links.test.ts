@@ -16,8 +16,8 @@
  * - a link split over two lines, or a code span that spans lines, is read per line: this is a line reader, not a
  *   CommonMark parser;
  * - a target with a URI scheme (`https:`, `mailto:`), a protocol-relative `//` target and an anchor alone are not
- *   relative; a relative target loses its `#anchor` and `?query` (anchors are not checked) and is percent-decoded,
- *   and a malformed escape is refused by file and line.
+ *   relative; a relative target loses its `#anchor` and `?query` for resolution (its anchor is checked apart, below)
+ *   and is percent-decoded, and a malformed escape is refused by file and line.
  *
  * A target resolves against its file's directory with `path.posix`, a leading `/` against the repository root (as
  * GitHub reads it), and is live when it names a tracked file or a directory that holds one. Resolution is against the
@@ -27,10 +27,17 @@
  * A link to this repository's main branch, `https://github.com/libredb/libredb-studio/blob/main/<path>` or
  * `.../tree/main/<path>`, is read by the same link reader and names a path in the same tree: it loses its anchor and
  * query, is percent-decoded and resolves against the root. A bare URL that is not a link target is not read.
+ *
+ * A link's `#anchor` names an anchor of its document, as `tests/helpers/markdown-anchors.ts` computes GitHub's: an
+ * anchor alone against its own file, a relative target or a link to this repository's main branch against the
+ * tracked Markdown file it names. The anchor is percent-decoded and compared as written, so a wrong-case anchor
+ * fails. An empty anchor, an anchor into a file that is not Markdown (a `#L10` line anchor) and an anchor of a
+ * target that names no tracked file (the dead link tests above refuse that one) are not checked.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { markdownAnchors } from "../helpers/markdown-anchors";
 import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -149,6 +156,61 @@ function deadMainBranchLinks(
   );
 }
 
+/** The `#anchor` part of a link target, percent-decoded; null when the target holds no anchor or an empty one. */
+function decodedAnchor(file: string, link: Link): string | null {
+  const at = link.target.indexOf("#");
+  if (at === -1 || at === link.target.length - 1) return null;
+  try {
+    return decodeURIComponent(link.target.slice(at + 1));
+  } catch {
+    throw new Error(`${file}: line ${link.line} ${link.target} holds a malformed percent escape`);
+  }
+}
+
+/**
+ * The tracked Markdown document a link's anchor points into, and the anchor; null for a link without an anchor, into
+ * a file that is not Markdown, or whose target names no tracked file.
+ */
+function linkAnchor(
+  file: string,
+  link: Link,
+  tracked: readonly string[],
+): { readonly document: string; readonly anchor: string } | null {
+  const anchor = decodedAnchor(file, link);
+  if (anchor === null) return null;
+  if (link.target.startsWith("#")) return { document: file, anchor };
+  const main = mainBranchPath(file, link);
+  const target = main === null ? relativePath(file, link) : `/${main}`;
+  if (target === null) return null;
+  const document = resolvedPath(file, target);
+  return document.endsWith(".md") && tracked.includes(document) ? { document, anchor } : null;
+}
+
+/** Each link of `files` whose anchor its tracked Markdown document does not have, as `<file>: line <n> <target>`. */
+function missingAnchors(
+  files: readonly string[],
+  tracked: readonly string[],
+  read: (file: string) => string,
+): string[] {
+  const anchors = new Map<string, ReadonlySet<string>>();
+  const anchorsOf = (document: string): ReadonlySet<string> => {
+    let found = anchors.get(document);
+    if (found === undefined) {
+      found = markdownAnchors(document, read(document));
+      anchors.set(document, found);
+    }
+    return found;
+  };
+  return files.flatMap((file) =>
+    readLinks(file, read(file)).flatMap((link) => {
+      const target = linkAnchor(file, link, tracked);
+      return target === null || anchorsOf(target.document).has(target.anchor)
+        ? []
+        : [`${file}: line ${link.line} ${link.target}`];
+    }),
+  );
+}
+
 /** Each dead relative link of `files` as `<file>: line <n> <target>`. */
 function deadLinks(files: readonly string[], tracked: readonly string[], read: (file: string) => string): string[] {
   const resolves = resolvesIn(tracked);
@@ -181,6 +243,18 @@ describe("absolute links in the tracked Markdown", () => {
       "links to this repository's main branch that name no tracked file: fix or remove each link",
     ).toEqual([]);
   });
+});
+
+describe("anchors in the tracked Markdown", () => {
+  test("every link with an anchor into a tracked Markdown document names an anchor of that document", () => {
+    const tracked = trackedFiles(ROOT);
+    const markdown = tracked.filter((file) => file.endsWith(".md"));
+    const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+    expect(
+      missingAnchors(markdown, tracked, read),
+      "links to an anchor their document does not have: point each at the heading the document has now",
+    ).toEqual([]);
+  }, 60_000);
 });
 
 describe("the link reader finds each link form and nothing else", () => {
@@ -292,6 +366,48 @@ describe("a link target resolves", () => {
     const texts: Record<string, string> = { "docs/a.md": "[ok](b.md)\n\n[gone](./c.md#part)", "docs/b.md": "" };
     expect(deadLinks(["docs/a.md"], ["docs/a.md", "docs/b.md"], (file) => texts[file])).toEqual([
       "docs/a.md: line 3 ./c.md#part",
+    ]);
+  });
+});
+
+describe("a link's anchor", () => {
+  const base = "https://github.com/libredb/libredb-studio";
+
+  test("names its own file alone, a tracked Markdown file relative or on this repository's main branch, decoded", () => {
+    const tracked = ["docs/a.md", "docs/b.md", "src/x.ts"];
+    const at = (target: string) => linkAnchor("docs/a.md", { line: 1, target }, tracked);
+    expect(at("#part")).toEqual({ document: "docs/a.md", anchor: "part" });
+    expect(at("b.md#part-two")).toEqual({ document: "docs/b.md", anchor: "part-two" });
+    expect(at("./b.md?plain=1#part")).toEqual({ document: "docs/b.md", anchor: "part" });
+    expect(at(`${base}/blob/main/docs/b.md#%E5%BF%AB%E9%80%9F`)).toEqual({ document: "docs/b.md", anchor: "快速" });
+  });
+
+  test("names nothing for no anchor, an empty one, a non-Markdown file, an untracked file or any other URL", () => {
+    const tracked = ["docs/a.md", "src/x.ts"];
+    const at = (target: string) => linkAnchor("docs/a.md", { line: 1, target }, tracked);
+    expect(at("b.md")).toBeNull();
+    expect(at("#")).toBeNull();
+    expect(at("../src/x.ts#L10")).toBeNull();
+    expect(at("gone.md#part")).toBeNull();
+    expect(at(`${base}/blob/0.9.28/docs/a.md#part`)).toBeNull();
+    expect(at("https://example.com/a.md#part")).toBeNull();
+  });
+
+  test("a malformed percent escape in an anchor is refused by file and line", () => {
+    expect(() => linkAnchor("docs/a.md", { line: 3, target: "#a%zz" }, ["docs/a.md"])).toThrow(
+      "docs/a.md: line 3 #a%zz holds a malformed percent escape",
+    );
+  });
+
+  test("names each link to an anchor its document does not have by file, line and target", () => {
+    const texts: Record<string, string> = {
+      "docs/a.md": "# Intro\n\n[ok](#intro)\n[gone](#outro)\n[ok](b.md#setup--run)\n[gone](b.md#Setup)",
+      "docs/b.md": `## Setup & run\n[ok](${base}/blob/main/docs/a.md#intro)\n[gone](${base}/blob/main/docs/a.md#intro-1)`,
+    };
+    expect(missingAnchors(["docs/a.md", "docs/b.md"], ["docs/a.md", "docs/b.md"], (file) => texts[file])).toEqual([
+      "docs/a.md: line 4 #outro",
+      "docs/a.md: line 6 b.md#Setup",
+      `docs/b.md: line 3 ${base}/blob/main/docs/a.md#intro-1`,
     ]);
   });
 });

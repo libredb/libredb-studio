@@ -29,6 +29,16 @@ const context: CitationContext = citationContext(TRACKED, (path) => DOCUMENTS[pa
 const found = (text: string, path = "src/lib/db/factory.ts") =>
   documentCitationFindings(path, text, context).map((finding) => `${finding.rule} ${finding.text}`);
 
+describe("citationContext", () => {
+  test("holds each document's anchors as GitHub generates them", () => {
+    expect([...context.anchors("docs/TOOLCHAIN.md")]).toEqual([
+      "toolchain",
+      "workspace-packages",
+      "the-packed-library-loads-libload",
+    ]);
+  });
+});
+
 describe("markdownHeadings", () => {
   test("reads each heading as written after its marks, outside fences, with a closing run of marks dropped", () => {
     expect(markdownHeadings(DOCUMENTS["docs/TOOLCHAIN.md"])).toEqual([
@@ -117,6 +127,26 @@ describe("documentCitationFindings", () => {
     ["a clause id", "the lock (C-93) pins it", "clause-id C-93"],
     ["a manifest clause id", "clauses M-54 and", "clause-id M-54"],
     ["a suffixed clause id", "under S-6a", "clause-id S-6a"],
+    [
+      "a missing anchor after a path",
+      "see docs/TOOLCHAIN.md#phase-four.",
+      "missing-anchor docs/TOOLCHAIN.md#phase-four",
+    ],
+    [
+      "a wrong-case anchor after a path",
+      "(docs/TOOLCHAIN.md#Workspace-packages)",
+      "missing-anchor docs/TOOLCHAIN.md#Workspace-packages",
+    ],
+    [
+      "a missing anchor in a link to this repository's main branch",
+      'url: "https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#gone"',
+      "missing-anchor https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#gone",
+    ],
+    [
+      "a malformed percent escape in an anchor",
+      "https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
+      "missing-anchor https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
+    ],
   ])("finds %s", (_name, text, expected) => {
     expect(found(text)).toEqual([expected]);
   });
@@ -149,7 +179,34 @@ describe("documentCitationFindings", () => {
     ["a quoted path then a quoted word, as code", '["docs/TOOLCHAIN.md", "Gone"]'],
     ["a hyphenated word", "re-run the E-mail test and the C-style loop on a CI-1 runner"],
     ["a version or a file name", "v1.C-2 and x/C-3 and C-4.md"],
+    ["an anchor of the document", "docs/TOOLCHAIN.md#workspace-packages, then"],
+    ["an anchor of a heading with code and a closing run", "`docs/TOOLCHAIN.md#the-packed-library-loads-libload`"],
+    ["a percent-encoded anchor", "packages/acme/docs/acme.md#read%2Donly"],
+    [
+      "an anchor of a link to this repository's main branch",
+      "https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#toolchain",
+    ],
+    [
+      "a link to a tag of this repository",
+      "https://github.com/libredb/libredb-studio/blob/0.9.28/docs/TOOLCHAIN.md#gone",
+    ],
+    ["a link to another repository", "https://github.com/libredb/other/blob/main/docs/TOOLCHAIN.md#gone"],
+    [
+      "a link to a file this repository does not track",
+      "https://github.com/libredb/libredb-studio/blob/main/docs/GONE.md#gone",
+    ],
   ])("leaves alone %s", (_name, text) => {
     expect(found(text)).toEqual([]);
+  });
+
+  test("reads the anchor of a dotted path in the document the path names beside the citing file", () => {
+    expect(found("`../README.md#install`", "docs/x.md")).toEqual(["missing-anchor ../README.md#install"]);
+    expect(found("`../README.md#studio`", "docs/x.md")).toEqual([]);
+  });
+
+  test("leaves a link to this repository's main branch in a Markdown file to the link test", () => {
+    const link = "[x](https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#gone)";
+    expect(found(link, "docs/x.md")).toEqual([]);
+    expect(found("see docs/TOOLCHAIN.md#gone", "docs/x.md")).toEqual(["missing-anchor docs/TOOLCHAIN.md#gone"]);
   });
 });
