@@ -50,7 +50,8 @@ describe("bundled Node.js runtime documentation", () => {
     // The Version row itself: the upstream URL and the artefact names repeat the
     // version, so a stale Version cell would pass a search of the whole section.
     const row = /^\| Version \| \*\*([^*]+)\*\*/m.exec(SBOM_SECTION.slice(heading));
-    expect(row?.[1], "the bundled-runtime table has no Version row").toBe(version);
+    expect(row, "the bundled-runtime table has no Version row with a bold version").not.toBeNull();
+    expect((row as RegExpExecArray)[1], "the Version row names another version than the fetch scripts").toBe(version);
   });
 
   test("docs/DISTRIBUTION.md names the upstream dist directory for that version", () => {

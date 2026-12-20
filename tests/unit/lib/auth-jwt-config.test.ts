@@ -17,8 +17,7 @@ const { signJWT } = await import("@/lib/auth");
 // successful secret read is always behind us by the time the guards are exercised.
 // signJWT re-reads JWT_SECRET on every call, so there is nothing to carry over. If a
 // module-level memo is ever reintroduced in auth.ts, the two throwing cases below fail
-// immediately - here, and under `bun run test`, where every file shares one process and
-// any earlier signature would otherwise answer before the guard could throw.
+// immediately: the memo the success case filled would answer before the guard could throw.
 describe("auth JWT_SECRET config guard", () => {
   const origSecret = process.env.JWT_SECRET;
   const origNodeEnv = process.env.NODE_ENV;

@@ -163,10 +163,8 @@ afterAll(forgetHostCore);
  * acceptance bar's central invariant: on a denial, on an approval requirement, on
  * a deadline refusal and on a ledger refusal, NEITHER spy is reached.
  *
- * What the audit TRAIL contains is deliberately not asserted here, for the same
- * reason `tests/unit/db/operations/execution.test.ts` says so in its own header:
- * `tests/api/db/maintenance.test.ts` replaces `@/lib/audit` process-wide and
- * `bun run test` runs these directories in one process.
+ * What the audit TRAIL contains is asserted in
+ * `tests/security/agent-tool-layer-audit.test.ts`, not here, so the trail has one home.
  */
 
 const connection: DatabaseConnection = {
