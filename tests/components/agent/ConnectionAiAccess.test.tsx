@@ -211,7 +211,7 @@ describe("ConnectionAiAccess", () => {
     expect(panel.querySelectorAll("input").length).toBe(0);
   });
 
-  test("a half pair is refused under its field in the owner's words, and Save stays enabled", async () => {
+  test("a half pair is refused under its field in the owner's words, and the form still saves the connection", async () => {
     const onConnect = mock((_connection: DatabaseConnection) => {});
     renderOpen({ onConnect });
     fireEvent.change(screen.getByLabelText("Agent user"), { target: { value: "reader" } });
