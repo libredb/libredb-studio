@@ -188,7 +188,8 @@ describe("the classification is exhaustive by construction", () => {
   test("exactly the seventeen identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
-    // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
+    // undecryptable. A change to this list is a new envelope version with its own re-seal
+    // (src/lib/storage/secret-fields.ts).
     const identity = [
       ...Object.keys(CONNECTION_FIELDS).filter((k) => CONNECTION_FIELDS[k as never] === "identity"),
       ...Object.keys(SSL_FIELDS)

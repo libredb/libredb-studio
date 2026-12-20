@@ -89,11 +89,12 @@ TLS follows `sslmode` in the URL:
 | `sslmode` | Result |
 |-----------|--------|
 | `disable` | No TLS |
-| `require`, `prefer`, `verify-ca`, `verify-full` | TLS, without checking the server's certificate |
-| `verify-system` | TLS, with the certificate checked against the runtime's trust store |
-| not set | No TLS for `localhost`, TLS without checking the certificate for any other host |
+| `require`, `prefer`, `verify-ca`, `verify-full`, `verify-system` | TLS, with the certificate and the host name checked against the runtime's trust store |
+| `no-verify` | TLS, without checking the certificate |
+| not set | No TLS for a local host (`localhost`, `127.x` and Docker's host names such as `host.docker.internal`), TLS without checking the certificate for any other host |
 
-The pool takes no CA certificate, so `verify-system` is the one setting that checks a certificate; use it for a managed database with a publicly signed certificate.
+A database whose certificate is self-signed or signed by a private CA connects verified when the URL names the CA file with `sslrootcert=<path>`, or when `NODE_EXTRA_CA_CERTS` names it in Studio's environment.
+It connects without the check with `sslmode=no-verify`, or with no `sslmode` on a host that is not local.
 
 A compose file with its own database:
 
@@ -140,8 +141,8 @@ The role in `STORAGE_POSTGRES_URL` needs:
 | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on the ten tables | Reading and writing them; `UPDATE` also covers the `LOCK TABLE ... IN EXCLUSIVE MODE` Studio takes while it applies a provider set, writes an owner claim or re-seals the store |
 
 A role that owns the tables it created has the data privileges already.
-A role that does not own the schema needs `CREATE` granted on it, since a default `public` schema grants other roles none.
-A missing privilege fails every request that needs the store with an error that names the privileges and the manual DDL.
+A role that does not own the schema needs `CREATE` granted on it, since a default `public` schema of PostgreSQL 15 or later grants other roles none.
+A missing `CREATE` or `REFERENCES` fails every request that needs the store with an error that names the privileges and the manual DDL.
 
 When a DBA creates the tables ([Manual Table Creation](#manual-table-creation)), the role needs no `REFERENCES`, and still needs `CREATE` on the schema:
 
@@ -176,12 +177,13 @@ The manual DDL below works in the schema once every table name in it, including 
 ## Manual Table Creation
 
 Studio creates every table it needs.
-An operator who keeps the schema under their own control, or runs Studio as a role that may not create tables, creates them first with the DDL below, which is exactly what Studio creates (`tests/unit/lib/storage/documented-schema.test.ts` holds this).
+An operator who keeps the schema under their own control, or runs Studio as a role that owns none of the tables, creates them first with the DDL below, which is exactly what Studio creates (`tests/unit/lib/storage/documented-schema.test.ts` holds this).
+A store created this way holds no `credential_envelope` row, so run one re-sealing start on it ([Re-sealing the store](#re-sealing-the-store)) before setting `STORAGE_ENCRYPTION_REQUIRE_V2`.
 
 | Table | Holds |
 |-------|-------|
 | `storage_meta` | Facts about the store itself: the `credential_envelope` row records that version 1 credentials are retired ([Re-sealing the store](#re-sealing-the-store)) |
-| `user_storage` | One row per user and collection, the collection as JSON |
+| `user_storage` | One row per user and collection, the collection as JSON; history keeps 500 entries, schema snapshots 50, the audit log 1000 |
 | `accounts` | Local email and password accounts ([Accounts](#accounts)) |
 | `passkey_users`, `passkey_credentials`, `passkey_spent_challenges` | Passkeys ([PASSKEYS.md](PASSKEYS.md)) |
 | `provider_set_versions`, `provider_set_plans`, `provider_replicas` | The deployment's provider set ([The provider set tables](#the-provider-set-tables)) |
@@ -477,7 +479,7 @@ A subject is unique only within its issuer.
 A session whose issuer is not `OIDC_ISSUER`, as a multi-tenant endpoint allows, signs in but gets no server storage: the storage routes answer 409 `STORAGE_OWNER_ISSUER`.
 Set `OIDC_ISSUER` to the issuer the users' tokens carry.
 
-The subject must stay the same for a user: recreating the provider's client, or changing how it builds subjects, makes every user a new one with an empty workspace.
+The subject must stay the same for a user: where recreating the provider's client, or changing how it builds subjects, gives new subjects, every user is a new one with an empty workspace.
 Native clients that sign in with an access token are filed under the same subject.
 Such a request makes no offer for earlier rows ([Rows filed under an earlier key](#rows-filed-under-an-earlier-key)), so a user with earlier rows signs in on the web once before the client writes.
 
@@ -545,10 +547,11 @@ In server mode the copy is recorded as the signed-in account's, and every page t
 - A different account clears the copy first, open editor tabs and drafts included, and starts from its own server data.
 - Signing out sends the pending changes while the session is still valid, ends the session, and then clears the copy.
   When the server store cannot be reached, the session still ends, the copy stays for that account with the unsent changes, and the sign-out says so.
+- A session that ends by itself, by expiry or because the account was disabled or deleted, clears nothing: the copy stays in that browser until the next sign-in there.
 - When another tab signs in as a different account, every open page reloads before it can send anything, and the server refuses a request that names another account than the signed-in one with 409 `WORKSPACE_OWNER_MISMATCH`.
 
 In local mode the copy is the only one, and it stays after sign-out.
-The embedded `StudioWorkspace` of the npm package keeps no copy of its own: its host supplies the connections.
+The embedded `StudioWorkspace` of the npm package keeps no copy of the collections: its host supplies the connections.
 
 ### While saved work waits for a decision
 
@@ -562,9 +565,10 @@ So the editor asks `GET /api/storage/owner` before it sends or reads anything, a
 | An error or no answer | A notice that the server did not say where the saved work is; the editor asks again by itself, after 1 second and then up to every 30 seconds |
 
 The notice says that changes made meanwhile stay in this browser.
-**Check again** asks at once, and reloads the page when the answer is `ready`.
+**Check again** asks at once; when the answer is `ready`, the copy opens, after a reload unless the server had only not answered.
 When the user's rows have moved, the next load replaces the copy with them; otherwise the changes made meanwhile are sent as usual.
-Signing out while the copy waits clears it, with the changes made meanwhile.
+Signing out while an administrator's decision or the issuer is awaited clears the copy, with the changes made meanwhile.
+While the server has only not answered, they are kept for the account, and the sign-out says they were not saved.
 
 ### When the server cannot be reached
 
@@ -587,7 +591,9 @@ The API answers a request that sends it with 400 `PROVIDER_UNKNOWN`, before any 
 A Studio that has the provider lists and opens the same record as usual.
 
 A seed entry whose type names no provider is shown the same way ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-connection-whose-type-this-studio-has-no-provider-for)).
-The embedded `StudioWorkspace` and the published components refuse such a connection the same way, and `QueryEditor` throws `UnknownProviderError` so the host's error boundary receives it ([EMBEDDING.md](EMBEDDING.md)).
+The embedded `StudioWorkspace` and the published components refuse such a connection the same way.
+`StudioWorkspace` opens the first connection its host lists that a provider can open, or none.
+`QueryEditor` throws `UnknownProviderError`, or `ProviderUnavailableError` when only refused provider packages name the engine, so the host's error boundary receives it.
 
 ## Saved queries whose type this Studio has no provider for
 
@@ -650,6 +656,7 @@ Changing the key in use makes every stored credential unreadable: rotating `JWT_
 - The connection survives; only the unreadable fields are left out, so the password box is empty.
 - The server log names each value: `Stored connection secrets could not be decrypted: N field(s) were omitted: <id> <field> (unopenable), ...`.
 - Nothing is deleted by the read.
+- An account with a second factor cannot sign in until the key is restored or an admin clears the factor; for the environment admin, `ADMIN_PASSWORD_RESET` ([Accounts](#accounts)).
 
 To recover, restore the previous key and restart before anyone uses the app: the first save of that collection writes the list without the missing values, and they are gone.
 Without the old key, re-enter the affected passwords once; Agent, Plan and MCP refuse such a connection until then, naming the field.
@@ -688,6 +695,8 @@ The re-seal refuses, rolls back and stops the start with a banner in these cases
 - An element of a `connections` row cannot be re-sealed or written back; the banner names the owner and the element.
 - The value of `STORAGE_ENCRYPTION_RESEAL` is not one of `true`, `1`, `on`, `leave-unopened`, `false`, `0`, `off` or empty, `STORAGE_PROVIDER` is `local`, `STORAGE_ENCRYPTION_REQUIRE_V2` is set on a store with no `credential_envelope` row, the server has no usable key, the store cannot be opened, or the backup cannot be written.
 
+Opening the store, which every start does first, creates the tables this version adds when they are missing, so a refused start can leave them, empty, in a store an earlier version wrote.
+
 A malformed value, or a `v2` value that opens nowhere, never stops the run: it is left as it is and named.
 To start without re-sealing, remove `STORAGE_ENCRYPTION_RESEAL`; version 1 stays accepted and nothing is lost.
 
@@ -721,6 +730,8 @@ Set it on every start after the re-sealing one, since the retirement is otherwis
 The row is missing from a store never re-sealed, from one restored from a copy taken before its re-seal, and from one whose row was deleted.
 If the store was re-sealed before, restore a backup taken after that re-seal.
 To re-seal a store whose contents you know, start once with `STORAGE_ENCRYPTION_RESEAL` set and `STORAGE_ENCRYPTION_REQUIRE_V2` not set, then remove the first and set the second again.
+
+A `credential_envelope` value this version does not know, written by a newer version, makes it refuse to open the store, so every request that needs the store fails while the health and readiness routes stay green.
 
 Unset, empty, `false`, `0` and `off` leave the decision to the store's row.
 Any other value stops the start, and so does setting it with `STORAGE_PROVIDER=local`.
@@ -799,12 +810,16 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 
 ### What this does not protect
 
-- **The browser copy is not encrypted.** `localStorage` holds the same credentials in the clear, which is why cross-site scripting is treated as a top-severity issue here.
-- **Anyone who can read the server's environment can read the credentials.** The key lives there; this protects a stolen database file or dump, and is not a vault.
-- **A SQLite backup without `STORAGE_ENCRYPTION_KEY` is not protected.** The fallback key derives from `JWT_SECRET` in `auth-bootstrap.json`, in the same directory as the store file and the one volume the Helm chart mounts, so a snapshot carries the ciphertext and its key together.
+- **The browser copy is not encrypted.**
+  `localStorage` holds the same credentials in the clear, which is why cross-site scripting is treated as a top-severity issue here.
+- **Anyone who can read the server's environment can read the credentials.**
+  The key lives there; this protects a stolen database file or dump, and is not a vault.
+- **A SQLite backup without `STORAGE_ENCRYPTION_KEY` is not protected.**
+  The fallback key derives from `JWT_SECRET` in `auth-bootstrap.json`, in the same directory as the store file and the one volume the Helm chart mounts, so a snapshot carries the ciphertext and its key together.
   Supply `STORAGE_ENCRYPTION_KEY` from outside that volume, such as a Kubernetes Secret.
 - **`GET /api/storage` returns credentials in plaintext to their signed-in owner**, so the connection dialog can show a saved password for editing.
-- **Readable fields are not authenticated.** A change to an identity field outside Studio makes the sealed values unreadable instead of sending them elsewhere, but `host`, `name` and the other readable fields are not tamper-proof.
+- **Readable fields are not authenticated.**
+  A change to an identity field outside Studio makes the sealed values unreadable instead of sending them elsewhere, but `host`, `name` and the other readable fields are not tamper-proof.
 
 ## Troubleshooting
 
@@ -816,6 +831,7 @@ Check that `curl http://localhost:3000/api/storage/config` answers `"serverMode"
 
 The account store is unreachable, for example PostgreSQL is down or the SQLite file is locked.
 `GET /api/auth/me`, every route behind the session guard and `/api/mcp` answer 503 and keep the session cookie, so the browser does not go back to the sign-in page; requests work again as soon as the store does.
+Routes that check the session themselves, such as `GET /api/connections/managed`, answer 401 instead.
 
 ### SQLite: `SQLITE_CANTOPEN`
 
@@ -830,6 +846,11 @@ The directory of `STORAGE_SQLITE_PATH` is missing a volume or is not writable by
 Check the host in `STORAGE_POSTGRES_URL`; in compose, it is the database service's name, not `localhost`.
 For a server without TLS, add `?sslmode=disable`.
 
+### PostgreSQL: `self-signed certificate` or `unable to verify the first certificate`
+
+The URL's `sslmode` checks the database's certificate, and the runtime does not trust the CA that signed it.
+Name the CA file with `sslrootcert` or `NODE_EXTRA_CA_CERTS`, or connect without the check ([PostgreSQL](#postgresql)).
+
 ### Connection passwords are blank after a restart
 
 The server log names each value it left out, with a reason:
@@ -843,7 +864,7 @@ Stored connection secrets could not be decrypted: 3 field(s) were omitted: c1 pa
 - `mixed`, `not-text`, `unbindable`: the record was changed outside Studio; re-enter the credential, or for `unbindable` delete the connection and create it again.
 - `engine-unserved`: the connection's provider package is not served; the value comes back when it is.
 
-### "Values refused as retired after the re-seal"
+### Values refused as retired after the re-seal
 
 A value logged as `retired`, or a second factor that stops working with `(retired)` in the log, is a version 1 or unsealed value the store refuses since the re-seal, or because `STORAGE_ENCRYPTION_REQUIRE_V2` is set.
 It is one of these:
@@ -853,4 +874,5 @@ It is one of these:
 - A value an older server wrote during a mixed rollout, or an edit outside Studio wrote.
 
 For the first two, the value still opens under the key that sealed it: stop every server, put that key in use, delete the `credential_envelope` row, start once with `STORAGE_ENCRYPTION_RESEAL` set and `STORAGE_ENCRYPTION_REQUIRE_V2` not set, then set `STORAGE_ENCRYPTION_REQUIRE_V2` again.
+Restoring a `user_storage` dump taken before the re-seal, without that step, meets the same refusal.
 For the third, stop every older server and re-enter the credentials; an admin clears an affected second factor.
