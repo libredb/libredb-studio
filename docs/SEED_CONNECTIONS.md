@@ -2,7 +2,7 @@
 
 An operator gives users their database connections in a YAML or JSON file, the seed file, and Studio can add the databases a CapRover server or a Kubernetes cluster runs.
 Each user sees the connections their roles admit as soon as they sign in, with no setup of their own.
-Every variable named here is documented, with an example, in [`.env.example`](../.env.example).
+Every variable named here is documented, with an example, in [`.env.example`](../.env.example), except the two build-time `NEXT_PUBLIC_MANAGED_*` constants, which are stated where they apply.
 
 ## Quick Start
 
@@ -23,7 +23,7 @@ connections:
 
 Mount the file at `/app/config/seed-connections.yaml`, or name its path in `SEED_CONFIG_PATH`, and set the variables it references in Studio's environment.
 After sign-in the connection is in the sidebar with a lock icon.
-The Helm chart renders the file from `seedConnections`: inline values, an existing ConfigMap, or an existing Secret for a file that holds passwords ([chart README](../charts/libredb-studio/README.md#configuration-reference)).
+With `seedConnections.enabled: true` the Helm chart renders the file from one source: inline `seedConnections.config`, an existing ConfigMap (`existingConfigMap`), or an existing Secret (`existingSecret`) for a file that holds passwords ([HELM_CHART.md](HELM_CHART.md#8-seed-connections)).
 The other ways to run Studio are in [DISTRIBUTION.md](./DISTRIBUTION.md).
 
 ## Sources
@@ -340,7 +340,7 @@ The chart mounts the service account token only with `serviceAccount.automountSe
 A reference used without `VAULT_ADDR` fails with a message naming the variable, and with no reference in the file Studio never contacts Vault.
 
 A rotated secret is used within `VAULT_CACHE_TTL_MS` plus `SEED_CACHE_TTL_MS`, two minutes with both defaults, with no restart and no change to the file.
-`docker-compose.vault-demo.yml` at the repository root starts Studio, PostgreSQL and a dev-mode Vault to try it; its header says how to rotate the password, and its dev-mode Vault is never a production configuration ([HashiCorp's production hardening guide](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening)).
+`docker-compose.vault-demo.yml` at the repository root starts Studio, a database and a dev-mode Vault to try it; its header says how to rotate the password, and its dev-mode Vault is never a production configuration ([HashiCorp's production hardening guide](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening)).
 
 ## Role-Based Access Control
 
@@ -367,15 +367,17 @@ A request for a seed the caller's roles exclude is answered 403 with no credenti
 |----------|---------------------------|------------------|
 | In the sidebar | Locked, with a lock icon | An editable copy of the user's own |
 | Credentials in the browser | Never | Copied once with the connection |
-| A change to the file | Reaches every user | Never reaches an existing copy |
-| Removed from the file | Disappears for everyone | The copy remains |
+| A change to the file | Reaches every user | Applies when the copy opens; the fields it shows stay as copied |
+| Removed from the file | Disappears for everyone | The copy stays listed and no longer opens (404) |
 | User deletes it | Not possible | Dismissed for good |
+
+The server opens an unmanaged copy by its `seed:<id>` from the file and ignores the copy's own fields, and the agent rail does not start a run on a copy whose fields no longer reach the seed's database.
 
 `GET /api/connections/managed` removes from a managed connection every field Studio classes as secret: `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `ssl.clientKey`, and each field the engine declares secret; the server resolves them when the connection is opened.
 That covers what the API returns, not what a database answers: an engine that reveals its own configuration to a statement can reveal the seed's password, so give a managed seed a least-privilege login.
 Mount the seed file read-only.
 
-Deleting an unmanaged copy records its id in the browser's `dismissed_seeds` list, so it is not imported again; there is no button to undo it.
+Deleting an unmanaged copy records its id in the browser's `libredb_dismissed_seeds` storage key, so it is not imported again; there is no button to undo it.
 A connection whose type names no provider is listed managed whatever the file says, and never copied.
 
 ## Custom Connections
@@ -393,12 +395,12 @@ Switched off, every route that builds a provider refuses a connection the reques
 | Connection | With custom connections off |
 |------------|-----------------------------|
 | A managed seed, discovered connections included | Listed and opened |
-| An unmanaged seed and its copy | Listed and opened; the server resolves the copy's id `seed:<id>` from the file and ignores the copy's own fields |
+| An unmanaged seed and its copy | Listed and opened; as with the switch on, the server resolves the copy's id `seed:<id>` from the file and ignores the copy's own fields |
 | A built-in sample | An unmanaged seed, as above |
 | A connection the user created, or a duplicate | Hidden in the editor and refused by the server |
 | A connection the user keeps in server storage | Not opened for Agent, Plan or MCP ([MCP.md](./MCP.md#a-users-own-connections)) |
 
-The editor reads the switch from `GET /api/connections/policy` once per page load, and hides New connection, Add Connection, Edit and Duplicate; Delete stays.
+The editor reads the switch from `GET /api/connections/policy` once per page load, and hides New connection, Add Connection, the command palette's New Connection, Edit and Duplicate; Delete stays.
 The admin pages, the monitoring page and the schema diff follow the same rule.
 The user's own connections stay in storage while hidden, and come back in their place when the switch is turned on.
 
@@ -586,7 +588,7 @@ The exporter checks each row in this order, and the first failure is the row's p
 A Secret belongs to its resource when it carries an ownerReference to the resource or the owner label its kind declares, or, for a Secret the resource's author supplies, is tied to nothing.
 Without that rule, whoever may create a resource in a discovered namespace could name another workload's Secret and have its credentials sent to a Service of their choosing.
 
-A 403, a 404 for a missing CRD, a list over 16 MiB a page or 100 pages, or more than 4096 reserved names withdraws that one namespace as `forbidden`, `crd_missing` or `limit_exceeded`, and the others are exported.
+A 403, a 404 for a missing CRD, a list over 16 MiB a page or over 100 pages of 10 (more than 1000 resources of one kind), or more than 4096 reserved names withdraws that one namespace as `forbidden`, `crd_missing` or `limit_exceeded`, and the others are exported.
 Any other failure, such as an unreachable API server, a 401 or a 5xx, fails the scan, and the export keeps its last good scan.
 Past 500 databases or 983040 bytes of export, the namespaces share the bound fairly and the status is `limit_exceeded`, so the editors of one namespace cannot push another's databases out.
 A write that crosses another one is refused, read again and retried once; a write that fails, to a missing export Secret say, writes nothing and is logged.
@@ -637,6 +639,7 @@ It is listed, and opened by any route, only for a session the review allows to `
   So a Secret readable only through those groups is denied in Studio although Rancher allows it.
 - Every error, timeout, answer that is not 2xx, malformed answer, or answer that does not echo the asked attributes denies; a session without a subject or a groups record is denied without a request.
 - A denied connection answers exactly as an unknown id, `404 CONNECTION_NOT_FOUND`, and so does a seed the caller's role may not see; each miss is audited as `permission_denied` on `kubernetes-access/connection`.
+  Only the timing differs: the first open of an existing reviewed id within a cache lifetime waits one review round trip, which an unknown id never does.
 - An answer is kept for `KUBERNETES_ACCESS_REVIEW_CACHE_SECONDS`, 30 by default and at most 60, per subject, groups and Secret, so a removed binding reaches the next list or open within that time.
 - One list runs at most 16 reviews at a time.
 
@@ -648,7 +651,7 @@ With the review on, signing in through the identity provider is not enough.
 The callback refuses with `oidc_no_role` a subject that is empty, starts with `system:`, is longer than 255 bytes or holds a control character, and then a person the sign-in review, `KUBERNETES_ACCESS_REVIEW_SIGN_IN`, does not allow.
 That review is written as `kubectl auth can-i` takes it and defaults to `list navlinks.ui.cattle.io`, which every role a Rancher cluster grants allows.
 On a cluster without Rancher, set it to something every intended user may do, such as `get services/libredb-studio -n libredb-studio` with a RoleBinding for them.
-Password sign-in is off and answers 403 `password_login_disabled`.
+Password sign-in is off and answers 403, audited as `password_login_disabled`.
 
 ### Admin
 
@@ -832,7 +835,8 @@ A built-in sample shows Unavailable for the reasons [above](#a-sample-that-could
 ### Credentials not updating after config change
 
 A managed connection picks up a change after `SEED_CACHE_TTL_MS`, plus `VAULT_CACHE_TTL_MS` for a Vault value.
-An unmanaged copy never does: the user must remove the copy from the browser's `libredb_connections` storage key and its id from `libredb_dismissed_seeds`, then reload, because deleting it in the sidebar only dismisses it.
+An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, and the agent rail does not start a run on a copy whose fields no longer reach the seed's database.
+To bring a copy up to date, remove it from the browser's `libredb_connections` storage key and its id from `libredb_dismissed_seeds`, then reload, because deleting it in the sidebar only dismisses it.
 A deleted unmanaged seed that does not come back is in `libredb_dismissed_seeds`: remove its id there and reload.
 
 ### Discovered CapRover databases don't appear
@@ -847,7 +851,9 @@ A deleted unmanaged seed that does not come back is in `libredb_dismissed_seeds`
 6. `network_not_found`: no network is named exactly `DISCOVERY_NETWORK`; CapRover's is `captain-overlay-network`.
 7. `invalid_export`: Studio refused the file, and the message says why.
    Check that `SEED_DISCOVERY_PATH` is the exporter's `DISCOVERY_OUTPUT`, that `DISCOVERY_FILE_UID` is the user Studio runs as, and that both run one image version.
-8. `api_version`: the Docker on the manager does not serve Engine API v1.44. `docker_error`: the message is the daemon's own. `limit_exceeded`: more than 500 services, an export over 2 MiB or a Docker answer over 16 MiB, and the services past the cut are missing.
+8. `api_version`: the Docker on the manager does not serve Engine API v1.44.
+   `docker_error`: the message is the daemon's own.
+   `limit_exceeded`: more than 500 services, an export over 2 MiB or a Docker answer over 16 MiB, and the services past the cut are missing.
 9. `stale`: the exporter stopped writing, or its scans have failed for longer than `SEED_DISCOVERY_MAX_AGE_MS`; its log says why.
 10. A skipped database carries its reason; an app in `DISCOVERY_EXCLUDE` is skipped as "listed in Apps to skip", and an image no engine declares is not listed at all: add it to the seed file.
 
