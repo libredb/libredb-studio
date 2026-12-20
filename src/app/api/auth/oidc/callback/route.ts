@@ -185,7 +185,7 @@ export async function GET(request: Request) {
     }
 
     // Custom claim roles: extracted only when OIDC_ROLE_PREFIX is configured. Over the 20-role or
-    // 64-char limit, refuse the session with oidc_role_overflow.
+    // 64-byte limit, refuse the session with oidc_role_overflow.
     const { roles: claimRoles, overflow } = oidcConfig.rolePrefix
       ? mapOIDCClaimRoles(claimValues, oidcConfig.rolePrefix)
       : { roles: [], overflow: false };

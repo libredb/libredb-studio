@@ -33,6 +33,7 @@ A cluster that uses direct external OIDC authentication has no such server, so S
    | Web origin, where asked | `https://studio.example.com` |
 
    Under a base path, see [Authentication and editor assets](SUBPATH.md#authentication-and-editor-assets).
+   Studio sends the client secret in the body of the token request (`client_secret_post`), so choose that method where the provider asks for one.
 
 2. Set the four required variables and start Studio:
 
@@ -280,6 +281,7 @@ After logout the provider returns to `/login`, which then starts a new sign-in.
 ### Allowed email domains
 
 `OIDC_ALLOWED_EMAIL_DOMAINS` admits only accounts whose token speaks for a listed domain: Google's `hd` claim when the issuer is Google's, else the domain of an email the provider marks verified.
+A Google account without `hd`, such as a consumer account, is refused: its email is not read.
 A provider that sends no `email_verified`, Entra ID among them, therefore admits nobody through the list.
 A subdomain needs its own entry.
 Any other account gets no session and ends on `oidc_domain_not_allowed`.
@@ -487,13 +489,14 @@ With Keycloak:
 ## Troubleshooting
 
 A failed sign-in lands on `/login?error=<code>`, and the audit trail records `login_failure` with the same code as its reason.
+A callback URL the provider does not have registered stops on the provider's own error page and never comes back to Studio.
 
-| Code | Login page says | Cause |
+| Code | Login page starts with | Cause |
 |------|-----------------|-------|
-| `oidc_config` | Single sign-on is not configured correctly on this server. | A required variable is missing, the issuer is not `https://`, `OIDC_PROMPT` is unknown, `OIDC_USER_ROLES` or `OIDC_ROLE_PREFIX` lacks `OIDC_ROLE_CLAIM`, or `JWT_SECRET` is missing or short; under governance also an ID token with an empty `sub` or another issuer. Fix the environment; retrying cannot help. |
+| `oidc_config` | Single sign-on is not configured correctly on this server. | A required variable is missing, the issuer is not `https://`, `OIDC_PROMPT` is unknown, `OIDC_USER_ROLES` or `OIDC_ROLE_PREFIX` lacks `OIDC_ROLE_CLAIM`, `OIDC_PUBLIC_URL` is not an `http(s)` URL whose path is the base path or carries credentials, a query or a fragment, or `JWT_SECRET` is missing or short; under governance also an ID token with an empty `sub` or another issuer. Fix the environment; retrying cannot help. |
 | `oidc_discovery` | The identity provider could not be reached. | Discovery at `OIDC_ISSUER` failed: the host does not resolve, TLS verification failed, or the answer is not JSON or names another issuer. |
 | `oidc_state_missing` | Authentication failed. | The state cookie expired (over five minutes) or the browser dropped it, as over plain HTTP with a Secure cookie (see `AUTH_COOKIE_SECURE`). |
-| `oidc_state_invalid` | Authentication failed. | The state cookie did not verify or did not match, as after a `JWT_SECRET` change. |
+| `oidc_state_invalid` | Authentication failed. | The state cookie did not verify, as after a `JWT_SECRET` change. |
 | `oidc_no_claims` | Authentication failed. | The ID token lacks a string `sub` or `iss`, or `sub` is empty. |
 | `oidc_no_role` | Your account has no role that allows access to LibreDB Studio. | `OIDC_USER_ROLES` is set and the claim holds neither role; or the Kubernetes access review refused the subject. |
 | `oidc_domain_not_allowed` | Your account's email domain is not allowed to sign in to this server. | `OIDC_ALLOWED_EMAIL_DOMAINS` does not list the token's domain, or the token names none. |
@@ -501,7 +504,7 @@ A failed sign-in lands on `/login?error=<code>`, and the audit trail records `lo
 | `oidc_session_revoked` | An administrator has ended your sessions. | Governance only: a revocation for the subject is at or after the current second. |
 | `oidc_groups_refused` | Your account's groups cannot be used for this server's access checks. | Kubernetes access review only: the `groups` claim is not a list of names, or holds too many, too long or reserved ones. |
 | `oidc_groups_lost` | This server could not keep your sign-in for its access checks. | Kubernetes access review only: the session's groups record went missing again right after the sign-in that wrote it. |
-| `oidc_failed` | Authentication failed. | Anything else after the provider answered: a callback URL the provider does not have registered, a wrong or expired client secret, an error from the provider, or a network failure at the token exchange. |
+| `oidc_failed` | Authentication failed. | Anything else after the provider answered: a `state` that differs from the cookie's, a wrong or expired client secret, an error from the provider, or a network failure at the token exchange. |
 
 ### Plain-http issuer
 
@@ -528,4 +531,5 @@ That is single sign-on with `OIDC_PROMPT=omit`; the default `login` makes the pr
 ## Switching between sign-in modes
 
 `NEXT_PUBLIC_AUTH_PROVIDER` is `local` (email and password), `oidc` or `openshift` ([OPENSHIFT.md](OPENSHIFT.md)); any other value stops the server at boot.
-`local` and `oidc` use the same session cookie, but a local session reads as signed out in `oidc` mode, and an `openshift` session reads as signed out in the other modes and the reverse, so a switch signs everyone out once.
+`local` and `oidc` use the same session cookie, but a local session reads as signed out in `oidc` mode, and an `openshift` session reads as signed out in the other modes and the reverse, so a switch to `oidc`, or to or from `openshift`, signs everyone out once.
+A switch from `oidc` to `local` with `STORAGE_PROVIDER=local` does not: an `oidc` session stays signed in, with its role, until it expires ([Session lifetime](#session-lifetime)), unless `JWT_SECRET` changes, which ends every session.

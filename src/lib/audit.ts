@@ -150,7 +150,7 @@ export type AuditReason =
   | "oidc_domain_not_allowed"
   /**
    * The provider authenticated the account, but its role claim held more than 20 claim roles matching
-   * OIDC_ROLE_PREFIX or a claim role longer than 64 characters, so no session was created.
+   * OIDC_ROLE_PREFIX or a claim role longer than 64 UTF-8 bytes, so no session was created.
    */
   | "oidc_role_overflow"
   /**
