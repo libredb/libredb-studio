@@ -133,6 +133,17 @@ describe("resolve-connection", () => {
   });
 
   /*
+   * Two namespaces name a connection by id: the operator's `seed:` and a user's own stored `own:` (#3632). Any other id
+   * names nothing the server can read, so it is malformed, whatever its spelling.
+   */
+  it.each([["user-conn"], ["OWN:c1"], ["own"], ["Seed:x"]])("refuses a connectionId of %p", async (connectionId) => {
+    await expect(resolveServedConnection({ connectionId }, { role: "user", username: "test" })).rejects.toMatchObject({
+      message: "Invalid connection ID format",
+      statusCode: 400,
+    });
+  });
+
+  /*
    * An empty `connectionId` is falsy but not nullish, so `connectionId ?? claimedSeedId` once kept
    * it and dropped the claim: the inline record then came back verbatim, its `seed:` id included,
    * and the namespace check above never ran. A present id must be a non-empty string.
@@ -178,6 +189,24 @@ describe("resolve-connection", () => {
       message: "Invalid connection ID format",
       statusCode: 400,
     });
+  });
+
+  /*
+   * An inline record whose id is null claims no namespace: it reaches the inline path as before the `own:` claim, where
+   * a route refuses the missing id itself (#1539), rather than throwing the runtime's own TypeError from the claim check.
+   */
+  it("resolves an inline connection whose id is null on the inline path", async () => {
+    const inline = {
+      id: null,
+      name: "Null id",
+      type: "postgres",
+      host: "db.example.com",
+      createdAt: new Date(),
+    } as unknown as DatabaseConnection;
+
+    const { connection } = await resolveServedConnection({ connection: inline }, { role: "user", username: "test" });
+    expect(connection.id).toBeNull();
+    expect([connection.host, connection.managed]).toEqual(["db.example.com", false]);
   });
 
   /*

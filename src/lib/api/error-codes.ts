@@ -140,6 +140,13 @@ export const ApiErrorCode = {
   CUSTOM_CONNECTIONS_DISABLED: "CUSTOM_CONNECTIONS_DISABLED",
 
   /**
+   * A request named a user's own stored connection (`own:<id>`, #3632) while Agent, Plan and MCP may not use one on this
+   * server (403): the message names every unmet condition, each with the setting that meets it and who sets it
+   * (`ownConnectionsAvailability` in src/lib/own-connections/availability.ts). No store was read.
+   */
+  OWN_CONNECTIONS_UNAVAILABLE: "OWN_CONNECTIONS_UNAVAILABLE",
+
+  /**
    * Under governance, the snapshot of the governance source cannot be served (503): it is still loading, older
    * than GOVERNANCE_MAX_STALENESS_MS, misconfigured or incompatible (docs/GOVERNANCE.md, freshness and readiness).
    * Distinct from CONNECTION_ERROR, which is a user's database failing: with this code no user database was tried.

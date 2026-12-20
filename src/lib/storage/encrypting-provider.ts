@@ -1,6 +1,6 @@
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { logger } from "@/lib/logger";
-import { decryptConnections, encryptConnections, type OmittedSecret, rebindConnections } from "./connection-secrets";
+import { decryptConnections, encryptConnections, rebindConnections } from "./connection-secrets";
 import { readStoredSecret, requireStorageEncryptionKey, sealSecret } from "./encryption";
 import { type AccountFactorField, accountBinding } from "./envelope-binding";
 import { requiresVersionTwo, VERSION_TWO_NOT_RECORDED } from "./envelope-settings";
@@ -8,11 +8,13 @@ import { subjectOwnerKey } from "./owner-key";
 import { StoredConnectionsUnreadable } from "./types";
 import type {
   AccountUpdateOptions,
+  ConnectionReadResult,
   AccountWriteOptions,
   CredentialEnvelopeState,
   OwnerClaimOffer,
   OwnerClaimRefusal,
   OwnerRowsMove,
+  OmittedSecret,
   OwnerRowsMoveResult,
   PasskeyMatch,
   PasskeyRegistrationWrite,
@@ -139,6 +141,17 @@ function reportOmitted(omitted: OmittedSecret[]): void {
     `${UNDECRYPTABLE_WARNING_PREFIX}: ${omitted.length} field(s) were omitted: ${names}. ${advice.join(" ")}`,
     { provider: "storage-encryption" },
   );
+}
+
+/** `owner`'s stored connections opened, every value left out reported to the log in one line and handed back too. */
+function openConnections(
+  owner: string,
+  connections: DatabaseConnection[],
+  state: CredentialEnvelopeState,
+): ConnectionReadResult {
+  const read = decryptConnections(owner, connections, state, storedFieldClasses);
+  reportOmitted(read.omitted);
+  return read;
 }
 
 /**
@@ -307,14 +320,14 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
     if (collection !== CONNECTIONS || value === null) return value;
     // TypeScript cannot narrow StorageData[K] from a runtime comparison on K, so the two casts are
     // unavoidable; the runtime guard above is what makes them sound.
-    const { connections, omitted } = decryptConnections(
-      userId,
-      value as DatabaseConnection[],
-      state,
-      storedFieldClasses,
-    );
-    reportOmitted(omitted);
-    return connections as StorageData[K];
+    return openConnections(userId, value as DatabaseConnection[], state).connections as StorageData[K];
+  }
+
+  async readConnections(userId: string): Promise<ConnectionReadResult> {
+    const state = this.envelopeState();
+    const value = await this.inner.getCollection(userId, "connections");
+    if (value === null) return { connections: [], omitted: [] };
+    return openConnections(userId, value, state);
   }
 
   setCollection<K extends StorageCollection>(userId: string, collection: K, data: StorageData[K]): Promise<void> {

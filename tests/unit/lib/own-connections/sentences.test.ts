@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   ACCESS_REVIEW_HOLD_SENTENCE,
   GOVERNANCE_HOLD_SENTENCE,
+  ownAgentCredentialSentence,
   ownConnectionsRefusal,
   ownConnectionsUnavailableSentence,
+  ownSecretUnreadableSentence,
   SIGN_IN_MODE_HOLD_SENTENCE,
 } from "@/lib/own-connections/sentences";
 
@@ -49,5 +51,61 @@ describe("ownConnectionsUnavailableSentence", () => {
 describe("ownConnectionsRefusal", () => {
   test("joins the sentences of the unmet conditions by one space, in the order given", () => {
     expect(ownConnectionsRefusal(["STORAGE_LOCAL", "SWITCH_OFF"])).toBe(`${STORAGE_LOCAL} ${SWITCH_OFF}`);
+  });
+});
+
+describe("ownSecretUnreadableSentence", () => {
+  test("names one field, and tells its owner to enter it again", () => {
+    expect(ownSecretUnreadableSentence(["password"])).toBe(
+      "The server could not open the saved password of this connection, so it does not open the connection without it. Enter password again in the connection dialog and save.",
+    );
+  });
+
+  test("names several fields in one list", () => {
+    expect(ownSecretUnreadableSentence(["password", "agentPassword", "sshTunnel.password"])).toBe(
+      "The server could not open the saved password, agentPassword and sshTunnel.password of this connection, so it does not open the connection without them. Enter password, agentPassword and sshTunnel.password again in the connection dialog and save.",
+    );
+  });
+});
+
+describe("ownAgentCredentialSentence", () => {
+  const sentence = (refusal: Parameters<typeof ownAgentCredentialSentence>[0]) =>
+    ownAgentCredentialSentence(refusal, "Acme", ["host", "port", "user"]);
+
+  test.each([
+    [
+      { rule: "takes-none", field: "agentPassword" },
+      "Acme takes no agent credential, so Agent, Plan and MCP cannot run under one. Clear Agent password in this connection's AI access.",
+    ],
+    [
+      { rule: "secret-alone", field: "agentUser" },
+      "An agent credential on Acme is a password alone. Clear Agent user in this connection's AI access.",
+    ],
+    [
+      { rule: "half-pair", field: "agentPassword", missing: "agentUser" },
+      "An agent credential on Acme is a user and a password together. Set both in this connection's AI access, or clear Agent password.",
+    ],
+    [
+      { rule: "beside-connection-string", field: "connectionString" },
+      "An agent credential is not used beside a connection string on Acme. Enter this connection in its separate fields (host, port, user), or clear the agent credential in this connection's AI access.",
+    ],
+    [
+      { rule: "superseded", field: "agentUser", superseding: "token" },
+      "This connection sets token, which Acme signs in with in preference to a user and a password, so Agent, Plan and MCP would run under the connection's own credential. Remove token, or clear the agent credential in this connection's AI access.",
+    ],
+    [
+      { rule: "own-user", field: "agentUser" },
+      "Agent user names this connection's own user, and Acme takes only an agent user of its own. Name a dedicated agent user in this connection's AI access.",
+    ],
+    [
+      { rule: "published-default", field: "agentPassword", warning: "This is the image's published default pair." },
+      "This is the image's published default pair. An agent credential exists to narrow what Agent, Plan and MCP can do, and a published default narrows nothing. Give the agent a credential of its own in this connection's AI access.",
+    ],
+    [
+      { rule: "secret-beside-user", field: "agentPassword" },
+      "Acme signs in with this connection's user beside the agent's password, which has no read-only form. Remove the user from this connection, or clear Agent password in this connection's AI access.",
+    ],
+  ] as const)("words %o for the owner", (refusal, expected) => {
+    expect(sentence(refusal)).toBe(expected);
   });
 });

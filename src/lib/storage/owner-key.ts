@@ -26,6 +26,7 @@ import type { UserPayload } from "@/lib/auth";
 import { authProvider } from "@/lib/config/auth-provider";
 import { governanceEnabled } from "@/lib/governance/config";
 import { governedIdentityAccepted } from "@/lib/oidc-identity";
+import type { SessionIdentity } from "@/lib/session-principal";
 import { StorageOwnerRefused } from "./owner-refusal";
 import { getStorageProviderType } from "./provider-type";
 
@@ -46,7 +47,7 @@ export function isSubjectOwnerKey(key: string): boolean {
 const RESERVED_USERNAME_MESSAGE = `A username that starts with "${SUBJECT_PREFIX}" cannot use server storage: the prefix is reserved for identity provider subjects`;
 const SUBJECT_MISSING_MESSAGE = `Server storage under governance, OIDC or openshift sign-in is keyed by the identity provider's subject, and this session carries none`;
 
-export function storageOwnerKey(session: UserPayload): string {
+export function storageOwnerKey(session: SessionIdentity): string {
   const governed = governanceEnabled();
   const mode = governed ? null : authProvider();
   if (mode === "local") {
@@ -61,6 +62,18 @@ export function storageOwnerKey(session: UserPayload): string {
     throw new StorageOwnerRefused("STORAGE_OWNER_ISSUER");
   }
   return subjectOwnerKey(subject);
+}
+
+/**
+ * The key a principal's own connections are read under for Agent, Plan and MCP, or null when it has none here. In local
+ * sign-in a principal that carries an identity provider subject has none, so a run started under oidc never reads the
+ * row of a local account named like its display name; in oidc sign-in only a subject of the identity provider at
+ * `OIDC_ISSUER` has one. Called only after the feature's availability passed, which holds every other mode and
+ * governance.
+ */
+export function ownConnectionsOwnerKey(principal: SessionIdentity): string | null {
+  if (authProvider() === "local") return principal.idpSubject === undefined ? storageOwnerKey(principal) : null;
+  return governedIdentityAccepted(principal.idpSubject, principal.idpIssuer) ? storageOwnerKey(principal) : null;
 }
 
 /**

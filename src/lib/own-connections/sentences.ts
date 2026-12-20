@@ -1,10 +1,11 @@
+import type { AgentCredentialRefusal } from "@/lib/db/credential-form-rules";
 import type { OwnConnectionsUnavailableReason, OwnConnectionsUnmet } from "@/lib/own-connections/vocabulary";
 
 /**
  * Every sentence Studio shows about Agent, Plan and MCP on a user's own connections (#3632), in one
  * place, so the connection dialog, the agent rail and the MCP settings page say the same thing.
  *
- * Import-free except the vocabulary, so the browser reads it. The three hold sentences are the
+ * Import-free except the vocabulary and a type, so the browser reads it. The three hold sentences are the
  * agent's own: `src/lib/agent/config.ts` returns these constants as the detail of its holds, so the
  * text has one home.
  */
@@ -39,4 +40,65 @@ export function ownConnectionsUnavailableSentence(reason: OwnConnectionsUnavaila
 /** The sentences of the unmet conditions, joined by one space. */
 export function ownConnectionsRefusal(unmet: readonly OwnConnectionsUnmet[]): string {
   return unmet.map(ownConnectionsUnavailableSentence).join(" ");
+}
+
+/** The answer to an `own:` id that names none of the caller's stored connections, which names no other owner. */
+export const OWN_CONNECTION_NOT_FOUND_MESSAGE = "None of your connections has this id: it may have been deleted.";
+
+/** The answer while the server's store cannot be read; the log line carries the cause. */
+export const OWN_CONNECTIONS_UNREADABLE_MESSAGE =
+  "Your stored connections could not be read from the server's store. Try again; the server log names the cause.";
+
+/** `items` as a sentence names them: "a", "a and b", "a, b and c". */
+function listed(items: readonly string[]): string {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/**
+ * The refusal of a stored connection with a saved secret the server could not open, naming each field: the connection
+ * is never opened with a field missing, so its owner enters the value again.
+ */
+export function ownSecretUnreadableSentence(paths: readonly string[]): string {
+  const pronoun = paths.length === 1 ? "it" : "them";
+  return `The server could not open the saved ${listed(paths)} of this connection, so it does not open the connection without ${pronoun}. Enter ${listed(paths)} again in the connection dialog and save.`;
+}
+
+/** The label the connection dialog's AI access panel gives an agent credential field. */
+const AGENT_FIELD_LABELS: Readonly<Record<AgentCredentialRefusal["field"], string>> = {
+  agentUser: "Agent user",
+  agentPassword: "Agent password",
+  connectionString: "the connection string",
+};
+
+/**
+ * The refusal of a stored connection's agent credential under its engine's form, in the owner's words: each rule says
+ * what is wrong and ends with what to change, in the connection's AI access where the change is made there.
+ * `engineLabel` is the engine's display name; `separateFields` the fields its connection takes besides a connection
+ * string, which `beside-connection-string` names.
+ */
+export function ownAgentCredentialSentence(
+  refusal: AgentCredentialRefusal,
+  engineLabel: string,
+  separateFields: readonly string[],
+): string {
+  const label = AGENT_FIELD_LABELS[refusal.field];
+  switch (refusal.rule) {
+    case "takes-none":
+      return `${engineLabel} takes no agent credential, so Agent, Plan and MCP cannot run under one. Clear ${label} in this connection's AI access.`;
+    case "secret-alone":
+      return `An agent credential on ${engineLabel} is a password alone. Clear Agent user in this connection's AI access.`;
+    case "half-pair":
+      return `An agent credential on ${engineLabel} is a user and a password together. Set both in this connection's AI access, or clear ${label}.`;
+    case "beside-connection-string":
+      return `An agent credential is not used beside a connection string on ${engineLabel}. Enter this connection in its separate fields (${separateFields.join(", ")}), or clear the agent credential in this connection's AI access.`;
+    case "superseded":
+      return `This connection sets ${refusal.superseding}, which ${engineLabel} signs in with in preference to a user and a password, so Agent, Plan and MCP would run under the connection's own credential. Remove ${refusal.superseding}, or clear the agent credential in this connection's AI access.`;
+    case "own-user":
+      return `Agent user names this connection's own user, and ${engineLabel} takes only an agent user of its own. Name a dedicated agent user in this connection's AI access.`;
+    case "published-default":
+      return `${refusal.warning} An agent credential exists to narrow what Agent, Plan and MCP can do, and a published default narrows nothing. Give the agent a credential of its own in this connection's AI access.`;
+    case "secret-beside-user":
+      return `${engineLabel} signs in with this connection's user beside the agent's password, which has no read-only form. Remove the user from this connection, or clear Agent password in this connection's AI access.`;
+  }
 }

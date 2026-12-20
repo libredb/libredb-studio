@@ -820,6 +820,60 @@ describe("the warning", () => {
   });
 });
 
+describe("readConnections", () => {
+  test("returns the opened connections and every omitted value, and reports them to the log once", async () => {
+    const opens = { ...connection, id: "c2", password: sealedFor("u", { ...connection, id: "c2" }, "kept") };
+    const rotated = sealedFor("u", connection, randomUUID());
+    const store = new MemoryStorageProvider();
+    store.marker = "v2";
+    const provider = withCredentialEncryption(store);
+    await provider.initialize();
+    process.env.JWT_SECRET = randomBytes(32).toString("base64url");
+    resetStorageEncryptionKey();
+    store.putRow(
+      "u",
+      "connections",
+      JSON.stringify([
+        { ...connection, password: rotated },
+        { ...opens, password: sealedFor("u", opens, "kept") },
+      ]),
+    );
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const read = await provider.readConnections("u");
+
+      expect(read.connections.map((record) => [record.id, record.password])).toEqual([
+        ["c1", undefined],
+        ["c2", "kept"],
+      ]);
+      expect(read.omitted).toEqual([{ id: "c1", path: "password", reason: "unopenable" }]);
+      const calls = ownWarnings(warn);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain("c1 password (unopenable)");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("an owner with no row reads no connection and omits nothing", async () => {
+    const provider = withCredentialEncryption(new MemoryStorageProvider());
+    await provider.initialize();
+
+    expect(await provider.readConnections("nobody")).toEqual({ connections: [], omitted: [] });
+  });
+
+  test("getCollection of connections still returns the connections alone", async () => {
+    const store = new MemoryStorageProvider();
+    const provider = withCredentialEncryption(store);
+    await provider.initialize();
+    await provider.setCollection("u", "connections", [{ ...connection, password: "kept" }]);
+
+    const read = await provider.getCollection("u", "connections");
+
+    expect(read?.map((record) => record.password)).toEqual(["kept"]);
+  });
+});
+
 describe("account factors", () => {
   const account = (overrides: Partial<StoredAccount> = {}): StoredAccount => ({
     email: "ada@example.com",

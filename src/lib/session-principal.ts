@@ -30,3 +30,24 @@ export function sessionPrincipal({ username, idpSubject, idpIssuer }: SessionIde
   if (issuer === null) throw new Error(ISSUER_MISSING_MESSAGE);
   return JSON.stringify([idpSubject, issuer]);
 }
+
+/**
+ * The inverse of `sessionPrincipal` for a subject principal: its subject and its comparable issuer, so a run's actor,
+ * which records only the principal, is keyed by the same rules as the session that started it. Only a JSON array of two
+ * non-empty strings whose second is already its own comparable issuer is one, which is every text `sessionPrincipal`
+ * writes for a subject; any other text is a username, and answers null.
+ */
+export function principalSubject(
+  principal: string,
+): { readonly idpSubject: string; readonly idpIssuer: string } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(principal);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || parsed.length !== 2) return null;
+  const [idpSubject, idpIssuer] = parsed;
+  if (typeof idpSubject !== "string" || idpSubject === "" || typeof idpIssuer !== "string") return null;
+  return comparableIssuer(idpIssuer) === idpIssuer ? { idpSubject, idpIssuer } : null;
+}

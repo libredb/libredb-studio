@@ -6,8 +6,9 @@
  * storage and no one else is ever filed under it.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { runActorIdentity, runActorOf } from "@/lib/agent/run-actor";
 import type { UserPayload } from "@/lib/auth";
-import { ownerRuleMissing, storageOwnerKey } from "@/lib/storage/owner-key";
+import { ownConnectionsOwnerKey, ownerRuleMissing, storageOwnerKey } from "@/lib/storage/owner-key";
 import { StorageOwnerRefused } from "@/lib/storage/owner-refusal";
 
 const ISSUER = "https://idp.example/realms/libredb";
@@ -36,7 +37,7 @@ function oidcSession(overrides: Partial<UserPayload> = {}): UserPayload {
 
 describe("storageOwnerKey", () => {
   test("in local mode the key is the session's username, also for a session that carries an IdP subject", () => {
-    expect(storageOwnerKey({ role: "admin", username: "admin@libredb.org" })).toBe("admin@libredb.org");
+    expect(storageOwnerKey({ username: "admin@libredb.org" })).toBe("admin@libredb.org");
     expect(storageOwnerKey(oidcSession())).toBe("alice@example.com");
     // An empty GOVERNANCE_SOURCE leaves governance off, as an unset one does.
     process.env.GOVERNANCE_SOURCE = "";
@@ -46,15 +47,15 @@ describe("storageOwnerKey", () => {
   test("a username that starts with sub: is refused for server storage", () => {
     // The other modes file a user's rows under sub: and the subject, so a username of that shape could later read or
     // overwrite the rows of the user whose subject it names.
-    expect(() => storageOwnerKey({ role: "user", username: "sub:kc-user-1" })).toThrow(
+    expect(() => storageOwnerKey({ username: "sub:kc-user-1" })).toThrow(
       'A username that starts with "sub:" cannot use server storage',
     );
     expect(() => storageOwnerKey(oidcSession({ username: "sub:" }))).toThrow(
       'A username that starts with "sub:" cannot use server storage',
     );
     // Only the exact prefix is refused.
-    expect(storageOwnerKey({ role: "user", username: "Sub:alice" })).toBe("Sub:alice");
-    expect(storageOwnerKey({ role: "user", username: "subscriber" })).toBe("subscriber");
+    expect(storageOwnerKey({ username: "Sub:alice" })).toBe("Sub:alice");
+    expect(storageOwnerKey({ username: "subscriber" })).toBe("subscriber");
   });
 
   test("governance keys by sub: and the IdP subject, never by the username", () => {
@@ -79,9 +80,7 @@ describe("storageOwnerKey", () => {
 
   test("governance throws for a session without an IdP subject instead of falling back to the username", () => {
     process.env.GOVERNANCE_SOURCE = "postgres";
-    expect(() => storageOwnerKey({ role: "user", username: "alice@example.com", idpIssuer: ISSUER })).toThrow(
-      SUBJECT_MISSING,
-    );
+    expect(() => storageOwnerKey({ username: "alice@example.com", idpIssuer: ISSUER })).toThrow(SUBJECT_MISSING);
     // openid-client accepts `sub: ""`, so an empty subject counts as missing.
     expect(() => storageOwnerKey(oidcSession({ idpSubject: "" }))).toThrow(SUBJECT_MISSING);
   });
@@ -171,5 +170,44 @@ describe("ownerRuleMissing", () => {
       if (before === undefined) delete process.env[key];
       else process.env[key] = before;
     }
+  });
+});
+
+describe("ownConnectionsOwnerKey", () => {
+  test("local sign-in: the username", () =>
+    expect(ownConnectionsOwnerKey({ username: "ada@example.com" })).toBe("ada@example.com"));
+
+  test("local sign-in: a principal carrying a subject has none", () =>
+    expect(
+      ownConnectionsOwnerKey({ username: "ada@example.com", idpSubject: "sub-1", idpIssuer: "https://idp.example" }),
+    ).toBeNull());
+
+  describe("oidc sign-in", () => {
+    beforeEach(() => {
+      process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+      process.env.OIDC_ISSUER = "https://idp.example";
+    });
+
+    test("a run's actor gets the key of the session that started it, however the issuer is spelled", () => {
+      const session = {
+        username: "ada@example.com",
+        role: "user",
+        idpSubject: "sub-1",
+        idpIssuer: "https://IDP.example/",
+      } as UserPayload;
+      expect(storageOwnerKey(session)).toBe("sub:sub-1");
+      expect(ownConnectionsOwnerKey(runActorIdentity(runActorOf(session)))).toBe("sub:sub-1");
+    });
+
+    test("another issuer has none", () =>
+      expect(
+        ownConnectionsOwnerKey({
+          username: "ada@example.com",
+          idpSubject: "sub-1",
+          idpIssuer: "https://other.example",
+        }),
+      ).toBeNull());
+
+    test("no subject has none", () => expect(ownConnectionsOwnerKey({ username: "ada@example.com" })).toBeNull());
   });
 });

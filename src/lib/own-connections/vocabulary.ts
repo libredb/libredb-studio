@@ -33,3 +33,22 @@ export interface OwnConnectionsAvailability {
 export function isOwnConnectionsUnmet(value: unknown): value is OwnConnectionsUnmet {
   return (OWN_CONNECTIONS_UNMET as readonly unknown[]).includes(value);
 }
+
+/** The prefix of the namespace a user's own stored connections are named in, beside the operator's `seed:`. */
+const OWN_PREFIX = "own:";
+
+/** The id a user's own stored connection is named by on the server: `own:` and the stored record's `id`. */
+export type OwnConnectionId = `own:${string}`;
+
+export function ownConnectionId(storedId: string): OwnConnectionId {
+  return `${OWN_PREFIX}${storedId}`;
+}
+
+export function isOwnConnectionId(id: string): id is OwnConnectionId {
+  return id.startsWith(OWN_PREFIX);
+}
+
+/** The stored record's `id` an `own:` id names. */
+export function storedIdOf(id: OwnConnectionId): string {
+  return id.slice(OWN_PREFIX.length);
+}

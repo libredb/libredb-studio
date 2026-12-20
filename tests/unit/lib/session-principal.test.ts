@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sessionPrincipal } from "@/lib/session-principal";
+import { principalSubject, sessionPrincipal } from "@/lib/session-principal";
 
 const ISSUER = "https://idp.example.test/realms/libredb";
 
@@ -27,4 +27,26 @@ describe("sessionPrincipal", () => {
     expect(() => sessionPrincipal({ username: "chef", idpSubject: "s-1" })).toThrow(message);
     expect(() => sessionPrincipal({ username: "chef", idpSubject: "s-1", idpIssuer: "not a url" })).toThrow(message);
   });
+});
+
+describe("principalSubject", () => {
+  test.each([
+    ["https://idp.example", "https://idp.example"],
+    ["https://IDP.example:443/", "https://idp.example"],
+    ["https://idp.example/realms/a/", "https://idp.example/realms/a"],
+  ])("a subject principal reads back its subject and its comparable issuer (%s)", (issuer, comparable) => {
+    const session = { username: "ada@example.com", idpSubject: "sub-1", idpIssuer: issuer };
+    const read = principalSubject(sessionPrincipal(session));
+    expect(read).toEqual({ idpSubject: "sub-1", idpIssuer: comparable });
+    expect(sessionPrincipal({ username: session.username, ...read })).toBe(sessionPrincipal(session));
+  });
+
+  test.each([
+    "ada",
+    '["a"]',
+    '["a","not a url"]',
+    '["","https://idp.example"]',
+    '["a","https://idp.example/"]',
+    '{"a":1}',
+  ])("%p is not a subject principal", (text) => expect(principalSubject(text)).toBeNull());
 });
