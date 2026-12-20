@@ -411,7 +411,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "config.aiOnUserConnections writes LIBREDB_AI_ON_USER_CONNECTIONS=true, so Agent, Plan and MCP may use a connection a user keeps in server storage; off by default, and read by an application image after 2.4.0"
+    - "config.aiOnUserConnections writes LIBREDB_AI_ON_USER_CONNECTIONS=true, so Agent, Plan and MCP may use a connection a user keeps in server storage; false writes nothing, and an application image after 2.4.0 reads it"
 dependencies:
   - name: postgresql
     version: "16.x.x"
