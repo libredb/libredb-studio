@@ -70,7 +70,7 @@ export function groupForCategory(category) {
  * The live inventory as the UI needs it: `{ channels, platforms }`.
  *
  * Only `status: live` reaches the product. `pending` is not installable yet and
- * `deprecated` must never render at all (docs/CHANNELS.md: "a deprecated
+ * `deprecated` must never render at all (distribution/channels.yaml: "a deprecated
  * channel renders no link at all"). The label is `short_name` when the
  * inventory provides one - `name` carries qualifiers written for the docs
  * matrix ("Docker image (GHCR, canonical)") that are too long for a hero row.

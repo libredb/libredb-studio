@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDirectExecution } from "./direct-execution.mjs";
 
-/** The Marketplace's version line: major.minor.patch, a pre-release on an odd minor (docs/DISTRIBUTION.md). */
+/** The Marketplace's version line: major.minor.patch, a pre-release on an odd minor (vscode-extension/RELEASING.md). */
 export function isPreRelease(version) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
   if (!match) throw new Error(`The version "${version}" is not major.minor.patch.`);

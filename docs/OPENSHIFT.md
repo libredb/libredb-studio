@@ -13,7 +13,7 @@ Its console plugin adds a Databases page and an item on each database's details 
 - Sign-in with OpenShift accounts needs the cluster's built-in OAuth server.
   A cluster that uses direct external OIDC authentication has none: there, Studio signs people in with [OIDC sign-in](OIDC.md) against the cluster's identity provider, without Kubernetes discovery, because on a cluster that serves `config.openshift.io/v1` the access review of an OIDC session denies every request, and the chart refuses discovery with `authProvider=oidc`.
 - The calls of openshift sign-in never go through a proxy (see [Variables](#variables)), so the operator does not declare itself proxy-aware.
-  Its other `features.operators.openshift.io` annotations are false as well: no disconnected install, no FIPS build, no cluster TLS profile and no cloud token authentication ([DISTRIBUTION.md](DISTRIBUTION.md#openshift-operator-operatorhub)).
+  Its other `features.operators.openshift.io` annotations are false as well: no disconnected install, since Studio's image is referenced by tag, no FIPS build, no cluster TLS profile and no cloud token authentication.
 
 ## Install from OperatorHub
 
@@ -154,14 +154,21 @@ Its service account creates token and subject access reviews only through the me
 ### Upgrading the operator
 
 With Automatic approval, the console's default, OLM upgrades the operator as soon as a release reaches the channel, before an admin can check the resources it already runs.
-So install with Manual approval (`installPlanApproval: Manual`, or Manual in the console's install form), and before approving an upgrade's InstallPlan, as in step 1, check every `LibreDBStudio` against the upgrade checks in [DISTRIBUTION.md](DISTRIBUTION.md#openshift-operator-operatorhub):
+So install with Manual approval (`installPlanApproval: Manual`, or Manual in the console's install form), and before approving an upgrade's InstallPlan, as in step 1, check every `LibreDBStudio`:
 
 ```sh
 oc get libredbstudios -A
 ```
 
-- A `postgresql` key outside the operator's allow-list is dropped, and with `postgresql.backup.enabled` the backup CronJob and its PersistentVolumeClaim go with it, dumps included: copy the dumps out first.
+A `LibreDBStudio` spec takes the chart's values with three limits.
+`extraObjects` is refused, since the operator would create those manifests with its own permissions.
+`postgresql` takes only `enabled`, `auth`, `image`, `primary`, `tls`, `metrics`, `volumePermissions` and `commonLabels`, and the API server drops any other key under it.
+`route` takes at most 64 keys, and a route's `kind` must be `HTTPRoute` with an `apiVersion` of `gateway.networking.k8s.io`.
+OLM's upgrade check does not apply these limits, so check them yourself:
+
+- A `postgresql` key outside that list is dropped, and with `postgresql.backup.enabled` the backup CronJob and its PersistentVolumeClaim go with it, dumps included: copy the dumps out first.
 - Clear `postgresql.extraDeploy`, `postgresql.namespaceOverride`, `postgresql.metrics.serviceMonitor.namespace` and `postgresql.metrics.prometheusRule.namespace` first, or on OpenShift 4.16 the resource stops reconciling and its delete never completes.
+- Under `route`, clear any other `kind` or `apiVersion` and keep at most 64 keys, for the same reason.
 - The bundled PostgreSQL's ServiceMonitor and PrometheusRule move into the resource's namespace, so a monitoring stack that selected them in another namespace must select that one.
 
 ### Moving from operator 1.1.0

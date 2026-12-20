@@ -1,4 +1,4 @@
-# The VS Code extension's release (docs/DISTRIBUTION.md, "VS Code extension (Marketplace)").
+# The VS Code extension's release (vscode-extension/RELEASING.md).
 # It runs on a pushed vscode-extension-<version> tag, its own namespace: product
 # tags stay bare semver and chart tags libredb-studio-<chart version>, so
 # release-artifacts.yml and the chart's workflows never see these tags.

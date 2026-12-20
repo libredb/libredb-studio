@@ -22,8 +22,8 @@
 # Runs automatically after a successful "NPM Publish" (the expected version is
 # the release tag - workflow_run.head_branch - which the release guards pin to
 # package.json's version; the job waits for the registry to serve it before
-# asserting). Manual dispatch stays available for re-runs; see the
-# first-release validation runbook in docs/DISTRIBUTION.md.
+# asserting). Manual dispatch stays available for re-runs; see Phase 6 of
+# .claude/skills/cut-release/SKILL.md.
 name: npx Engine Smoke
 
 on:

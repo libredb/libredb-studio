@@ -78,7 +78,7 @@ Change these only through their generator, then commit the output; a check or te
 - `bun run shortcuts:sync`: the shortcut line of `docs/FEATURES.md`.
 - `bun run channels:showcase`, `bun run editor:languages` and `bun run yaml:entry:generate`: the `*.generated.*` files under `src/lib/distribution/`, `src/lib/editor/` and `src/lib/yaml/`.
 - `bun run prose:baseline` and `bun run isolation:baseline`: the ratchet baselines under `tests/unit/`, which only fall.
-- `bun run distribution:matrix`: the marked regions of `docs/CHANNELS.md`.
+- `bun run distribution:matrix`: the marked regions of `distribution/CHANNELS.md`.
 - `bun scripts/generate-governance-manifest.ts --write`: `tests/fixtures/governance/contract-v1.json`.
 - The two Next.js blocks at the end of this file: `next dev` writes them, so never edit them by hand.
 

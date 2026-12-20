@@ -217,7 +217,7 @@ bundle: kustomize operator-sdk ## Generate bundle manifests and metadata, then v
 	# everything below me" is derivable from $(VERSION) and stays true however
 	# many releases go unsubmitted, so it belongs here. The other half,
 	# spec.replaces, names a version in a specific catalog and is injected at
-	# submission time instead - see docs/DISTRIBUTION.md, "The update graph".
+	# submission time instead - see operator/README.md, "The update graph".
 	# The upper bound is exclusive on purpose; a <= would make the bundle skip
 	# itself.
 	sed -e "s|olm.skipRange: '>=0.0.0 <.*'|olm.skipRange: '>=0.0.0 <$(VERSION)'|" \

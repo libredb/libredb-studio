@@ -38,7 +38,7 @@
 #                        the bundled node, requiring GET /api/db/health to return
 #                        200. Proves the bundle is complete WITHOUT needing a
 #                        display (the GUI itself is verified by hand / by the
-#                        Flatpak E2E in docs/DISTRIBUTION.md).
+#                        local Flatpak build in packaging/flatpark/README.md).
 #   --keep-stage         do not delete payload/ and bin/ afterwards (local dev:
 #                        makes `bunx tauri dev` runnable straight after).
 #   --deb-only           bundle only the .deb, skipping the AppImage. The

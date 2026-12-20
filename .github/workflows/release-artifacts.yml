@@ -1351,7 +1351,7 @@ jobs:
     # pattern as the snap job, and on update.ci_enabled - push.chocolatey.org
     # answers 403 for every version while the first submission sits in human
     # moderation, which failed the 0.9.60 and 0.9.61 runs after both releases
-    # had published fine. See docs/DISTRIBUTION.md ("Windows (winget / Chocolatey / Scoop / portable zip)").
+    # had published fine. See packaging/windows/README.md ("Chocolatey moderation").
     # A release only: every version waits in that moderation queue, so a
     # release candidate there could hold up the release after it.
     needs: [guard, publish-release, channels]
@@ -1469,7 +1469,7 @@ jobs:
             echo ""
             echo "\`Approved\` means it is installable now; anything else means it is queued for"
             echo "human moderation and \`choco install libredb-studio\` still serves the previous"
-            echo "version. See [DISTRIBUTION.md](https://github.com/libredb/libredb-studio/blob/main/docs/DISTRIBUTION.md#windows-winget--chocolatey--scoop--portable-zip)."
+            echo "version. See [Chocolatey moderation](https://github.com/libredb/libredb-studio/blob/main/packaging/windows/README.md#chocolatey-moderation)."
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$PUSH_OUTCOME" != "success" ]; then
             echo "::warning::choco push for ${VERSION} did not succeed (outcome: ${PUSH_OUTCOME}). A 403 here is normally the moderation queue - too many unapproved versions - and not a fault in this release, which published correctly. Push the back version by hand once the queue drains."
@@ -1483,7 +1483,7 @@ jobs:
     # at publish time. Gated on WINGETCREATE_GITHUB_TOKEN (classic PAT with
     # public_repo scope; wingetcreate does not support fine-grained PATs).
     # Skips cleanly when the package has no listing yet (the FIRST
-    # submission is manual, see docs/DISTRIBUTION.md) or when this version
+    # submission is manual, see packaging/windows/README.md) or when this version
     # is already in the community repo (wingetcreate has no duplicate-PR
     # detection of its own). A release only: winget has no prerelease
     # channel, so a release candidate there would be what every user gets.
@@ -1515,7 +1515,7 @@ jobs:
           # a generic failure when the id is unknown, so pre-check instead.
           if ! gh api "repos/microsoft/winget-pkgs/contents/manifests/l/LibreDB/Studio" --jq '.[0].name' >/dev/null 2>&1; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::LibreDB.Studio is not listed in microsoft/winget-pkgs yet - submit the first manifest manually (docs/DISTRIBUTION.md, Windows first-listing checklist)"
+            echo "::notice::LibreDB.Studio is not listed in microsoft/winget-pkgs yet - submit the first manifest manually (packaging/windows/README.md, \"First listing and back versions\")"
             exit 0
           fi
           if gh api "repos/microsoft/winget-pkgs/contents/manifests/l/LibreDB/Studio/${VERSION}" --jq '.[0].name' >/dev/null 2>&1; then
@@ -1571,7 +1571,7 @@ jobs:
     # hyphen. Gated on AUR_SSH_PRIVATE_KEY (the key registered on the project's
     # AUR account) and on the aur channel, which the switchboard reports as
     # enabled only once the channel is live - the package was staged before the
-    # account existed, and going live is the switch. See docs/DISTRIBUTION.md.
+    # account existed, and going live is the switch. See packaging/aur/README.md.
     needs: [guard, publish-release, channels]
     if: ${{ !contains(needs.guard.outputs.version, '-') }}
     runs-on: ubuntu-latest

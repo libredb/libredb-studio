@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$TOKEN_PRESENT" != "true" ]; then
-            echo "::error::PLUGIN_MIRROR_TOKEN is not set for this job, so nothing can be pushed to ${MIRROR}. docs/DISTRIBUTION.md, \"CI secrets that gate publishing\", says what it needs."
+            echo "::error::PLUGIN_MIRROR_TOKEN is not set for this job, so nothing can be pushed to ${MIRROR}. distribution/README.md, \"CI secrets that gate publishing\", says what it needs."
             exit 1
           fi
 

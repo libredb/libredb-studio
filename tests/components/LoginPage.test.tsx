@@ -536,7 +536,7 @@ describe("LoginPage showcase (issue #425)", () => {
 
   test("shows no pending or deprecated channel anywhere on the page", () => {
     // channels.yaml is the inventory; anything not `live` is a listing that does not exist
-    // yet (or no longer does), and docs/CHANNELS.md is explicit that a deprecated channel
+    // yet (or no longer does), and distribution/channels.yaml is explicit that a deprecated channel
     // renders nothing at all. Parsed from the YAML rather than listed here, so a newly
     // promoted or newly retired row is covered without touching this test.
     // Resolved against this file rather than against the cwd, the way the test "shares a branded static image with matching Open Graph and Twitter metadata" in RootLayout.test.tsx
