@@ -527,7 +527,7 @@ The kinds of resource it reads are declared by the bundled provider packages (`r
 An exporter with a ServiceAccount of its own reads the credential Secrets in the namespaces a cluster owner opted in and writes them into one Secret, which Studio's pod mounts as a file, so Studio's own pod never holds a token that can read a database Secret.
 It is off unless `SEED_KUBERNETES_DISCOVERY_PATH` names that file, and always off in [governance mode](#governance-mode).
 With the [Kubernetes access review](#kubernetes-access-review) on, a discovered database is listed and opened only for a person the cluster lets `get` its credential Secret; with it off, for the admin role only.
-The Helm chart renders the exporter, its RBAC, the export Secret and the mount from `discovery.kubernetes` ([chart README](../charts/libredb-studio/README.md#rancher-mode-values)); [OPENSHIFT.md](./OPENSHIFT.md#supported-database-operators) covers the kinds on OpenShift.
+The Helm chart renders the exporter, its RBAC, the export Secret and the mount from `discovery.kubernetes` ([RANCHER.md](RANCHER.md#rancher-mode-values)); [OPENSHIFT.md](./OPENSHIFT.md#supported-database-operators) covers the kinds on OpenShift.
 
 ### The Kubernetes exporter
 
@@ -716,7 +716,7 @@ subjects:
     namespace: libredb-studio
 ```
 
-The Helm chart renders that role, its binding, a projected token and these variables from `accessReview`, and refuses to render every combination the boot checks refuse ([chart README](../charts/libredb-studio/README.md#rancher-mode-values)).
+The Helm chart renders that role, its binding, a projected token and these variables from `accessReview`, and refuses to render every combination the boot checks refuse ([RANCHER.md](RANCHER.md#rancher-mode-values)).
 In OIDC mode the review refuses to run on OpenShift, which it detects by `config.openshift.io/v1`, and denies every review with a logged error that says to use openshift sign-in.
 The review's answers were compared with Rancher's for local Rancher users; access granted through the group principals of an external identity provider connected to Rancher is not tested yet.
 

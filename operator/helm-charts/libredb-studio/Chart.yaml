@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.136
+version: 0.1.137
 appVersion: "2.5.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -416,9 +416,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "The default image is 2.5.0, the first that reads config.aiOnUserConnections; set to true, it lets Agent, Plan and MCP use a connection a user keeps in server storage, each user reaching only their own"
-    - "The README names 2.5.0 as the first image that reads config.aiOnUserConnections; no template, value or default moves"
-    - "Track app release 2.5.0 (appVersion bump; default image tag follows)"
+    - "README: shorter, with the OpenShift and Rancher-mode detail moved to docs/OPENSHIFT.md and docs/RANCHER.md; no template, value or default moves"
 dependencies:
   - name: postgresql
     version: "16.x.x"

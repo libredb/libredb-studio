@@ -73,3 +73,93 @@ http-request set-header X-Forwarded-Proto https if { ssl_fc }
 http-request set-header X-Forwarded-Proto http unless { ssl_fc }
 http-request set-header X-Forwarded-For %[src]
 ```
+
+## Serving under a path
+
+Studio can run under a path such as `/tools/libredb` or `/~/libredb`.
+Set `BASE_PATH` when building: Next.js compiles the prefix into the routes and the browser bundles, so a built image cannot take another one at runtime.
+The published images use `/`.
+
+Use a leading slash and no trailing slash; empty or `/` selects the root.
+Path segments may contain letters, digits, `.`, `_`, `~` and `-`; dot segments, encoded paths, query strings, fragments, backslashes and repeated slashes fail the build.
+`BASE_PATH` is not a public origin: `ALLOWED_ORIGINS` and `PASSKEY_ORIGIN` still take origins such as `https://example.com`.
+
+### Building
+
+From source, keep the same value for the build and `next start`:
+
+```sh
+export BASE_PATH=/tools/libredb
+bun install --frozen-lockfile
+bun run build
+bun start
+```
+
+For an image, build from a checkout of the release tag (tags have no `v` prefix), with the Dockerfile of the variant you want, `Dockerfile`, `Dockerfile.alpine` or `Dockerfile.alpine-slim` ([DISTRIBUTION.md](DISTRIBUTION.md#image-tag-model)):
+
+```sh
+VERSION=x.y.z   # the release tag
+git clone --depth 1 --branch "$VERSION" https://github.com/libredb/libredb-studio.git
+cd libredb-studio
+docker build -f Dockerfile.alpine --build-arg BASE_PATH=/tools/libredb -t registry.example.com/libredb-studio:"$VERSION"-alpine-libredb .
+docker push registry.example.com/libredb-studio:"$VERSION"-alpine-libredb
+```
+
+Repeat the build for each release.
+Build from a checkout, not from a remote Git URL: a remote context does not apply the repository's `.dockerignore`.
+The source `docker-compose.yml` passes `BASE_PATH` as a build argument (`BASE_PATH=/tools/libredb docker compose up --build`); with `docker-compose.example.yml`, select your image and set the same `BASE_PATH` in its environment so its health check uses the path.
+
+### The proxy keeps the prefix
+
+Forward the prefix and everything below it with the path intact.
+Do not strip or rewrite it: no Traefik `StripPrefix`, nginx rewrite or HTTPRoute `URLRewrite`.
+In nginx, a `proxy_pass` without a URI keeps the original path:
+
+```nginx
+location ~ ^/tools/libredb(?:/|$) {
+    proxy_pass http://studio:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+In Traefik, match ``PathPrefix(`/tools/libredb`)`` with no strip-prefix middleware.
+Assets, API calls, streamed agent responses and authentication redirects all use the prefix, and Studio has no WebSocket endpoint.
+An external health check requests `/tools/libredb/api/db/health`.
+
+### Helm and Gateway API
+
+Set `config.basePath` to the image's prefix, with the image and an Ingress path or HTTPRoute match of the same prefix:
+
+```yaml
+image:
+  repository: registry.example.com/libredb-studio
+  tag: x.y.z-alpine-libredb
+config:
+  basePath: /tools/libredb
+ingress:
+  enabled: true
+  hosts:
+    - host: example.com
+      paths:
+        - path: /tools/libredb
+          pathType: Prefix
+```
+
+For a Gateway API route, use `route.main` with `matches: [{path: {type: PathPrefix, value: /tools/libredb}}]` and no rewrite filter.
+`config.basePath` prefixes the chart's default startup, readiness and liveness paths and sets no environment variable; probes you set yourself are kept as written.
+A chart prefix that differs from the image's fails readiness.
+
+### Authentication and editor assets
+
+Register the OIDC callback `https://example.com/tools/libredb/api/auth/oidc/callback` and allow the logout return URL `https://example.com/tools/libredb/login` at the identity provider.
+Over plain HTTP the session and OIDC state cookies use `/tools/libredb` as their path, and the passkey ceremony cookies `/tools/libredb/api/auth/passkey` ([PASSKEYS.md](PASSKEYS.md)).
+Over HTTPS every Studio cookie has a `__Host-` name, which a browser accepts only at `Path=/`, so the name carries the base path instead: `/tools/libredb` gives `__Host-auth-token.tools.libredb`, and two Studios under different base paths on one host keep separate cookies.
+At `Path=/` the browser also sends Studio's cookies to other applications on the same host.
+
+The default Monaco asset URL becomes `/tools/libredb/monaco/vs`.
+An explicit `NEXT_PUBLIC_MONACO_VS_PATH` is used exactly as set; do not add the prefix to it.
+In the embedded npm library the host application owns routing.
+
+`bun run test:e2e:base-path` builds Studio at `/~/libredb` behind a path-preserving proxy and tests sign-in, cookies, a query, the origin check, OIDC error redirects and the editor assets.

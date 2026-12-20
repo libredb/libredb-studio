@@ -131,7 +131,7 @@ secrets:
 
 # -- Authentication provider: "local", "oidc" or "openshift". "openshift" signs people in with
 # their OpenShift account through the cluster's OAuth server, with Studio's ServiceAccount as the
-# OAuth client (see "OpenShift sign-in" in README.md): it needs openshiftRoute.enabled with a
+# OAuth client (docs/OPENSHIFT.md, "The chart's openshift mode"): it needs openshiftRoute.enabled with a
 # fixed openshiftRoute.host, one replica, and an application image after 1.1.0.
 authProvider: "local"
 
@@ -795,7 +795,7 @@ openshift:
   # namespace, the cluster Studio's. Needs console.openshift.io/v1 (or
   # global.compatibility.openshift.apis=force), discovery.kubernetes.enabled and the
   # ApplicationMenu console link, through which the plugin finds Studio. No Job: a cluster
-  # admin turns the plugin on in the console (README, "The console plugin").
+  # admin turns the plugin on in the console (docs/OPENSHIFT.md, "The console plugin").
   consolePlugin:
     # -- Render the plugin server and the ConsolePlugin.
     enabled: false
