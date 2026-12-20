@@ -39,6 +39,7 @@ The tier says who controls publication:
 
 `category` is the bucket `CHANNELS.md` groups by and `kind` the technical shape; neither decides the other.
 `paas-catalogs` means the platform lists Studio in its own catalog, `deploy-recipes` that the only listing is ours.
+A channel with a submission or first listing in progress, or a listing waiting to come back, is `status: pending`.
 A declined or retired channel is `status: deprecated` with its category unchanged.
 
 A pin is `local_file` (a file in this repository), `remote_file` (an upstream URL), `probe` or `none` (with a `note`).

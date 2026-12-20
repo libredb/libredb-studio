@@ -1282,7 +1282,7 @@ jobs:
             echo "- [ ] Run [DO Packer Build](https://github.com/${REPOSITORY}/actions/workflows/do-packer-build.yml) on release tag \`${VERSION}\`, with \`version=${VERSION}\`."
             echo "- [ ] Test a fresh Droplet, including HTTP sign-in and \`AUTH_COOKIE_SECURE=false\`; follow the [pre-submission checks](https://github.com/${REPOSITORY}/blob/${VERSION}/deploy/digitalocean/README.md#pre-submission-checklist)."
             echo "- [ ] Submit the new snapshot and matching version through the [Vendor Portal](https://cloud.digitalocean.com/vendorportal); wait for approval."
-            echo "- [ ] Run \`bun run distribution:check\` and confirm the [live listing](https://marketplace.digitalocean.com/apps/libredb-studio) reports \`${VERSION}\`."
+            echo "- [ ] While \`digitalocean\` is \`pending\` in \`distribution/channels.yaml\`, set it back to \`live\` once the listing is back; then run \`bun run distribution:check\` and confirm the [live listing](https://marketplace.digitalocean.com/apps/libredb-studio) reports \`${VERSION}\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
   dispatch-downstream:

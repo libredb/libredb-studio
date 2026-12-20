@@ -547,8 +547,9 @@ export function parseChannels(yamlText) {
 /**
  * Whether release CI may publish this switchable channel: the flag says it
  * should, and the status says there is a listing to publish to. A pending
- * channel (staged before its account or listing exists, as the AUR was, #971)
- * or a deprecated one is never published, so going live is the switch.
+ * channel (staged before its account or listing exists, as the AUR was, #971,
+ * or with a listing waiting to come back) or a deprecated one is never
+ * published, so going live is the switch.
  */
 export function ciPublishes(channel) {
   return channel.status === "live" && channel.update.ci_enabled === true;
