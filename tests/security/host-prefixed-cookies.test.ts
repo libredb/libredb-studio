@@ -216,7 +216,7 @@ function hostPrefixProblems(line: string): string[] {
   return problems;
 }
 
-describe("with Secure on, every cookie the real routes write is a __Host- cookie", () => {
+describe("control 1.13: with Secure on, every cookie the real routes write is a __Host- cookie", () => {
   let cluster: FakeCluster;
   const OIDC_ENV = ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_LOGOUT_HINT", "AUTH_COOKIE_SECURE"];
   const saved = new Map<string, string | undefined>();

@@ -151,7 +151,7 @@ describe("control 3.5: agent execution audit, what must never be recorded", () =
   });
 });
 
-describe("agent execution audit — what every attempt records", () => {
+describe("control 3.5: agent execution audit, what every attempt records", () => {
   test("an allowed execution leaves a decision event and an execution event", async () => {
     const outcome = await executeAuditedOperation(
       params({ operationId: "sql.query.read", target: {}, input: { sql: "SELECT 1" } }),
@@ -254,7 +254,7 @@ describe("agent execution audit — what every attempt records", () => {
   });
 });
 
-describe("agent execution audit — the authoritative stdout line", () => {
+describe("control 3.5: agent execution audit, the authoritative stdout line", () => {
   test("carries the correlation id joining an execution's two events", async () => {
     const outcome = await executeAuditedOperation(
       params({ operationId: "sql.query.read", target: {}, input: { sql: "SELECT 1" } }),
@@ -292,7 +292,7 @@ describe("agent execution audit — the authoritative stdout line", () => {
   });
 });
 
-describe("agent execution audit — fail closed", () => {
+describe("control 3.5: agent execution audit, fail closed", () => {
   test("does not invoke the provider when the decision cannot be recorded", async () => {
     const invoke = mock(async () => ({ rows: [] }));
     // The sink is forced to throw to pin a structural property, not to model a

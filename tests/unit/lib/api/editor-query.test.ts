@@ -178,7 +178,7 @@ async function withCore<T>(core: HostCore, body: () => Promise<T>): Promise<T> {
   }
 }
 
-describe("control 3.43: checkEditorQuery", () => {
+describe("checkEditorQuery", () => {
   test("a large text passes on an engine that declares no text bound", () => {
     expect(
       checkEditorQuery({
@@ -304,7 +304,7 @@ describe("a settled call's deadlines (#3531)", () => {
   });
 });
 
-describe("runEditorQuery", () => {
+describe("control 3.43: runEditorQuery", () => {
   test("a limited run probes one row past the page and cuts it back", async () => {
     const provider = fake(resultOf(rowsOf(3)));
     const answer = await runEditorQuery(await targetOf(provider), runOf());
@@ -864,7 +864,7 @@ describe("runEditorQuery", () => {
   });
 });
 
-describe("runEditorQuery on the host core", () => {
+describe("control 3.43: runEditorQuery on the host core", () => {
   const MIB = 1_048_576;
   /** One cell of exactly a MiB, shared by every row, so a 40 MiB result holds one string. */
   const mebibyte = "x".repeat(MIB);

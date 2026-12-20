@@ -336,7 +336,7 @@ describe("control 0.8: the connection route inventory", () => {
   });
 });
 
-describe("under governance, a grant is the only way to a connection", () => {
+describe("control 0.8: under governance, a grant is the only way to a connection", () => {
   test("under governance an admin session without grants gets 404 CONNECTION_NOT_FOUND for a non-granted seed id and 403 CUSTOM_CONNECTIONS_DISABLED for an inline connection on every connection route, and no provider is constructed", async () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {

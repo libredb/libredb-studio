@@ -71,7 +71,7 @@ describe("control 3.43: secretForms", () => {
   });
 });
 
-describe("holdsSecretForm over a server's text", () => {
+describe("control 3.43: holdsSecretForm over a server's text", () => {
   const secret = "s3cr3t/pass word";
   const forms = secretForms([secret]);
 
@@ -150,7 +150,7 @@ describe("holdsSecretForm over a server's text", () => {
   });
 });
 
-describe("holdsSecretForm", () => {
+describe("control 3.43: holdsSecretForm", () => {
   test("holds a text with a form and no other", () => {
     const secret = `${crypto.randomUUID()}/pass word`;
     const forms = secretForms([secret]);

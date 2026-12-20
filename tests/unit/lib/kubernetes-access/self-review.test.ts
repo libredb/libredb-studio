@@ -150,7 +150,7 @@ describe("control 3.29: the request", () => {
   });
 });
 
-describe("the answer", () => {
+describe("control 3.29: the answer", () => {
   test("allowed only where the user's RBAC allows it, for the user or a group of the user", async () => {
     cluster.grants = [ORDERS_GRANT];
     expect(await requestAccessReview(DEV_A, ORDERS)).toEqual({ kind: "allowed" });
@@ -236,7 +236,7 @@ describe("the answer", () => {
   });
 });
 
-describe("what fails before anything is sent", () => {
+describe("control 3.29: what fails before anything is sent", () => {
   test.each([
     ["empty", ""],
     ["a CR LF pair", "sha256~not-a-real-token-a\r\nx-injected: 1"],
@@ -270,7 +270,7 @@ describe("what fails before anything is sent", () => {
   });
 });
 
-describe("trust", () => {
+describe("control 3.29: trust", () => {
   test("a server whose certificate the CA file did not sign fails as tls, and gets no request", async () => {
     writeFileSync(cluster.caFile, otherCa);
     expect(await requestAccessReview(DEV_A, ORDERS)).toEqual({ kind: "failed", reason: "tls" });

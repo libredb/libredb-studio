@@ -450,7 +450,7 @@ describe("executeAuditedOperation: a provider call the callback holds the execut
   });
 });
 
-describe("releaseExecutionRun", () => {
+describe("control 3.5: releaseExecutionRun", () => {
   test("drops the run's artifacts and its budget accounting together", async () => {
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore({ ttlMs: 60_000, maxArtifacts: 8 });
@@ -471,7 +471,7 @@ describe("releaseExecutionRun", () => {
   });
 });
 
-describe("refuseAuditedInput", () => {
+describe("control 3.5: refuseAuditedInput", () => {
   test("answers an input the pipeline does not see as the pipeline's own input denial", () => {
     const outcome = refuseAuditedInput(baseParams({ request: { operationId: "db.schema.read", input: {} } }));
 

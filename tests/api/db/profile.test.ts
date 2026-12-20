@@ -965,7 +965,7 @@ describe("POST /api/db/profile on the host core", () => {
   });
 });
 
-describe("POST /api/db/profile under governance", () => {
+describe("control 3.43: POST /api/db/profile under governance", () => {
   const GOVERNANCE_ENV: Readonly<Record<string, string>> = {
     GOVERNANCE_SOURCE: "postgres",
     GOVERNANCE_POSTGRES_URL: "postgresql://libredb_studio@db.internal:5432/libredb?sslmode=verify-full",

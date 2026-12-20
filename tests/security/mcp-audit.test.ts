@@ -179,7 +179,7 @@ describe("control 3.7: a call whose decision cannot be recorded does not run", (
   });
 });
 
-describe("every refusal exit writes one event with its reason", () => {
+describe("control 3.7: every refusal exit writes one event with its reason", () => {
   test.each([
     [
       "a connection that is not visible",
@@ -249,7 +249,7 @@ describe("every refusal exit writes one event with its reason", () => {
   });
 });
 
-describe("the SDK's argument refusals are recorded by the route", () => {
+describe("control 3.7: the SDK's argument refusals are recorded by the route", () => {
   test.each([
     ["run_read_query", { connection_id: "seed:shop", sql: "SELECT 1", max_rows: 999 }],
     ["inspect_schema", {}],
@@ -281,7 +281,7 @@ describe("the SDK's argument refusals are recorded by the route", () => {
   });
 });
 
-describe("what the trail records", () => {
+describe("control 3.7: what the trail records", () => {
   test.each(["seed:shop\nFORGED AUDIT LINE", "https://evil.example/seed:shop", `seed:${"x".repeat(10_000)}`])(
     "a connection id holding %# appears in no audit line",
     async (connectionId) => {

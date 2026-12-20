@@ -47,7 +47,7 @@ import {
 } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 
-describe("control 3.43: createErrorResponse: a statement's deadline", () => {
+describe("createErrorResponse: a statement's deadline", () => {
   // Chromium sends a POST answered 408 on a reused connection again, so a statement that reached its deadline ran
   // up to six times on the target database for one editor run. 504 is not resent.
   test("a TimeoutError answers 504 with code TIMEOUT_ERROR, never 408", async () => {
@@ -70,7 +70,7 @@ describe("control 3.43: createErrorResponse: a statement's deadline", () => {
   });
 });
 
-describe("createErrorResponse with the connection's scrub", () => {
+describe("control 3.43: createErrorResponse with the connection's scrub", () => {
   const password = crypto.randomUUID();
   const connection = {
     id: "c1",

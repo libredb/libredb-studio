@@ -221,7 +221,7 @@ describe("control 3.30: the role at sign-in", () => {
   });
 });
 
-describe("the role of each request of a session", () => {
+describe("control 3.30: the role of each request of a session", () => {
   test("a user session stays a user and sends nothing, whatever the review would answer", async () => {
     cluster.grants = [{ user: "dev-a", ...UPDATE_STUDIO }];
     expect(await reviewedSessionRole({ ...ADMIN_SESSION, role: "user" })).toBe("user");

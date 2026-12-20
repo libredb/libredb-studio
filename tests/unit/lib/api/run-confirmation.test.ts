@@ -400,7 +400,7 @@ describe("control 3.47: the run confirmation gate (FND-5)", () => {
   });
 });
 
-describe("the production escalation and the typed check (6c)", () => {
+describe("control 3.47: the production escalation and the typed check (6c)", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let warn: ReturnType<typeof spyOn>;
   let error: ReturnType<typeof spyOn>;
@@ -623,7 +623,7 @@ describe("the production escalation and the typed check (6c)", () => {
 });
 
 /* oxlint-disable no-await-in-loop -- each gate call runs after the one before, so a token is spent in its order. */
-describe("the gate on an engine a provider package serves", () => {
+describe("control 3.47: the gate on an engine a provider package serves", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let warn: ReturnType<typeof spyOn>;
   let error: ReturnType<typeof spyOn>;
@@ -929,7 +929,7 @@ describe("the gate on an engine a provider package serves", () => {
 });
 /* oxlint-enable no-await-in-loop */
 
-describe("one gate for every engine, reading the record's confirmation reader", () => {
+describe("control 3.47: one gate for every engine, reading the record's confirmation reader", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let error: ReturnType<typeof spyOn>;
 
@@ -1092,7 +1092,7 @@ describe("one gate for every engine, reading the record's confirmation reader", 
   });
 });
 
-describe("the run routes' gate: an ask answered as a result", () => {
+describe("control 3.47: the run routes' gate: an ask answered as a result", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let warn: ReturnType<typeof spyOn>;
   let error: ReturnType<typeof spyOn>;

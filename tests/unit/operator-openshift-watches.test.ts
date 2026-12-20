@@ -289,7 +289,7 @@ describe("control 3.36: operator/watches.yaml", () => {
   });
 });
 
-describe("the chart rendered as the operator renders a resource that asks for the opposite", () => {
+describe("control 3.36: the chart rendered as the operator renders a resource that asks for the opposite", () => {
   test("renders, with the operator's namespace the resource's own", () => {
     const run = renderAsOperator(OPERATOR_ENV);
     expect({ exitCode: run.exitCode, stderr: run.stderr.toString() }).toEqual({ exitCode: 0, stderr: "" });

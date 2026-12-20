@@ -160,7 +160,7 @@ describe("control 3.2: the authoritative audit channel has no unlisted bypass", 
   });
 });
 
-describe("each allowlisted reason is still true", () => {
+describe("control 3.2: each allowlisted reason is still true", () => {
   test("audit.ts's push is the one paired with the stdout line", () => {
     const source = readFileSync(join(SRC_DIR, "lib", "audit.ts"), "utf8");
     const at = source.search(/getServerAuditBuffer\([^()]*\)\s*\.push\s*\(/);

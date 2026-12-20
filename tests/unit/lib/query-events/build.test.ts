@@ -952,7 +952,7 @@ describe("control 3.24: buildQueryEvent", () => {
   });
 });
 
-describe("queryEventPolicy", () => {
+describe("control 3.24: queryEventPolicy", () => {
   const registryDefault = (key: string) => SETTINGS_REGISTRY.find((definition) => definition.key === key)?.default;
 
   test("without governance, and with no runtime value, capture is none with the registry's byte cap", () => {

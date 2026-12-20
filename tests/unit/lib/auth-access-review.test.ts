@@ -115,7 +115,7 @@ describe("control 1.12: an OIDC session with the review on", () => {
   });
 });
 
-describe("a session without an identity provider subject, with the review on", () => {
+describe("control 1.12: a session without an identity provider subject, with the review on", () => {
   test("is refused and its cookie cleared, an admin password session minted before the switch included", async () => {
     await signedInAt(T - 60_000, { role: "admin", username: "admin@libredb.org" });
     expect(await getSession()).toBeNull();

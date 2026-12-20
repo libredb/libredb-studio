@@ -236,7 +236,7 @@ describe("control 3.1: the classification is exhaustive by construction", () => 
   });
 });
 
-describe("encryptConnections", () => {
+describe("control 3.1: encryptConnections", () => {
   test("no canary survives anywhere in the serialized result", () => {
     const serialized = JSON.stringify(
       encryptConnections(OWNER, [fullConnection()], "v1-accepted", storedFieldClasses, null),
@@ -326,7 +326,7 @@ describe("encryptConnections", () => {
   });
 });
 
-describe("decryptConnections", () => {
+describe("control 3.1: decryptConnections", () => {
   test("round-trips every secret field", () => {
     const original = fullConnection();
     const result = decryptConnections(
@@ -541,7 +541,7 @@ function withAt(connection: DatabaseConnection, path: string, value: unknown): D
   return copy as unknown as DatabaseConnection;
 }
 
-describe("the binding", () => {
+describe("control 3.1: the binding", () => {
   test("a value written and read back for the same owner, connection and identity opens, for every secret path", () => {
     const { connection, values } = generatedConnection();
     expect(Object.keys(values).sort()).toEqual([...SECRET_PATHS].sort());
@@ -778,7 +778,7 @@ describe("the binding", () => {
 });
 
 // No catalog is installed here, so every type is one the server does not serve.
-describe("resealConnections over a record whose engine is not served", () => {
+describe("control 3.1: resealConnections over a record whose engine is not served", () => {
   const base = {
     name: "Planted",
     type: "acmeunserved",
@@ -967,7 +967,7 @@ describe("withoutSecretFields", () => {
   });
 });
 
-describe("declared connection fields", () => {
+describe("control 3.1: declared connection fields", () => {
   /** A planted package engine's id, never a shipped one. */
   const ENGINE = "acmestore";
   /** The fields it declares: two granted a looser class, one asking identity with no grant, one secret. */

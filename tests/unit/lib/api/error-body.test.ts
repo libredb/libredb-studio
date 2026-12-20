@@ -307,7 +307,7 @@ const ROWS: readonly Row[] = [
   },
 ];
 
-describe("control 3.43: databaseErrorBody", () => {
+describe("databaseErrorBody", () => {
   test.each(ROWS.map((row) => [row.name, row] as const))("%s", (_name, row) => {
     expect(JSON.parse(JSON.stringify(databaseErrorBody(row.error)))).toEqual(
       JSON.parse(JSON.stringify({ body: row.body, log: row.log })),
@@ -450,7 +450,7 @@ describe("internalErrorBody", () => {
   });
 });
 
-describe("withWithheldText", () => {
+describe("control 3.43: withWithheldText", () => {
   const message = "(Studio withheld the text of this QueryError because it contained a credential of this connection)";
 
   test("replaces the sentence, keeps a numeric position and leaves out the detail and the fix statement", () => {

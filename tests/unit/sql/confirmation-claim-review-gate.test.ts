@@ -126,7 +126,7 @@ describe("control 3.47: a grammar its register row did not review", () => {
   });
 });
 
-describe("a form its register row grants", () => {
+describe("control 3.47: a form its register row grants", () => {
   test("a form the engine's register row grants is exempt, and a form only its row lists asks", () => {
     // The vacuity check: a package engine's grammar requests the form, and its row lists it. A planted one, since
     // PostgreSQL, whose legacy grammar and row stood here, is served from its provider package (#3177), and the legacy
@@ -143,7 +143,7 @@ describe("a form its register row grants", () => {
   });
 });
 
-describe("a decides-alone claim its register row does not grant", () => {
+describe("control 3.47: a decides-alone claim its register row does not grant", () => {
   test("keeps the SQL reading in front of the row", () => {
     const standIn = standInEntry();
     expect(gate.isDangerousQuery("DROP TABLE t", standIn)).toBe(true);
@@ -161,7 +161,7 @@ describe("a decides-alone claim its register row does not grant", () => {
   });
 });
 
-describe("an exempt form its register row does not grant", () => {
+describe("control 3.47: an exempt form its register row does not grant", () => {
   /** A planted engine whose grammar requests `DELETE FROM` exempt, and whose row reviews that grammar and grants none. */
   const ungranted = () => {
     const planted = rowListedEngine([["DELETE", "FROM"]], []);
@@ -182,7 +182,7 @@ describe("an exempt form its register row does not grant", () => {
   });
 });
 
-describe("a text-not-sql claim its register row does not grant", () => {
+describe("control 3.47: a text-not-sql claim its register row does not grant", () => {
   test("asks about a write in a later statement", () => {
     const { record, engine } = textNotSqlEngine();
     // The row grants the claim no loosening: the record reads the text as SQL.
@@ -199,7 +199,7 @@ describe("a text-not-sql claim its register row does not grant", () => {
   });
 });
 
-describe("a listed claim", () => {
+describe("control 3.47: a listed claim", () => {
   test("a row its register row grants decides alone is the whole answer, and a write asks where the grant is withheld", () => {
     const granted = confirmationCatalog(plantedEngineId(), namingDrop);
     expect(granted.record.grants.decidesAlone).toBe(true);

@@ -26,7 +26,7 @@ import {
 
 openOidcOwnerStore();
 
-describe("control 1.14: legacyKeyCandidates", () => {
+describe("legacyKeyCandidates", () => {
   const cases: [string, Claims, [string, OwnerClaimEvidence][]][] = [
     ["the subject alone", { sub: "s1" }, [["s1", "subject"]]],
     [
@@ -107,7 +107,7 @@ describe("control 1.14: legacyKeyCandidates", () => {
   }
 });
 
-describe("STORAGE_LEGACY_OWNER_PROOF", () => {
+describe("control 1.14: STORAGE_LEGACY_OWNER_PROOF", () => {
   test("is review when unset or empty, and takes its two values in any case", () => {
     for (const [raw, expected] of [
       [undefined, "review"],
@@ -187,7 +187,7 @@ describe("STORAGE_LEGACY_OWNER_PROOF", () => {
   }
 });
 
-describe("what a sign-in leaves", () => {
+describe("control 1.14: what a sign-in leaves", () => {
   const VERIFIED = { sub: "s1", email: "a@x.test", email_verified: true };
   const info = spyOn(logger, "info").mockImplementation(() => {});
   afterEach(() => info.mockClear());

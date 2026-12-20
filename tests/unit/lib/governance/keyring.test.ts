@@ -192,7 +192,7 @@ describe("control 3.23: loadKeyring", () => {
   });
 });
 
-describe("governanceKeyring", () => {
+describe("control 3.23: governanceKeyring", () => {
   test("an unset or empty GOVERNANCE_PRIVATE_KEYS_FILE is refused naming the variable", () => {
     for (const value of [undefined, ""]) {
       if (value === undefined) delete process.env.GOVERNANCE_PRIVATE_KEYS_FILE;

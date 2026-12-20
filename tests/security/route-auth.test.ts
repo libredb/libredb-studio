@@ -227,7 +227,7 @@ describe("control 0.3: guardRoute", () => {
  */
 const ROUTES_OUTSIDE_API = ["health"];
 
-describe("routes that reach a provider require a session", () => {
+describe("control 0.3: routes that reach a provider require a session", () => {
   beforeEach(() => {
     mockGetSession.mockClear();
     mockGetSession.mockImplementation(async () => null);

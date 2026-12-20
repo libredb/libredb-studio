@@ -146,7 +146,7 @@ async function warningsOf(body: () => Promise<void>): Promise<unknown[][]> {
 
 const timeSentence = (ms: number) => `Read-only execution exceeded the time budget: no answer within ${ms}ms`;
 
-describe("control 3.42: runReadOnlyExecute", () => {
+describe("runReadOnlyExecute", () => {
   // The cases of this block read the facade's legacy arm, a legacy provider's read-only path on the legacy bridge's
   // read-only statement session (`providerReadOnlyTarget`), before LibreDB, the last legacy engine, moved into its
   // provider package (#3182); that arm goes with the legacy machinery in M18a (backlog PP398). The facade's rules that
@@ -422,7 +422,7 @@ const answerOf = (columns: readonly Column[], rows: unknown[][], over: Record<st
     ...over,
   });
 
-describe("control 3.43: a provider package's read-only statement session", () => {
+describe("control 3.42, 3.43: a provider package's read-only statement session", () => {
   test("the read-only execute runs a statement on a provider package's read-only statement session through one host core execute call, held to the budget it sends", async () => {
     const columns = [{ name: "key" }, { name: "value", type: "text" }];
     const { entry, seen, target } = await packageSession(PKG, () =>

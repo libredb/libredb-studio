@@ -37,7 +37,7 @@ test("the marker is a cookie of its own", () => {
   expect(ACCESS_REVIEW_RETRY_COOKIE).toBe("access-review-retry");
 });
 
-describe("control 1.12: a session whose subject has a live record", () => {
+describe("a session whose subject has a live record", () => {
   test("is kept, and a marker left by an earlier miss is cleared", () => {
     recordGroups(ISSUER, "u-rjs2h", [], T - 1000);
     expect(groupsRecordCheck(SESSION, undefined, T)).toEqual({ kind: "kept", clearMarker: false });
@@ -46,7 +46,7 @@ describe("control 1.12: a session whose subject has a live record", () => {
   });
 });
 
-describe("a session without an identity provider subject", () => {
+describe("control 1.12: a session without an identity provider subject", () => {
   test("is refused, leaving the marker as it is: no review decided its role, so it is no session of this mode", () => {
     expect(groupsRecordCheck({ iat: T_SECONDS - 60 }, undefined, T)).toEqual({ kind: "refused", marker: null });
     expect(groupsRecordCheck({ idpSubject: "", idpIssuer: ISSUER }, String(T_SECONDS - 3), T)).toEqual({
@@ -56,7 +56,7 @@ describe("a session without an identity provider subject", () => {
   });
 });
 
-describe("a session whose record is missing", () => {
+describe("control 1.12: a session whose record is missing", () => {
   test("the first miss is refused and arms the marker with the time of the miss", () => {
     expect(groupsRecordCheck(SESSION, undefined, T)).toEqual({ kind: "refused", marker: String(T_SECONDS) });
   });

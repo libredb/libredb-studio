@@ -505,7 +505,7 @@ describe("POST /api/db/transaction", () => {
    * the start of the second. The route runs them in order on the transaction's connection and
    * answers in the multi-statement shape `/api/db/multi-query` uses.
    */
-  describe("provider text that holds the connection's credential", () => {
+  describe("control 3.43: provider text that holds the connection's credential", () => {
     const password = crypto.randomUUID();
     const send = (body: Record<string, unknown>) =>
       POST(
@@ -2361,7 +2361,7 @@ describe("POST /api/db/transaction on a server-level connection (#1530)", () => 
 const CREDENTIAL_CHANGED_OUTCOME_UNKNOWN =
   "Your access to this connection changed while your transaction was open, so the transaction cannot continue. A call of yours whose outcome Studio does not know may have ended it before Studio's rollback, so Studio cannot tell whether its changes were committed or rolled back; check the data before you run its work again. Begin a new transaction to continue with your current access.";
 
-describe("control 0.9: POST /api/db/transaction under governance", () => {
+describe("control 0.9, 3.43: POST /api/db/transaction under governance", () => {
   let savedSource: string | undefined;
 
   beforeEach(() => {
@@ -4164,7 +4164,7 @@ describe("control 3.47: POST /api/db/transaction: the server's confirmation of a
   });
 });
 
-describe("control 3.43: the transaction route on the provider host", () => {
+describe("the transaction route on the provider host", () => {
   test("the transaction route reads no session state but through the host", () => {
     const root = path.join(import.meta.dir, "..", "..", "..");
     // The code of each file, its comment lines left out: a comment may name what the code no longer calls.

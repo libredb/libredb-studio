@@ -156,7 +156,7 @@ describe("control 3.45: the files Studio protects and the file a provider opens 
   });
 });
 
-describe("the first session opened takes the storage location, whatever its engine (FND-2 slice 3)", () => {
+describe("control 3.45: the first session opened takes the storage location, whatever its engine (FND-2 slice 3)", () => {
   afterAll(() => {
     process.chdir(first);
     forgetStorageLocation();

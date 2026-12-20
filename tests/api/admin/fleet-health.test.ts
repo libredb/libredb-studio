@@ -137,7 +137,7 @@ const connections = [
 ];
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("control 0.7: POST /api/admin/fleet-health", () => {
+describe("control 0.7, 3.43: POST /api/admin/fleet-health", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetSession.mockClear();
@@ -792,7 +792,7 @@ describe("what fleet health answers today, which the host core keeps", () => {
  * deadline and the request's signal. A core of the test's own answers a stop where the real one would only at a real
  * deadline; `Date.now` reads a clock the test owns, so no timer is awaited.
  */
-describe("control 3.43: fleet health on the host core", () => {
+describe("fleet health on the host core", () => {
   type Mocked = ReturnType<typeof mock>;
   let clock = 1_700_000_000_000;
   let now: ReturnType<typeof spyOn>;

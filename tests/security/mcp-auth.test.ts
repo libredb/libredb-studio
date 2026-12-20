@@ -320,7 +320,7 @@ function runQueryRequest(headers: Record<string, string> = {}): NextRequest {
   );
 }
 
-describe("at the route, called directly so the proxy is bypassed", () => {
+describe("control 0.3, 1.4: at the route, called directly so the proxy is bypassed", () => {
   test("a missing or a forged bearer gets a 401 byte-identical to the proxy's", async () => {
     const cases: Record<string, string>[] = [{}, { authorization: "Bearer forged-token-written-in-words" }];
     for (const headers of cases) {
@@ -397,7 +397,7 @@ describe("a DELETE with a valid bearer and a JSON content type", () => {
   });
 });
 
-describe("at the route, the kill switch is read after identity", () => {
+describe("control 0.3: at the route, the kill switch is read after identity", () => {
   const methods = ["POST", "GET", "DELETE"] as const;
 
   async function call(method: (typeof methods)[number], token: string): Promise<Response> {
@@ -533,7 +533,7 @@ describe("at the route, the kill switch is read after identity", () => {
   );
 });
 
-describe("no identity, no work", () => {
+describe("control 0.3: no identity, no work", () => {
   const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-auth-"));
 
   beforeEach(() => {
@@ -600,7 +600,7 @@ describe("phase 1 serves no protected resource metadata", () => {
   });
 });
 
-describe("MCP store outage and token refusal (#1942)", () => {
+describe("control 1.4: MCP store outage and token refusal (#1942)", () => {
   test("answers 503 with ACCOUNT_STORE_UNAVAILABLE on store outage, and writes no denial audit", async () => {
     const token = await mintTestToken();
     const ownerCheck = spyOn(accountCheck, "mcpTokenOwnerAllowed").mockResolvedValue("store_unavailable");

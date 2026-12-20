@@ -101,7 +101,7 @@ const legacyInitialize = (protocolVersion: string) =>
     { version: null },
   );
 
-describe("control 3.43: the default legacy client", () => {
+describe("the default legacy client", () => {
   test("connects on 2025-11-25, lists the tools in registration order and calls one", async () => {
     const warn = spyOn(logger, "warn");
     const session = await connectClient(serve);
@@ -361,7 +361,7 @@ describe("a cancel of a running call", () => {
   });
 });
 
-describe("an error answer's record", () => {
+describe("control 3.43: an error answer's record", () => {
   const clients: [string, Parameters<typeof connectClient>[1]][] = [
     ["default legacy (2025-11-25)", {}],
     ["2025-06-18 only", { supportedProtocolVersions: ["2025-06-18"] }],

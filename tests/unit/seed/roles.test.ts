@@ -8,7 +8,7 @@ import { LiteralSeedEntrySchema } from "@/lib/seed/types";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
-describe("control 3.28: seedRolesOf", () => {
+describe("seedRolesOf", () => {
   const originalEnv = process.env.OIDC_ROLE_PREFIX;
 
   beforeEach(() => {
@@ -118,7 +118,7 @@ describe("control 3.28: seedRolesOf", () => {
   });
 });
 
-describe("KUBERNETES_REVIEWED_ROLE", () => {
+describe("control 3.28: KUBERNETES_REVIEWED_ROLE", () => {
   const originalPrefix = process.env.OIDC_ROLE_PREFIX;
   const originalSeedPath = process.env.SEED_CONFIG_PATH;
 

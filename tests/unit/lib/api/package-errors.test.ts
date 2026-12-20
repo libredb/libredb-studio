@@ -547,7 +547,7 @@ describe("control 3.43: packageFailureAnswer", () => {
   });
 });
 
-describe("a provider package's raised kind", () => {
+describe("control 3.43: a provider package's raised kind", () => {
   /** A Studio instance of each provider kind's class, whose code and kind the answer of that kind must have. */
   const STUDIO_CLASS: Readonly<Record<ProviderErrorKind, () => Error>> = {
     database: () => new DatabaseError("d"),
@@ -851,7 +851,7 @@ describe("a provider package's raised kind", () => {
   });
 });
 
-describe("packageStatementFailure", () => {
+describe("control 3.43: packageStatementFailure", () => {
   /** What `packageStatementFailure` answers for `error` of `engine`, and the error lines it logged. */
   function statementAnswer(engine: EngineRecord, error: unknown): { answered: unknown; lines: string[] } {
     let answered: unknown;
@@ -946,7 +946,7 @@ describe("packageAnswers", () => {
   });
 });
 
-describe("packageWarnings", () => {
+describe("control 3.43: packageWarnings", () => {
   test("answers nothing for no warning, and Studio's sentence naming the count for one, logged once", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     spies.push(warn);

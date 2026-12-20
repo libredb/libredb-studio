@@ -125,7 +125,7 @@ describe("control 3.2: POST /api/db/maintenance audit type safety", () => {
  * `await request.json()` body) would silently skip coercion the same way a nested object once did,
  * reaching the stdout line and the buffer as a raw number where the schema promises a string.
  */
-describe("sanitizeAuditInput's duration exemption is keyed on the field name", () => {
+describe("control 3.2: sanitizeAuditInput's duration exemption is keyed on the field name", () => {
   test("coerces a non-duration field to a string even when it arrives as a bare number", () => {
     const result = sanitizeAuditInput({
       type: "maintenance",

@@ -192,7 +192,7 @@ describe("control 3.5: a run that stops on its own deadline is auditable", () =>
   });
 });
 
-describe("the tool layer records no content it is not allowed to record", () => {
+describe("control 3.5: the tool layer records no content it is not allowed to record", () => {
   test("a deadline refusal records neither the statement nor the session identifier", async () => {
     await runReadQueryTool(context(), { sql: `SELECT ${SQL_SENTINEL} FROM staff` });
 
@@ -239,7 +239,7 @@ describe("the tool layer records no content it is not allowed to record", () => 
   });
 });
 
-describe("a plan run's statistics read is audited under the profile it grounds under", () => {
+describe("control 3.5: a plan run's statistics read is audited under the profile it grounds under", () => {
   /** The `action` of every agent_operation line the audit stream wrote, in order. */
   function auditedActions(): string[] {
     return consoleSpy.mock.calls

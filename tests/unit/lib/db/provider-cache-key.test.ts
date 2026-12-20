@@ -327,7 +327,7 @@ describe("providerCacheKey frames every public field that decides who a connecti
  * Each package declares its field with the cache key role, so each still moves its engine's key, framed among the
  * declared fields, and its former fixed place keeps the empty text.
  */
-describe("control 3.40: providerCacheKey frames the sign-in method, the location, the region, the namespace list and the authentication database their engines declare (#3309)", () => {
+describe("providerCacheKey frames the sign-in method, the location, the region, the namespace list and the authentication database their engines declare (#3309)", () => {
   const MOVED = servingCommittedPackages(
     "provider-snowflake",
     "provider-bigquery",
@@ -380,7 +380,7 @@ describe("control 3.40: providerCacheKey frames the sign-in method, the location
  * server and empty credential, so without the grant in the key it was handed the provider opened as the server
  * (BigQuery's and Firestore's provider packages hold the server identity gate in their own tests).
  */
-describe("providerCacheKey frames the operator's managed grant", () => {
+describe("control 3.40: providerCacheKey frames the operator's managed grant", () => {
   const today =
     "7:cluster64:e2db789313b86b9d6312f61cf097d28ccb162834df6429c22d049c2d64f138c564:a955208a182148bc3f483b9983aab19b4d188b568948e46de77efd445e57d7c210:read-write";
 
@@ -421,7 +421,7 @@ describe("providerCacheKey frames the operator's managed grant", () => {
  * the mode on every call, so the same record can arrive with and without the marker; a provider opened without it must
  * never be handed to the record carrying it. Framed last and only when set, so every other key stays byte for byte.
  */
-describe("providerCacheKey frames the literal-mode seed-file marker", () => {
+describe("control 3.40: providerCacheKey frames the literal-mode seed-file marker", () => {
   const seeded: DatabaseConnection & WithLiteralSeedFile = {
     id: "seed:pg",
     name: "Demo Postgres",
@@ -660,20 +660,22 @@ describe("a type outside the union is refused by name, never read as another eng
   });
 });
 
-test("a denied caller of an engine that reads the posture cannot reuse an administrator's handle", async () => {
-  const connection: DatabaseConnection = {
-    id: "posture",
-    name: "Posture",
-    type: PACKAGE_STAND_IN.type,
-    host: "db.example.test",
-    database: "app",
-    createdAt: new Date(0),
-  };
-  const segment = `${connection.type}-deny-file-access`;
-  await inPlaceOfFileCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
-    expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
-    expect((await providerCacheKey(connection, false)).endsWith(`${segment.length}:${segment}`)).toBe(true);
+describe("control 3.17: the handle of an engine that reads the posture", () => {
+  test("a denied caller of an engine that reads the posture cannot reuse an administrator's handle", async () => {
+    const connection: DatabaseConnection = {
+      id: "posture",
+      name: "Posture",
+      type: PACKAGE_STAND_IN.type,
+      host: "db.example.test",
+      database: "app",
+      createdAt: new Date(0),
+    };
+    const segment = `${connection.type}-deny-file-access`;
+    await inPlaceOfFileCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
+      expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
+      expect((await providerCacheKey(connection, false)).endsWith(`${segment.length}:${segment}`)).toBe(true);
+    });
+    // Studio's own row of the stand-in reads no posture, so both callers share one key.
+    expect(await providerCacheKey(connection, false)).toBe(await providerCacheKey(connection, true));
   });
-  // Studio's own row of the stand-in reads no posture, so both callers share one key.
-  expect(await providerCacheKey(connection, false)).toBe(await providerCacheKey(connection, true));
 });

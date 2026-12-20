@@ -173,7 +173,7 @@ describe("control 3.45: the routes answer a connection to Studio's own storage d
   // reads no file (backlog PP398).
 });
 
-describe("the routes answer a connection whose file Studio cannot check or that names no file by name (FND-2 slice 3)", () => {
+describe("control 3.45: the routes answer a connection whose file Studio cannot check or that names no file by name (FND-2 slice 3)", () => {
   // POSIX reports a path through a regular file as ENOTDIR; Windows reports it as absent (ENOENT), so the factory admits
   // it there (measured in samples.test.ts, "a target through a regular file is refused as target-unreadable on POSIX
   // and admitted on Windows").

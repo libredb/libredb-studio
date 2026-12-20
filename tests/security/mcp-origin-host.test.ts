@@ -129,7 +129,7 @@ describe("control 1.3: through proxy(), Origin on every method", () => {
   });
 });
 
-describe("through proxy(), Host on a loopback bind", () => {
+describe("control 1.3: through proxy(), Host on a loopback bind", () => {
   test("a POST with no Origin and a foreign Host gets the SDK's 403, whatever X-Forwarded-Host says", async () => {
     const extras: Record<string, string>[] = [{}, { "x-forwarded-host": "localhost:3000" }];
     for (const extra of extras) {
@@ -199,7 +199,7 @@ describe("control 1.4: through proxy(), the two new 403s are audited", () => {
   });
 });
 
-describe("at the route, called directly so the proxy is bypassed", () => {
+describe("control 1.3, 1.4: at the route, called directly so the proxy is bypassed", () => {
   test("the foreign-Origin GET, the rebinding POST, the foreign Host POST and the Host-less GET get the proxy's 403s and lines", async () => {
     const cases: Array<[method: "GET" | "POST", headers: Record<string, string>, message: string, reason: string]> = [
       [

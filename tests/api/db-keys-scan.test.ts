@@ -275,7 +275,7 @@ beforeEach(() => {
   activeProvider = createMockProvider();
 });
 
-describe("control 3.43: POST /api/db/keys/scan", () => {
+describe("POST /api/db/keys/scan", () => {
   test("refuses an engine with no key space to walk, in this route's own words", async () => {
     activeProvider = createMockProvider({ type: "postgres" });
 
@@ -439,7 +439,7 @@ describe("control 3.43: POST /api/db/keys/scan", () => {
  * The route in a declared shape (spec 3.4, 4.6): a prefix walk's provider walks a byte-ordered key
  * space with an opaque cursor and a literal prefix, and names no database in it.
  */
-describe("POST /api/db/keys/scan in a declared shape", () => {
+describe("control 3.43: POST /api/db/keys/scan in a declared shape", () => {
   const PREFIX_SCAN = {
     defaultCount: 500,
     maxCount: 1000,
@@ -956,7 +956,7 @@ describe("POST /api/db/keys/scan for one level", () => {
   });
 });
 
-describe("POST /api/db/keys/scan under governance", () => {
+describe("control 3.43: POST /api/db/keys/scan under governance", () => {
   const GOVERNANCE_ENV: Readonly<Record<string, string>> = {
     GOVERNANCE_SOURCE: "postgres",
     GOVERNANCE_POSTGRES_URL: "postgresql://libredb_studio@db.internal:5432/libredb?sslmode=verify-full",

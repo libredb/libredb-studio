@@ -188,7 +188,7 @@ function createDefaultParams(overrides?: Record<string, unknown>) {
 // =============================================================================
 let addToHistorySpy: ReturnType<typeof spyOn>;
 
-describe("control 3.47: useQueryExecution", () => {
+describe("useQueryExecution", () => {
   beforeEach(() => {
     mockToastSuccess.mockClear();
     mockToastError.mockClear();
@@ -6193,7 +6193,7 @@ describe("a run asks a plan beside it only where the entry says so and the text 
 // =============================================================================
 // The server's confirmation of a run (FND-5)
 // =============================================================================
-describe("the server's confirmation", () => {
+describe("control 3.47: the server's confirmation", () => {
   const TOKEN = () => crypto.randomUUID();
   const ASKED = (token: string) => ({
     ok: true,
@@ -6492,7 +6492,7 @@ describe("the server's confirmation", () => {
   });
 });
 
-describe("the server's typed confirmation", () => {
+describe("control 3.47: the server's typed confirmation", () => {
   const MISMATCH = "the typed confirmation does not match what this statement asks to be typed";
   let name: string;
   let production: DatabaseConnection;
@@ -7278,7 +7278,7 @@ describe("a planted package engine's connection", () => {
 // `STATEMENT_REFUSED` with the reader's sentence. The server here is a fetch mock that answers as the server's run gate
 // answers each reading of the planted reader (tests/unit/lib/api/run-confirmation-package-reader.test.ts holds the
 // gate).
-describe("an engine whose confirmation reader is its package's", () => {
+describe("control 3.47: an engine whose confirmation reader is its package's", () => {
   let key: string;
   let sentence: string;
   let tokens: string[];
@@ -7491,7 +7491,7 @@ describe("an engine whose confirmation reader is its package's", () => {
  * connection, or a storage sync drops it), so Proceed (`proceedSafetyCheck`) runs the statement only on the connection
  * it was raised on, and otherwise sends nothing, closes the dialog and says why (#2362, U211).
  */
-describe("the safety confirmation and the connection it was raised on", () => {
+describe("control 3.47: the safety confirmation and the connection it was raised on", () => {
   const elsewhere: DatabaseConnection = { ...mockConnection, id: "qe-pg-2", name: "Reporting" };
 
   /** Every run request body sent to `/api/db/query`, in order: no explain. */

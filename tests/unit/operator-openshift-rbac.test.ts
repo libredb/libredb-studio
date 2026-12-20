@@ -261,7 +261,7 @@ function render(args: string[]): Array<Record<string, unknown>> {
     .filter((doc): doc is Record<string, unknown> => doc != null);
 }
 
-describe("control 3.36: the manager ClusterRole", () => {
+describe("control 3.36, 3.37: the manager ClusterRole", () => {
   test("is exactly the reviewed list of cluster-wide rules", () => {
     expect(rbacObject("role.yaml").kind).toBe("ClusterRole");
     expect(rbacObject("role.yaml").metadata.name).toBe("manager-role");
@@ -349,7 +349,7 @@ describe("control 3.36: the manager ClusterRole", () => {
   });
 });
 
-describe("the manager Role in the operator's namespace", () => {
+describe("control 3.36: the manager Role in the operator's namespace", () => {
   test("is exactly the reviewed list of namespaced rules", () => {
     expect(rbacObject("namespace_role.yaml").kind).toBe("Role");
     expect(rbacObject("namespace_role.yaml").metadata.name).toBe("manager-namespace-role");
@@ -380,7 +380,7 @@ describe("the manager Role in the operator's namespace", () => {
   });
 });
 
-describe("the manager rights together", () => {
+describe("control 3.36: the manager rights together", () => {
   test("are both in the kustomization, the Role and its binding after the ClusterRole's", () => {
     const resources = (parse(readFileSync(join(RBAC_DIR, "kustomization.yaml"), "utf8")) as { resources: string[] })
       .resources;

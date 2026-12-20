@@ -76,7 +76,7 @@ describe("control 3.17: editorExecutionContext on a connection only its requeste
   });
 });
 
-describe("editorExecutionContext on a seed a non-admin role can use", () => {
+describe("control 3.17: editorExecutionContext on a seed a non-admin role can use", () => {
   test.each([[["*"]], [["user"]], [["admin", "user"]], [["user", "admin"]]])(
     "every requester, admin included, gets the deny posture on a seed for %p",
     (roles) => {
@@ -112,7 +112,7 @@ describe("editorExecutionContext on a seed a non-admin role can use", () => {
  * filterByRoles, which keeps only the roles that caller holds: an admin's copy of a seed offered to ["admin", "user"]
  * names ["admin"] alone. The posture must still be the one the operator's list decides, the same for every caller.
  */
-describe("editorExecutionContext on the copy each caller resolves of one seed", () => {
+describe("control 3.17: editorExecutionContext on the copy each caller resolves of one seed", () => {
   /** The operator's entry: a LibreDB seed offered to `roles`. */
   const entry = (roles: string[]): SeedConnection => ({
     id: "warehouse",

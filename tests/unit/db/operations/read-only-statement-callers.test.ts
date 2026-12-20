@@ -373,7 +373,7 @@ function sourceCalls(name: string): FunctionCall[] {
   );
 }
 
-describe("the agent's statements and the hand-over replay on the host core", () => {
+describe("control 3.4: the agent's statements and the hand-over replay on the host core", () => {
   test("the agent, the hand-over and MCP call no runReadOnlyStatement, and no module declares it: every statement runs through the host core's read-only execute", () => {
     const files = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(files.length).toBeGreaterThan(0);

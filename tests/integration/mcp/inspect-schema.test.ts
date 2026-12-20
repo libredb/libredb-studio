@@ -440,7 +440,7 @@ const handlerBytes = (result: Inspected) =>
 const tableNamed = (result: Inspected, name: string) =>
   (result.structuredContent?.tables as Array<Record<string, any>> | undefined)?.find((entry) => entry.name === name);
 
-describe("the answer", () => {
+describe("control 3.43: the answer", () => {
   test.each(["legacy", "pinned"] as const)(
     "is the notice, then the compact JSON of the structured page (%s)",
     async (negotiation) => {
@@ -630,7 +630,7 @@ describe("the 32 KiB cap", () => {
   });
 });
 
-describe("failures", () => {
+describe("control 3.43: failures", () => {
   test("a result's notice names the provider that relayed it", async () => {
     const result = await inspect({ connection_id: "seed:shop" });
     expect(result.content[0]).toEqual({

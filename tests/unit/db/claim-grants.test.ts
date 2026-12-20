@@ -683,7 +683,7 @@ function expectSomeNotAll(holds: readonly boolean[]): void {
   expect(holds.filter(Boolean).length).toBeLessThan(holds.length);
 }
 
-describe("Studio's grant of each connection claim", () => {
+describe("control 3.49: Studio's grant of each connection claim", () => {
   test("for every published engine, each granted connection claim is its register row's, at each gate that reads it", () => {
     expect([
       ...differingFromRow("opensLocalFile"),
@@ -1152,7 +1152,7 @@ function schemaAgentModeVocabularies(): { readonly statementLanguageForm: string
   };
 }
 
-describe("Studio's grant of each agent mode claim", () => {
+describe("control 3.49: Studio's grant of each agent mode claim", () => {
   test("for every published engine, each granted agent mode claim is its register row's", () => {
     expect([...differingFromRow("statementLanguage"), ...differingFromRow("agentReadings")]).toEqual([]);
     // Vacuity over every published engine's grants: the rows hold languages and nulls, and empty and full readings.
@@ -1878,7 +1878,7 @@ describe("Studio's grant of an engine whose pinned segments leave a member out",
   });
 });
 
-describe("Studio's grant of an engine whose manifest grant leaves a member out", () => {
+describe("control 3.49: Studio's grant of an engine whose manifest grant leaves a member out", () => {
   /** The members a manifest's grant may leave out where it grants nothing for them (#3253). */
   const LEFT_OUT = [
     "singleWriterFile",
@@ -2163,7 +2163,7 @@ describe("Studio's grant of an engine whose manifest grant leaves a member out",
   });
 });
 
-describe("Studio's grant of the agent overlay's command-shaped catalog read", () => {
+describe("control 3.49: Studio's grant of the agent overlay's command-shaped catalog read", () => {
   /** The claim's dotted member, as a refusal names it. */
   const CLAIM = "agent.overlay.dialect.catalogRead.commandShaped";
 
@@ -2266,7 +2266,7 @@ describe("the statement language an engine requests", () => {
   });
 });
 
-describe("the claims of an admitted provider package's engine", () => {
+describe("control 3.49: the claims of an admitted provider package's engine", () => {
   test("an admitted package with no grant record reads every claim at its restrictive value", () => {
     const manifest = admittedManifest("acmeloose", withLoosestClaims);
     installServerCatalog(composeServerCatalog([admittedFor("acme-loose", manifest)], [], STUDIO_GRANT_REGISTER));

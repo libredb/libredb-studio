@@ -59,7 +59,7 @@ describe("control 1.2: an attacker rotating X-Forwarded-For", () => {
   });
 });
 
-describe("a legitimate deployment behind one reverse proxy", () => {
+describe("control 1.2: a legitimate deployment behind one reverse proxy", () => {
   test("buckets on the real client, not on the proxy, so one proxy is not one bucket", () => {
     process.env.TRUSTED_PROXY_HOPS = "1";
     process.env.RATE_LIMIT_LOGIN_MAX = "1";
@@ -76,7 +76,7 @@ describe("a legitimate deployment behind one reverse proxy", () => {
   });
 });
 
-describe("an attacker flooding a cheap bucket to steer eviction", () => {
+describe("control 1.2: an attacker flooding a cheap bucket to steer eviction", () => {
   test("cannot reset a login_account counter by flooding login_client with disposable keys", () => {
     process.env.RATE_LIMIT_LOGIN_ACCOUNT_MAX = "1";
     process.env.RATE_LIMIT_LOGIN_MAX = "1";
@@ -108,7 +108,7 @@ describe("an attacker flooding a cheap bucket to steer eviction", () => {
   });
 });
 
-describe("an attacker trying to buy back a spent login_account budget", () => {
+describe("control 1.2: an attacker trying to buy back a spent login_account budget", () => {
   test("an entry deep into its budget survives a flood of fresh single-use guesses, which are evicted instead", () => {
     process.env.RATE_LIMIT_LOGIN_ACCOUNT_MAX = "10";
     const target = "victim@libredb.org";
@@ -140,7 +140,7 @@ describe("an attacker trying to buy back a spent login_account budget", () => {
   });
 });
 
-describe("a target account established after login_account is already saturated with decoys", () => {
+describe("control 1.2: a target account established after login_account is already saturated with decoys", () => {
   test("still accumulates a persistent count and still trips at its budget", () => {
     process.env.RATE_LIMIT_LOGIN_ACCOUNT_MAX = "10";
     const target = "victim@libredb.org";

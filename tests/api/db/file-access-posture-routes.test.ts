@@ -331,7 +331,7 @@ const SHARED_SEED_CLAIM = {
   connection: { id: "seed:store-shared", name: "Shared", type: "libredb", database: join(workDir, "shared.libredb") },
 };
 
-describe("no route takes the file-access posture from the request body", () => {
+describe("control 3.17: no route takes the file-access posture from the request body", () => {
   test.each(OPEN_TO_EVERY_ROLE)(
     "%s: a user's body claiming the full reach still gets the denied posture",
     async (route) => {
@@ -368,7 +368,7 @@ describe("no route takes the file-access posture from the request body", () => {
   );
 });
 
-describe("POST /api/admin/fleet-health passes the same file-access posture for each connection it checks", () => {
+describe("control 3.17: POST /api/admin/fleet-health passes the same file-access posture for each connection it checks", () => {
   async function fleetPosture(
     connection: Record<string, unknown>,
     body: Record<string, unknown> = {},

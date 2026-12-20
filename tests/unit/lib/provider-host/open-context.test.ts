@@ -147,7 +147,7 @@ function answerOf(lookup: LookupFunction, host: string): Promise<{ error: unknow
   });
 }
 
-describe("control 3.50: the open context of a provider package's engine", () => {
+describe("the open context of a provider package's engine", () => {
   test("the open context carries the deadline, the connect budget and only the fields the declaration admits", () => {
     const password = randomUUID();
     const agentPassword = randomUUID();
@@ -901,7 +901,7 @@ describe("control 3.40: the metadata egress service of a package's open", () => 
   });
 });
 
-describe("the SSH tunnel a package's open runs through", () => {
+describe("control 3.50: the SSH tunnel a package's open runs through", () => {
   test("a tunnelled package open is handed the local end and the far end, never the record's address as the far end", () => {
     const password = randomUUID();
     const privateKey = randomUUID();
@@ -1238,7 +1238,7 @@ describe("the fields a package's open is handed that only the operator's seed fi
   });
 });
 
-describe("the host files a package's open is handed", () => {
+describe("control 3.45: the host files a package's open is handed", () => {
   test("a record that offers host files is handed the files core admitted for its host path fields, and never their raw values", async () => {
     const hosted = admittedFor("acme-ochost", admittedManifest("acmeochost", withHostPathFields()));
     const register = STUDIO_GRANT_REGISTER.withPackageRows([packageRow(hosted, "acmeochost", hostPathGrants())]);

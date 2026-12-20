@@ -170,7 +170,7 @@ describe("GET", () => {
   });
 });
 
-describe("approve", () => {
+describe("control 1.14: approve", () => {
   test("files the rows under the named subject, refuses the other claim and records who decided", async () => {
     const secret = randomUUID();
     await fileUnder(KEY, secret);
@@ -287,7 +287,7 @@ describe("approve", () => {
   });
 });
 
-describe("reject and delete", () => {
+describe("control 1.14: reject and delete", () => {
   test("a rejected user starts with nothing, and the rows are then an administrator's to delete", async () => {
     await fileUnder(KEY, randomUUID());
     const other = await signIn(OTHER);
@@ -327,7 +327,7 @@ describe("reject and delete", () => {
   });
 });
 
-describe("approve-uncontested", () => {
+describe("control 1.14: approve-uncontested", () => {
   test("moves each key one user alone offered for, and leaves the rest for a decision by name", async () => {
     const secret = randomUUID();
     await fileUnder(KEY, secret);
@@ -379,27 +379,29 @@ describe("approve-uncontested", () => {
   });
 });
 
-test("the stdout audit line carries the subject's key and what was left out", () => {
-  const lines: string[] = [];
-  const log = spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
-  try {
-    audit.emitAuditEvent({
-      type: "storage_owner_claim",
-      action: "approve-without-unreadable",
-      target: KEY,
-      user: ADMIN,
-      result: "success",
+describe("control 1.14: the audit line of an owner decision", () => {
+  test("the stdout audit line carries the subject's key and what was left out", () => {
+    const lines: string[] = [];
+    const log = spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
+    try {
+      audit.emitAuditEvent({
+        type: "storage_owner_claim",
+        action: "approve-without-unreadable",
+        target: KEY,
+        user: ADMIN,
+        result: "success",
+        reason: "owner_rows_moved",
+        owner: "sub:s1",
+        omitted: "c2 password (unopenable)",
+      });
+    } finally {
+      log.mockRestore();
+    }
+    expect(JSON.parse(lines[0])).toMatchObject({
+      event: "storage_owner_claim",
       reason: "owner_rows_moved",
       owner: "sub:s1",
       omitted: "c2 password (unopenable)",
     });
-  } finally {
-    log.mockRestore();
-  }
-  expect(JSON.parse(lines[0])).toMatchObject({
-    event: "storage_owner_claim",
-    reason: "owner_rows_moved",
-    owner: "sub:s1",
-    omitted: "c2 password (unopenable)",
   });
 });

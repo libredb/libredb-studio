@@ -723,7 +723,7 @@ describe("control 3.2: emitAuditEvent", () => {
   });
 });
 
-describe("the engine principal on the audit line (spec 3.11)", () => {
+describe("control 3.2: the engine principal on the audit line (spec 3.11)", () => {
   test("a maintenance row that names its engine principal prints engine_user, under the key allowlist", () => {
     const line = captureLine(() =>
       emitAuditEvent({

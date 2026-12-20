@@ -294,7 +294,7 @@ const validConnection = {
 };
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("POST /api/db/multi-query", () => {
+describe("control 3.43: POST /api/db/multi-query", () => {
   beforeEach(async () => {
     clearRateLimitState();
     await freshPackage();
@@ -1746,7 +1746,7 @@ const { logger } = await import("@/lib/logger");
  * `refused` event for a request turned away before any unit ran. The sink, the builder and the admission gate are the
  * real ones; only the insert is faked, and every test reads the rows the sink handed to it.
  */
-describe("POST /api/db/multi-query: query events under governance", () => {
+describe("control 3.43, 3.47: POST /api/db/multi-query: query events under governance", () => {
   const SUBJECT = "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d";
   const governedSession = {
     role: "user",
@@ -2237,7 +2237,7 @@ describe("control 3.47: POST /api/db/multi-query: the server's confirmation of a
  * sends nothing. The unit deadline itself is held by tests/unit/lib/api/editor-script.test.ts and its bounded child;
  * here a core of the test's answers the stop.
  */
-describe("control 3.43: POST /api/db/multi-query: the host core", () => {
+describe("POST /api/db/multi-query: the host core", () => {
   /** A request to this route that the test can abort. */
   function leavingRequest(body: Record<string, unknown>, signal: AbortSignal): Request {
     return new Request("http://localhost:3000/api/db/multi-query", {

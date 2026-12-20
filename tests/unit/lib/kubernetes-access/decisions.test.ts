@@ -176,7 +176,7 @@ describe("control 0.10: the cache", () => {
   });
 });
 
-describe("failures", () => {
+describe("control 0.10: failures", () => {
   test("deny, and are logged at most once a minute per reason with the count held back", async () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {

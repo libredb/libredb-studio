@@ -103,7 +103,7 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-describe("control 1.15: an inline connection without an id is refused with 400 CONFIG_ERROR (#1539)", () => {
+describe("an inline connection without an id is refused with 400 CONFIG_ERROR (#1539)", () => {
   for (const [name, { handler, extra }] of Object.entries(routes)) {
     test(`${name}: answers 400 CONFIG_ERROR, "Connection ID is required"`, async () => {
       const { status, body } = await post(handler, bodyWithoutId(extra));
@@ -136,7 +136,7 @@ describe("control 1.15: an inline connection without an id is refused with 400 C
  * route reaches the engine's open, which fails there since this file's catalog serves the engine without its session,
  * rather than at the resolve.
  */
-describe("an own: id on an editor route", () => {
+describe("control 1.15: an own: id on an editor route", () => {
   const KEYS = [
     "LIBREDB_AI_ON_USER_CONNECTIONS",
     "NEXT_PUBLIC_AUTH_PROVIDER",

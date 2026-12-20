@@ -292,7 +292,7 @@ afterEach(() => {
   restoreAgentModel();
 });
 
-describe("control 1.14, 3.4: POST /api/agent/runs", () => {
+describe("control 3.4, 3.42: POST /api/agent/runs", () => {
   /*
     A run may CONTINUE a conversation, and the context is derived SERVER-SIDE from the
     predecessor's own ledger. The request only names the run; the route resolves it,
@@ -1438,7 +1438,7 @@ describe("control 1.14, 3.4: POST /api/agent/runs", () => {
   });
 });
 
-describe("agent runs of two subjects that share one display name", () => {
+describe("control 1.14: agent runs of two subjects that share one display name", () => {
   const FIRST = { role: "user", username: "chef", idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
   const SECOND = { ...FIRST, idpSubject: "s-2" };
 

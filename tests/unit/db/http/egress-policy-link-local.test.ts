@@ -83,7 +83,7 @@ function look(hostname: string, all: boolean): Promise<Looked> {
   });
 }
 
-describe("control 0.6: LINK_LOCAL_NETWORKS", () => {
+describe("LINK_LOCAL_NETWORKS", () => {
   test("lists IPv4 link-local, IPv6 link-local, AWS's IPv6 metadata address and the NAT64 form, in that order", () => {
     expect(LINK_LOCAL_NETWORKS).toEqual([
       ["169.254.0.0", 16, "ipv4"],
@@ -94,7 +94,7 @@ describe("control 0.6: LINK_LOCAL_NETWORKS", () => {
   });
 });
 
-describe("assertNotLinkLocalLiteral", () => {
+describe("control 0.6: assertNotLinkLocalLiteral", () => {
   test.each([
     "169.254.169.254",
     "169.254.0.1",
@@ -139,7 +139,7 @@ describe("assertNotLinkLocalLiteral", () => {
   });
 });
 
-describe("assertNoLinkLocalDnsAnswer", () => {
+describe("control 0.6: assertNoLinkLocalDnsAnswer", () => {
   test.each([
     ["the metadata address", [{ address: "169.254.169.254", family: 4 }]],
     [
@@ -181,7 +181,7 @@ describe("assertNoLinkLocalDnsAnswer", () => {
   });
 });
 
-describe("linkLocalRefusingLookup", () => {
+describe("control 0.6: linkLocalRefusingLookup", () => {
   test("answers a usable name in the shape that asks for every address", async () => {
     const answer = await look("private.test", true);
     expect(answer.error).toBeNull();

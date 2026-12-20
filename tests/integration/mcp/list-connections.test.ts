@@ -117,7 +117,7 @@ const analytics = (): SeedEntry => ({
   database: "analytics",
 });
 
-describe("control 3.38: the answer", () => {
+describe("the answer", () => {
   test.each(["legacy", "pinned"] as const)(
     "is the connections structured, in one compact JSON block and no notice (%s)",
     async (negotiation) => {

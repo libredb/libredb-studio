@@ -84,23 +84,25 @@ test("with browser storage an oidc sign-in keeps no claim, and the owner route h
   expect((await ownState()).status).toBe(404);
 });
 
-test("another issuer's account signs in and is refused server storage, with the variable to correct", async () => {
-  const error = spyOn(logger, "debug").mockImplementation(() => {});
-  try {
-    await fileUnder(KEY, randomUUID());
-    await signIn({ ...CHEF, iss: "https://idp.example.test/realms/other" });
-    const read = await readStorage();
-    expect([read.status, read.body.code]).toEqual([409, "STORAGE_OWNER_ISSUER"]);
-    expect(read.body.error).toContain("OIDC_ISSUER");
-    expect((await saveConnections([])).status).toBe(409);
-    expect((await ownState()).body).toEqual({ state: "issuer", claims: [] });
-    expect(await (await store()).listOwnerClaims()).toEqual([]);
-  } finally {
-    error.mockRestore();
-  }
+describe("control 1.14: an account of another issuer", () => {
+  test("another issuer's account signs in and is refused server storage, with the variable to correct", async () => {
+    const error = spyOn(logger, "debug").mockImplementation(() => {});
+    try {
+      await fileUnder(KEY, randomUUID());
+      await signIn({ ...CHEF, iss: "https://idp.example.test/realms/other" });
+      const read = await readStorage();
+      expect([read.status, read.body.code]).toEqual([409, "STORAGE_OWNER_ISSUER"]);
+      expect(read.body.error).toContain("OIDC_ISSUER");
+      expect((await saveConnections([])).status).toBe(409);
+      expect((await ownState()).body).toEqual({ state: "issuer", claims: [] });
+      expect(await (await store()).listOwnerClaims()).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
 });
 
-describe("an access token", () => {
+describe("control 1.14: an access token", () => {
   let fetchStub: ReturnType<typeof stubIdentityProvider>;
   beforeAll(() => {
     fetchStub = stubIdentityProvider();
@@ -151,7 +153,7 @@ describe("every other mode keeps its keys and asks for no claim", () => {
   });
 });
 
-describe("GET /api/storage/owner", () => {
+describe("control 1.14: GET /api/storage/owner", () => {
   test("answers the caller's own keys and no other claimant, reason or administrator", async () => {
     await fileUnder(KEY, randomUUID());
     await signIn({ sub: "s2", email: KEY });
@@ -194,10 +196,12 @@ describe("GET /api/storage/owner", () => {
   });
 });
 
-test("a moved user reads the same rows at every later sign-in", async () => {
-  const secret = randomUUID();
-  await fileUnder("s1", secret);
-  await signIn({ sub: "s1" });
-  expect(await callback({ sub: "s1" })).not.toContain("error=");
-  expect((await readStorage()).body.connections).toEqual([connection("c1", secret)]);
+describe("control 1.14: a moved user's later sign-ins", () => {
+  test("a moved user reads the same rows at every later sign-in", async () => {
+    const secret = randomUUID();
+    await fileUnder("s1", secret);
+    await signIn({ sub: "s1" });
+    expect(await callback({ sub: "s1" })).not.toContain("error=");
+    expect((await readStorage()).body.connections).toEqual([connection("c1", secret)]);
+  });
 });

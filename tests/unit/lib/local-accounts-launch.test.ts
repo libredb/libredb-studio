@@ -105,7 +105,7 @@ describe("control 1.9: provisionLaunchAccount without a server store", () => {
   });
 });
 
-describe("provisionLaunchAccount in the server store", () => {
+describe("control 1.9: provisionLaunchAccount in the server store", () => {
   let fixture: StoreFixture;
 
   beforeEach(async () => {

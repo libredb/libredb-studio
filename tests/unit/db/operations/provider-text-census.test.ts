@@ -748,7 +748,7 @@ const FACTORY_LOG_NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "closeSSHTunnel's AggregateError, whose name and message are Studio's (the count of forwards that failed to close and the connection id); String renders none of its inner errors",
 };
 
-describe("the one scrub of provider text", () => {
+describe("control 3.43: the one scrub of provider text", () => {
   test("the scan finds a provider text read, an error handed to a log line or an error response, and not a comment naming one", () => {
     const planted = [
       "// catch (error) { error.message; logger.error('x', error); createErrorResponse(error) }",

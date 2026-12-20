@@ -79,7 +79,7 @@ describe("control 3.31: a cluster that serves config.openshift.io/v1", () => {
   });
 });
 
-describe("a cluster that does not", () => {
+describe("control 3.31: a cluster that does not", () => {
   test("lets the reviews proceed, and is not asked again within five minutes", async () => {
     api.grants = [GRANT];
     expect(await requestAccessReview(DEV_A, SECRET)).toEqual({ kind: "allowed" });
@@ -89,7 +89,7 @@ describe("a cluster that does not", () => {
   });
 });
 
-describe("a check that gets no verdict", () => {
+describe("control 3.31: a check that gets no verdict", () => {
   test.each([403, 500, 401])(
     "HTTP %p denies that review with its status, sends no review, and asks again",
     async (status) => {
@@ -112,7 +112,7 @@ describe("a check that gets no verdict", () => {
   });
 });
 
-describe("a check answered with a 101 that announces an upgrade", () => {
+describe("control 3.31: a check answered with a 101 that announces an upgrade", () => {
   test.each(["upgrade", "upgrade-close"] as const)(
     "(%s) denies that review as network at once, closes the switched socket, and the next review asks again",
     async (answer) => {
@@ -130,7 +130,7 @@ describe("a check answered with a 101 that announces an upgrade", () => {
   );
 });
 
-describe("one check at a time", () => {
+describe("control 3.31: one check at a time", () => {
   test("eight concurrent reviews on a cold process wait for one platform check, and each is reviewed", async () => {
     api.grants = [GRANT];
     const outcomes = await Promise.all(Array.from({ length: 8 }, () => requestAccessReview(DEV_A, SECRET)));
@@ -151,7 +151,7 @@ describe("one check at a time", () => {
   });
 });
 
-describe("how long a verdict stands", () => {
+describe("control 3.31: how long a verdict stands", () => {
   test("plain-kubernetes is asked again by the first review five minutes later, so one 404 never holds for good", async () => {
     setSystemTime(new Date(T));
     api.grants = [GRANT];

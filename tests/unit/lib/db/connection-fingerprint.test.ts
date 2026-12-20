@@ -43,7 +43,7 @@ function vary(overrides: Partial<DatabaseConnection>): DatabaseConnection {
   return { ...BASE, ...overrides };
 }
 
-describe("control 3.6: connectionFingerprint", () => {
+describe("control 3.6, 3.41: connectionFingerprint", () => {
   test("is a SHA-256 hex digest, so it is a fixed-width opaque string", async () => {
     const digest = await connectionFingerprint(BASE, []);
     expect(digest).toMatch(/^[0-9a-f]{64}$/);

@@ -138,7 +138,7 @@ const MOVE = section(readFileSync(DOC, "utf8"), "### Moving from operator 1.1.0"
 const STEP4 = step(MOVE, 4);
 const LINES = shellLines(STEP4);
 
-describe("control 3.36: the move's step 4 as the doc words it", () => {
+describe("the move's step 4 as the doc words it", () => {
   test("the team spec, unpatched, renders objects outside the team's namespace", () => {
     expect(outside(render(TEAM_SPEC as Json, []))).toEqual(
       expect.arrayContaining([

@@ -119,7 +119,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("control 1.11: GET /api/mcp/token", () => {
+describe("GET /api/mcp/token", () => {
   test("answers 401 without a session", async () => {
     expect((await GET()).status).toBe(401);
   });
@@ -344,7 +344,7 @@ describe("a URL that carries credentials", () => {
   });
 });
 
-describe("POST /api/mcp/token", () => {
+describe("control 1.11: POST /api/mcp/token", () => {
   test("answers guardRoute's 401 without a session", async () => {
     const response = await POST(mintRequest());
     expect(response.status).toBe(401);

@@ -124,7 +124,7 @@ afterEach(() => {
   resetStorageEncryptionKey();
 });
 
-describe("control 3.1: delegation", () => {
+describe("delegation", () => {
   test("initialize, isHealthy and close reach the inner provider unchanged", async () => {
     const inner = stubProvider();
     const provider = withCredentialEncryption(inner);
@@ -172,7 +172,7 @@ describe("control 3.1: delegation", () => {
 
 // FND-1: a stored connection may carry a type no provider has, or none. Sealing and opening never read the type, so
 // such a record round-trips like any other: its type unchanged, an absent type still absent.
-describe("a connection whose type names no provider", () => {
+describe("control 3.1: a connection whose type names no provider", () => {
   test("a connection whose type names no provider is sealed and opened like any other", async () => {
     const unknown = { ...connection, id: "u1", type: "acmefoo" } as unknown as DatabaseConnection;
     const untyped: Record<string, unknown> = { ...connection, id: "n1" };
@@ -192,7 +192,7 @@ describe("a connection whose type names no provider", () => {
   });
 });
 
-describe("the classes of each connection's engine", () => {
+describe("control 3.1: the classes of each connection's engine", () => {
   afterEach(() => forgetServerCatalog());
 
   test("the store reads each record's classes from its engine and names a record of an unserved engine once", async () => {
@@ -341,7 +341,7 @@ describe("the classes of each connection's engine", () => {
   });
 });
 
-describe("passkeys", () => {
+describe("control 3.1: passkeys", () => {
   test("passes a sign-in conflict through unchanged", async () => {
     const conflict = new PasskeySignInConflict("account_changed");
     const recordPasskeySignIn = mock(async () => {
@@ -412,7 +412,7 @@ describe("passkeys", () => {
   });
 });
 
-describe("the envelope state", () => {
+describe("control 3.1: the envelope state", () => {
   test("initialize reads the store's envelope state once, and a store that still accepts v1 says so once", async () => {
     const inner = stubProvider({
       readEnvelopeState: mock(async () => "v1-accepted"),
@@ -588,7 +588,7 @@ describe("the envelope state", () => {
   });
 });
 
-describe("the binding through the decorator", () => {
+describe("control 3.1: the binding through the decorator", () => {
   test("an identity field edited through setCollection re-seals the value, which opens for the new record", async () => {
     const store = new MemoryStorageProvider();
     store.marker = "v2";
@@ -705,7 +705,7 @@ describe("a stored connections row whose text does not parse", () => {
   });
 });
 
-describe("the warning", () => {
+describe("control 3.1: the warning", () => {
   test("gives the cause and the remedy of each reason present: retired, mixed, not-text and unbindable", async () => {
     const store = new MemoryStorageProvider();
     store.marker = "v2";
@@ -816,7 +816,7 @@ describe("the warning", () => {
   });
 });
 
-describe("readConnections", () => {
+describe("control 3.1: readConnections", () => {
   test("returns the opened connections and every omitted value, and reports them to the log once", async () => {
     const opens = { ...connection, id: "c2", password: sealedFor("u", { ...connection, id: "c2" }, "kept") };
     const rotated = sealedFor("u", connection, randomUUID());
@@ -870,7 +870,7 @@ describe("readConnections", () => {
   });
 });
 
-describe("account factors", () => {
+describe("control 3.1: account factors", () => {
   const account = (overrides: Partial<StoredAccount> = {}): StoredAccount => ({
     email: "ada@example.com",
     passwordHash: "scrypt$hash",

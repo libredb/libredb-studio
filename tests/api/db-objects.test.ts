@@ -401,7 +401,7 @@ beforeEach(() => {
 // The guard, and the ordering it depends on
 // ============================================================================
 
-describe("control 3.43: the shared guard", () => {
+describe("the shared guard", () => {
   test("refuses a caller with no session before parsing the body", async () => {
     mockGetSession.mockResolvedValueOnce(null as unknown as { role: string; username: string });
 
@@ -3024,7 +3024,7 @@ describe("the edit routes' body read", () => {
   });
 });
 
-describe("the connection's scrub on the object routes", () => {
+describe("control 3.43: the connection's scrub on the object routes", () => {
   /** Generated at run time and holding a slash, so its URI-encoded form differs from the value itself. */
   const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
   const scrubbed = { ...connection, password: password };

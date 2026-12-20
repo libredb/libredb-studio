@@ -461,7 +461,7 @@ describe("core admits a record's host path fields like a database file", () => {
  * type holds, as a package engine's are. A path through a regular
  * file is `ENOTDIR` on POSIX and absent on Windows, so that case runs off Windows only.
  */
-describe("the host path admission over a record", () => {
+describe("control 3.45: the host path admission over a record", () => {
   const FIELDS = PLANTED_HOST_PATH_FIELDS;
   const CONNECTION_FORM = Object.freeze({ provider: STAND_IN, filesystemDetail: "message" } as const);
   const PACKAGE_FORM = Object.freeze({ provider: undefined, filesystemDetail: "code" } as const);
@@ -577,7 +577,7 @@ describe("core resolves a declared state directory's root", () => {
  * may load and their lock, so no connection's file or host path names it, a path in it or its lock: each is refused by
  * name, after the storage check, before any provider is built.
  */
-describe("core refuses a connection naming the providers directory", () => {
+describe("control 3.45: core refuses a connection naming the providers directory", () => {
   const originalProviders = process.env.LIBREDB_PROVIDERS_DIR;
   const originalBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
 
@@ -694,7 +694,7 @@ describe("core refuses a connection naming the providers directory", () => {
  * case is key-based and holds on every platform; the symbolic link case runs off Windows only, where making a link
  * needs a privilege the runner may lack.
  */
-describe("core refuses a file in a declared state directory", () => {
+describe("control 3.45: core refuses a file in a declared state directory", () => {
   const STATE_VARIABLE = "ACME_STATE_ROOT";
   const DECLARED = Object.freeze({ name: "acme-state", environment: STATE_VARIABLE });
   const declaring = (catalog: ReturnType<typeof craftedCatalog>) =>

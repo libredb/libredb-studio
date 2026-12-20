@@ -131,7 +131,7 @@ const validConnection = {
 };
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("control 3.43: GET /api/db/health", () => {
+describe("GET /api/db/health", () => {
   test("returns 200 with healthy status", async () => {
     const res = await GET();
     const data = await parseResponseJSON<{
@@ -147,7 +147,7 @@ describe("control 3.43: GET /api/db/health", () => {
   });
 });
 
-describe("POST /api/db/health", () => {
+describe("control 3.43: POST /api/db/health", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateProvider.mockClear();

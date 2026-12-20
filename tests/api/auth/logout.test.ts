@@ -55,7 +55,7 @@ function makeRequest(url = "http://localhost:3000/api/auth/logout") {
 }
 
 // ─── Tests (local auth mode) ────────────────────────────────────────────────
-describe("control 1.11: POST /api/auth/logout (local)", () => {
+describe("POST /api/auth/logout (local)", () => {
   beforeEach(() => {
     mockLogout.mockClear();
     mockBuildLogoutUrl.mockClear();
@@ -328,7 +328,7 @@ describe("POST /api/auth/logout (OIDC_LOGOUT_HINT)", () => {
 
 // A native client's session stands on the identity provider's access token (src/lib/oidc-bearer.ts). It holds no
 // Studio cookie and ends its provider session itself, so the route answers with neither a cookie nor an end-session URL.
-describe("POST /api/auth/logout (bearer access token)", () => {
+describe("control 1.11: POST /api/auth/logout (bearer access token)", () => {
   beforeEach(() => {
     cookieStore = createMockCookies();
     mockLogout.mockClear();

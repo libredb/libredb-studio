@@ -321,7 +321,7 @@ describe("control 3.1: no plaintext credential reaches the server store", () => 
   });
 });
 
-describe("a key the store cannot be opened with", () => {
+describe("control 3.1: a key the store cannot be opened with", () => {
   test("returns the connection without its secrets instead of failing the whole read", async () => {
     const inner = new CaptureProvider();
     await (await initialized(inner)).setCollection("u@example.org", "connections", [connectionWithEverySecret()]);
@@ -377,7 +377,7 @@ describe("the SQLite default-key backup boundary the docs carve out", () => {
  * served by its package as boot admits it. Elasticsearch's API key pair is a credential, so neither half reaches the
  * store, and every connection reads back as written.
  */
-describe("no plaintext API key reaches the server store, for the engines that state a field alone", () => {
+describe("control 3.1: no plaintext API key reaches the server store, for the engines that state a field alone", () => {
   test("neither half of Elasticsearch's API key pair is in the bytes handed to the store, through either write, and each of the nine engines' connections reads back as written", async () => {
     installServerCatalog(servingSingleEnginePackages());
     try {

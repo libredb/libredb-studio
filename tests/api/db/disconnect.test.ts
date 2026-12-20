@@ -95,7 +95,7 @@ const CUSTOM: DatabaseConnection = {
   createdAt: new Date("2026-10-15T00:00:00Z"),
 };
 
-describe("control 0.9: POST /api/db/disconnect", () => {
+describe("POST /api/db/disconnect", () => {
   test("returns 400 when the body names no connection", async () => {
     const req = createMockRequest("/api/db/disconnect", {
       method: "POST",
@@ -309,7 +309,7 @@ describe("POST /api/db/disconnect without governance", () => {
 // Under governance every user of a connection has providers of their own, so a disconnect removes only the caller's:
 // the route names the session's identity provider subject as the owner. Without the scope, any signed-in user could
 // tear down every other user's providers of a connection by naming its id (docs/SECURITY.md, note 0.9).
-describe("POST /api/db/disconnect under governance", () => {
+describe("control 0.9: POST /api/db/disconnect under governance", () => {
   let savedSource: string | undefined;
 
   beforeEach(() => {

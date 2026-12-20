@@ -160,7 +160,7 @@ describe("control 1.10: storedAccountAllows under governance", () => {
   });
 });
 
-describe("storedAccountAllows and the session revocations of the governance source", () => {
+describe("control 1.10: storedAccountAllows and the session revocations of the governance source", () => {
   test("a session issued at or before the subject's revoked_before is refused", async () => {
     recordRevocations({ "kc-user-1": Date.parse("2026-10-15T08:00:00.500Z") });
 
@@ -229,7 +229,7 @@ describe("storedAccountAllows and the session revocations of the governance sour
   });
 });
 
-describe("governedIdentityAccepted", () => {
+describe("control 1.10: governedIdentityAccepted", () => {
   test("accepts a non-empty subject from OIDC_ISSUER and nothing else, whatever the claims' types", () => {
     expect(governedIdentityAccepted("kc-user-1", ISSUER)).toBe(true);
     expect(governedIdentityAccepted("", ISSUER)).toBe(false);

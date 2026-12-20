@@ -1456,7 +1456,7 @@ describe("SeedConfigSchema: an MCP opt-in without an agent credential", () => {
   });
 });
 
-describe("SeedDefaultsSchema and SeedConfigSchema: an agent credential", () => {
+describe("control 3.38: SeedDefaultsSchema and SeedConfigSchema: an agent credential", () => {
   const conn = {
     id: "store",
     name: "Store",
@@ -1718,7 +1718,7 @@ describe("SeedConfigSchema: the file-wide checks run once every entry's own fiel
  * save a required user or password its complete agent credential meets, its credential warnings and its grants,
  * so a package's engine is configured in a seed file as a bundled one is. Each case installs a catalog composed in memory (tests/helpers/package-catalog.ts) and forgets it after.
  */
-describe("SeedConfigSchema: a seed of a provider package's engine", () => {
+describe("control 3.8, 3.39: SeedConfigSchema: a seed of a provider package's engine", () => {
   afterEach(() => {
     forgetServerCatalog();
   });

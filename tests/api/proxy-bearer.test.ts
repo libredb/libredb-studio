@@ -279,7 +279,7 @@ describe("control 1.11: proxy with the bearer channel on", () => {
   });
 });
 
-describe("proxy with the bearer channel off", () => {
+describe("control 1.11: proxy with the bearer channel off", () => {
   beforeEach(() => {
     delete process.env.OIDC_BEARER_AUDIENCE;
   });

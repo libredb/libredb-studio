@@ -250,7 +250,7 @@ describe("control 3.43: providerTextScrub", () => {
 const HINT =
   "A password that is also a word of the text, such as the user name, causes this too: choose one used nowhere else";
 
-describe("the withheld sentences", () => {
+describe("control 3.43: the withheld sentences", () => {
   test("say what was withheld and end with the fixed hint", () => {
     expect(PROVIDER_TEXT_WITHHELD).toBe(
       `(Studio withheld this text because it contained a credential of this connection. ${HINT})`,
@@ -423,7 +423,7 @@ describe("the withheld sentences", () => {
   });
 });
 
-describe("withholdProviderError", () => {
+describe("control 3.43: withholdProviderError", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "profiled");
 
@@ -512,7 +512,7 @@ describe("withholdProviderError", () => {
   });
 });
 
-describe("withheldProviderError", () => {
+describe("control 3.43: withheldProviderError", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "any");
 
@@ -565,7 +565,7 @@ describe("withheldProviderError", () => {
   });
 });
 
-describe("scrubProviderWarnings and withScrubbedWarnings", () => {
+describe("control 3.43: scrubProviderWarnings and withScrubbedWarnings", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "profiled");
 
@@ -605,7 +605,7 @@ describe("scrubProviderWarnings and withScrubbedWarnings", () => {
 /** The words of a record that grants an engine its own words through `scrub`, on a test route. */
 const scrubbed = (scrub: ProviderTextScrub): ProviderWords => ({ scrub, ownWords: "scrubbed", route: "provider-text" });
 
-describe("the object read sentences", () => {
+describe("control 3.43: the object read sentences", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "any");
 
@@ -879,7 +879,7 @@ describe("the object read sentences", () => {
   });
 });
 
-describe("the success sentences of a provider's answers", () => {
+describe("control 3.43: the success sentences of a provider's answers", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "any");
 
@@ -1528,7 +1528,7 @@ describe("the success sentences of a provider's answers", () => {
   });
 });
 
-describe("engineAuthor", () => {
+describe("control 3.43: engineAuthor", () => {
   test("names a package's engine by its display name and its package", () => {
     const catalog = composeServerCatalog(
       [admittedFor("acme-author", admittedManifest("acmeauthor"), { version: "2.3.4" })],
@@ -1541,7 +1541,7 @@ describe("engineAuthor", () => {
   });
 });
 
-describe("isStudioRefusal", () => {
+describe("control 3.43: isStudioRefusal", () => {
   test("is true for the two classes only core constructs", () => {
     expect(isStudioRefusal(new ReadAllowanceExceededError("too many reads", "postgres"))).toBe(true);
     expect(isStudioRefusal(new StudioProfileRefusal("refused", "AGENT_CREDENTIAL_REQUIRED"))).toBe(true);
@@ -1602,7 +1602,7 @@ describe("isStudioRefusal", () => {
   });
 });
 
-describe("the error record", () => {
+describe("control 3.43: the error record", () => {
   /** A five-character credential shaped as a SQLSTATE: upper-case hex with a digit, generated at run time. */
   const sqlstateShaped = () =>
     `${Math.floor(Math.random() * 10)}${crypto.randomUUID().replace(/-/g, "").slice(0, 4)}`.toUpperCase();

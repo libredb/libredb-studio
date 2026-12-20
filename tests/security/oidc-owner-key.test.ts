@@ -89,7 +89,7 @@ describe("control 1.14: rows an earlier release filed under a claim two accounts
   }
 });
 
-describe("rows saved by this release", () => {
+describe("control 1.14: rows saved by this release", () => {
   for (const { name, first, other } of ROWS) {
     test(`${name}: each account has its own`, async () => {
       const secret = randomUUID();
@@ -107,30 +107,32 @@ describe("rows saved by this release", () => {
   }
 });
 
-test("a password account's rows are not read by an OIDC user whose email is ADMIN_EMAIL, and are theirs once approved", async () => {
-  const secret = randomUUID();
-  process.env.ADMIN_EMAIL = "ops@example.test";
-  process.env.ADMIN_PASSWORD = randomUUID();
-  await fileUnder("ops@example.test", secret);
+describe("control 1.14: rows filed under an earlier owner key", () => {
+  test("a password account's rows are not read by an OIDC user whose email is ADMIN_EMAIL, and are theirs once approved", async () => {
+    const secret = randomUUID();
+    process.env.ADMIN_EMAIL = "ops@example.test";
+    process.env.ADMIN_PASSWORD = randomUUID();
+    await fileUnder("ops@example.test", secret);
 
-  const browser = await signIn({ sub: "sub-ops", email: "ops@example.test" });
-  expect(await readStorage()).toMatchObject({ status: 409, body: { code: "STORAGE_OWNER_PENDING" } });
+    const browser = await signIn({ sub: "sub-ops", email: "ops@example.test" });
+    expect(await readStorage()).toMatchObject({ status: 409, body: { code: "STORAGE_OWNER_PENDING" } });
 
-  await decide({ action: "approve", legacyKey: "ops@example.test", subject: "sub-ops" });
-  openBrowser(browser);
-  expect((await readStorage()).body.connections).toEqual([connection("c1", secret)]);
-});
+    await decide({ action: "approve", legacyKey: "ops@example.test", subject: "sub-ops" });
+    openBrowser(browser);
+    expect((await readStorage()).body.connections).toEqual([connection("c1", secret)]);
+  });
 
-test("the subject's own earlier key moves at sign-in, and a later account named by it reads nothing", async () => {
-  const secret = randomUUID();
-  await fileUnder("f81d4fae-7dec-11d0", secret);
+  test("the subject's own earlier key moves at sign-in, and a later account named by it reads nothing", async () => {
+    const secret = randomUUID();
+    await fileUnder("f81d4fae-7dec-11d0", secret);
 
-  const first = await signIn({ sub: "f81d4fae-7dec-11d0" });
-  expect((await readStorage()).body.connections).toEqual([connection("c1", secret)]);
-  expect(owners()).toEqual(["sub:f81d4fae-7dec-11d0"]);
+    const first = await signIn({ sub: "f81d4fae-7dec-11d0" });
+    expect((await readStorage()).body.connections).toEqual([connection("c1", secret)]);
+    expect(owners()).toEqual(["sub:f81d4fae-7dec-11d0"]);
 
-  await signIn({ sub: "sub-other", preferred_username: "f81d4fae-7dec-11d0" });
-  expect(await readStorage()).toMatchObject({ status: 200, body: {} });
-  openBrowser(first);
-  expect((await readStorage()).body.connections).toEqual([connection("c1", secret)]);
+    await signIn({ sub: "sub-other", preferred_username: "f81d4fae-7dec-11d0" });
+    expect(await readStorage()).toMatchObject({ status: 200, body: {} });
+    openBrowser(first);
+    expect((await readStorage()).body.connections).toEqual([connection("c1", secret)]);
+  });
 });

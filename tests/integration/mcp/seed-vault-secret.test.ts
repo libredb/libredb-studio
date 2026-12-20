@@ -133,7 +133,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("control 3.43: a secret a seed reads from Vault", () => {
+describe("a secret a seed reads from Vault", () => {
   test("reaches the provider, and no answer, log line or audit event", async () => {
     vaultAnswers(200, { data: { data: { password: MARKER } } });
     seedWarehouse("${vault:secret/data/mcp/warehouse#password}");
@@ -150,7 +150,7 @@ describe("control 3.43: a secret a seed reads from Vault", () => {
   });
 });
 
-describe("a provider's error that echoes the Vault-resolved password", () => {
+describe("control 3.43: a provider's error that echoes the Vault-resolved password", () => {
   test("a provider's error that echoes the Vault-resolved password is withheld", async () => {
     const resolved = crypto.randomUUID();
     vaultAnswers(200, { data: { data: { password: resolved } } });

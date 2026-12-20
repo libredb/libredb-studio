@@ -131,7 +131,7 @@ describe("control 3.27: the scope", () => {
   });
 });
 
-describe("fail closed", () => {
+describe("control 3.27: fail closed", () => {
   const otherCa = loadTlsFixtures().otherCa;
   /** Short deadlines for the hanging cases, so a test waits milliseconds instead of the 2 and 5 second deadlines. */
   async function withShortDeadlines(run: () => Promise<void>): Promise<void> {
@@ -282,7 +282,7 @@ describe("fail closed", () => {
   });
 });
 
-describe("the redirect URI", () => {
+describe("control 3.27: the redirect URI", () => {
   test("is the public callback URL on the authorize URL and in the token request, whatever the headers say", async () => {
     const forged = { host: "evil.example", "x-forwarded-host": "evil.example", "x-forwarded-proto": "http" };
     expect(await signIn(undefined, undefined, forged)).toBe("https://studio.apps.example.com/");

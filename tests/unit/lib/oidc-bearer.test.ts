@@ -51,7 +51,7 @@ async function expectDenied(token: string, reason = "bearer_token_invalid") {
   expect(await authenticate(token)).toEqual({ kind: "denied", reason } as BearerAuthentication);
 }
 
-describe("control 1.11: bearerTokenFrom", () => {
+describe("bearerTokenFrom", () => {
   test("reads the Bearer scheme, case-insensitively", () => {
     expect(bearerTokenFrom("Bearer abc.def.ghi")).toBe("abc.def.ghi");
     expect(bearerTokenFrom("bearer abc.def.ghi")).toBe("abc.def.ghi");
@@ -66,7 +66,7 @@ describe("control 1.11: bearerTokenFrom", () => {
   });
 });
 
-describe("readBearerAudience", () => {
+describe("control 1.11: readBearerAudience", () => {
   test("is null while OIDC_BEARER_AUDIENCE is unset or blank", () => {
     delete process.env.OIDC_BEARER_AUDIENCE;
     expect(readBearerAudience()).toBeNull();
@@ -102,7 +102,7 @@ describe("readBearerAudience", () => {
   });
 });
 
-describe("authenticateBearer", () => {
+describe("control 1.11: authenticateBearer", () => {
   test("is absent without a Bearer header, whatever the configuration", async () => {
     expect(await authenticateBearer(null)).toEqual({ kind: "absent" });
     expect(await authenticateBearer("Basic dXNlcjpwYXNz")).toEqual({ kind: "absent" });

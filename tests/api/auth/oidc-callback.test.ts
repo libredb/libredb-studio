@@ -141,7 +141,7 @@ async function mintedSession() {
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-describe("control 1.10, 1.11: GET /api/auth/oidc/callback", () => {
+describe("control 1.11: GET /api/auth/oidc/callback", () => {
   beforeEach(() => {
     mockDecryptState.mockClear();
     mockGetOIDCConfig.mockClear();
@@ -561,7 +561,7 @@ describe("control 1.10, 1.11: GET /api/auth/oidc/callback", () => {
   // Under governance a session counts only with a subject (docs/GOVERNANCE.md#sign-in) and only for the identity
   // provider at OIDC_ISSUER. The callback mints no session that every request would refuse, because OIDC_AUTO_REDIRECT
   // would answer each refusal with the next sign-in, in a loop.
-  describe("under governance", () => {
+  describe("control 1.10: under governance", () => {
     const KEYS = ["GOVERNANCE_SOURCE", "OIDC_ISSUER"] as const;
     const saved: Record<string, string | undefined> = {};
     const callbackUrl = "http://localhost:3000/api/auth/oidc/callback?code=auth-code&state=test-state";

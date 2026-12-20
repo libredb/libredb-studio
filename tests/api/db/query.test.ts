@@ -182,7 +182,7 @@ const validConnection = {
 };
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
-describe("control 3.5, 3.43: POST /api/db/query", () => {
+describe("control 3.43: POST /api/db/query", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateEditorSession.mockClear();
@@ -2261,7 +2261,7 @@ const { logger } = await import("@/lib/logger");
  * away before it ran. The sink, the builder and the admission gate are the real ones; only the insert is faked, and
  * every test reads the rows the sink handed to it.
  */
-describe("POST /api/db/query: query events under governance", () => {
+describe("control 3.43, 3.47: POST /api/db/query: query events under governance", () => {
   const SUBJECT = "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d";
   const governedSession = {
     role: "user",

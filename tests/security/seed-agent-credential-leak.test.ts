@@ -348,7 +348,7 @@ const REFUSED_ENGINE = "acmeleakrefused";
 const UNFIELDED_ENGINE = "acmeleaknofield";
 const PAIR_FORM = plantedAgentCredential("pair");
 
-describe("a provider package engine's seed agent secret", () => {
+describe("control 3.38: a provider package engine's seed agent secret", () => {
   /** The scratch providers directories the cases admitted their packages from. */
   const directories: string[] = [];
   let marker = "";

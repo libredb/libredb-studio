@@ -450,7 +450,7 @@ describe("control 3.1: resealStore", () => {
 
 // The eleven connection field names one engine states (#3309): Elasticsearch's API key pair, sealed as version 1 by the
 // release before envelope version 2, and Oracle's service name, an identity field the version 2 binding hashes.
-describe("resealStore over the connections of engines that state a field alone", () => {
+describe("control 3.1: resealStore over the connections of engines that state a field alone", () => {
   test("re-seals a version 1 API key pair as version 2, and binds an Oracle record's sealed password beside its service name", async () => {
     const fileCatalog = () => servingCommittedPackages("provider-postgres");
     await withCatalogInPlaceOf(fileCatalog, servingSingleEnginePackages("provider-postgres"), async () => {
@@ -502,7 +502,7 @@ describe("resealStore over the connections of engines that state a field alone",
 // A store as the release before envelope version 2 left it, read while the packages of two of its engines are not
 // served: MongoDB's record holds an identity field only its engine classifies, Elasticsearch's holds its API key pair,
 // which that release sealed as version 1 in fields core does not classify.
-describe("resealStore while an engine a stored connection names is not served", () => {
+describe("control 3.1: resealStore while an engine a stored connection names is not served", () => {
   const fileCatalog = () => servingCommittedPackages("provider-postgres");
   const everyEngine = () => servingCommittedPackages("provider-postgres", "provider-mongodb", "provider-elasticsearch");
   type Stored = DatabaseConnection & Record<string, unknown>;

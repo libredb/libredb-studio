@@ -304,7 +304,7 @@ describe("control 3.1: a sealed credential opens only where it was stored", () =
   });
 });
 
-describe("no seal or open site bypasses the binding", () => {
+describe("control 3.1: no seal or open site bypasses the binding", () => {
   const ROOT = join(import.meta.dir, "..", "..");
   const SRC = join(ROOT, "src");
 
@@ -415,7 +415,7 @@ describe("no seal or open site bypasses the binding", () => {
   });
 });
 
-describe("version 1 is never retired over a credential the re-seal did not seal", () => {
+describe("control 3.1: version 1 is never retired over a credential the re-seal did not seal", () => {
   /** A planted package engine's id, never a shipped one. */
   const ENGINE = "acmestore";
   const OWNER = "alice";

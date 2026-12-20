@@ -421,7 +421,7 @@ describe("control 3.24: redactStatement", () => {
   });
 });
 
-describe("maskCredentials", () => {
+describe("control 3.24: maskCredentials", () => {
   test("CREATE USER x PASSWORD 'p' and ALTER ROLE r IDENTIFIED BY p keep no secret under maskCredentials", () => {
     expect(maskCredentials("CREATE USER x PASSWORD 'p'", "postgres")).toBe("CREATE USER x PASSWORD [REDACTED]");
     expect(maskRecordCredentials("ALTER ROLE r IDENTIFIED BY p", proceduralRecord())).toBe(

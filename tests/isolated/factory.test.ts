@@ -152,7 +152,7 @@ beforeEach(async () => {
 // (#3182, PP398); a package engine's session is removed, swept, closed and torn down in
 // tests/isolated/editor-cache-package-engines.test.ts and tests/isolated/factory-package-engines.test.ts.
 
-describe("control 0.6, 0.9, 3.8, 3.38, 3.41, 3.42, 3.43, 3.46: importing the factory", () => {
+describe("importing the factory", () => {
   test("importing the factory adds no SIGTERM or SIGINT listener, even under NODE_ENV=production", () => {
     expect(sigtermListenersAdded).toEqual([]);
     expect(sigintListenersAdded).toEqual([]);

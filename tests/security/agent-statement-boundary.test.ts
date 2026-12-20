@@ -209,7 +209,7 @@ describe("control 3.4: agent statement boundary, layer (a): the policy pipeline 
   });
 });
 
-describe("agent statement boundary — plan execution cannot be reached by aliasing or obfuscation", () => {
+describe("control 3.4: agent statement boundary, plan execution cannot be reached by aliasing or obfuscation", () => {
   test.each([
     ["SQL.EXPLAIN.ANALYZE", "AMBIGUOUS_OPERATION"],
     [" sql.explain.analyze ", "AMBIGUOUS_OPERATION"],

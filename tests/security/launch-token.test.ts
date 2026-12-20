@@ -155,7 +155,7 @@ describe("control 1.9: a launch token that must not create a session", () => {
   });
 });
 
-describe("the token itself is never written down", () => {
+describe("control 1.9: the token itself is never written down", () => {
   test("no log line and no audit record carries the token, whether it signs in or is refused", async () => {
     const outputs: string[] = [];
     const record = (...args: unknown[]) => {
@@ -185,7 +185,7 @@ describe("the token itself is never written down", () => {
   });
 });
 
-describe("in the server store", () => {
+describe("control 1.9: in the server store", () => {
   let fixture: StoreFixture;
 
   beforeEach(async () => {

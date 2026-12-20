@@ -219,7 +219,7 @@ describe("control 3.30: an admin session in openshift mode", () => {
   });
 });
 
-describe("a user session in openshift mode", () => {
+describe("control 3.30: a user session in openshift mode", () => {
   test("sends no request and stays a user, whatever the review would answer", async () => {
     cluster.grants = [UPDATE_STUDIO];
     await signedIn("user");

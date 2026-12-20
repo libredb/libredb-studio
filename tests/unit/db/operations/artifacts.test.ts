@@ -23,7 +23,7 @@ const artifact = (correlationId: string, runId: string, createdAtMs: number, val
   value,
 });
 
-describe("control 3.5: ExecutionArtifactStore construction", () => {
+describe("ExecutionArtifactStore construction", () => {
   test.each([
     ["ttlMs of zero", { ttlMs: 0, maxArtifacts: 4 }],
     ["a fractional ttlMs", { ttlMs: 1.5, maxArtifacts: 4 }],
@@ -35,7 +35,7 @@ describe("control 3.5: ExecutionArtifactStore construction", () => {
   });
 });
 
-describe("ExecutionArtifactStore lifecycle", () => {
+describe("control 3.5: ExecutionArtifactStore lifecycle", () => {
   test("stores an artifact and serves it back within its TTL", () => {
     const store = new ExecutionArtifactStore({ ttlMs: 1_000, maxArtifacts: 4 });
     store.put(artifact("corr-1", "run-1", 5_000, { rows: [1, 2] }), 5_000);

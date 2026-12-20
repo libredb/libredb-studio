@@ -79,7 +79,7 @@ function recordFetch(): FetchRecorder {
   };
 }
 
-describe("control 1.8: registration options", () => {
+describe("registration options", () => {
   test("registration options require a discoverable credential and user verification, offer EdDSA, ES256 and RS256, and time out after 300 seconds", async () => {
     const challenge = challengeOf(1);
     const excluded = isoBase64URL.fromBuffer(new Uint8Array(16).fill(9));
@@ -114,7 +114,7 @@ describe("control 1.8: registration options", () => {
   });
 });
 
-describe("registration verification", () => {
+describe("control 1.8: registration verification", () => {
   test("an accepted registration returns the COSE key, counter, filtered transports and backup flags", async () => {
     const challenge = challengeOf(3);
     const { authenticator, response } = await registrationResponse(challenge, {
@@ -227,7 +227,7 @@ describe("registration verification", () => {
   });
 });
 
-describe("sign-in", () => {
+describe("control 1.8: sign-in", () => {
   let recorder: FetchRecorder;
 
   beforeEach(() => {

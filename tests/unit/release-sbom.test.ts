@@ -166,7 +166,7 @@ describe("the sbom job names its root component, so it does not import as a proj
   });
 });
 
-describe("publish-release refuses to publish without the SBOM", () => {
+describe("control 2.2: publish-release refuses to publish without the SBOM", () => {
   test("waits for the sbom job", () => {
     expect(publishRelease?.needs).toContain("sbom");
   });

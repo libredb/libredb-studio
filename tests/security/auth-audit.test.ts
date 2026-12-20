@@ -155,7 +155,7 @@ describe("control 1.4: logout", () => {
   });
 });
 
-describe("the OIDC callback", () => {
+describe("control 1.4: the OIDC callback", () => {
   test("records a successful federated login", async () => {
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {

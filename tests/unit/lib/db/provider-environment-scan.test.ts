@@ -62,7 +62,7 @@ function importersOfTheReader(): string[] {
     .sort();
 }
 
-describe("control 0.6, 3.41: a setting core owns has one reader, and no provider imports it (FND-2 slice 2b)", () => {
+describe("control 0.6: a setting core owns has one reader, and no provider imports it (FND-2 slice 2b)", () => {
   test("the read detector finds a property, an element, a destructuring and the name as a string literal, and ignores comments and sentences", () => {
     expect(readsTheSetting("const a = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;")).toBe(true);
     expect(readsTheSetting('const a = process.env["DB_HTTP_BLOCK_PRIVATE_HOSTS"];')).toBe(true);
@@ -430,7 +430,7 @@ function tunnelScanPopulation(): string[] {
   return trackedSources(...TUNNEL_SCAN_ROOTS).filter((name) => /\.tsx?$/.test(name));
 }
 
-describe("no provider module reads sshTunnel: core hands the tunnel's outcome under its markers (FND-2 slice 5b)", () => {
+describe("control 3.41: no provider module reads sshTunnel: core hands the tunnel's outcome under its markers (FND-2 slice 5b)", () => {
   test("the read detector finds sshTunnel in a property, an optional chain, an element, a destructuring and the name as a string literal, and ignores a comment and a sentence that names it", () => {
     const reads = (source: string): boolean => readsTheSetting(source, "probe.ts", TUNNEL_FIELD);
     expect(reads("const tunnel = config.sshTunnel;")).toBe(true);
