@@ -60,9 +60,20 @@ A model that streams but answers in prose still runs: its tools are described to
 A model the probe shows cannot be driven that way either is refused with that reason.
 Plan mode is never probed, so such a model still serves Plan mode.
 
-A run reads a seed connection only.
-A connection the user typed into the browser cannot be rebuilt on the server, and the rail disables Start on it.
-Where an engine's grant requires it, the seed connection carries a read credential of its own (`agentUser` and `agentPassword`); see [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md).
+A run reads a connection the server opens itself: a seed connection, or a connection the user keeps in Studio's server storage where the operator allows it.
+A connection kept only in the browser cannot be rebuilt on the server, and the rail disables Start on it.
+Where an engine's grant requires it, the connection carries a read credential of its own (`agentUser` and `agentPassword`); see [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#an-agent-credential).
+
+A user's own stored connection is opened by the id `own:<id>`, from the signed-in user's own storage row only.
+It needs `LIBREDB_AI_ON_USER_CONNECTIONS=true`, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the rail names each condition that is not met under Start.
+The switch only adds reach: the agent still needs a model.
+In the standalone app the user sets the connection's agent credential in the connection dialog's AI access panel, where the panel checks it against the engine's form as the server does.
+Before it starts a run on such a connection, the rail pushes the browser's pending changes and starts only once the server took them.
+It starts nothing while the browser copy is on hold or while the page never read the server's storage mode, and says why under Start, as it does for a push that failed.
+Stop pressed while a run that replaces the open one waits for its push drops that replacement.
+Each drive reads the connection from the store again: in `local` sign-in it first checks that the run's account still exists and is not disabled, and it stops the run as `connection-changed` when the connection's address, login or connection string is no longer the one the run started on.
+A new password, name or colour does not stop it, except a new password inside a connection string: Studio compares a connection string whole, so that stops the run too.
+A store that cannot be read at a drive ends the run as `internal`, and the server log names the cause.
 
 ## Workflows
 
@@ -242,7 +253,8 @@ What a user lost:
 | `VERCEL_DEPLOYMENT_ID` | none | Read only to refuse an implicit hosted backend. |
 | `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` | 60000 | How often the resume sweep runs. |
 | `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |
+| `LIBREDB_AI_ON_USER_CONNECTIONS` | off | Whether a run may read a connection a user keeps in server storage. |
 
-`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID` and `LIBREDB_AGENT_STALE_RUN_AFTER_MS` are read on each use.
+`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID`, `LIBREDB_AGENT_STALE_RUN_AFTER_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read on each use.
 `WORKFLOW_TARGET_WORLD`, `WORKFLOW_LOCAL_DATA_DIR`, `AGENT_MODEL_TUNING_PATH` and `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` take effect at the next start: the workflow runtime builds its backend once per process from `WORKFLOW_TARGET_WORLD` and `WORKFLOW_LOCAL_DATA_DIR`, the tuning file is read once, and the sweep's interval is set when the server starts.
 Each variable is described with an example in `.env.example`.

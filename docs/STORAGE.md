@@ -696,7 +696,7 @@ Nine fields on a saved connection, and an account's two second-factor fields (`s
 
 A connection may also hold a field its engine declares for itself, in its declaration or its provider package's manifest (`connection.declaredFields`).
 Such a field is sealed unless Studio's grant of the engine lists it as readable (`public` or `identity`), and any other field of a stored connection that holds text and that neither core nor the engine names is sealed too.
-The classes are read from the server's record of the connection's engine (`src/lib/db/stored-field-classes.ts`); a stored connection whose engine the server does not serve, holding any field core does not name (an editable seed copy's `roles` and `mcp` aside), whatever its value's type, is kept exactly as stored and named `engine-unserved` in the server log until its engine is served again.
+The classes are read from the server's record of the connection's engine (`src/lib/db/stored-field-classes.ts`); a stored connection whose engine the server does not serve, holding any field core does not name (an editable seed copy's `roles` aside), whatever its value's type, is kept exactly as stored and named `engine-unserved` in the server log until its engine is served again.
 
 Everything else stays readable, deliberately: `host`, `port`, `user`, `agentUser`, `database`,
 `name` and the TLS certificates (`ssl.caCert`, `ssl.clientCert`, certificates are public by
@@ -1198,6 +1198,7 @@ The encryption key changes when `JWT_SECRET` is rotated (and `STORAGE_ENCRYPTION
 
 Restore the previous key and restart **before** using the app: see [Rotating a key invalidates stored credentials](#rotating-a-key-invalidates-stored-credentials).
 If the key is gone, re-enter the affected passwords; everything else about the connection is intact.
+Until then Agent, Plan and MCP refuse such a connection, naming the field to enter again.
 
 ### "Values refused as retired after the re-seal"
 
@@ -2338,6 +2339,14 @@ Every row in `user_storage` is scoped by `user_id`:
 - `/api/storage/config` is **public**: returns only `{ provider, serverMode }`, no sensitive data
 - All other `/api/storage/*` routes require a valid JWT session through `guardRoute()`
 - Unauthorized requests receive `401 Unauthorized`
+
+### Connections the server opens for their owner
+
+While `LIBREDB_AI_ON_USER_CONNECTIONS` is on, the server opens a user's stored connection on that user's behalf on any route that names it by its id `own:<id>` ([AGENT.md](./AGENT.md), [MCP.md](./MCP.md#a-users-own-connections)).
+Agent, Plan and MCP name it that way; the editor does not, and keeps sending the connection record from the browser.
+The server reads the row of the owner key derived from the verified session, MCP token or run, never from the request, so no one, an admin included, opens another user's connection.
+The record is checked as a connection a request supplies is, and opened without the members only the operator's seed file grants.
+A secret the read left out (see [Where a sealed value opens](#where-a-sealed-value-opens)) refuses the connection with a sentence naming the field, so it is never opened with a field missing: the owner enters that field again in the connection dialog and saves.
 
 ### OIDC Users
 

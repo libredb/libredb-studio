@@ -2,7 +2,7 @@
 
 This plugin connects Claude Code to a [LibreDB Studio](https://github.com/libredb/libredb-studio), the database IDE, usually one that you or your organization run.
 It installs the `libredb-studio` skill, which tells Claude how to use Studio's MCP tools, and one MCP server entry, `libredb`, that points at your Studio.
-Studio keeps the database credentials, runs no model for MCP, and answers only on the connections its operator opted in to MCP.
+Studio keeps the database credentials, runs no model for MCP, and answers only on the connections its operator opted in to MCP and, where the operator allows it, on a user's own connections that user ticked for MCP.
 Its tools read schemas and run bounded, read-only statements.
 
 ## What you need

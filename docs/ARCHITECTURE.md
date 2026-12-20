@@ -84,7 +84,7 @@ A seeded connection is addressed by its `seed:` id, so its credentials never rea
 
 - **AI assistance** ([`src/lib/llm/`](../src/lib/llm/)): one model client chosen by `LLM_PROVIDER`, used by the `/api/ai/` routes to explain a plan, document a schema and judge a statement's risk.
 - **The agent** ([`src/lib/agent/`](../src/lib/agent/)): a run that reads a database for an objective, under the engine's read-only boundary, recorded in a durable run ledger; [`runtime.ts`](../src/lib/agent/runtime.ts) is its composition root, and the routes under `/api/agent/` carry HTTP only.
-- **MCP** ([`src/lib/mcp/`](../src/lib/mcp/)): `/api/mcp` serves the user's own MCP client with a scoped token, offering the operator's seeded connections the token reaches.
+- **MCP** ([`src/lib/mcp/`](../src/lib/mcp/)): `/api/mcp` serves the user's own MCP client with a scoped token, offering the operator's seeded connections the token reaches and, where the operator allows it, the user's own stored connections ticked for MCP ([MCP.md](MCP.md#a-users-own-connections)).
 
 What leaves Studio for a model provider is described in [AGENT_DATA_FLOW.md](AGENT_DATA_FLOW.md).
 

@@ -494,7 +494,7 @@ describe("the plugin's directory listing", () => {
 
   test("says Studio runs no model for MCP, since it calls one for its own AI features when an LLM provider is set", () => {
     expect(readme().split("\n")).toContain(
-      "Studio keeps the database credentials, runs no model for MCP, and answers only on the connections its operator opted in to MCP.",
+      "Studio keeps the database credentials, runs no model for MCP, and answers only on the connections its operator opted in to MCP and, where the operator allows it, on a user's own connections that user ticked for MCP.",
     );
     expect(readme().replaceAll("runs no model for MCP", "")).not.toContain("runs no model");
   });

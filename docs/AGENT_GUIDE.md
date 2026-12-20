@@ -163,10 +163,16 @@ which is what lets the rail say the same true sentence about a run after a reloa
 it opened it.
 
 **The connection is the one the shell is on, and it has to be one the server can rebuild.** A run
-stores a connection id and no credential, so only a seed connection the server lists itself can be
-investigated, and only while it still matches the copy the server holds.
-A connection you created in the UI cannot, wherever `STORAGE_PROVIDER` keeps it.
-The rail says so rather than offering a Start that must fail:
+stores a connection id and no credential, so it can investigate a seed connection the server lists
+itself, while it still matches the copy the server holds, or a connection you keep in Studio's server
+storage where the operator allows it ([AGENT.md](./AGENT.md#plan-mode-and-agent-mode)).
+For a connection of your own the server does not open, the rail names under Start each condition that keeps it off, such as this one where Studio keeps connections only in the browser:
+
+> *"Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres."*
+> (`src/lib/own-connections/sentences.ts`, shown as `agent-own-connections-unavailable`)
+
+A copy of a seed connection that you edited to reach another database, or whose seed the server no longer lists, cannot be rebuilt.
+For it the rail says so rather than offering a Start that must fail:
 
 > *"… cannot be rebuilt on the server: a run can start only on a connection the server lists itself,
 > such as a seed or a built-in sample, and only while it still matches the copy the server holds. A

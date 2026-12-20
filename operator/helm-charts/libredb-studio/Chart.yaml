@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.134
+version: 0.1.135
 appVersion: "2.4.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -387,7 +387,11 @@ annotations:
   # OIDC install with server storage backs up its store and upgrades every replica at once (the
   # release notes say how); the README and a values comment now state the password refusal. No
   # template, value or default moves.
-  artifacthub.io/containsSecurityUpdates: "true"
+  # False: 0.1.135 adds one value, config.aiOnUserConnections, which writes
+  # LIBREDB_AI_ON_USER_CONNECTIONS only when true, so an install that does not set it renders
+  # as before. Agent, Plan and MCP then reach a user's own stored connections only with an
+  # application image that reads the variable: appVersion 2.4.0 does not.
+  artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
       image: ghcr.io/libredb/libredb-studio:2.4.0
@@ -407,10 +411,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "The default image runs Node.js 26.15.1, a security release of the runtime"
-    - "With config.authProvider=oidc and server storage, back up the store and upgrade every replica at once: saved work moves to the identity provider's subject, and every OIDC user signs in once more"
-    - "With config.authProvider=oidc, POST /api/auth/login refuses every password and secrets.adminPassword is ignored; the README and the adminTotpSecret comment say so"
-    - "Track app release 2.4.0 (appVersion bump; default image tag follows)"
+    - "config.aiOnUserConnections writes LIBREDB_AI_ON_USER_CONNECTIONS=true, so Agent, Plan and MCP may use a connection a user keeps in server storage; false writes nothing, and an application image after 2.4.0 reads it"
 dependencies:
   - name: postgresql
     version: "16.x.x"

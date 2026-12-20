@@ -9,7 +9,7 @@ compatibility: Needs a LibreDB Studio server with MCP switched on, its MCP addre
 
 ## What this is
 
-These tools read the database connections a LibreDB Studio operator opted in to MCP, as far as the role your token carries reaches.
+These tools read the database connections a LibreDB Studio operator opted in to MCP, as far as the role your token carries reaches, and, where that Studio allows it, the connections your token's user keeps in Studio and ticked Expose to MCP clients on.
 Studio keeps the connections' credentials on its server, and no answer carries them.
 The tools write no data, though a read can change state the engine keeps, such as a file lock, a billed warehouse or an expired key, and Studio's MCP guide says where.
 Studio runs no model for MCP: the model is the one in this client, and these tools are not Studio's in-app agent.
@@ -19,9 +19,9 @@ Studio runs no model for MCP: the model is the one in this client, and these too
 A 401 means the token is missing, expired, revoked or minted for another Studio address, or the configured address is not exactly Studio's MCP address, which ends in /api/mcp, so check the address before the user mints a new token on Studio's MCP settings screen and saves it in this client's configuration.
 A 404 means MCP is off on that Studio, or the configured address is not Studio's MCP address.
 A redirect to Studio's sign-in page, which a client may report as an HTML answer or an unexpected content type, means the configured address is outside /api, so it is not Studio's MCP address.
-An empty connection list means no connection is opted in for the token's role, and an operator adds `mcp: true` to a seed connection to opt one in.
-A `tools/list` answered with the JSON-RPC error `-32603`, or a tool answering that the connection configuration could not be read, means Studio cannot read its seed file, and the operator finds the cause in the server log.
-A connection that carries `unavailable` cannot be read by any tool: report its sentence, which says what an operator changes, and call no tool on it.
+An empty connection list means no connection is opted in for the token's role and none of the user's own is listed: an operator adds `mcp: true` to a seed connection to opt one in, and where that Studio allows it the user ticks Expose to MCP clients on a connection of their own.
+A `tools/list` answered with the JSON-RPC error `-32603`, or a tool answering that the connection configuration could not be read, means Studio cannot read its seed file or the user's connections it stores, and the operator finds the cause in the server log.
+A connection that carries `unavailable` cannot be read by any tool: report its sentence, which says why, and call no tool on it.
 
 ## Workflow
 

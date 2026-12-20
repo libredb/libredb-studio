@@ -105,11 +105,10 @@ the seed file". A run persists a connection id and no credential, so the server 
 resolve it again from its own configuration. Seed connections
 ([`docs/SEED_CONNECTIONS.md`](./SEED_CONNECTIONS.md), pointed at by `SEED_CONFIG_PATH`) qualify, and
 so do the two built-in samples — **Sample (Employees)** and **Sample (LibreDB)** — which appear in no
-seed file and run fine. A connection you created in the UI does not, whatever `STORAGE_PROVIDER` is
-set to, and the rail says so instead of failing later: *"PG Superuser (test) cannot be rebuilt on the
-server: a run can start only on a connection the server lists itself, such as a seed or a built-in
-sample, and only while it still matches the copy the server holds. A run re-resolves its connection
-there after a restart."* Start is disabled underneath it.
+seed file and run fine. A connection you created in the UI qualifies only where it is kept in Studio's
+server storage and the operator allows it ([`docs/AGENT.md`](./AGENT.md#plan-mode-and-agent-mode)).
+Where it does not qualify, Start is disabled and the rail names under it each condition that keeps it off; with `STORAGE_PROVIDER=local` that is *"Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres."*
+A copy of a seed edited to reach another database, or one whose seed the server no longer lists, gets the rail's *"… cannot be rebuilt on the server"* sentence instead.
 
 **The connection needs a least-privilege role.**
 A provider may refuse, for agent mode, a credential whose privileges its read-only boundary cannot contain, so give the run a role like this one:
@@ -551,10 +550,11 @@ This case is in the script because the behaviour is real and worth describing: a
 
 **It could not be performed in the 2026-08-17 drive, and it cannot be performed on this setup.** The
 seeded dvdrental connection already uses the least-privilege role, and the only way to reach a
-superuser from the UI is to create a connection there — which agent mode refuses first, for the
-unrelated and correct reason that the server cannot rebuild it. The two refusals cannot both be
-demonstrated on one connection. Demonstrating this one needs a **seed entry that points at a
-superuser**, added on purpose. Add it before the demo if the room is a security audience; otherwise
+superuser from the UI is to create a connection there, which agent mode refuses first unless the
+server opens a user's own stored connections, which it does not by default ([`docs/AGENT.md`](./AGENT.md#plan-mode-and-agent-mode)).
+On this setup the two refusals cannot both be demonstrated on one connection.
+Demonstrating this one needs a **seed entry that points at a superuser**, added on purpose, or a server that opens your own connections.
+Add it before the demo if the room is a security audience; otherwise
 describe it and move on rather than improvising.
 
 *(The rail names the cause: the credential the run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.
@@ -627,7 +627,7 @@ Say these plainly if asked. Each one is deferred with a reason, not overlooked.
 | **"This database cannot answer that"** | It does say so, but has to run a throwaway query to be scored as having answered — case 21 spends 5 tool invocations to report that an employees database holds no customer data | A second arm on the verdict, so a schema-only conclusion counts |
 | **A run you can watch from your own stack** | Everything is in the run's ledger and on the rail; nothing is exported | OpenTelemetry spans, designed in #332 and deliberately not built while the event model is still moving |
 | **A budget you can trust to the minute** | The ceilings are real and enforced; the *numbers* are a starting point nobody has measured | One instrumented long run per workflow |
-| **Connections you created in the UI** | Agent mode is offered only where the server can rebuild the connection, and says so on the rail rather than failing later | A server-held credential for user connections — not designed |
+| **A connection kept only in the browser** | Agent mode is offered only where the server can rebuild the connection, and says so on the rail rather than failing later; a connection kept in Studio's server storage qualifies where the operator allows it | Nothing planned: the server holds no copy of such a connection to rebuild it from |
 
 One smaller one worth knowing before it surprises you on stage:
 

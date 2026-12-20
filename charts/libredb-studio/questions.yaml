@@ -131,6 +131,11 @@ questions:
     description: false keeps every user to the managed connections, so Studio cannot be pointed at other services in the cluster network. Leave it unset to keep the app's default, on.
     type: boolean
     group: Rancher mode
+  - variable: config.aiOnUserConnections
+    label: Agent, Plan and MCP on user connections
+    description: true lets Agent, Plan and MCP use a connection a user keeps in server storage, each user reaching only their own. It needs server storage (a storageProvider other than local) and custom connections on, and the Kubernetes access review holds it off while enabled.
+    type: boolean
+    group: Rancher mode
   - variable: config.seedLiteralValues
     label: Literal seed values
     description: Use every seed value as written, resolving no environment or Vault reference.

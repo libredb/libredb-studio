@@ -216,7 +216,7 @@ An MCP client reaches a connection only when its entry says `mcp: true`, and onl
 The opt-in is per connection: `defaults.mcp` is refused, because a default would opt in every connection the file later gains.
 The built-in sample connections never carry it, so they are never visible to an MCP client.
 A value that is not a boolean fails the whole file, as any invalid field does: `GET /api/connections/managed` then answers 500 with its named reason, and every MCP tool answers that the connection configuration could not be read.
-With no seed file, or with no entry that opts in for the token's role, `list_connections` answers an empty list.
+With no seed file, or with no entry that opts in for the token's role, and none of the user's own connections ticked for MCP ([MCP.md](./MCP.md#a-users-own-connections)), `list_connections` answers an empty list.
 
 Whether MCP may use an engine is Studio's grant of its package's claim, the "Exposed to MCP clients" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md).
 `mcp: true` on an engine Studio does not offer to MCP loads with the file, `list_connections` lists the connection as unavailable with the sentence `This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed.`, and no MCP tool opens it.
@@ -273,6 +273,8 @@ The load refuses, naming the connection and the field and never the value:
 A refused entry fails the whole file, as any invalid field does, so one such entry takes every connection of that file off the list until it is fixed.
 A reference is unknown at load, so a field written as one passes there, and the factory checks the resolved credential against the engine's form when the connection opens, before it connects.
 One limit of the resolved value: an `agentPassword` whose text before the first colon is `v` and digits, such as `v2:x`, is read as a storage envelope and refused at open with `AGENT_CREDENTIAL_UNRESOLVABLE` without being opened, because a value the server store sealed opens only in that store, for the record and field it was sealed for; the same text as `password` opens.
+
+A connection a user keeps in Studio's server storage takes the same form, set in the AI access panel of the standalone app's connection dialog, and is checked by the same rules when Agent, Plan or MCP opens it ([AGENT.md](./AGENT.md), [MCP.md](./MCP.md#a-users-own-connections)); the two rules about `managed` and `defaults` are the seed file's own.
 
 ### Read roots
 
@@ -607,7 +609,7 @@ The switch limits the connections Studio itself opens, not what a seeded engine 
 Switched off, every route that builds a database provider refuses a connection the request supplies, before any provider is built, with `403` and `{ "error": "Custom connections are disabled on this server", "code": "CUSTOM_CONNECTIONS_DISABLED", "statusCode": 403 }`.
 The code tells this refusal apart from the role check's, which is also a `403` and carries `AUTH_ERROR`.
 The refusal is made in the resolve every database route reads its connection through, `resolveServedConnection()` (`src/lib/seed/resolve-connection.ts`), and `POST /api/admin/fleet-health` resolves each item through `resolveServedConnection()` too and reports a refused one as that item's error.
-The agent runtime and the MCP endpoint only ever open a seed by its id, so nothing changes there.
+The agent runtime and MCP open a seed by its id, so nothing changes there for a seed; a connection a user keeps in server storage is not opened for Agent, Plan or MCP while custom connections are off ([MCP.md](./MCP.md#a-users-own-connections)).
 
 | Connection | With custom connections off |
 |------------|-----------------------------|

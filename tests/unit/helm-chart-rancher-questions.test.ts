@@ -95,6 +95,7 @@ describe("questions.yaml", () => {
       "config.sessionTtlSeconds",
       "secrets.oidcExistingSecret",
       "config.allowCustomConnections",
+      "config.aiOnUserConnections",
       "config.seedLiteralValues",
       "seedConnections.enabled",
       "seedConnections.existingSecret",
