@@ -34,11 +34,14 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(function
 });
 QueryEditor.displayName = "QueryEditor";
 
-/** The published `ConnectionModal`, inside the catalog the library serves. */
+/**
+ * The published `ConnectionModal`, inside the catalog the library serves. It hands no AI access panel, which only the
+ * standalone app draws, whatever a host passes around the published props.
+ */
 export function ConnectionModal(props: ConnectionModalProps) {
   return (
     <EngineCatalogValue catalog={LIBRARY_CATALOG}>
-      <StudioConnectionModal {...props} />
+      <StudioConnectionModal {...props} aiAccessPanel={undefined} />
     </EngineCatalogValue>
   );
 }

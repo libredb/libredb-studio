@@ -146,10 +146,18 @@ export interface ConnectionModalProps {
    * answers.
    */
   onReadConnectionPaste?: (type: string, text: string) => Promise<ServerPasteAnswer>;
+}
+
+/**
+ * The dialog's props in Studio's own pages: the published props and the AI access panel (#3632). The published
+ * `ConnectionModal` (src/workspace/library-components.tsx) declares `ConnectionModalProps` alone and hands no panel, so
+ * the package's declarations carry neither the member nor the form it is handed.
+ */
+export interface StudioConnectionModalProps extends ConnectionModalProps {
   /**
-   * The AI access panel the standalone app draws for the chosen engine (#3632), handed the form and the connection being
+   * The AI access panel the standalone app draws for the chosen engine, handed the form and the connection being
    * edited: drawn after the SSL / TLS and SSH panels, for every engine. Only the app's shell
-   * (src/components/studio/StudioOverlays.tsx) passes one; the published library passes none and draws no panel.
+   * (src/components/studio/StudioOverlays.tsx) passes one.
    */
   aiAccessPanel?: (form: ConnectionForm, editConnection: DatabaseConnection | null) => ReactNode;
 }
@@ -163,7 +171,7 @@ export function ConnectionModal({
   onReadConnectionImport,
   onReadConnectionPaste,
   aiAccessPanel,
-}: ConnectionModalProps) {
+}: StudioConnectionModalProps) {
   const isMobile = useIsMobile();
   const engineCatalog = useEngineCatalog();
   const form = useConnectionForm({
