@@ -1,3 +1,4 @@
+import { switchValue } from "@/lib/config/switch-value";
 import { governanceEnabled } from "@/lib/governance/config";
 import { logger } from "@/lib/logger";
 
@@ -16,7 +17,8 @@ import { logger } from "@/lib/logger";
  * answered at once. Spellings follow the product's other flags: unset or empty is the default
  * (on); "false", "0", "off" and "no", trimmed and in any letter case, switch it off; "true", "1",
  * "on" and "yes" keep it on. One pair of matching surrounding quotes, single or double, is
- * stripped first, because an env file can keep them. Anything else FAILS CLOSED: it switches
+ * stripped first, because an env file can keep them; `switchValue` (`src/lib/config/switch-value.ts`)
+ * reads these spellings for every on/off switch. Anything else FAILS CLOSED: it switches
  * custom connections off and logs an error once per process naming the accepted values, so an
  * operator who meant to switch them off never leaves them open by a typo or a stray quote.
  *
@@ -34,9 +36,6 @@ import { logger } from "@/lib/logger";
 /** The sentence every refusal carries, on every route that builds a provider. */
 export const CUSTOM_CONNECTIONS_DISABLED_MESSAGE = "Custom connections are disabled on this server";
 
-const DISABLED_VALUES = new Set(["false", "0", "off", "no"]);
-const ENABLED_VALUES = new Set(["true", "1", "on", "yes"]);
-
 // The resolve runs on every request that carries an inline connection, so an unrecognised
 // value must log at most once per process rather than once per request.
 let unrecognizedValueLogged = false;
@@ -51,19 +50,12 @@ export function resetCustomConnectionsWarning(): void {
 const unrecognizedValueMessage = (raw: string): string =>
   `Unrecognized ALLOW_CUSTOM_CONNECTIONS value "${raw}"; custom connections are switched off. Accepted values: "false", "0", "off" or "no" to switch them off, "true", "1", "on" or "yes" to keep them on`;
 
-/** Trims, then strips one pair of matching surrounding quotes, as an env file may keep them. */
-function unquote(raw: string): string {
-  const trimmed = raw.trim();
-  const quoted = /^(["'])([\s\S]*)\1$/.exec(trimmed);
-  return (quoted ? quoted[2] : trimmed).trim().toLowerCase();
-}
-
 export function customConnectionsAllowed(): boolean {
   if (governanceEnabled()) return false;
   const raw = process.env.ALLOW_CUSTOM_CONNECTIONS ?? "";
-  const normalized = unquote(raw);
-  if (normalized === "" || ENABLED_VALUES.has(normalized)) return true;
-  if (DISABLED_VALUES.has(normalized)) return false;
+  const value = switchValue(raw);
+  if (value === "unset" || value === "on") return true;
+  if (value === "off") return false;
   if (!unrecognizedValueLogged) {
     unrecognizedValueLogged = true;
     logger.error(unrecognizedValueMessage(raw), undefined, { route: "custom-connections" });
