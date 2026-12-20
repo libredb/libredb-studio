@@ -1,5 +1,5 @@
 /**
- * The OIDC callback with the Kubernetes access review on (docs/SECURITY.md, control 1.12).
+ * The OIDC callback with the Kubernetes access review on (docs/SECURITY_CONTROLS.md, control 1.12).
  *
  * The ID token's `groups` claim is read and recorded per issuer and subject before the session is minted, and an
  * absent claim, which Rancher sends every local user, is an empty list; a claim the store cannot hold refuses the

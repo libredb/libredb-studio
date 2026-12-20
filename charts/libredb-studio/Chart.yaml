@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.137
+version: 0.1.138
 appVersion: "2.5.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -198,7 +198,7 @@ annotations:
   # image. A transaction belonged to the cached provider rather than to the session, so any
   # account reaching a shared connection id could roll back another account's uncommitted work,
   # measured through the product's own route on PostgreSQL 18.4; and the local auth provider
-  # gains an optional TOTP second factor, asserted as control 1.6 in docs/SECURITY.md. The first
+  # gains an optional TOTP second factor, asserted as control 1.6 in docs/SECURITY_CONTROLS.md. The first
   # is a cross-account authorization defect an operator running a shared connection needs to know
   # about, which is what this flag exists to tell them.
   # False: 0.1.66 tracks app release 0.16.1, which fixes correctness and startup
@@ -416,7 +416,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "README: shorter, with the OpenShift and Rancher-mode detail moved to docs/OPENSHIFT.md and docs/RANCHER.md; no template, value or default moves"
+    - "A Chart.yaml comment names docs/SECURITY_CONTROLS.md, the security controls page's new name; no template, value or default moves"
 dependencies:
   - name: postgresql
     version: "16.x.x"

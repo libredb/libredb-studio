@@ -1,5 +1,5 @@
 /**
- * openshift sign-in keeps the user's token in server memory only (docs/SECURITY.md, control 3.26). Across a sign-in, a
+ * openshift sign-in keeps the user's token in server memory only (docs/SECURITY_CONTROLS.md, control 3.26). Across a sign-in, a
  * signed-in request, a sign-out, every refused sign-in (scope, no uid, no access, a session that cannot be minted) and
  * the two openid-client refusals of a token answer (a token type other than Bearer, a negative expiry):
  * - the access token reaches no sink (cookie, log, console, audit record, response body or header, outgoing URL) and is

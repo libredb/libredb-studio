@@ -1010,7 +1010,7 @@ describe("Studio", () => {
     expect(dialog.queryByText("Delete connection?")).toBeNull();
   });
 
-  // Without governance the server removes only the providers the caller's own record names (docs/SECURITY.md, note 0.9),
+  // Without governance the server removes only the providers the caller's own record names (docs/SECURITY_CONTROLS.md, control 0.9),
   // so a connection of the user's own, which has no seed id, reaches it as its record and never as a bare id.
   test("deleting a custom connection posts its record to /api/db/disconnect", () => {
     const fetchMock = mock(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));

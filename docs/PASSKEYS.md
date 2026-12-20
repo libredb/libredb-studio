@@ -412,7 +412,7 @@ What it does not cover:
 - **Script on Studio's own origin.**
   Injected script can phish the password in the page and relay a registration to an attacker's authenticator; the password (and code) are still required, and the new passkey appears in the owner's list and the audit log.
   While passkeys are ready, such script could also ask for assertions for a registrable parent of Studio's host, which matters only if another application uses that parent as its RP ID and accepts subdomain origins; Studio's `Permissions-Policy` blocks that in Chromium whenever passkeys are not ready.
-  See [SECURITY.md](SECURITY.md#known-limits).
+  See [SECURITY_CONTROLS.md](SECURITY_CONTROLS.md#known-limits).
 - **The NIST binding rule, for accounts with a passkey but no authenticator app.**
   NIST would ask for an existing passkey before adding another; Studio asks for the password, because every account keeps its password and whoever holds it already reaches everything a passkey would.
   The residual, a stolen password buying a passkey that survives recovery, is closed by an admin password set removing passkeys by default and by `ADMIN_PASSWORD_RESET`.
@@ -422,4 +422,4 @@ What it does not cover:
 - **Plain HTTP and IP addresses.**
   A plain-HTTP LAN install and the desktop shell on `127.0.0.1` cannot use passkeys, because browsers refuse WebAuthn there.
 
-Stated as controls, with their verifying tests, in [`docs/SECURITY.md`](SECURITY.md#controls).
+Stated as controls in [`docs/SECURITY_CONTROLS.md`](SECURITY_CONTROLS.md#controls); `bun run security:check --list` names their tests.

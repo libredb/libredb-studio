@@ -1,5 +1,5 @@
 /**
- * Control 1.10 (docs/SECURITY.md): under governance the identity provider is the only way in. A session the OIDC
+ * Control 1.10 (docs/SECURITY_CONTROLS.md): under governance the identity provider is the only way in. A session the OIDC
  * callback did not mint for the identity provider at OIDC_ISSUER reaches no route: getSession() refuses an env
  * password, passkey or launch session, an OIDC session whose subject is empty and one minted for another issuer, and
  * clears its cookie; the password route answers 403 without reading credentials; and an MCP token, whose owner

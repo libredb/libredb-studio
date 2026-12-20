@@ -331,7 +331,12 @@ export class StoredConnectionsUnreadable extends Error {
 export const PASSKEY_TRANSPORTS = ["ble", "cable", "hybrid", "internal", "nfc", "smart-card", "usb"] as const;
 export type PasskeyTransport = (typeof PASSKEY_TRANSPORTS)[number];
 
-/** One WebAuthn credential of a stored account. `id` is internal; `credentialId` never leaves the server. */
+/**
+ * One WebAuthn credential of a stored account. `id` is internal; `credentialId` never leaves the server.
+ *
+ * No field is sealed at rest: none of them signs anything, so a dump or backup of the store yields nothing to sign in
+ * with, and write access to the store already owns every account through its password hashes.
+ */
 export interface StoredPasskey {
   id: string;
   credentialId: string;

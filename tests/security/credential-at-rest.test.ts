@@ -348,7 +348,7 @@ describe("control 3.1: a key the store cannot be opened with", () => {
  * SQLite store resolve their directory through the SAME function - getDataDir() - reading the SAME
  * STORAGE_SQLITE_PATH. The Helm chart then mounts that one directory as a single /app/data volume
  * (charts/libredb-studio/templates/deployment.yaml). A snapshot of it therefore contains the
- * ciphertext and the key that opens it side by side; docs/SECURITY.md and docs/STORAGE.md scope
+ * ciphertext and the key that opens it side by side; docs/SECURITY_CONTROLS.md and docs/STORAGE.md scope
  * their "protects a backup or volume snapshot" claim to exclude this case for exactly that reason.
  *
  * This test pins the fact the caveat depends on, not the prose. If a future change gives the

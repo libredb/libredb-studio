@@ -13,7 +13,7 @@
  *     never lists or watches Secrets or Services;
  *   - it requests no Secret whose name is reserved for an operator's key material or internal credentials, none that
  *     one of the spec fields a row's `reserves` reads names in a resource listed in its namespace (a Secret that any
- *     other field names is the known limit of docs/SECURITY.md), and none whose row's Service is an ExternalName, or
+ *     other field names is the known limit of docs/SECURITY_CONTROLS.md), and none whose row's Service is an ExternalName, or
  *     has no selector and is not controlled by the row's resource: RBAC cannot narrow `get secrets` by name, and
  *     resource editors choose part of every per-user name;
  *   - it keeps a Secret only when it is of its row's type, belongs to the resource that names it (an ownerReference, or
@@ -689,8 +689,11 @@ function reservedEntry(name, reserved, lists) {
  * or later (an upgraded cluster keeps that right in both), so it can only when the resource controls it, as an operator
  * controls the Service it creates for its resource: an ownerReference with controller true and the resource's UID,
  * kind and group.
- * Neither is a boundary (docs/SECURITY.md, the note to row 3.34): an editor may forge the reference, write endpoints
- * on an upgraded cluster, or write them with the ServiceAccount of a database pod they can exec into.
+ * Neither is a boundary of control 3.34 (docs/SECURITY_CONTROLS.md): an editor may forge the reference, write endpoints
+ * on an upgraded cluster, or write them with the ServiceAccount of a database pod they can exec into; a Service with a
+ * selector routes to whichever pod of the namespace carries its labels, which an editor can run; and a Service may
+ * change between two scans, which the next scan catches. The network control for all of these is an egress
+ * NetworkPolicy that limits Studio's pod to the discovered namespaces (docs/SEED_CONNECTIONS.md).
  */
 export function serviceProblem(service, row, uid) {
   if (service?.spec?.type === "ExternalName") return "service_external_name";

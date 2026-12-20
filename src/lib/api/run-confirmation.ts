@@ -1,6 +1,14 @@
 /**
  * @file The server's confirmation gate on a run (FND-5).
  *
+ * The gate is an explicit second step, not an authorization check: whoever holds a session can ask for a token and send
+ * it back, so a token proves that the run it confirms is the one the server classified, never that a person read the
+ * dialog, and a typed value proves that the request carries the expected text, not that a person typed it. The
+ * production escalation reads the environment of the connection the request resolved, which for an inline connection,
+ * and in the VS Code extension for the person's own `libredb.connections` entry, is what the caller sent, so there it
+ * guards against a mistake and is no control. A token is accepted once per process, so behind several replicas at most
+ * once by each within its lifetime.
+ *
  * `POST /api/db/query`, `POST /api/db/multi-query` and `POST /api/db/transaction` (its `query` action) call `gateRun`
  * after their own field checks and before the admission gate and any provider, and so does the VS Code extension's
  * backend child on every `query/run` (route `vscode/query/run`, vscode-extension/ARCHITECTURE.md), each handing it the server

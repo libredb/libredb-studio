@@ -8,6 +8,10 @@
  * the request then goes to a different path or a different server with the
  * connection's credential attached.
  *
+ * This is no allowlist of targets: which server a connection reaches stays the user's choice, and the host and
+ * port are the whole of that choice. Following a redirect and a link a response body hands back are the SDK
+ * transports' rules: no 3xx is followed, and a link to another scheme, host or port is refused before any request.
+ *
  * So the host and port are validated before any URL exists. A refusal is a
  * `DatabaseConfigError` that names the field and never repeats the value, since
  * the value may be exactly what somebody wanted to smuggle into a log or a toast.

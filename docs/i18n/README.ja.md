@@ -136,7 +136,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | ログイン | [OpenID Connect](../OIDC.md)、[2要素認証](../MFA.md)、[パスキー](../PASSKEYS.md)、[起動リンク](../LAUNCH.md) |
 | 接続とストレージ | [シード接続](../SEED_CONNECTIONS.md)、[ストレージ](../STORAGE.md)、[プロバイダ一覧](../DATABASE_PROVIDERS.md) |
 | AI | [エージェントガイド](../AGENT_GUIDE.md)、[マシンの外に出るデータ](../AGENT_DATA_FLOW.md)、[ローカルモデル](../llms/README.md)、[MCP](../MCP.md) |
-| セキュリティ | [セキュリティ対策](../SECURITY.md)、[脆弱性の報告](../../SECURITY.md) |
+| セキュリティ | [セキュリティ対策](../SECURITY_CONTROLS.md)、[脆弱性の報告](../../SECURITY.md) |
 | 内部構造 | [アーキテクチャ](../ARCHITECTURE.md)、[API](../API_DOCS.md)、[プロバイダパッケージ](https://github.com/libredb/libredb-studio-plugins) |
 
 ## コントリビューション

@@ -90,7 +90,7 @@ What leaves Studio for a model provider is described in [AGENT_DATA_FLOW.md](AGE
 
 ## Security boundaries
 
-[SECURITY.md](SECURITY.md) lists the controls and the tests that hold each one.
+[SECURITY_CONTROLS.md](SECURITY_CONTROLS.md) lists the controls; `bun run security:check --list` prints the tests that hold each one.
 The boundaries the code keeps: the proxy and each route both check the session; a provider package is admitted only through its lock and admission, and its code runs only on the server; the browser never holds a seeded connection's secrets; and an exception nobody catches ends the process ([DISTRIBUTION.md](DISTRIBUTION.md#uncaught-errors-and-restarts)).
 
 ## The stack

@@ -18,7 +18,7 @@ import { craftedCatalog, withCatalog, withEngineRecord } from "../../helpers/pac
 
 /**
  * The files Studio protects, and the file a provider opens, are decided against what this process held when they were
- * taken, not against whatever the working directory is when a provider connects (FND-2 slice 3, docs/SECURITY.md
+ * taken, not against whatever the working directory is when a provider connects (FND-2 slice 3, docs/SECURITY_CONTROLS.md
  * control 3.45). This file changes its own working directory: it takes Studio's storage location in a scratch
  * directory T, as a boot does, then moves to another, U, as a module loaded into Studio's process could. Everything it
  * changes is restored in `afterAll`. Both directories are real paths, since on macOS the temporary directory is a

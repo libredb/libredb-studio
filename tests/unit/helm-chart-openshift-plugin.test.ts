@@ -914,18 +914,8 @@ describe("docs/HELM_CHART.md on the console plugin guards", () => {
   });
 });
 
-describe("security control 3.37 and the chart's release notes", () => {
-  const security = readFileSync(join(import.meta.dir, "../../docs/SECURITY.md"), "utf8");
-  const row = security.split("\n").find((line) => line.startsWith("| 3.37 |")) ?? "";
+describe("the chart's release notes", () => {
   const chartYaml = readFileSync(join(CHART_DIR, "Chart.yaml"), "utf8");
-
-  test("the row refuses Studio's namespace on a Helm install and pins the operator's own namespace under the operator", () => {
-    expect(row).toContain("never runs in Studio's namespace on a Helm install");
-    expect(row).toContain("under the operator it runs only in the operator's own namespace (row 3.36)");
-    expect(row).toContain("where the render can look the namespace up");
-    expect(row).toContain("the release's own namespace may then not be a requested project either");
-    expect(row).toContain("[`operator/config/manager/manager.yaml`]");
-  });
 
   test("Chart.yaml records why 0.1.118's consolePlugin entry carries no security flag", () => {
     expect(chartYaml).toContain("# False: 0.1.118 adds openshift.consolePlugin");

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { auditReadingFor } from "@/lib/db/object-edit";
@@ -214,46 +212,10 @@ describe("control 3.6: object edit apply: the audited write", () => {
     // ENGINE on both sides of the plan. The build refuses a text PostgreSQL parses as more than
     // one statement, and the apply counts the results the round trip answered and reports
     // `interrupted` rather than `applied` when that count is not the plan's. What survives is that
-    // a count says how many ran and never which, and that limit is written on the posture page
-    // rather than left for a reader of the log to discover. The test below is what stops that
-    // citation from dangling again.
+    // a count says how many ran and never which, and `src/lib/audit.ts` states that limit beside
+    // the event arm rather than leaving it for a reader of the log to discover.
     const events = await applyAndRead();
     expect(events[1].target).toBe("function:app/order_total(integer):definition");
     expect(events[1].details).toBe("guarded-atomic-batch");
-  });
-
-  /**
-   * THE CITATION ABOVE IS ASSERTED AND NOT WRITTEN DOWN, because the version of it that was merely
-   * written down went stale and stayed stale (D76, wave 2 review).
-   *
-   * Until this test, `src/lib/audit.ts` and the comment above both gave "this repository has
-   * measured itself unable to count the statements in a routine body" as the reason the
-   * `object_edit` claim is narrow, and pointed at a posture-page limit. The D76 fix then made the
-   * repository able to establish that count, by asking the engine instead of parsing, and changed
-   * the posture page to say so; nothing pointed the other two sites at it and both kept asserting
-   * the opposite of the page they cited. A pointer nobody reads back is a pointer that rots.
-   *
-   * So the page is read here, and the claims the two sites above cite it for are located in it. It
-   * matches on the SUBSTANCE of each sentence rather than on a whole paragraph, because a
-   * paragraph comparison fails on every wording change and teaches the next hand to delete the
-   * guard. The page is hard wrapped, so the note's whitespace is collapsed first: a sentence that
-   * happens to straddle a line break is the same sentence, and a matcher that says otherwise would
-   * be red for a reflow.
-   */
-  test("the posture page states every claim this log's docblocks cite it for", () => {
-    const page = readFileSync(path.join(import.meta.dir, "../..", "docs/SECURITY.md"), "utf8");
-    // The note this control's limits live under, so a page that dropped the section is caught
-    // before the sentence assertions below could pass against some other row's prose.
-    expect(page).toContain("## Notes on individual rows");
-    const start = page.indexOf("**3.6.**");
-    expect(start).toBeGreaterThan(-1);
-    const end = page.indexOf("## Known limits", start);
-    expect(end).toBeGreaterThan(start);
-    const note = page.slice(start, end).replace(/\s+/g, " ");
-    // The count is the ENGINE's and never a parser here, which is the sentence `src/lib/audit.ts`
-    // and the test above both reason from.
-    expect(note).toContain("This repository cannot count the statements in a routine body itself");
-    // And the limit that survives the fix: a count says how many ran, never which.
-    expect(note).toContain("says how many statements ran and never which");
   });
 });

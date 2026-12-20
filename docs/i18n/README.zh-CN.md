@@ -136,7 +136,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | 登录 | [OpenID Connect](../OIDC.md)、[双因素认证](../MFA.md)、[通行密钥](../PASSKEYS.md)、[启动链接](../LAUNCH.md) |
 | 连接与存储 | [种子连接](../SEED_CONNECTIONS.md)、[存储](../STORAGE.md)、[provider 列表](../DATABASE_PROVIDERS.md) |
 | AI | [Agent 指南](../AGENT_GUIDE.md)、[哪些数据会离开本机](../AGENT_DATA_FLOW.md)、[本地模型](../llms/README.md)、[MCP](../MCP.md) |
-| 安全 | [安全控制](../SECURITY.md)、[报告漏洞](../../SECURITY.md) |
+| 安全 | [安全控制](../SECURITY_CONTROLS.md)、[报告漏洞](../../SECURITY.md) |
 | 内部实现 | [架构](../ARCHITECTURE.md)、[API](../API_DOCS.md)、[provider 包](https://github.com/libredb/libredb-studio-plugins) |
 
 ## 贡献

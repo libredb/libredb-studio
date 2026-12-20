@@ -1,6 +1,6 @@
 /**
  * Threat: a caller that lists or opens a Kubernetes-discovered database without the Kubernetes access review, or that
- * builds a provider for a connection neither the review nor a seed rule handed it (docs/SECURITY.md, control 3.28).
+ * builds a provider for a connection neither the review nor a seed rule handed it (docs/SECURITY_CONTROLS.md, control 3.28).
  *
  * While the review is on, a discovered connection carries a role the role filter never selects (src/lib/seed/roles.ts),
  * so only src/lib/governance/visible.ts, which hands it to the review, lists or opens one. That holds while every

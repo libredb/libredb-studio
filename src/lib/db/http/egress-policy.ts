@@ -1,4 +1,23 @@
-/** Optional outbound address policy for HTTP database transports. */
+/**
+ * Optional outbound address policy for HTTP database transports, and for every dial a provider package makes through
+ * the SDK's net and gRPC entries and the socket egress service its open receives.
+ *
+ * `DB_HTTP_BLOCK_PRIVATE_HOSTS` is off by default so local databases stay usable. On, it refuses loopback, private,
+ * link-local, unique-local and the special-use ranges below, at the literal host and at every DNS answer a socket dials,
+ * for these connections:
+ * - A connection of the operator's own seed file still reaches loopback, private and special-use addresses, because the
+ *   operator names its hosts; a link-local address and AWS's IPv6 instance metadata address stay refused for it. Every
+ *   other connection stays blocked, a governed one, a discovered one and every connection of a seed file read with
+ *   `SEED_LITERAL_VALUES` on included, because a control plane, another app or a platform's users named its hosts.
+ * - The policy checks address ranges, not ownership or purpose, so a public service address such as Azure's
+ *   `168.63.129.16` stays reachable.
+ * - Each dial checks the address it dials, which under an SSH tunnel is the tunnel's local forward on loopback, so every
+ *   connection the guard covers is refused through a tunnel while the flag is on; a far end given as a name is
+ *   resolved by the SSH server, where Studio cannot check it.
+ * - A gRPC dial is handed only the addresses the guard's lookup answered, and every later resolution asks the lookup
+ *   again; a connection the channel already holds is not checked again.
+ * - A driver that dials on its own, and the SSH tunnel host, are outside the guard.
+ */
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import type { RequestOptions } from "node:http";
 import { BlockList, isIP, type LookupFunction } from "node:net";

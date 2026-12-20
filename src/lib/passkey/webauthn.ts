@@ -1,6 +1,6 @@
 /**
  * Studio's fixed WebAuthn policy over `@simplewebauthn/server`, plus the checks the library lacks
- * (docs/SECURITY.md, control 1.8).
+ * (docs/SECURITY_CONTROLS.md, control 1.8).
  *
  * Every refusal is a `PasskeyRefusal` carrying a closed audit reason. A library error is caught and
  * mapped to a reason; its message is never read, because it can quote a challenge, an origin or a

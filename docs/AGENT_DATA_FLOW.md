@@ -2,7 +2,7 @@
 
 This page says what Studio sends to a model provider, when, and to whom.
 It is for an operator or a security reviewer deciding whether to configure a model.
-How the agent is turned on and bounded is in [AGENT.md](./AGENT.md), and the security controls it relies on are rows 3.4 and 3.5 of [SECURITY.md](./SECURITY.md).
+How the agent is turned on and bounded is in [AGENT.md](./AGENT.md), and the security controls it relies on are rows 3.4 and 3.5 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md).
 
 ## Where a request goes
 

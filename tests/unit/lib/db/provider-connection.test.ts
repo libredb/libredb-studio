@@ -1,5 +1,5 @@
 /**
- * The refusals of a connection or a tunnel that is not plain data (FND-2, docs/SECURITY.md control 3.41), which core
+ * The refusals of a connection or a tunnel that is not plain data (FND-2, docs/SECURITY_CONTROLS.md control 3.41), which core
  * makes before it reads any engine's record: `assertConnectionIsPlainData` in the open check and the factory's entry
  * points, and `assertTunnelRecordIsPlainData` first in core's decision about the tunnel.
  */

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Posture-page drift guard for docs/SECURITY.md.
+ * Drift guard for docs/SECURITY_CONTROLS.md, the page that states Studio's security controls.
  *
  * The programme design specified "assert that each linked file exists". That is not enough, and
  * Phase 2 is the evidence: its digest-pinning guard - protecting the one scanner allowed to block a
@@ -8,32 +8,30 @@
  * to catch. #502 fixed the same shape on the route-guard allowlist. A check that
  * cannot fail is worse than no check, because it is believed.
  *
- * Eight checks, each of which a deliberate sabotage turns red:
+ * The page states each control as a row, `ID | Control | Status`, and links no evidence: a test declares the controls
+ * it verifies in the title of a describe, `describe("control 1.1, 3.2: ...")`, read by `readDeclarations` from the
+ * syntax tree and never by running it. `--list` prints each row with the declarations of it. The checks, each of which
+ * a deliberate sabotage turns red:
  *
- *   1. RESOLVE  every markdown link in "Enforced in" and "Verified by" points at a real file, or at a file of the
- *               plugins repository's SDK at a release tag of the SDK (`PLUGINS_SDK_EVIDENCE`); any other absolute URL is refused
- *   2. RUN      every linked path under tests/ or e2e/ is actually executed by a runner
- *   3. PROVE    every "Verified by" link is itself a test - a source file or a policy document
- *               does not count, no matter how real it is (0.4 and 0.5 shipped this exact gap); a pinned link to the
- *               plugins repository's SDK counts only under its sdk/tests/
- *   4. ACCOUNT  every tests/security/*.test.ts(x) file is named by at least one row
- *   5. CLAIM    Status is from a closed set, and a claim of Implemented/Partial links a verifier
- *   6. COVER    the row IDs are exactly the programme's controls (a zero-row parse fails here)
- *   7. UNIQUE   no row ID repeats (all-16-plus-a-second-0.1 is neither missing nor extra)
- *   8. ENGINE   no link on the page, in any cell of a row or in its prose, points at an engine's own file,
- *               directory or test (`engineOwner`): the page states Studio's controls, and an engine's own control is stated
- *               and tested with its provider, so moving an engine's files never edits the page
+ *   TABLE    the control table is the one whose header is exactly `ID | Control | Status`, and no cell of it holds a link
+ *   CLAIM    a status is one of Implemented, Partial and Not implemented, and no test declares a Not implemented row
+ *   COVER    the page has a `Retired ids:` line and at least one row, every id is `<group>.<number>`, and in each group
+ *            the ids from 1 to the highest are exactly the rows and the retired ids, so a row deleted from the middle of
+ *            a group without retiring its id is a gap; deleting a group's highest row leaves no gap, and NAME then
+ *            refuses each declaration of it
+ *   UNIQUE   no id appears twice among the rows and the retired ids together
+ *   FORM     a declaration sits on an admitted describe form, in a file a runner executes (`isExecuted`)
+ *   NAME     a declaration names a row; a retired id and an unknown one are refused
+ *   RUN      every Implemented or Partial row is declared by a test a runner executes
+ *   ACCOUNT  every tests/security/*.test.ts(x) file declares a control
+ *   ENGINE   no declaration sits in an engine's own test (`engineOwner`), and no link of the page's prose points at an
+ *            engine's file: the page states Studio's controls, and an engine's own control is stated and tested with its
+ *            provider, so moving an engine's files never edits the page
+ *   SDK      every `SDK_EVIDENCE` entry names a row and only tests of the provider SDK at a release tag
  *
- * Beside them, `checkDeclarations` reads the other direction: a test declares the controls it verifies in the
- * title of a describe, `describe("control 1.1, 3.2: ...")` (`readDeclarations`, from the syntax tree, never by
- * running it), and FORM, NAME, RUN, ACCOUNT, CLAIM, SDK and EQUIVALENCE hold those declarations to the page.
- * `runCheck` runs both sides over a repository root and returns the exit status and the output, which the CLI prints.
- * EQUIVALENCE holds the (file, row) pairs of the Verified by links equal to the declared ones, which is what lets the
- * links leave the page with no evidence lost. `--list` prints each row with the declarations of it.
- *
- * NOT checked, deliberately and stated on the page itself: whether a linked test actually
- * exercises the control it is linked from. No script can decide that honestly. Nor does ENGINE
- * read what a linked file exercises: it reads where the file lives, so a test at a core path that
+ * NOT checked, deliberately and stated on the page itself: whether a declaring test actually
+ * exercises the control it declares. No script can decide that honestly. Nor does ENGINE
+ * read what a declaring file exercises: it reads where the file lives, so a test at a core path that
  * drives one engine is not refused by it.
  *
  * Pure functions below are unit tested in tests/unit/security-check.test.ts.
@@ -46,7 +44,7 @@ import { fileURLToPath } from "node:url";
 import ts from "@typescript/typescript6";
 import { bundledPackages } from "./bundled-set.mjs";
 
-const POSTURE = "docs/SECURITY.md";
+const POSTURE = "docs/SECURITY_CONTROLS.md";
 const TEST_RUNNER = "tests/run-tests.ts";
 const PLAYWRIGHT_CONFIG = "playwright.config.ts";
 const SECURITY_TEST_DIR = "tests/security";
@@ -55,104 +53,16 @@ const LEGACY_PROVIDERS = "src/lib/db/providers";
 const GRANT_REGISTER = "src/lib/grant-register/register.json";
 
 /** The header that identifies the control table, matched structurally rather than by heading text. */
-const CONTROL_HEADER = ["ID", "Control", "Status", "Enforced in", "Verified by"];
+const CONTROL_HEADER = ["ID", "Control", "Status"];
 
-/**
- * The programme's control set, written here as a SECOND witness. The page is one statement of what
- * exists; this list is another, and the check is that they agree. Adding a control means editing
- * both - deliberate friction, which is what an inventory is for. A control that leaves the page,
- * as an engine's own control did when the page became provider-neutral, leaves this list too, and
- * its number is not reused.
- */
-export const PROGRAMME_CONTROL_IDS = [
-  "0.1",
-  "0.2",
-  "0.3",
-  "0.4",
-  "0.5",
-  "0.6",
-  "0.7",
-  "0.8",
-  "0.9",
-  "0.10",
-  "0.11",
-  "1.1",
-  "1.2",
-  "1.3",
-  "1.4",
-  "1.5",
-  "1.6",
-  "1.7",
-  "1.8",
-  "1.9",
-  "1.10",
-  "1.11",
-  "1.12",
-  "1.13",
-  "1.14",
-  "1.15",
-  "1.16",
-  "2.1",
-  "2.2",
-  "2.3",
-  "3.1",
-  "3.2",
-  "3.3",
-  "3.4",
-  "3.5",
-  "3.6",
-  "3.7",
-  "3.8",
-  "3.17",
-  "3.23",
-  "3.24",
-  "3.26",
-  "3.27",
-  "3.28",
-  "3.29",
-  "3.30",
-  "3.31",
-  "3.32",
-  "3.33",
-  "3.34",
-  "3.35",
-  "3.36",
-  "3.37",
-  "3.38",
-  "3.39",
-  "3.40",
-  "3.41",
-  "3.42",
-  "3.43",
-  "3.44",
-  "3.45",
-  "3.46",
-  "3.47",
-  "3.48",
-  "3.49",
-  "3.50",
-];
+/** The line that lists the ids the page retired, never reused: `Retired ids: 3.9, 3.10.` */
+const RETIRED_LINE = /^Retired ids: (.*?)\.?$/m;
 
-/**
- * The ids the page once held and retired, never reused. A declaration that names one is refused as retired
- * rather than as unknown, so the message says why the row is gone.
- */
-const RETIRED_CONTROL_IDS = [
-  "3.9",
-  "3.10",
-  "3.11",
-  "3.12",
-  "3.13",
-  "3.14",
-  "3.15",
-  "3.16",
-  "3.18",
-  "3.19",
-  "3.20",
-  "3.21",
-  "3.22",
-  "3.25",
-];
+/** A control id: a group, a dot and a number within the group. */
+const CONTROL_ID = /^(\d+)\.(\d+)$/;
+
+/** An inline Markdown link, `[text](target)`. */
+const MARKDOWN_LINK = /\]\([^)]*\)/;
 
 export const STATUSES = new Set(["Implemented", "Partial", "Not implemented"]);
 
@@ -293,8 +203,7 @@ function pageLinks(text) {
 
 /**
  * Every relative link of the page outside the control table's rows, as { line, target } (`pageLinks`).
- * A row's links are read cell by cell where the row is checked, so a row is skipped here and no link
- * is reported twice.
+ * A link in a row is refused by TABLE, so a row is skipped here and no link is reported twice.
  */
 function proseLinks(markdown) {
   const links = [];
@@ -354,15 +263,16 @@ function cells(line) {
 
 /**
  * Returns every markdown table as { header, rows }. A table is a run of consecutive pipe lines
- * whose second line is the delimiter row; anything else starting with a pipe is skipped. Same
- * shape as scripts/readme-check.mjs, deliberately - one markdown parser idiom in this repository.
+ * whose second line is the delimiter row, a header and its delimiter alone being a table with no rows; anything else
+ * starting with a pipe is skipped. Same shape as scripts/readme-check.mjs, deliberately - one markdown parser idiom in
+ * this repository.
  */
 export function parseTables(markdown) {
   const tables = [];
   const lines = markdown.split("\n");
   let block = [];
   const flush = () => {
-    if (block.length >= 3 && /^[\s|:-]+$/.test(block[1]) && block[1].includes("-")) {
+    if (block.length >= 2 && /^[\s|:-]+$/.test(block[1]) && block[1].includes("-")) {
       tables.push({ header: cells(block[0]), rows: block.slice(2).map(cells) });
     }
     block = [];
@@ -375,7 +285,7 @@ export function parseTables(markdown) {
   return tables;
 }
 
-/** The control table is the one whose header is exactly the five expected columns. */
+/** The control table is the one whose header is exactly the three expected columns. */
 export function findControlTable(tables) {
   return (
     tables.find(
@@ -385,55 +295,27 @@ export function findControlTable(tables) {
 }
 
 /**
- * Repository-relative targets of every markdown link in a cell. Page links are written relative to
- * docs/, so a leading "../" is stripped; an absolute URL names nothing in this repository and is
- * skipped rather than reported as a missing file.
- */
-export function linkTargets(cell) {
-  const targets = [];
-  for (const match of cell.matchAll(/\]\(([^)]+)\)/g)) {
-    const target = match[1];
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
-    targets.push(target.replace(/^\.\.\//, ""));
-  }
-  return targets;
-}
-
-/**
- * A file of the provider SDK in the plugins repository at a release tag of the SDK, `@libredb/provider-sdk@<version>`:
- * the one absolute URL a control row may link as evidence, since the SDK's source and tests live there and Studio
- * installs the package it publishes. A branch name, a commit, another package's tag, another repository, another host
- * or another top directory of that repository is refused. That the version is the one Studio pins is held for every
- * tracked file by tests/unit/plugins-repository-links.test.ts.
+ * A file of the provider SDK in the plugins repository at a release tag of the SDK, `@libredb/provider-sdk@<version>`,
+ * since the SDK's source and tests live there and Studio installs the package it publishes. A branch name, a commit,
+ * another package's tag, another repository, another host or another top directory of that repository is refused. That
+ * the version is the one Studio pins is held for every tracked file by tests/unit/plugins-repository-links.test.ts.
  */
 export const PLUGINS_SDK_EVIDENCE =
   /^https:\/\/github\.com\/libredb\/libredb-studio-plugins\/blob\/@libredb\/provider-sdk@[0-9A-Za-z.+-]+\/sdk\/[^\s#?]+$/;
 
-/** An SDK file at a release tag that is one of the SDK's tests, the only such link a "Verified by" cell counts as a verifier. */
+/** An SDK file at a release tag that is one of the SDK's tests, the only kind of file `SDK_EVIDENCE` may name. */
 const PLUGINS_SDK_TEST =
   /^https:\/\/github\.com\/libredb\/libredb-studio-plugins\/blob\/@libredb\/provider-sdk@[0-9A-Za-z.+-]+\/sdk\/tests\//;
 
-/** Every absolute URL a markdown link in a cell names, its fragment dropped. */
-function linkUrls(cell) {
-  const urls = [];
-  for (const match of cell.matchAll(/\]\(([^)]+)\)/g)) {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(match[1])) urls.push(match[1].replace(/#.*$/, ""));
-  }
-  return urls;
-}
-
 /**
- * Whether a linked path is actually executed by one of this repository's three runners.
+ * Whether a path is actually executed by one of this repository's three runners.
  *
  * This is the check existence cannot make. A file renamed to *.disabled exists. A test moved from
- * tests/security/ to tests/components/ exists. Neither runs, and a posture page that links one is
+ * tests/security/ to tests/components/ exists. Neither runs, and a declaration in one is
  * claiming a verification nobody performs.
  *
- * A path that is not a test at all (a source file in the "Enforced in" column) is not subject to
- * this and reports executed: true - existence is the only claim being made about it. `requireTest`
- * flips that for the "Verified by" column: a control naming the checker script or the policy
- * document itself as its own verifier (0.4, 0.5) is not linking a test, and existence is not the
- * claim a "Verified by" cell makes.
+ * A path that is not a test at all reports executed: true, unless the caller passes `requireTest`, as a declaration's
+ * file is held to: a checker script or a policy document is not a test, whatever it holds.
  */
 export function isExecuted(target, { discoveredTests, playwrightConfig, requireTest = false }) {
   if (!target.startsWith("tests/") && !target.startsWith("e2e/")) {
@@ -449,12 +331,24 @@ export function isExecuted(target, { discoveredTests, playwrightConfig, requireT
 }
 
 /**
- * Returns violation messages (empty = in sync).
- *
- * `exists` is injected rather than read here so the whole rule set is testable without a
- * filesystem, following checkReadmes in scripts/readme-check.mjs.
+ * The ids the page retired, read from its `Retired ids:` line, or null when it has none. Ids are comma separated, and
+ * the line may end with a full stop.
  */
-export function checkPosture({ posture, discoveredTests, playwrightConfig, exists, securityTestFiles, engineLayout }) {
+function readRetiredIds(markdown) {
+  const line = RETIRED_LINE.exec(markdown);
+  if (!line) return null;
+  return line[1]
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+/**
+ * The page side: TABLE, CLAIM's status set, COVER, UNIQUE and ENGINE over the page's prose links. Returns violation
+ * messages (empty = in sync). Every input is injected, following checkReadmes in scripts/readme-check.mjs, so the rule
+ * set is testable without a filesystem.
+ */
+export function checkPosture({ posture, engineLayout }) {
   // A forgotten layout would make the ENGINE check pass on every page, so it is a caller's error.
   if (!engineLayout) throw new TypeError("checkPosture needs an engineLayout (readEngineLayout) for the ENGINE check");
   const table = findControlTable(parseTables(posture));
@@ -463,84 +357,64 @@ export function checkPosture({ posture, discoveredTests, playwrightConfig, exist
   }
 
   const violations = [];
-  const linkedTests = new Set();
-  const seenIds = [];
+  const rowIds = [];
 
   for (const row of table.rows) {
-    const [id, , status, enforced = "", verified = ""] = row;
-    seenIds.push(id);
+    const [id, , status] = row;
+    rowIds.push(id);
 
     if (!STATUSES.has(status)) {
       violations.push(
         `${POSTURE}: control ${id} has status '${status}', which is not one of ${[...STATUSES].join(", ")}`,
       );
     }
+    row.forEach((cell, index) => {
+      if (MARKDOWN_LINK.test(cell)) {
+        violations.push(
+          `${POSTURE}: control ${id} holds a link in its ${table.header[index] ?? `column ${index + 1}`} cell: the control table links nothing, and a test declares the control it verifies`,
+        );
+      }
+    });
+  }
 
-    const verifiers = linkTargets(verified);
-    let pinnedVerifiers = 0;
-    for (const [cell, text] of [
-      ["Enforced in", enforced],
-      ["Verified by", verified],
-    ]) {
-      for (const url of linkUrls(text)) {
-        if (!PLUGINS_SDK_EVIDENCE.test(url)) {
+  const retired = readRetiredIds(posture);
+  if (retired === null) {
+    violations.push(
+      `${POSTURE}: no 'Retired ids:' line: list the ids the page retired, so a row deleted without retiring its id is a gap`,
+    );
+  }
+  if (rowIds.length === 0) violations.push(`${POSTURE}: the control table has no rows`);
+
+  const allIds = [...rowIds, ...(retired ?? [])];
+  const wellFormed = allIds.filter((id) => {
+    if (CONTROL_ID.test(id)) return true;
+    violations.push(`${POSTURE}: control id '${id}' is not <group>.<number>`);
+    return false;
+  });
+
+  // COVER only when the retired ids were read: without the line every retired id would read as a gap.
+  if (retired !== null) {
+    const highest = new Map();
+    for (const id of wellFormed) {
+      const [, group, number] = CONTROL_ID.exec(id);
+      highest.set(group, Math.max(highest.get(group) ?? 0, Number(number)));
+    }
+    const known = new Set(wellFormed);
+    for (const [group, top] of highest) {
+      for (let number = 1; number <= top; number += 1) {
+        if (!known.has(`${group}.${number}`)) {
           violations.push(
-            `${POSTURE}: control ${id} links ${url} in its ${cell} cell, an absolute URL that is not a file under sdk/ of the plugins repository at a release tag of the SDK (\`@libredb/provider-sdk@<version>\`)`,
+            `${POSTURE}: control ${group}.${number} is neither a row nor a retired id: retire its id rather than deleting the row`,
           );
-        } else if (cell === "Verified by") {
-          // PROVE for a pinned link: as a local "Verified by" link must be a test, a pinned one must be the SDK's.
-          if (PLUGINS_SDK_TEST.test(url)) pinnedVerifiers += 1;
-          else {
-            violations.push(
-              `${POSTURE}: control ${id} links ${url} in its Verified by cell, which is never executed (not a test of the plugins repository's SDK, under sdk/tests/)`,
-            );
-          }
         }
       }
     }
-    if (verifiers.length + pinnedVerifiers === 0 && (status === "Implemented" || status === "Partial")) {
-      violations.push(`${POSTURE}: control ${id} claims '${status}' but links nothing that verifies it`);
-    }
+  }
 
-    // ENGINE runs first and stops nothing: a moved engine file is reported as an engine's and as missing.
-    // It reads every cell, not only the two whose links the checks below resolve and run.
-    for (const target of row.flatMap(pageLinks)) {
-      const rule = engineOwner(target, engineLayout);
-      if (rule) {
-        violations.push(
-          `${POSTURE}: control ${id} links ${target}, which is an engine's (${rule}): a row links only Studio's own files and tests`,
-        );
-      }
-    }
-
-    for (const target of linkTargets(enforced)) {
-      if (!exists(target)) {
-        violations.push(`${POSTURE}: control ${id} links ${target}, which does not exist`);
-        continue;
-      }
-      const { executed, reason } = isExecuted(target, { discoveredTests, playwrightConfig });
-      if (!executed) {
-        violations.push(`${POSTURE}: control ${id} links ${target}, which is never executed (${reason})`);
-      }
-    }
-    for (const target of verifiers) {
-      // Recorded regardless of what follows: the reciprocal check below asks "does some row CLAIM
-      // to be verified by this file", not "does that claim also check out" - those are separate
-      // violations, and folding them together would hide the missing-file or not-a-test violation
-      // behind a second, misleading "no control row claims this test" one.
-      linkedTests.add(target);
-      if (!exists(target)) {
-        violations.push(`${POSTURE}: control ${id} links ${target}, which does not exist`);
-        continue;
-      }
-      // requireTest: true - a "Verified by" cell is a claim that a test verifies the control, and
-      // isExecuted's normal existence-is-enough-for-a-source-file allowance would otherwise let a
-      // checker script or a policy document stand in for a test that does not exist (0.4, 0.5).
-      const { executed, reason } = isExecuted(target, { discoveredTests, playwrightConfig, requireTest: true });
-      if (!executed) {
-        violations.push(`${POSTURE}: control ${id} links ${target}, which is never executed (${reason})`);
-      }
-    }
+  // Presence alone cannot see this: a page carrying every id plus a second "0.1" leaves no gap.
+  const repeated = [...new Set(allIds.filter((id, index) => allIds.indexOf(id) !== index))];
+  for (const id of repeated) {
+    violations.push(`${POSTURE}: control id ${id} appears more than once among the rows and the retired ids`);
   }
 
   for (const { line, target } of proseLinks(posture)) {
@@ -552,35 +426,14 @@ export function checkPosture({ posture, discoveredTests, playwrightConfig, exist
     }
   }
 
-  // The other direction. A control can ship with a test and never reach the page; nothing above
-  // would notice, because every row it checked was fine.
-  for (const file of securityTestFiles) {
-    if (!linkedTests.has(file)) {
-      violations.push(`${POSTURE}: ${file} is verified by no control row - add the row or delete the test`);
-    }
-  }
-
-  const missing = PROGRAMME_CONTROL_IDS.filter((id) => !seenIds.includes(id));
-  const extra = seenIds.filter((id) => !PROGRAMME_CONTROL_IDS.includes(id));
-  if (missing.length > 0) violations.push(`${POSTURE}: missing ${missing.join(", ")} from the control table`);
-  if (extra.length > 0) violations.push(`${POSTURE}: rows ${extra.join(", ")} are not in the programme control set`);
-
-  // Presence alone cannot see this: a page carrying all 16 IDs plus a second "0.1" produces
-  // neither a missing nor an extra ID, because both filters only ask "is this ID somewhere in the
-  // other list" - never "how many times does it appear here".
-  const duplicates = [...new Set(seenIds.filter((id, index) => seenIds.indexOf(id) !== index))];
-  if (duplicates.length > 0) {
-    violations.push(`${POSTURE}: duplicate control id(s) ${duplicates.join(", ")} in the control table`);
-  }
-
   return violations;
 }
 
 /**
  * The provider SDK's tests that verify a row, by row id: the SDK's tests run in the plugins repository, not by
- * Studio's runners, so no describe of this repository declares them. Each is a test under sdk/tests/ at a release
- * tag of the SDK (`PLUGINS_SDK_TEST`), and the SDK check holds this map equal to what the page's Verified by cells
- * link. That the version is the one Studio pins is held by tests/unit/plugins-repository-links.test.ts.
+ * Studio's runners, so no describe of this repository declares them, and they do not satisfy RUN. Each is a test under
+ * sdk/tests/ at a release tag of the SDK (`PLUGINS_SDK_TEST`), which the SDK check holds, and `--list` prints them
+ * under their row. That the version is the one Studio pins is held by tests/unit/plugins-repository-links.test.ts.
  */
 const SDK_RELEASE = "https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/tests";
 export const SDK_EVIDENCE = {
@@ -725,8 +578,8 @@ function registersTest(call) {
  * and the like), has substitutions, is malformed, sits inside anything else (an if, a loop, a function no admitted
  * describe calls, a test, a describe form that is not admitted, an expression), or registers no test that runs. Only
  * a literal title on a call whose callee is a chain of names rooted at `describe`, `test` or `it` is read: a title
- * built from a variable or a concatenation, or a call through an alias, is neither counted nor refused, and
- * `EQUIVALENCE` still names a linked row that no readable title declares. A `.tsx` or `.jsx` file, in any case and
+ * built from a variable or a concatenation, or a call through an alias, is neither counted nor refused, so RUN counts
+ * nothing it holds. A `.tsx` or `.jsx` file, in any case and
  * with any suffix after it, is parsed as TSX.
  */
 export function readDeclarations(file, source) {
@@ -837,18 +690,9 @@ function declarationsFromRepository(root) {
 }
 
 /**
- * The declaration side, beside `checkPosture`'s link side. Returns violation messages (empty = in sync):
- *
- *   FORM         a refusal `readDeclarations` made (a declaration on a test or a describe form that is not admitted,
- *                with substitutions, malformed, outside the top level and the callbacks of admitted describes, or
- *                registering no test), and a declaration in a file no runner executes (`isExecuted`)
- *   NAME         a declaration names a row of the page; a retired id and an unknown one are refused
- *   RUN          every Implemented or Partial row is declared by a test a runner executes
- *   ACCOUNT      every tests/security/*.test.ts(x) file declares a control
- *   CLAIM        a Not implemented row is declared by no test
- *   SDK          every `sdkEvidence` entry names a row and pinned SDK tests, and equals the SDK tests its row links
- *   EQUIVALENCE  the (file, row) pairs of the page's Verified by links are exactly the declared ones, so the links
- *                can leave the page with no evidence lost
+ * The declaration side, beside `checkPosture`'s page side. Returns violation messages (empty = in sync): FORM, NAME,
+ * RUN, ACCOUNT, CLAIM's Not implemented half, ENGINE over the declaring files and SDK. A page with no control table
+ * returns none, since `checkPosture` refuses it.
  */
 export function checkDeclarations({
   posture,
@@ -858,16 +702,20 @@ export function checkDeclarations({
   playwrightConfig,
   securityTestFiles,
   sdkEvidence,
+  engineLayout,
 }) {
+  if (!engineLayout) {
+    throw new TypeError("checkDeclarations needs an engineLayout (readEngineLayout) for the ENGINE check");
+  }
   const table = findControlTable(parseTables(posture));
   if (!table) return [];
   const violations = [];
   const status = new Map(table.rows.map(([id, , rowStatus]) => [id, rowStatus]));
+  const retired = new Set(readRetiredIds(posture) ?? []);
   const executed = (file) => isExecuted(file, { discoveredTests, playwrightConfig, requireTest: true });
 
   for (const { file, line, reason } of refusals) violations.push(`${file}:${line}: ${reason}`);
 
-  const declared = new Set();
   const executedDeclared = new Set();
   for (const { file, line, ids } of declarations) {
     const run = executed(file);
@@ -876,10 +724,15 @@ export function checkDeclarations({
         `${file}:${line}: declares control ${ids.join(", ")} in a file no runner executes (${run.reason})`,
       );
     }
+    const rule = engineOwner(file, engineLayout);
+    if (rule) {
+      violations.push(
+        `${file}:${line}: declares control ${ids.join(", ")} in an engine's file (${rule}): a control here is Studio's own, and an engine's own control is stated and tested with its provider`,
+      );
+    }
     for (const id of ids) {
-      declared.add(`${file}\0${id}`);
       if (run.executed) executedDeclared.add(id);
-      if (RETIRED_CONTROL_IDS.includes(id)) {
+      if (retired.has(id)) {
         violations.push(`${file}:${line}: declares control ${id}, a retired id of ${POSTURE}`);
       } else if (!status.has(id)) {
         violations.push(`${file}:${line}: declares control ${id}, which is no row of ${POSTURE}`);
@@ -914,43 +767,6 @@ export function checkDeclarations({
       if (!PLUGINS_SDK_EVIDENCE.test(url) || !PLUGINS_SDK_TEST.test(url)) {
         violations.push(
           `${sdkSelf}: SDK_EVIDENCE for control ${id} names ${url}, which is not a test under sdk/tests/ of the plugins repository at a release tag of the SDK`,
-        );
-      }
-    }
-  }
-
-  const linked = new Set();
-  for (const [id, , , , verified = ""] of table.rows) {
-    const pageUrls = linkUrls(verified);
-    const evidence = sdkEvidence[id] ?? [];
-    for (const url of evidence) {
-      if (!pageUrls.includes(url)) {
-        violations.push(
-          `${sdkSelf}: SDK_EVIDENCE for control ${id} names ${url}, which its Verified by cell does not link`,
-        );
-      }
-    }
-    for (const url of pageUrls) {
-      if (!evidence.includes(url)) {
-        violations.push(
-          `${POSTURE}: control ${id} links ${url} in its Verified by cell, which SDK_EVIDENCE does not name`,
-        );
-      }
-    }
-    for (const file of linkTargets(verified)) {
-      linked.add(`${file}\0${id}`);
-      if (!declared.has(`${file}\0${id}`)) {
-        violations.push(
-          `${POSTURE}: control ${id} links ${file} in its Verified by cell, but no describe of ${file} declares control ${id}`,
-        );
-      }
-    }
-  }
-  for (const { file, line, ids } of declarations) {
-    for (const id of ids) {
-      if (status.has(id) && !linked.has(`${file}\0${id}`)) {
-        violations.push(
-          `${file}:${line}: declares control ${id}, but control ${id}'s Verified by cell does not link ${file}`,
         );
       }
     }
@@ -1003,18 +819,12 @@ export function runCheck(root, argv) {
   const discoveredTests = discovered.files;
   const playwrightConfig = fs.readFileSync(path.join(root, PLAYWRIGHT_CONFIG), "utf8");
   const { declarations, refusals, missing } = declarationsFromRepository(root);
+  const engineLayout = readEngineLayout(root);
 
   if (argv.includes("--list")) out.push(formatListing({ posture, declarations, sdkEvidence: SDK_EVIDENCE }));
 
   const violations = [
-    ...checkPosture({
-      posture,
-      discoveredTests,
-      playwrightConfig,
-      exists: (target) => fs.existsSync(path.join(root, target)),
-      securityTestFiles,
-      engineLayout: readEngineLayout(root),
-    }),
+    ...checkPosture({ posture, engineLayout }),
     ...checkDeclarations({
       posture,
       declarations,
@@ -1023,6 +833,7 @@ export function runCheck(root, argv) {
       playwrightConfig,
       securityTestFiles,
       sdkEvidence: SDK_EVIDENCE,
+      engineLayout,
     }),
     ...missing.map(
       (file) => `${file}: tracked by git but missing from the working tree - restore it, or remove it with git rm`,
@@ -1035,8 +846,9 @@ export function runCheck(root, argv) {
     return { status: 1, stdout: out.join(""), stderr: err.join("") };
   }
   const files = new Set(declarations.map(({ file }) => file));
+  const controls = findControlTable(parseTables(posture)).rows.length;
   out.push(
-    `OK: ${PROGRAMME_CONTROL_IDS.length} controls, ${declarations.length} declarations in ${files.size} test files, ${securityTestFiles.length} security tests accounted for\n`,
+    `OK: ${controls} controls, ${declarations.length} declarations in ${files.size} test files, ${securityTestFiles.length} security tests accounted for\n`,
   );
   return { status: 0, stdout: out.join(""), stderr: "" };
 }

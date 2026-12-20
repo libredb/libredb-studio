@@ -44,7 +44,7 @@ function fieldRefusal(field: string, expected: string): DatabaseConfigError {
 }
 
 /**
- * Decide a connection's SSH tunnel (FND-2 slice 5, docs/SECURITY.md control 3.46): the one place Studio decides
+ * Decide a connection's SSH tunnel (FND-2 slice 5, docs/SECURITY_CONTROLS.md control 3.46): the one place Studio decides
  * whether a tunnel is absent, refused or to be opened, so no provider decides any of it.
  *
  * WHERE IT RUNS. In a provider package's cached sessions (`openPackageEntry`) and in the one-shot tunnel scope

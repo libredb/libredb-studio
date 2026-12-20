@@ -111,7 +111,7 @@ describe("the two companion pages exist and are reachable", () => {
    * `docs/AGENT.md` is the behaviour document, and #331 T6 split two audiences out of
    * it: the user guide and the data-flow page. A page nobody links is a page nobody
    * reads, and the data-flow
-   * page in particular is what `docs/SECURITY.md` now points at for egress, so it
+   * page in particular is what `docs/SECURITY_CONTROLS.md` now points at for egress, so it
    * cannot quietly stop existing.
    */
   const COMPANIONS = ["docs/AGENT_GUIDE.md", "docs/AGENT_DATA_FLOW.md"];

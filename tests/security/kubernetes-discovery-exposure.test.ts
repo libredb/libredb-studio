@@ -1,5 +1,5 @@
 /**
- * Kubernetes discovery exposure (docs/SECURITY.md rows 3.32 to 3.35).
+ * Kubernetes discovery exposure (docs/SECURITY_CONTROLS.md rows 3.32 to 3.35).
  *
  * The discovery exporter's token can get every Secret of the namespaces it discovers, and the editors of those
  * namespaces choose the resources it reads, their user names and their Services. One adversarial fake cluster holds

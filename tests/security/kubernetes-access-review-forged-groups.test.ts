@@ -1,5 +1,5 @@
 /**
- * Threat: a signed-in account widening its own Kubernetes access review with groups it chose (docs/SECURITY.md,
+ * Threat: a signed-in account widening its own Kubernetes access review with groups it chose (docs/SECURITY_CONTROLS.md,
  * control 0.10).
  *
  * A review asserts the session's identity provider subject and the groups the OIDC callback recorded for that subject,

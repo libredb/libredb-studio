@@ -1,5 +1,5 @@
 /**
- * GET /api/auth/oidc/login and the Kubernetes access review's loop guard (docs/SECURITY.md, control 1.12).
+ * GET /api/auth/oidc/login and the Kubernetes access review's loop guard (docs/SECURITY_CONTROLS.md, control 1.12).
  *
  * A tripped retry marker (`access-review-retry=loop`) means a session's groups record went missing again right after
  * the silent sign-in that wrote it. Instead of another round trip, the route answers with the sign-in page and its

@@ -1,5 +1,5 @@
 /**
- * openshift sign-in fails closed (docs/SECURITY.md, control 3.27). Studio asks for exactly `user:info
+ * openshift sign-in fails closed (docs/SECURITY_CONTROLS.md, control 3.27). Studio asks for exactly `user:info
  * user:check-access`, whatever other variables say; a granted scope that is not exactly that signs nobody in; every
  * failure of the metadata, token and users/~ calls sets no session cookie, stores no token record and lands on the
  * login page with its code; the redirect URI comes from OPENSHIFT_PUBLIC_URL whatever the request headers say; no

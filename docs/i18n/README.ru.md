@@ -136,7 +136,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | Вход | [OpenID Connect](../OIDC.md), [двухфакторная аутентификация](../MFA.md), [ключи доступа](../PASSKEYS.md), [ссылки запуска](../LAUNCH.md) |
 | Подключения и хранение | [начальные подключения](../SEED_CONNECTIONS.md), [хранение](../STORAGE.md), [список провайдеров](../DATABASE_PROVIDERS.md) |
 | ИИ | [руководство по агенту](../AGENT_GUIDE.md), [что покидает машину](../AGENT_DATA_FLOW.md), [локальные модели](../llms/README.md), [MCP](../MCP.md) |
-| Безопасность | [средства защиты](../SECURITY.md), [как сообщить об уязвимости](../../SECURITY.md) |
+| Безопасность | [средства защиты](../SECURITY_CONTROLS.md), [как сообщить об уязвимости](../../SECURITY.md) |
 | Внутреннее устройство | [архитектура](../ARCHITECTURE.md), [API](../API_DOCS.md), [пакеты провайдеров](https://github.com/libredb/libredb-studio-plugins) |
 
 ## Участие в разработке

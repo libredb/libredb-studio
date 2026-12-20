@@ -20,7 +20,7 @@ const SEED_NAMESPACE = "seed:";
  *
  * Without governance every caller of a connection shares its provider, so there is no owner to scope by, and removing
  * every provider of the id would let any signed-in user tear down other users' providers and SSH tunnels by naming it
- * (docs/SECURITY.md, note 0.9). A connection of the user's own is resolved from the record the request carries, for
+ * (docs/SECURITY_CONTROLS.md, control 0.9). A connection of the user's own is resolved from the record the request carries, for
  * any engine the server serves (`resolveServedConnection`), and only the entries its own key names go
  * (`removeProvider`): a provider package's editor and metadata sessions, whose entries are framed by the same key
  * (`editorCacheKey`). The key frames the server and the

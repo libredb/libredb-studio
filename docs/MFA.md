@@ -265,4 +265,4 @@ counters. Above one replica each process enforces its own view, so a captured co
 once per replica inside its 90-second window. The chart defaults to `replicaCount: 1`.
 
 Stated as a control, with its verifying test, in
-[`docs/SECURITY.md`](SECURITY.md#controls) (row 1.6).
+[`docs/SECURITY_CONTROLS.md`](SECURITY_CONTROLS.md#controls) (row 1.6).

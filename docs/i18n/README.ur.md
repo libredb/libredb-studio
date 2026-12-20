@@ -154,7 +154,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 | Sign-in | [OpenID Connect](../OIDC.md)، [two-factor تصدیق](../MFA.md)، [passkeys](../PASSKEYS.md)، [launch links](../LAUNCH.md) |
 | Connections اور اسٹوریج | [seed connections](../SEED_CONNECTIONS.md)، [اسٹوریج](../STORAGE.md)، [providers کی فہرست](../DATABASE_PROVIDERS.md) |
 | AI | [agent گائیڈ](../AGENT_GUIDE.md)، [machine سے باہر کیا جاتا ہے](../AGENT_DATA_FLOW.md)، [مقامی models](../llms/README.md)، [MCP](../MCP.md) |
-| سیکیورٹی | [سیکیورٹی controls](../SECURITY.md)، [vulnerability کی اطلاع دینا](../../SECURITY.md) |
+| سیکیورٹی | [سیکیورٹی controls](../SECURITY_CONTROLS.md)، [vulnerability کی اطلاع دینا](../../SECURITY.md) |
 | اندرونی ساخت | [آرکیٹیکچر](../ARCHITECTURE.md)، [API](../API_DOCS.md)، [provider packages](https://github.com/libredb/libredb-studio-plugins) |
 
 ## تعاون

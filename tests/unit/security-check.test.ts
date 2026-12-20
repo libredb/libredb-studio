@@ -10,9 +10,7 @@ import {
   findControlTable,
   formatListing,
   isExecuted,
-  linkTargets,
   parseTables,
-  PROGRAMME_CONTROL_IDS,
   readDeclarations,
   readEngineLayout,
   runCheck,
@@ -23,6 +21,7 @@ import { shippedEngineIds } from "../helpers/shipped-engines";
 
 const SCRIPT = path.resolve(import.meta.dir, "../../scripts/security-check.mjs");
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
+const POSTURE = "docs/SECURITY_CONTROLS.md";
 
 /**
  * A test that runs the CLI waits for a node process that parses about 1,160 test files. Four copies of the checker at
@@ -36,13 +35,26 @@ const CLI_TIMEOUT = 30_000;
  * cases exist so this one is not. Each violation family gets a case that PRODUCES it.
  */
 
+/** A range of control ids of one group, `group.from` to `group.to`. */
+function ids(group: number, from: number, to: number): string[] {
+  return Array.from({ length: to - from + 1 }, (_, index) => `${group}.${from + index}`);
+}
+
+/** The retired ids of the fixture page, the ones the real page retires. */
+const RETIRED = [...ids(3, 9, 16), ...ids(3, 18, 22), "3.25"];
+
+/** The rows of the fixture page: every id of groups 0 to 3 up to the highest, except the retired ones. */
+const CONTROL_IDS = [...ids(0, 1, 11), ...ids(1, 1, 16), ...ids(2, 1, 3), ...ids(3, 1, 50)].filter(
+  (id) => !RETIRED.includes(id),
+);
+
 /**
  * What `bun tests/run-tests.ts --list` would answer, as the gate asks it for real.
  * One entry per layer the rule covers, including `tests/isolated/`, which used to be
  * counted only because a bash runner happened to name the file.
  */
 const DISCOVERED_TESTS = new Set([
-  ...PROGRAMME_CONTROL_IDS.map((id) => `tests/security/c-${id}.test.ts`),
+  ...CONTROL_IDS.map((id) => `tests/security/c-${id}.test.ts`),
   "tests/security/headers.test.ts",
   "tests/unit/a.test.tsx",
   "tests/isolated/factory-singleton.test.ts",
@@ -62,34 +74,39 @@ const LAYOUT = {
   singleEngineLanguages: new Set(["acmeql"]),
 };
 
-const HEADER = "| ID | Control | Status | Enforced in | Verified by |";
-const DIVIDER = "|---|---|---|---|---|";
+const HEADER = "| ID | Control | Status |";
+const DIVIDER = "|---|---|---|";
 
-function page(rows: string[]): string {
-  return ["# Security Posture", "", HEADER, DIVIDER, ...rows, ""].join("\n");
+/** A page holding `rows` under the control table's header, then its `Retired ids:` line, or none when `retired` is null. */
+function page(rows: string[], retired: string[] | null = RETIRED): string {
+  return [
+    "# Security Controls",
+    "",
+    "## Controls",
+    "",
+    HEADER,
+    DIVIDER,
+    ...rows,
+    "",
+    ...(retired === null ? [] : [`Retired ids: ${retired.join(", ")}.`, ""]),
+  ].join("\n");
 }
 
-function row(id: string, status: string, verified: string, enforced = "[`src/proxy.ts`](../src/proxy.ts)"): string {
-  return `| ${id} | Something | ${status} | ${enforced} | ${verified} |`;
+function row(id: string, status: string, control = "Something"): string {
+  return `| ${id} | ${control} | ${status} |`;
 }
 
-/** A complete, clean page: one row per programme control, all linking a file that exists and runs. */
+/** A complete, clean page: one Implemented row per fixture control. */
 function cleanRows(): string[] {
-  return PROGRAMME_CONTROL_IDS.map((id) =>
-    row(id, "Implemented", `[\`tests/security/c-${id}.test.ts\`](../tests/security/c-${id}.test.ts)`),
-  );
+  return CONTROL_IDS.map((id) => row(id, "Implemented"));
 }
 
-const CLEAN_SECURITY_TESTS = PROGRAMME_CONTROL_IDS.map((id) => `tests/security/c-${id}.test.ts`);
+const CLEAN_SECURITY_TESTS = CONTROL_IDS.map((id) => `tests/security/c-${id}.test.ts`);
 
 function run(overrides: Record<string, unknown> = {}) {
   return checkPosture({
     posture: page(cleanRows()),
-    discoveredTests: DISCOVERED_TESTS,
-    playwrightConfig: PLAYWRIGHT_CONFIG,
     engineLayout: LAYOUT,
-    exists: () => true,
-    securityTestFiles: CLEAN_SECURITY_TESTS,
     ...overrides,
   });
 }
@@ -98,34 +115,7 @@ describe("parseTables and findControlTable", () => {
   test("finds the control table by its header, not by a heading a translator could change", () => {
     const table = findControlTable(parseTables(page(cleanRows())));
 
-    expect(table?.rows).toHaveLength(PROGRAMME_CONTROL_IDS.length);
-  });
-
-  test("the programme ends with the reserved role for Kubernetes-discovered connections, the OpenShift self review, admin rule and platform check, the Kubernetes discovery controls, the operator's own namespace, the OpenShift console plugin's server, a seed's agent credential, a seed's read roots, the metadata egress of the server's own cloud identity, the provider built without the SSH tunnel's secret fields, the review record every agent and MCP statement gate reads, the one scrub of a provider's text on the agent, hand-over and MCP paths, the operator's CA certificates handed to the providers whose TLS does not read Node's store, the connection that never opens Studio's own storage files, core's decision about every SSH tunnel before it dials, the server's confirmation of a run, the fields an engine declares for a seed file alone, Studio's grant of every policy and MCP claim a declaration requests, then the name a verifying TLS mode checks", () => {
-    expect(PROGRAMME_CONTROL_IDS.slice(-21)).toEqual([
-      "3.30",
-      "3.31",
-      "3.32",
-      "3.33",
-      "3.34",
-      "3.35",
-      "3.36",
-      "3.37",
-      "3.38",
-      "3.39",
-      "3.40",
-      "3.41",
-      "3.42",
-      "3.43",
-      "3.44",
-      "3.45",
-      "3.46",
-      "3.47",
-      "3.48",
-      "3.49",
-      "3.50",
-    ]);
-    expect(PROGRAMME_CONTROL_IDS).toHaveLength(66);
+    expect(table?.rows).toHaveLength(CONTROL_IDS.length);
   });
 
   test("ignores a table that is not the control table", () => {
@@ -136,20 +126,6 @@ describe("parseTables and findControlTable", () => {
 
   test("a line starting with a pipe that is not a table is not mistaken for one", () => {
     expect(parseTables("| not a table\nnor this\n")).toEqual([]);
-  });
-});
-
-describe("linkTargets", () => {
-  test("extracts every markdown link target in a cell", () => {
-    expect(linkTargets("[`a`](../a.ts), [`b`](../b.ts)")).toEqual(["a.ts", "b.ts"]);
-  });
-
-  test("returns nothing for a cell with no link", () => {
-    expect(linkTargets("Implemented")).toEqual([]);
-  });
-
-  test("ignores an absolute URL, which names nothing in this repository", () => {
-    expect(linkTargets("[docs](https://example.com/x)")).toEqual([]);
   });
 });
 
@@ -170,8 +146,8 @@ describe("isExecuted", () => {
 
   test("a tests/isolated file is run because the runner discovers it, and a file that is not there is not", () => {
     expect(isExecuted("tests/isolated/factory-singleton.test.ts", context).executed).toBe(true);
-    // The negative is what the rule is for: a path named by docs/SECURITY.md that no
-    // longer exists (renamed, deleted, or never created) is not a verified control.
+    // The negative is what the rule is for: a declaring test that no longer exists (renamed,
+    // deleted, or never created) verifies no control.
     expect(isExecuted("tests/isolated/never-written.test.ts", context).executed).toBe(false);
   });
 
@@ -193,7 +169,7 @@ describe("isExecuted", () => {
     expect(isExecuted("src/proxy.ts", context).executed).toBe(true);
   });
 
-  test("a non-test file is rejected when the caller requires a test (the Verified by column)", () => {
+  test("a non-test file is rejected when the caller requires a test", () => {
     expect(isExecuted("SECURITY.md", { ...context, requireTest: true })).toEqual({
       executed: false,
       reason: "not a test",
@@ -210,236 +186,91 @@ describe("checkPosture", () => {
     expect(run()).toEqual([]);
   });
 
-  describe("a link to the plugins repository's SDK", () => {
-    const TAG = "@libredb/provider-sdk@0.2.0";
-    const COMMIT = "3b19c8c1d3eddca958fbb396153101f1a6a1d76c";
-    const PINNED = `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/src/net/tls.ts`;
-    const PINNED_TEST = `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/tests/net/tls.test.ts`;
-
-    /** The clean page with control 0.1's cells replaced. */
-    function withRow(enforced: string, verified: string) {
-      const rows = cleanRows();
-      rows[0] = row("0.1", "Implemented", verified, enforced);
-      return run({
-        posture: page(rows),
-        securityTestFiles: CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-0.1.test.ts"),
-      });
-    }
-
-    test("at a release tag of the SDK and under sdk/, it is evidence in either cell, and verifies a control alone", () => {
-      expect(withRow(`[\`tls.ts\`](${PINNED})`, `[\`tls.test.ts\`](${PINNED_TEST})`)).toEqual([]);
-    });
-
-    test("a pinned SDK file outside sdk/tests/ is no verifier: it is refused in the Verified by cell, as a local file that is no test is", () => {
-      expect(withRow("[`src/proxy.ts`](../src/proxy.ts)", `[\`tls.ts\`](${PINNED})`)).toEqual([
-        `docs/SECURITY.md: control 0.1 links ${PINNED} in its Verified by cell, which is never executed (not a test of the plugins repository's SDK, under sdk/tests/)`,
-        "docs/SECURITY.md: control 0.1 claims 'Implemented' but links nothing that verifies it",
-      ]);
-    });
-
-    for (const [what, url] of [
-      [
-        "a branch name instead of a release tag",
-        "https://github.com/libredb/libredb-studio-plugins/blob/main/sdk/src/net/tls.ts",
-      ],
-      [
-        "a commit instead of a release tag",
-        `https://github.com/libredb/libredb-studio-plugins/blob/${COMMIT}/sdk/src/net/tls.ts`,
-      ],
-      [
-        "another package's release tag",
-        "https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-redis@0.1.1/sdk/src/net/tls.ts",
-      ],
-      ["another repository", `https://github.com/libredb/libredb-studio/blob/${TAG}/sdk/src/net/tls.ts`],
-      [
-        "another top directory",
-        `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/providers/redis/src/index.ts`,
-      ],
-      ["another host", "https://example.com/sdk/src/net/tls.ts"],
-    ]) {
-      test(`${what} is refused by name, in either cell`, () => {
-        const refusal = (cell: string) =>
-          `docs/SECURITY.md: control 0.1 links ${url} in its ${cell} cell, an absolute URL that is not a file under sdk/ of the plugins repository at a release tag of the SDK (\`@libredb/provider-sdk@<version>\`)`;
-        expect(withRow(`[\`x\`](${url})`, `[\`t\`](${PINNED_TEST})`)).toEqual([refusal("Enforced in")]);
-        expect(withRow("[`src/proxy.ts`](../src/proxy.ts)", `[\`x\`](${url})`)).toEqual([
-          refusal("Verified by"),
-          "docs/SECURITY.md: control 0.1 claims 'Implemented' but links nothing that verifies it",
-        ]);
-      });
-    }
+  test("TABLE: a page whose control table cannot be found fails loudly instead of passing vacuously", () => {
+    expect(run({ posture: "# Security Controls\n\nno table here\n" })).toEqual([
+      `${POSTURE}: no control table found (expected a header of exactly: ID | Control | Status)`,
+    ]);
   });
 
-  test("names a linked file that does not exist", () => {
-    const violations = run({ exists: (p: string) => p !== "tests/security/c-1.3.test.ts" });
+  test("TABLE: a table with the five columns the page once had is not the control table, and fails loudly", () => {
+    const posture = [
+      "| ID | Control | Status | Enforced in | Verified by |",
+      "|---|---|---|---|---|",
+      "| 0.1 | Something | Implemented | x | y |",
+      "",
+      `Retired ids: ${RETIRED.join(", ")}.`,
+      "",
+    ].join("\n");
 
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain("tests/security/c-1.3.test.ts");
-    expect(violations[0]).toContain("does not exist");
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: no control table found (expected a header of exactly: ID | Control | Status)`,
+    ]);
   });
 
-  test("names a linked test that exists but never runs", () => {
+  test("TABLE: a Markdown link in any cell of a row is refused, naming the control and the cell", () => {
     const rows = cleanRows();
-    rows[0] = row("0.1", "Implemented", "[`t`](../tests/security/c-0.1.test.ts.disabled)");
+    rows[0] = row("0.1", "Implemented", "Bounded, see [the proxy](../src/proxy.ts)");
+    rows[1] = row("0.2", "Implemented [x](https://example.com/x)");
 
-    const violations = checkPosture({
-      posture: page(rows),
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-0.1.test.ts"),
-    });
-
-    expect(violations.some((v) => v.includes("is never executed"))).toBe(true);
+    expect(run({ posture: page(rows) })).toEqual([
+      `${POSTURE}: control 0.1 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+      `${POSTURE}: control 0.2 has status 'Implemented [x](https://example.com/x)', which is not one of Implemented, Partial, Not implemented`,
+      `${POSTURE}: control 0.2 holds a link in its Status cell: the control table links nothing, and a test declares the control it verifies`,
+    ]);
   });
 
-  test("names a security test that no row accounts for", () => {
-    const violations = run({
-      securityTestFiles: [...CLEAN_SECURITY_TESTS, "tests/security/orphan.test.ts"],
-    });
-
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain("tests/security/orphan.test.ts");
-    expect(violations[0]).toContain("no control row");
-  });
-
-  test("rejects a status outside the closed vocabulary", () => {
+  test("CLAIM: a status outside the closed vocabulary is refused", () => {
     const rows = cleanRows();
-    rows[0] = row("0.1", "Shipped", "[`t`](../tests/security/c-0.1.test.ts)");
+    rows[0] = row("0.1", "Done");
 
-    const violations = checkPosture({
-      posture: page(rows),
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: CLEAN_SECURITY_TESTS,
-    });
-
-    expect(violations.some((v) => v.includes("Shipped"))).toBe(true);
+    expect(run({ posture: page(rows) })).toEqual([
+      `${POSTURE}: control 0.1 has status 'Done', which is not one of Implemented, Partial, Not implemented`,
+    ]);
   });
 
-  test("rejects a claim with nothing verifying it", () => {
+  test("CLAIM: a 'Not implemented' row is a claim the page may make", () => {
     const rows = cleanRows();
-    rows[0] = row("0.1", "Implemented", "none yet");
+    rows[0] = row("0.1", "Not implemented");
 
-    const violations = checkPosture({
-      posture: page(rows),
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-0.1.test.ts"),
-    });
-
-    expect(violations.some((v) => v.includes("claims 'Implemented' but links nothing"))).toBe(true);
+    expect(run({ posture: page(rows) })).toEqual([]);
   });
 
-  test("allows 'Not implemented' to link nothing, because there is nothing to verify", () => {
-    const rows = cleanRows();
-    rows[0] = row("0.1", "Not implemented", "-");
-
-    const violations = checkPosture({
-      posture: page(rows),
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-0.1.test.ts"),
-    });
-
-    expect(violations).toEqual([]);
+  test("COVER: a page with no 'Retired ids:' line is refused", () => {
+    expect(run({ posture: page(cleanRows(), null) })).toEqual([
+      `${POSTURE}: no 'Retired ids:' line: list the ids the page retired, so a row deleted without retiring its id is a gap`,
+    ]);
   });
 
-  test("names a programme control the page forgot", () => {
-    const violations = checkPosture({
-      posture: page(cleanRows().slice(1)),
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-0.1.test.ts"),
-    });
-
-    expect(violations.some((v) => v.includes("missing 0.1"))).toBe(true);
+  test("COVER: a control table with no rows is refused", () => {
+    expect(run({ posture: page([]) })).toContain(`${POSTURE}: the control table has no rows`);
   });
 
-  test("names a row the programme does not have", () => {
-    const rows = [...cleanRows(), row("9.9", "Implemented", "[`t`](../tests/security/c-9.9.test.ts)")];
-    const violations = checkPosture({
-      posture: page(rows),
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: [...CLEAN_SECURITY_TESTS, "tests/security/c-9.9.test.ts"],
-    });
-
-    expect(violations.some((v) => v.includes("not in the programme"))).toBe(true);
-  });
-
-  test("rejects a 'Verified by' link that is not a test at all", () => {
-    const rows = cleanRows();
-    rows[0] = row("0.1", "Implemented", "[`policy`](../SECURITY.md)");
-    const violations = checkPosture({
-      posture: page(rows),
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-0.1.test.ts"),
-    });
-
-    expect(violations.some((v) => v.includes("SECURITY.md") && v.includes("not a test"))).toBe(true);
-  });
-
-  test("still allows a non-test source file in the 'Enforced in' column", () => {
-    const rows = cleanRows();
-    rows[0] = row(
-      "0.1",
-      "Implemented",
-      "[`t`](../tests/security/c-0.1.test.ts)",
-      "[`docs/SECURITY.md`](../docs/SECURITY.md)",
-    );
-
+  test("COVER: a row deleted from the middle of a group without retiring its id is a gap", () => {
     expect(
-      checkPosture({
-        posture: page(rows),
-        discoveredTests: DISCOVERED_TESTS,
-        playwrightConfig: PLAYWRIGHT_CONFIG,
-        engineLayout: LAYOUT,
-        exists: () => true,
-        securityTestFiles: CLEAN_SECURITY_TESTS,
+      run({
+        posture: page(cleanRows().filter((line) => !line.startsWith("| 3.30 |"))),
       }),
-    ).toEqual([]);
+    ).toEqual([
+      `${POSTURE}: control 3.30 is neither a row nor a retired id: retire its id rather than deleting the row`,
+    ]);
   });
 
-  test("sabotage: a duplicate control id is caught even though every id individually belongs to the programme", () => {
-    const rows = [...cleanRows(), row("0.1", "Implemented", "[`t`](../tests/security/c-0.1-again.test.ts)")];
-    const violations = checkPosture({
-      posture: page(rows),
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: [...CLEAN_SECURITY_TESTS, "tests/security/c-0.1-again.test.ts"],
-    });
-
-    expect(violations.some((v) => v.includes("duplicate") && v.includes("0.1"))).toBe(true);
+  test("COVER: an id that is not <group>.<number> is refused", () => {
+    expect(run({ posture: page([...cleanRows(), row("3.x", "Implemented")]) })).toEqual([
+      `${POSTURE}: control id '3.x' is not <group>.<number>`,
+    ]);
   });
 
-  test("a page whose control table cannot be found fails loudly instead of passing vacuously", () => {
-    const violations = checkPosture({
-      posture: "# Security Posture\n\nno table here\n",
-      discoveredTests: DISCOVERED_TESTS,
-      playwrightConfig: PLAYWRIGHT_CONFIG,
-      engineLayout: LAYOUT,
-      exists: () => true,
-      securityTestFiles: CLEAN_SECURITY_TESTS,
-    });
-
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain("no control table");
+  test("UNIQUE: a row id twice, an id both a row and retired, and a retired id twice are each refused", () => {
+    expect(run({ posture: page([...cleanRows(), row("0.1", "Implemented")]) })).toEqual([
+      `${POSTURE}: control id 0.1 appears more than once among the rows and the retired ids`,
+    ]);
+    expect(run({ posture: page([...cleanRows(), row("3.9", "Implemented")]) })).toEqual([
+      `${POSTURE}: control id 3.9 appears more than once among the rows and the retired ids`,
+    ]);
+    expect(run({ posture: page(cleanRows(), [...RETIRED, "3.9"]) })).toEqual([
+      `${POSTURE}: control id 3.9 appears more than once among the rows and the retired ids`,
+    ]);
   });
 });
 
@@ -631,95 +462,26 @@ describe("readEngineLayout", () => {
 });
 
 describe("the ENGINE check", () => {
-  test("sabotage: a row whose Enforced in links an engine's file is refused, naming the control, the path and the rule", () => {
-    const rows = cleanRows();
-    rows[3] = row(
-      "0.4",
-      "Implemented",
-      "[`t`](../tests/security/c-0.4.test.ts)",
-      "[`acme.ts`](../src/lib/db/providers/sql/acme.ts)",
-    );
-
-    expect(run({ posture: page(rows) })).toEqual([
-      "docs/SECURITY.md: control 0.4 links src/lib/db/providers/sql/acme.ts, which is an engine's (a legacy provider's file): a row links only Studio's own files and tests",
-    ]);
-  });
-
-  test("sabotage: a row whose Verified by links a test in an engine's tree is refused, even though the runner runs it", () => {
-    const rows = cleanRows();
-    rows[0] = row(
-      "0.1",
-      "Implemented",
-      "[`t`](../tests/security/c-0.1.test.ts), [`options`](../tests/unit/db/acme/options.test.ts)",
-    );
-
-    expect(run({ posture: page(rows) })).toEqual([
-      "docs/SECURITY.md: control 0.1 links tests/unit/db/acme/options.test.ts, which is an engine's (a test in an engine's test tree): a row links only Studio's own files and tests",
-    ]);
-  });
-
-  test("an engine link is reported beside a missing file, not instead of it", () => {
-    const rows = cleanRows();
-    rows[0] = row(
-      "0.1",
-      "Implemented",
-      "[`t`](../tests/security/c-0.1.test.ts), [`x`](../tests/unit/db/acme/x.test.ts)",
-    );
-
-    const violations = run({ posture: page(rows), exists: (p: string) => p !== "tests/unit/db/acme/x.test.ts" });
-
-    expect(violations).toEqual([
-      "docs/SECURITY.md: control 0.1 links tests/unit/db/acme/x.test.ts, which is an engine's (a test in an engine's test tree): a row links only Studio's own files and tests",
-      "docs/SECURITY.md: control 0.1 links tests/unit/db/acme/x.test.ts, which does not exist",
-    ]);
-  });
-
   test("checkPosture refuses a call without an engine layout instead of passing vacuously", () => {
     expect(() =>
       // @ts-expect-error: the call leaves out engineLayout on purpose, as a caller that forgot it would.
-      checkPosture({
-        posture: page(cleanRows()),
-        discoveredTests: DISCOVERED_TESTS,
-        playwrightConfig: PLAYWRIGHT_CONFIG,
-        exists: () => true,
-        securityTestFiles: CLEAN_SECURITY_TESTS,
-      }),
+      checkPosture({ posture: page(cleanRows()) }),
     ).toThrow("engineLayout");
   });
 
-  test("sabotage: a link in a row's Control or Status cell to an engine's file is refused, naming the control", () => {
-    const rows = cleanRows();
-    rows[0] = `| 0.1 | Bounded as [acme does](../src/lib/db/engine-declarations/acme.json) | Implemented | [\`src/proxy.ts\`](../src/proxy.ts) | [\`t\`](../tests/security/c-0.1.test.ts) |`;
-    rows[1] = `| 0.2 | Something | Implemented, see [acme](../src/lib/db/engine-declarations#bounds) | [\`src/proxy.ts\`](../src/proxy.ts) | [\`t\`](../tests/security/c-0.2.test.ts) |`;
-
-    expect(run({ posture: page(rows) })).toEqual([
-      "docs/SECURITY.md: control 0.1 links src/lib/db/engine-declarations/acme.json, which is an engine's (an engine declaration): a row links only Studio's own files and tests",
-      "docs/SECURITY.md: control 0.2 has status 'Implemented, see [acme](../src/lib/db/engine-declarations#bounds)', which is not one of Implemented, Partial, Not implemented",
-      "docs/SECURITY.md: control 0.2 links src/lib/db/engine-declarations, which is an engine's (an engine declaration): a row links only Studio's own files and tests",
-    ]);
-  });
-
-  test("sabotage: a row or prose link to an engine's directory with no trailing slash is refused", () => {
-    const rows = cleanRows();
-    rows[3] = row(
-      "0.4",
-      "Implemented",
-      "[`t`](../tests/security/c-0.4.test.ts)",
-      "[`decl`](../src/lib/db/engine-declarations)",
-    );
-    const posture = [page(rows), "See [the providers](../src/lib/db/providers).", ""].join("\n");
+  test("sabotage: a prose link to an engine's directory with no trailing slash is refused, naming the line", () => {
+    const posture = [page(cleanRows()), "See [the providers](../src/lib/db/providers).", ""].join("\n");
     const line = posture.split("\n").findIndex((l) => l.startsWith("See ")) + 1;
 
     expect(run({ posture })).toEqual([
-      "docs/SECURITY.md: control 0.4 links src/lib/db/engine-declarations, which is an engine's (an engine declaration): a row links only Studio's own files and tests",
-      `docs/SECURITY.md: line ${line} links src/lib/db/providers, which is an engine's (a legacy provider's file): the page links only Studio's own files and tests`,
+      `${POSTURE}: line ${line} links src/lib/db/providers, which is an engine's (a legacy provider's file): the page links only Studio's own files and tests`,
     ]);
   });
 
   test("sabotage: a link in the page's prose to an engine's file is refused, naming the line", () => {
     const posture = [
       page(cleanRows()),
-      "## Notes",
+      "## Known limits",
       "",
       "See [the guide](./GOVERNANCE.md#key-rotation), [the policy](https://example.com/p) and [this](#controls).",
       "And [acme's tests](../tests/unit/db/acme/x.test.ts#bounds) and [the overlay](../src/lib/agent/languages/sql/engines/acme.ts).",
@@ -728,8 +490,24 @@ describe("the ENGINE check", () => {
     const line = posture.split("\n").findIndex((l) => l.startsWith("And ")) + 1;
 
     expect(run({ posture })).toEqual([
-      `docs/SECURITY.md: line ${line} links tests/unit/db/acme/x.test.ts, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
-      `docs/SECURITY.md: line ${line} links src/lib/agent/languages/sql/engines/acme.ts, which is an engine's (an engine's agent overlay): the page links only Studio's own files and tests`,
+      `${POSTURE}: line ${line} links tests/unit/db/acme/x.test.ts, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
+      `${POSTURE}: line ${line} links src/lib/agent/languages/sql/engines/acme.ts, which is an engine's (an engine's agent overlay): the page links only Studio's own files and tests`,
+    ]);
+  });
+
+  test("sabotage: a declaration in an engine's test tree is refused naming the rule, even though the runner runs it", () => {
+    const declarations = [
+      ...CLEAN_DECLARATIONS,
+      {
+        file: "tests/unit/db/acme/options.test.ts",
+        line: 6,
+        ids: ["0.1"],
+        title: "control 0.1: x",
+      },
+    ];
+
+    expect(runDeclarations({ declarations })).toEqual([
+      "tests/unit/db/acme/options.test.ts:6: declares control 0.1 in an engine's file (a test in an engine's test tree): a control here is Studio's own, and an engine's own control is stated and tested with its provider",
     ]);
   });
 });
@@ -997,8 +775,8 @@ describe("readDeclarations", () => {
   });
 });
 
-/** The declarations of the clean page: each row's linked test declares that row. */
-const CLEAN_DECLARATIONS = PROGRAMME_CONTROL_IDS.map((id) => ({
+/** The declarations of the clean page: each row's security test declares that row. */
+const CLEAN_DECLARATIONS = CONTROL_IDS.map((id) => ({
   file: `tests/security/c-${id}.test.ts`,
   line: 3,
   ids: [id],
@@ -1014,6 +792,7 @@ function runDeclarations(overrides: Record<string, unknown> = {}) {
     playwrightConfig: PLAYWRIGHT_CONFIG,
     securityTestFiles: CLEAN_SECURITY_TESTS,
     sdkEvidence: {},
+    engineLayout: LAYOUT,
     ...overrides,
   });
 }
@@ -1026,6 +805,20 @@ function declarationsWith(id: string, ...replacement: { file: string; line: numb
 describe("checkDeclarations", () => {
   test("a page and declarations in sync produce no violations", () => {
     expect(runDeclarations()).toEqual([]);
+  });
+
+  test("a declaration in a file the page's rows never named counts, since the page links no test", () => {
+    const declarations = [
+      ...CLEAN_DECLARATIONS,
+      {
+        file: "tests/unit/a.test.tsx",
+        line: 8,
+        ids: ["0.1"],
+        title: "control 0.1: x",
+      },
+    ];
+
+    expect(runDeclarations({ declarations })).toEqual([]);
   });
 
   test("FORM: a refusal readDeclarations made is reported by file and line", () => {
@@ -1043,12 +836,10 @@ describe("checkDeclarations", () => {
       ],
     });
 
-    expect(violations).toContain(
-      `tests/helpers/x.ts:4: declares control 0.1 in a file no runner executes (not collected by tests/run-tests.ts)`,
-    );
-    expect(violations).toContain(
-      `tests/unit/a.test.ts.disabled:5: declares control 0.2 in a file no runner executes (not collected by tests/run-tests.ts)`,
-    );
+    expect(violations).toEqual([
+      "tests/helpers/x.ts:4: declares control 0.1 in a file no runner executes (not collected by tests/run-tests.ts)",
+      "tests/unit/a.test.ts.disabled:5: declares control 0.2 in a file no runner executes (not collected by tests/run-tests.ts)",
+    ]);
   });
 
   test("NAME: a declaration of an id that is no row is refused, and a retired id is refused as retired", () => {
@@ -1060,36 +851,54 @@ describe("checkDeclarations", () => {
       ],
     });
 
-    expect(violations).toContain("tests/unit/a.test.tsx:9: declares control 9.9, which is no row of docs/SECURITY.md");
-    expect(violations).toContain("tests/unit/a.test.tsx:12: declares control 3.9, a retired id of docs/SECURITY.md");
+    expect(violations).toEqual([
+      `tests/unit/a.test.tsx:9: declares control 9.9, which is no row of ${POSTURE}`,
+      `tests/unit/a.test.tsx:12: declares control 3.9, a retired id of ${POSTURE}`,
+    ]);
+  });
+
+  test("NAME: the retired ids are the page's own 'Retired ids:' line", () => {
+    const declarations = [
+      ...CLEAN_DECLARATIONS,
+      {
+        file: "tests/unit/a.test.tsx",
+        line: 4,
+        ids: ["3.51"],
+        title: "control 3.51: x",
+      },
+    ];
+
+    expect(
+      runDeclarations({
+        posture: page(cleanRows(), [...RETIRED, "3.51"]),
+        declarations,
+      }),
+    ).toEqual([`tests/unit/a.test.tsx:4: declares control 3.51, a retired id of ${POSTURE}`]);
   });
 
   test("RUN: an Implemented or Partial row no executed test declares is refused", () => {
     const rows = cleanRows();
-    rows[1] = row("0.2", "Partial", "[`t`](../tests/security/c-0.2.test.ts)");
+    rows[1] = row("0.2", "Partial");
 
-    const violations = runDeclarations({ posture: page(rows), declarations: declarationsWith("0.2") });
+    const violations = runDeclarations({
+      posture: page(rows),
+      declarations: declarationsWith("0.2"),
+      securityTestFiles: CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-0.2.test.ts"),
+    });
 
-    expect(violations).toContain("docs/SECURITY.md: control 0.2 claims 'Partial' but no executed test declares it");
+    expect(violations).toEqual([`${POSTURE}: control 0.2 claims 'Partial' but no executed test declares it`]);
   });
 
   test("RUN: a row whose only declaration is in a file the runner does not collect is refused", () => {
-    const declarations = declarationsWith("0.1", {
-      file: "tests/security/c-0.1.test.ts",
-      line: 3,
-      ids: ["0.1"],
-      title: "control 0.1: x",
-    });
     const discoveredTests = new Set([...DISCOVERED_TESTS].filter((f) => f !== "tests/security/c-0.1.test.ts"));
 
-    const violations = runDeclarations({ declarations, discoveredTests });
-
-    expect(violations).toContain("docs/SECURITY.md: control 0.1 claims 'Implemented' but no executed test declares it");
+    expect(runDeclarations({ discoveredTests })).toEqual([
+      "tests/security/c-0.1.test.ts:3: declares control 0.1 in a file no runner executes (not collected by tests/run-tests.ts)",
+      `${POSTURE}: control 0.1 claims 'Implemented' but no executed test declares it`,
+    ]);
   });
 
   test("RUN: an e2e declaration counts only while playwright's testDir is the e2e directory", () => {
-    const rows = cleanRows();
-    rows[11] = row("1.1", "Implemented", "[`e2e`](../e2e/security-headers.spec.ts)");
     const declarations = declarationsWith("1.1", {
       file: "e2e/security-headers.spec.ts",
       line: 37,
@@ -1099,40 +908,45 @@ describe("checkDeclarations", () => {
     const securityTestFiles = CLEAN_SECURITY_TESTS.filter((f) => f !== "tests/security/c-1.1.test.ts");
     const moved = 'export default defineConfig({ testDir: "./other" });';
 
-    expect(runDeclarations({ posture: page(rows), declarations, securityTestFiles })).toEqual([]);
+    expect(runDeclarations({ declarations, securityTestFiles })).toEqual([]);
     expect(
-      runDeclarations({ posture: page(rows), declarations, securityTestFiles, playwrightConfig: moved }),
-    ).toContain("docs/SECURITY.md: control 1.1 claims 'Implemented' but no executed test declares it");
+      runDeclarations({
+        declarations,
+        securityTestFiles,
+        playwrightConfig: moved,
+      }),
+    ).toContain(`${POSTURE}: control 1.1 claims 'Implemented' but no executed test declares it`);
   });
 
   test("ACCOUNT: a tests/security file that declares no control is refused", () => {
-    expect(runDeclarations({ securityTestFiles: [...CLEAN_SECURITY_TESTS, "tests/security/orphan.test.ts"] })).toEqual([
-      "docs/SECURITY.md: tests/security/orphan.test.ts declares no control - declare the row it verifies or delete the test",
+    expect(
+      runDeclarations({
+        securityTestFiles: [...CLEAN_SECURITY_TESTS, "tests/security/orphan.test.ts"],
+      }),
+    ).toEqual([
+      `${POSTURE}: tests/security/orphan.test.ts declares no control - declare the row it verifies or delete the test`,
     ]);
   });
 
   test("CLAIM: a 'Not implemented' row a test declares is refused", () => {
     const rows = cleanRows();
-    rows[0] = row("0.1", "Not implemented", "[`t`](../tests/security/c-0.1.test.ts)");
+    rows[0] = row("0.1", "Not implemented");
 
     expect(runDeclarations({ posture: page(rows) })).toEqual([
-      "docs/SECURITY.md: control 0.1 is 'Not implemented' but tests/security/c-0.1.test.ts:3 declares it - raise its status or drop the declaration",
+      `${POSTURE}: control 0.1 is 'Not implemented' but tests/security/c-0.1.test.ts:3 declares it - raise its status or drop the declaration`,
     ]);
+  });
+
+  test("a page with no control table leaves the declarations to checkPosture's refusal", () => {
+    expect(runDeclarations({ posture: "# Security Controls\n" })).toEqual([]);
   });
 
   describe("SDK", () => {
     const TAG = "@libredb/provider-sdk@0.2.0";
     const PINNED_TEST = `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/tests/net/tls.test.ts`;
 
-    /** The clean page whose control 0.1 also links `url` in its Verified by cell. */
-    function pageLinking(url: string) {
-      const rows = cleanRows();
-      rows[0] = row("0.1", "Implemented", `[\`t\`](../tests/security/c-0.1.test.ts), [\`sdk\`](${url})`);
-      return page(rows);
-    }
-
-    test("an entry that names a row and the pinned SDK tests its row links is clean", () => {
-      expect(runDeclarations({ posture: pageLinking(PINNED_TEST), sdkEvidence: { "0.1": [PINNED_TEST] } })).toEqual([]);
+    test("an entry that names a row and pinned SDK tests is clean, and the page links none of them", () => {
+      expect(runDeclarations({ sdkEvidence: { "0.1": [PINNED_TEST] } })).toEqual([]);
     });
 
     for (const [what, url] of [
@@ -1141,25 +955,25 @@ describe("checkDeclarations", () => {
       ["a query", `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/tests/net/tls.test.ts?plain=1`],
     ]) {
       test(`an entry naming ${what} is refused`, () => {
-        expect(runDeclarations({ posture: pageLinking(url), sdkEvidence: { "0.1": [url] } })).toEqual([
+        expect(runDeclarations({ sdkEvidence: { "0.1": [url] } })).toEqual([
           `scripts/security-check.mjs: SDK_EVIDENCE for control 0.1 names ${url}, which is not a test under sdk/tests/ of the plugins repository at a release tag of the SDK`,
         ]);
       });
     }
 
     test("an entry naming no row is refused", () => {
-      expect(runDeclarations({ sdkEvidence: { "9.9": [PINNED_TEST] } })).toContain(
-        "scripts/security-check.mjs: SDK_EVIDENCE names control 9.9, which is no row of docs/SECURITY.md",
-      );
+      expect(runDeclarations({ sdkEvidence: { "9.9": [PINNED_TEST] } })).toEqual([
+        `scripts/security-check.mjs: SDK_EVIDENCE names control 9.9, which is no row of ${POSTURE}`,
+      ]);
     });
 
-    test("an entry and the page's links must name the same SDK tests, in both directions", () => {
-      const other = `https://github.com/libredb/libredb-studio-plugins/blob/${TAG}/sdk/tests/net/request.test.ts`;
-
-      expect(runDeclarations({ posture: pageLinking(PINNED_TEST), sdkEvidence: { "0.1": [other] } })).toEqual([
-        `scripts/security-check.mjs: SDK_EVIDENCE for control 0.1 names ${other}, which its Verified by cell does not link`,
-        `docs/SECURITY.md: control 0.1 links ${PINNED_TEST} in its Verified by cell, which SDK_EVIDENCE does not name`,
-      ]);
+    test("the provider SDK's tests do not stand in for a declaration: RUN still asks for an executed one", () => {
+      expect(
+        runDeclarations({
+          declarations: declarationsWith("0.1"),
+          sdkEvidence: { "0.1": [PINNED_TEST] },
+        }),
+      ).toContain(`${POSTURE}: control 0.1 claims 'Implemented' but no executed test declares it`);
     });
 
     test("the shipped SDK_EVIDENCE names only pinned SDK tests", () => {
@@ -1168,26 +982,6 @@ describe("checkDeclarations", () => {
       expect(urls.length).toBeGreaterThan(0);
       for (const url of urls) expect(url).toMatch(/\/blob\/@libredb\/provider-sdk@[0-9.]+\/sdk\/tests\//);
     });
-  });
-
-  test("EQUIVALENCE: a linked verifier that does not declare its row is refused", () => {
-    const rows = cleanRows();
-    rows[0] = row("0.1", "Implemented", "[`t`](../tests/security/c-0.1.test.ts), [`a`](../tests/unit/a.test.tsx)");
-
-    expect(runDeclarations({ posture: page(rows) })).toEqual([
-      "docs/SECURITY.md: control 0.1 links tests/unit/a.test.tsx in its Verified by cell, but no describe of tests/unit/a.test.tsx declares control 0.1",
-    ]);
-  });
-
-  test("EQUIVALENCE: a declaration whose file its row does not link is refused", () => {
-    const declarations = [
-      ...CLEAN_DECLARATIONS,
-      { file: "tests/unit/a.test.tsx", line: 8, ids: ["0.1"], title: "control 0.1: x" },
-    ];
-
-    expect(runDeclarations({ declarations })).toEqual([
-      "tests/unit/a.test.tsx:8: declares control 0.1, but control 0.1's Verified by cell does not link tests/unit/a.test.tsx",
-    ]);
   });
 });
 
@@ -1228,32 +1022,23 @@ describe("runCheck", () => {
 
   /** The fixture's one security test, which declares every row in one title. */
   const ALL = "tests/security/all.test.ts";
-  /** A test file the fixture's runner runs and the fixture's page does not link. */
+  /** A test file the fixture's runner runs and that declares nothing unless a case gives it text. */
   const EXTRA = "tests/unit/extra.test.ts";
-  const sdkEvidence = SDK_EVIDENCE as Record<string, string[]>;
 
   /**
-   * A repository the checker runs in, `files` added to it, each tracked by git: a page whose every row is Implemented
-   * and verified by `ALL` (and by the SDK's tests `SDK_EVIDENCE` names for it), `ALL` declaring every row, a runner
-   * whose `--list` answers `ALL` and `EXTRA`, a playwright config and a bundled list naming no package.
+   * A repository the checker runs in, `files` added to it, each tracked by git: a page whose every row is Implemented,
+   * `ALL` declaring every row, a runner whose `--list` answers `ALL` and `EXTRA`, a playwright config and a bundled
+   * list naming no package.
    */
   function fixture(files: Record<string, string> = {}): string {
     const root = mkdtempSync(path.join(tmpdir(), "security-check-cli-"));
     roots.push(root);
-    const rows = PROGRAMME_CONTROL_IDS.map((id) =>
-      row(
-        id,
-        "Implemented",
-        [`[\`all\`](../${ALL})`, ...(sdkEvidence[id] ?? []).map((url) => `[\`sdk\`](${url})`)].join(", "),
-        "-",
-      ),
-    );
     const tree: Record<string, string> = {
       ...plantedBundledList([]),
-      "docs/SECURITY.md": page(rows),
+      [POSTURE]: page(cleanRows()),
       "playwright.config.ts": PLAYWRIGHT_CONFIG,
       "tests/run-tests.ts": `if (process.argv.includes("--list")) console.log(${JSON.stringify(`${ALL}\n${EXTRA}`)});\n`,
-      [ALL]: `describe("control ${PROGRAMME_CONTROL_IDS.join(", ")}: all", () => {\n  test("t", () => {});\n});\n`,
+      [ALL]: `describe("control ${CONTROL_IDS.join(", ")}: all", () => {\n  test("t", () => {});\n});\n`,
       ...files,
     };
     for (const [file, text] of Object.entries(tree)) {
@@ -1267,22 +1052,40 @@ describe("runCheck", () => {
 
   /** A file that declares control 0.1 on a describe holding a test. */
   const DECLARES = 'describe("control 0.1: x", () => {\n  test("t", () => {});\n});\n';
+  /** A file that declares the retired control 3.9 on a describe holding a test. */
+  const DECLARES_RETIRED = 'describe("control 3.9: x", () => {\n  test("t", () => {});\n});\n';
 
   test("a repository in sync passes, read from the files git tracks", () => {
     expect(runCheck(fixture(), [])).toEqual({
       status: 0,
-      stdout: "OK: 66 controls, 1 declarations in 1 test files, 1 security tests accounted for\n",
+      stdout: `OK: ${CONTROL_IDS.length} controls, 1 declarations in 1 test files, 1 security tests accounted for\n`,
       stderr: "",
     });
   });
 
-  test("a declaration the page does not link fails the run", () => {
-    const result = runCheck(fixture({ [EXTRA]: DECLARES }), []);
+  test("a declaration of a retired id fails the run", () => {
+    const result = runCheck(fixture({ [EXTRA]: DECLARES_RETIRED }), []);
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain(
-      `ERROR: ${EXTRA}:1: declares control 0.1, but control 0.1's Verified by cell does not link ${EXTRA}\n`,
-    );
+    expect(result.stderr).toContain(`ERROR: ${EXTRA}:1: declares control 3.9, a retired id of ${POSTURE}\n`);
+  });
+
+  test("a page with no 'Retired ids:' line fails the run", () => {
+    const result = runCheck(fixture({ [POSTURE]: page(cleanRows(), null) }), []);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`ERROR: ${POSTURE}: no 'Retired ids:' line`);
+  });
+
+  test("a repository without the page is refused by name", () => {
+    const root = fixture();
+    rmSync(path.join(root, POSTURE));
+
+    expect(runCheck(root, [])).toEqual({
+      status: 1,
+      stdout: "",
+      stderr: `ERROR: ${POSTURE} not found in ${root}\n`,
+    });
   });
 
   test("a refusal of the reader fails the run", () => {
@@ -1325,12 +1128,12 @@ describe("runCheck", () => {
   test(
     "the CLI run on --root of a repository out of sync exits 1 and writes the violation to stderr",
     () => {
-      const result = Bun.spawnSync(["node", SCRIPT, "--root", fixture({ [EXTRA]: DECLARES })]);
+      const result = Bun.spawnSync(["node", SCRIPT, "--root", fixture({ [EXTRA]: DECLARES_RETIRED })]);
 
       expect(result.exitCode).toBe(1);
       expect(result.stdout.toString()).toBe("");
       expect(result.stderr.toString()).toContain(
-        `ERROR: ${EXTRA}:1: declares control 0.1, but control 0.1's Verified by cell does not link ${EXTRA}\n`,
+        `ERROR: ${EXTRA}:1: declares control 3.9, a retired id of ${POSTURE}\n`,
       );
     },
     CLI_TIMEOUT,
@@ -1377,10 +1180,10 @@ describe("runCheck", () => {
 describe("control 3.3: security-check CLI", () => {
   // This verifies control 3.3 ("This page is checked against the repository on every build"):
   // every other test above proves the RULES are right against synthetic fixtures, but 3.3 is a
-  // claim about docs/SECURITY.md itself, and only running the checker against the actual
+  // claim about docs/SECURITY_CONTROLS.md itself, and only running the checker against the actual
   // repository proves that claim.
   test(
-    "passes against the real docs/SECURITY.md and the real repository",
+    "passes against the real docs/SECURITY_CONTROLS.md and the real repository",
     () => {
       const result = Bun.spawnSync(["node", SCRIPT]);
 

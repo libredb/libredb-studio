@@ -1,5 +1,5 @@
 /**
- * The Kubernetes access review holds MCP and the agent off (docs/SECURITY.md, control 1.12): an MCP token and an agent
+ * The Kubernetes access review holds MCP and the agent off (docs/SECURITY_CONTROLS.md, control 1.12): an MCP token and an agent
  * run carry no groups record, so no review could decide which reviewed connections they open, and this version runs
  * neither while `KUBERNETES_ACCESS_REVIEW` is on, whatever LIBREDB_MCP_ENABLED, LIBREDB_AGENT_ENABLED and the AI
  * configuration say. The boot preflight refuses an environment that switches either on; this file proves that both

@@ -27,7 +27,7 @@ import {
  * The button a user presses: a connection that names Studio's own storage database, sent inline to the real routes.
  *
  * Studio's provider factory refuses such a connection before it opens the engine's session (FND-2 slice 3,
- * docs/SECURITY.md control 3.45), so Test Connection answers with the reserved sentence as it did when the provider
+ * docs/SECURITY_CONTROLS.md control 3.45), so Test Connection answers with the reserved sentence as it did when the provider
  * refused at connect. `@/lib/db` is not mocked: the routes reach the real factory. Only the session is: an administrator,
  * whom the engine's file-access posture lets open a file, unless a test names the user role, whose posture the engine's
  * record refuses: the factory answers that role the record's refusal before it reads the path the connection names, so

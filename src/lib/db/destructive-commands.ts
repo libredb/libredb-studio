@@ -27,6 +27,11 @@ import { rowRefusal, statedConsole, statementLanguageRow } from "@/lib/db/statem
  * reason every other by-database difference in this repo does: one row per engine,
  * read by one function, so the gate carries no type test of its own.
  *
+ * A statement the row refuses, or one over its size bound in UTF-8 bytes, is refused in the browser before the
+ * confirmation dialog on every path the editor takes, the embedded workspace's included; it reaches no route and no host
+ * callback and is not written to query history. `POST /api/db/query` answers 413 for a text over the bound, so a
+ * caller outside the editor meets it too.
+ *
  * Scope rule: a row names ONLY what its provider can really run. What each command or
  * operation DOES is taken from the engines' own command references; what can REACH the
  * engine is taken from the provider code.
