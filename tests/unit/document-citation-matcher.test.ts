@@ -143,6 +143,16 @@ describe("documentCitationFindings", () => {
       "missing-anchor https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#gone",
     ],
     [
+      "a missing anchor in a link to this repository's root, which shows README.md",
+      "https://github.com/libredb/libredb-studio#gone",
+      "missing-anchor https://github.com/libredb/libredb-studio#gone",
+    ],
+    [
+      "a missing anchor in a templated link to this repository's tree",
+      "[checks](https://github.com/${REPOSITORY}/blob/${VERSION}/docs/TOOLCHAIN.md#gone).",
+      "missing-anchor https://github.com/${REPOSITORY}/blob/${VERSION}/docs/TOOLCHAIN.md#gone",
+    ],
+    [
       "a malformed percent escape in an anchor",
       "https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
       "missing-anchor https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
@@ -191,6 +201,12 @@ describe("documentCitationFindings", () => {
       "https://github.com/libredb/libredb-studio/blob/0.9.28/docs/TOOLCHAIN.md#gone",
     ],
     ["a link to another repository", "https://github.com/libredb/other/blob/main/docs/TOOLCHAIN.md#gone"],
+    ["an anchor of this repository's root", "https://github.com/libredb/libredb-studio#studio"],
+    ["GitHub's own readme anchor of this repository's root", "https://github.com/libredb/libredb-studio#readme"],
+    ["an anchor of a templated link", "https://github.com/${REPOSITORY}/tree/${REF}/docs/TOOLCHAIN.md#toolchain"],
+    ["a templated repository root", "https://github.com/${REPOSITORY}#gone"],
+    ["a repository whose name only starts with this one's", "https://github.com/libredb/libredb-studio-plugins#gone"],
+    ["an issue reference", "fixed in libredb/libredb-studio#1"],
     [
       "a link to a file this repository does not track",
       "https://github.com/libredb/libredb-studio/blob/main/docs/GONE.md#gone",
@@ -204,9 +220,15 @@ describe("documentCitationFindings", () => {
     expect(found("`../README.md#studio`", "docs/x.md")).toEqual([]);
   });
 
-  test("leaves a link to this repository's main branch in a Markdown file to the link test", () => {
-    const link = "[x](https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#gone)";
-    expect(found(link, "docs/x.md")).toEqual([]);
+  test("reads a link to this repository's main branch in a Markdown file too, bare, autolinked, fenced or linked", () => {
+    const url = "https://github.com/libredb/libredb-studio/blob/main/docs/TOOLCHAIN.md#gone";
+    const text = `see ${url} or <${url}>\n\n\`\`\`\n${url}\n\`\`\`\n[x](${url})`;
+    expect(found(text, "docs/x.md")).toEqual([
+      `missing-anchor ${url}`,
+      `missing-anchor ${url}`,
+      `missing-anchor ${url}`,
+      `missing-anchor ${url}`,
+    ]);
     expect(found("see docs/TOOLCHAIN.md#gone", "docs/x.md")).toEqual(["missing-anchor docs/TOOLCHAIN.md#gone"]);
   });
 });

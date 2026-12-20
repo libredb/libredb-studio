@@ -16,10 +16,15 @@
  *
  * An anchor cited directly after a document path (`docs/<name>.md#<anchor>`) is an anchor of that document, as
  * `tests/helpers/markdown-anchors.ts` computes GitHub's, percent-decoded and compared as written. So is the anchor of
- * a link to this repository's main branch (`https://github.com/libredb/libredb-studio/blob/main/<path>.md#<anchor>`,
- * or `tree/main`) in a file that is not Markdown, since chart templates, schema descriptions and runtime strings link
- * that way; in Markdown that link is `tests/unit/doc-links.test.ts`'s, and a link whose path names no tracked file
- * is that test's or nobody's. An anchor that does not decode is a finding too.
+ * a URL into this repository's tree in any file, Markdown included, linked or not: a Markdown document on main
+ * (`https://github.com/libredb/libredb-studio/blob/main/<path>.md#<anchor>`, or `tree/main`), the repository's root
+ * (`https://github.com/libredb/libredb-studio#<anchor>`, an anchor of README.md, which GitHub shows there, except
+ * `#readme`, GitHub's own), and a Markdown document under a templated repository and ref
+ * (`https://github.com/${REPOSITORY}/blob/${VERSION}/<path>.md#<anchor>`, as a release workflow prints it), read
+ * against the tree as it stands, since the release it names is cut from it. A Markdown link of that form is
+ * `tests/unit/doc-links.test.ts`'s too, so a broken one fails both tests, as a broken relative link
+ * `docs/<name>.md#<anchor>` already does; a URL whose path names no tracked file is that test's or nobody's. An
+ * anchor that does not decode is a finding too.
  *
  * The provider contract has no clause ids: it is numbered by its own sections and says where each rule lives, so a
  * clause id (`C-n`, `M-n`, `S-n`, `E-n`, `V-n`) names nothing and the rule its sentence states is written out.
@@ -94,9 +99,13 @@ const TITLE_AFTER = /^`?(?:,\s*|\s*\(\s*)"([^"\n]+)"/;
 /** An anchor directly after a document path: `#`, then letters, marks, numbers, `_`, `-` and `%` (escapes). */
 const ANCHOR_AFTER = /^#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/u;
 
-/** A link to a Markdown document on this repository's main branch, with its anchor. */
+/**
+ * A link to this repository's tree, with its anchor: the root (group 1 unset, README.md), a Markdown document on
+ * main (group 1), or a Markdown document under a templated repository and ref, `${REPOSITORY}/blob/${VERSION}/`
+ * (group 2).
+ */
 const MAIN_BRANCH_ANCHOR =
-  /https:\/\/github\.com\/libredb\/libredb-studio\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md)#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/gu;
+  /https:\/\/github\.com\/(?:libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md))?|\$\{\w+\}\/(?:blob|tree)\/(?:main|\$\{\w+\})\/([^\s#?"'`<>()]+\.md))#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/gu;
 
 /** The anchor as written, percent-decoded; null when it does not decode. */
 function decodedAnchor(anchor: string): string | null {
@@ -179,7 +188,6 @@ export function documentCitationFindings(
 ): DocumentCitationFinding[] {
   if (!citationScope(path) || !readsText(source)) return [];
   const found: DocumentCitationFinding[] = [];
-  const markdown = path.endsWith(".md");
   const hasAnchor = (document: string, anchor: string): boolean => {
     const decoded = decodedAnchor(anchor);
     return decoded !== null && context.anchors(document).has(decoded);
@@ -201,12 +209,13 @@ export function documentCitationFindings(
       const anchor = ANCHOR_AFTER.exec(after);
       if (anchor !== null && !hasAnchor(document, anchor[1])) add("missing-anchor", `${cited}#${anchor[1]}`);
     }
-    if (!markdown) {
-      for (const match of text.matchAll(MAIN_BRANCH_ANCHOR)) {
-        const document = decodedAnchor(match[1]);
-        if (document !== null && context.tracked.has(document) && !hasAnchor(document, match[2]))
-          add("missing-anchor", match[0]);
-      }
+    for (const match of text.matchAll(MAIN_BRANCH_ANCHOR)) {
+      const [whole, main, templated, anchor] = match;
+      const root = main === undefined && templated === undefined;
+      const document = root ? "README.md" : decodedAnchor(main ?? templated);
+      if (root && anchor === "readme") continue;
+      if (document !== null && context.tracked.has(document) && !hasAnchor(document, anchor))
+        add("missing-anchor", whole);
     }
     for (const match of text.matchAll(CLAUSE_ID)) add("clause-id", match[0]);
   });

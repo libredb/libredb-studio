@@ -26,7 +26,9 @@
  *
  * A link to this repository's main branch, `https://github.com/libredb/libredb-studio/blob/main/<path>` or
  * `.../tree/main/<path>`, is read by the same link reader and names a path in the same tree: it loses its anchor and
- * query, is percent-decoded and resolves against the root. A bare URL that is not a link target is not read.
+ * query, is percent-decoded and resolves against the root. The repository's root URL names the root, and its anchor
+ * names one of README.md, which GitHub shows there, except `#readme`, GitHub's own anchor of that section. A bare URL
+ * that is not a link target is not read here; `tests/helpers/document-citation.ts` reads its anchor.
  *
  * A link's `#anchor` names an anchor of its document, as `tests/helpers/markdown-anchors.ts` computes GitHub's: an
  * anchor alone against its own file, a relative target or a link to this repository's main branch against the
@@ -128,14 +130,17 @@ function resolvesIn(tracked: readonly string[]): (file: string, target: string) 
   };
 }
 
-const MAIN_BRANCH = /^https:\/\/github\.com\/libredb\/libredb-studio\/(?:blob|tree)\/main\/([^#?]*)/;
+const MAIN_BRANCH = /^https:\/\/github\.com\/libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^#?]*)|\/?(?=[#?]|$))/;
 
-/** The repository path a link to this repository's main branch names, decoded; null for any other target. */
+/**
+ * The repository path a link to this repository's main branch names, decoded, and the empty path for the
+ * repository's root; null for any other target.
+ */
 function mainBranchPath(file: string, link: Link): string | null {
   const match = MAIN_BRANCH.exec(link.target);
   if (match === null) return null;
   try {
-    return decodeURIComponent(match[1]);
+    return decodeURIComponent(match[1] ?? "");
   } catch {
     throw new Error(`${file}: line ${link.line} ${link.target} holds a malformed percent escape`);
   }
@@ -180,6 +185,8 @@ function linkAnchor(
   if (anchor === null) return null;
   if (link.target.startsWith("#")) return { document: file, anchor };
   const main = mainBranchPath(file, link);
+  if (main === "")
+    return anchor !== "readme" && tracked.includes("README.md") ? { document: "README.md", anchor } : null;
   const target = main === null ? relativePath(file, link) : `/${main}`;
   if (target === null) return null;
   const document = resolvedPath(file, target);
@@ -327,8 +334,12 @@ describe("the link reader finds each link form and nothing else", () => {
 });
 
 describe("a link to this repository's main branch", () => {
-  test("names the path after main, without its anchor or query and decoded; any other URL names none", () => {
+  test("names the path after main, without its anchor or query and decoded, and the root as an empty path; any other URL names none", () => {
     const at = (target: string) => mainBranchPath("x.md", { line: 1, target });
+    expect(at("https://github.com/libredb/libredb-studio#one-click-deploy")).toBe("");
+    expect(at("https://github.com/libredb/libredb-studio/")).toBe("");
+    expect(at("https://github.com/libredb/libredb-studio/issues")).toBeNull();
+    expect(at("https://github.com/libredb/libredb-studio-plugins#part")).toBeNull();
     expect(at("https://github.com/libredb/libredb-studio/blob/main/docs/A%20B.md#part")).toBe("docs/A B.md");
     expect(at("https://github.com/libredb/libredb-studio/tree/main/deploy/koyeb?x=1")).toBe("deploy/koyeb");
     expect(at("https://github.com/libredb/libredb-studio/blob/0.9.28/docs/A.md")).toBeNull();
@@ -374,17 +385,20 @@ describe("a link's anchor", () => {
   const base = "https://github.com/libredb/libredb-studio";
 
   test("names its own file alone, a tracked Markdown file relative or on this repository's main branch, decoded", () => {
-    const tracked = ["docs/a.md", "docs/b.md", "src/x.ts"];
+    const tracked = ["README.md", "docs/a.md", "docs/b.md", "src/x.ts"];
     const at = (target: string) => linkAnchor("docs/a.md", { line: 1, target }, tracked);
     expect(at("#part")).toEqual({ document: "docs/a.md", anchor: "part" });
+    expect(at(`${base}#one-click-deploy`)).toEqual({ document: "README.md", anchor: "one-click-deploy" });
     expect(at("b.md#part-two")).toEqual({ document: "docs/b.md", anchor: "part-two" });
     expect(at("./b.md?plain=1#part")).toEqual({ document: "docs/b.md", anchor: "part" });
     expect(at(`${base}/blob/main/docs/b.md#%E5%BF%AB%E9%80%9F`)).toEqual({ document: "docs/b.md", anchor: "快速" });
   });
 
-  test("names nothing for no anchor, an empty one, a non-Markdown file, an untracked file or any other URL", () => {
-    const tracked = ["docs/a.md", "src/x.ts"];
+  test("names nothing for no anchor, an empty one, GitHub's own readme anchor, a non-Markdown file, an untracked file or any other URL", () => {
+    const tracked = ["README.md", "docs/a.md", "src/x.ts"];
     const at = (target: string) => linkAnchor("docs/a.md", { line: 1, target }, tracked);
+    expect(at(`${base}#readme`)).toBeNull();
+    expect(linkAnchor("docs/a.md", { line: 1, target: `${base}#part` }, ["docs/a.md"])).toBeNull();
     expect(at("b.md")).toBeNull();
     expect(at("#")).toBeNull();
     expect(at("../src/x.ts#L10")).toBeNull();

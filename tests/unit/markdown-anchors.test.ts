@@ -59,23 +59,23 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
       "optional-variables-add-via--new-variable-and-mark-optional",
     ],
     [
-      "CJK with a full-width question mark (README_zh.md)",
+      "CJK with a full-width question mark (docs/i18n/README.zh-CN.md)",
       "### 为什么选择 LibreDB Studio？",
       "为什么选择-libredb-studio",
     ],
     [
-      "CJK with full-width parentheses around a code span (README_zh.md)",
+      "CJK with full-width parentheses around a code span (docs/i18n/README.zh-CN.md)",
       "### 嵌入到你自己的应用中（`@libredb/studio`）",
       "嵌入到你自己的应用中libredbstudio",
     ],
-    ["Hangul (README_ko.md)", "### LibreDB Studio가 필요한 이유", "libredb-studio가-필요한-이유"],
+    ["Hangul (docs/i18n/README.ko.md)", "### LibreDB Studio가 필요한 이유", "libredb-studio가-필요한-이유"],
     [
-      "RTL text inside an HTML span (README_ur.md)",
+      "RTL text inside an HTML span (docs/i18n/README.ur.md)",
       '## <span dir="rtl">ایک اور database tool کیوں؟</span>',
       "ایک-اور-database-tool-کیوں",
     ],
     [
-      "nested HTML spans (README_ur.md)",
+      "nested HTML spans (docs/i18n/README.ur.md)",
       '### <span dir="rtl"><span dir="ltr">Database agent (read-only)</span></span>',
       "database-agent-read-only",
     ],
@@ -103,13 +103,21 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
     ]);
   });
 
-  test("a suffix that collides with a literal heading is passed over, as github-slugger does", () => {
+  test("a suffix that collides with a literal heading is passed over, as many times as it takes, as github-slugger does", () => {
+    expect(headingAnchors("x.md", "# Foo-1\n# Foo\n# Foo")).toEqual(["foo-1", "foo", "foo-2"]);
     expect(headingAnchors("x.md", "# Foo\n# Foo\n# Foo-1\n# Foo")).toEqual(["foo", "foo-1", "foo-1-1", "foo-2"]);
   });
 
   test("the slug keeps letters, marks, numbers, connector punctuation and hyphens, and does not collapse hyphens", () => {
     expect(githubSlug("A  -- B_c ¿Ñ? 9")).toBe("a-----b_c-ñ-9");
     expect(githubSlug("नमस्ते")).toBe("नमस्ते");
+  });
+
+  test("the slug keeps an alphabetic symbol and a letter number, and drops any other number that is not a digit", () => {
+    expect(githubSlug("x² + y²")).toBe("x--y");
+    expect(githubSlug("H₂O")).toBe("ho");
+    expect(githubSlug("½ cup")).toBe("-cup");
+    expect(githubSlug("Ⓐ and Ⅳ")).toBe("ⓐ-and-ⅳ");
   });
 });
 
@@ -126,6 +134,25 @@ describe("headingTexts", () => {
     ["an entity inside a code span, kept as written", "## `&lt;`", "&lt;"],
     ["an HTML tag and a comment", "## a <sup>2</sup><!-- note --> b", "a 2 b"],
     ["an autolink", "## <https://example.com>", "https://example.com"],
+    ["a hex entity", "## a &#x2014; b &#X41;", "a \u2014 b A"],
+    ["a NUL or out-of-range numeric entity as the replacement character", "## a&#0;b&#1114112;", "a\ufffdb\ufffd"],
+    ["an entity that stands for a delimiter, kept as text", "## &#42;a&#42;", "*a*"],
+    ["an escaped delimiter, kept as text", "## \\*a\\* \\_b\\_", "*a* _b_"],
+    ["a delimiter inside a code span, kept as text", "## `*a*` `_b_`", "*a* _b_"],
+    ["a code span padded by one space on each side, unpadded", "## ` a ` `  b  `", "a  b "],
+    ["a code span of spaces only, kept as written", "## x`  `y", "x  y"],
+    ["a backtick run that closes nothing, as text", "## a ` b", "a ` b"],
+    ["an intraword underscore pair", "## snake_case_name", "snake_case_name"],
+    ["an intraword underscore that cannot open", "## a_b c_", "a_b c_"],
+    ["an intraword underscore that cannot close", "## _a b_c", "_a b_c"],
+    ["strikethrough runs of different length, which do not pair", "## ~~a~ b", "~~a~ b"],
+    ["delimiters of different kinds, which do not pair", "## *a_ b", "*a_ b"],
+    ["an escaped bracket in a link's text", "## [a\\]b](x.md) c", "a]b c"],
+    ["a bracket pair nested in a link's text", "## [a [b] c](x.md) d", "a [b] c d"],
+    ["an HTML heading's tags and comment, dropped", "<h2><b>a</b><!-- x --> c</h2>", "a c"],
+    ["an HTML heading's entities, resolved", "<h2>a &amp; b &#x41;</h2>", "a & b A"],
+    ["an HTML heading written in upper case", "<H2>Title</H2>", "Title"],
+    ["a no-break space around the content, kept as CommonMark keeps it", "## \u00a0a\u00a0", "\u00a0a\u00a0"],
   ])("renders %s", (_name, source, text) => {
     expect(headingTexts("x.md", source)).toEqual([text]);
   });
@@ -134,14 +161,52 @@ describe("headingTexts", () => {
     ["a fenced line", "```md\n# Not a heading\n```"],
     ["a line indented four spaces", "    # Not a heading"],
     ["a hash with no space after it", "#Not a heading"],
-    ["a line inside a fence indented in a list item", "1. item\n\n        ~~~\n        # Not a heading\n        ~~~"],
+    ["a line inside a tilde fence of a list item", "1. item\n\n   ~~~\n   # Not a heading\n   ~~~"],
+    ["a fence that a fence of the other character does not close", "```\n~~~\n# Not a heading\n```"],
+    ["a fence that a shorter run does not close", "````\n```\n# Not a heading\n````"],
+    ["a fence that a run with text after it does not close", "```\n``` x\n# Not a heading\n```"],
+    ["seven marks", "####### Not a heading"],
     ["a line inside an HTML comment block", "<!--\n# Not a heading\n-->"],
+    ["the line that closes an HTML comment", "<!--\n# Not a heading -->"],
+    ["a line inside an HTML block opened by a block-level tag", "<div>\n## Not a heading\n</div>"],
+    ["an upper-case block-level tag with attributes", "<DETAILS open>\n# Not a heading"],
+    ["YAML front matter", "---\nname: x\n# a comment\n---"],
+    ["a seventh-level HTML heading", "<h7>Not a heading</h7>"],
   ])("reads no heading in %s", (_name, source) => {
     expect(headingTexts("x.md", source)).toEqual([]);
   });
 
   test("a backtick line whose info string holds a backtick opens no fence, and a CRLF text reads as LF", () => {
     expect(headingTexts("x.md", "```a`b\n# One\r\n# Two\r\n")).toEqual(["One", "Two"]);
+  });
+
+  test("an HTML block ends at a blank line, and front matter ends at its closing line", () => {
+    expect(headingTexts("x.md", "<div>\n# Not a heading\n\n# One\n</div>")).toEqual(["One"]);
+    expect(headingTexts("x.md", "<divider>\n# One")).toEqual(["One"]);
+    expect(headingTexts("x.md", "---\n# a: x\n...\n# One\n---\n# Two")).toEqual(["One", "Two"]);
+    expect(headingTexts("x.md", "\n---\n# One\n---")).toEqual(["One"]);
+  });
+
+  test("a fence inside an HTML block is HTML text, and does not open", () => {
+    expect(headingTexts("x.md", "<div>\n```\n\n# One")).toEqual(["One"]);
+  });
+
+  test("an unclosed front matter block is refused by file", () => {
+    expect(() => headingTexts("x.md", "---\nname: x\n# a comment\n")).toThrow(
+      "x.md: the front matter opened on line 1 is never closed",
+    );
+  });
+
+  test("an unclosed HTML comment is refused by file and the line it opened on", () => {
+    expect(() => headingTexts("x.md", "# One\ntext <!-- note\n# Two\n")).toThrow(
+      "x.md: the HTML comment opened on line 2 is never closed",
+    );
+  });
+
+  test("a named entity ENTITIES does not hold is refused by file and line", () => {
+    expect(() => headingTexts("x.md", "\n## a &bogus; b")).toThrow(
+      "x.md: line 2 holds the entity &bogus;, which ENTITIES does not name",
+    );
   });
 
   test("an unclosed code fence is refused by file and the line it opened on", () => {
@@ -159,12 +224,29 @@ describe("headingTexts", () => {
 
 describe("explicitAnchors and markdownAnchors", () => {
   test("reads a name or id attribute of an HTML tag outside code", () => {
-    const source = '<a name="install"></a>\n<div id=\'top\' class="x">\n`<a id="in-code">`\n```\n<a id="fenced">\n```';
+    const source =
+      '<a name="install"></a>\n<div id=\'top\' class="x">\n\n`<a id="in-code">`\n```\n<a id="fenced">\n```';
     expect(explicitAnchors("x.md", source)).toEqual(["install", "top"]);
   });
 
-  test("leaves out an attribute inside an HTML comment", () => {
+  test("leaves out an attribute inside an HTML comment, and reads one after the comment closes", () => {
     expect(explicitAnchors("x.md", '<!-- <a name="gone"></a> -->\n<!--\n<a id="gone-too">\n-->')).toEqual([]);
+    expect(explicitAnchors("x.md", '<!-- <a id="gone"> --> <a id="one">\n<!--\nx\n--> <a id="two">')).toEqual([
+      "one",
+      "two",
+    ]);
+    expect(explicitAnchors("x.md", '<a id="one"> <!-- <a id="gone">\n-->')).toEqual(["one"]);
+  });
+
+  test("reads an attribute named id or name, not one that ends in it, and not one in upper case", () => {
+    expect(explicitAnchors("x.md", '<a data-id="no" data-name="no" ID="no" id="yes">')).toEqual(["yes"]);
+  });
+
+  test("reads an attribute inside an HTML block and leaves out one in front matter", () => {
+    expect(explicitAnchors("x.md", '---\nx: <a id="no">\n---\n<div id="top">\n<a name="in-block">')).toEqual([
+      "top",
+      "in-block",
+    ]);
   });
 
   test("holds every heading anchor and every explicit anchor", () => {
