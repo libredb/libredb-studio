@@ -23,6 +23,12 @@ export const MCP_CONNECTIONS_UNREADABLE_TEXT =
   "The connection configuration could not be read, so no connection is available. The server log names the cause.";
 
 /**
+ * The read that made a listing MCP_CONNECTIONS_UNREADABLE (`unreadableSource`): the operator's seed connection file, or
+ * the connections the caller keeps in Studio's storage.
+ */
+export type McpUnreadableSource = "seed-file" | "own-connections";
+
+/**
  * A user's own stored connection ticked Expose to MCP clients (#3632), listed to its owner's tokens under its `own:` id,
  * with no member only the operator's seed file grants.
  */
@@ -58,7 +64,7 @@ export function mcpConnectionName(connection: McpListedConnection): string {
  * and `statementTargetWithinCall`).
  *
  * A seed file that cannot be loaded answers MCP_CONNECTIONS_UNREADABLE, which every tool turns
- * into its own explicit error.
+ * into its own explicit error; `unreadableSource` names the read that failed.
  *
  * While Agent, Plan and MCP may use a user's own connections (`ownConnectionsStore`), the caller's stored connections
  * ticked Expose to MCP clients are listed after the seeds under their `own:` ids (#3632), read once per request with the
@@ -200,6 +206,7 @@ export function mcpTextScrub(connection: McpListedConnection): ProviderTextScrub
 
 export class McpConnectionContext {
   private visible: Promise<readonly McpListedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> | null = null;
+  private failedRead: McpUnreadableSource | null = null;
   /** The refusal each own connection that failed the stored resolve's checks was listed with, keyed by its listing. */
   private readonly refusals = new Map<OwnMcpConnection, string>();
   /**
@@ -215,6 +222,12 @@ export class McpConnectionContext {
   visibleConnections(): Promise<readonly McpListedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> {
     this.visible ??= this.load();
     return this.visible;
+  }
+
+  /** The read that made this caller's listing MCP_CONNECTIONS_UNREADABLE, or null when the listing was read. */
+  async unreadableSource(): Promise<McpUnreadableSource | null> {
+    await this.visibleConnections();
+    return this.failedRead;
   }
 
   async resolve(connectionId: string): Promise<McpListedConnection | null | typeof MCP_CONNECTIONS_UNREADABLE> {
@@ -313,12 +326,22 @@ export class McpConnectionContext {
    * the server could not tell.
    */
   private async load(): Promise<readonly McpListedConnection[] | typeof MCP_CONNECTIONS_UNREADABLE> {
+    let seeds: readonly ManagedConnection[];
     try {
       const connections = await getManagedConnections(seedRolesOf(this.caller));
-      const seeds = connections.filter((connection) => connection.mcp === true);
-      return [...seeds, ...(await this.ownTicked())];
+      seeds = connections.filter((connection) => connection.mcp === true);
     } catch (error) {
       logger.error("Could not load managed connections for MCP", redactError(error), { route: "/api/mcp" });
+      this.failedRead = "seed-file";
+      return MCP_CONNECTIONS_UNREADABLE;
+    }
+    try {
+      return [...seeds, ...(await this.ownTicked())];
+    } catch (error) {
+      logger.error("Could not read the caller's own stored connections for MCP", redactError(error), {
+        route: "/api/mcp",
+      });
+      this.failedRead = "own-connections";
       return MCP_CONNECTIONS_UNREADABLE;
     }
   }

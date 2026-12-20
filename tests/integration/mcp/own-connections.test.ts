@@ -332,7 +332,13 @@ describe("a listing that never empties in silence", () => {
     } as never);
     const error = spyOn(logger, "error").mockImplementation(() => {});
     try {
-      expect(await context(ada).visibleConnections()).toBe(MCP_CONNECTIONS_UNREADABLE);
+      const unreadable = context(ada);
+      expect(await unreadable.visibleConnections()).toBe(MCP_CONNECTIONS_UNREADABLE);
+      expect(await unreadable.unreadableSource()).toBe("own-connections");
+      expect(error.mock.calls.map(([message]) => message)).toContain(
+        "Could not read the caller's own stored connections for MCP",
+      );
+      expect(error.mock.calls.map(([message]) => message)).not.toContain("Could not load managed connections for MCP");
       expect(await context(ada).reachableTypes()).toBe(MCP_CONNECTIONS_UNREADABLE);
     } finally {
       opened.mockRestore();

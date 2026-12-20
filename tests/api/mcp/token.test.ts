@@ -45,6 +45,8 @@ const NOT_ISSUED = "MCP tokens cannot be issued on this server";
 const AUDIT_FAILED = "The token was not issued because its audit record could not be written.";
 const SEED_UNREADABLE =
   "The seed connection file could not be read, so the connections an MCP token reaches are unknown; the server log names the cause";
+const OWN_UNREADABLE =
+  "The connections you keep in Studio's storage could not be read, so the connections an MCP token reaches are unknown; the server log names the cause";
 let restoreChannel: () => void = () => {};
 
 async function signIn(username: string, role: "admin" | "user", claims: Partial<UserPayload> = {}): Promise<void> {
@@ -222,6 +224,27 @@ describe("GET /api/mcp/token", () => {
 
       expect((await (await GET()).json()).visibleConnections).toBe(1);
     });
+
+    test("a store that cannot be read is named as the read that failed, never the seed file", async () => {
+      await storeBobs();
+      await signIn("bob", "user", { sessionVersion: 1 });
+      const store = (await getStorageProvider())!;
+      const read = spyOn(store, "readConnections").mockRejectedValue(new Error("the disk at /var/data is gone"));
+      const errorLog = spyOn(logger, "error").mockImplementation(() => {});
+      try {
+        const body = await (await GET()).json();
+        expect(body.visibleConnections).toBeNull();
+        expect(body.problems).toContain(OWN_UNREADABLE);
+        expect(body.problems).not.toContain(SEED_UNREADABLE);
+        expect(JSON.stringify(body)).not.toContain("/var/data");
+        expect(errorLog.mock.calls.map(([message]) => message)).toContain(
+          "Could not read the caller's own stored connections for MCP",
+        );
+      } finally {
+        read.mockRestore();
+        errorLog.mockRestore();
+      }
+    });
   });
 
   test("names everything enabling it needs when it is off", async () => {
@@ -252,6 +275,8 @@ describe("GET /api/mcp/token", () => {
       const body = await (await GET()).json();
       expect(body.visibleConnections).toBeNull();
       expect(body.problems).toContain(SEED_UNREADABLE);
+      expect(body.problems).not.toContain(OWN_UNREADABLE);
+      expect(errorLog.mock.calls.map(([message]) => message)).toEqual(["Could not load managed connections for MCP"]);
     } finally {
       errorLog.mockRestore();
     }

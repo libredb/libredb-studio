@@ -113,6 +113,7 @@ describe("the seed file", () => {
     seedShop();
 
     expect(await visibleIds(context)).toEqual(["seed:shop"]);
+    expect(await context.unreadableSource()).toBeNull();
   });
 
   test("is read once per context, so one request sees one list", async () => {
@@ -135,6 +136,7 @@ describe("the seed file", () => {
       const context = new McpConnectionContext(alice);
       expect(await context.visibleConnections()).toBe(MCP_CONNECTIONS_UNREADABLE);
       expect(await context.resolve("seed:shop")).toBe(MCP_CONNECTIONS_UNREADABLE);
+      expect(await context.unreadableSource()).toBe("seed-file");
       expect(errorLog.mock.calls.map(([message]) => message)).toEqual(["Could not load managed connections for MCP"]);
     } finally {
       errorLog.mockRestore();
