@@ -2,10 +2,9 @@
 #
 # One entry per place users can obtain LibreDB Studio. Human-maintained:
 # scripts/distribution-check.mjs READS this file and reports drift against
-# package.json - it never writes version numbers into it. Schema, tier and
-# SLA definitions, and maintenance rules (including when to update
-# last_bump_pr) live in docs/DISTRIBUTION.md ("Channel inventory and drift
-# check").
+# package.json - it never writes version numbers into it. Tiers, pins,
+# probes and maintenance rules (including when to update last_bump_pr) live
+# in distribution/README.md ("Channel inventory and drift check").
 #
 # Field summary:
 #   id/name/status/tier       identity; status: live | pending | deprecated
@@ -16,12 +15,12 @@
 #                             package-manager | os-package | one-click-template |
 #                             paas-template | deploy-button | operator-catalog |
 #                             partner-catalog | curated-catalog | marketplace
-#   category                  business bucket for docs/CHANNELS.md:
+#   category                  business bucket for distribution/CHANNELS.md:
 #                             registries-releases | containers | kubernetes-operators |
 #                             package-managers | os-desktop | paas-catalogs |
 #                             deploy-recipes | cloud-marketplaces
 #   platforms                 REQUIRED, non-empty list. Rendered and counted in
-#                             this canonical order in docs/CHANNELS.md:
+#                             this canonical order in distribution/CHANNELS.md:
 #                             linux | macos | windows | container | kubernetes | cloud
 #   runtime                   REQUIRED. Who provides the Node.js the server runs
 #                             on, which is what decides whether raising
@@ -37,7 +36,7 @@
 #                             Not derivable from `kind`: deb/rpm are os-package
 #                             and bundle a private Node, npm is package-registry
 #                             and does not.
-#   short_name                optional; the display name docs/CHANNELS.md uses when
+#   short_name                optional; the display name distribution/CHANNELS.md uses when
 #                             `name` is too long to scan. Falls back to `name`.
 #   update.method             ci_publish | commit | upstream_pr | manual_ui
 #   update.sla                every_release | minor_plus | major_only | on_demand
@@ -71,7 +70,7 @@
 #   links                     tracking_issue / first_pr / last_bump_pr (nullable
 #                             until the first post-listing bump) / catalog /
 #                             upstream_repo / docs / get (user-facing "where do I
-#                             get it"; docs/CHANNELS.md resolves it as
+#                             get it"; distribution/CHANNELS.md resolves it as
 #                             get > catalog > upstream_repo, except a deprecated
 #                             channel renders no link at all, whatever these
 #                             fields hold)
@@ -425,7 +424,7 @@ channels:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/218
       first_pr: https://github.com/libredb/libredb-studio/pull/219
       get: https://github.com/libredb/libredb-studio/blob/main/fly.toml
-      docs: docs/FLY.md
+      docs: docs/DISTRIBUTION.md
     pin:
       strategy: local_file
       files:
@@ -1118,6 +1117,12 @@ channels:
       # live in a private Artifact Registry, so there is no public file to read a
       # version out of. It is checked by hand against the portal.
       strategy: none
+      note: Google requires a Terraform Kubernetes app's chart and image tags to share a
+        MAJOR.MINOR, which the repository's chart version and the application version do
+        not, so the published copy is packaged with a version of its own at submission
+        (`helm package --version <n> --app-version <n>`), leaving the repository's chart
+        untouched. The chart and the image are served from a private Artifact Registry
+        under the `libredb-public` project.
 
   - id: azure-marketplace
     name: Microsoft Azure Marketplace

@@ -1450,7 +1450,7 @@ describe("CLI (probes against a local registry/store/catalog)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Coverage matrix for users, developers and buyers (docs/CHANNELS.md)
+// Coverage matrix (distribution/CHANNELS.md)
 // ---------------------------------------------------------------------------
 
 const MATRIX_FIXTURE = `channels:
@@ -1511,10 +1511,11 @@ describe("humanizeSla / docsHref", () => {
     expect(humanizeSla("custom")).toBe("custom");
   });
 
-  test("docsHref rewrites paths relative to docs/CHANNELS.md", () => {
-    expect(docsHref(undefined)).toBe("DISTRIBUTION.md");
-    expect(docsHref("docs/HELM_CHART.md")).toBe("HELM_CHART.md");
+  test("docsHref rewrites paths relative to distribution/CHANNELS.md", () => {
+    expect(docsHref(undefined)).toBe("../docs/DISTRIBUTION.md");
+    expect(docsHref("docs/HELM_CHART.md")).toBe("../docs/HELM_CHART.md");
     expect(docsHref("desktop/README.md")).toBe("../desktop/README.md");
+    expect(docsHref("distribution/README.md")).toBe("README.md");
   });
 });
 
@@ -1578,8 +1579,8 @@ describe("matrix cell helpers", () => {
   });
 
   test("guideLabel strips the relative prefix", () => {
-    expect(guideLabel("DISTRIBUTION.md")).toBe("DISTRIBUTION.md");
-    expect(guideLabel("HELM_CHART.md")).toBe("HELM_CHART.md");
+    expect(guideLabel("../docs/DISTRIBUTION.md")).toBe("docs/DISTRIBUTION.md");
+    expect(guideLabel("README.md")).toBe("README.md");
     expect(guideLabel("../deploy/railway/PUBLISH.md")).toBe("deploy/railway/PUBLISH.md");
   });
 });
@@ -1613,11 +1614,11 @@ describe("renderScorecard / renderChannelMatrix", () => {
     expect(table).toContain("| Channel | Category | Platform | Status | Updates | Guide |");
     expect(table).toContain(
       "| [npm package](https://www.npmjs.com/package/@libredb/studio) | Registries & releases | " +
-        "Linux, macOS, Windows | live | Automated, every release | [DISTRIBUTION.md](DISTRIBUTION.md) |",
+        "Linux, macOS, Windows | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |",
     );
     expect(table).toContain(
       "| Chocolatey | Package managers | Windows | pending | Automated (paused), every release | " +
-        "[DISTRIBUTION.md](DISTRIBUTION.md) |",
+        "[docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |",
     );
     expect(table).toContain(
       "| Flathub | Package managers | Linux | deprecated | — | " +
@@ -1794,10 +1795,9 @@ describe("CLI --matrix", () => {
     const root = mkdtempSync(join(tmpdir(), "dist-matrix-"));
     fixtureRoots.push(root);
     mkdirSync(join(root, "distribution"), { recursive: true });
-    mkdirSync(join(root, "docs"), { recursive: true });
     writeFileSync(join(root, "distribution/channels.yaml"), MATRIX_FIXTURE);
     writeFileSync(
-      join(root, "docs/CHANNELS.md"),
+      join(root, "distribution/CHANNELS.md"),
       `# Channels\n\n<!-- BEGIN:CHANNEL-SCORECARD -->\n\n<!-- END:CHANNEL-SCORECARD -->\n\n<!-- BEGIN:CHANNEL-TABLE -->\n\n<!-- END:CHANNEL-TABLE -->\n`,
     );
     return root;
@@ -1810,11 +1810,11 @@ describe("CLI --matrix", () => {
       stderr: "pipe",
     });
     expect(result.exitCode).toBe(0);
-    const doc = readFileSync(join(root, "docs/CHANNELS.md"), "utf8");
+    const doc = readFileSync(join(root, "distribution/CHANNELS.md"), "utf8");
     expect(doc).toContain("**3 channels · 1 live · 1 pending · 1 deprecated**");
     expect(doc).toContain(
       "| [npm package](https://www.npmjs.com/package/@libredb/studio) | Registries & releases | " +
-        "Linux, macOS, Windows | live | Automated, every release | [DISTRIBUTION.md](DISTRIBUTION.md) |",
+        "Linux, macOS, Windows | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |",
     );
   });
 
@@ -1831,8 +1831,8 @@ describe("CLI --matrix", () => {
     });
     expect(ok.exitCode).toBe(0);
     writeFileSync(
-      join(root, "docs/CHANNELS.md"),
-      readFileSync(join(root, "docs/CHANNELS.md"), "utf8").replace("1 live", "0 live"),
+      join(root, "distribution/CHANNELS.md"),
+      readFileSync(join(root, "distribution/CHANNELS.md"), "utf8").replace("1 live", "0 live"),
     );
     const stale = Bun.spawnSync(["node", SCRIPT, "--matrix", "--check", "--root", root], {
       stdout: "pipe",

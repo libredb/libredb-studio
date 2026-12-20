@@ -57,7 +57,7 @@ ${short}    status: ${status}
 }
 
 describe("groupForCategory", () => {
-  test("maps every category docs/CHANNELS.md defines onto a UI group", () => {
+  test("maps every category distribution/CHANNELS.md defines onto a UI group", () => {
     expect(groupForCategory("containers")).toBe("containers");
     expect(groupForCategory("kubernetes-operators")).toBe("kubernetes");
     expect(groupForCategory("paas-catalogs")).toBe("paas");

@@ -1,8 +1,8 @@
 # Run LibreDB Studio on Fly.io from the prebuilt image.
-# Setup steps: docs/FLY.md
+# Setup steps: docs/DISTRIBUTION.md, "Fly.io"
 #
 # Credentials are NOT set here on purpose - put them in Fly secrets
-# (see docs/FLY.md), never in a committed file.
+# (see docs/DISTRIBUTION.md, "Fly.io"), never in a committed file.
 
 app = 'libredb-studio'
 primary_region = 'ams'

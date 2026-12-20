@@ -212,7 +212,7 @@ On community Rancher v2.15.2 with an imported K3s v1.35.5 cluster, CloudNativePG
 
 - One Studio serves one cluster, with one replica, because the review's records and caches live in one process.
 - A Secret that Rancher grants only through `system:authenticated` or `system:cattle:authenticated` is denied in Studio, the safe direction.
-- Rancher mode is not offered through the OLM operator in this release ([DISTRIBUTION.md, OpenShift operator](DISTRIBUTION.md#openshift-operator-operatorhub)).
+- Rancher mode is not offered through the OLM operator in this release ([OPENSHIFT.md, What the operator may do](OPENSHIFT.md#what-the-operator-may-do)).
 
 ### The LibreDB Rancher extension
 

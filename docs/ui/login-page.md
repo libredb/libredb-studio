@@ -78,7 +78,7 @@ to undo from the outside:
   viewport the groups closed up against each other and simply overflowed.
 - **The channel names are deliberately gone.** `LIVE_CHANNELS` still drives the count and
   `DEPLOY_GROUP_LABELS` the four group names, so nothing can go stale, but the hero no
-  longer prints two dozen names. `docs/CHANNELS.md` remains the place that lists them.
+  longer prints two dozen names. `distribution/CHANNELS.md` remains the place that lists them.
 
 ### Mobile (below lg)
 

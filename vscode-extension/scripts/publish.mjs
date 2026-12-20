@@ -1,5 +1,5 @@
 // Publishes the VSIX the release workflow's gates tested to the Visual Studio Marketplace, from the release
-// workflow's publish job (docs/DISTRIBUTION.md, "VS Code extension (Marketplace)"). Nothing is rebuilt: the job
+// workflow's publish job (vscode-extension/RELEASING.md, "The release workflow"). Nothing is rebuilt: the job
 // downloads the gates' vscode-extension-vsix artifact into dist-vsix/ first.
 //
 // --oidc trades the job's GitHub OIDC token for a Marketplace token, against the trusted publisher the libredb

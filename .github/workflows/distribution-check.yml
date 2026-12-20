@@ -6,7 +6,7 @@ name: Distribution Check
 # routine and must never block anything; per-channel enforcement lives where
 # it is owned (e.g. the required chart:check gate for Helm).
 #
-# Also freshness-checks docs/CHANNELS.md (the audience matrix). Path-filtered
+# Also freshness-checks distribution/CHANNELS.md (the audience matrix). Path-filtered
 # pull_request runs catch a forgotten `bun run distribution:matrix` before merge;
 # only that offline step runs on a PR, never the networked drift report.
 #
@@ -22,7 +22,7 @@ on:
   pull_request:
     paths:
       - "distribution/channels.yaml"
-      - "docs/CHANNELS.md"
+      - "distribution/CHANNELS.md"
       - "scripts/distribution-check.mjs"
       - ".github/workflows/distribution-check.yml"
 
