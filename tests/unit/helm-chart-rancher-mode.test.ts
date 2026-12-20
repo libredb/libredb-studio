@@ -184,6 +184,23 @@ describe("config.allowCustomConnections renders three-state", () => {
   });
 });
 
+describe("config.aiOnUserConnections", () => {
+  test("true writes LIBREDB_AI_ON_USER_CONNECTIONS", () => {
+    expect(configMapData(["--set", "config.aiOnUserConnections=true"]).LIBREDB_AI_ON_USER_CONNECTIONS).toBe("true");
+  });
+
+  test("the default and false write nothing", () => {
+    expect(configMapData([])).not.toHaveProperty("LIBREDB_AI_ON_USER_CONNECTIONS");
+    expect(configMapData(["--set", "config.aiOnUserConnections=false"])).not.toHaveProperty(
+      "LIBREDB_AI_ON_USER_CONNECTIONS",
+    );
+  });
+
+  test("a string is refused by the schema", () => {
+    refused(["--set-string", "config.aiOnUserConnections=yes"], "/config/aiOnUserConnections");
+  });
+});
+
 describe("config.seedLiteralValues", () => {
   test("true writes SEED_LITERAL_VALUES", () => {
     expect(configMapData(["--set", "config.seedLiteralValues=true"]).SEED_LITERAL_VALUES).toBe("true");
