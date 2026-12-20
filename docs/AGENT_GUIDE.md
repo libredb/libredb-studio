@@ -163,10 +163,11 @@ which is what lets the rail say the same true sentence about a run after a reloa
 it opened it.
 
 **The connection is the one the shell is on, and it has to be one the server can rebuild.** A run
-stores a connection id and no credential, so only a seed connection the server lists itself can be
-investigated, and only while it still matches the copy the server holds.
-A connection you created in the UI cannot, wherever `STORAGE_PROVIDER` keeps it.
-The rail says so rather than offering a Start that must fail:
+stores a connection id and no credential, so it can investigate a seed connection the server lists
+itself, while it still matches the copy the server holds, or a connection you keep in Studio's server
+storage where the operator allows it ([AGENT.md](./AGENT.md)).
+A connection kept only in the browser cannot be rebuilt.
+For it the rail says so rather than offering a Start that must fail:
 
 > *"… cannot be rebuilt on the server: a run can start only on a connection the server lists itself,
 > such as a seed or a built-in sample, and only while it still matches the copy the server holds. A

@@ -105,8 +105,9 @@ the seed file". A run persists a connection id and no credential, so the server 
 resolve it again from its own configuration. Seed connections
 ([`docs/SEED_CONNECTIONS.md`](./SEED_CONNECTIONS.md), pointed at by `SEED_CONFIG_PATH`) qualify, and
 so do the two built-in samples — **Sample (Employees)** and **Sample (LibreDB)** — which appear in no
-seed file and run fine. A connection you created in the UI does not, whatever `STORAGE_PROVIDER` is
-set to, and the rail says so instead of failing later: *"PG Superuser (test) cannot be rebuilt on the
+seed file and run fine. A connection you created in the UI qualifies only where it is kept in Studio's
+server storage and the operator allows it ([`docs/AGENT.md`](./AGENT.md)); one kept only in the browser
+does not, and the rail says so instead of failing later: *"PG Superuser (test) cannot be rebuilt on the
 server: a run can start only on a connection the server lists itself, such as a seed or a built-in
 sample, and only while it still matches the copy the server holds. A run re-resolves its connection
 there after a restart."* Start is disabled underneath it.
