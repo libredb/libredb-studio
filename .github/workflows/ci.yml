@@ -94,6 +94,13 @@ jobs:
         # this fails when a manifest or the bundled list moved on without them.
         run: bun run providers:docs:check
 
+      - name: Model roster drift guard
+        # Same reasoning as the chart guard above: inside the required check so
+        # it actually gates. The roster in docs/llms/README.md is generated from
+        # src/lib/agent/model-tuning/measured-profiles.json; this fails when
+        # the profiles moved on without it.
+        run: bun run models:docs:check
+
       - name: Security posture drift guard (control 3.3)
         # Same reasoning as the two guards above: inside the required check so it actually gates.
         # docs/SECURITY.md claims which controls exist and names what verifies each one, and each

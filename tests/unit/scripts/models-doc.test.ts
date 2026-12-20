@@ -1,0 +1,204 @@
+/**
+ * The model roster generator: `scripts/models-doc.ts` writes the marked block of `docs/llms/README.md` from
+ * `src/lib/agent/model-tuning/measured-profiles.json`, and its check mode fails when the block differs from what it
+ * would write.
+ *
+ * The command is a pure function over a planted `Io`, so every case plants a profiles document and a README in memory.
+ * The last case measures the working tree.
+ */
+import { describe, expect, test } from "bun:test";
+import path from "node:path";
+import { BLOCK_END, BLOCK_START, type Io, main, MODELS_DOC, PROFILES, realIo } from "../../../scripts/models-doc";
+
+const ROOT = path.resolve(import.meta.dir, "../../..");
+
+type Files = Record<string, string>;
+
+const DEFAULTS = {
+  sampling: { temperature: 0, topP: 1 },
+  unreportedCallCeiling: 12,
+  reportReminderLimit: 1,
+  planStatementRetries: 0,
+  presentReminderLimit: 1,
+  verdictHoldLimit: 2,
+  compareHoldLimit: 1,
+  retryEmptyTurn: false,
+  retryUnreadStop: false,
+  suppressPlanReasoning: false,
+  refusalExamples: false,
+};
+
+/** The settings every planted entry states: the recorded defaults that an entry must state. */
+const STATED = {
+  sampling: { temperature: 0, topP: 1 },
+  unreportedCallCeiling: 12,
+  reportReminderLimit: 1,
+  planStatementRetries: 0,
+  presentReminderLimit: 1,
+  retryEmptyTurn: false,
+  retryUnreadStop: false,
+  suppressPlanReasoning: false,
+  refusalExamples: false,
+};
+
+/** A planted entry: the stated defaults with `changes` over them. */
+function entry(id: string, changes: Record<string, unknown> = {}): Record<string, unknown> {
+  return { id, measured: `${id} measured.`, settings: { ...STATED, ...changes } };
+}
+
+/** A profiles document holding `models`. */
+function profiles(models: readonly Record<string, unknown>[]): string {
+  return `${JSON.stringify({
+    schemaVersion: 1,
+    measuredAgainst: {
+      turnTimeoutMs: 90000,
+      protocol: "six surfaces, five consecutive passing runs each",
+      defaults: DEFAULTS,
+    },
+    models,
+  })}\n`;
+}
+
+/** A README with an empty marked block between two paragraphs. */
+const README = `# Models\n\nBefore the roster.\n\n${BLOCK_START}\n${BLOCK_END}\n\nAfter the roster.\n`;
+
+const MODELS = [
+  entry("zeta:7b"),
+  entry("alpha:4b", { sampling: { temperature: 0.3, topP: 1 }, verdictHoldLimit: 5, suppressAgentReasoning: false }),
+  entry("mid:30b", {
+    turnTimeoutMs: 150000,
+    suppressAgentReasoning: true,
+    perWorkflow: { "query-optimization": { temperature: 0.8, topP: 0.9 } },
+  }),
+];
+
+/** A planted Io over `files`, recording every write, log and error. */
+function planted(files: Files) {
+  const written: Files = {};
+  const errors: string[] = [];
+  const logs: string[] = [];
+  const io: Io = {
+    read: (file) => files[file] ?? null,
+    write: (file, text) => {
+      written[file] = text;
+    },
+    log: (line) => logs.push(line),
+    error: (line) => errors.push(line),
+  };
+  return { io, written, errors, logs };
+}
+
+/** The README a write over `files` produces. */
+function generated(files: Files): string {
+  const run = planted(files);
+  expect(main(["--write"], run.io)).toBe(0);
+  expect(run.errors).toEqual([]);
+  return run.written[MODELS_DOC];
+}
+
+/** The table rows of a written README, header excluded. */
+function rows(text: string): string[] {
+  return text.split("\n").filter((line) => line.startsWith("| `"));
+}
+
+describe("the generated model roster", () => {
+  test("states the roster's size from the document and keeps the text around the block", () => {
+    const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
+    expect(text).toContain("**3 models are supported.**");
+    expect(text).toContain("six surfaces, five consecutive passing runs each");
+    expect(text.startsWith("# Models\n\nBefore the roster.\n\n")).toBe(true);
+    expect(text.endsWith("\n\nAfter the roster.\n")).toBe(true);
+  });
+
+  test("lists one row per model in id order, each with only the settings that differ from the recorded defaults, in the order the entry states them", () => {
+    const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
+    expect(rows(text)).toEqual([
+      "| `alpha:4b` | `sampling.temperature: 0.3`, `verdictHoldLimit: 5` |",
+      "| `mid:30b` | `turnTimeoutMs: 150000`, `suppressAgentReasoning: true`, `perWorkflow.query-optimization.temperature: 0.8`, `perWorkflow.query-optimization.topP: 0.9` |",
+      "| `zeta:7b` | none |",
+    ]);
+  });
+
+  test("states the recorded defaults and the turn limit the rows differ from", () => {
+    const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
+    expect(text).toContain("`sampling.temperature: 0`, `sampling.topP: 1`, `unreportedCallCeiling: 12`");
+    expect(text).toContain("90 seconds");
+  });
+
+  test("a write over a current README writes nothing", () => {
+    const current = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
+    const run = planted({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: current });
+    expect(main(["--write"], run.io)).toBe(0);
+    expect(run.written).toEqual({});
+  });
+});
+
+describe("the drift check", () => {
+  test("fails on a README whose block differs from what the write produces, and writes nothing", () => {
+    const stale = generated({ [PROFILES]: profiles(MODELS.slice(0, 2)), [MODELS_DOC]: README });
+    const run = planted({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: stale });
+    expect(main(["--check"], run.io)).toBe(1);
+    expect(run.written).toEqual({});
+    expect(run.errors).toEqual([
+      `${MODELS_DOC}: differs from what bun run models:docs writes; run it and commit the result.`,
+    ]);
+  });
+
+  test("passes on a README the write produced", () => {
+    const current = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
+    const run = planted({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: current });
+    expect(main(["--check"], run.io)).toBe(0);
+    expect(run.errors).toEqual([]);
+  });
+});
+
+describe("what the generator refuses", () => {
+  test("a profiles document the tuning contract refuses, and nothing is written", () => {
+    const run = planted({ [PROFILES]: profiles([{ id: "broken:1b", settings: STATED }]), [MODELS_DOC]: README });
+    expect(main(["--write"], run.io)).toBe(1);
+    expect(run.written).toEqual({});
+    expect(run.errors).toHaveLength(1);
+    expect(run.errors[0]).toContain(PROFILES);
+  });
+
+  test("a missing profiles document or README, by name", () => {
+    const run = planted({});
+    expect(main(["--check"], run.io)).toBe(1);
+    expect(run.errors).toEqual([`${PROFILES}: the file is missing.`, `${MODELS_DOC}: the file is missing.`]);
+  });
+
+  test.each([
+    ["no markers", "# Models\n"],
+    ["two start markers", `${BLOCK_START}\n${BLOCK_START}\n${BLOCK_END}\n`],
+    ["the end before the start", `${BLOCK_END}\n${BLOCK_START}\n`],
+  ])("a README with %s, and nothing is written", (_case, text) => {
+    const run = planted({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: text });
+    expect(main(["--write"], run.io)).toBe(1);
+    expect(run.written).toEqual({});
+    expect(run.errors).toEqual([
+      `${MODELS_DOC}: must hold the lines ${BLOCK_START} and ${BLOCK_END} once each, start before end.`,
+    ]);
+  });
+
+  test.each([[[]], [["--both"]], [["--write", "--check"]]])("the command line %j, with the usage", (argv) => {
+    const run = planted({});
+    expect(main(argv, run.io)).toBe(2);
+    expect(run.errors).toEqual(["Usage: bun scripts/models-doc.ts --write | --check"]);
+  });
+});
+
+describe("the working tree", () => {
+  test("the roster block of docs/llms/README.md is current", () => {
+    const errors: string[] = [];
+    const code = main(["--check"], {
+      ...realIo(ROOT),
+      write: (file) => {
+        throw new Error(`check mode wrote ${file}`);
+      },
+      log: () => {},
+      error: (line) => errors.push(line),
+    });
+    expect(errors).toEqual([]);
+    expect(code).toBe(0);
+  });
+});

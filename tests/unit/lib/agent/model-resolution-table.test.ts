@@ -826,7 +826,7 @@ describe("every resolver's answer, pinned before the profiles moved", () => {
     // tomorrow, which pin the resolver's fallbacks rather than a shipped profile. Deriving from it
     // would assert 43 against 40 and deriving from the profiles would assert nothing at all. The
     // loop above is what guarantees coverage; this is the second half, that the roster is the size
-    // the change intended. `model-roster-docs.test.ts` derives the same count for the docs.
+    // the change intended. `bun run models:docs` writes the same count into the docs.
     expect(Object.keys(activeTuning().models)).toHaveLength(51);
   });
 });

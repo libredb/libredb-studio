@@ -99,8 +99,8 @@ afterEach(() => {
  * the moment a model landed - which is a test failing for arithmetic rather than for a defect.
  * Derived here, the assertions keep the meaning they were written for (an operator document that
  * cannot be read must leave the SHIPPED roster standing, whole) without pinning a number that is
- * expected to grow. `model-roster-docs.test.ts` is what guards the count itself, against the
- * sentences in `docs/llms/`.
+ * expected to grow. The count in `docs/llms/README.md` is written by `bun run models:docs`
+ * (scripts/models-doc.ts), whose check fails when it drifts.
  */
 const SHIPPED_MODELS = Object.keys(parseTuning(bundled, "roster").models).length;
 

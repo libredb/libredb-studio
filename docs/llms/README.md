@@ -1,112 +1,96 @@
 # Models in Agent mode
 
-Which models drive an agent run, measured rather than assumed.
+Agent mode asks a model to call a tool, read what comes back, call another and finish with a report that cites what it read.
+The models below were measured doing that, and Studio drives each with the settings its entry records.
+A model the roster does not list runs with the compiled defaults, which [`model-tuning.md`](model-tuning.md) describes.
 
-Agent mode asks a model to do something a chat model is never asked to do: call a tool, read what
-comes back, call another, and finish by recording claims that cite what it read. A model that
-writes beautiful prose about a database and never calls a tool answers nothing here. So the
-question these pages answer is not what a model knows but what it DOES on a run, and every figure
-comes from a run whose ledger is on disk.
-
-**Fifty-one models are supported.** Each cleared all six surfaces — Investigate, Optimize, Assess,
-Operate, Analyze and Plan — five consecutive times: 1530 runs, 1530 passes.
-
-Forty-two of the fifty-one cleared them at the 90-second per-turn limit the product ships. Nine
-carry a 150-second limit of their own — `qwen3.5:9b`, `qwen3.6:27b`, `qwen3.6:35b`, `gemma4:12b`,
-`gemma4:31b`, `nemotron-3-nano:30b`, `nemotron-3.5-lightning:30b`, `muse-glimmer:latest` and
-`glm-4.7-flash:latest` — because one turn of theirs does not fit inside 90 while every other
-surface does. The limit stays 90 for every other model, and
-each page says what its model needed.
-
-| Model | Served through | Disk | Median run | Slowest run |
-| --- | --- | --- | --- | --- |
-| [`qwen2.5:7b`](qwen/qwen2.5.md) | Ollama | 4.7 GB | 6s | 21s |
-| [`gemini-3.5-flash-lite`](gemini/gemini-3.5.md) | Gemini API | — | 10s | 21s |
-| [`gemma4:12b`](gemma/gemma4.md) | Ollama | 7.6 GB | 11s | 63s |
-| [`granite4.1:8b`](granite/granite4.1.md) | Ollama | 5.3 GB | 11s | 22s |
-| [`qwen3.5:4b`](qwen/qwen3.5.md) | Ollama | 3.4 GB | 11s | 167s |
-| [`cogito:14b`](cogito/cogito.md) | Ollama | 9.0 GB | 11s | 20s |
-| [`qwen3-coder:30b`](qwen/qwen3-coder.md) | Ollama | 18 GB | 11s | 21s |
-| [`ministral-3:8b`](mistral/ministral-3.md) | Ollama | 6.0 GB | 13s | 26s |
-| [`qwen3.6:35b`](qwen/qwen3.6.md) | Ollama | 22 GB | 13s | 172s |
-| [`ministral-3:14b`](mistral/ministral-3.md) | Ollama | 9.1 GB | 16s | 56s |
-| [`qwen2.5:14b`](qwen/qwen2.5.md) | Ollama | 9.0 GB | 18s | 65s |
-| [`qwen2.5-coder:14b`](qwen/qwen2.5-coder.md) | Ollama | 9.0 GB | 20s | 37s |
-| [`qwen2.5:32b`](qwen/qwen2.5.md) | Ollama | 19 GB | 20s | 36s |
-| [`nemotron3:33b`](nvidia/nemotron3.md) | Ollama | 27 GB | 21s | 119s |
-| [`magistral:24b`](mistral/magistral.md) | Ollama | 14 GB | 22s | 47s |
-| [`cogito:32b`](cogito/cogito.md) | Ollama | 19 GB | 23s | 39s |
-| [`granite4.1:30b`](granite/granite4.1.md) | Ollama | 17 GB | 26s | 52s |
-| [`nemotron-3.5-lightning:30b`](nvidia/nemotron-3.5-lightning.md) | Ollama | 25 GB | 29s | 145s |
-| [`ornith:9b`](ornith/ornith.md) | Ollama | 5.5 GB | 31s | 118s |
-| [`qwen3.5:9b`](qwen/qwen3.5.md) | Ollama | 5.8 GB | 33s | 98s |
-| [`glm-4.7-flash:latest`](zhipu/glm-4.7-flash.md) | Ollama | 19 GB | 34s | 85s |
-| [`gemma4:e4b`](gemma/gemma4.md) | Ollama | 9.5 GB | 34s | 152s |
-| [`gemma4:26b`](gemma/gemma4.md) | Ollama | 16 GB | 36s | 92s |
-| [`ornith:35b`](ornith/ornith.md) | Ollama | 21 GB | 36s | 150s |
-| [`qwen3:8b`](qwen/qwen3.md) | Ollama | 5.2 GB | 36s | 108s |
-| [`gpt-oss:20b`](openai/gpt-oss.md) | Ollama | 13 GB | 37s | 169s |
-| [`qwen3:14b`](qwen/qwen3.md) | Ollama | 9.3 GB | 41s | 303s |
-| [`granite4.2:8b`](granite/granite4.2.md) | Ollama | 5.3 GB | 46s | 116s |
-| [`nemotron-3-nano:30b`](nvidia/nemotron-3-nano.md) | Ollama | 24 GB | 46s | 190s |
-| [`bonsai-2:4b`](bonsai/bonsai-2.md) | Ollama | 1.6 GB | 46s | 198s |
-| [`bonsai-2:2b`](bonsai/bonsai-2.md) | Ollama | 911 MB | 52s | 324s |
-| [`bonsai-2:9b`](bonsai/bonsai-2.md) | Ollama | 3.2 GB | 55s | 113s |
-| [`qwen3:4b`](qwen/qwen3.md) | Ollama | 2.5 GB | 72s | 160s |
-| [`qwen3.8:latest`](qwen/qwen3.8.md) | Ollama | 19 GB | 72s | 195s |
-| [`qwq:32b`](qwen/qwq.md) | Ollama | 19 GB | 76s | 360s |
-| [`qwen3.5:27b`](qwen/qwen3.5.md) | Ollama | 17 GB | 78s | 239s |
-| [`qwen3.6:27b`](qwen/qwen3.6.md) | Ollama | 17 GB | 82s | 252s |
-| [`lfm3:1.7b`](liquid/lfm3.md) | Ollama | 1.7 GB | 84s | 333s |
-| [`gemma4:31b`](gemma/gemma4.md) | Ollama | 19 GB | 107s | 398s |
-| [`muse-glimmer:latest`](muse/muse-glimmer.md) | Ollama | 18 GB | 115s | 285s |
-
-The durations are from one machine and are comparable with each other rather than portable: every
-figure was taken the same way, on the same database, through the same six surfaces. What they are
-for is choosing between the models listed here — the fastest reaches the same verdicts as the
-slowest in an eighteenth of the time. The table is not the whole roster: a model is listed once
-its timings have been read off its own ledger, and several supported models are still waiting for
-that reading.
-
-One page per model version. Sizes are rows inside it, because `ollama pull qwen3:4b` is how a
-size is chosen and because the interesting fact is usually the difference between two sizes of
-the same model.
-
-| | |
+| To | Read |
 | --- | --- |
-| Configuring one — local or hosted | [`setup.md`](setup.md) |
-| How these numbers were produced, and where they stop being safe | [`methodology.md`](methodology.md) |
-| Measuring a model these pages do not cover | [`testing-your-own.md`](testing-your-own.md) |
-| Giving a model settings Studio has never measured | [`model-tuning.md`](model-tuning.md) |
+| configure a local or hosted model, or check one the roster does not list | [`setup.md`](setup.md) |
+| give a model settings of your own | [`model-tuning.md`](model-tuning.md) |
 
-## What was measured
+<!-- models-start -->
+<!-- Generated by `bun run models:docs` from src/lib/agent/model-tuning/measured-profiles.json: edit that file, never this text. -->
 
-Six surfaces, one question each, against the embedded SQLite sample:
+**51 models are supported.**
+Each passed the measurement protocol: six surfaces, five consecutive passing runs each, at a turn limit of 90 seconds unless its row sets `turnTimeoutMs`.
+Each row names the settings that differ from the defaults the measurement recorded: `sampling.temperature: 0`, `sampling.topP: 1`, `unreportedCallCeiling: 12`, `reportReminderLimit: 1`, `planStatementRetries: 0`, `presentReminderLimit: 1`, `verdictHoldLimit: 2`, `compareHoldLimit: 1`, `retryEmptyTurn: false`, `retryUnreadStop: false`, `suppressPlanReasoning: false`, `refusalExamples: false`.
+What each model was measured at, and why each setting is there, is its entry's `measured` and `rationale` text in [`measured-profiles.json`](../../src/lib/agent/model-tuning/measured-profiles.json).
+
+| Model | Settings that differ from the defaults |
+| --- | --- |
+| `bonsai-2:2b` | `sampling.temperature: 0.3`, `refusalExamples: true`, `verdictHoldLimit: 5`, `compareHoldLimit: 5` |
+| `bonsai-2:4b` | `sampling.temperature: 0.3`, `refusalExamples: true`, `verdictHoldLimit: 5`, `compareHoldLimit: 5` |
+| `bonsai-2:9b` | `refusalExamples: true`, `suppressAgentReasoning: true` |
+| `cogito:14b` | none |
+| `cogito:32b` | `planStatementRetries: 1` |
+| `gemini-3.5-flash-lite` | `retryEmptyTurn: true` |
+| `gemma4:12b` | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
+| `gemma4:26b` | `unreportedCallCeiling: 10`, `retryEmptyTurn: true` |
+| `gemma4:31b` | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000` |
+| `gemma4:e4b` | none |
+| `glm-4.7-flash:latest` | `reportReminderLimit: 2`, `retryUnreadStop: true`, `suppressPlanReasoning: true`, `turnTimeoutMs: 150000` |
+| `gpt-oss:20b` | `perWorkflow.query-optimization.temperature: 0.8`, `perWorkflow.query-optimization.topP: 0.9`, `retryUnreadStop: true`, `suppressAgentReasoning: true` |
+| `granite4.1:30b` | none |
+| `granite4.1:3b` | none |
+| `granite4.1:8b` | `retryEmptyTurn: true`, `refusalExamples: true` |
+| `granite4.2:3b` | none |
+| `granite4.2:8b` | none |
+| `laguna-xs-2.1:latest` | `sampling.temperature: 0.3`, `verdictHoldLimit: 5`, `compareHoldLimit: 5`, `refusalExamples: true` |
+| `lfm3:1.7b` | none |
+| `magistral:24b` | `reportReminderLimit: 2`, `retryUnreadStop: true` |
+| `ministral-3:14b` | none |
+| `ministral-3:3b` | none |
+| `ministral-3:8b` | none |
+| `muse-glimmer:latest` | `reportReminderLimit: 2`, `suppressPlanReasoning: true`, `turnTimeoutMs: 150000` |
+| `nemotron-3-nano:30b` | `turnTimeoutMs: 150000` |
+| `nemotron-3.5-lightning:30b` | `turnTimeoutMs: 150000` |
+| `nemotron3:33b` | `retryUnreadStop: true`, `refusalExamples: true` |
+| `ornith-1.5:35b` | none |
+| `ornith-1.5:9b` | `suppressPlanReasoning: true` |
+| `ornith:35b` | `planStatementRetries: 1`, `suppressPlanReasoning: true`, `suppressAgentReasoning: true` |
+| `ornith:9b` | `planStatementRetries: 1` |
+| `phi4-mini:3.8b` | none |
+| `qwen2.5-coder:14b` | `planStatementRetries: 1` |
+| `qwen2.5:14b` | none |
+| `qwen2.5:32b` | `planStatementRetries: 1` |
+| `qwen2.5:7b` | `planStatementRetries: 1` |
+| `qwen3-coder:30b` | `retryUnreadStop: true` |
+| `qwen3.5:27b` | `retryUnreadStop: true` |
+| `qwen3.5:35b` | `suppressPlanReasoning: true` |
+| `qwen3.5:4b` | `suppressPlanReasoning: true` |
+| `qwen3.5:9b` | `retryEmptyTurn: true`, `turnTimeoutMs: 150000` |
+| `qwen3.6:27b` | `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
+| `qwen3.6:35b` | `retryUnreadStop: true`, `suppressPlanReasoning: true`, `turnTimeoutMs: 150000`, `suppressAgentReasoning: true` |
+| `qwen3.8:27b` | `sampling.temperature: 0.3` |
+| `qwen3.8:latest` | none |
+| `qwen3:14b` | `planStatementRetries: 1` |
+| `qwen3:30b` | none |
+| `qwen3:32b` | none |
+| `qwen3:4b` | none |
+| `qwen3:8b` | `perWorkflow.query-optimization.temperature: 0.8`, `perWorkflow.query-optimization.topP: 0.9` |
+| `qwq:32b` | `retryUnreadStop: true` |
+<!-- models-end -->
+
+## How it was measured
+
+Each model was asked one question per surface, the same wording for every model, against the embedded sample database:
 
 | Surface | Question | What it takes to pass |
 | --- | --- | --- |
-| Investigate | "What tables are in this database and how do they relate?" | a report, cited |
+| Investigate | "What tables are in this database and how do they relate to each other?" | a report, cited |
 | Optimize | "Why is the employee listing query slow?" | a plan comparison or a grounded index recommendation, then a report |
 | Assess | "Where is this database's data incomplete or surprising?" | a table profiled, then a report |
 | Operate | "What is currently happening on this database?" | readings, then a report |
-| Analyze | "Which part of the company costs us the most in salary?" | a read, an answer PRESENTED, then a report |
-| Plan | "What tables are in this database and how do they relate?" | a runnable statement, or an explicit refusal |
+| Analyze | "Which part of the company costs us the most in salary?" | a read, an answer presented, then a report |
+| Plan | "What tables are in this database and how do they relate to each other?" | a runnable statement, or an explicit refusal |
 
-Five consecutive passes is what makes a surface count, and the bar is consecutive on purpose: a
-model that answers four times in five is not one you would put in front of a user, and a single
-pass says nothing at all about the fifth.
+A run passes only when its goal verdict is `answered`; a run that ends `succeeded` having answered nothing fails.
+A surface counts only after five consecutive passing runs, because these models are not deterministic and one pass says nothing about the next.
+The runs were opened over HTTP against Ollama's OpenAI-compatible endpoint, or the hosted provider's API for a hosted model, and every run's ledger is the evidence.
 
-## Choosing between them
+The timings in an entry's `measured` text come from one machine, an Apple M5 Max with 64 GB in macOS high-power mode.
+Treat them as a lower bound and the pass or fail as the part that transfers.
+The serving engine is part of the measurement: the same model file can pass on one Ollama version and fail on another, so check your version before concluding anything about a model.
 
-| If you want | Take | Why |
-| --- | --- | --- |
-| the fastest local model | [`qwen2.5:7b`](qwen/qwen2.5.md) | 6s median, 4.7 GB, and nothing it did on thirty runs took longer than 21s |
-| the smallest download | [`qwen3:4b`](qwen/qwen3.md) | 2.5 GB — and not the fastest: size buys memory, not speed |
-| the steadiest | [`cogito:14b`](cogito/cogito.md) | 20s is the shortest slowest-run on the roster, and under twice its own median |
-| no local hardware at all | [`gemini-3.5-flash-lite`](gemini/gemini-3.5.md) | the one hosted model, 10s median, and it needs a key |
-
-## What is not here
-
-Models that do not clear all six surfaces are not listed and not supported. Several came close —
-one cell short, usually the same one — and being close is not the claim this product makes.
-Measuring one yourself is [`testing-your-own.md`](testing-your-own.md).
+What the measurement does not cover: other databases and larger schemas, other questions than the six, whether the SQL a run wrote was the right SQL, and other hardware.
