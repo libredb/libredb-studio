@@ -24,6 +24,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { rowWritableObjects } from "@/lib/db/detailed-object";
 import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
+import type { OwnConnectionsAvailability } from "@/lib/own-connections/vocabulary";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
 import { PLANTED_SAMPLE_NAME, PLANTED_SAMPLE_SEED_ID } from "../helpers/planted-declared-sample";
 
@@ -3526,6 +3527,17 @@ describe("the custom connections policy", () => {
       expect(result.current.connections.map((c) => c.id)).toEqual(["seed:orders", "seed:sandbox", "own-1"]);
     });
     expect(result.current.customConnections).toBe(true);
+  });
+
+  test("exposes whether the user's own connections are available, from the policy it read", async () => {
+    const ownConnections: OwnConnectionsAvailability = { available: false, unmet: ["STORAGE_LOCAL", "SWITCH_OFF"] };
+    mockGlobalFetch(routes({ json: { customConnections: true, ownConnections } }));
+
+    const { result } = renderHook(() => useConnectionManager(true));
+
+    await waitFor(() => {
+      expect(result.current.ownConnections).toEqual(ownConnections);
+    });
   });
 
   // An operator who switches custom connections off on a Studio whose users already saved

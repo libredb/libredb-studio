@@ -384,6 +384,14 @@
       "reason": "the module path of the cluster access review, the platform Studio reviews access with, not the engine"
     },
     {
+      "file": "src/lib/own-connections/availability.ts",
+      "line": "import { accessReviewSwitch } from \"@/lib/kubernetes-access/config\";",
+      "words": [
+        "kubernetes"
+      ],
+      "reason": "the module path of the cluster access review, the platform Studio reviews access with, not the engine"
+    },
+    {
       "file": "src/lib/sql/fence-tags.ts",
       "line": "const GENERIC_FENCE_TAGS: Readonly<Record<GenericFenceTag, true>> = Object.freeze({ sql: true, cql: true });",
       "words": [

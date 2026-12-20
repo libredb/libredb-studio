@@ -11,7 +11,8 @@ import {
 } from "@/lib/db/server-catalog";
 import type { DatabaseConnection, WithLiteralSeedFile, WithOperatorSeed } from "@/lib/types";
 import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
-import { publishedDefaultPairWarningIn, readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
+import { readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
+import { AGENT_FIELDS, type AgentCredentialRefusal, agentCredentialRefusals } from "@/lib/db/credential-form-rules";
 import { type ComposedFormEntry, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -93,113 +94,68 @@ function refuseReadOnlyWhereOpen<T extends string = string>(grantsOf: GrantReade
   };
 }
 
-/** The two fields of a seed's agent credential, in the order a refusal names them. */
-const AGENT_FIELDS = ["agentUser", "agentPassword"] as const;
-
 /** The agent credential fields the load refusals read, as the file writes them. */
-interface AgentCredentialFields<T extends string = string> {
+type AgentCredentialFields<T extends string = string> = {
   readonly id: string;
   readonly type: T;
   readonly user?: string;
   readonly connectionString?: string;
   readonly agentUser?: string;
   readonly agentPassword?: string;
-}
-
-/** Set, as the factory's form check reads a field: an empty string counts as absent. */
-const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
-
-/** A value the file shows as it is: set, and not a reference resolution replaces. */
-const isLiteral = (value: string | undefined): value is string => isSet(value) && !isCredentialReference(value);
+};
 
 /**
  * The load's refusals of an agent credential its engine's grant does not take, read from `grantsOf(conn.type)
  * .agentCredential`, the reader it is handed (`servedGrants` in a provider package engine's seed schema), never a type-id branch, and
- * only for a connection that sets an agent field; what the reader throws propagates. Each names the connection and the
- * field, never the value, and a reference is unknown here: load refuses what the file shows, and the factory refuses
- * the rest at open, before it connects. A factory over the reader, as `refuseReadOnlyWhereOpen` is,
+ * only for a connection that sets an agent field; what the reader throws propagates. The rules are the shared ones
+ * (`agentCredentialRefusals` in src/lib/db/credential-form-rules.ts); this words each for the seed file. Each names
+ * the connection and the field, never the value, and a reference is unknown here: load refuses what the file shows,
+ * and the factory refuses the rest at open, before it connects. A factory over the reader, as `refuseReadOnlyWhereOpen` is,
  * so each form is tested on an engine of the test's choosing. The engine's connection fields and declared credential
  * warnings are read from the record its type names (`servedEngineRecord`), so a provider package's own declaration is
  * what a refusal reads for its engine.
  */
 export function refuseInvalidAgentCredential<T extends string = string>(grantsOf: GrantReader<"agentCredential", T>) {
   return (conn: AgentCredentialFields<T>, ctx: z.RefinementCtx): void => {
-    const set = AGENT_FIELDS.filter((field) => isSet(conn[field]));
-    const present = AGENT_FIELDS.filter((field) => conn[field] !== undefined);
-    if (present.length === 0) return;
-    const refuse = (field: string, message: string): void => {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [field] });
+    if (AGENT_FIELDS.every((field) => conn[field] === undefined)) return;
+    const facts = {
+      credential: grantsOf(conn.type).agentCredential,
+      connection: () => servedEngineRecord(conn.type).connection,
     };
-    const row = grantsOf(conn.type).agentCredential;
-    if (row === null) {
-      for (const field of present) {
-        refuse(
-          field,
-          `Seed connection "${conn.id}": ${field} is refused: a ${conn.type} seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
-        );
-      }
-      return;
+    for (const refusal of agentCredentialRefusals(conn, facts, isCredentialReference)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: seedAgentCredentialMessage(conn, refusal),
+        path: [refusal.field],
+      });
     }
-    if (row.form === "secret" && conn.agentUser !== undefined) {
-      refuse(
-        "agentUser",
-        `Seed connection "${conn.id}": agentUser is refused: the ${conn.type} provider takes the agent's credential as agentPassword alone. Remove agentUser from this connection.`,
-      );
-    }
-    if (row.form !== "secret" && set.length === 1) {
-      const [field] = set;
-      const missing = field === "agentUser" ? "agentPassword" : "agentUser";
-      refuse(
-        field,
-        `Seed connection "${conn.id}" sets ${field} without ${missing}: an agent credential on ${conn.type} is a user and a password together. Set both, or remove ${field}.`,
-      );
-    }
-    if (conn.connectionString !== undefined) {
+  };
+}
+
+/** The seed file's sentence for `refusal` of `conn`'s agent credential. */
+function seedAgentCredentialMessage(conn: AgentCredentialFields, refusal: AgentCredentialRefusal): string {
+  switch (refusal.rule) {
+    case "takes-none":
+      return `Seed connection "${conn.id}": ${refusal.field} is refused: a ${conn.type} seed takes no agent credential, so the agent and MCP could not run under one. Remove ${refusal.field} from this connection.`;
+    case "secret-alone":
+      return `Seed connection "${conn.id}": agentUser is refused: the ${conn.type} provider takes the agent's credential as agentPassword alone. Remove agentUser from this connection.`;
+    case "half-pair":
+      return `Seed connection "${conn.id}" sets ${refusal.field} without ${refusal.missing}: an agent credential on ${conn.type} is a user and a password together. Set both, or remove ${refusal.field}.`;
+    case "beside-connection-string": {
       const fields = servedEngineRecord(conn.type)
         .connection.fields.filter((field) => field !== "connectionString")
         .join(", ");
-      refuse(
-        "connectionString",
-        `Seed connection "${conn.id}" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a ${conn.type} seed takes (${fields}), or remove the agent credential.`,
-      );
+      return `Seed connection "${conn.id}" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a ${conn.type} seed takes (${fields}), or remove the agent credential.`;
     }
-    const fields = conn as unknown as Readonly<Record<string, unknown>>;
-    const superseding = row.supersededBy.find((field) => fields[field] !== undefined);
-    if (superseding !== undefined) {
-      refuse(
-        present[0],
-        `Seed connection "${conn.id}" sets an agent credential beside ${superseding}, which the ${conn.type} provider signs in with in preference to a user and password, so the agent and MCP would run under the connection's own credential. Remove ${superseding} or the agent credential.`,
-      );
-    }
-    if (row.form === "dedicated-pair" && isLiteral(conn.agentUser) && isLiteral(conn.user)) {
-      if (conn.agentUser.trim().toLowerCase() === conn.user.trim().toLowerCase()) {
-        refuse(
-          "agentUser",
-          `Seed connection "${conn.id}": agentUser is refused: it names the connection's own user, and the ${conn.type} provider takes only an agent user of its own. Name a dedicated agent user.`,
-        );
-      }
-    }
-    if (row.form !== "secret" && isLiteral(conn.agentUser) && isLiteral(conn.agentPassword)) {
-      const warning = publishedDefaultPairWarningIn(servedEngineRecord(conn.type).connection.credentialWarnings, {
-        user: conn.agentUser,
-        password: conn.agentPassword,
-      });
-      if (warning !== undefined) {
-        refuse(
-          "agentPassword",
-          `Seed connection "${conn.id}": the agent credential is refused: ${warning} An agent credential exists to narrow the principal, and a published default narrows nothing. Give the agent a credential of its own.`,
-        );
-      }
-    }
-    if (row.form === "secret" && isSet(conn.agentPassword) && isLiteral(conn.user)) {
-      if (servedEngineRecord(conn.type).connection.fields.includes("user")) {
-        refuse(
-          "agentPassword",
-          `Seed connection "${conn.id}" sets an agent credential beside user: the ${conn.type} provider keeps the connection's user beside the agent's secret and signs in with both, which has no read-only form, so every agent profile would be refused. Remove user from this connection, or remove the agent credential.`,
-        );
-      }
-    }
-  };
+    case "superseded":
+      return `Seed connection "${conn.id}" sets an agent credential beside ${refusal.superseding}, which the ${conn.type} provider signs in with in preference to a user and password, so the agent and MCP would run under the connection's own credential. Remove ${refusal.superseding} or the agent credential.`;
+    case "own-user":
+      return `Seed connection "${conn.id}": agentUser is refused: it names the connection's own user, and the ${conn.type} provider takes only an agent user of its own. Name a dedicated agent user.`;
+    case "published-default":
+      return `Seed connection "${conn.id}": the agent credential is refused: ${refusal.warning} An agent credential exists to narrow the principal, and a published default narrows nothing. Give the agent a credential of its own.`;
+    case "secret-beside-user":
+      return `Seed connection "${conn.id}" sets an agent credential beside user: the ${conn.type} provider keeps the connection's user beside the agent's secret and signs in with both, which has no read-only form, so every agent profile would be refused. Remove user from this connection, or remove the agent credential.`;
+  }
 }
 
 /**

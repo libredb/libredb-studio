@@ -7,6 +7,7 @@ import {
   readConnectionPolicy,
 } from "@/lib/connection-policy";
 import { logger } from "@/lib/logger";
+import type { OwnConnectionsAvailability } from "@/lib/own-connections/vocabulary";
 import type { DatabaseConnection } from "@/lib/types";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 
@@ -136,6 +137,72 @@ describe("readConnectionPolicy", () => {
     // Only governance reports a capture mode, so a server without it never carries one.
     mockGlobalFetch({ "/api/connections/policy": { json: { customConnections: true, statementCapture: "full" } } });
     expect(await readConnectionPolicy()).toStrictEqual({ customConnections: true });
+  });
+
+  test("reads ownConnections", async () => {
+    mockGlobalFetch({
+      "/api/connections/policy": { json: { customConnections: true, ownConnections: { available: true, unmet: [] } } },
+    });
+    expect((await readConnectionPolicy()).ownConnections).toEqual({ available: true, unmet: [] });
+    restoreGlobalFetch();
+
+    const ownConnections: OwnConnectionsAvailability = {
+      available: false,
+      unmet: ["GOVERNANCE_HOLD", "STORAGE_LOCAL", "SWITCH_OFF"],
+    };
+    mockGlobalFetch({
+      "/api/connections/policy": {
+        json: { customConnections: false, governance: true, statementCapture: "full", ownConnections },
+      },
+    });
+    expect(await readConnectionPolicy()).toStrictEqual({
+      customConnections: false,
+      governance: true,
+      statementCapture: "full",
+      ownConnections,
+    });
+  });
+
+  test("an unknown condition code reads as unread", async () => {
+    mockGlobalFetch({
+      "/api/connections/policy": {
+        json: { customConnections: true, ownConnections: { available: false, unmet: ["NEW_CODE"] } },
+      },
+    });
+    expect((await readConnectionPolicy()).ownConnections).toBeUndefined();
+  });
+
+  test.each([
+    ["no member", undefined],
+    ["a member that is not an object", "available"],
+    ["null", null],
+    ["no boolean available", { available: "true", unmet: [] }],
+    ["no array unmet", { available: false, unmet: "SWITCH_OFF" }],
+  ])("%s reads as unread", async (_, ownConnections) => {
+    mockGlobalFetch({ "/api/connections/policy": { json: { customConnections: true, ownConnections } } });
+    expect(await readConnectionPolicy()).toStrictEqual({ customConnections: true });
+  });
+
+  test("a policy that cannot be read carries no ownConnections", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      mockGlobalFetch({});
+      expect((await readConnectionPolicy()).ownConnections).toBeUndefined();
+      restoreGlobalFetch();
+
+      mockGlobalFetch({ "/api/connections/policy": { status: 500, json: { error: "boom" } } });
+      expect((await readConnectionPolicy()).ownConnections).toBeUndefined();
+      restoreGlobalFetch();
+
+      mockGlobalFetch({
+        "/api/connections/policy": () => {
+          throw new Error("network down");
+        },
+      });
+      expect((await readConnectionPolicy()).ownConnections).toBeUndefined();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("only an explicit false withholds anything", async () => {

@@ -1044,6 +1044,11 @@ export function useConnectionManager(storageReady = false) {
     governance: policy.governance === true,
     /** What the query log records of each statement under governance; the editor says so when it is `full`. */
     statementCapture: policy.statementCapture,
+    /**
+     * Whether Agent, Plan and MCP may use a connection this user keeps in the server's storage, and what keeps
+     * them off; absent when the policy could not be read.
+     */
+    ownConnections: policy.ownConnections,
     /** Whether governance could not serve the granted connections at the last read; the refresh keeps trying. */
     connectionAccessUnavailable,
     /** The built-in samples whose copy failed, each with the reason the sidebar shows; never connections. */
