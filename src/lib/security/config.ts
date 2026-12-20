@@ -63,8 +63,9 @@ export function readCspReportOnly(): boolean {
 }
 
 /**
- * includeSubDomains is opt-in: a self-hoster on studio.example.com must not be able to break
- * unrelated siblings by upgrading Studio.
+ * includeSubDomains is opt-in: it extends the pin to every host below the one serving Studio, for the
+ * 180 days. On a dedicated host such as studio.example.com that usually covers nothing else; on a
+ * registrable domain it covers every subdomain.
  */
 export function readHstsIncludeSubDomains(): boolean {
   return readFlag("HSTS_INCLUDE_SUBDOMAINS", process.env.HSTS_INCLUDE_SUBDOMAINS, 'use "true" to opt in') ?? false;

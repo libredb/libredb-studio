@@ -219,6 +219,28 @@ describe("checkPosture", () => {
     ]);
   });
 
+  test.each([
+    ["a reference-style link", "See [the proxy][proxy]"],
+    ["a collapsed reference-style link", "See [proxy][]"],
+    ["an autolink", "See <https://example.com/x>"],
+    ["an HTML anchor", 'See <a href="../src/proxy.ts">the proxy</a>'],
+    ["a bare URL", "See https://example.com/x"],
+  ])("TABLE: %s in a cell is refused", (_, control) => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", control);
+
+    expect(run({ posture: page(rows) })).toEqual([
+      `${POSTURE}: control 0.1 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+    ]);
+  });
+
+  test("TABLE: a URL inside a code span is text, not a link", () => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", "Only `https://example.com/x` and `<https://example.com/y>` are reached");
+
+    expect(run({ posture: page(rows) })).toEqual([]);
+  });
+
   test("CLAIM: a status outside the closed vocabulary is refused", () => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Done");
@@ -258,6 +280,27 @@ describe("checkPosture", () => {
   test("COVER: an id that is not <group>.<number> is refused", () => {
     expect(run({ posture: page([...cleanRows(), row("3.x", "Implemented")]) })).toEqual([
       `${POSTURE}: control id '3.x' is not <group>.<number>`,
+    ]);
+  });
+
+  test("COVER: a group whose first id is missing is a gap", () => {
+    expect(run({ posture: page([row("1.2", "Implemented"), row("1.3", "Implemented")], []) })).toEqual([
+      `${POSTURE}: control 1.1 is neither a row nor a retired id: retire its id rather than deleting the row`,
+    ]);
+  });
+
+  test("COVER: a retired id above a group's highest row makes the ids below it gaps", () => {
+    expect(run({ posture: page([row("1.1", "Implemented"), row("1.2", "Implemented")], ["1.4"]) })).toEqual([
+      `${POSTURE}: control 1.3 is neither a row nor a retired id: retire its id rather than deleting the row`,
+    ]);
+  });
+
+  test("COVER: an id with a leading zero is refused, so 1.01 cannot stand beside 1.1", () => {
+    expect(run({ posture: page([...cleanRows(), row("1.01", "Implemented")]) })).toEqual([
+      `${POSTURE}: control id '1.01' has a leading zero`,
+    ]);
+    expect(run({ posture: page([...cleanRows(), row("01.1", "Implemented")]) })).toEqual([
+      `${POSTURE}: control id '01.1' has a leading zero`,
     ]);
   });
 

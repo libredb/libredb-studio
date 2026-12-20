@@ -589,7 +589,7 @@ A Secret belongs to its resource when it carries an ownerReference to the resour
 Without that rule, whoever may create a resource in a discovered namespace could name another workload's Secret and have its credentials sent to a Service of their choosing.
 The rule proves less than ownership: an untied `kubernetes.io/basic-auth` Secret of another workload in the same namespace passes it, so discover only namespaces whose editors may already read each other's Secrets, which the built-in `edit` role allows.
 The Service check is no boundary on its own either: an editor may forge a Service's controller ownerReference, may write a selector-less Service's endpoints on a cluster upgraded from before Kubernetes 1.22 or through a database pod's ServiceAccount, and a Service with a selector routes to any pod of the namespace that carries its labels.
-An egress NetworkPolicy that limits Studio's pod to the discovered namespaces is the network control for both.
+An egress NetworkPolicy that limits Studio's pod to the discovered namespaces is the network control for the Service check.
 
 A 403, a 404 for a missing CRD, a list over 16 MiB a page or over 100 pages of 10 (more than 1000 resources of one kind), or more than 4096 reserved names withdraws that one namespace as `forbidden`, `crd_missing` or `limit_exceeded`, and the others are exported.
 Any other failure, such as an unreachable API server, a 401 or a 5xx, fails the scan, and the export keeps its last good scan.

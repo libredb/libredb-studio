@@ -104,7 +104,7 @@ describe("readCspReportOnly", () => {
 });
 
 describe("readHstsIncludeSubDomains", () => {
-  test("is off by default: a self-hoster must not break unrelated siblings by upgrading Studio", () => {
+  test("is off by default: it would pin every host below the one serving Studio", () => {
     delete process.env.HSTS_INCLUDE_SUBDOMAINS;
 
     expect(readHstsIncludeSubDomains()).toBe(false);

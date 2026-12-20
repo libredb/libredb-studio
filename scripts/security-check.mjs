@@ -15,10 +15,11 @@
  *
  *   TABLE    the control table is the one whose header is exactly `ID | Control | Status`, and no cell of it holds a link
  *   CLAIM    a status is one of Implemented, Partial and Not implemented, and no test declares a Not implemented row
- *   COVER    the page has a `Retired ids:` line and at least one row, every id is `<group>.<number>`, and in each group
- *            the ids from 1 to the highest are exactly the rows and the retired ids, so a row deleted from the middle of
- *            a group without retiring its id is a gap; deleting a group's highest row leaves no gap, and NAME then
- *            refuses each declaration of it
+ *   COVER    the page has a `Retired ids:` line and at least one row, every id is `<group>.<number>` with no leading
+ *            zero, and in each group the ids from 1 to the highest are exactly the rows and the retired ids, so a row
+ *            deleted from the middle of a group without retiring its id is a gap; deleting a group's highest row leaves
+ *            no gap, NAME refuses each declaration of it that is left, and a highest row deleted together with every
+ *            declaration of it is not caught
  *   UNIQUE   no id appears twice among the rows and the retired ids together
  *   FORM     a declaration sits on an admitted describe form, in a file a runner executes (`isExecuted`)
  *   NAME     a declaration names a row; a retired id and an unknown one are refused
@@ -61,8 +62,18 @@ const RETIRED_LINE = /^Retired ids: (.*?)\.?$/m;
 /** A control id: a group, a dot and a number within the group. */
 const CONTROL_ID = /^(\d+)\.(\d+)$/;
 
-/** An inline Markdown link, `[text](target)`. */
-const MARKDOWN_LINK = /\]\([^)]*\)/;
+/**
+ * Every form of link a table cell can hold, read outside its code spans: an inline link `[text](target)`, a
+ * reference-style link `[text][ref]` or `[text][]`, an autolink `<scheme:...>`, an HTML anchor `<a ...>`, and a bare
+ * `http://` or `https://` URL, which GitHub links on its own.
+ */
+const CELL_LINKS = [/\]\(/, /\]\[/, /<[a-z][a-z0-9+.-]*:/i, /<a[\s>]/i, /https?:\/\//i];
+
+/** Whether a table cell holds a link, ignoring a code span, where a URL is text. */
+function holdsLink(cell) {
+  const prose = cell.replace(/(`+)[\s\S]*?\1/g, "");
+  return CELL_LINKS.some((pattern) => pattern.test(prose));
+}
 
 export const STATUSES = new Set(["Implemented", "Partial", "Not implemented"]);
 
@@ -369,7 +380,7 @@ export function checkPosture({ posture, engineLayout }) {
       );
     }
     row.forEach((cell, index) => {
-      if (MARKDOWN_LINK.test(cell)) {
+      if (holdsLink(cell)) {
         violations.push(
           `${POSTURE}: control ${id} holds a link in its ${table.header[index] ?? `column ${index + 1}`} cell: the control table links nothing, and a test declares the control it verifies`,
         );
@@ -387,9 +398,16 @@ export function checkPosture({ posture, engineLayout }) {
 
   const allIds = [...rowIds, ...(retired ?? [])];
   const wellFormed = allIds.filter((id) => {
-    if (CONTROL_ID.test(id)) return true;
-    violations.push(`${POSTURE}: control id '${id}' is not <group>.<number>`);
-    return false;
+    if (!CONTROL_ID.test(id)) {
+      violations.push(`${POSTURE}: control id '${id}' is not <group>.<number>`);
+      return false;
+    }
+    // UNIQUE compares strings and COVER numbers, so "1.01" beside "1.1" would pass both.
+    if (/(^|\.)0\d/.test(id)) {
+      violations.push(`${POSTURE}: control id '${id}' has a leading zero`);
+      return false;
+    }
+    return true;
   });
 
   // COVER only when the retired ids were read: without the line every retired id would read as a gap.

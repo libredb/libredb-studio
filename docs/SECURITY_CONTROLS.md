@@ -87,25 +87,36 @@ Retired ids: 3.9, 3.10, 3.11, 3.12, 3.13, 3.14, 3.15, 3.16, 3.18, 3.19, 3.20, 3.
 
 Each is a decision with a reason, not an oversight.
 
-- **The HTTP destination guard is opt-in and address-based.** `DB_HTTP_BLOCK_PRIVATE_HOSTS` is off by default so local databases stay usable; on, it covers only the dials made through the SDK's net and gRPC entries and the socket egress service, so a driver that dials on its own and the SSH tunnel host are outside it, and every connection it covers is refused through an SSH tunnel.
+- **The HTTP destination guard is opt-in and address-based.**
+  `DB_HTTP_BLOCK_PRIVATE_HOSTS` is off by default so local databases stay usable; on, it covers only the dials made through the SDK's net and gRPC entries and the socket egress service, so a driver that dials on its own and the SSH tunnel host are outside it, and every connection it covers is refused through an SSH tunnel.
   `src/lib/db/http/egress-policy.ts` states what it refuses and for which connections.
-- **Browser `localStorage` holds your credentials in plaintext.** Encrypting it would need a master password and a recovery flow; in local storage mode the copy stays in the browser, and the next account to sign in on that browser profile sees the connections saved there ([STORAGE.md](STORAGE.md#the-browser-copy) has the server mode).
-- **Anyone who can read the server's environment can read the stored credentials.** Control 3.1 protects a stolen database file or dump, and with `STORAGE_PROVIDER=sqlite` and no `STORAGE_ENCRYPTION_KEY`, a backup of the data directory carries the fallback key beside the ciphertext ([STORAGE.md](STORAGE.md#credential-encryption-at-rest)).
-- **With the Kubernetes access review on, a session keeps the groups it signed in with.** A group removed at the identity provider reaches Studio when the session ends, at most 900 seconds later, and no `system:` group is asserted, so a Secret readable only through `system:authenticated` is denied in Studio.
-- **A `user` can connect to any host and port and run any statement.** `ALLOW_CUSTOM_CONNECTIONS=false` (control 0.7) narrows the connections to the seeded ones; nothing narrows the statements beyond what the connection's credential allows.
+- **Browser `localStorage` holds your credentials in plaintext.**
+  Encrypting it would need a master password and a recovery flow; in local storage mode the copy stays in the browser, and the next account to sign in on that browser profile sees the connections saved there ([STORAGE.md](STORAGE.md#the-browser-copy) has the server mode).
+- **Anyone who can read the server's environment can read the stored credentials.**
+  Control 3.1 protects a stolen database file or dump, and with `STORAGE_PROVIDER=sqlite` and no `STORAGE_ENCRYPTION_KEY`, a backup of the data directory carries the fallback key beside the ciphertext ([STORAGE.md](STORAGE.md#credential-encryption-at-rest)).
+- **With the Kubernetes access review on, a session keeps the groups it signed in with.**
+  A group removed at the identity provider reaches Studio when the session ends, at most 900 seconds later, and no `system:` group is asserted, so a Secret readable only through `system:authenticated` is denied in Studio.
+- **A `user` can connect to any host and port and run any statement.**
+  `ALLOW_CUSTOM_CONNECTIONS=false` (control 0.7) narrows the connections to the seeded ones; nothing narrows the statements beyond what the connection's credential allows.
 - **Without governance every user of a connection shares its provider:** one pool, one database session state and one interactive transaction.
-- **Query history keeps a statement whole, except the values of the credential flags its engine declares.** A value the mask does not read, such as one written before its flag, stays in the entry (`src/lib/history-mask.ts`).
-- **Env-mode local passwords are not hashed.** With `STORAGE_PROVIDER=local` they arrive as `ADMIN_PASSWORD` and `USER_PASSWORD`, so the environment already holds them; on `sqlite` or `postgres` the stored value is scrypt ([STORAGE.md](STORAGE.md#accounts)).
+- **Query history keeps a statement whole, except the values of the credential flags its engine declares.**
+  A value the mask does not read, such as one written before its flag, stays in the entry (`src/lib/history-mask.ts`).
+- **Env-mode local passwords are not hashed.**
+  With `STORAGE_PROVIDER=local` they arrive as `ADMIN_PASSWORD` and `USER_PASSWORD`, so the environment already holds them; on `sqlite` or `postgres` the stored value is scrypt ([STORAGE.md](STORAGE.md#accounts)).
 - **A failed login's audit line keeps the submitted email, up to 254 characters, so a password typed into the email field lands in the log.**
-- **Rate limits, spent TOTP codes, launch tokens and run confirmations are remembered per process.** With more than one replica each enforces its own view, so enforce the budgets at the ingress too; every bucket is keyed on what the caller supplies, as `.env.example` explains under Forwarded Headers.
+- **Rate limits, spent TOTP codes, launch tokens and run confirmations are remembered per process.**
+  With more than one replica each enforces its own view, so enforce the budgets at the ingress too; every bucket is keyed on what the caller supplies, as `.env.example` explains under Forwarded Headers.
 - **One signed-in user can keep the server's event loop busy with statement analyses,** up to about 26 s of CPU in every minute at the default `query` budget (`src/app/api/db/statement/analyze/route.ts`).
 - **The server's confirmation of a run is an explicit second step, not an authorization check** (control 3.47): whoever holds a session can ask for a token and send it back (`src/lib/api/run-confirmation.ts`).
-- **The CapRover auto-connect variant runs a companion with the Docker socket, which is root on the host.** It is the operator's choice of template, and the admin login holds every discovered database's credentials ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#platform-discovery-caprover)).
+- **The CapRover auto-connect variant runs a companion with the Docker socket, which is root on the host.**
+  It is the operator's choice of template, and the admin login holds every discovered database's credentials ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#platform-discovery-caprover)).
 - **The Kubernetes discovery exporter reads the database credentials of every namespace it discovers,** and a Secret another field names, tied to nothing, passes its ownership rule ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#platform-discovery-kubernetes)).
 - **Configuring an AI model means database content leaves the machine** to the model provider you configured; a deployment with no `LLM_*` configuration sends nothing ([AGENT_DATA_FLOW.md](AGENT_DATA_FLOW.md)).
 - **The CSP limits where an injected script can send data, not whether it runs:** the prerendered pages hydrate with inline scripts that carry no nonce.
-- **A page on a sibling subdomain can time an authenticated endpoint on this one.** The auth cookie is `SameSite=Lax`, and `Cross-Origin-Resource-Policy`, which would close this, is refused for the reason `next.config.ts` records.
-- **User verification is the authenticator's claim.** Control 1.8 refuses an assertion without it, but some password managers set the flag without verifying anyone, and without attestation the server cannot tell.
+- **A page on a sibling subdomain can time an authenticated endpoint on this one.**
+  The auth cookie is `SameSite=Lax`, and `Cross-Origin-Resource-Policy`, which would close this, is refused for the reason `next.config.ts` records.
+- **User verification is the authenticator's claim.**
+  Control 1.8 refuses an assertion without it, but some password managers set the flag without verifying anyone, and without attestation the server cannot tell.
 - **A new passkey is announced nowhere outside Studio:** it shows in the audit log, the owner's passkey list and the admin's per-account count.
 - **An account with a passkey but no TOTP binds another passkey with its password,** where NIST SP 800-63B-4 4.1.2.1 would ask for an existing passkey ([PASSKEYS.md](PASSKEYS.md)).
 - **While passkeys are ready, injected script can request assertions for a parent domain,** because WebAuthn lets `studio.example.com` ask for an RP ID such as `example.com`; Studio's own RP ID is always its full hostname.
@@ -113,7 +124,8 @@ Each is a decision with a reason, not an oversight.
 - **An MCP token of an env or OIDC account is revoked only by rotating `LIBREDB_MCP_TOKEN_LABEL` or `JWT_SECRET`.**
 - **A governance revocation takes effect once a snapshot that holds it is served.**
 - **The Admin Audit tab does not show the proxy's denials;** stdout is the authoritative record.
-- **A declared test is checked to run, not to be true.** Nothing verifies that a test exercises the control it declares, and a declaration on a `describe.skipIf` counts while it skips on that platform.
+- **A declared test is checked to run, not to be true.**
+  Nothing verifies that a test exercises the control it declares, and a declaration on a `describe.skipIf` counts while it skips on that platform.
 - **No dynamic application security testing, no penetration test and no OpenSSF Scorecard badge yet.**
 
 ## Verifying this page yourself
