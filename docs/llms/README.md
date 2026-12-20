@@ -93,7 +93,7 @@ The runs were opened over HTTP against Ollama's OpenAI-compatible endpoint, or t
 Where an entry's `measured` text gives timings, they come from one machine, an Apple M5 Max with 64 GB in macOS high-power mode.
 Treat them as a lower bound and the pass or fail as the part that transfers.
 The serving engine is part of the measurement: the same model file can pass on one Ollama version and fail on another, so check your version before concluding anything about a model.
-The first sweep, in August 2026, ran on Ollama 0.32.13 and 0.33.0, `bonsai-2` on 0.40.6 and `lfm3:1.7b` on 0.40.13; no version was recorded for the models added since.
+The measurements record Ollama 0.32.13 and 0.33.0, except `bonsai-2` on 0.40.6 and `lfm3:1.7b` on 0.40.13.
 `lfm3:1.7b` cannot be pulled below Ollama 0.40.12.
 
 What the measurement does not cover: other databases and larger schemas, other questions than the six, whether the SQL a run wrote was the right SQL, other hardware, and a tag republished upstream after it was measured.
