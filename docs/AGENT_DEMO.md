@@ -106,11 +106,9 @@ resolve it again from its own configuration. Seed connections
 ([`docs/SEED_CONNECTIONS.md`](./SEED_CONNECTIONS.md), pointed at by `SEED_CONFIG_PATH`) qualify, and
 so do the two built-in samples — **Sample (Employees)** and **Sample (LibreDB)** — which appear in no
 seed file and run fine. A connection you created in the UI qualifies only where it is kept in Studio's
-server storage and the operator allows it ([`docs/AGENT.md`](./AGENT.md)); one kept only in the browser
-does not, and the rail says so instead of failing later: *"PG Superuser (test) cannot be rebuilt on the
-server: a run can start only on a connection the server lists itself, such as a seed or a built-in
-sample, and only while it still matches the copy the server holds. A run re-resolves its connection
-there after a restart."* Start is disabled underneath it.
+server storage and the operator allows it ([`docs/AGENT.md`](./AGENT.md#plan-mode-and-agent-mode)).
+Where it does not qualify, Start is disabled and the rail names under it each condition that keeps it off; with `STORAGE_PROVIDER=local` that is *"Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres."*
+A copy of a seed edited to reach another database, or one whose seed the server no longer lists, gets the rail's *"… cannot be rebuilt on the server"* sentence instead.
 
 **The connection needs a least-privilege role.**
 A provider may refuse, for agent mode, a credential whose privileges its read-only boundary cannot contain, so give the run a role like this one:
@@ -552,10 +550,11 @@ This case is in the script because the behaviour is real and worth describing: a
 
 **It could not be performed in the 2026-08-17 drive, and it cannot be performed on this setup.** The
 seeded dvdrental connection already uses the least-privilege role, and the only way to reach a
-superuser from the UI is to create a connection there — which agent mode refuses first, for the
-unrelated and correct reason that the server cannot rebuild it. The two refusals cannot both be
-demonstrated on one connection. Demonstrating this one needs a **seed entry that points at a
-superuser**, added on purpose. Add it before the demo if the room is a security audience; otherwise
+superuser from the UI is to create a connection there, which agent mode refuses first unless the
+server opens a user's own stored connections, which it does not by default ([`docs/AGENT.md`](./AGENT.md#plan-mode-and-agent-mode)).
+On this setup the two refusals cannot both be demonstrated on one connection.
+Demonstrating this one needs a **seed entry that points at a superuser**, added on purpose, or a server that opens your own connections.
+Add it before the demo if the room is a security audience; otherwise
 describe it and move on rather than improvising.
 
 *(The rail names the cause: the credential the run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain, so the profile refused it.
