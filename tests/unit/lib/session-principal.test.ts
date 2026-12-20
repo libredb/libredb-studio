@@ -41,8 +41,12 @@ describe("principalSubject", () => {
     expect(sessionPrincipal({ username: session.username, ...read })).toBe(sessionPrincipal(session));
   });
 
-  test.each(["ada", '["a"]', '["a","not a url"]', '["","https://idp.example"]', '["a","https://idp.example/"]', '{"a":1}'])(
-    "%p is not a subject principal",
-    (text) => expect(principalSubject(text)).toBeNull(),
-  );
+  test.each([
+    "ada",
+    '["a"]',
+    '["a","not a url"]',
+    '["","https://idp.example"]',
+    '["a","https://idp.example/"]',
+    '{"a":1}',
+  ])("%p is not a subject principal", (text) => expect(principalSubject(text)).toBeNull());
 });

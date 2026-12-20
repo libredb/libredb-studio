@@ -287,7 +287,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
     expect(mockOpenStatements).not.toHaveBeenCalled();
   });
 
-  test("the owner's subject replays it, and the connection is resolved under its display name", async () => {
+  test("the owner's subject replays it, and the connection is resolved under its display name and subject", async () => {
     const identity = { username: "chef", idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
     const actor = { sessionId: sessionPrincipal(identity), username: "chef", role: "user" };
     runs.set("arun_1", fakeRun([answerEvent()], actor));
@@ -295,10 +295,7 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
 
     await POST(request(), params());
 
-    expect(mockResolveConnection).toHaveBeenCalledWith(
-      { connectionId: "seed:sales" },
-      { role: "user", username: "chef" },
-    );
+    expect(mockResolveConnection).toHaveBeenCalledWith({ connectionId: "seed:sales" }, { role: "user", ...identity });
   });
 
   test("an admin is not exempt", async () => {
