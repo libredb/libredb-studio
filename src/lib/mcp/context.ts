@@ -91,9 +91,13 @@ function absentOrText(value: unknown): boolean {
  * While Agent, Plan and MCP may use a user's own connections (`ownConnectionsStore`), the caller's stored connections
  * ticked Expose to MCP clients are listed after the seeds under their `own:` ids (#3632), read once per request with the
  * stored resolve's functions (`readOwnConnections`, `checkOwnConnection` in src/lib/seed/resolve-connection.ts), so every
- * call reads the store and checks again. One that fails a check is listed with the refusal kept as its `unavailable`
- * sentence, never left out; a store that cannot be read answers MCP_CONNECTIONS_UNREADABLE too. An own connection's
- * values are the text its owner typed, so its open reads no Vault reference.
+ * call reads the store and checks again. A stored element that is not an object, and a ticked record without a text
+ * id, type or name or with an environment or database that is not text, cannot be listed as a connection, so it is
+ * left out with a warning line; a ticked id in the `seed:` namespace is an editable seed copy and is left out too.
+ * Every other ticked record that `checkOwnConnection` refuses with one of its documented refusals is listed with that
+ * refusal kept as its `unavailable` sentence. Any other error of the check, and a store that cannot be read, answer
+ * MCP_CONNECTIONS_UNREADABLE with a log line. An own connection's values are the text its owner typed, so its open
+ * reads no Vault reference.
  *
  * The listing hands a `${vault:...}` reference back unresolved, as the managed list does, so it is
  * read at acquisition, after the role filter and before the cache key, exactly as resolveServedConnection
@@ -370,11 +374,11 @@ export class McpConnectionContext {
 
   /**
    * The caller's own stored connections ticked Expose to MCP clients, in stored order, while the feature is available,
-   * each as `checkOwnConnection` returns it or, when a check refuses it with one of its documented refusals, as the record
-   * with the same members dropped and the refusal kept (`refusals`); any other error propagates. A stored element that is not an object, and a ticked record without a text `id`, `type`
-   * or `name`, or with an `environment` or `database` that is not text, cannot be listed as a connection
-   * (`listedConnectionSchema` holds those members as text), so it is left out with a warning line rather than failing
-   * the whole listing; a stored id in the `seed:`
+   * each as `checkOwnConnection` returns it or, when a check refuses it with one of its documented refusals, as the
+   * record with the same members dropped and the refusal kept (`refusals`); any other error propagates. A stored element
+   * that is not an object, and a ticked record without a text `id`, `type` or `name`, or with an `environment` or
+   * `database` that is not text, cannot be listed as a connection (`listedConnectionSchema` holds those members as
+   * text), so it is left out with a warning line rather than failing the whole listing; a stored id in the `seed:`
    * namespace is an editable seed copy, never a user connection. A caller with no owner key here has none.
    *
    * @throws {SeedConnectionError} When the store cannot be read (`readOwnConnections`), which `load` answers as
