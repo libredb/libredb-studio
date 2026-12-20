@@ -25,7 +25,7 @@ beforeAll(serveEvalPostgres);
 afterAll(forgetEvalPostgres);
 
 /**
- * The `data-analysis` template, driven end to end (see the Analyze paragraph of the "What a run is"
+ * The `data-analysis` template, driven end to end (see the Analyze row of the "Workflows"
  * section and the "What "answered" means" section of `docs/AGENT_GUIDE.md`).
  *
  * This eval names three runs as prerequisites to shipping this workflow, and they are the

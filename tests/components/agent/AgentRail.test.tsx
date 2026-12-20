@@ -4046,8 +4046,8 @@ describe("AgentRail", () => {
   });
 
   /**
-   * Auto-execute (see the "Auto-execute: when the run runs the answer in your editor"
-   * section of `docs/AGENT_GUIDE.md`), which is now asked for in the consent step
+   * Auto-execute (see the "Auto-execute" section of `docs/AGENT_GUIDE.md`), which is
+   * now asked for in the consent step
    * rather than beside the objective.
    *
    * The control names the bound it gives up and the one it keeps, because "auto-mode"
