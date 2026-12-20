@@ -176,6 +176,7 @@ const pgConn = { id: "c1", type: "postgres" as const, name: "TestPG", host: "loc
 const connectionManagerAnswer = {
   connections: [pgConn],
   servedSeeds: { loaded: true, seeds: [] },
+  ownConnections: { state: "pending" },
   /*
    * Typed nullable and RESET in `beforeEach`, because one test deletes the active connection
    * out from under an open Source tab. The object identity has to stay the same across renders
@@ -258,6 +259,7 @@ const storageSyncAnswer = {
   hold: null,
   refusedKeys: [],
   checkHold: async () => {},
+  flush: async () => ({ ok: true }),
 };
 mock.module("@/hooks/use-storage-sync", () => ({ useStorageSync: () => storageSyncAnswer }));
 
