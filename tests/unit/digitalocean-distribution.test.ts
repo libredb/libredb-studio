@@ -46,7 +46,7 @@ function report(content: string | null) {
 }
 
 describe("DigitalOcean published listing pin (#910)", () => {
-  test("a pending listing is skipped, never fetched or reported as drift", () => {
+  test("the inventory holds the listing pending, so the check skips it", () => {
     expect(inventoryChannel.status).toBe("pending");
     expect(evaluateChannel(inventoryChannel, expected, {}).status).toBe("skip");
   });
