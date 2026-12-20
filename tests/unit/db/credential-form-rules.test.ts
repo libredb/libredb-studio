@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type AgentCredentialEngineFacts, agentCredentialRefusals } from "@/lib/db/agent-credential-rules";
+import { type AgentCredentialEngineFacts, agentCredentialRefusals } from "@/lib/db/credential-form-rules";
 import { type CredentialWarning, publishedDefaultPairWarningIn } from "@/lib/db/credential-warnings";
 
 const neverReference = (): boolean => false;

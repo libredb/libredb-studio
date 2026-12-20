@@ -12,7 +12,7 @@ import {
 import type { DatabaseConnection, WithLiteralSeedFile, WithOperatorSeed } from "@/lib/types";
 import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
 import { readOnlySeedRefusalIn } from "@/lib/db/credential-warnings";
-import { AGENT_FIELDS, type AgentCredentialRefusal, agentCredentialRefusals } from "@/lib/db/agent-credential-rules";
+import { AGENT_FIELDS, type AgentCredentialRefusal, agentCredentialRefusals } from "@/lib/db/credential-form-rules";
 import { type ComposedFormEntry, composeFormEntry, composeStringEntry } from "@/lib/db/connection-compose";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -108,7 +108,7 @@ type AgentCredentialFields<T extends string = string> = {
  * The load's refusals of an agent credential its engine's grant does not take, read from `grantsOf(conn.type)
  * .agentCredential`, the reader it is handed (`servedGrants` in a provider package engine's seed schema), never a type-id branch, and
  * only for a connection that sets an agent field; what the reader throws propagates. The rules are the shared ones
- * (`agentCredentialRefusals` in src/lib/db/agent-credential-rules.ts); this words each for the seed file. Each names
+ * (`agentCredentialRefusals` in src/lib/db/credential-form-rules.ts); this words each for the seed file. Each names
  * the connection and the field, never the value, and a reference is unknown here: load refuses what the file shows,
  * and the factory refuses the rest at open, before it connects. A factory over the reader, as `refuseReadOnlyWhereOpen` is,
  * so each form is tested on an engine of the test's choosing. The engine's connection fields and declared credential

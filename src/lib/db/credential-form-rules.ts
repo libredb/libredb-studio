@@ -4,6 +4,9 @@
  * in src/lib/seed/types.ts) and every other reader can word for its own surface, so no two readers hold the rules
  * apart. A refusal names the rule and the field, never a value.
  *
+ * Named without a leading `agent`: the seed types reach it, the published package's declarations reach those, and
+ * tests/unit/agent-package-boundary.test.ts counts every path segment that starts with `agent` as an agent module.
+ *
  * Pure and browser-safe: it imports a type and the credential warning readers, which import nothing. What is a
  * reference is the caller's predicate, since resolving one is the server's: a reference is unknown here, so a rule
  * that compares values skips it.
