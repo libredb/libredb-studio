@@ -1,3 +1,21 @@
+/**
+ * The seed connections an operator gives every user (docs/SEED_CONNECTIONS.md): the module's public surface, and the
+ * one place the managed list is put together.
+ *
+ * The list is built in one order. The operator sources (sources/registry.ts; the seed file of SEED_CONFIG_PATH, read by
+ * sources/file.ts and parsed by sources/config-text.ts) are loaded together by operator-loader.ts, which refuses a
+ * repeated id, resolves each `${NAME}` and caches the fill for SEED_CACHE_TTL_MS. connection-filter.ts keeps the
+ * entries the caller's roles admit (roles.ts). The connections platform discovery finds follow, CapRover's
+ * (discovery-loader.ts) and then Kubernetes' (kubernetes-discovery-loader.ts), and the built-in samples (samples.ts,
+ * copied at boot by sample-copy.ts) come last. The exporters that feed discovery, docker/discover.mjs and
+ * docker/discover-kubernetes.mjs, ship in the container images only, and nothing in src/ imports them.
+ *
+ * GET /api/connections/managed answers that list with the secret fields of every managed connection removed and every
+ * `${vault:...}` reference still unresolved. The browser merges it with the user's own connections
+ * (src/hooks/use-connection-manager.ts) and names a seed by its `seed:` id. Every route opens that id through
+ * resolveServedConnection (resolve-connection.ts), which decides access first and only then reads the connection's
+ * Vault references (credential-resolver.ts, vault-client.ts), unless the connection is literal.
+ */
 import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
 import { filterByRoles, filterUnavailableByRoles, projectSeedFileConnection, rolesMatch } from "./connection-filter";
