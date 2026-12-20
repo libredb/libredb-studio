@@ -4,15 +4,19 @@ import {
   GOVERNANCE_HOLD_SENTENCE,
   MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentCredentialSentence,
+  OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentFieldNotTextSentence,
   ownConnectionsRefusal,
   ownConnectionsUnavailableSentence,
+  ownEngineLimitSentences,
   ownMcpCredentialRequiredSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
   ownMcpTooLargeSentence,
+  ownNoAgentCredentialSentence,
   ownReadRootsSentence,
   ownSecretUnreadableSentence,
+  SEED_CONNECTION_AI_ACCESS_SENTENCE,
   SIGN_IN_MODE_HOLD_SENTENCE,
 } from "@/lib/own-connections/sentences";
 
@@ -164,6 +168,42 @@ describe("ownMcpTooLargeSentence", () => {
   test("names the connection and tells its owner what to shorten, or to untick it", () => {
     expect(ownMcpTooLargeSentence("own:c1")).toBe(
       "The connection own:c1 cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.",
+    );
+  });
+});
+
+describe("the connection dialog's AI access panel", () => {
+  test("says what the fields do while Agent, Plan and MCP may use a user's own connections", () => {
+    expect(OWN_CONNECTIONS_AVAILABLE_SENTENCE).toBe(
+      "Agent and Plan runs read this connection under the agent credential below, or under its own login where the engine accepts that login as read-only. Tick Expose to MCP clients to let your MCP tokens read it too.",
+    );
+  });
+
+  test("says a connection from the seed file has its AI access set there", () => {
+    expect(SEED_CONNECTION_AI_ACCESS_SENTENCE).toBe(
+      "This connection comes from the operator's seed file, so its AI access is set there.",
+    );
+  });
+
+  test("says an engine that takes no agent credential reads under the connection's own login", () => {
+    expect(ownNoAgentCredentialSentence("Acme")).toBe(
+      "Acme takes no agent credential: Agent, Plan and MCP read this connection under its own login, where Acme accepts that login as read-only.",
+    );
+  });
+
+  test("names each limit of an engine, in the order no agent read, read roots, not offered to MCP", () => {
+    expect(ownEngineLimitSentences("Acme", { agentExecution: false, readRootsRequired: true, exposable: false })).toEqual(
+      [
+        "Studio runs no Agent or Plan read on Acme, so Agent and Plan cannot read this connection.",
+        ownReadRootsSentence("Acme"),
+        "LibreDB Studio does not offer Acme to MCP clients, so Expose to MCP clients lets no token read this connection.",
+      ],
+    );
+  });
+
+  test("names none for an engine with no limit", () => {
+    expect(ownEngineLimitSentences("Acme", { agentExecution: true, readRootsRequired: false, exposable: true })).toEqual(
+      [],
     );
   });
 });

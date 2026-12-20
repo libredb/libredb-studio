@@ -49,6 +49,12 @@ describe("the published ConnectionModal in a host that renders no engine catalog
     expect(screen.getByRole("button", { name: /Test Connection/ })).toBeTruthy();
   });
 
+  test("the library's connection dialog draws no AI access panel", () => {
+    hostDialog({ id: "p", name: "DB", type: "postgres", host: "db.internal", createdAt: new Date(0) });
+
+    expect(screen.queryByTestId("connection-ai-access-toggle")).toBeNull();
+  });
+
   test("reads an engine's grants from the library's catalog: the SSH tunnel Studio grants the edited engine is offered", () => {
     hostDialog({ id: "p", name: "DB", type: "postgres", host: "db.internal", createdAt: new Date(0) });
 

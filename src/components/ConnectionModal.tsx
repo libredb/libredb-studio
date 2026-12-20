@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
@@ -146,6 +146,12 @@ export interface ConnectionModalProps {
    * answers.
    */
   onReadConnectionPaste?: (type: string, text: string) => Promise<ServerPasteAnswer>;
+  /**
+   * The AI access panel the standalone app draws for the chosen engine (#3632), handed the form and the connection being
+   * edited: drawn after the SSL / TLS and SSH panels, for every engine. Only the app's shell
+   * (src/components/studio/StudioOverlays.tsx) passes one; the published library passes none and draws no panel.
+   */
+  aiAccessPanel?: (form: ConnectionForm, editConnection: DatabaseConnection | null) => ReactNode;
 }
 
 export function ConnectionModal({
@@ -156,6 +162,7 @@ export function ConnectionModal({
   onTestConnection,
   onReadConnectionImport,
   onReadConnectionPaste,
+  aiAccessPanel,
 }: ConnectionModalProps) {
   const isMobile = useIsMobile();
   const engineCatalog = useEngineCatalog();
@@ -510,7 +517,9 @@ export function ConnectionModal({
             ))}
           </div>
 
-          {type !== null && <ChosenEngineForm type={type} form={form} />}
+          {type !== null && (
+            <ChosenEngineForm type={type} form={form} aiAccess={aiAccessPanel?.(form, editConnection ?? null)} />
+          )}
 
           {/*
             THE ANSWER COMES TO THE PRESS. This panel is the last child of the dialog's SCROLLING
@@ -709,11 +718,20 @@ export function ConnectionModal({
 
 /**
  * Everything of the connection dialog that reads the chosen engine: the wire-compatibility hint, the import panel, the
- * address and field body, Advanced, and the SSL / TLS and SSH panels. Drawn only once an engine is chosen, since a new
+ * address and field body, Advanced, the SSL / TLS and SSH panels, and the AI access panel a shell hands in. Drawn only once an engine is chosen, since a new
  * connection names none until the person chooses one; the dialog's footer
  * draws Test Connection and Establish Connection under the same condition.
  */
-function ChosenEngineForm({ type, form }: { readonly type: string; readonly form: ConnectionForm }) {
+function ChosenEngineForm({
+  type,
+  form,
+  aiAccess,
+}: {
+  readonly type: string;
+  readonly form: ConnectionForm;
+  /** The shell's AI access panel, drawn last for every engine; absent in the published library. */
+  readonly aiAccess: ReactNode;
+}) {
   const {
     host,
     setHost,
@@ -1383,6 +1401,8 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
           )}
         </div>
       )}
+
+      {aiAccess}
     </>
   );
 }

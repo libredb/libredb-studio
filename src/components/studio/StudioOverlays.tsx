@@ -12,6 +12,8 @@ import { ChunkBoundary } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { quoteObjectPath, quoteTypedName } from "@/lib/query-generators";
 import { servedEngine } from "@/lib/catalog/client-catalog";
+import type { OwnConnectionsKnown } from "@/lib/connection-policy";
+import { ConnectionAiAccess } from "@/components/agent/ConnectionAiAccess";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { Trash2 } from "lucide-react";
 import {
@@ -48,6 +50,8 @@ interface StudioOverlaysProps {
   editingConnection: DatabaseConnection | null;
   onCloseConnectionModal: () => void;
   onConnectConnection: (connection: DatabaseConnection) => void;
+  /** What the browser knows of whether Agent, Plan and MCP may use the user's own connections, for the AI access panel. */
+  ownConnections: OwnConnectionsKnown;
   createTableModalOpen: boolean;
   /** Where the table is created: the container path of the folder it was asked for in. */
   createTableContainer?: readonly string[];
@@ -87,6 +91,7 @@ export function StudioOverlays({
   editingConnection,
   onCloseConnectionModal,
   onConnectConnection,
+  ownConnections,
   createTableModalOpen,
   createTableContainer,
   onCloseCreateTable,
@@ -132,6 +137,14 @@ export function StudioOverlays({
               onClose={onCloseConnectionModal}
               onConnect={onConnectConnection}
               editConnection={editingConnection}
+              // The standalone app's AI access panel (#3632); the library's dialog is handed none.
+              aiAccessPanel={(form, edited) => (
+                <ConnectionAiAccess
+                  form={form}
+                  fromSeedFile={edited?.seedId !== undefined}
+                  ownConnections={ownConnections}
+                />
+              )}
             />
           </React.Suspense>
         </ChunkBoundary>

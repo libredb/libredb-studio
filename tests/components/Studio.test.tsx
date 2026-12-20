@@ -1797,6 +1797,25 @@ describe("Studio", () => {
     expect(capturedConnectionModalProps.editConnection).toEqual(pgConn);
   });
 
+  // #3632: the standalone shell hands the dialog its AI access panel, over what the browser knows of the policy.
+  test("the connection dialog is handed the AI access panel, with the policy answer and the seed provenance", async () => {
+    const answered = { state: "answered", availability: { available: false, unmet: ["SWITCH_OFF"] } } as const;
+    connMgrOverride = { ownConnections: answered };
+    render(<Studio />);
+    const fn = capturedSidebarProps.onEditConnection as (c: unknown) => void;
+    act(() => fn(pgConn));
+    await waitFor(() => expect(capturedConnectionModalProps.isOpen).toBe(true));
+    const panel = capturedConnectionModalProps.aiAccessPanel as (
+      form: unknown,
+      edited: Partial<DatabaseConnection> | null,
+    ) => React.ReactElement<{ fromSeedFile: boolean; ownConnections: unknown }>;
+    const form = {};
+    const own = panel(form, pgConn);
+    expect([own.props.fromSeedFile, own.props.ownConnections]).toEqual([false, answered]);
+    expect(panel(form, { ...pgConn, seedId: "sample" }).props.fromSeedFile).toBe(true);
+    expect(panel(form, null).props.fromSeedFile).toBe(false);
+  });
+
   test.each(["desktop", "mobile"] as const)(
     "hands the hook's unavailable samples to the %s connections list",
     (surface) => {

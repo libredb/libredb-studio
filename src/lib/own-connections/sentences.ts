@@ -1,3 +1,4 @@
+import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { AgentCredentialRefusal } from "@/lib/db/credential-form-rules";
 import type { OwnConnectionsUnavailableReason, OwnConnectionsUnmet } from "@/lib/own-connections/vocabulary";
 
@@ -5,7 +6,7 @@ import type { OwnConnectionsUnavailableReason, OwnConnectionsUnmet } from "@/lib
  * Every sentence Studio shows about Agent, Plan and MCP on a user's own connections (#3632), in one
  * place, so the connection dialog, the agent rail and the MCP settings page say the same thing.
  *
- * Import-free except the vocabulary and a type, so the browser reads it. The three hold sentences are the
+ * Import-free except the vocabulary and types, so the browser reads it. The three hold sentences are the
  * agent's own: `src/lib/agent/config.ts` returns these constants as the detail of its holds, so the
  * text has one home.
  */
@@ -139,4 +140,38 @@ export function ownMcpFileAccessSentence(engineLabel: string): string {
 /** Why list_connections cannot list a user's own ticked connection: it alone does not fit one result. */
 export function ownMcpTooLargeSentence(connectionId: string): string {
   return `The connection ${connectionId} cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.`;
+}
+
+/** What the connection dialog's AI access panel says while Agent, Plan and MCP may use a user's own connections. */
+export const OWN_CONNECTIONS_AVAILABLE_SENTENCE =
+  "Agent and Plan runs read this connection under the agent credential below, or under its own login where the engine accepts that login as read-only. Tick Expose to MCP clients to let your MCP tokens read it too.";
+
+/** What the AI access panel says, alone, of a connection from the operator's seed file. */
+export const SEED_CONNECTION_AI_ACCESS_SENTENCE =
+  "This connection comes from the operator's seed file, so its AI access is set there.";
+
+/** What the AI access panel says in place of the agent credential fields of an engine that takes none. */
+export function ownNoAgentCredentialSentence(engineLabel: string): string {
+  return `${engineLabel} takes no agent credential: Agent, Plan and MCP read this connection under its own login, where ${engineLabel} accepts that login as read-only.`;
+}
+
+/**
+ * What the AI access panel says of an engine a user's own connection can never use for an agent read or MCP, read
+ * from its grants, one sentence per limit: no agent read, read only beneath read roots, offered to no MCP client.
+ */
+export function ownEngineLimitSentences(
+  engineLabel: string,
+  grants: Pick<EngineGrants, "agentExecution" | "readRootsRequired" | "exposable">,
+): readonly string[] {
+  return [
+    ...(grants.agentExecution
+      ? []
+      : [`Studio runs no Agent or Plan read on ${engineLabel}, so Agent and Plan cannot read this connection.`]),
+    ...(grants.readRootsRequired ? [ownReadRootsSentence(engineLabel)] : []),
+    ...(grants.exposable
+      ? []
+      : [
+          `LibreDB Studio does not offer ${engineLabel} to MCP clients, so Expose to MCP clients lets no token read this connection.`,
+        ]),
+  ];
 }
