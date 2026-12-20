@@ -60,7 +60,10 @@ The server allows it only while all of these hold, and `/settings/mcp` names eac
 - None of the holds in [Enabling it](#enabling-it) applies.
 
 The switch only adds reach: MCP still needs the variables above.
-In the standalone app the user ticks Expose to MCP clients in the connection dialog's AI access panel; it is off by default, and a duplicate or an imported connection starts unticked.
+In the standalone app the user ticks Expose to MCP clients in the connection dialog's AI access panel; it is off by default.
+Editing a connection loads its own tick, and a save writes what the box shows; where no panel is drawn, as in the published library, an edit saves the tick as it was loaded.
+A duplicate starts unticked and keeps the source's agent credential.
+An import fills only a new connection: it clears the whole form, the tick and the agent credential included, fills text fields only and never sets the tick; while a connection is being edited it fills nothing.
 A ticked connection is listed after the seeds, under the id `own:<id>`, to its owner's tokens alone: no other user's token lists or opens it, an admin's included.
 Every call reads the owner's stored connections again and checks the ticked ones as the agent does: the agent credential against its engine's form, each secret the server could not open, and the engine's grants.
 One that fails a check is still listed, with `unavailable` saying what its owner changes in the connection's AI access panel.
@@ -73,6 +76,10 @@ The screen calls `POST /api/mcp/token`, which:
 - mints only for a browser session signed in within the last ten minutes, and answers 403 otherwise;
 - answers 409 with the configuration's problems while MCP is not ready;
 - records the mint in the audit log, then shows the token once.
+
+The screen reads its status from `GET /api/mcp/token`, which reads the seed file and the caller's stored connections on each request.
+Its count of the connections a token reaches includes the user's own ticked connections while the server allows them.
+When a read fails the count is unknown, and the answer's problems name the read that failed, the seed file or the stored connections; the count sentence on the screen does not say which.
 
 A token carries its owner's role at minting time and is valid until it expires or the label changes.
 With OIDC sign-in it also names its owner's subject at the identity provider, and a token without one, such as one 2.3.0 or an earlier release minted, answers 401: mint another.
@@ -146,7 +153,10 @@ The plugin's [README](../plugins/libredb-studio/README.md) is its privacy statem
 | 503 | The account store cannot be read, so the token's owner cannot be checked. |
 
 A user's own connection that `list_connections` does not show is not ticked, or the server does not allow user connections: `/settings/mcp` says which condition is not met.
-A ticked connection with no text `id` or `type` names nothing to list, so it is left out with a warning in the server log.
+A ticked record without a text `id`, `type` or `name`, with an empty `id`, or with an `environment` or `database` that is not text, cannot be listed, so it is left out with a warning in the server log; so is a stored element that is not an object.
+A ticked id in the `seed:` namespace is an editable seed copy, never a user's connection, and is left out without a warning.
+Every other ticked connection that fails a check is listed, with its refusal as `unavailable`.
+Any other error of a check, and a store that cannot be read, fails the whole listing, seed connections included, with the `-32603` answer above and a line in the server log.
 
 A tool answer that starts with "The database refused or failed the call:" carries the engine's own error.
 An answer saying a statement was refused before it was sent means nothing reached the database.

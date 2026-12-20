@@ -216,7 +216,7 @@ An MCP client reaches a connection only when its entry says `mcp: true`, and onl
 The opt-in is per connection: `defaults.mcp` is refused, because a default would opt in every connection the file later gains.
 The built-in sample connections never carry it, so they are never visible to an MCP client.
 A value that is not a boolean fails the whole file, as any invalid field does: `GET /api/connections/managed` then answers 500 with its named reason, and every MCP tool answers that the connection configuration could not be read.
-With no seed file, or with no entry that opts in for the token's role, `list_connections` answers an empty list.
+With no seed file, or with no entry that opts in for the token's role, and none of the user's own connections ticked for MCP ([MCP.md](./MCP.md#a-users-own-connections)), `list_connections` answers an empty list.
 
 Whether MCP may use an engine is Studio's grant of its package's claim, the "Exposed to MCP clients" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md).
 `mcp: true` on an engine Studio does not offer to MCP loads with the file, `list_connections` lists the connection as unavailable with the sentence `This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed.`, and no MCP tool opens it.

@@ -69,8 +69,11 @@ It needs `LIBREDB_AI_ON_USER_CONNECTIONS=true`, `STORAGE_PROVIDER` set to `sqlit
 The switch only adds reach: the agent still needs a model.
 In the standalone app the user sets the connection's agent credential in the connection dialog's AI access panel, where the panel checks it against the engine's form as the server does.
 Before it starts a run on such a connection, the rail pushes the browser's pending changes and starts only once the server took them.
-Each drive reads the connection from the store again: in `local` sign-in it first checks that the run's account still exists and is not disabled, and it stops the run as `connection-changed` when the connection's address or login is no longer the one the run started on.
-A new password, name or colour does not stop it.
+It starts nothing while the browser copy is on hold or while the page never read the server's storage mode, and says why under Start, as it does for a push that failed.
+Stop pressed while a run that replaces the open one waits for its push drops that replacement.
+Each drive reads the connection from the store again: in `local` sign-in it first checks that the run's account still exists and is not disabled, and it stops the run as `connection-changed` when the connection's address, login or connection string is no longer the one the run started on.
+A new password, name or colour does not stop it, except a new password inside a connection string: Studio compares a connection string whole, so that stops the run too.
+A store that cannot be read at a drive ends the run as `internal`, and the server log names the cause.
 
 ## Workflows
 
