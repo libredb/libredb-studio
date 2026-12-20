@@ -243,9 +243,11 @@ describe("the instructions", () => {
     expect(MCP_INSTRUCTIONS).toContain(
       "filtered by the role your token carries, and, where the operator allows it, the connections you keep in Studio and ticked for MCP.",
     );
+    // True with the operator's switch off too, where a ticked connection of the user's is not listed.
     expect(MCP_INSTRUCTIONS).toContain(
-      "An empty connection list means no connection is opted in for your role and none of yours is ticked for MCP.",
+      "An empty connection list means no connection is opted in for your role and none of yours is listed.",
     );
+    expect(MCP_INSTRUCTIONS).not.toContain("none of yours is ticked");
   });
 
   test("reach a legacy client in the InitializeResult", async () => {
