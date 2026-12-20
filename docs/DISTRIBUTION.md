@@ -455,6 +455,12 @@ That runtime is the largest single binary in most of them, it is fetched by a sh
 This is a known gap.
 Until the SBOM covers it, the component is described by hand below, so a reader can still answer "which Node.js is inside, and where did it come from".
 
+Verify the SBOM:
+
+```bash
+gh attestation verify libredb-studio-<version>.cdx.json --repo libredb/libredb-studio
+```
+
 ### Bundled Node.js runtime
 
 Maintained by hand, read from the two fetch scripts.
@@ -476,15 +482,9 @@ Maintained by hand, read from the two fetch scripts.
 The digests are pinned in the scripts rather than taken from the `SHASUMS256.txt` served alongside the download, so a compromised origin cannot supply a tampered tarball together with a matching checksum file.
 The version and the digests move together when the pin is bumped; `package.json`'s `engines.node` floor (`>=24.0.0`) is the lower bound the pin must stay at or above.
 
-Verify the SBOM:
-
-```bash
-gh attestation verify libredb-studio-<version>.cdx.json --repo libredb/libredb-studio
-```
-
 ### Container image
 
-The container image is not covered by that document, because the image is built after the release is published and this project's releases are immutable.
+The container image is not covered by the release SBOM, because the image is built after the release is published and this project's releases are immutable.
 Its SBOM is generated daily from the published image, and you can regenerate it yourself from any digest at any time.
 A tag such as `:0.9.67` is mutable, it resolves to whatever manifest it currently points at, so resolve it to the immutable digest first:
 

@@ -14,15 +14,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
  * artifact store holds, and that a refused request never reaches the provider.
  *
  * What the audit TRAIL contains is asserted in
- * `tests/security/agent-execution-audit.test.ts` instead, and deliberately not
- * here. `bun run test` runs tests/unit, tests/api and tests/integration in one
- * process, and `tests/api/db/maintenance.test.ts` replaces `@/lib/audit`
- * wholesale via `mock.module` — which is process-wide, so whether an assertion
- * in this directory sees the real ring buffer depends on file ordering
- * (the process-per-file reason in the docblock of `tests/runner/execute.ts`; `tests/api/auth/login.test.ts` carries
- * the same warning). tests/security is its own `bun test` invocation with no
- * such stub, so the audit assertions are deterministic there. Do not "restore"
- * event assertions to this file.
+ * `tests/security/agent-execution-audit.test.ts`, so the trail has one home.
  */
 
 const budgets: ExecutionBudget = {

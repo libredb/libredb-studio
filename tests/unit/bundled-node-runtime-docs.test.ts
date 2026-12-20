@@ -40,14 +40,17 @@ describe("bundled Node.js runtime documentation", () => {
     expect(pinnedVersion(LINUX_SCRIPT)).toBe(pinnedVersion(WINDOWS_SCRIPT));
   });
 
-  test("docs/DISTRIBUTION.md names the pinned version", () => {
+  test("docs/DISTRIBUTION.md names the pinned version in the table's Version row", () => {
     const version = pinnedVersion(LINUX_SCRIPT);
     // indexOf returns -1 when the heading is gone, and slice(-1) is a
     // one-character string, so asserting on the slice's length can never fail.
     // Assert on the index itself, then read the section from it.
     const heading = SBOM_SECTION.indexOf("### Bundled Node.js runtime");
     expect(heading, "docs/DISTRIBUTION.md has no bundled-runtime section").not.toBe(-1);
-    expect(SBOM_SECTION.slice(heading)).toContain(version);
+    // The Version row itself: the upstream URL and the artefact names repeat the
+    // version, so a stale Version cell would pass a search of the whole section.
+    const row = /^\| Version \| \*\*([^*]+)\*\*/m.exec(SBOM_SECTION.slice(heading));
+    expect(row?.[1], "the bundled-runtime table has no Version row").toBe(version);
   });
 
   test("docs/DISTRIBUTION.md names the upstream dist directory for that version", () => {
