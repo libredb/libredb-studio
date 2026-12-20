@@ -361,7 +361,7 @@ describe("an empty read, an absent concept and a real graph are told apart", () 
 
   /*
     #414. The arm is driven from the provider's own capability rather than from the
-    connection's type, which `CLAUDE.md` forbids outside a provider class: MongoDB,
+    connection's type, which `tests/unit/lib/no-engine-branches.test.ts` forbids outside a provider class: MongoDB,
     Redis, LibreDB, Druid, ClickHouse and Couchbase all reach here, and a type check at
     this call site is how six would have been listed and the seventh forgotten. On those
     six there is no construct to decline, so the (c) sentence is wrong here too — a read

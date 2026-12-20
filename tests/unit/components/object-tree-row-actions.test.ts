@@ -21,7 +21,7 @@ import {
  * Every gate here is a DECLARATION: the kind's `role`, the kind's `acceptsRowWrites`, the
  * engine-wide `supportsTestDataGeneration`, and what `maintenanceControl` answers for a single
  * entity. None of them is the kind id and none is the database type id, which is what the
- * old flat menu could not avoid and what `CLAUDE.md` forbids one level up.
+ * old flat menu could not avoid and what `tests/unit/lib/no-engine-branches.test.ts` forbids one level up.
  */
 
 // The declaration fields these gates read, `Pick`-bound so renaming a field in

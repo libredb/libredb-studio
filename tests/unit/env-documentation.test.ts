@@ -1,7 +1,7 @@
 /**
  * Drift guard: every environment variable `src/` reads is documented (#566).
  *
- * `CLAUDE.md` states that every environment variable is documented in
+ * `AGENTS.md` states that every environment variable is documented in
  * `.env.example` with an example. Nothing enforced it, and `LOG_LEVEL` drifted:
  * `src/lib/logger.ts` read it, the Helm chart wrote it into the ConfigMap from
  * `config.logLevel`, and `docs/HELM_CHART.md` listed it, but the file operators

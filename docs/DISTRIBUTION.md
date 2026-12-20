@@ -1715,7 +1715,7 @@ The listing's text and images come from the packed `README.md`; the management p
 - The publish job authenticates by trusted publishing (`vsce publish --oidc`), decided on 22 October 2026 over Entra ID workload identity federation and an organization-scoped PAT: it stores no secret and needs no Azure tenant, and global Azure DevOps PATs retire on 1 December 2026.
 - The environment's required reviewers were removed on 31 October 2026, after 0.4.1: the reviewers were the same members who can push a tag, so the approval added a second click rather than a second person, and no other automated channel has one.
 - 0.4.1 was the first version the publish job uploaded, on 30 October 2026 (UTC), from the `vscode-extension-0.4.1` tag on `main` at 0b97ace52 (run 41137115534); the Marketplace's Trusted Publishing page showed the policy as used by that run, and `code --install-extension libredb.libredb-studio` installed 0.4.1 in a fresh profile.
-- The tag namespace is `vscode-extension-<version>`, as in "Cutting a version" above and `CLAUDE.md`'s "Tag namespace" paragraph.
+- The tag namespace is `vscode-extension-<version>`, as in "Cutting a version" above and in `AGENTS.md`.
 - The listing tells what a version changed in the README's "What is new in <major>.<minor>" section, since no changelog ships; `vscode-extension/test/unit/readme.test.ts` holds its heading to the manifest's version, decided for 0.6.0.
 
 ### Still open

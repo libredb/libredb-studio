@@ -1263,7 +1263,7 @@ export interface ProviderCapabilities {
    * schema is like that" and "the application enforces them" is wrong in BOTH branches on
    * every such engine, and #414 hit that when grounding reached the six that declared it
    * first. Reading `connection.type` at the consumer was the alternative and is forbidden
-   * by `CLAUDE.md`: engine behaviour is declared by the provider that has it.
+   * by `tests/unit/lib/no-engine-branches.test.ts`: engine behaviour is declared by the provider that has it.
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`
    * (`src/exports/types.ts`): a required field added after the fact stops every
@@ -1295,7 +1295,7 @@ export interface ProviderCapabilities {
    * external implementer compiling. Consumers therefore gate on `=== true`, so an
    * absent flag reads as "these rows are real objects" — the ordinary case, and the
    * one every SQL engine and every document engine is in. Reading `connection.type` at
-   * the consumer was the alternative and is forbidden by `CLAUDE.md` for the reason
+   * the consumer was the alternative and is forbidden by `tests/unit/lib/no-engine-branches.test.ts`
    * for the reason the engines that answer true demonstrate: they are not the ones a
    * reader would guess, and the next one would be added to a provider and forgotten here.
    */
@@ -1416,7 +1416,7 @@ export interface ProviderCapabilities {
    * Studio's grant of `policy.readsFileAccessPosture` (the cache key through `servedEngineRecord`),
    * rather than this field, because each decides before a provider exists (the cache key is computed
    * to find or open one), and no
-   * `connection.type` branch is needed in `src/lib/db` (forbidden by `CLAUDE.md`).
+   * `connection.type` branch is needed in `src/lib/db` (forbidden by `tests/unit/lib/no-engine-branches.test.ts`).
    *
    * Optional for the same published-interface reason as `supportsInlineRowEdit`: a required field added
    * after the fact stops every external implementer compiling. Only the literal `true` is declared, so
@@ -3022,7 +3022,7 @@ export interface MonitoringOptions {
 /**
  * Behaviour the UI may derive from an object. CLOSED on purpose: a new engine adds
  * kinds, never roles. The UI switches on this and never on `ObjectKindSpec.id`, which
- * is what keeps `CLAUDE.md`'s "never branch on the type id" rule true one level up.
+ * is what keeps the "never branch on the type id" rule of `tests/unit/lib/no-engine-branches.test.ts` true one level up.
  */
 export type ObjectRole =
   | "relation" // has rows, is selected from

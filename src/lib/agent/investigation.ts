@@ -389,7 +389,7 @@ export const AGENT_REPORT_RESERVE_NOTICE = [
  * grounded key-value plan came to be handed an inventory headed "17 table(s)".
  *
  * Every field is DECLARED by the engine, its provider's declarations or its package's admitted declaration
- * (`agentEngineDeclarations`), never inferred from `connection.type`: the rule `CLAUDE.md` states, and the
+ * (`agentEngineDeclarations`), never inferred from `connection.type`: the rule `tests/unit/lib/no-engine-branches.test.ts` holds, and the
  * reason `tablesAreDerivedGroupings` exists at all. `type` is here because two sentences legitimately name the
  * engine to the model (the fence tag, and the rule binding a prose plan's readings to this engine); it is the id
  * of an engine the server catalog serves, of the type-id form, in both.
@@ -1932,7 +1932,7 @@ function packPlanningSnapshotMessage(
  *
  * `capabilities` is passed for one flag and one sentence (#414): an engine that cannot
  * declare a foreign key at all must not be described as one that happens to declare
- * none. The provider is the only thing that knows, and `CLAUDE.md` forbids asking the
+ * none. The provider is the only thing that knows, and `tests/unit/lib/no-engine-branches.test.ts` forbids asking the
  * connection's type here instead.
  *
  * `relayedBy` names the provider that relayed the inventory the relations are read from (`engineAuthor`).

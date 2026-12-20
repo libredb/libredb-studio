@@ -132,6 +132,7 @@ tsconfig.tsbuildinfo
 next-env.d.ts
 
 # Other
+AGENTS.md
 CLAUDE.md
 CONTRIBUTING.md
 CODE_OF_CONDUCT.md

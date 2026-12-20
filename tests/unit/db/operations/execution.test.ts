@@ -19,7 +19,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
  * process, and `tests/api/db/maintenance.test.ts` replaces `@/lib/audit`
  * wholesale via `mock.module` — which is process-wide, so whether an assertion
  * in this directory sees the real ring buffer depends on file ordering
- * (CLAUDE.md's coverage-isolation note; `tests/api/auth/login.test.ts` carries
+ * (the process-per-file reason in the docblock of `tests/runner/execute.ts`; `tests/api/auth/login.test.ts` carries
  * the same warning). tests/security is its own `bun test` invocation with no
  * such stub, so the audit assertions are deterministic there. Do not "restore"
  * event assertions to this file.

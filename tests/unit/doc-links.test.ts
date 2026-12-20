@@ -165,7 +165,7 @@ describe("relative links in the tracked Markdown", () => {
     const tracked = trackedFiles(ROOT);
     const markdown = tracked.filter((file) => file.endsWith(".md"));
     const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
-    expect(readLinks("CLAUDE.md", read("CLAUDE.md")).map((link) => link.target)).toContain("docs/DISTRIBUTION.md");
+    expect(readLinks("AGENTS.md", read("AGENTS.md")).map((link) => link.target)).toContain("docs/DISTRIBUTION.md");
 
     expect(deadLinks(markdown, tracked, read), "dead relative links: fix or remove each link").toEqual([]);
   });

@@ -30,7 +30,7 @@
  *   engine's dialect row as its catalog entry states it (`TreeRowActionContext.dialect`), never a
  *   lookup of the dialect the capabilities name.
  *
- * Never the kind ID and never the database type id. `CLAUDE.md` forbids the second inside
+ * Never the kind ID and never the database type id. `tests/unit/lib/no-engine-branches.test.ts` forbids the second inside
  * `src/lib/db`, and the object model exists so the UI does not need the first.
  *
  * ONE gate of the flat menu has a successor of its own, and it was the only one that was not

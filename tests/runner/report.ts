@@ -251,7 +251,7 @@ export function formatSummary(summary: RunSummary, notRun: NotRunFile[] = []): s
       lines.push(`  ${outcome.file} (${failureReason(outcome, summary.timeoutMs)})`);
       // The runner, not bare `bun test <file>`: bare bun reads the verdict off its
       // console and takes no --jobs, which the SIGKILL reason above tells the reader to
-      // lower. It is also what CONTRIBUTING.md and CLAUDE.md tell a contributor to run.
+      // lower. It is also what CONTRIBUTING.md and AGENTS.md tell a contributor to run.
       lines.push(`    re-run alone with: bun tests/run-tests.ts ${outcome.file}`);
     }
   }

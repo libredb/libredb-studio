@@ -452,7 +452,7 @@ export interface AgentToolContext {
    * Here for one job: what this engine CALLS the rows of a schema inventory. Every
    * block a run is shown said "table" on every engine until a live drive found what
    * that costs on a keyspace — see `inventory-noun.ts`. The alternative was branching
-   * on `connection.type` in the prompt layer, which `CLAUDE.md` forbids and which
+   * on `connection.type` in the prompt layer, which `tests/unit/lib/no-engine-branches.test.ts` forbids and which
    * would have had to be extended by hand for every engine added since.
    *
    * The agent's view of the labels (`AgentEngineLabels`): a provider package's engine is
