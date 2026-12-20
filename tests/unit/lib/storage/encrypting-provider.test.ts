@@ -833,7 +833,10 @@ describe("readConnections", () => {
     store.putRow(
       "u",
       "connections",
-      JSON.stringify([{ ...connection, password: rotated }, { ...opens, password: sealedFor("u", opens, "kept") }]),
+      JSON.stringify([
+        { ...connection, password: rotated },
+        { ...opens, password: sealedFor("u", opens, "kept") },
+      ]),
     );
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {

@@ -367,10 +367,7 @@ describe("the stored resolve of an own: id", () => {
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
     process.env.OIDC_ISSUER = "https://idp.example";
     const other = await refusal({ connectionId: "own:c1" }, subject("https://other.example"));
-    const { connection } = await resolveServedConnection(
-      { connectionId: "own:c1" },
-      subject("https://IDP.example/"),
-    );
+    const { connection } = await resolveServedConnection({ connectionId: "own:c1" }, subject("https://IDP.example/"));
 
     expect([local.statusCode, other.statusCode]).toEqual([404, 404]);
     expect(connection.host).toBe("ada-db");

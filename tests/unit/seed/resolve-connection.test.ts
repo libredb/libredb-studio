@@ -137,9 +137,10 @@ describe("resolve-connection", () => {
    * names nothing the server can read, so it is malformed, whatever its spelling.
    */
   it.each([["user-conn"], ["OWN:c1"], ["own"], ["Seed:x"]])("refuses a connectionId of %p", async (connectionId) => {
-    await expect(
-      resolveServedConnection({ connectionId }, { role: "user", username: "test" }),
-    ).rejects.toMatchObject({ message: "Invalid connection ID format", statusCode: 400 });
+    await expect(resolveServedConnection({ connectionId }, { role: "user", username: "test" })).rejects.toMatchObject({
+      message: "Invalid connection ID format",
+      statusCode: 400,
+    });
   });
 
   /*

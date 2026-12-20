@@ -82,6 +82,7 @@ export const PROGRAMME_CONTROL_IDS = [
   "1.12",
   "1.13",
   "1.14",
+  "1.15",
   "2.1",
   "2.2",
   "2.3",

@@ -130,7 +130,12 @@ describe("an inline connection without an id is refused with 400 CONFIG_ERROR (#
  * rather than at the resolve.
  */
 describe("an own: id on an editor route", () => {
-  const KEYS = ["LIBREDB_AI_ON_USER_CONNECTIONS", "NEXT_PUBLIC_AUTH_PROVIDER", "STORAGE_PROVIDER", "STORAGE_SQLITE_PATH"];
+  const KEYS = [
+    "LIBREDB_AI_ON_USER_CONNECTIONS",
+    "NEXT_PUBLIC_AUTH_PROVIDER",
+    "STORAGE_PROVIDER",
+    "STORAGE_SQLITE_PATH",
+  ];
   const saved = new Map<string, string | undefined>();
 
   beforeAll(() => {
