@@ -1518,6 +1518,7 @@ export default function Studio() {
     [
       agentConnectionId,
       conn.activeConnection?.name,
+      flushStorage,
       conn.activeCatalog,
       conn.activeConnection?.type,
       isAgentSheetOpen,

@@ -65,7 +65,7 @@ const CONNECTION = { id: "seed:sales", name: "Sales", type: "postgres" } as unkn
 const { SeedConnectionError } = realResolveConnection;
 const mockResolveConnection = mock(async () => CONNECTION);
 const mockCreateAgentModel = mock(async () => ({ provider: "gemini", modelId: "gemini-3-pro" }));
-const mockAccountAllowsRun = mock(async (_username: string) => true);
+const mockAccountAllowsRun = mock<(username: string) => Promise<boolean>>(async () => true);
 
 let investigationCalls: { runId: string; resources: AgentToolResources }[] = [];
 
@@ -1066,9 +1066,11 @@ describe("driveAgentRun on an own: connection", () => {
     const edits = [{ password: ["second", "secret"].join("-") }, { name: "Renamed" }, { color: "#445566" }] as const;
     for (const [index, edit] of edits.entries()) {
       const runId = `arun_own_edit_${index}`;
+      // oxlint-disable-next-line no-await-in-loop -- each edit is resolved by the one mock the drive after it reads.
       await openOwnRun(runId);
       mockResolveConnection.mockImplementation(async () => ({ ...OWN, ...edit }) as DatabaseConnection);
 
+      // oxlint-disable-next-line no-await-in-loop -- the drive must read this edit before the next one replaces it.
       await driveAgentRun(runId);
     }
 
