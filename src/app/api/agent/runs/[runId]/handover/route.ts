@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AGENT_HANDOVER_BUDGET, AGENT_HANDOVER_READ_ALLOWANCE } from "@/lib/agent/execution-policy";
 import { runActorIdentity } from "@/lib/agent/run-actor";
+import { assertRunConnectionUnchanged } from "@/lib/agent/run-connection-identity";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
@@ -134,6 +135,9 @@ export async function POST(req: Request, context?: HandoverParams) {
       }
       connection = catalogSessionConnection(level, resolved.connection, record.catalog);
     }
+    // The statement was proved on the database the run started on, so a user's own connection changed since is refused
+    // before anything opens, as the drive refuses it (409).
+    assertRunConnectionUnchanged(record, connection, engine);
   } catch (error) {
     return createErrorResponse(error, { route: ROUTE });
   }
