@@ -1117,6 +1117,12 @@ channels:
       # live in a private Artifact Registry, so there is no public file to read a
       # version out of. It is checked by hand against the portal.
       strategy: none
+      note: Google requires a Terraform Kubernetes app's chart and image tags to share a
+        MAJOR.MINOR, which the repository's chart version and the application version do
+        not, so the published copy is packaged with a version of its own at submission
+        (`helm package --version <n> --app-version <n>`), leaving the repository's chart
+        untouched. The chart and the image are served from a private Artifact Registry
+        under the `libredb-public` project.
 
   - id: azure-marketplace
     name: Microsoft Azure Marketplace

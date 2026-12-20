@@ -311,10 +311,12 @@ For a release candidate, `latest<suffix>` must NOT resolve to the candidate: the
 
 Then check what no registry row shows:
 
-- `npx Engine Smoke` (`npx-engine-smoke.yml`) runs after a successful NPM Publish: bare `npx @libredb/studio` on Node 24 and 26 must resolve exactly this release, and on Node 22 the `engines.node` floor must pin an older release that still runs. Dispatch it by hand to re-run.
+- `npx Engine Smoke` (`npx-engine-smoke.yml`) runs after a successful NPM Publish: bare `npx @libredb/studio` on Node 24 and 26 must resolve exactly this release, and on Node 22 the `engines.node` floor must pin an older release that still runs.
+  Dispatch it by hand to re-run.
 - Provenance on one downloaded asset and the image, since a green job proves only that the attestation step ran: `gh attestation verify <asset> --repo libredb/libredb-studio`, `gh attestation verify oci://ghcr.io/libredb/libredb-studio:<version> --repo libredb/libredb-studio`, and `npm audit signatures` after installing the package.
 - The arm64 `.deb` on an arm64 machine, since the CI smoke boots amd64 only.
-- Only when the release raises `engines.node`: `npm deprecate '@libredb/studio@<=<last version below the floor>' '<message naming the new Node requirement and the container image as the alternative>'`, so the users npm silently pins there are told why. It hides and unpublishes nothing, and `npm deprecate '<range>' ''` undoes it.
+- Only when the release raises `engines.node`: `npm deprecate '@libredb/studio@<=<last version below the floor>' '<message naming the new Node requirement and the container image as the alternative>'`, so the users npm silently pins there are told why.
+  It hides and unpublishes nothing, and `npm deprecate '<range>' ''` undoes it.
 - For a release candidate: the release is `isPrerelease` and `releases/latest` still names the last release, `latest` on npm and the three `latest<suffix>` image digests have not moved, `snap info libredb-studio` shows the candidate on `candidate` only, there is no chart release, no operator catalog submission and no tap push, winget, Chocolatey and AUR skipped, and a day later `node scripts/distribution-check.mjs --json` shows no `observed` value changed against the run saved before the tag, apart from the `helm` row.
 
 The embedded-sample channel E2E (`scripts/channel-embedded-sample-e2e.sh <channel>`, the shared spec `e2e/embedded-samples.spec.ts`) runs in `ci.yml` for the tarball and npx, in `docker-build-push.yml` for the images, and in `release-artifacts.yml` for `.deb`, `.rpm` and the snap; Homebrew runs only by hand on macOS.

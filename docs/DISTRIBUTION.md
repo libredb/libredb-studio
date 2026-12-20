@@ -18,7 +18,7 @@ Every channel is listed in [distribution/CHANNELS.md](../distribution/CHANNELS.m
 | [One-click platforms](#one-click-platforms) | A hosted platform that deploys the image from a button or template |
 | [App catalogs](#app-catalogs-unraid-sealos) | Unraid, Sealos, Dokku, Google Cloud Marketplace |
 
-Every channel runs the same standalone server payload (`node server.js`) on Node.js; Bun is used only to build and for local development.
+Every server channel runs the same standalone server payload (`node server.js`) on Node.js; Bun is used only to build and for local development.
 Each release attaches the payload's archives and packages to its [GitHub release](https://github.com/libredb/libredb-studio/releases), named as in [Release artifacts](#release-artifact-naming).
 
 ## Docker
@@ -128,10 +128,11 @@ On an older Node, npm silently installs the last release that allowed it, and th
 
 The launcher downloads the release's standalone archive (the zip on Windows), checks it against the release's `SHA256SUMS` and its provenance ([Launcher provenance check](#launcher-provenance-check)), caches it in `~/.libredb-studio/<version>/` and starts it.
 A later run starts from the cache, and `--verify-cache` checks and extracts it again.
-`npx @libredb/studio@next` runs the newest release candidate.
+`npx @libredb/studio@next` runs the newest release candidate, or the release that followed it.
 
 - Data lives in `~/.libredb-studio/data` (`%USERPROFILE%\.libredb-studio\data` on Windows), outside every version's cache, so a newer version starts on the same data.
   The launcher sets `STORAGE_SQLITE_PATH` there when you set none, and `WORKFLOW_LOCAL_DATA_DIR` to `~/.libredb-studio/workflow-data`.
+  Data written by an npx run of 1.3.0 or earlier stays inside that version's cache, under `~/.libredb-studio/<version>/`, and is not moved.
 - Every environment variable reaches the server.
 - It sets `LIBREDB_LAUNCH_DIRECTORY` to the directory you ran it from, so a relative path a provider package declares means what it meant where you typed it.
 - `--archive <path>` (or `LIBREDB_STUDIO_ARCHIVE`) starts from a local archive and skips the checksum unless you pass `--archive-sha256 <hex>`; use it only for archives you built or trust.
@@ -191,7 +192,8 @@ journalctl -u libredb-studio     # the first run prints the generated admin pass
   Restart the unit after editing it.
 - State is `/var/lib/libredb-studio`, owned by the unit's `DynamicUser`.
 - `/usr/bin/libredb-studio` also runs without systemd, configured from your shell, with state in `${XDG_STATE_HOME:-~/.local/state}/libredb-studio/` unless `STORAGE_SQLITE_PATH` is set.
-- To upgrade, install the new package; a running service restarts. Removing the package stops and disables it.
+- To upgrade, install the new package with `dpkg -i` or `rpm -U`; a running service restarts.
+  Removing the package stops and disables it.
 
 ## Arch Linux (AUR)
 
@@ -214,6 +216,7 @@ sudo snap logs libredb-studio   # the first run prints the generated admin passw
 The snap runs a daemon on port 3000, for amd64 and arm64, with SQLite storage and the generated credentials in `$SNAP_DATA` (`/var/snap/libredb-studio/current`).
 It is strictly confined to the `network` and `network-bind` interfaces, so it reaches databases over TCP only.
 Releases go to `stable` and `candidate`, a release candidate to `candidate` only (`--candidate`); the store updates the snap itself.
+The `.snap` attached to each release installs offline with `sudo snap install --dangerous libredb-studio_<version>_amd64.snap`, which skips the store's own verification.
 
 Set variables in a systemd drop-in, then restart:
 
@@ -250,12 +253,12 @@ libredb-studio   # the first run prints the generated admin credentials
 All three install the same zip: the payload, a private Node.js and the `libredb-studio.exe` launcher; open http://127.0.0.1:3000.
 winget and Chocolatey take releases only, and a new Chocolatey version waits in that repository's moderation before `choco install` serves it.
 A bundled provider package's native addon needs the Microsoft Visual C++ 2015-2022 x64 redistributable; winget and Chocolatey install it, and with Scoop run `scoop install extras/vcredist2022` once.
-Chocolatey's terms restrict managing organizational fleets from its community repository: an organization installs from an internal mirror of it.
+From 2027-01-01 Chocolatey's terms restrict managing organizational fleets from its community repository: an organization installs from an internal mirror of it.
 
 - The server binds `127.0.0.1` whatever `HOSTNAME` says; `LIBREDB_BIND=0.0.0.0` exposes it.
 - State is in `%LOCALAPPDATA%\LibreDB\Studio\` unless `STORAGE_SQLITE_PATH` is set, so an upgrade or reinstall keeps it.
 - Configuration is environment variables, the same set as on Linux.
-- Upgrade with `winget upgrade`, `choco upgrade` or `scoop update`.
+- Upgrade with `winget upgrade LibreDB.Studio`, `choco upgrade libredb-studio`, or `scoop update` followed by `scoop update libredb-studio`.
 
 ### Portable zip (no package manager)
 
@@ -342,8 +345,10 @@ fly secrets set JWT_SECRET="$(openssl rand -hex 32)" \
 fly deploy
 ```
 
-- Run one machine: a volume attaches to one machine, so a second one would get its own empty database. For several, use `STORAGE_PROVIDER=postgres` with `STORAGE_POSTGRES_URL`.
-- The passwords seed the accounts on the first start only. To change the admin password, set the new `ADMIN_PASSWORD` with `ADMIN_PASSWORD_RESET=true`, sign in, then `fly secrets unset ADMIN_PASSWORD_RESET` ([STORAGE.md](STORAGE.md#accounts)); change the user account's under Admin, Accounts.
+- Run one machine: a volume attaches to one machine, so a second one would get its own empty database.
+  For several, use `STORAGE_PROVIDER=postgres` with `STORAGE_POSTGRES_URL`.
+- The passwords seed the accounts on the first start only.
+  To change the admin password, set the new `ADMIN_PASSWORD` with `ADMIN_PASSWORD_RESET=true`, sign in, then `fly secrets unset ADMIN_PASSWORD_RESET` ([STORAGE.md](STORAGE.md#accounts)); change the user account's under Admin, Accounts.
 - Other settings, such as AI and OIDC, are `fly secrets set` too.
 - To upgrade, move the image tag in `fly.toml` to the new release and run `fly deploy`.
 
@@ -404,7 +409,7 @@ When `JWT_SECRET` is not set, and under local sign-in when `ADMIN_PASSWORD` is n
 
 `AUTH_BOOTSTRAP=off` turns generation off and requires explicit `JWT_SECRET` and `ADMIN_PASSWORD`; use it in production.
 A missing `ADMIN_PASSWORD` then shows as an error on the login page, and a missing `JWT_SECRET` stops the server at start.
-Every channel, the Helm chart included, defaults to zero-config; any other `AUTH_BOOTSTRAP` value logs a warning and keeps it on.
+Every channel that starts the server itself, the Helm chart included, defaults to zero-config; any other `AUTH_BOOTSTRAP` value logs a warning and keeps it on.
 
 ## Network exposure (bind address)
 
