@@ -123,7 +123,7 @@ describe("ConnectionAiAccess", () => {
     });
     expect(drawnLabels()).toEqual(["Agent user", "Agent secret"]);
     expect(screen.getByTestId("connection-ai-access-refusal-agentUser").textContent).toBe(
-      ownAgentCredentialSentence({ rule: "secret-alone", field: "agentUser" }, LABEL, []),
+      `An agent credential on ${LABEL} is a secret alone. Clear Agent user in this connection's AI access.`,
     );
     fireEvent.change(screen.getByLabelText("Agent user"), { target: { value: "" } });
     expect(drawnLabels()).toEqual(["Agent secret"]);
@@ -180,7 +180,12 @@ describe("ConnectionAiAccess", () => {
     renderOpen({ onConnect });
     fireEvent.change(screen.getByLabelText("Agent user"), { target: { value: "reader" } });
     expect(screen.getByTestId("connection-ai-access-refusal-agentUser").textContent).toBe(
-      ownAgentCredentialSentence({ rule: "half-pair", field: "agentUser", missing: "agentPassword" }, LABEL, []),
+      ownAgentCredentialSentence(
+        { rule: "half-pair", field: "agentUser", missing: "agentPassword" },
+        LABEL,
+        [],
+        "pair",
+      ),
     );
     expect(screen.queryByTestId("connection-ai-access-refusal-agentPassword")).toBeNull();
     await act(async () => {
@@ -197,7 +202,23 @@ describe("ConnectionAiAccess", () => {
     });
     const separate = ["host", "port", "user", "password", "database"];
     expect(screen.getByTestId("connection-ai-access-refusal-connectionString").textContent).toBe(
-      ownAgentCredentialSentence({ rule: "beside-connection-string", field: "connectionString" }, LABEL, separate),
+      ownAgentCredentialSentence(
+        { rule: "beside-connection-string", field: "connectionString" },
+        LABEL,
+        separate,
+        "pair",
+      ),
+    );
+  });
+
+  test("a secret beside the connection's user is refused naming the Agent secret box the panel draws", () => {
+    renderOpen({
+      edit: { ...OWN, agentPassword: ["held", "secret"].join("-") },
+      catalog: catalogWith({ agentCredential: { form: "secret", supersededBy: [] } }),
+    });
+    expect(drawnLabels()).toEqual(["Agent secret"]);
+    expect(screen.getByTestId("connection-ai-access-refusal-agentPassword").textContent).toBe(
+      `${LABEL} signs in with this connection's user beside the agent's secret, which has no read-only form. Remove the user from this connection, or clear Agent secret in this connection's AI access.`,
     );
   });
 

@@ -15,6 +15,7 @@ import {
   agentCredentialRefusals,
 } from "@/lib/db/credential-form-rules";
 import {
+  agentFieldLabel,
   OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentCredentialSentence,
   ownConnectionsUnavailableSentence,
@@ -71,9 +72,6 @@ export function ConnectionAiAccess({
     </div>
   );
 }
-
-/** The labels of the agent credential fields; an engine whose grant is a secret alone names its password a secret. */
-const FIELD_LABELS = { agentUser: "Agent user", agentPassword: "Agent password" } as const;
 
 /** The state line: none while the first policy read is pending, else the available sentence or one per unmet code. */
 function StateLine({ ownConnections }: { readonly ownConnections: OwnConnectionsKnown }) {
@@ -138,15 +136,15 @@ function OwnConnectionAiAccess({
     () => false,
   );
   const separate = engine.client.connection.fields.filter((field) => field !== "connectionString");
-  const sentence = (refusal: AgentCredentialRefusal) => ownAgentCredentialSentence(refusal, label, separate);
+  const credentialForm = credential?.form ?? null;
+  const sentence = (refusal: AgentCredentialRefusal) =>
+    ownAgentCredentialSentence(refusal, label, separate, credentialForm);
   const values = { agentUser: form.agentUser, agentPassword: form.agentPassword };
   const setters = { agentUser: form.setAgentUser, agentPassword: form.setAgentPassword };
   const taken: readonly (typeof AGENT_FIELDS)[number][] =
-    credential === null ? [] : credential.form === "secret" ? ["agentPassword"] : AGENT_FIELDS;
+    credentialForm === null ? [] : credentialForm === "secret" ? ["agentPassword"] : AGENT_FIELDS;
   // A field the engine's form does not take is drawn while it holds a value, so the refusal under it can be acted on.
   const drawn = AGENT_FIELDS.filter((field) => taken.includes(field) || values[field] !== "");
-  const labelOf = (field: (typeof AGENT_FIELDS)[number]) =>
-    field === "agentPassword" && credential?.form === "secret" ? "Agent secret" : FIELD_LABELS[field];
   return (
     <>
       <StateLine ownConnections={ownConnections} />
@@ -163,7 +161,7 @@ function OwnConnectionAiAccess({
       {drawn.map((field) => (
         <div key={field} className="space-y-1.5">
           <Label htmlFor={`connection-ai-access-${field}`} className="text-xs font-medium text-fg-muted">
-            {labelOf(field)}
+            {agentFieldLabel(field, credentialForm)}
           </Label>
           <Input
             id={`connection-ai-access-${field}`}

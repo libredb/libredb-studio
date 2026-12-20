@@ -266,6 +266,7 @@ describe("a ticked connection that fails a check is listed with its sentence", (
           { rule: "half-pair", field: "agentUser", missing: "agentPassword" },
           engine.displayName,
           engine.connection.fields.filter((field) => field !== "connectionString"),
+          engine.grants.agentCredential?.form ?? null,
         );
       },
     ],
@@ -274,7 +275,8 @@ describe("a ticked connection that fails a check is listed with its sentence", (
       "agent user not text",
       { agentUser: 7 as never, agentPassword: "ro-pass" },
       null,
-      () => ownAgentFieldNotTextSentence("agentUser"),
+      () =>
+        ownAgentFieldNotTextSentence("agentUser", servedEngineRecord("postgres").grants.agentCredential?.form ?? null),
     ],
   ];
 

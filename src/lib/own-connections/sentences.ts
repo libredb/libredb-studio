@@ -1,4 +1,5 @@
 import type { EngineGrants } from "@/lib/db/claim-grants";
+import type { SeedAgentCredential } from "@/lib/db/connection-fields";
 import type { AgentCredentialRefusal } from "@/lib/db/credential-form-rules";
 import type { OwnConnectionsUnavailableReason, OwnConnectionsUnmet } from "@/lib/own-connections/vocabulary";
 
@@ -65,7 +66,7 @@ export function ownSecretUnreadableSentence(paths: readonly string[]): string {
   return `The server could not open the saved ${listed(paths)} of this connection, so it does not open the connection without ${pronoun}. Enter ${listed(paths)} again in the connection dialog and save.`;
 }
 
-/** The label the connection dialog's AI access panel gives an agent credential field. */
+/** The label of each field a refusal of the agent credential names, under any form but a secret alone. */
 const AGENT_FIELD_LABELS: Readonly<Record<AgentCredentialRefusal["field"], string>> = {
   agentUser: "Agent user",
   agentPassword: "Agent password",
@@ -73,11 +74,26 @@ const AGENT_FIELD_LABELS: Readonly<Record<AgentCredentialRefusal["field"], strin
 };
 
 /**
- * The refusal of a stored connection whose agent credential field is present and not text, which no rule of the
- * engine's form can read, naming the field by its label in the connection dialog's AI access panel.
+ * The label the connection dialog's AI access panel gives `field`, and the name every sentence to its owner uses for it:
+ * an engine whose agent credential `form` is a secret alone names agentPassword "Agent secret". `form` is null where the
+ * engine takes no agent credential.
  */
-export function ownAgentFieldNotTextSentence(field: "agentUser" | "agentPassword"): string {
-  const label = AGENT_FIELD_LABELS[field];
+export function agentFieldLabel(
+  field: AgentCredentialRefusal["field"],
+  form: SeedAgentCredential["form"] | null,
+): string {
+  return field === "agentPassword" && form === "secret" ? "Agent secret" : AGENT_FIELD_LABELS[field];
+}
+
+/**
+ * The refusal of a stored connection whose agent credential field is present and not text, which no rule of the
+ * engine's form can read, naming the field by its label in the connection dialog's AI access panel (`agentFieldLabel`).
+ */
+export function ownAgentFieldNotTextSentence(
+  field: "agentUser" | "agentPassword",
+  form: SeedAgentCredential["form"] | null,
+): string {
+  const label = agentFieldLabel(field, form);
   return `The saved ${label} of this connection is not text, so Studio cannot read it. Enter ${label} again in this connection's AI access and save, or clear it.`;
 }
 
@@ -85,19 +101,22 @@ export function ownAgentFieldNotTextSentence(field: "agentUser" | "agentPassword
  * The refusal of a stored connection's agent credential under its engine's form, in the owner's words: each rule says
  * what is wrong and ends with what to change, in the connection's AI access where the change is made there.
  * `engineLabel` is the engine's display name; `separateFields` the fields its connection takes besides a connection
- * string, which `beside-connection-string` names.
+ * string, which `beside-connection-string` names; `form` the engine's agent credential form, null where it takes none,
+ * which names each field as the panel labels it.
  */
 export function ownAgentCredentialSentence(
   refusal: AgentCredentialRefusal,
   engineLabel: string,
   separateFields: readonly string[],
+  form: SeedAgentCredential["form"] | null,
 ): string {
-  const label = AGENT_FIELD_LABELS[refusal.field];
+  const label = agentFieldLabel(refusal.field, form);
+  const agentUser = agentFieldLabel("agentUser", form);
   switch (refusal.rule) {
     case "takes-none":
       return `${engineLabel} takes no agent credential, so Agent, Plan and MCP cannot run under one. Clear ${label} in this connection's AI access.`;
     case "secret-alone":
-      return `An agent credential on ${engineLabel} is a password alone. Clear Agent user in this connection's AI access.`;
+      return `An agent credential on ${engineLabel} is a secret alone. Clear ${agentUser} in this connection's AI access.`;
     case "half-pair":
       return `An agent credential on ${engineLabel} is a user and a password together. Set both in this connection's AI access, or clear ${label}.`;
     case "beside-connection-string":
@@ -105,11 +124,11 @@ export function ownAgentCredentialSentence(
     case "superseded":
       return `This connection sets ${refusal.superseding}, which ${engineLabel} signs in with in preference to a user and a password, so Agent, Plan and MCP would run under the connection's own credential. Remove ${refusal.superseding}, or clear the agent credential in this connection's AI access.`;
     case "own-user":
-      return `Agent user names this connection's own user, and ${engineLabel} takes only an agent user of its own. Name a dedicated agent user in this connection's AI access.`;
+      return `${agentUser} names this connection's own user, and ${engineLabel} takes only an agent user of its own. Name a dedicated agent user in this connection's AI access.`;
     case "published-default":
       return `${refusal.warning} An agent credential exists to narrow what Agent, Plan and MCP can do, and a published default narrows nothing. Give the agent a credential of its own in this connection's AI access.`;
     case "secret-beside-user":
-      return `${engineLabel} signs in with this connection's user beside the agent's password, which has no read-only form. Remove the user from this connection, or clear Agent password in this connection's AI access.`;
+      return `${engineLabel} signs in with this connection's user beside the agent's secret, which has no read-only form. Remove the user from this connection, or clear ${label} in this connection's AI access.`;
   }
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   ACCESS_REVIEW_HOLD_SENTENCE,
+  agentFieldLabel,
   GOVERNANCE_HOLD_SENTENCE,
   MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownAgentCredentialSentence,
@@ -79,18 +80,52 @@ describe("ownSecretUnreadableSentence", () => {
   });
 });
 
+describe("agentFieldLabel", () => {
+  test.each([
+    ["agentUser", null, "Agent user"],
+    ["agentUser", "pair", "Agent user"],
+    ["agentUser", "secret", "Agent user"],
+    ["agentPassword", null, "Agent password"],
+    ["agentPassword", "pair", "Agent password"],
+    ["agentPassword", "dedicated-pair", "Agent password"],
+    ["agentPassword", "secret", "Agent secret"],
+  ] as const)("labels %s under the form %p as %p", (field, form, label) => {
+    expect(agentFieldLabel(field, form)).toBe(label);
+  });
+});
+
 describe("ownAgentCredentialSentence", () => {
   const sentence = (refusal: Parameters<typeof ownAgentCredentialSentence>[0]) =>
-    ownAgentCredentialSentence(refusal, "Acme", ["host", "port", "user"]);
+    ownAgentCredentialSentence(refusal, "Acme", ["host", "port", "user"], "pair");
+  const secretSentence = (refusal: Parameters<typeof ownAgentCredentialSentence>[0]) =>
+    ownAgentCredentialSentence(refusal, "Acme", ["host", "port", "user"], "secret");
+
+  test.each([
+    [
+      { rule: "secret-alone", field: "agentUser" },
+      "An agent credential on Acme is a secret alone. Clear Agent user in this connection's AI access.",
+    ],
+    [
+      { rule: "secret-beside-user", field: "agentPassword" },
+      "Acme signs in with this connection's user beside the agent's secret, which has no read-only form. Remove the user from this connection, or clear Agent secret in this connection's AI access.",
+    ],
+  ] as const)(
+    "words %o on an engine whose agent credential is a secret, naming the Agent secret box",
+    (refusal, expected) => {
+      expect(secretSentence(refusal)).toBe(expected);
+    },
+  );
+
+  test("names agentPassword Agent password on an engine that takes no agent credential", () => {
+    expect(ownAgentCredentialSentence({ rule: "takes-none", field: "agentPassword" }, "Acme", [], null)).toBe(
+      "Acme takes no agent credential, so Agent, Plan and MCP cannot run under one. Clear Agent password in this connection's AI access.",
+    );
+  });
 
   test.each([
     [
       { rule: "takes-none", field: "agentPassword" },
       "Acme takes no agent credential, so Agent, Plan and MCP cannot run under one. Clear Agent password in this connection's AI access.",
-    ],
-    [
-      { rule: "secret-alone", field: "agentUser" },
-      "An agent credential on Acme is a password alone. Clear Agent user in this connection's AI access.",
     ],
     [
       { rule: "half-pair", field: "agentPassword", missing: "agentUser" },
@@ -111,10 +146,6 @@ describe("ownAgentCredentialSentence", () => {
     [
       { rule: "published-default", field: "agentPassword", warning: "This is the image's published default pair." },
       "This is the image's published default pair. An agent credential exists to narrow what Agent, Plan and MCP can do, and a published default narrows nothing. Give the agent a credential of its own in this connection's AI access.",
-    ],
-    [
-      { rule: "secret-beside-user", field: "agentPassword" },
-      "Acme signs in with this connection's user beside the agent's password, which has no read-only form. Remove the user from this connection, or clear Agent password in this connection's AI access.",
     ],
   ] as const)("words %o for the owner", (refusal, expected) => {
     expect(sentence(refusal)).toBe(expected);
@@ -155,11 +186,19 @@ describe("the MCP sentences of a user's own connections", () => {
 
 describe("ownAgentFieldNotTextSentence", () => {
   test("names the field by its AI access label and tells its owner to enter it again or clear it", () => {
-    expect(ownAgentFieldNotTextSentence("agentUser")).toBe(
+    expect(ownAgentFieldNotTextSentence("agentUser", "pair")).toBe(
       "The saved Agent user of this connection is not text, so Studio cannot read it. Enter Agent user again in this connection's AI access and save, or clear it.",
     );
-    expect(ownAgentFieldNotTextSentence("agentPassword")).toBe(
+    expect(ownAgentFieldNotTextSentence("agentPassword", "pair")).toBe(
       "The saved Agent password of this connection is not text, so Studio cannot read it. Enter Agent password again in this connection's AI access and save, or clear it.",
+    );
+  });
+});
+
+describe("ownAgentFieldNotTextSentence on an engine whose agent credential is a secret alone", () => {
+  test("names the password field Agent secret, as the AI access panel labels it there", () => {
+    expect(ownAgentFieldNotTextSentence("agentPassword", "secret")).toBe(
+      "The saved Agent secret of this connection is not text, so Studio cannot read it. Enter Agent secret again in this connection's AI access and save, or clear it.",
     );
   });
 });
