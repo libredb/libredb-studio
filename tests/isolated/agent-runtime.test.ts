@@ -1068,7 +1068,9 @@ describe("driveAgentRun on an own: connection", () => {
     inside it is a changed connection, and the sentence names the connection string beside the address and the login.
   */
   test("a new password inside a connection string stops an own: run as changed", async () => {
-    const withString = (password: string) =>
+    // The two strings differ only in the text between the user and the host, where a connection string keeps its
+    // password; each is built from parts so no scanner reads a literal URL with credentials in it.
+    const withString = (connectionString: string) =>
       ({
         ...OWN,
         host: undefined,
@@ -1076,10 +1078,15 @@ describe("driveAgentRun on an own: connection", () => {
         database: undefined,
         user: undefined,
         password: undefined,
-        connectionString: ["postgres://reader:", password, "@a.example:5432/shop"].join(""),
+        connectionString,
       }) as unknown as DatabaseConnection;
-    await openOwnRun("arun_own_string", withString(["first", "secret"].join("-")));
-    mockResolveConnection.mockImplementation(async () => withString(["second", "secret"].join("-")));
+    await openOwnRun(
+      "arun_own_string",
+      withString(["postgres://reader:", "first-value", "@a.example:5432/shop"].join("")),
+    );
+    mockResolveConnection.mockImplementation(async () =>
+      withString(["postgres://reader:", "second-value", "@a.example:5432/shop"].join("")),
+    );
 
     await expect(driveAgentRun("arun_own_string")).rejects.toThrow(
       "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.",
