@@ -106,6 +106,9 @@ data:
   {{- else if and (include "libredb-studio.openshiftSignIn" .) (include "libredb-studio.discoveryEnabled" .) }}
   ALLOW_CUSTOM_CONNECTIONS: "false"
   {{- end }}
+  {{- if get .Values.config "aiOnUserConnections" }}
+  LIBREDB_AI_ON_USER_CONNECTIONS: "true"
+  {{- end }}
   {{- if get .Values.config "seedLiteralValues" }}
   SEED_LITERAL_VALUES: "true"
   {{- end }}

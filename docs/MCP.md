@@ -1,6 +1,6 @@
 # MCP server
 
-Studio serves the Model Context Protocol at `/api/mcp`, so an AI client of your own reads schemas and runs bounded, read-only statements, each in its engine's own language, on the connections an operator opts in.
+Studio serves the Model Context Protocol at `/api/mcp`, so an AI client of your own reads schemas and runs bounded, read-only statements, each in its engine's own language, on the connections an operator opts in, and, where the operator allows it, on the connections a user ticks for their own tokens.
 The database credentials stay on the server, and no answer carries them.
 Studio runs no model for MCP: the model runs in your client, so MCP needs no LLM provider.
 MCP is separate from Studio's in-app agent ([AGENT.md](./AGENT.md)); the two share the read-only execution path.
@@ -22,7 +22,7 @@ Governance mode, the Kubernetes access review and a sign-in mode other than `loc
 
 ## Opting connections in
 
-MCP reaches seed connections only, and only those whose entry says `mcp: true` and whose `roles` admit the role of the caller's token:
+MCP reaches seed connections whose entry says `mcp: true` and whose `roles` admit the role of the caller's token, and a user's own connections ticked for MCP ([A user's own connections](#a-users-own-connections)):
 
 ```yaml
 version: "1"
@@ -47,7 +47,23 @@ Where a connection has an agent credential, MCP reads under it.
 Which engines are exposed, and which run statements for MCP clients, is in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md); the seed fields are in [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md).
 
 A connection no MCP read can serve is still listed, with `unavailable` set to a sentence saying what an operator changes.
-After the seed file changes, a client reconnects to read the new tool list.
+After the seed file or a ticked connection changes, a client reconnects to read the new tool list.
+
+### A user's own connections
+
+A user who keeps connections in Studio's server storage can expose one to their own MCP tokens.
+The server allows it only while all of these hold, and `/settings/mcp` names each one that does not:
+
+- `LIBREDB_AI_ON_USER_CONNECTIONS` is `true`; it is off by default and takes the spellings `ALLOW_CUSTOM_CONNECTIONS` takes.
+- `STORAGE_PROVIDER` is `sqlite` or `postgres`, so the server holds the connection ([STORAGE.md](./STORAGE.md)).
+- Custom connections are on (`ALLOW_CUSTOM_CONNECTIONS`, [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#custom-connections)).
+- None of the holds in [Enabling it](#enabling-it) applies.
+
+The switch only adds reach: MCP still needs the variables above.
+In the standalone app the user ticks Expose to MCP clients in the connection dialog's AI access panel; it is off by default, and a duplicate or an imported connection starts unticked.
+A ticked connection is listed after the seeds, under the id `own:<id>`, to its owner's tokens alone: no other user's token lists or opens it, an admin's included.
+Every call reads the owner's stored connections again and checks the ticked ones as the agent does: the agent credential against its engine's form, each secret the server could not open, and the engine's grants.
+One that fails a check is still listed, with `unavailable` saying what its owner changes in the connection's AI access panel.
 
 ## Getting a token
 
@@ -116,7 +132,7 @@ The plugin's [README](../plugins/libredb-studio/README.md) is its privacy statem
 
 | Status | Meaning |
 | --- | --- |
-| 200 `-32603` | `tools/list` answered with a JSON-RPC internal error: Studio cannot read its seed file; the server log says why. |
+| 200 `-32603` | `tools/list` answered with a JSON-RPC internal error: Studio cannot read its seed file, or the user's stored connections; the server log says why. |
 | 307 | A redirect to the sign-in page: the configured address is outside `/api`, so it is not the MCP address. |
 | 400 | A malformed request: invalid JSON, a batch, or a missing or invalid MCP protocol header. |
 | 401 | The token is missing, expired, revoked or minted for another address, or the configured address is not exactly `LIBREDB_MCP_URL`. |
@@ -128,6 +144,9 @@ The plugin's [README](../plugins/libredb-studio/README.md) is its privacy statem
 | 429 | The per-user rate limit is spent; wait as long as `Retry-After` says. |
 | 500 | `LIBREDB_MCP_ENABLED` has an unrecognized value, or the server has no version; the body names which. |
 | 503 | The account store cannot be read, so the token's owner cannot be checked. |
+
+A user's own connection that `list_connections` does not show is not ticked, or the server does not allow user connections: `/settings/mcp` says which condition is not met.
+A ticked connection with no text `id` or `type` names nothing to list, so it is left out with a warning in the server log.
 
 A tool answer that starts with "The database refused or failed the call:" carries the engine's own error.
 An answer saying a statement was refused before it was sent means nothing reached the database.

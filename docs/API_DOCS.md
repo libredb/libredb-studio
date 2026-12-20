@@ -48,6 +48,23 @@ An error is answered with a JSON body and the HTTP status:
 | 503 | The database, its package or a store Studio needs is unavailable |
 | 504 | A deadline passed (`TIMEOUT_ERROR`) |
 
+## Naming a connection
+
+A route that reaches a database takes the connection as an inline `connection` record or as a `connectionId`.
+A `connectionId` is `seed:<id>`, a connection from the operator's seed file ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)), or `own:<id>`, the connection with that `id` in the signed-in user's own server storage.
+An inline record whose `id` is in either namespace is resolved by that id, and its own fields are ignored.
+
+An `own:` id is opened only from the caller's own storage row, while `GET /api/connections/policy` answers `ownConnections.available: true`:
+
+```json
+{ "customConnections": true, "ownConnections": { "available": false, "unmet": ["STORAGE_LOCAL", "SWITCH_OFF"] } }
+```
+
+`unmet` lists every condition that keeps it off, in this order: `GOVERNANCE_HOLD`, `ACCESS_REVIEW_HOLD`, `SIGN_IN_MODE_HOLD`, `CUSTOM_CONNECTIONS_OFF`, `STORAGE_LOCAL` and `SWITCH_OFF` (`LIBREDB_AI_ON_USER_CONNECTIONS` is off).
+While any is unmet an `own:` id is answered 403 `OWN_CONNECTIONS_UNAVAILABLE`, with a sentence for each condition.
+An empty id after `own:`, or one that starts with `seed:`, is answered 400; an id the caller has no connection under is answered 404 `CONNECTION_NOT_FOUND`, whoever else may hold it; a store that cannot be read is answered 503.
+A stored connection that breaks a rule, such as an agent credential its engine does not take, is answered 400 with what to change, and one with a secret the server could not open is answered 409 naming the field to enter again ([STORAGE.md](STORAGE.md#connections-the-server-opens-for-their-owner)).
+
 ## Routes
 
 Access: **public** needs nothing, **session** needs a signed-in user, **admin** needs the `admin` role, **MCP token** is the machine credential above.
@@ -84,7 +101,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/storage-owners` | GET, POST | admin | Lists the storage rows an earlier release filed under an OIDC user's claims and who offered for them; approves, rejects or deletes them ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |
-| `/api/connections/policy` | GET | session | What the server allows this user to do with connections. |
+| `/api/connections/policy` | GET | session | What the server allows this user to do with connections, with `ownConnections`, as below. |
 | `/api/connections/import` | POST | session | Reads connections from an imported file's text. |
 | `/api/connections/paste` | POST | session | Reads one connection from a pasted connection string. |
 | `/api/db/test-connection` | POST | session | Opens a connection once and reports whether it works. |

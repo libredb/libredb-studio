@@ -264,6 +264,12 @@ config:
   # a user's own reaches whatever the pod can, past the review of every discovered database.
   # See docs/SEED_CONNECTIONS.md (Custom Connections).
   allowCustomConnections: null
+  # -- LIBREDB_AI_ON_USER_CONNECTIONS: false (the default) writes nothing and the app keeps it
+  # off; true writes true, so Agent, Plan and MCP may use a connection a signed-in user keeps in
+  # Studio's server storage, each user reaching only their own. It also needs storageProvider
+  # sqlite or postgres and custom connections on, and adds reach only: the agent still needs a
+  # model and MCP still needs mcp.enabled. See docs/MCP.md (A user's own connections).
+  aiOnUserConnections: false
   # -- SEED_LITERAL_VALUES: false (the default) writes nothing; true writes
   # SEED_LITERAL_VALUES=true, so no ${ENV} or ${vault:...} reference in the seed file is
   # resolved and every value is used as written. Turn it on for a seed file a platform
