@@ -3528,6 +3528,17 @@ describe("the custom connections policy", () => {
     expect(result.current.customConnections).toBe(true);
   });
 
+  test("exposes whether the user's own connections are available, from the policy it read", async () => {
+    const ownConnections = { available: false, unmet: ["STORAGE_LOCAL", "SWITCH_OFF"] };
+    mockGlobalFetch(routes({ json: { customConnections: true, ownConnections } }));
+
+    const { result } = renderHook(() => useConnectionManager(true));
+
+    await waitFor(() => {
+      expect(result.current.ownConnections).toEqual(ownConnections);
+    });
+  });
+
   // An operator who switches custom connections off on a Studio whose users already saved
   // connections of their own hides those connections and refuses them, and deletes nothing: their
   // records, and the favorite, order and group entries that name them, are still in storage after
