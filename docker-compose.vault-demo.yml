@@ -20,7 +20,7 @@
 #
 # Then open http://localhost:3000. There is no JWT_SECRET or ADMIN_PASSWORD here
 # on purpose: the zero-config bootstrap prints the admin credentials to the
-# Studio log on first run (see "Zero-config first run" in README.md), and making
+# Studio log on first run (see docs/DISTRIBUTION.md, "Zero-config first run"), and making
 # that a required variable would turn one command into three.
 #
 # The point of the demo is rotation, not a connection that works. After the

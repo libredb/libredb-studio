@@ -615,7 +615,7 @@ channels:
     links:
       catalog: https://pethost.dev/templates/libredb-studio/
       upstream_repo: https://github.com/pethost-dev/templates
-      docs: README.md
+      docs: docs/DISTRIBUTION.md
     pin:
       strategy: remote_file
       url: https://raw.githubusercontent.com/pethost-dev/templates/main/libredb-studio/compose.yaml

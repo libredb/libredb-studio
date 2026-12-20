@@ -462,6 +462,12 @@ A rotated secret becomes visible within `VAULT_CACHE_TTL_MS` (the secret cache) 
 docker compose -f docker-compose.vault-demo.yml up
 ```
 
+The file sets no `JWT_SECRET` and no `ADMIN_PASSWORD`, so the first run prints generated admin credentials to the Studio log ([Zero-config first run](./DISTRIBUTION.md#zero-config-first-run)), which `docker compose -f docker-compose.vault-demo.yml logs libredb-studio` shows.
+Studio and Vault are published on the loopback interface only, so open http://localhost:3000 on the machine that runs the stack and sign in with those credentials.
+The sidebar lists one managed connection, "Postgres (password from Vault)", whose password is the reference `${vault:secret/data/prod/postgres#password}`.
+Open it and run any statement: it connects with the password Vault holds.
+The PostgreSQL in that file checks the password of every host connection with `scram-sha-256`, so a wrong password fails and a connection that works shows the password came from Vault.
+
 That Vault is dev mode: in memory, unsealed, root token, no TLS, no policies and no audit device. It is for development and demonstration only and is not a production configuration: a real deployment should follow HashiCorp's [production hardening guide](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening).
 
 To see the payoff rather than a connection that merely works, rotate the secret and watch the connection pick it up:

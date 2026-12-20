@@ -28,8 +28,8 @@ From a running Cosmos instance (see the
 
 ## What the servapp does
 
-- Runs the prebuilt `ghcr.io/libredb/libredb-studio` image (pinned tag, never
-  `:latest`) as a single container on HTTP port `3000`.
+- Runs the prebuilt `ghcr.io/libredb/libredb-studio:latest` image as a single
+  container on HTTP port `3000`.
 - Persists saved connections & settings with **SQLite**
   (`STORAGE_PROVIDER=sqlite`, `STORAGE_SQLITE_PATH=/app/data/libredb-storage.db`)
   on a named volume mounted at `/app/data`, surviving restarts and redeploys —
@@ -54,7 +54,7 @@ environment variables if you did not note them at install time.
 
 ## Environment variables
 
-See the [main README environment table](../../README.md#environment-variables)
+See [`.env.example`](../../.env.example)
 for the full list. The servapp ships with:
 
 | Variable | Notes |
@@ -80,11 +80,7 @@ variables**) to extend the deployment:
 
 ## Version bumps
 
-The servapp's `cosmos-compose.json` pins a specific image tag. On each release,
-bump the tag in the Cosmos marketplace repo's
-`servapps/LibreDB-Studio/cosmos-compose.json` (same manual-bump caveat as the
-Railway, CapRover, and Kubero Docker-image templates). The servapp sets
-`cosmos-auto-update`, so Cosmos keeps the pinned tag's digest fresh, but moving
-to a new version still requires updating the pinned tag upstream.
+The servapp's `servapps/LibreDB-Studio/cosmos-compose.json` in the Cosmos marketplace repository pulls `:latest`, since azukaar/cosmos-servapps-official#305 (merged 2026-09-21), so a release needs no change there.
+The servapp sets `cosmos-auto-update`, so Cosmos keeps that tag's digest fresh.
 
 More details and docs: https://github.com/libredb/libredb-studio

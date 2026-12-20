@@ -251,7 +251,7 @@ INSERT INTO app.categories (name, slug, description, parent_id, sort_order) VALU
     ('Books', 'books', 'Books, e-books and audiobooks', NULL, 5)
 ON CONFLICT (slug) DO NOTHING;
 
--- Customers (50 customers)
+-- Customers (25 customers)
 INSERT INTO app.customers (email, first_name, last_name, phone, date_of_birth, gender, loyalty_points, tier, is_verified) VALUES
     ('ahmet.yilmaz@email.com', 'Ahmet', 'Yilmaz', '+905551234501', '1985-03-15', 'male', 2500, 'gold', true),
     ('ayse.demir@email.com', 'Ayse', 'Demir', '+905551234502', '1990-07-22', 'female', 1500, 'silver', true),

@@ -81,6 +81,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 ## Display masking (preview)
 
 - **Pattern masking:** values under result columns whose names match a pattern (email, phone, card number and more) are masked in the browser.
+- **Column names:** a pattern matches the name a result column comes back under, so a column renamed by an alias or computed by an aggregate is not masked.
 - **Rules:** an admin adds, edits, enables and disables patterns in the Security tab; the settings are kept like Studio's other settings, in the browser and, with server storage, on the server.
 - **Roles:** by default an admin can turn masking off and reveal a masked cell, and a user can do neither; an admin changes what each role may do in the same settings.
 - **Reveal:** a revealed cell shows its value for ten seconds.
@@ -94,6 +95,8 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Database agent:** a read-only run that drafts statements, reads their results and writes a report whose claims cite them ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
 - **Plan mode:** a model with no tools drafts a statement for you to run yourself.
 - **Explain a plan:** an EXPLAIN plan described in plain language.
+- **Describe the schema:** AI Describe in the database documentation asks the model for a written account of the schema, and the Markdown export includes it.
+- **Unfinished setup:** with `LLM_PROVIDER` set and the key it needs missing, the risk analysis shows that configuration error instead of being left out as it is with no model configured.
 
 ## Sign-in and access
 
@@ -107,5 +110,5 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 - **Install channels:** container image, Helm chart, operator, npx, Homebrew, deb and rpm, Snap, Windows packages and a desktop app ([distribution](DISTRIBUTION.md)).
 - **Storage:** connections and settings in the browser, or in SQLite or PostgreSQL on the server ([storage](STORAGE.md)).
-- **Embedding:** the `@libredb/studio` npm package renders the editor inside your own application.
+- **Embedding:** the `@libredb/studio` npm package renders the editor inside your own application ([embedding](EMBEDDING.md)).
 - **Themes:** light and dark ([theming](ui/theming.md)).
