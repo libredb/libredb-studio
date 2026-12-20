@@ -38,6 +38,10 @@ function clientGrantsOf(record: EngineRecord): ClientEngineGrants {
     reviewedGrammar: grants.reviewedGrammar,
     confirmExemptForms: grants.confirmExemptForms,
     connectionFieldClasses: grants.connectionFieldClasses,
+    agentCredential: grants.agentCredential,
+    agentCredentialRequired: grants.agentCredentialRequired,
+    readRootsRequired: grants.readRootsRequired,
+    exposable: grants.exposable,
   });
 }
 
