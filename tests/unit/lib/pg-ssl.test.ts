@@ -1,73 +1,254 @@
-import { describe, expect, test } from "bun:test";
-import { pgSslConfig, type PgSslConfig } from "@/lib/pg-ssl";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parse } from "pg-connection-string";
+import { type PgConnection, pgConnection } from "@/lib/pg-ssl";
+import { loadTlsFixtures } from "../../helpers/tls-fixtures";
 
-const OFF: PgSslConfig = false;
-const UNVERIFIED: PgSslConfig = { rejectUnauthorized: false };
-const VERIFIED: PgSslConfig = { rejectUnauthorized: true };
+/**
+ * Studio alone decides the TLS of its own PostgreSQL connections (docs/STORAGE.md, PostgreSQL): pgConnection reads
+ * the TLS keys of the URL, refuses what Studio does not take, and hands pg a string with no TLS key, so pg's own reading
+ * of those keys, which a pg release can change, never applies.
+ */
+const VARIABLE = "STORAGE_POSTGRES_URL";
+const PASSWORD = "s3cr3t-pw";
+const FIXTURES = join(import.meta.dir, "..", "..", "fixtures", "tls");
+const CA_FILE = join(FIXTURES, "ca.crt");
+const CLIENT_CERT_FILE = join(FIXTURES, "client.crt");
+const NOT_PEM_FILE = join(FIXTURES, "README.md");
+const TLS = loadTlsFixtures();
 
-describe("pgSslConfig", () => {
-  // The answers PostgresStorageProvider's private buildSSLConfig() gave before it moved
-  // here, one row per branch, so the storage pool and the governance pool cannot drift.
-  test("every sslmode and ssl parameter case answers exactly what the storage provider's private method answered", () => {
-    const cases: Array<[string, PgSslConfig]> = [
-      ["postgresql://db.example.com:5432/app?sslmode=disable", OFF],
-      ["postgresql://db.example.com:5432/app?sslmode=DISABLE", OFF],
-      ["postgresql://db.example.com:5432/app?sslmode=verify-system", VERIFIED],
-      ["postgresql://localhost:5432/app?sslmode=verify-system", VERIFIED],
-      ["postgresql://db.example.com:5432/app?sslmode=require", UNVERIFIED],
-      ["postgresql://db.example.com:5432/app?sslmode=Require", UNVERIFIED],
-      ["postgresql://db.example.com:5432/app?sslmode=prefer", UNVERIFIED],
-      ["postgresql://db.example.com:5432/app?sslmode=verify-ca", UNVERIFIED],
-      ["postgresql://db.example.com:5432/app?sslmode=verify-full", UNVERIFIED],
-      ["postgresql://localhost:5432/app?sslmode=require", UNVERIFIED],
-      // sslmode wins over ssl when both are present.
-      ["postgresql://db.example.com:5432/app?sslmode=disable&ssl=true", OFF],
-      ["postgresql://localhost:5432/app?sslmode=require&ssl=false", UNVERIFIED],
-      // An sslmode this function does not know falls through to the ssl parameter.
-      ["postgresql://db.example.com:5432/app?sslmode=allow&ssl=false", OFF],
-      ["postgresql://localhost:5432/app?sslmode=allow", OFF],
-      ["postgresql://db.example.com:5432/app?sslmode=allow", UNVERIFIED],
-      ["postgresql://db.example.com:5432/app?ssl=false", OFF],
-      ["postgresql://db.example.com:5432/app?ssl=0", OFF],
-      ["postgresql://db.example.com:5432/app?ssl=no", OFF],
-      ["postgresql://db.example.com:5432/app?ssl=FALSE", OFF],
-      ["postgresql://localhost:5432/app?ssl=true", UNVERIFIED],
-      ["postgresql://localhost:5432/app?ssl=1", UNVERIFIED],
-      ["postgresql://localhost:5432/app?ssl=yes", UNVERIFIED],
-      ["postgresql://localhost:5432/app?ssl=TRUE", UNVERIFIED],
-      ["postgresql://localhost:5432/app?ssl=maybe", OFF],
-      ["postgresql://db.example.com:5432/app?ssl=maybe", UNVERIFIED],
-      // A string the URL parser refuses has no host, which is not a local host.
-      ["not a url", UNVERIFIED],
-      ["", UNVERIFIED],
+const OFF: PgConnection["ssl"] = false;
+const UNCHECKED = { rejectUnauthorized: false };
+const CHECKED = { rejectUnauthorized: true };
+
+let dir: string;
+let keyFile: string;
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "libredb-pg-ssl-"));
+  keyFile = join(dir, "client.key");
+  writeFileSync(keyFile, TLS.client.key);
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const at = (host: string, query = ""): string =>
+  `postgresql://studio:${PASSWORD}@${host}:5432/app${query === "" ? "" : `?${query}`}`;
+
+/** The refusal pgConnection throws for `url`. */
+function refusal(url: string): string {
+  try {
+    pgConnection(VARIABLE, url);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error(`expected a refusal for ${url}`);
+}
+
+/** What pg reads from a connection string, without the keys Studio reads itself and the `ssl` they would set. */
+function pgReads(url: string): Record<string, unknown> {
+  const read: Record<string, unknown> = { ...parse(url) };
+  for (const key of ["sslmode", "sslrootcert", "sslcert", "sslkey", "ssl"]) delete read[key];
+  return read;
+}
+
+describe("pgConnection", () => {
+  test("each sslmode gives its one ssl option, on a local and on a remote host", () => {
+    const cases: Array<[string, PgConnection["ssl"]]> = [
+      ["sslmode=disable", OFF],
+      ["sslmode=require", CHECKED],
+      ["sslmode=verify-ca", CHECKED],
+      ["sslmode=verify-full", CHECKED],
+      ["sslmode=verify-system", CHECKED],
+      ["sslmode=no-verify", UNCHECKED],
     ];
-    for (const [url, expected] of cases) {
-      expect({ url, ssl: pgSslConfig(url) }).toEqual({ url, ssl: expected });
+    for (const host of ["localhost", "db.example.com"]) {
+      for (const [query, ssl] of cases) {
+        const url = at(host, query);
+        expect({ url, ssl: pgConnection(VARIABLE, url).ssl }).toEqual({ url, ssl });
+      }
     }
   });
 
-  test("a local host without sslmode keeps TLS off and a remote host keeps today's default", () => {
-    const localHosts = [
-      "localhost",
-      "LOCALHOST",
-      "host.docker.internal",
-      "docker.for.mac.localhost",
-      "docker.for.win.localhost",
-      "gateway.docker.internal",
-      "127.0.0.1",
-      "127.10.20.30",
+  test("without sslmode, the host pg connects to decides: no TLS for a local one, TLS without checks for any other", () => {
+    const local = [
+      at("localhost"),
+      at("LOCALHOST"),
+      at("127.0.0.1"),
+      at("127.10.20.30"),
+      at("[::1]"),
+      // URL parsing writes an IPv6 address in its shortest form.
+      at("[0:0:0:0:0:0:0:1]"),
+      at("host.docker.internal"),
+      at("docker.for.mac.localhost"),
+      at("docker.for.win.localhost"),
+      at("gateway.docker.internal"),
+      // The host key wins over the authority, as pg reads it.
+      at("db.example.com", "host=localhost"),
+      at("db.example.com", "host=::1"),
+      at("db.example.com", "host=[::1]"),
+      // A unix socket, in each form pg reads one.
+      "postgresql://studio@/app?host=/var/run/postgresql",
+      "postgresql://studio@localhost/app?host=%2Fvar%2Frun%2Fpostgresql",
+      `socket://studio:${PASSWORD}@/var/run/postgresql?db=app`,
+      "/var/run/postgresql app",
     ];
-    for (const host of localHosts) {
-      const url = `postgresql://user:secret@${host}:5432/app`;
-      expect({ url, ssl: pgSslConfig(url) }).toEqual({ url, ssl: OFF });
-    }
+    for (const url of local) expect({ url, ssl: pgConnection(VARIABLE, url).ssl }).toEqual({ url, ssl: OFF });
 
-    // URL keeps the brackets of an IPv6 hostname, so "[::1]" never matched the "::1" entry
-    // and counted as remote. The move keeps that answer; changing it is a behaviour change.
-    const remoteHosts = ["db.example.com", "10.0.0.5", "postgres", "128.0.0.1", "localhost.example.com", "[::1]"];
-    for (const host of remoteHosts) {
-      const url = `postgresql://user:secret@${host}:5432/app`;
-      expect({ url, ssl: pgSslConfig(url) }).toEqual({ url, ssl: UNVERIFIED });
+    const remote = [
+      at("db.example.com"),
+      at("10.0.0.5"),
+      at("postgres"),
+      at("128.0.0.1"),
+      at("localhost.example.com"),
+      at("[2001:db8::1]"),
+      at("[::ffff:127.0.0.1]"),
+      // The authority says localhost, but pg connects to the host key: it is not sent in plaintext.
+      at("localhost", "host=db.example.com"),
+    ];
+    for (const url of remote) expect({ url, ssl: pgConnection(VARIABLE, url).ssl }).toEqual({ url, ssl: UNCHECKED });
+  });
+
+  test("the string pg gets holds no TLS key, and pg reads every other key of it exactly as from the original URL", () => {
+    const urls = [
+      `postgresql://us%40er:p%23ss%2Fw%3Ard%20x@db.example.com:6543/my%20db?sslmode=verify-full&options=-c%20search_path%3Dstudio%2Cpublic&application_name=a+b`,
+      "postgres://u:p@[::1]:5432/app?sslmode=disable&connect_timeout=5",
+      "postgresql://u:p@localhost/app?host=%2Fvar%2Frun%2Fpostgresql&sslmode=disable",
+      "postgresql:///app?host=/var/run/postgresql&sslmode=disable",
+      "postgresql://studio@/app?sslmode=disable&host=/var/run/postgresql&application_name=studio",
+      "socket://studio:pw@/var/run/postgresql?db=app&sslmode=disable&encoding=utf8",
+      "postgresql://u:p@db.example.com/app?sslmode=require&options=--search_path%3D%22my%20schema%22",
+      "postgresql://u:p w@db.example.com/app?application_name=with space&sslmode=require&x=%zz",
+      "postgresql://u:p@db.example.com/app?&sslmode=require&&statement_timeout=0&",
+      "postgresql://u:p@db.example.com/app?sslmode=require#fragment",
+      `postgresql://u:p@db.example.com/app?sslmode=verify-full&sslrootcert=${CA_FILE}&sslcert=${CLIENT_CERT_FILE}&sslkey=${keyFile}`,
+    ];
+    for (const url of urls) {
+      const { connectionString } = pgConnection(VARIABLE, url);
+      const read = parse(connectionString) as Record<string, unknown>;
+      const tlsKeys = Object.keys(read).filter((key) => key.startsWith("ssl") || key === "uselibpqcompat");
+      expect({ url, tlsKeys }).toEqual({ url, tlsKeys: [] });
+      expect({ url, read: pgReads(connectionString) }).toEqual({ url, read: pgReads(url) });
+    }
+  });
+
+  test("a URL with no TLS key reaches pg exactly as written", () => {
+    for (const url of [
+      at("localhost"),
+      at("db.example.com", "application_name=studio&statement_timeout=0"),
+      "postgresql://studio@/app?host=/var/run/postgresql",
+      "/var/run/postgresql app",
+      // pg reads no query in a string that starts with `/`, nor after a `#`, so neither holds a TLS key for pg.
+      "/var/run/postgresql?sslmode=disable app",
+      at("db.example.com#fragment?sslmode=disable"),
+      "",
+    ]) {
+      expect(pgConnection(VARIABLE, url).connectionString).toBe(url);
+    }
+  });
+
+  test("sslmode=prefer is refused with the variable and the values Studio takes, never the URL", () => {
+    expect(refusal(at("db.example.com", "sslmode=prefer"))).toBe(
+      "STORAGE_POSTGRES_URL sets sslmode=prefer, which Studio does not take: use disable, require, verify-ca, verify-full, verify-system or no-verify",
+    );
+  });
+
+  test("every TLS setting Studio does not take is refused naming the variable, never the password", () => {
+    const refused: Array<[string, string]> = [
+      ["sslmode=allow", "sets sslmode=allow, which Studio does not take"],
+      ["sslmode=prefer", "sets sslmode=prefer, which Studio does not take"],
+      ["sslmode=Require", "sets sslmode=Require, which Studio does not take"],
+      ["sslmode=DISABLE", "sets sslmode=DISABLE, which Studio does not take"],
+      ["sslmode=", "sets sslmode=, which Studio does not take"],
+      ["ssl=true", "sets ssl, which Studio does not take"],
+      ["ssl=false", "sets ssl, which Studio does not take"],
+      ["ssl=0", "sets ssl, which Studio does not take"],
+      ["ssl=no-verify", "sets ssl, which Studio does not take"],
+      ["sslmode=require&uselibpqcompat=true", "sets uselibpqcompat, which Studio does not take"],
+      ["requiressl=1", "sets requiressl, which Studio does not take"],
+      ["sslmode=require&sslnegotiation=direct", "sets sslnegotiation, which Studio does not take"],
+      ["sslmode=require&sslpassword=x", "sets sslpassword, which Studio does not take"],
+      ["sslmode=require&sslcrl=/x", "sets sslcrl, which Studio does not take"],
+      ["sslmode=require&sslsni=0", "sets sslsni, which Studio does not take"],
+      ["SSLMODE=require", "sets SSLMODE, which Studio does not take"],
+      ["ssl%6Dode=allow", "sets sslmode=allow, which Studio does not take"],
+      ["sslmode=require&sslmode=disable", "sets sslmode more than once"],
+      [`sslmode=require&sslrootcert=${CA_FILE}&sslrootcert=${CA_FILE}`, "sets sslrootcert more than once"],
+      [`sslmode=require&sslcert=${CLIENT_CERT_FILE}`, "sets sslcert without sslkey"],
+      ["sslmode=require&sslkey=/x", "sets sslkey without sslcert"],
+      [`sslmode=disable&sslrootcert=${CA_FILE}`, "sets sslrootcert with sslmode=disable"],
+      [`sslmode=no-verify&sslrootcert=${CA_FILE}`, "sets sslrootcert with sslmode=no-verify"],
+      [`sslmode=verify-system&sslrootcert=${CA_FILE}`, "sets sslrootcert with sslmode=verify-system"],
+      [`sslmode=disable&sslcert=${CLIENT_CERT_FILE}&sslkey=/x`, "sets sslcert with sslmode=disable"],
+      [`sslrootcert=${CA_FILE}`, "sets sslrootcert without sslmode"],
+      [`sslcert=${CLIENT_CERT_FILE}&sslkey=/x`, "sets sslcert without sslmode"],
+      // URL parsing drops a tab, so pg would read this key as sslmode: the string pg gets is checked with pg's parser.
+      ["s\tslmode=disable", "holds a TLS key Studio cannot read"],
+    ];
+    for (const [query, reason] of refused) {
+      const message = refusal(at("db.example.com", query));
+      expect({ query, message }).toEqual({ query, message: expect.stringContaining(`${VARIABLE} ${reason}`) });
+      expect(message).not.toContain(PASSWORD);
+    }
+  });
+
+  test("a string pg cannot parse is refused naming the variable, never the password", () => {
+    const message = refusal(`postgresql://studio:${PASSWORD}@db.example.com:notaport/app`);
+    expect(message).toBe("STORAGE_POSTGRES_URL is not a connection string pg can read");
+  });
+
+  test("sslrootcert, sslcert and sslkey are read by Studio into ca, cert and key", () => {
+    const { ssl } = pgConnection(
+      VARIABLE,
+      at("db.example.com", `sslmode=verify-full&sslrootcert=${CA_FILE}&sslcert=${CLIENT_CERT_FILE}&sslkey=${keyFile}`),
+    );
+    expect(ssl).toEqual({
+      rejectUnauthorized: true,
+      ca: [TLS.ca.trim()],
+      cert: TLS.client.cert.trim(),
+      key: TLS.client.key,
+    });
+
+    // no-verify still presents a client certificate.
+    expect(
+      pgConnection(VARIABLE, at("db.example.com", `sslmode=no-verify&sslcert=${CLIENT_CERT_FILE}&sslkey=${keyFile}`))
+        .ssl,
+    ).toEqual({ rejectUnauthorized: false, cert: TLS.client.cert.trim(), key: TLS.client.key });
+  });
+
+  test("a file key naming a missing, empty or non-PEM file is refused with the reason, never the password", () => {
+    const missing = join(dir, "missing.crt");
+    const refused: Array<[string, string]> = [
+      [
+        `sslmode=verify-full&sslrootcert=${missing}`,
+        "names an sslrootcert file Studio does not take: the file cannot be read (ENOENT)",
+      ],
+      [`sslmode=verify-full&sslrootcert=`, "names an sslrootcert file Studio does not take: the value is empty"],
+      [
+        `sslmode=verify-full&sslrootcert=${NOT_PEM_FILE}`,
+        "names an sslrootcert file Studio does not take: the file holds no -----BEGIN CERTIFICATE----- block",
+      ],
+      [
+        `sslmode=verify-full&sslcert=${NOT_PEM_FILE}&sslkey=${keyFile}`,
+        "names an sslcert file Studio does not take: the file holds no -----BEGIN CERTIFICATE----- block",
+      ],
+      [
+        `sslmode=verify-full&sslcert=${CLIENT_CERT_FILE}&sslkey=${missing}`,
+        "names an sslkey file Studio does not take: the file cannot be read (ENOENT)",
+      ],
+      [
+        `sslmode=verify-full&sslcert=${CLIENT_CERT_FILE}&sslkey=${CLIENT_CERT_FILE}`,
+        "names an sslkey file Studio does not take: the file holds no PEM private key Studio can read without a passphrase",
+      ],
+    ];
+    for (const [query, reason] of refused) {
+      const message = refusal(at("db.example.com", query));
+      expect({ query, message }).toEqual({ query, message: `${VARIABLE} ${reason}` });
+      expect(message).not.toContain(PASSWORD);
     }
   });
 });

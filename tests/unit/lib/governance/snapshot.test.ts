@@ -49,7 +49,6 @@ const { effectiveGrant, governanceState, resetGovernanceState, sessionRevoked } 
   "@/lib/governance/state"
 );
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
-const { pgSslConfig } = await import("@/lib/pg-ssl");
 const { logger } = await import("@/lib/logger");
 const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { registerOwnerRemoval } = await import("@/lib/db/owner-removal");
@@ -302,9 +301,10 @@ describe("the governance pool", () => {
   test("the pool reads GOVERNANCE_POSTGRES_URL with the storage pool's TLS handling and the published limits", async () => {
     await loadGovernanceSnapshot();
 
+    // Studio reads sslmode=verify-full itself and hands pg the URL without it (src/lib/pg-ssl.ts).
     expect(onlyPool().config).toEqual({
-      connectionString: URL,
-      ssl: pgSslConfig(URL),
+      connectionString: "postgresql://libredb_studio:example-only-url-password@db.internal:5432/libredb",
+      ssl: { rejectUnauthorized: true },
       max: 4,
       connectionTimeoutMillis: 5000,
       query_timeout: 15000,

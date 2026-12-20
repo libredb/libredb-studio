@@ -158,6 +158,10 @@ const REFUSED: readonly { readonly variable: string; readonly value: string | un
   { variable: "LIBREDB_AGENT_ENABLED", value: "enabled" },
   { variable: "GOVERNANCE_POSTGRES_URL", value: undefined },
   { variable: "GOVERNANCE_POSTGRES_URL", value: `mysql://root:${URL_SECRET}@db.internal/libredb` },
+  {
+    variable: "GOVERNANCE_POSTGRES_URL",
+    value: `postgresql://libredb_studio:${URL_SECRET}@db.internal/libredb?ssl=false`,
+  },
   { variable: "STORAGE_POSTGRES_SCHEMA", value: undefined },
   { variable: "GOVERNANCE_INSTANCE_ID", value: undefined },
   { variable: "GOVERNANCE_INSTANCE_ID", value: "libredb studio" },
@@ -299,6 +303,18 @@ describe("control 3.23: governance/preflight verifyGovernanceEnvAtBoot", () => {
     expect(run.problems).toHaveLength(4);
     expect(run.banner).not.toContain(PASSWORD);
     expect(run.banner).not.toContain(LAUNCH_SECRET);
+    expect(run.banner).not.toContain(URL_SECRET);
+    expect(run.banner).not.toContain("db.internal");
+  });
+
+  test("a TLS setting Studio does not take in GOVERNANCE_POSTGRES_URL stops the boot naming the fix, never the URL", () => {
+    process.env.GOVERNANCE_POSTGRES_URL = `postgresql://libredb_studio:${URL_SECRET}@db.internal/libredb?sslmode=prefer`;
+
+    const run = runPreflight();
+    expect(run.exitCalls).toEqual([1]);
+    expect(run.problems).toEqual([
+      "GOVERNANCE_POSTGRES_URL sets sslmode=prefer, which Studio does not take: use disable, require, verify-ca, verify-full, verify-system or no-verify",
+    ]);
     expect(run.banner).not.toContain(URL_SECRET);
     expect(run.banner).not.toContain("db.internal");
   });

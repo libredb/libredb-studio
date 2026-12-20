@@ -86,6 +86,7 @@ const ENV_KEYS = [
   "STORAGE_ENCRYPTION_REQUIRE_V2",
   "STORAGE_PROVIDER",
   "STORAGE_LEGACY_OWNER_PROOF",
+  "STORAGE_POSTGRES_URL",
   "LIBREDB_PROVIDER_INSTALL",
   "LIBREDB_PROVIDER_INSTALL_DIR",
   "LIBREDB_PROVIDER_GRANTS_FILE",
@@ -687,6 +688,30 @@ describe("control 0.6: instrumentation register()", () => {
       const { exits } = await withSignalListeners(() => register());
       expect(exits).toEqual([1]);
       expect(errorSpy.mock.calls.flat().join("\n")).toContain("STORAGE_LEGACY_OWNER_PROOF cannot be used");
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(hostInstalled()).toBe(false);
+  });
+
+  test("register() refuses a STORAGE_POSTGRES_URL TLS setting Studio does not take with the auth preflight, before the later checks and the host core", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env.STORAGE_PROVIDER = "postgres";
+    process.env.STORAGE_POSTGRES_URL = "postgresql://studio:s3cr3t-pw@db.example.com:5432/app?sslmode=prefer";
+    // Later checks that would refuse too, so the banner shows which one ran first.
+    process.env.STORAGE_LEGACY_OWNER_PROOF = "username";
+    process.env.LIBREDB_PROVIDER_INSTALL = "values";
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { exits } = await withSignalListeners(() => register());
+      const printed = errorSpy.mock.calls.flat().join("\n");
+      expect(exits).toEqual([1]);
+      expect(printed).toContain("STORAGE_POSTGRES_URL sets sslmode=prefer, which Studio does not take");
+      expect(printed).not.toContain("STORAGE_LEGACY_OWNER_PROOF");
+      expect(printed).not.toContain("LIBREDB_PROVIDER_INSTALL");
+      expect(printed).not.toContain("s3cr3t-pw");
     } finally {
       errorSpy.mockRestore();
     }

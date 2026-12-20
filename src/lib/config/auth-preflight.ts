@@ -43,6 +43,7 @@ import { readBearerAudience } from "@/lib/oidc-bearer";
 import { isServerStorageEnabled } from "@/lib/storage/factory";
 import { getStorageProviderType } from "@/lib/storage/provider-type";
 import { readSchemaName } from "@/lib/storage/schema-name";
+import { verifyStorageUrlAtBoot } from "@/lib/storage/url-preflight";
 
 /**
  * Validate `STORAGE_ENCRYPTION_KEY` when server-side storage is configured.
@@ -165,12 +166,19 @@ function verifySessionTtlAtBoot(): boolean {
 /**
  * Validate `STORAGE_POSTGRES_SCHEMA` when the PostgreSQL storage provider is configured.
  *
- * The provider writes the name into every storage statement, so a value that is not a plain
- * lowercase identifier would fail only at the first storage request, after sign-in. Under any other
- * provider the variable is inert and is not checked.
+ * Then the TLS keys of STORAGE_POSTGRES_URL (`@/lib/storage/url-preflight`). Under any other provider both variables
+ * are inert and not checked.
+ */
+function verifyStorageDatabaseAtBoot(): boolean {
+  if (getStorageProviderType() !== "postgres") return true;
+  return verifyStorageSchemaAtBoot() && verifyStorageUrlAtBoot();
+}
+
+/**
+ * The provider writes `STORAGE_POSTGRES_SCHEMA` into every storage statement, so a value that is not a plain
+ * lowercase identifier would fail only at the first storage request, after sign-in.
  */
 function verifyStorageSchemaAtBoot(): boolean {
-  if (getStorageProviderType() !== "postgres") return true;
   try {
     readSchemaName("STORAGE_POSTGRES_SCHEMA");
     return true;
@@ -293,7 +301,7 @@ export function verifyAuthEnvAtBoot(): boolean {
   // Otherwise an unset secret is not this check's business: zero-config bootstrap
   // generates one, and outside production getJwtSecret has its dev fallback.
   if (!secret || secret.length >= JWT_SECRET_MIN_LENGTH) {
-    return verifyStorageEncryptionKeyAtBoot() && verifyStorageSchemaAtBoot();
+    return verifyStorageEncryptionKeyAtBoot() && verifyStorageDatabaseAtBoot();
   }
 
   // The secret value never reaches the logs, only its length.

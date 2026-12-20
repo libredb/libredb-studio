@@ -3,7 +3,7 @@
 #
 # Every key is a fresh EC P-256 key, made for this run and held in a temporary directory that
 # is deleted on exit. The three authority keys never leave it: nothing signs anything at test
-# time, so no test needs them. The two keys the tests load are written as JWK, which no
+# time, so no test needs them. The three keys the tests load are written as JWK, which no
 # default gitleaks rule matches, and tests/helpers/tls-fixtures.ts turns them back into PEM
 # when a test file starts.
 set -euo pipefail
@@ -13,7 +13,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 
-for name in ca other-ca client-ca server client; do
+for name in ca other-ca client-ca server wrong-host client; do
   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$name.key"
 done
 
@@ -21,6 +21,8 @@ printf '%s\n' 'basicConstraints=critical,CA:TRUE' 'keyUsage=critical,keyCertSign
   'subjectKeyIdentifier=hash' >authority.ext
 printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature' \
   'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1' >server.ext
+printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature' \
+  'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:wrong-host.invalid' >wrong-host.ext
 printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature' \
   'extendedKeyUsage=clientAuth' >client.ext
 
@@ -40,9 +42,10 @@ authority ca "LibreDB Studio Test CA" 0x1001
 authority other-ca "LibreDB Studio Unrelated Test CA" 0x1002
 authority client-ca "LibreDB Studio Test Client CA" 0x1003
 leaf server localhost ca 0x2001
+leaf wrong-host wrong-host.invalid ca 0x2002
 leaf client libredb-studio-test-client client-ca 0x3001
 
-for name in server client; do
+for name in server wrong-host client; do
   bun -e '
     import { createPrivateKey } from "node:crypto";
     import { readFileSync } from "node:fs";

@@ -81,7 +81,7 @@ import {
 import type { DatabaseConnection } from "@/lib/types";
 import { readSchemaName } from "../schema-name";
 import { logger } from "@/lib/logger";
-import { pgSslConfig } from "@/lib/pg-ssl";
+import { pgConnection } from "@/lib/pg-ssl";
 
 let Pool: typeof import("pg").Pool;
 type PoolClient = import("pg").PoolClient;
@@ -197,18 +197,15 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       throw new Error("STORAGE_POSTGRES_URL is required when STORAGE_PROVIDER=postgres");
     }
 
+    const { connectionString, ssl } = pgConnection("STORAGE_POSTGRES_URL", this.connectionString);
+
     // Dynamic import to avoid requiring pg when not needed
     if (!Pool) {
       const pg = await import("pg");
       Pool = pg.Pool;
     }
 
-    this.pool = new Pool({
-      connectionString: this.connectionString,
-      max: 5,
-      idleTimeoutMillis: 30000,
-      ssl: pgSslConfig(this.connectionString),
-    });
+    this.pool = new Pool({ connectionString, max: 5, idleTimeoutMillis: 30000, ssl });
 
     // An idle client the server drops has no query to reject, so `pg` destroys it and
     // emits on the pool; an `error` event with no listener is an uncaught exception. This
