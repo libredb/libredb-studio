@@ -268,18 +268,29 @@ describe("the generated provider list", () => {
       ].join("\n"),
     );
     expect(text).toContain(`(docs/DATABASE_PROVIDERS.md)`);
-    for (const file of README_FILES) expect(block(files[file])).toBe(text);
+    for (const file of README_FILES) {
+      const link = path.posix.relative(path.posix.dirname(file), PROVIDERS_DOC);
+      expect(block(files[file])).toBe(text.replace("(docs/DATABASE_PROVIDERS.md)", `(${link})`));
+    }
     expect(files["README.md"]).toStartWith("# README.md\n\nBefore the list.\n\n");
     expect(files["README.md"]).toEndWith("\n\nAfter the list.\n");
   });
 
+  test("a translation's block links the provider list relative to its own directory", () => {
+    const files = generated({ ...QUOKKA, ...readmes() }, ["planted/provider-quokka"]);
+    const translation = block(files["docs/i18n/README.ja.md"]);
+    expect(translation).toContain(`[the provider list](../${path.posix.basename(PROVIDERS_DOC)})`);
+    expect(translation).not.toContain("(docs/DATABASE_PROVIDERS.md)");
+    expect(block(files["README.md"])).toContain("[the provider list](docs/DATABASE_PROVIDERS.md)");
+  });
+
   test("a file without both markers is refused by name and nothing is written", () => {
-    const files = { ...QUOKKA, ...readmes(), "README_ja.md": `# README_ja.md\n\n${BLOCK_START}\n` };
+    const files = { ...QUOKKA, ...readmes(), "docs/i18n/README.ja.md": `# README.ja.md\n\n${BLOCK_START}\n` };
     const run = planted(files, ["planted/provider-quokka"]);
     expect(main(["--write"], run.io)).toBe(1);
     expect(run.written).toEqual({});
     expect(run.errors).toHaveLength(1);
-    expect(run.errors[0]).toContain("README_ja.md");
+    expect(run.errors[0]).toContain("docs/i18n/README.ja.md");
     expect(run.errors[0]).toContain(BLOCK_END);
   });
 
@@ -303,12 +314,16 @@ describe("the generated provider list", () => {
     expect(main(["--check"], clean.io)).toBe(0);
     expect(clean.errors).toEqual([]);
 
-    const stale = { ...current, "README_ko.md": readme("README_ko.md"), [PROVIDERS_DOC]: "# stale\n" };
+    const stale = {
+      ...current,
+      "docs/i18n/README.ko.md": readme("docs/i18n/README.ko.md"),
+      [PROVIDERS_DOC]: "# stale\n",
+    };
     const run = planted(stale);
     expect(main(["--check"], run.io)).toBe(1);
     expect(run.written).toEqual({});
     expect(run.errors.filter((line) => line.includes(PROVIDERS_DOC))).toHaveLength(1);
-    expect(run.errors.filter((line) => line.includes("README_ko.md"))).toHaveLength(1);
+    expect(run.errors.filter((line) => line.includes("docs/i18n/README.ko.md"))).toHaveLength(1);
     expect(run.errors.some((line) => line.includes("README.md:"))).toBe(false);
     expect(run.errors.join("\n")).toContain("bun run providers:docs");
   });

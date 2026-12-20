@@ -32,13 +32,6 @@ import { JWT_SECRET_MIN_LENGTH } from "@/lib/config/auth-env";
  */
 const ROOTS = [
   "README.md",
-  "README_es.md",
-  "README_hi.md",
-  "README_ja.md",
-  "README_ru.md",
-  "README_ur.md",
-  "README_zh.md",
-  "README_pt.md",
   "DOCKERHUB.md",
   "CONTRIBUTING.md",
   ".env.example",
@@ -425,7 +418,7 @@ describe("the documentation publishes no credential that works", () => {
     expect(files).toContain("README.md");
     expect(files).toContain("DOCKERHUB.md");
     expect(files).toContain(".env.example");
-    expect(files).toContain("README_zh.md");
+    expect(files).toContain("docs/i18n/README.zh-CN.md");
     expect(files).toContain("packaging/linux/env");
     expect(files).toContain("render.yaml");
     expect(files).toContain("Dockerfile");

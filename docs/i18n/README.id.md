@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="../../public/logo.svg" width="200" alt="LibreDB Studio Logo" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
@@ -9,15 +9,15 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
-  <a href="README_zh.md">简体中文</a> ·
-  <a href="README_ja.md">日本語</a> ·
-  <a href="README_es.md">Español</a> ·
-  <a href="README_ur.md">اردو</a> ·
-  <a href="README_hi.md">हिन्दी</a> ·
-  <a href="README_ko.md">한국어</a> ·
-  <a href="README_pt.md">Português (Brasil)</a> ·
-  <a href="README_ru.md">Русский</a> ·
+  <a href="../../README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ur.md">اردو</a> ·
+  <a href="README.hi.md">हिन्दी</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.pt-BR.md">Português (Brasil)</a> ·
+  <a href="README.ru.md">Русский</a> ·
   <b>Bahasa Indonesia</b>
 </p>
 
@@ -70,7 +70,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" width="100%" />
 </p>
 
 <p align="center">
@@ -78,7 +78,7 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
   <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src=".github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://deepwiki.com/libredb/libredb-studio"><img src="../../.github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
   <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
@@ -98,7 +98,7 @@
 
 ---
 
-> README bahasa Indonesia ini adalah terjemahan komunitas dan mungkin tertinggal dari versi bahasa Inggris. Jika terdapat perbedaan, yang berlaku adalah [versi bahasa Inggris](README.md).
+> README bahasa Indonesia ini adalah terjemahan komunitas dan mungkin tertinggal dari versi bahasa Inggris. Jika terdapat perbedaan, yang berlaku adalah [versi bahasa Inggris](../../README.md).
 
 ## Mulai Cepat
 
@@ -141,25 +141,25 @@ LibreDB Studio mengambil pendekatan sebaliknya. Aplikasi ini di-deploy di dekat 
 
 Setiap engine berasal dari paket provider, dan Studio sendiri tidak menyimpan logika khusus untuk satu engine pun.
 Explorer, editor, dan grid hasil yang sama melayani setiap engine, sementara ER diagram, schema diff, dan monitoring muncul di mana pun engine tersebut memiliki data untuk dilaporkan.
-Daftar engine beserta field koneksi, mode TLS, dukungan tunnel, dan versi yang sudah diuji tersedia pada [daftar provider](docs/DATABASE_PROVIDERS.md) yang digenerate otomatis; developer yang ingin menambahkan engine baru dapat memulai dari [panduan pembuat provider](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/README.md).
+Daftar engine beserta field koneksi, mode TLS, dukungan tunnel, dan versi yang sudah diuji tersedia pada [daftar provider](../DATABASE_PROVIDERS.md) yang digenerate otomatis; developer yang ingin menambahkan engine baru dapat memulai dari [panduan pembuat provider](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/README.md).
 
 Dan tidak ada fitur yang ditahan. Single sign-on, ER diagram, fitur AI, dan engine NoSQL semuanya tersedia di build MIT. Lisensi MIT di sini bukan sekadar kemurahan hati, melainkan kebutuhan arsitektur: Anda tidak mungkin menempatkan tool berlisensi per-seat dengan fitur terkunci ke dalam setiap environment yang Anda miliki.
 
 ### Mengapa LibreDB Studio?
 - **Di-deploy di dekat data**: container, Helm chart, Rancher, OpenShift operator, template PaaS sekali klik, atau di-embed via npm.
-- **Satu antarmuka untuk setiap engine**: database relasional dan analitik, document dan key-value store, search dan vector engine, message broker, object storage, cluster, hingga perangkat industri — masing-masing melalui paket provider-nya ([daftar lengkap](docs/DATABASE_PROVIDERS.md)).
+- **Satu antarmuka untuk setiap engine**: database relasional dan analitik, document dan key-value store, search dan vector engine, message broker, object storage, cluster, hingga perangkat industri — masing-masing melalui paket provider-nya ([daftar lengkap](../DATABASE_PROVIDERS.md)).
 - **Berjalan di mana pun Anda berada**: browser, ponsel, desktop Windows, macOS, dan Linux.
 - **Agent read-only dengan model Anda sendiri**: ajukan pertanyaan, lalu agent menyusun SQL, membaca hasilnya, dan menulis laporan yang setiap klaimnya menyitir hasil query tersebut. Mendukung Gemini, OpenAI, atau Ollama lokal dengan model open-source.
 - **Tidak ada yang dikunci di balik paywall**: RBAC, OIDC single sign-on, audit log, dan ER diagram semuanya hadir di bawah lisensi MIT.
 
 <p align="center">
-  <img src="public/screenshots/connection-modal.png" alt="Multi-Database Connection Manager" width="100%" />
+  <img src="../../public/screenshots/connection-modal.png" alt="Multi-Database Connection Manager" width="100%" />
   <br/><em>Terhubung dengan SSL/TLS dan SSH tunnel di mana pun engine mendeklarasikannya.</em>
 </p>
 
 ---
 
-[![Ask DeepWiki](.github/assets/deepwiki-badge.svg)](https://deepwiki.com/libredb/libredb-studio)
+[![Ask DeepWiki](../../.github/assets/deepwiki-badge.svg)](https://deepwiki.com/libredb/libredb-studio)
 
 ---
 
@@ -170,7 +170,7 @@ Dan tidak ada fitur yang ditahan. Single sign-on, ER diagram, fitur AI, dan engi
 - **Smart Autocomplete**: Saran berbasis schema untuk tabel, kolom, dan keyword SQL.
 - **Command Palette**: Akses cepat ke tabel, koneksi, saved query, dan aksi dengan `Cmd/Ctrl+K`.
 - **Workspace Multi-Tab**: Tangani berbagai tugas secara paralel dengan state eksekusi yang independen.
-- **Backup Saved Query**: Ekspor seluruh pustaka saved query sebagai JSON. Proses impor memvalidasi file, mempertahankan metadata query, dan menggabungkan entri baru sambil melaporkan ID duplikat tanpa menimpa query yang sudah ada; entri yang tipe koneksinya tidak memiliki provider di Studio ini akan dilewati dengan menyebutkan namanya sementara sisanya tetap diimpor ([detail](docs/STORAGE.md#saved-queries-whose-type-this-studio-has-no-provider-for)).
+- **Backup Saved Query**: Ekspor seluruh pustaka saved query sebagai JSON. Proses impor memvalidasi file, mempertahankan metadata query, dan menggabungkan entri baru sambil melaporkan ID duplikat tanpa menimpa query yang sudah ada; entri yang tipe koneksinya tidak memiliki provider di Studio ini akan dilewati dengan menyebutkan namanya sementara sisanya tetap diimpor ([detail](../STORAGE.md#saved-queries-whose-type-this-studio-has-no-provider-for)).
 - **Duplikasi Koneksi**: Buka salinan independen `(copy)` dari koneksi tersimpan yang dapat diedit di editor koneksi, sesuaikan pengaturannya, lalu simpan. Membatalkan tidak akan mengubah koneksi yang tersimpan; koneksi yang dikelola administrator tidak dapat diduplikasi.
 - **Visual EXPLAIN**: Execution plan grafis untuk mengidentifikasi bottleneck performa.
 - **ER Diagram Interaktif**: Grafik schema visual dengan garis foreign key nyata, label kardinalitas, navigasi MiniMap, pencarian/filter tabel, mode ringkas, serta ekspor PNG/SVG. Layout hierarkis otomatis ditenagai oleh ELK.js.
@@ -178,7 +178,7 @@ Dan tidak ada fitur yang ditahan. Single sign-on, ER diagram, fitur AI, dan engi
 - **Snapshot Timeline**: Lini masa visual horizontal untuk snapshot schema. Klik dua titik mana saja untuk langsung membandingkan dan melacak evolusi schema dari waktu ke waktu.
 
 <p align="center">
-  <img src="public/screenshots/erd-diagram.png" alt="Interactive ER Diagram" width="100%" />
+  <img src="../../public/screenshots/erd-diagram.png" alt="Interactive ER Diagram" width="100%" />
   <br/><em>Penjelajah schema visual dengan ER diagram interaktif yang ditenagai ReactFlow.</em>
 </p>
 
@@ -217,19 +217,19 @@ Antarmuka AI utama Studio adalah **agent rail** di samping editor; helper berbas
 - **Tanpa model dikonfigurasi, tanpa AI.** Tanpa pengaturan `LLM_*` sama sekali, rail tidak akan dirender, dan
   tidak ada data yang keluar dari jaringan Anda. Perlu dicatat bahwa API key bukan saklarnya: Ollama dan endpoint kustom tetap dihitung
   sebagai model yang dikonfigurasi tanpa API key, sehingga AI aktif. Data apa saja yang dikirim agent dijelaskan di
-  [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md).
+  [`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md).
 
 Hanya untuk aplikasi standalone: paket `@libredb/studio` yang di-embed tidak menyertakan antarmuka agent.
-**Panduan:** [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) · **Data yang keluar dari mesin:**
-[`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) · **Model lokal yang dapat dijalankan:**
-[`docs/llms/`](docs/llms/README.md)
+**Panduan:** [`docs/AGENT_GUIDE.md`](../AGENT_GUIDE.md) · **Data yang keluar dari mesin:**
+[`docs/AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md) · **Model lokal yang dapat dijalankan:**
+[`docs/llms/`](../llms/README.md)
 
 ### Helper Berbasis Model
 - **Dukungan LLM Universal**: Menggunakan Gemini secara default dan mendukung OpenAI, Ollama, serta endpoint OpenAI-compatible apa pun (LM Studio, LiteLLM, vLLM).
 - **Analisis Keamanan Query**: Penilaian risiko pra-eksekusi berbasis AI untuk query destruktif (DELETE, DROP, TRUNCATE). Jika tidak ada provider yang dikonfigurasi, konfirmasi tetap muncul dengan peringatan query standar. Mengatur `LLM_PROVIDER` tanpa kredensialnya dianggap sebagai konfigurasi yang belum selesai, sehingga error tersebut tetap ditampilkan, seperti halnya error konfigurasi dan layanan lainnya.
 - **AI Query Explainer**: EXPLAIN plan diterjemahkan ke dalam bahasa yang mudah dipahami beserta saran optimasi.
 - **Pemahaman Schema**: Schema database yang terhubung dikirim sebagai konteks, sehingga penjelasan AI menyebut langsung nama tabel dan kolom Anda.
-- **Ringkasan Data Profiler**: Statistik per-kolom dari profiler dirangkum dalam bentuk narasi. Konteks tersebut membawa nilai `min` dan `max` tiap kolom, yang merupakan nilai asli dari data Anda; lihat [Agent Data Flow](docs/AGENT_DATA_FLOW.md).
+- **Ringkasan Data Profiler**: Statistik per-kolom dari profiler dirangkum dalam bentuk narasi. Konteks tersebut membawa nilai `min` dan `max` tiap kolom, yang merupakan nilai asli dari data Anda; lihat [Agent Data Flow](../AGENT_DATA_FLOW.md).
 
 ### Manajemen Data Pro
 - **Universal Data Grid**: Rendering tervirtualisasi (TanStack) untuk jutaan baris data.
@@ -259,24 +259,24 @@ Hanya untuk aplikasi standalone: paket `@libredb/studio` yang di-embed tidak men
 - **Dokumentasi Database**: Kamus data yang dapat dicari dan digenerate otomatis dari schema langsung dengan dokumentasi berbasis AI serta ekspor Markdown.
 
 <p align="center">
-  <img src="public/screenshots/data-profiler.png" alt="AI Data Profiler" width="80%" />
+  <img src="../../public/screenshots/data-profiler.png" alt="AI Data Profiler" width="80%" />
   <br/><em>Profiling kolom sekali klik: % null, kardinalitas, min/max, dan contoh nilai untuk 300K+ baris.</em>
 </p>
 
 <p align="center">
-  <img src="public/screenshots/code-generator.png" alt="ORM Code Generator" width="80%" />
+  <img src="../../public/screenshots/code-generator.png" alt="ORM Code Generator" width="80%" />
   <br/><em>Generate interface TypeScript, model Prisma, struct Go, dan lainnya dari schema langsung.</em>
 </p>
 
 ### Authentication & SSO
 - **Mode Autentikasi Ganda**: Login email/kata sandi lokal atau OpenID Connect (OIDC) Single Sign-On; dapat diganti melalui environment variable.
 - **OIDC Vendor-Agnostic**: Bekerja dengan provider OIDC mana pun — Auth0, Keycloak, Okta, Azure AD, Zitadel, Google, dan lainnya.
-- **Demo SSO Sekali Perintah**: `docker compose -f docker-compose.oidc-demo.yml up` menjalankan Studio bersama Keycloak yang sudah dikonfigurasi sehingga Anda dapat mencoba SSO dan pemetaan peran secara lokal ([panduan](docs/OIDC.md#try-it-locally-with-keycloak)).
+- **Demo SSO Sekali Perintah**: `docker compose -f docker-compose.oidc-demo.yml up` menjalankan Studio bersama Keycloak yang sudah dikonfigurasi sehingga Anda dapat mencoba SSO dan pemetaan peran secara lokal ([panduan](../OIDC.md#try-it-locally-with-keycloak)).
 - **Keamanan PKCE**: Authorization Code Flow dengan Proof Key for Code Exchange (S256) untuk autentikasi yang aman.
 - **Pemetaan Peran Otomatis**: Pemetaan peran berbasis claim yang dapat dikonfigurasi dengan dot-notation untuk nested claim (misalnya `realm_access.roles`).
 - **Provider Logout**: Logout menghapus sesi JWT lokal sekaligus sesi identity provider.
-- **Passkeys**: Akun lokal di penyimpanan server (`STORAGE_PROVIDER=sqlite` atau `postgres`) dapat masuk menggunakan passkey alih-alih kata sandi dan kode setelah `PASSKEY_ORIGIN` diisi dengan alamat tempat pengguna membuka Studio ([panduan](docs/PASSKEYS.md)).
-- **Launch sign-in**: Platform yang meng-host Studio dapat meloginkan penggunanya dengan tautan bertanda tangan berumur pendek dan langsung membuka seeded connection, setelah `LAUNCH_TOKEN_SECRET`, `LAUNCH_TOKEN_AUDIENCE`, dan `LAUNCH_TOKEN_ISSUER` diatur ([panduan](docs/LAUNCH.md)).
+- **Passkeys**: Akun lokal di penyimpanan server (`STORAGE_PROVIDER=sqlite` atau `postgres`) dapat masuk menggunakan passkey alih-alih kata sandi dan kode setelah `PASSKEY_ORIGIN` diisi dengan alamat tempat pengguna membuka Studio ([panduan](../PASSKEYS.md)).
+- **Launch sign-in**: Platform yang meng-host Studio dapat meloginkan penggunanya dengan tautan bertanda tangan berumur pendek dan langsung membuka seeded connection, setelah `LAUNCH_TOKEN_SECRET`, `LAUNCH_TOKEN_AUDIENCE`, dan `LAUNCH_TOKEN_ISSUER` diatur ([panduan](../LAUNCH.md)).
 
 ### Toolkit Pemeliharaan DBA (Khusus Admin)
 - **Dasbor Monitoring Langsung**: Tab Overview, Performance, Queries, Sessions, Tables, dan Storage untuk panel yang disediakan masing-masing engine, ditambah tampilan Connection Pool jika engine menyediakan panelnya; panel yang tidak dapat dibaca oleh suatu engine akan disebutkan dan tidak digambar.
@@ -285,7 +285,7 @@ Hanya untuk aplikasi standalone: paket `@libredb/studio` yang di-embed tidak men
 - **Peringatan Ambang Batas (Threshold Alerting)**: Indikator kesehatan berkode warna (healthy/warning/critical) untuk cache hit ratio, penggunaan koneksi, deadlock, dan utilisasi buffer pool.
 - **Statistik Connection Pool**: Metrik pool total/aktif/idle/menunggu secara langsung dengan progress bar utilisasi.
 - **Pemeliharaan Sekali Klik**: Jalankan operasi pemeliharaan yang dideklarasikan engine, masing-masing dengan konfirmasi sebelum dieksekusi.
-- **Audit Trail**: Tab Audit admin menampilkan event audit terbaru di server, seperti login, penolakan izin, aksi pemeliharaan, pengeditan objek, serta operasi agent dan MCP — masing-masing beserta pengguna yang melakukannya — serta riwayat query milik admin yang sedang login. Keduanya dapat diekspor sebagai CSV atau JSON sesuai filter yang aktif. Di bawah [tata kelola](docs/GOVERNANCE.md#query-events), Studio mencatat event query untuk setiap statement yang dijalankan pengguna, dan control plane menyimpan catatan tingkat organisasi tersebut.
+- **Audit Trail**: Tab Audit admin menampilkan event audit terbaru di server, seperti login, penolakan izin, aksi pemeliharaan, pengeditan objek, serta operasi agent dan MCP — masing-masing beserta pengguna yang melakukannya — serta riwayat query milik admin yang sedang login. Keduanya dapat diekspor sebagai CSV atau JSON sesuai filter yang aktif. Di bawah [tata kelola](../GOVERNANCE.md#query-events), Studio mencatat event query untuk setiap statement yang dijalankan pengguna, dan control plane menyimpan catatan tingkat organisasi tersebut.
 
 ---
 
@@ -341,7 +341,7 @@ Hanya untuk aplikasi standalone: paket `@libredb/studio` yang di-embed tidak men
 | Trino |  |
 | Weaviate |  |
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
 > **Keamanan transport ditangani oleh Studio, bukan masing-masing engine.** SSH tunnel dibuka sebelum provider terhubung dan koneksi ditulis ulang ke endpoint lokal, sementara panel SSL/TLS menawarkan mode yang dideklarasikan oleh engine. Daftar provider mencantumkan, untuk setiap engine, apakah engine tersebut berjalan melalui tunnel dan mode TLS apa saja yang diterimanya.
@@ -354,11 +354,11 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 | :--- | :--- | :--- |
 | **Framework** | Next.js 16 (App Router), React 19 | Web, Mobile |
 | **UI Engine** | Tailwind CSS 4, Radix UI, [shadcn/ui](https://ui.shadcn.com/) | Web, Mobile |
-| **Theming** | CSS Variables + `@theme inline` ([Panduan](docs/ui/theming.md)) | Web, Mobile |
+| **Theming** | CSS Variables + `@theme inline` ([Panduan](../ui/theming.md)) | Web, Mobile |
 | **Editor** | Monaco Editor (VS Code Engine) | Web |
 | **AI** | Multi-Model (Gemini, OpenAI, Ollama, Custom) | Web, Mobile |
 | **Auth** | JWT (`jose`) + OIDC (`openid-client`), PKCE, Role Mapping | Web, Mobile |
-| **Database** | Paket provider, satu per engine ([daftar](docs/DATABASE_PROVIDERS.md)) | Web, Mobile |
+| **Database** | Paket provider, satu per engine ([daftar](../DATABASE_PROVIDERS.md)) | Web, Mobile |
 | **Charts** | Recharts (Bar, Line, Pie, Area, Scatter, Histogram, Stacked) | Web, Mobile |
 | **ERD** | React Flow, ELK.js (auto-layout) | Web |
 | **State/Grid** | TanStack Table & Virtual | Web, Mobile |
@@ -377,7 +377,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
   | **npx** | `npx @libredb/studio` | Linux/macOS/Windows, Node 24+ (24 LTS adalah runtime referensi); mengunduh arsip server rilis |
   | **Homebrew** | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` | `brew trust` diperlukan sekali (Homebrew 6+; jalankan `brew update` jika perintah tidak dikenal) |
   | **deb / rpm** | `sudo dpkg -i libredb-studio_<version>_amd64.deb` | Dilampirkan di setiap rilis GitHub; layanan systemd sudah termasuk |
-  | **Arch Linux (AUR)** | `paru -S libredb-studio-bin` | Server standalone siap pakai dengan layanan systemd; Node.js berasal dari `nodejs-lts-krypton`. Paket disiapkan di [`packaging/aur`](packaging/aur), listing masih menunggu ([#971](https://github.com/libredb/libredb-studio/issues/971)) |
+  | **Arch Linux (AUR)** | `paru -S libredb-studio-bin` | Server standalone siap pakai dengan layanan systemd; Node.js berasal dari `nodejs-lts-krypton`. Paket disiapkan di [`packaging/aur`](../../packaging/aur), listing masih menunggu ([#971](https://github.com/libredb/libredb-studio/issues/971)) |
   | **Snap** | `sudo snap install libredb-studio` | Tanpa konfigurasi: kata sandi admin dicetak ke `sudo snap logs libredb-studio` saat pertama kali dijalankan — [listing Snap Store](https://snapcraft.io/libredb-studio) |
   | **winget (Windows)** | `winget install LibreDB.Studio` | Zip portabel dengan runtime Node.js bawaan; jalankan `libredb-studio` — [tercatat di repository komunitas winget](https://github.com/microsoft/winget-pkgs/tree/master/manifests/l/LibreDB/Studio) |
   | **Chocolatey (Windows)** | `choco install libredb-studio` | Zip standalone yang sama — [tercatat di repository komunitas Chocolatey](https://community.chocolatey.org/packages/libredb-studio); rilis pertama (0.9.59) lolos moderasi pada 2026-08-24, dan setiap rilis terbit otomatis sejak saat itu ([#114](https://github.com/libredb/libredb-studio/issues/114)) |
@@ -387,7 +387,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
   | **Aplikasi desktop (Debian/Ubuntu)** | `sudo apt install ./libredb-studio-desktop-<version>_amd64.deb` | Aplikasi desktop yang sama, terinstal ke menu aplikasi; tidak membutuhkan FUSE dan menggunakan WebKitGTK dari distribusi. Bukan paket server — paket server adalah `libredb-studio_<version>_<arch>.deb` |
   | **Aplikasi desktop (Flatpak)** | `flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo`<br>`flatpak --user install flatpark org.libredb.Studio` | Aplikasi desktop ter-sandbox dari remote [FlatPark](https://flatpark.org/) — tanpa akses filesystem sama sekali; database diakses melalui TCP. Listing yang disetujui developer ([#241](https://github.com/libredb/libredb-studio/issues/241)) |
 
-  > Homebrew, deb/rpm, Snap, portable zip Windows, winget/Chocolatey/Scoop, AppImage dan paket Debian desktop, serta peluncur npx menggunakan artefak standalone yang dilampirkan pada setiap rilis GitHub. Panduan lengkap per-channel — perintah, konfigurasi, penggunaan systemd, dan model tag image Docker — ada di [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md). Kartu skor cakupan channel (aktif / tertunda, per platform dan kategori) — [`docs/CHANNELS.md`](docs/CHANNELS.md).
+  > Homebrew, deb/rpm, Snap, portable zip Windows, winget/Chocolatey/Scoop, AppImage dan paket Debian desktop, serta peluncur npx menggunakan artefak standalone yang dilampirkan pada setiap rilis GitHub. Panduan lengkap per-channel — perintah, konfigurasi, penggunaan systemd, dan model tag image Docker — ada di [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md). Kartu skor cakupan channel (aktif / tertunda, per platform dan kategori) — [`docs/CHANNELS.md`](../CHANNELS.md).
 
   ### Mulai Cepat (Docker)
 
@@ -403,9 +403,9 @@ docker run \
 
   > **Registry**: `ghcr.io/libredb/libredb-studio` adalah image utama (tanpa batas pull rate — disarankan untuk Kubernetes/CI). Image yang sama juga di-mirror ke Docker Hub sebagai [`libredb/libredb-studio`](https://hub.docker.com/r/libredb/libredb-studio?tag=latest) demi kemudahan.
 
-  > **Varian**: setiap tag juga tersedia di Alpine. `:latest-alpine` adalah produk yang sama di atas basis musl dengan attack surface OS yang jauh lebih kecil, dan `:latest-alpine-slim` lebih kecil lagi dengan memangkas komponen yang tidak esensial; [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#image-tag-model) memuat tabel lengkapnya.
+  > **Varian**: setiap tag juga tersedia di Alpine. `:latest-alpine` adalah produk yang sama di atas basis musl dengan attack surface OS yang jauh lebih kecil, dan `:latest-alpine-slim` lebih kecil lagi dengan memangkas komponen yang tidak esensial; [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md#image-tag-model) memuat tabel lengkapnya.
 
-  > **IPv6**: container memilih bind address-nya sendiri saat startup dan memprioritaskan `::`, yang melayani IPv4 dan IPv6 melalui satu socket — sehingga host khusus IPv6 tidak memerlukan flag tambahan. Container akan fallback ke `0.0.0.0` jika namespace tidak memiliki IPv6 yang dapat digunakan, dan mencatat pilihannya di log. Tambahkan `-e HOSTNAME=0.0.0.0` untuk menguncinya ke IPv4 — detail beserta padanan Kubernetes-nya ada di [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#network-exposure-bind-address).
+  > **IPv6**: container memilih bind address-nya sendiri saat startup dan memprioritaskan `::`, yang melayani IPv4 dan IPv6 melalui satu socket — sehingga host khusus IPv6 tidak memerlukan flag tambahan. Container akan fallback ke `0.0.0.0` jika namespace tidak memiliki IPv6 yang dapat digunakan, dan mencatat pilihannya di log. Tambahkan `-e HOSTNAME=0.0.0.0` untuk menguncinya ke IPv4 — detail beserta padanan Kubernetes-nya ada di [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md#network-exposure-bind-address).
 
   Buka [http://localhost:3000](http://localhost:3000). Perintah di atas tidak menetapkan kata sandi, sehingga saat pertama kali dijalankan aplikasi akan membuatkannya dan mencetaknya ke log container dengan `docker logs libredb-studio` — masuk sebagai `admin@libredb.org` dengan kata sandi yang tercetak, atau atur `ADMIN_PASSWORD` sendiri.
 
@@ -447,11 +447,11 @@ journalctl -u libredb-studio
   Konfigurasi tersimpan di `/etc/libredb-studio/env` (dimuat oleh unit systemd; lihat template berkomentar
   yang terpasang di sana), sedangkan state (penyimpanan SQLite dan kredensial yang digenerate) berada di `/var/lib/libredb-studio`.
   Perintah `libredb-studio` juga dapat dijalankan langsung tanpa systemd. Detail lengkap untuk channel ini dan
-  channel lainnya: [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
+  channel lainnya: [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md).
 
   ### Prasyarat
   - [Bun](https://bun.sh/) (Disarankan) atau Node.js 24+
-  - Database atau layanan yang akan dihubungkan, dari salah satu engine di [daftar provider](docs/DATABASE_PROVIDERS.md)
+  - Database atau layanan yang akan dihubungkan, dari salah satu engine di [daftar provider](../DATABASE_PROVIDERS.md)
 
   ### Mulai Cepat (Lokal)
   1. **Clone & Instal**
@@ -499,7 +499,7 @@ journalctl -u libredb-studio
 
   **Paket provider sudah disertakan.**
   Paket ini membawa seluruh paket provider bawaan di bawah `dist/providers/`, masing-masing dibangun di [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins) lengkap dengan driver database dan patch driver dari repository tersebut, sehingga aplikasi Anda tidak perlu menginstal driver atau menerapkan patch apa pun, dengan satu batasan platform.
-  Native addon dari driver yang menerbitkan satu paket per platform hanya disertakan untuk Linux x64, glibc dan musl (`LIBRARY_INSTALL_TARGETS` di [`scripts/library-providers.ts`](scripts/library-providers.ts)).
+  Native addon dari driver yang menerbitkan satu paket per platform hanya disertakan untuk Linux x64, glibc dan musl (`LIBRARY_INSTALL_TARGETS` di [`scripts/library-providers.ts`](../../scripts/library-providers.ts)).
   Pada host macOS, Windows, atau Linux arm64, library tetap menerima paket tersebut, dan membuka engine-nya akan gagal dengan pesan error dari paket itu sendiri yang menyebut addon yang hilang; menginstal driver secara manual tidak akan mengubah hal tersebut.
 
   **Adopsi header keamanan Studio dari konfigurasi Next.js Anda sendiri.** Subpath `@libredb/studio/security`
@@ -533,13 +533,13 @@ journalctl -u libredb-studio
   di-prerender secara statis dengan skrip hidrasi tanpa nonce, sehingga yang dibatasi adalah ke mana skrip
   yang disuntikkan dapat *mengirim* data, bukan apakah skrip dapat berjalan. Trade-off tersebut, serta dua jalur
   pengiriman header yang dimiliki aplikasi Next.js, dibahas di
-  [`docs/SECURITY.md`](docs/SECURITY.md).
+  [`docs/SECURITY.md`](../SECURITY.md).
 
 ---
 
 ## Database untuk Development
 
-Butuh database untuk pengujian? [`database-compose.yml`](database-compose.yml) menjalankan satu container per engine yang diuji oleh repository ini:
+Butuh database untuk pengujian? [`database-compose.yml`](../../database-compose.yml) menjalankan satu container per engine yang diuji oleh repository ini:
 
 ```bash
 # Start every default-profile database
@@ -614,14 +614,14 @@ bun run test:coverage
 | **API** | `tests/api/` | Route handler: auth, query, transaksi, pemeliharaan, endpoint AI, middleware |
 | **Integration** | `tests/integration/` | Layer server MCP, seed, penyimpanan, dan packaging |
 | **Hooks** | `tests/hooks/` | React hooks: auth, koneksi, tab, eksekusi query, transaksi, inline editing, monitoring |
-| **Security** | `tests/security/` | Postur keamanan yang diklaim [`docs/SECURITY.md`](docs/SECURITY.md): eksposur rute, header, channel audit, penanganan kredensial |
+| **Security** | `tests/security/` | Postur keamanan yang diklaim [`docs/SECURITY.md`](../SECURITY.md): eksposur rute, header, channel audit, penanganan kredensial |
 | **Evals** | `tests/evals/` | Evaluasi perilaku prompt LLM terhadap model yang direkam |
 | **Components** | `tests/components/`, `tests/isolated/` | Komponen UI dengan `happy-dom`: Studio, Sidebar, QueryEditor, ResultsGrid, Admin Dashboard, Charts, ERD |
 | **E2E** | `e2e/` | Alur browser lengkap: login, koneksi, eksekusi query, tab, ekspor, admin |
 
 ### Detail Penting
 
-- **Test runner**: [`tests/run-tests.ts`](tests/run-tests.ts) di atas `bun:test`. Runner ini menemukan setiap file `*.test.ts` dan `*.test.tsx` di bawah `tests/`, kecuali direktori `live/`, sehingga file pengujian baru langsung berjalan begitu ditambahkan, dan menjalankan setiap file di proses bun-nya sendiri secara paralel (satu per CPU secara default, gunakan `--jobs=N` untuk mengubahnya).
+- **Test runner**: [`tests/run-tests.ts`](../../tests/run-tests.ts) di atas `bun:test`. Runner ini menemukan setiap file `*.test.ts` dan `*.test.tsx` di bawah `tests/`, kecuali direktori `live/`, sehingga file pengujian baru langsung berjalan begitu ditambahkan, dan menjalankan setiap file di proses bun-nya sendiri secara paralel (satu per CPU secara default, gunakan `--jobs=N` untuk mengubahnya).
 - **Alasan satu proses per file**: `mock.module()` milik bun bersifat menyeluruh per proses tanpa undo, dan mock modul penuh adalah pola standar di `tests/api/`, sehingga file yang berbagi proses akan saling mencemari.
 - **Satu perintah di mana saja**: runner ditulis dalam TypeScript alih-alih shell sehingga perintah yang dijalankan kontributor bekerja di Linux, macOS, dan Windows dari shell masing-masing platform.
 - **E2E**: Playwright menjalankan suite lengkap di Chromium dan spec `security-headers` di WebKit (`webkit-security`), terhadap build produksi (`bun run build && bun start`).
@@ -642,7 +642,7 @@ Deploy instance LibreDB Studio Anda sendiri hanya dengan satu klik di DigitalOce
  [![Deploy on Sealos](https://sealos.io/Deploy-on-Sealos.svg)](https://sealos.io/products/app-store/libredb-studio)  
  [![Deploy on DigitalOcean](https://img.shields.io/badge/Deploy%20on-DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)](https://marketplace.digitalocean.com/apps/libredb-studio)  
  [![Deploy on CapRover](https://img.shields.io/badge/Deploy%20on-CapRover-2474ed?style=for-the-badge&logo=docker&logoColor=white)](https://github.com/caprover/one-click-apps/blob/master/public/v4/apps/libredb-studio.yml)  
- [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](docs/FLY.md)  
+ [![Deploy on Fly.io](https://img.shields.io/badge/Deploy%20on-Fly.io-24175B?style=for-the-badge&logo=flydotio&logoColor=white)](../FLY.md)  
  [![Deploy on Dokploy](https://img.shields.io/badge/Deploy%20on-Dokploy-1F2937?style=for-the-badge&logo=docker&logoColor=white)](https://templates.dokploy.com)  
  [![Deploy on Easypanel](https://easypanel.io/img/deploy-on-easypanel-40.svg)](https://easypanel.io/templates/libredb-studio)  
  [![Deploy on ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=ghcr.io/libredb/libredb-studio:latest&port=3000)  
@@ -652,13 +652,13 @@ Deploy instance LibreDB Studio Anda sendiri hanya dengan satu klik di DigitalOce
 >
 > **CapRover:** buka dasbor CapRover Anda → **Apps → One-Click Apps/Databases**, cari **LibreDB Studio**, lalu deploy.
 >
-> **Koyeb:** atur `JWT_SECRET` yang kuat (minimal 32 karakter: `openssl rand -base64 32`) dan kredensial sebelum deploy (Koyeb tidak dapat membuat secret otomatis). Nilai yang terisi awal sengaja dibuat tidak dapat digunakan: secret-nya lebih pendek dari batas minimum 32 karakter, sehingga aplikasi berhenti saat boot dan menjelaskan alasannya alih-alih berjalan menggunakan secret yang tertulis di file ini. Tombol tersebut memakai `STORAGE_PROVIDER=local`: metadata koneksi disimpan di browser, yang cocok dengan filesystem sementara Koyeb. Agar data bertahan antar-redeploy, ubah ke `STORAGE_PROVIDER=postgres` dan arahkan `STORAGE_POSTGRES_URL` ke Postgres terkelola Koyeb atau database Neon. Tombol juga mengisi `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`, tetapi eksekusi agent dapat dimulai pada seed connection, atau pada koneksi yang dibuat di UI hanya jika `STORAGE_PROVIDER` bernilai `sqlite` atau `postgres` dan `LIBREDB_AI_ON_USER_CONNECTIONS=true` (lihat [`docs/AGENT.md`](docs/AGENT.md)), sehingga dengan `STORAGE_PROVIDER=local` dari tombol tersebut, Start tetap nonaktif pada koneksi yang dibuat di UI. Lihat [`deploy/koyeb/`](deploy/koyeb/).
+> **Koyeb:** atur `JWT_SECRET` yang kuat (minimal 32 karakter: `openssl rand -base64 32`) dan kredensial sebelum deploy (Koyeb tidak dapat membuat secret otomatis). Nilai yang terisi awal sengaja dibuat tidak dapat digunakan: secret-nya lebih pendek dari batas minimum 32 karakter, sehingga aplikasi berhenti saat boot dan menjelaskan alasannya alih-alih berjalan menggunakan secret yang tertulis di file ini. Tombol tersebut memakai `STORAGE_PROVIDER=local`: metadata koneksi disimpan di browser, yang cocok dengan filesystem sementara Koyeb. Agar data bertahan antar-redeploy, ubah ke `STORAGE_PROVIDER=postgres` dan arahkan `STORAGE_POSTGRES_URL` ke Postgres terkelola Koyeb atau database Neon. Tombol juga mengisi `LLM_PROVIDER`/`LLM_MODEL`/`LLM_API_KEY`, tetapi eksekusi agent dapat dimulai pada seed connection, atau pada koneksi yang dibuat di UI hanya jika `STORAGE_PROVIDER` bernilai `sqlite` atau `postgres` dan `LIBREDB_AI_ON_USER_CONNECTIONS=true` (lihat [`docs/AGENT.md`](../AGENT.md)), sehingga dengan `STORAGE_PROVIDER=local` dari tombol tersebut, Start tetap nonaktif pada koneksi yang dibuat di UI. Lihat [`deploy/koyeb/`](../../deploy/koyeb/).
 >
-> **Fly.io:** repo ini menyertakan [`fly.toml`](fly.toml) siap pakai — langkah lengkap (nama aplikasi, volume, secret) tersedia di [`docs/FLY.md`](docs/FLY.md).
+> **Fly.io:** repo ini menyertakan [`fly.toml`](../../fly.toml) siap pakai — langkah lengkap (nama aplikasi, volume, secret) tersedia di [`docs/FLY.md`](../FLY.md).
 >
-> **Cosmos:** instal dalam satu klik dari [Cosmos](https://cosmos-cloud.io) Marketplace — cari **LibreDB Studio**. Cosmos membuat secret otomatis, menyediakan volume SQLite persisten, dan menyajikan aplikasi di balik reverse proxy SmartShield. Lihat [`deploy/cosmos/`](deploy/cosmos/).
+> **Cosmos:** instal dalam satu klik dari [Cosmos](https://cosmos-cloud.io) Marketplace — cari **LibreDB Studio**. Cosmos membuat secret otomatis, menyediakan volume SQLite persisten, dan menyajikan aplikasi di balik reverse proxy SmartShield. Lihat [`deploy/cosmos/`](../../deploy/cosmos/).
 >
-> **Dokploy:** instal dalam satu klik dari [katalog template Dokploy](https://templates.dokploy.com) — di dasbor Dokploy Anda, pilih **Create Service → Template**, cari **LibreDB Studio**, lalu deploy. Dokploy membuat `ADMIN_PASSWORD`, `USER_PASSWORD`, dan `JWT_SECRET` secara otomatis, serta menyimpan koneksi di volume SQLite di balik Traefik. Lihat [`deploy/dokploy/`](deploy/dokploy/).
+> **Dokploy:** instal dalam satu klik dari [katalog template Dokploy](https://templates.dokploy.com) — di dasbor Dokploy Anda, pilih **Create Service → Template**, cari **LibreDB Studio**, lalu deploy. Dokploy membuat `ADMIN_PASSWORD`, `USER_PASSWORD`, dan `JWT_SECRET` secara otomatis, serta menyimpan koneksi di volume SQLite di balik Traefik. Lihat [`deploy/dokploy/`](../../deploy/dokploy/).
 >
 > **Easypanel:** tombol membuka [template LibreDB Studio](https://easypanel.io/templates/libredb-studio), yang melakukan deployment ke server Easypanel milik Anda sendiri. Template meminta email admin dan user, membuat `ADMIN_PASSWORD`, `USER_PASSWORD`, dan `JWT_SECRET`, serta menyimpan koneksi di volume SQLite pada `/app/data`. Kata sandi tersedia di tab **Environment** layanan tersebut. Template ini mengunci versi rilis tertentu, sehingga versi baru akan masuk ketika template di [`easypanel-io/templates`](https://github.com/easypanel-io/templates/tree/main/templates/libredb-studio) diperbarui.
 >
@@ -703,12 +703,12 @@ Deploy instance LibreDB Studio Anda sendiri hanya dengan satu klik di DigitalOce
 ## Deployment (DevOps)
 
 Untuk path reverse-proxy seperti `/tools/libredb`, build dengan `BASE_PATH` dan ikuti
-[panduan deployment subpath](docs/SUBPATH.md). Image siap pakai menggunakan root path.
+[panduan deployment subpath](../SUBPATH.md). Image siap pakai menggunakan root path.
 
 > Maintainer: setiap channel distribusi diinventarisasi di
-> [`distribution/channels.yaml`](distribution/channels.yaml); `bun run distribution:check`
+> [`distribution/channels.yaml`](../../distribution/channels.yaml); `bun run distribution:check`
 > melaporkan penyimpangan versi di seluruh channel tersebut (lihat
-> [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md#channel-inventory-and-drift-check)).
+> [docs/DISTRIBUTION.md](../DISTRIBUTION.md#channel-inventory-and-drift-check)).
 
 ### Koyeb
 
@@ -716,12 +716,12 @@ Untuk path reverse-proxy seperti `/tools/libredb`, build dengan `BASE_PATH` dan 
 2. Atur `JWT_SECRET` yang kuat (32+ karakter) pada form deploy sebelum meluncurkan. Koyeb tidak dapat membuat secret secara otomatis, dan nilai awal yang terisi sengaja lebih pendek dari batas minimum 32 karakter, sehingga deployment yang dibiarkan apa adanya akan berhenti saat boot dan menjelaskan alasannya. Tidak ada kata sandi yang diisi awal: biarkan `ADMIN_PASSWORD` kosong dan aplikasi akan membuatnya saat pertama kali dijalankan serta mencetaknya ke log runtime Koyeb, atau atur sendiri. `USER_PASSWORD` tidak dibuat otomatis — tanpanya, akun berhak akses rendah tidak ada sama sekali, yang merupakan default lebih aman untuk URL publik.
 3. Agar koneksi bertahan antar-redeploy, atur `STORAGE_PROVIDER=postgres` dan `STORAGE_POSTGRES_URL` ke connection string Postgres terkelola Koyeb atau Neon. Tombol tersebut menggunakan `STORAGE_PROVIDER=local` secara default, yang menyimpan metadata koneksi di browser.
 
-Lihat [`deploy/koyeb/`](deploy/koyeb/) untuk pengaturan lengkap dan opsi penyimpanan.
+Lihat [`deploy/koyeb/`](../../deploy/koyeb/) untuk pengaturan lengkap dan opsi penyimpanan.
 
 ### Railway
 
 LibreDB Studio tersedia sebagai template sekali klik [Railway](https://railway.com).
-Lihat [`deploy/railway/`](deploy/railway/) untuk definisi template, instruksi
+Lihat [`deploy/railway/`](../../deploy/railway/) untuk definisi template, instruksi
 instalasi, dan daftar periksa publikasi. Template menjalankan image siap pakai
 `ghcr.io/libredb/libredb-studio` dengan persistensi SQLite pada volume Railway.
 Catatan: template Docker-image memerlukan pembaruan versi manual pada setiap
@@ -738,8 +738,8 @@ LibreDB Studio terdaftar di katalog resmi [CapRover One-Click Apps](https://gith
 
 Aplikasi menjalankan image siap pakai `ghcr.io/libredb/libredb-studio`. Seperti Railway, template Docker-image memerlukan pembaruan versi manual pada setiap rilis.
 
-Pencarian yang sama juga menampilkan **LibreDB Studio (auto-connect)**, dari template kedua, [`deploy/caprover/libredb-studio-autoconnect.yml`](deploy/caprover/libredb-studio-autoconnect.yml).
-Template ini menambahkan aplikasi discovery yang membaca Docker socket sehingga Studio terhubung otomatis ke database yang dijalankan CapRover yang paket provider-nya mendeklarasikan container discovery; baca [Platform discovery (CapRover)](docs/SEED_CONNECTIONS.md#platform-discovery-caprover) sebelum memilihnya.
+Pencarian yang sama juga menampilkan **LibreDB Studio (auto-connect)**, dari template kedua, [`deploy/caprover/libredb-studio-autoconnect.yml`](../../deploy/caprover/libredb-studio-autoconnect.yml).
+Template ini menambahkan aplikasi discovery yang membaca Docker socket sehingga Studio terhubung otomatis ke database yang dijalankan CapRover yang paket provider-nya mendeklarasikan container discovery; baca [Platform discovery (CapRover)](../SEED_CONNECTIONS.md#platform-discovery-caprover) sebelum memilihnya.
 
 ### Kubero
 
@@ -748,7 +748,7 @@ LibreDB Studio terdaftar di
 **Templates**, cari **LibreDB Studio**, isi kredensial / `JWT_SECRET`,
 lalu deploy. Template menjalankan image siap pakai `ghcr.io/libredb/libredb-studio`
 dengan persistensi SQLite pada volume 5Gi di `/app/data`. Lihat
-[`deploy/kubero/`](deploy/kubero/) untuk detail instalasi dan pasca-instalasi. Seperti
+[`deploy/kubero/`](../../deploy/kubero/) untuk detail instalasi dan pasca-instalasi. Seperti
 Railway dan CapRover, template Docker-image memerlukan pembaruan versi manual pada
 setiap rilis.
 
@@ -761,7 +761,7 @@ yang aman). Dari dasbor Cosmos Anda, buka **Marketplace**, cari
 **LibreDB Studio**, lalu instal. Cosmos membuat kredensial dan
 `JWT_SECRET` secara otomatis, menyediakan volume SQLite persisten di `/app/data`, dan menyajikan
 aplikasi di balik rute yang dilindungi SmartShield. Lihat
-[`deploy/cosmos/`](deploy/cosmos/) untuk detail instalasi dan pasca-instalasi. Seperti
+[`deploy/cosmos/`](../../deploy/cosmos/) untuk detail instalasi dan pasca-instalasi. Seperti
 Railway, CapRover, dan Kubero, template Docker-image memerlukan pembaruan versi
 manual pada setiap rilis.
 
@@ -777,7 +777,7 @@ LibreDB Studio menyertakan Blueprint `render.yaml` untuk deployment sekali klik:
 
 ### Docker Compose (Self-Hosted)
 
-Gunakan [`docker-compose.example.yml`](docker-compose.example.yml) yang siap pakai — file ini mengambil image yang sudah diterbitkan (`ghcr.io/libredb/libredb-studio:latest`), sehingga tidak perlu build dari source. File ini mendokumentasikan setiap environment variable yang didukung (auth, OIDC, storage, LLM, seed connections), dengan variabel yang jarang digunakan diberi komentar.
+Gunakan [`docker-compose.example.yml`](../../docker-compose.example.yml) yang siap pakai — file ini mengambil image yang sudah diterbitkan (`ghcr.io/libredb/libredb-studio:latest`), sehingga tidak perlu build dari source. File ini mendokumentasikan setiap environment variable yang didukung (auth, OIDC, storage, LLM, seed connections), dengan variabel yang jarang digunakan diberi komentar.
 
 ```bash
 # 1. Copy the ready-to-use compose file
@@ -816,7 +816,7 @@ helm install libredb libredb/libredb-studio \
   --set secrets.adminPassword=MyAdmin123
 ```
 
-Fitur: subchart PostgreSQL, Ingress/TLS, HPA, PDB, NetworkPolicy, dukungan ExternalSecrets. Lihat [charts/libredb-studio/README.md](charts/libredb-studio/README.md) untuk dokumentasi lengkap.
+Fitur: subchart PostgreSQL, Ingress/TLS, HPA, PDB, NetworkPolicy, dukungan ExternalSecrets. Lihat [charts/libredb-studio/README.md](../../charts/libredb-studio/README.md) untuk dokumentasi lengkap.
 
 ### Seed Connections (Database yang Sudah Dikonfigurasi)
 
@@ -924,7 +924,7 @@ extraEnvFrom:
 | `defaults` | Tidak | Nilai default yang digabungkan ke semua koneksi |
 | `connections[].id` | Ya | Slug unik (`[a-z0-9-]+`, maks 64 karakter) |
 | `connections[].name` | Ya | Nama tampilan di UI |
-| `connections[].type` | Ya | Type id dari engine di [daftar provider](docs/DATABASE_PROVIDERS.md), seperti `postgres` |
+| `connections[].type` | Ya | Type id dari engine di [daftar provider](../DATABASE_PROVIDERS.md), seperti `postgres` |
 | `connections[].roles` | Ya | `["*"]` (semua orang), `["admin"]`, `["user"]`, atau `["admin", "user"]` |
 | `connections[].managed` | Tidak | `true` = dikendalikan admin, tidak dapat diedit di UI (default), `false` = salinan yang dapat diedit pengguna |
 | `connections[].readOnly` | Tidak | `true` menolak setiap operasi tulis pada engine yang menegakkannya; ditolak pada koneksi yang tidak dikelola (`managed: false`) |
@@ -942,7 +942,7 @@ extraEnvFrom:
 
 ### Demo Vault Sekali Perintah
 
-[`docker-compose.vault-demo.yml`](docker-compose.vault-demo.yml) menjalankan Studio, PostgreSQL, dan HashiCorp Vault mode dev, ditambah container init sekali jalan yang menulis kata sandi database ke dalam Vault dan file seed ke volume yang di-mount Studio. Konfigurasi ini mengambil image yang sudah diterbitkan, sehingga tidak ada yang perlu di-build, dan koneksi yang didefinisikannya mengambil kata sandi dari Vault melalui referensi `${vault:secret/data/prod/postgres#password}` alih-alih dari environment variable.
+[`docker-compose.vault-demo.yml`](../../docker-compose.vault-demo.yml) menjalankan Studio, PostgreSQL, dan HashiCorp Vault mode dev, ditambah container init sekali jalan yang menulis kata sandi database ke dalam Vault dan file seed ke volume yang di-mount Studio. Konfigurasi ini mengambil image yang sudah diterbitkan, sehingga tidak ada yang perlu di-build, dan koneksi yang didefinisikannya mengambil kata sandi dari Vault melalui referensi `${vault:secret/data/prod/postgres#password}` alih-alih dari environment variable.
 
 ```bash
 docker compose -f docker-compose.vault-demo.yml up
@@ -950,7 +950,7 @@ docker compose -f docker-compose.vault-demo.yml up
 
 Buka **http://localhost:3000** dan login dengan kredensial admin yang dicetak pada peluncuran pertama ke log Studio, sama seperti di [Mulai Cepat](#mulai-cepat). Sidebar memiliki koneksi **Postgres (password from Vault)** — buka dan jalankan statement apa saja, maka koneksi akan terhubung menggunakan kata sandi yang disimpan Vault. Untuk melihat rotasi kredensial, ubah kata sandi di Vault dan di PostgreSQL, tunggu cache 10 detik yang diatur file tersebut habis, lalu buka koneksinya lagi: koneksi akan terautentikasi dengan nilai baru tanpa ada container yang di-restart.
 
-> Vault dalam file tersebut berjalan dalam mode dev — in-memory, root token, tanpa TLS, tanpa policy — sehingga hanya untuk keperluan demonstrasi. Skema referensi, variabel `VAULT_*`, jendela rotasi, dan kedua perintah rotasi tersedia di [`docs/SEED_CONNECTIONS.md`](docs/SEED_CONNECTIONS.md#vault-references); deployment nyata harus dimulai dari [panduan production hardening HashiCorp](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening).
+> Vault dalam file tersebut berjalan dalam mode dev — in-memory, root token, tanpa TLS, tanpa policy — sehingga hanya untuk keperluan demonstrasi. Skema referensi, variabel `VAULT_*`, jendela rotasi, dan kedua perintah rotasi tersedia di [`docs/SEED_CONNECTIONS.md`](../SEED_CONNECTIONS.md#vault-references); deployment nyata harus dimulai dari [panduan production hardening HashiCorp](https://developer.hashicorp.com/vault/tutorials/operations/production-hardening).
 
 ---
 
@@ -987,15 +987,15 @@ Buka **http://localhost:3000** dan login dengan kredensial admin yang dicetak pa
 |-------------|-----------|
 | [DeepWiki](https://deepwiki.com/libredb/libredb-studio) | Dokumentasi berbasis AI — selalu mutakhir mengikuti codebase |
 | [SonarCloud](https://sonarcloud.io/project/overview?id=libredb_libredb-studio) | Kualitas kode, analisis keamanan, dan pelacakan technical debt |
-| [Agent Guide](docs/AGENT_GUIDE.md) | Menggunakan agent: alur proses, lima workflow, arti "answered", meter anggaran, dan jalur Ollama |
-| [Agent Data Flow](docs/AGENT_DATA_FLOW.md) | Data apa yang keluar dari mesin, kapan, dan ke penyedia model mana — ditulis dari call site |
-| [Local models](docs/llms/README.md) | Model lokal mana yang benar-benar dapat menjalankan agent, diukur di enam permukaan, satu halaman per model |
-| [OIDC SSO](docs/OIDC.md) | Pengaturan SSO (Auth0, Keycloak, Okta, Azure AD, Zitadel, Google) + internal subsistem & model keamanan |
-| [Two-Factor Auth](docs/MFA.md) | TOTP pada provider lokal — membuat secret, mendaftarkan aplikasi, integrasi Docker/Helm, dan apa yang tidak dicakupnya |
-| [Passkeys](docs/PASSKEYS.md) | Login passkey untuk akun lokal di penyimpanan server: mengaktifkan, mengelola passkey, pemulihan admin, pemecahan masalah, dan apa yang tidak dicakupnya |
-| [Launch sign-in](docs/LAUNCH.md) | Meloginkan pengguna dari platform hosting dengan tautan peluncuran berumur pendek: tiga variabel, token, akun di penyimpanan server, pemecahan masalah, dan apa yang tidak dicakupnya |
-| [Theming Guide](docs/ui/theming.md) | CSS theming, mode gelap, dan penyesuaian tampilan |
-| [Login Page](docs/ui/login-page.md) | Tata letak halaman login, mode OIDC/lokal, dan design system |
+| [Agent Guide](../AGENT_GUIDE.md) | Menggunakan agent: alur proses, lima workflow, arti "answered", meter anggaran, dan jalur Ollama |
+| [Agent Data Flow](../AGENT_DATA_FLOW.md) | Data apa yang keluar dari mesin, kapan, dan ke penyedia model mana — ditulis dari call site |
+| [Local models](../llms/README.md) | Model lokal mana yang benar-benar dapat menjalankan agent, diukur di enam permukaan, satu halaman per model |
+| [OIDC SSO](../OIDC.md) | Pengaturan SSO (Auth0, Keycloak, Okta, Azure AD, Zitadel, Google) + internal subsistem & model keamanan |
+| [Two-Factor Auth](../MFA.md) | TOTP pada provider lokal — membuat secret, mendaftarkan aplikasi, integrasi Docker/Helm, dan apa yang tidak dicakupnya |
+| [Passkeys](../PASSKEYS.md) | Login passkey untuk akun lokal di penyimpanan server: mengaktifkan, mengelola passkey, pemulihan admin, pemecahan masalah, dan apa yang tidak dicakupnya |
+| [Launch sign-in](../LAUNCH.md) | Meloginkan pengguna dari platform hosting dengan tautan peluncuran berumur pendek: tiga variabel, token, akun di penyimpanan server, pemecahan masalah, dan apa yang tidak dicakupnya |
+| [Theming Guide](../ui/theming.md) | CSS theming, mode gelap, dan penyesuaian tampilan |
+| [Login Page](../ui/login-page.md) | Tata letak halaman login, mode OIDC/lokal, dan design system |
 
 ### Pengujian Lintas Browser
 
@@ -1063,9 +1063,9 @@ Kami menyambut kontribusi dari komunitas! Baik berupa perbaikan bug, fitur baru,
 
 Setiap perubahan di sini masuk bersama pengujiannya dalam pull request yang sama, di bawah gerbang line coverage yang
 ditegakkan CI: setiap baris `src/` dijalankan, kecuali daftar singkat yang disebutkan secara eksplisit. Memenuhi standar tersebut bernilai penting, sehingga kontributor yang berhasil melakukannya dicantumkan di
-[`CONTRIBUTORS.md`](CONTRIBUTORS.md) beserta tautan ke perubahan yang mereka buat. Tidak ada yang
+[`CONTRIBUTORS.md`](../../CONTRIBUTORS.md) beserta tautan ke perubahan yang mereka buat. Tidak ada yang
 dihitung di halaman itu — tidak ada total merge, tidak ada jumlah baris — dan
-[`CONTRIBUTING.md`](CONTRIBUTING.md#the-contributor-ladder) menjelaskan alasannya. Mulailah dengan
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md#the-contributor-ladder) menjelaskan alasannya. Mulailah dengan
 [`good first issue`](https://github.com/libredb/libredb-studio/labels/good%20first%20issue): masing-masing
 menjelaskan kondisi "selesai" sebagai perintah yang dapat Anda jalankan sendiri.
 
@@ -1074,7 +1074,7 @@ menjelaskan kondisi "selesai" sebagai perintah yang dapat Anda jalankan sendiri.
 ## Lisensi
 
 Didistribusikan di bawah Lisensi MIT. Lihat `LICENSE` untuk informasi lebih lanjut. Satu dependensi langsung,
-`elkjs`, berada di bawah lisensi resiprokal EPL-2.0; lihat [`docs/THIRD_PARTY_LICENSES.md`](docs/THIRD_PARTY_LICENSES.md).
+`elkjs`, berada di bawah lisensi resiprokal EPL-2.0; lihat [`docs/THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md).
 
 ## Merek Dagang
 

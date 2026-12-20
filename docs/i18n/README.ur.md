@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="200" alt="LibreDB Studio Logo" />
+  <img src="../../public/logo.svg" width="200" alt="LibreDB Studio Logo" />
 </p>
 
 <h1 align="center">LibreDB Studio</h1>
@@ -9,16 +9,16 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
-  <a href="README_zh.md">简体中文</a> ·
-  <a href="README_ja.md">日本語</a> ·
-  <a href="README_es.md">Español</a> ·
+  <a href="../../README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.es.md">Español</a> ·
   <b>اردو</b> ·
-  <a href="README_hi.md">हिन्दी</a> ·
-  <a href="README_ko.md">한국어</a> ·
-  <a href="README_pt.md">Português (Brasil)</a> ·
-  <a href="README_ru.md">Русский</a> ·
-  <a href="README_id.md">Bahasa Indonesia</a>
+  <a href="README.hi.md">हिन्दी</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.pt-BR.md">Português (Brasil)</a> ·
+  <a href="README.ru.md">Русский</a> ·
+  <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center" dir="rtl">
@@ -71,7 +71,7 @@
 </p>
 
 <p align="center">
-  <img src="public/screenshots/hero-demo.gif" width="100%" />
+  <img src="../../public/screenshots/hero-demo.gif" width="100%" />
 </p>
 
 <p align="center">
@@ -79,7 +79,7 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="https://sonarcloud.io/project/overview?id=libredb_libredb-studio"><img src="https://sonarcloud.io/api/project_badges/measure?project=libredb_libredb-studio&metric=alert_status" alt="Quality Gate"></a>
   <a href="https://codecov.io/github/libredb/libredb-studio"><img src="https://codecov.io/github/libredb/libredb-studio/graph/badge.svg?token=VA6CO9R7IH" alt="Coverage"></a>
-  <a href="https://deepwiki.com/libredb/libredb-studio"><img src=".github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
+  <a href="https://deepwiki.com/libredb/libredb-studio"><img src="../../.github/assets/deepwiki-badge.svg" alt="Ask DeepWiki"></a>
   <a href="https://artifacthub.io/packages/helm/libredb-studio/libredb-studio"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/libredb-studio" alt="Artifact Hub"></a>
 </p>
 
@@ -92,12 +92,12 @@
 
 <p align="center">
   <a href="#فوری-شروعات"><strong>Quick Start</strong></a> •
-  <a href="README.md#live-test"><strong>Live Demo</strong></a> •
+  <a href="../../README.md#live-test"><strong>Live Demo</strong></a> •
   <a href="#انسٹالیشن"><strong>Install Options</strong></a> •
-  <a href="README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
+  <a href="../../README.md#one-click-deploy"><strong>Deploy Your Own</strong></a>
 </p>
 
-> <span dir="rtl">یہ اردو README کمیونٹی کا ترجمہ ہے اور انگریزی نسخے سے پیچھے ہو سکتا ہے۔ فرق کی صورت میں [انگریزی نسخہ](README.md) درست ہے۔</span>
+> <span dir="rtl">یہ اردو README کمیونٹی کا ترجمہ ہے اور انگریزی نسخے سے پیچھے ہو سکتا ہے۔ فرق کی صورت میں [انگریزی نسخہ](../../README.md) درست ہے۔</span>
 
 <div dir="rtl" align="right">
 
@@ -203,7 +203,7 @@ npx @libredb/studio
 | Trino |  |
 | Weaviate |  |
 
-Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
+Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure, agent credential form and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
 <!-- providers-end -->
 
 <div dir="rtl" align="right">
@@ -231,7 +231,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 <li><span dir="rtl"><strong><span dir="ltr">Query security analysis</span></strong>: destructive statements (DELETE، DROP، TRUNCATE) کے لیے execution سے پہلے risk evaluation۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Query explanation</span></strong>: EXPLAIN plans کو سادہ زبان میں، optimization suggestions کے ساتھ۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Schema knowledge</span></strong>: connected database کا schema context کے طور پر بھیجا جاتا ہے، اس لیے explanation آپ کی اپنی tables اور columns کے نام لیتی ہے۔</span></li>
-<li><span dir="rtl"><strong><span dir="ltr">Data profiler summary</span></strong>: profiler کی فی-column statistics کی summary۔ اس context میں ہر column کے <code dir="ltr">min</code> اور <code dir="ltr">max</code> شامل ہیں، جو آپ کے data کی حقیقی values ہیں؛ <a href="docs/AGENT_DATA_FLOW.md">Agent Data Flow</a> دیکھیں۔</span></li>
+<li><span dir="rtl"><strong><span dir="ltr">Data profiler summary</span></strong>: profiler کی فی-column statistics کی summary۔ اس context میں ہر column کے <code dir="ltr">min</code> اور <code dir="ltr">max</code> شامل ہیں، جو آپ کے data کی حقیقی values ہیں؛ <a href="../AGENT_DATA_FLOW.md">Agent Data Flow</a> دیکھیں۔</span></li>
 </ul>
 
 ### <span dir="rtl"><span dir="ltr">Data management</span></span>
@@ -269,7 +269,7 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 <li><span dir="rtl"><strong><span dir="ltr">Live monitoring dashboard</span></strong>: سات tabs — overview، performance، queries، sessions، tables، storage اور connection pool۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Trend charts</span></strong>: real-time metrics (connections، cache hit rate، buffer pool، deadlocks) circular-buffer history کے ساتھ، اور 5 سے 60 seconds کے درمیان configurable automatic refresh۔</span></li>
 <li><span dir="rtl"><strong><span dir="ltr">Threshold alerts</span></strong>: cache hit rate، connection usage، deadlocks اور buffer-pool usage کے لیے رنگ دار health indicators (healthy، warning، critical)۔</span></li>
-<li><span dir="rtl"><strong><span dir="ltr">Audit log</span></strong>: admin Audit tab سرور کے حالیہ audit events دکھاتا ہے، جیسے sign-in، permission denial، maintenance action، object edit اور agent و MCP کی operation، ہر ایک کے ساتھ وہ user جو اس کے پیچھے ہے، اور signed-in admin کی اپنی query history۔ دونوں current filters کا لحاظ رکھتے ہوئے CSV یا JSON میں export ہوتے ہیں۔ [governance](docs/GOVERNANCE.md#query-events) کے تحت Studio ہر اس statement کا query event ریکارڈ کرتا ہے جسے کوئی شخص چلاتا ہے، اور control plane وہ organization-wide record رکھتا ہے۔</span></li>
+<li><span dir="rtl"><strong><span dir="ltr">Audit log</span></strong>: admin Audit tab سرور کے حالیہ audit events دکھاتا ہے، جیسے sign-in، permission denial، maintenance action، object edit اور agent و MCP کی operation، ہر ایک کے ساتھ وہ user جو اس کے پیچھے ہے، اور signed-in admin کی اپنی query history۔ دونوں current filters کا لحاظ رکھتے ہوئے CSV یا JSON میں export ہوتے ہیں۔ [governance](../GOVERNANCE.md#query-events) کے تحت Studio ہر اس statement کا query event ریکارڈ کرتا ہے جسے کوئی شخص چلاتا ہے، اور control plane وہ organization-wide record رکھتا ہے۔</span></li>
 </ul>
 
 ## <span dir="rtl">انسٹالیشن</span>
@@ -290,9 +290,9 @@ Each engine's type id, package, connection fields, TLS modes, SSH tunnel, write 
 
 <div dir="rtl" align="right">
 
-<span dir="rtl">`brew trust` صرف ایک بار چلتا ہے (Homebrew 6+ درکار ہے؛ اگر command موجود نہ ہونے کا پیغام آئے تو پہلے `brew update` چلائیں)۔ Docker، Helm اور Snap کو configuration کی ضرورت نہیں: پہلی بار چلنے پر administrator کا password بالترتیب container log، pod log اور `sudo snap logs libredb-studio` میں پرنٹ ہوتا ہے۔ ہر channel کی مکمل ہدایات (commands، configuration، systemd کے ساتھ استعمال، Docker images کا tagging model) [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) میں موجود ہیں۔</span>
+<span dir="rtl">`brew trust` صرف ایک بار چلتا ہے (Homebrew 6+ درکار ہے؛ اگر command موجود نہ ہونے کا پیغام آئے تو پہلے `brew update` چلائیں)۔ Docker، Helm اور Snap کو configuration کی ضرورت نہیں: پہلی بار چلنے پر administrator کا password بالترتیب container log، pod log اور `sudo snap logs libredb-studio` میں پرنٹ ہوتا ہے۔ ہر channel کی مکمل ہدایات (commands، configuration، systemd کے ساتھ استعمال، Docker images کا tagging model) [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md) میں موجود ہیں۔</span>
 
-<span dir="rtl">One-click deployment templates: Railway، Dokploy، CapRover، Sealos، Kubero، Cosmos، DigitalOcean Marketplace، Unraid Community Apps، Render Blueprint، Fly.io اور Koyeb۔ مکمل فہرست [`docs/CHANNELS.md`](docs/CHANNELS.md) میں موجود ہے۔</span>
+<span dir="rtl">One-click deployment templates: Railway، Dokploy، CapRover، Sealos، Kubero، Cosmos، DigitalOcean Marketplace، Unraid Community Apps، Render Blueprint، Fly.io اور Koyeb۔ مکمل فہرست [`docs/CHANNELS.md`](../CHANNELS.md) میں موجود ہے۔</span>
 
 <span dir="rtl">Kubernetes کے لیے OpenShift اور OLM کا Operator bundle بھی دستیاب ہے۔</span>
 
@@ -331,19 +331,19 @@ bun run test:coverage  # coverage report
 <span dir="rtl">ابھی تفصیلی مواد صرف English میں دستیاب ہے:</span>
 
 <ul dir="rtl" align="right">
-<li><span dir="rtl"><a href="docs/OIDC.md">OIDC configuration</a> · <a href="docs/STORAGE.md">Storage layer</a></span></li>
-<li><span dir="rtl"><a href="docs/HELM_CHART.md">Helm Chart</a> · <a href="docs/CHANNELS.md">Distribution channels</a></span></li>
+<li><span dir="rtl"><a href="../OIDC.md">OIDC configuration</a> · <a href="../STORAGE.md">Storage layer</a></span></li>
+<li><span dir="rtl"><a href="../HELM_CHART.md">Helm Chart</a> · <a href="../CHANNELS.md">Distribution channels</a></span></li>
 </ul>
 
 ## <span dir="rtl">تعاون</span>
 
-<span dir="rtl">Issues اور pull requests خوش آئند ہیں۔ آغاز [CONTRIBUTING.md](CONTRIBUTING.md) سے کریں۔</span>
+<span dir="rtl">Issues اور pull requests خوش آئند ہیں۔ آغاز [CONTRIBUTING.md](../../CONTRIBUTING.md) سے کریں۔</span>
 
 <span dir="rtl">Code، documentation اور tests ایک ہی pull request میں ساتھ چلتے ہیں۔</span>
 
 ## <span dir="rtl">لائسنس</span>
 
-<span dir="rtl">[MIT](LICENSE)۔ کوئی CLA نہیں، کوئی enterprise edition نہیں، اور کچھ بھی reserved نہیں۔</span>
+<span dir="rtl">[MIT](../../LICENSE)۔ کوئی CLA نہیں، کوئی enterprise edition نہیں، اور کچھ بھی reserved نہیں۔</span>
 
 <p align="center" dir="rtl">
   ہر اس شخص کے لیے جو data کے ساتھ کام کرتا ہے، data چاہے کہیں بھی رکھا ہو یا کہیں بھی جا رہا ہو۔

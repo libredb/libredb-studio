@@ -17,7 +17,7 @@ describe("scope", () => {
   test("reads READMEs, every doc, the plugins' Markdown, source, tests, end-to-end specs and the env example, never fixtures", () => {
     for (const path of [
       "README.md",
-      "README_ja.md",
+      "docs/i18n/README.ja.md",
       "docs/FEATURES.md",
       "docs/DISTRIBUTION.md",
       "docs/providers/neo4j.md",
