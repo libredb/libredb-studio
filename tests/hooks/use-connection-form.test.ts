@@ -1322,6 +1322,7 @@ describe("useConnectionForm", () => {
   });
 
   describe("the agent credential and the MCP tick (#3632)", () => {
+    const AGENT_PASSWORD = ["agent", "pw"].join("_");
     const ownConnection: DatabaseConnection = {
       id: "own-pg",
       name: "Own",
@@ -1331,7 +1332,7 @@ describe("useConnectionForm", () => {
       user: "pgadmin",
       database: "mydb",
       agentUser: "agent_ro",
-      agentPassword: ["agent", "pw"].join("_"),
+      agentPassword: AGENT_PASSWORD,
       mcp: true,
       createdAt: new Date(0),
     };
@@ -1352,7 +1353,7 @@ describe("useConnectionForm", () => {
       );
       expect([result.current.agentUser, result.current.agentPassword, result.current.mcp]).toEqual([
         "agent_ro",
-        ownConnection.agentPassword,
+        AGENT_PASSWORD,
         true,
       ]);
 
