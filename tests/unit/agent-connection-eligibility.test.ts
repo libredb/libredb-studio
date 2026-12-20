@@ -206,8 +206,12 @@ describe("which connection a run may be started on", () => {
     expect(declared).toContain("region");
     const server = descriptor({ type: "s3", region: "eu-central-1" } as Partial<ManagedConnectionPayload>);
     const startableS3 = (edits: Record<string, unknown>) =>
-      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared, OWN_OFFERED)
-        .id;
+      resolveAgentRunConnectionId(
+        browserCopy(server, edits as Partial<DatabaseConnection>),
+        loaded(server),
+        declared,
+        OWN_OFFERED,
+      ).id;
     expect(startableS3({})).toBe("seed:sales");
     expect(startableS3({ region: "us-east-1" })).toBeNull();
     expect(startableS3({ region: undefined })).toBeNull();
@@ -225,8 +229,12 @@ describe("which connection a run may be started on", () => {
       tlsServerName: "api.cluster.internal",
     } as Partial<ManagedConnectionPayload>);
     const startableKubernetes = (edits: Record<string, unknown>) =>
-      resolveAgentRunConnectionId(browserCopy(server, edits as Partial<DatabaseConnection>), loaded(server), declared, OWN_OFFERED)
-        .id;
+      resolveAgentRunConnectionId(
+        browserCopy(server, edits as Partial<DatabaseConnection>),
+        loaded(server),
+        declared,
+        OWN_OFFERED,
+      ).id;
     expect(startableKubernetes({})).toBe("seed:sales");
     expect(startableKubernetes({ namespaces: "shop billing" })).toBe("seed:sales");
     expect(startableKubernetes({ namespaces: undefined })).toBe("seed:sales");
@@ -589,11 +597,15 @@ describe("a field an engine declares for itself decides where a connection reach
     const seed = descriptor({ type: DECLARING_ENGINE, host: "db.internal", port: 7000, routeMap: "a -> b" } as never);
     const seeds = loaded(seed);
     expect(resolveAgentRunConnectionId(browserCopy(seed), seeds, DECLARED, OWN_OFFERED)).toEqual({ id: "seed:sales" });
-    expect(resolveAgentRunConnectionId(browserCopy(seed, { routeMap: "c -> d" } as never), seeds, DECLARED, OWN_OFFERED)).toEqual({
+    expect(
+      resolveAgentRunConnectionId(browserCopy(seed, { routeMap: "c -> d" } as never), seeds, DECLARED, OWN_OFFERED),
+    ).toEqual({
       id: null,
       reason: "browser-only",
     });
-    expect(resolveAgentRunConnectionId(browserCopy(seed, { viewNote: "noted" } as never), seeds, DECLARED, OWN_OFFERED)).toEqual({
+    expect(
+      resolveAgentRunConnectionId(browserCopy(seed, { viewNote: "noted" } as never), seeds, DECLARED, OWN_OFFERED),
+    ).toEqual({
       id: null,
       reason: "browser-only",
     });

@@ -2375,11 +2375,7 @@ export const AgentRail = React.memo(function AgentRail({
         */}
         {connection?.reason === "own-connections-unavailable" &&
           connection.unmet.map((reason) => (
-            <p
-              key={reason}
-              data-testid="agent-own-connections-unavailable"
-              className="mt-2 text-xs text-warning/80"
-            >
+            <p key={reason} data-testid="agent-own-connections-unavailable" className="mt-2 text-xs text-warning/80">
               {ownConnectionsUnavailableSentence(reason)}
             </p>
           ))}

@@ -5995,7 +5995,9 @@ describe("AgentRail", () => {
         const failure = "The storage server could not be reached. The change is retried.";
         const flushStorage = mock(async (): Promise<StorageFlushResult> => ({ ok: true }));
         const fetchMock = mockClassifiedFetch(classified("query-optimization"));
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionId={{ id: "own:c1" }} flushStorage={flushStorage} />);
+        const view = render(
+          <AgentRail {...DEFAULT_PROPS} connectionId={{ id: "own:c1" }} flushStorage={flushStorage} />,
+        );
         await startWith(view, "why is checkout slow");
         await view.findByTestId("agent-opened-as");
         expect(openRequests(fetchMock)).toHaveLength(1);
