@@ -240,6 +240,7 @@ describe("scan", () => {
         "src/lib/db/providers/sql/acme/index.ts": text,
         [POSTGRES]: "export class PostgresProvider {}",
       });
+      // oxlint-disable-next-line no-await-in-loop -- each form's scan starts its own compiler process, one at a time
       expect({ form, found: await crossUnitImports(tree.files, tree.listed) }).toEqual({
         form,
         found: [{ unit: "sql/acme", module: "sql/postgres.ts" }],

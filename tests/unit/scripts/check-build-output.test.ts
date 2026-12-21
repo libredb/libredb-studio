@@ -327,6 +327,7 @@ describe("the build output check", () => {
         "is not under src/, bin/, scripts/ or vscode-extension/src/",
       ],
     ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- each entry's check starts its own compiler process, one at a time
       expect((await run(root, payload, { exceptions: [entry] })).problems).toEqual([
         `check-build-output: the exception for ${entry.driver} imported by ${entry.importer}: the importer ${why}`,
       ]);
