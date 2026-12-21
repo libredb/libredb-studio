@@ -100,7 +100,7 @@ Assertions about file modes skip on Windows.
 On macOS the tests look for `7z` by that name, so an installation that provides only `7zz` skips the standalone zip tests.
 
 No `.env` file or `data/` directory is needed: `tests/setup.ts`, which `bunfig.toml` preloads into every test process, pins the credentials the suite runs under.
-Bun still loads a `.env` at the repository root into each test process, so a variable `tests/setup.ts` does not pin, such as `LLM_API_KEY` or `SEED_CONFIG_PATH`, can fail a file; move the `.env` aside when a local run fails and CI passes.
+Bun still loads a `.env` at the repository root into each test process, so a variable `tests/setup.ts` does not pin can fail a file; move the `.env` aside when a local run fails and CI passes.
 
 ### What a file's verdict is read from, and how a run ends
 

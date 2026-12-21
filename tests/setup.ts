@@ -30,10 +30,12 @@ delete process.env.AGENT_MODEL_TUNING_PATH;
 */
 delete process.env.SEED_LITERAL_VALUES;
 /*
-  And for the LLM key. A developer's `.env` that sets LLM_API_KEY changes where the provider install screen
-  says the secrets came from, and its suites fail on a machine whose code is fine. The tests that need a key
-  set it themselves.
+  And for the LLM provider and key. A developer's `.env` that sets LLM_API_KEY, or LLM_PROVIDER to a provider
+  that needs no key, configures a model, so the agent runtime counts as available and the provider install
+  screen's restart cost gains the agent's local ledger case; its suites fail on a machine whose code is fine.
+  The tests that need a model set it themselves.
 */
+delete process.env.LLM_PROVIDER;
 delete process.env.LLM_API_KEY;
 /*
   And for the seed file. A developer's `.env` that names SEED_CONFIG_PATH makes the governance boot refuse
