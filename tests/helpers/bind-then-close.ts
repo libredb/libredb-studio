@@ -7,7 +7,8 @@
  * refused dial dials `REFUSED_LOOPBACK_PORT` from `@libredb/provider-sdk/testing` instead, a port no bind on port 0 is
  * ever handed; its docblock says why on each platform.
  *
- * The matcher parses each file with the TypeScript parser in the syntax its extension names and reads two forms.
+ * The matcher parses each file with TypeScript 7's API in the syntax its extension names, the files of one call through
+ * one parser, and reads two forms.
  *
  * A port read after a close. A close is a call `R.close(...)` or `R.stop(...)`, where R is any receiver expression,
  * compared by its source text. The close belongs to its owner, the nearest enclosing function, except that a function
@@ -29,7 +30,8 @@
  * fixed port cannot stand in there, because the session must first reach a listener). Both forms are reviewed by
  * hand.
  */
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { withSyntaxParser } from "../../scripts/typescript-syntax.mjs";
 import { matchesAny } from "./repo-text-scope";
 
 export interface BindThenCloseFinding {
@@ -89,7 +91,7 @@ function bare(node: ts.Expression): ts.Expression {
   while (
     ts.isParenthesizedExpression(current) ||
     ts.isAsExpression(current) ||
-    ts.isTypeAssertionExpression(current) ||
+    ts.isTypeAssertion(current) ||
     ts.isNonNullExpression(current) ||
     ts.isSatisfiesExpression(current) ||
     ts.isAwaitExpression(current)
@@ -128,7 +130,7 @@ function ownerName(owner: ts.Node): string {
     return parent.name.text;
   if (ts.isCallExpression(parent)) {
     const first = parent.arguments[0];
-    if (first !== undefined && first !== owner && ts.isStringLiteralLike(first)) return first.text;
+    if (first !== undefined && first !== owner && ts.isStringLiteralLikeNode(first)) return first.text;
     return `${ownerName(ownerOf(parent))} > ${calleeName(parent) ?? "call"} callback`;
   }
   return `${ownerName(ownerOf(owner))} > function`;
@@ -211,8 +213,8 @@ function isVariableUse(node: ts.Identifier): boolean {
   if (ts.isPropertyAssignment(parent) && parent.name === node) return false;
   if (ts.isBindingElement(parent) && (parent.name === node || parent.propertyName === node)) return false;
   if (ts.isVariableDeclaration(parent) && parent.name === node) return false;
-  if (ts.isParameter(parent) && parent.name === node) return false;
-  if (ts.isFunctionDeclaration(parent) || ts.isPropertySignature(parent) || ts.isMethodDeclaration(parent))
+  if (ts.isParameterDeclaration(parent) && parent.name === node) return false;
+  if (ts.isFunctionDeclaration(parent) || ts.isPropertySignatureDeclaration(parent) || ts.isMethodDeclaration(parent))
     return false;
   return true;
 }
@@ -221,9 +223,9 @@ function descendants(root: ts.Node): ts.Node[] {
   const nodes: ts.Node[] = [];
   const visit = (node: ts.Node): void => {
     nodes.push(node);
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  ts.forEachChild(root, visit);
+  root.forEachChild(visit);
   return nodes;
 }
 
@@ -242,10 +244,40 @@ function isRefusedPort(node: ts.Expression): boolean {
 }
 
 /** Every bind-then-close read and every bind of the refused port in one file. */
-export function bindThenCloseFindings(file: { readonly path: string; readonly text: string }): BindThenCloseFinding[] {
-  const kind = scriptKind(file.path);
-  if (kind === null) throw new Error(`${file.path} is not a file the bind-then-close matcher parses`);
-  const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, kind);
+export function bindThenCloseFindings(file: {
+  readonly path: string;
+  readonly text: string;
+}): Promise<BindThenCloseFinding[]> {
+  return bindThenCloseFindingsIn([file]);
+}
+
+/** How many files one parse holds at once: a tree is dropped once its findings are read, which bounds the memory. */
+const PARSE_CHUNK = 200;
+
+/** Every bind-then-close read and every bind of the refused port in each of `files`, in their order, from one parser. */
+export async function bindThenCloseFindingsIn(
+  files: readonly { readonly path: string; readonly text: string }[],
+): Promise<BindThenCloseFinding[]> {
+  const kinds = files.map((file) => {
+    const kind = scriptKind(file.path);
+    if (kind === null) throw new Error(`${file.path} is not a file the bind-then-close matcher parses`);
+    return kind;
+  });
+  return withSyntaxParser(async (parser) => {
+    const findings: BindThenCloseFinding[] = [];
+    for (let start = 0; start < files.length; start += PARSE_CHUNK) {
+      const chunk = files.slice(start, start + PARSE_CHUNK);
+      // One chunk at a time, so the trees of every file are never held together.
+      // oxlint-disable-next-line no-await-in-loop -- the chunks are parsed in turn to bound the memory
+      const sources = await Promise.all(chunk.map((file, at) => parser.parse(file.path, file.text, kinds[start + at])));
+      chunk.forEach((file, at) => findings.push(...findingsIn(file.path, sources[at] as ts.SourceFile)));
+    }
+    return findings;
+  });
+}
+
+/** The findings of one parsed file. */
+function findingsIn(path: string, source: ts.SourceFile): BindThenCloseFinding[] {
   const lineOf = (node: ts.Node): number => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
   const findings: BindThenCloseFinding[] = [];
   const seen = new Set<string>();
@@ -261,7 +293,7 @@ export function bindThenCloseFindings(file: { readonly path: string; readonly te
     const name = calleeName(node);
     if (name !== null && BINDS.has(name) && node.arguments[0] !== undefined && isRefusedPort(node.arguments[0]))
       add({
-        path: file.path,
+        path,
         owner: ownerName(ownerOf(node)),
         receiver: REFUSED,
         line: lineOf(node),
@@ -302,7 +334,7 @@ export function bindThenCloseFindings(file: { readonly path: string; readonly te
       if (insideExpect(candidate, owner)) continue;
       if (reassignments.some((assigned) => assigned < start)) continue;
       add({
-        path: file.path,
+        path,
         owner: ownerName(owner),
         receiver,
         line: lineOf(candidate),
