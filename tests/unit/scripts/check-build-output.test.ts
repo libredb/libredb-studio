@@ -853,9 +853,10 @@ describe("the client chunk rule", () => {
         problems: (await run(root, payload, { packageDirectories: [directory] })).problems,
       };
     };
-    for (const manifest of [null, "not json\n", '{ "runtime": {} }\n', '{ "engines": [{ "displayName": "x" }] }\n']) {
-      // oxlint-disable-next-line no-await-in-loop -- each manifest is planted and checked in turn, as before
-      const { file, problems } = await refusedManifest(manifest);
+    const manifests = [null, "not json\n", '{ "runtime": {} }\n', '{ "engines": [{ "displayName": "x" }] }\n'];
+    const refusals = await Promise.all(manifests.map(refusedManifest));
+    for (const [at, { file, problems }] of refusals.entries()) {
+      const manifest = manifests[at];
       expect([manifest, problems]).toEqual([
         manifest,
         [`check-build-output: ${file} is not a JSON object whose engines are objects each with a string id`],
