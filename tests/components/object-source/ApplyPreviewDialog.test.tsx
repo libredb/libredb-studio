@@ -43,6 +43,7 @@ interface FakeRange {
 let diffProps: CapturedDiffProps | undefined;
 let painted: readonly { range: FakeRange }[] = [];
 let paintCalls = 0;
+let collectionsCreated = 0;
 let definedThemes: string[] = [];
 /** Set by a single test, to drive the one branch where the modified model is not there yet. */
 let modelIsNull = false;
@@ -134,6 +135,7 @@ function diffEditorDouble() {
     createDecorationsCollection: (decorations: readonly { range: FakeRange }[]) => {
       painted = decorations;
       paintCalls += 1;
+      collectionsCreated += 1;
       return collection;
     },
   };
@@ -509,6 +511,7 @@ describe("ApplyPreviewDialog", () => {
     diffProps = undefined;
     painted = [];
     paintCalls = 0;
+    collectionsCreated = 0;
     definedThemes = [];
     modelIsNull = false;
     monacoErrors = [];
@@ -571,8 +574,13 @@ describe("ApplyPreviewDialog", () => {
   });
 
   test("a rebuilt plan repaints the shading through the collection it already holds", () => {
+    // How many paints the first draw makes depends on whether the dialog's content mounts in the
+    // same commit as the dialog (then onMount and the ranges effect both paint), so the count is
+    // read rather than assumed; what the title claims is the collection, created once and kept.
     const view = draw(PREVIEW);
-    expect(paintCalls).toBe(1);
+    const firstDrawPaints = paintCalls;
+    expect(firstDrawPaints).toBeGreaterThan(0);
+    expect(collectionsCreated).toBe(1);
     view.rerender(
       <ApplyPreviewDialog
         open
@@ -587,7 +595,8 @@ describe("ApplyPreviewDialog", () => {
         onClose={handlers.onClose}
       />,
     );
-    expect(paintCalls).toBeGreaterThan(1);
+    expect(paintCalls).toBeGreaterThan(firstDrawPaints);
+    expect(collectionsCreated).toBe(1);
     expect(decorations()).toEqual([{ start: TRINO_SPLICE_AT, end: TRINO_SPLICE_AT + TRINO_SPLICE.length }]);
   });
 
