@@ -18,8 +18,10 @@
  * Four shapes of these trees catch a walker out. A hole in an array binding pattern (`[, b]`) is a binding element
  * with no name. A type in an interface's `extends` clause or a class's `implements` clause is a type reference, while
  * a class's `extends` type is an expression with type arguments, which `isTypeNode` leaves out. In a JavaScript file
- * the types its JSDoc writes are part of the tree, each subtree's root flagged `NodeFlags.Reparsed` and every node
- * below it `NodeFlags.JSDoc`. And the text of a string or template literal lacks a leading U+FEFF, which TypeScript
+ * what its JSDoc writes is part of the tree: its types, and its `@typedef` and `@import` tags as declarations that
+ * `isTypeAliasDeclaration` and `isImportDeclaration` accept. The root of each such part is flagged
+ * `NodeFlags.Reparsed` and every node below it `NodeFlags.JSDoc`, so a walk that does not enter a node flagged
+ * `Reparsed` reads only code. And the text of a string or template literal lacks a leading U+FEFF, which TypeScript
  * 7.1's client drops as it decodes each string.
  *
  * The syntax errors of a file are the compiler's parse errors for the text read as that file: those of a program that
@@ -168,33 +170,55 @@ function literalText(node: ts.Node | undefined, template: boolean): string | und
   return template && ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
 }
 
+/** Whether `callee` is `require`, named alone or as a property, as in `module.require` or `import.meta.require`. */
+function isRequire(callee: ts.Expression): boolean {
+  return (
+    (ts.isIdentifier(callee) && callee.text === "require") ||
+    (ts.isPropertyAccessExpression(callee) && callee.name.text === "require")
+  );
+}
+
 /**
- * The module names `source` imports, in source order with duplicates kept: the string literal specifier of every
- * import declaration (`import type` included), `export ... from` declaration and `import x = require()` (exported or
- * not), and the string or substitution-free template literal argument of every `import()` call, `require()` call and
- * `typeof import()` type. A call or type whose argument is anything else names nothing, and so do comments and
- * strings, a type written in a JSDoc comment included. A `declare module "x"` name and a `.require()` method call
- * name nothing either, and a `require()` call inside a template substitution does name its module.
+ * The module names `source` imports, in source order with duplicates kept:
+ * - the string literal specifier of every import declaration (`import type` included), `export ... from` declaration
+ *   and `import x = require()` (exported or not);
+ * - the string or substitution-free template literal argument of every `import()` call and `typeof import()` type, and
+ *   of every call or `new` of `require`, named alone or as a property (`module.require("x")`);
+ * - the name of every `declare module "x"`, which augments module x in a module and declares it in a script, so
+ *   either way the file names that module;
+ * - each such literal in the dependency list of an AMD `define()` call, after the module's own name if it has one.
+ *
+ * A call or type whose argument is anything else names nothing, and so do comments, strings, regular expressions,
+ * JSX text and what TypeScript builds into a JavaScript file's tree from its JSDoc, an `@import` tag included.
  */
 export function importedModuleNames(source: ts.SourceFile): string[] {
   const names: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if ((node.flags & ts.NodeFlags.JSDoc) !== 0) return;
-    let name: string | undefined;
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined) {
-      name = literalText(node.moduleSpecifier, false);
-    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
-      name = literalText(node.moduleReference.expression, false);
-    } else if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
-    ) {
-      name = literalText(node.arguments[0], true);
-    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-      name = literalText(node.argument.literal, true);
-    }
+  const add = (name: string | undefined): void => {
     if (name !== undefined) names.push(name);
+  };
+  const visit = (node: ts.Node): void => {
+    if ((node.flags & ts.NodeFlags.Reparsed) !== 0) return;
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined) {
+      add(literalText(node.moduleSpecifier, false));
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      add(literalText(node.moduleReference.expression, false));
+    } else if (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name)) {
+      add(node.name.text);
+    } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "define") {
+      const [first, second] = node.arguments;
+      const dependencies = literalText(first, true) === undefined ? first : second;
+      if (dependencies !== undefined && ts.isArrayLiteralExpression(dependencies)) {
+        for (const element of dependencies.elements) add(literalText(element, true));
+      }
+    } else if (
+      (ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword || isRequire(node.expression))) ||
+      (ts.isNewExpression(node) && isRequire(node.expression))
+    ) {
+      add(literalText(node.arguments?.[0], true));
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      add(literalText(node.argument.literal, true));
+    }
     node.forEachChild(visit);
   };
   visit(source);

@@ -173,15 +173,45 @@ describe("importedModuleNames", () => {
     ]);
   });
 
-  test("a path in a comment, a string or a JSDoc type, or a call without a literal, is not a name", async () => {
+  test("an augmented or declared module, a require property or new require, and an AMD dependency are names", async () => {
+    const augmenting = [
+      "export {};",
+      'declare module "augmented" {',
+      "  interface Extra {}",
+      "}",
+      'const a = module.require("module-require");',
+      'const b = new require("new-require");',
+      'define(["amd-a", "amd-b"], function (a, b) {});',
+      'define("own-name", ["amd-c"], function (c) {});',
+      "",
+    ].join("\n");
+    const declaring = 'declare module "declared" {\n  export const d: 1;\n}\n';
+    const [module, script] = await parseSources([
+      { path: "src/a.ts", text: augmenting },
+      { path: "src/b.d.ts", text: declaring },
+    ]);
+    expect(importedModuleNames(module)).toEqual([
+      "augmented",
+      "module-require",
+      "new-require",
+      "amd-a",
+      "amd-b",
+      "amd-c",
+    ]);
+    expect(importedModuleNames(script)).toEqual(["declared"]);
+  });
+
+  test("a path in a comment, a string, a regular expression or JSDoc, or a call without a literal, is not a name", async () => {
     const text = [
       '// import "line-comment";',
       '/* const a = require("block-comment"); */',
+      '/** @import { T } from "jsdoc-import" */',
       '/** @param {import("jsdoc-type").P} p */',
       "function f(p) {",
       "  const plain = \"import x from 'plain-string'\";",
+      '  const pattern = /import("regular-expression")/;',
       "  const name = p.name;",
-      "  return [plain, import(name), require(name), import(`a${name}`)];",
+      "  return [plain, pattern, import(name), require(name), import(`a${name}`)];",
       "}",
       'module.exports = { f, g: require("kept") };',
       "",
