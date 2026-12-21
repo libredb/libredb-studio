@@ -4,7 +4,15 @@
     ".": {
       "entry": [
         "src/exports/index.js",
-        "tests/**/*.{ts,tsx}",
+        "tests/**/*.test.{ts,tsx}",
+        "tests/fixtures/out-of-tree-provider/src/index.ts",
+        "tests/fixtures/provider-install-boot/run-installer-child.ts",
+        "tests/fixtures/seed-yaml-output/parse-probe.ts",
+        "tests/fixtures/setup-env/probe.ts",
+        "tests/integration/storage/sqlite-credential-encryption-node-harness.ts",
+        "tests/live/*-live-check.ts",
+        "tests/live/*-live.ts",
+        "tests/unit/schema-diff/fixtures/long-chain-migration.ts",
         "e2e/**/*.ts",
         "scripts/*.mjs",
         "scripts/*.ts"
@@ -55,6 +63,9 @@
   "ignoreExportsUsedInFile": {
     "interface": true,
     "type": true
+  },
+  "ignoreIssues": {
+    "tests/**": ["exports"]
   },
   "tags": [
     "-lintignore"

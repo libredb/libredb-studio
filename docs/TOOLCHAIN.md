@@ -50,6 +50,7 @@ A Node.js heap option bounds no native program, so the type check runs without o
 ## Unused code (knip)
 
 `bun run knip` ([`knip.json`](../knip.json)) fails on an unused file, an unused export and an unused or unlisted dependency.
+Under `tests/` its entries are the test files and the files a test, a workflow or a person runs by path, so a helper nothing imports fails it; an unused export there is not reported (`ignoreIssues`).
 
 ## Dependencies
 
