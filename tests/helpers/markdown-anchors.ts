@@ -7,19 +7,25 @@
  *
  * The document is rendered to HTML by comrak (a Rust port of cmark-gfm, the parser GitHub runs), compiled to
  * WebAssembly by the `comrak-wasm` package and loaded synchronously once per process, with GitHub's extensions on
- * (tables, strikethrough, autolinks, task lists and footnotes) and raw HTML kept. YAML front matter is not rendered:
- * a first line `---` opens it and the next `---` line closes it (GitHub renders it as a table, with no anchor, and a
- * `...` line closes nothing); its lines are read as blank lines, and an unclosed one is refused by file.
+ * (tables, strikethrough, autolinks, task lists and footnotes) and raw HTML kept. comrak-wasm has no option for the
+ * one other, GFM's tag filter, so it is applied to comrak's HTML: a `<title>`, `<textarea>`, `<style>`, `<xmp>`,
+ * `<iframe>`, `<noembed>`, `<noframes>`, `<script>` or `<plaintext>` tag is made text, as GitHub prints it, and what
+ * follows it is read as usual. YAML front matter is not rendered: a first line `---` opens it and the next `---`
+ * line closes it (GitHub renders it as a table, with no anchor, and a `...` line closes nothing); its lines are read
+ * as blank lines, and an unclosed one is refused by file.
  *
- * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it: a comment is dropped; an `id` or a
- * `name` attribute is kept only on a tag GitHub keeps it on (`ANCHOR_TAGS`, measured 2026-12-20; it strips `<foo>`
- * and `<abbr>` with their attributes); a table part (`<thead>`, `<tr>`, `<td>` and the others) outside a `table`
- * loses its own, as GitHub drops the tag and keeps its content (measured 2026-12-21, while an `<li>` outside a list
- * keeps its `id`). Each `h1` to `h6` element that holds a child node is a heading, whose text is the text of all its
- * descendants with entities resolved, so an image's alt text, an attribute, contributes nothing; one that holds none
- * takes no anchor and no number. Each kept `id` and `name` that is not empty is an explicit anchor, the first of a
- * repeated attribute counting (`ID=x` is read and a later `id="y"` of the same tag is not), in document order; a
- * footnote's `fn-1` and its reference's `fnref-1` are among them, as GitHub renders them (measured 2026-12-21).
+ * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it. An `&` that opens no entity ending
+ * in `;` is made text first, as GitHub keeps a legacy entity with no semicolon (`&copy`) as written where
+ * htmlparser2 would resolve it (measured 2026-12-21). A comment is dropped; an `id` or a `name` attribute is kept
+ * only on a tag GitHub keeps it on (`ANCHOR_TAGS`, measured 2026-12-20; it strips `<foo>` and `<abbr>` with their
+ * attributes); a table part (`<thead>`, `<tr>`, `<td>` and the others) outside a `table` loses its own, as GitHub
+ * drops the tag and keeps its content (measured 2026-12-21, while an `<li>` outside a list keeps its `id`). Each
+ * `h1` to `h6` element that holds a child node is a heading, whose text is the text of all its descendants with
+ * entities resolved, so an image's alt text, an attribute, contributes nothing; GitHub ends a heading where a `p`
+ * opens inside it, so its text stops there (measured 2026-12-21). Each kept `id` and `name` that is not empty is an
+ * explicit anchor, the first of a repeated attribute counting (`ID=x` is read and a later `id="y"` of the same tag
+ * is not), in document order; a footnote's `fn-1` and its reference's `fnref-1` are among them, as GitHub renders
+ * them (measured 2026-12-21).
  *
  * Known gaps, held by no tracked document:
  * - GitHub opens an HTML block at the block-level tag names of CommonMark 0.29, comrak at those of 0.31, which swap
@@ -27,11 +33,18 @@
  *   and one opening with `<search>` the other way round, so a heading right under either line is read differently
  *   (measured 2026-12-21);
  * - the numbering of a repeated slug after a heading whose slug is empty (`## !!!`) is held only by the measured
- *   cases, and GitHub's numbering there was not measured further;
+ *   cases, and GitHub's numbering there was not measured further; a heading that holds no child node takes no
+ *   anchor and no number here, and GitHub's numbering around one was measured as irregular on 2026-12-21;
+ * - comrak counts a Unicode symbol (`€`, an arrow, a math sign) as punctuation for emphasis, as CommonMark 0.31
+ *   does, and GitHub does not: `## Cost €_x_ end` is `cost-x-end` here and `cost-_x_-end` on GitHub (measured
+ *   2026-12-21);
+ * - a heading nested in a heading through an inline tag (`<h2><b>One <h3>Two</h3></b></h2>`) takes an anchor of its
+ *   own here, and GitHub anchors only the outer one (measured 2026-12-21);
  * - an emoji shortcode (`:rocket:`) is read as its text and not resolved, which GitHub's anchor of
  *   `## :rocket: Launch` matches (measured 2026-12-21); no other shortcode position was measured.
  *
- * The slug is github-slugger's: the text in lower case, every character that is not alphabetic (Unicode's
+ * The slug is github-slugger's: the text in lower case, one code point at a time (so a final `Σ` is `σ`, as on
+ * GitHub, and not the `ς` of a whole-string lower-casing), every character that is not alphabetic (Unicode's
  * Alphabetic property: the letters, the letter numbers such as `Ⅳ` and the alphabetic symbols such as `Ⓐ`), a mark,
  * a decimal digit, a connector punctuation (`_`), a space or a hyphen removed, each space made a hyphen, hyphens not
  * collapsed; so `x² + y²` gives `x--y`. github-slugger's `regex.js` lists those classes as Unicode 13 assigned them,
@@ -48,7 +61,7 @@ import { Parser } from "htmlparser2";
 
 initSync({ module: readFileSync(fileURLToPath(import.meta.resolve("comrak-wasm/comrak_wasm_bg.wasm"))) });
 
-/** GitHub's extensions, and raw HTML kept so its headings and attributes are read. */
+/** GitHub's extensions, and raw HTML kept so its headings and attributes are read; no anchor depends on task lists. */
 const OPTIONS = {
   extension: { table: true, strikethrough: true, autolink: true, tasklist: true, footnotes: true },
   render: { unsafe: true },
@@ -64,6 +77,10 @@ const HEADING = /^h[1-6]$/;
 const TABLE = new Set(["table"]);
 const TABLE_PARTS = new Set(["thead", "tbody", "tfoot", "tr", "td", "th"]);
 const FRONT_MATTER_END = /^---[ \t]*$/;
+/** The opening `<` of a tag GFM's tag filter prints as text. */
+const FILTERED_TAG = /<(?=\/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?:[\s>]|\/>))/gi;
+/** An `&` that opens no decimal, hexadecimal or named entity ending in `;`. */
+const BARE_AMPERSAND = /&(?!#[0-9]+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)/g;
 
 /** `source` with the lines of its YAML front matter made blank. */
 function withoutFrontMatter(file: string, source: string): string {
@@ -74,47 +91,56 @@ function withoutFrontMatter(file: string, source: string): string {
   return "\n".repeat(close + 1) + lines.slice(close + 1).join("\n");
 }
 
-interface OpenElement {
-  readonly name: string;
-  /** False when GitHub drops the tag and keeps its content. */
-  readonly kept: boolean;
-  /** A heading's text so far, every descendant text node joined; null for any other element. */
-  text: string | null;
+interface Heading {
+  /** The text so far, every descendant text node joined until a `p` opens inside the heading. */
+  text: string;
+  /** True once a `p` has opened inside the heading. */
+  ended: boolean;
   /** The child nodes seen so far. */
   children: number;
+}
+
+interface OpenElement {
+  readonly name: string;
+  /** The heading this element is; null for any other element. */
+  readonly heading: Heading | null;
 }
 
 /** The text of each heading of `source` that holds a child node, and its explicit anchors, in document order. */
 function read(file: string, source: string): { readonly texts: string[]; readonly explicit: string[] } {
   const open: OpenElement[] = [];
-  const headings: OpenElement[] = [];
+  const headings: Heading[] = [];
   const explicit: string[] = [];
-  const inside = (names: ReadonlySet<string>): boolean =>
-    open.some((element) => element.kept && names.has(element.name));
+  const inside = (names: ReadonlySet<string>): boolean => open.some((element) => names.has(element.name));
   const parser = new Parser({
     onopentag(name, attributes) {
-      const parent = open.at(-1);
-      if (parent !== undefined) parent.children++;
+      const parent = open.at(-1)?.heading;
+      if (parent != null) parent.children++;
+      if (name === "p") for (const element of open) if (element.heading !== null) element.heading.ended = true;
       const kept = !(TABLE_PARTS.has(name) && !inside(TABLE));
       if (kept && ANCHOR_TAGS.has(name))
         for (const [attribute, value] of Object.entries(attributes))
           if ((attribute === "id" || attribute === "name") && value !== "") explicit.push(value);
-      const element: OpenElement = { name, kept, text: HEADING.test(name) ? "" : null, children: 0 };
-      if (element.text !== null) headings.push(element);
-      open.push(element);
+      const heading = HEADING.test(name) ? { text: "", ended: false, children: 0 } : null;
+      if (heading !== null) headings.push(heading);
+      open.push({ name, heading });
     },
     ontext(text) {
-      const parent = open.at(-1);
-      if (parent !== undefined) parent.children++;
-      for (const element of open) if (element.text !== null) element.text += text;
+      const parent = open.at(-1)?.heading;
+      if (parent != null) parent.children++;
+      for (const element of open) if (element.heading !== null && !element.heading.ended) element.heading.text += text;
     },
     onclosetag() {
       open.pop();
     },
   });
-  parser.end(markdownToHtml(withoutFrontMatter(file, source), OPTIONS));
+  parser.end(
+    markdownToHtml(withoutFrontMatter(file, source), OPTIONS)
+      .replace(FILTERED_TAG, "&lt;")
+      .replace(BARE_AMPERSAND, "&amp;"),
+  );
   return {
-    texts: headings.flatMap((heading) => (heading.children === 0 || heading.text === null ? [] : [heading.text])),
+    texts: headings.flatMap((heading) => (heading.children === 0 ? [] : [heading.text])),
     explicit,
   };
 }
@@ -128,7 +154,10 @@ const REMOVED = /[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc} -]/gu;
 
 /** github-slugger's slug of one heading text, before any repeat is numbered. */
 export function githubSlug(text: string): string {
-  return text.toLowerCase().replace(REMOVED, "").replaceAll(" ", "-");
+  return Array.from(text, (character) => character.toLowerCase())
+    .join("")
+    .replace(REMOVED, "")
+    .replaceAll(" ", "-");
 }
 
 /** The anchor of each text, a repeat numbered as the module docblock states. */

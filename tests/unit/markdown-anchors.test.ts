@@ -5,13 +5,13 @@
  * Each expected anchor of a case that names a file was read from GitHub's rendering of that file on main
  * (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept: application/vnd.github.html"`, the
  * `id="user-content-..."` of each heading), so the test pins GitHub's behaviour without a network call. Each other
- * case but the known gap, whose comment states GitHub's answer, holds the helper's reading to GitHub's rendering of
+ * case but the known gaps, whose comments state GitHub's answers, holds the helper's reading to GitHub's rendering of
  * the case's own input (`gh api markdown -f mode=markdown -f text=<input>`) on 2026-12-20, or on the date a comment
  * above it names; the slug cases that name no file, and the repeated headings, were held to it on 2026-12-21. That
  * endpoint reads no front matter, so of the front matter cases a `----` first line and a `---` after a blank first
  * line, which open none, are held to it; that a `...` line closes nothing stands on GitHub's rendering of a public
- * file whose front matter closes with `...`; and that a `--- x` line closes nothing stands on the rule alone, not yet
- * confirmed on GitHub.
+ * file whose front matter closes with `...`; and that a `--- x` line closes nothing, and that CRLF front matter
+ * reads as LF front matter does, stand on the rule alone, not yet confirmed on GitHub.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -80,6 +80,11 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
     ["an HTML heading (README.md)", '<h1 align="center">LibreDB Studio</h1>', "libredb-studio"],
     // Held to GitHub's rendering on 2026-12-21.
     ["an emoji shortcode, kept as written", "## :rocket: Launch", "rocket-launch"],
+    [
+      "capitals lower-cased one by one, a final sigma as σ",
+      "## \u0130stanbul \u0130\u00c7\u0130N \u039f\u0394\u039f\u03a3 \u1e9e \u01c4",
+      "i\u0307stanbul-i\u0307\u00e7i\u0307n-\u03bf\u03b4\u03bf\u03c3-\u00df-\u01c6",
+    ],
   ])("%s", (_name, source, anchor) => {
     expect(headingAnchors("x.md", source)).toEqual([anchor]);
   });
@@ -451,11 +456,12 @@ describe("headingTexts", () => {
     expect(headingTexts("x.md", "<divider> text\n# One")).toEqual(["One"]);
   });
 
-  test("front matter opens on a first line `---` alone and closes only at the next `---` line", () => {
+  test("front matter opens on a first line `---` alone and closes only at the next `---` line, in LF or CRLF", () => {
     expect(headingTexts("x.md", "---\nx: 1\n...\n# One\n---\n# Two")).toEqual(["Two"]);
     expect(headingTexts("x.md", "---\n--- x\n# One\n---\n# Two")).toEqual(["Two"]);
     expect(headingTexts("x.md", "----\n# One\n----")).toEqual(["One"]);
     expect(headingTexts("x.md", "\n---\n# One\n---")).toEqual(["One"]);
+    expect(headingTexts("x.md", "---\r\ntitle: x\r\n# One\r\n---\r\n# Two\r\n")).toEqual(["Two"]);
   });
 
   test("a fence inside an HTML block is HTML text, and does not open", () => {
@@ -787,6 +793,78 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
       ["x", "z"],
     ],
     ["a footnote and its reference", "A[^1]\n\n[^1]: note", ["fnref-1", "fn-1"]],
+    [
+      "a tag GitHub's tag filter prints as text, named in prose",
+      'Set the <title> of the page.\n\n## After Title Tag\n\n<a id="after-title-id"></a>\n\nUse a <script> tag or a <style> tag.\n\n## After Script Word\n\nA <textarea> is a form control.\n\n## After Textarea Word\n\nEmbed: <iframe src="https://example.com" />\n\n## After Iframe\n\ntext <plaintext> more\n\n## After Plaintext',
+      [
+        "after-title-tag",
+        "after-script-word",
+        "after-textarea-word",
+        "after-iframe",
+        "after-plaintext",
+        "after-title-id",
+      ],
+    ],
+    [
+      "an id inside each tag GitHub's tag filter prints as text",
+      '<xmp><a id="inxmp"></a></xmp> <iframe><a id="iniframe"></a></iframe> <noembed><a id="innoembed"></a></noembed> <noframes><a id="innoframes"></a></noframes>\n\n<script><a id="inscript"></a></script>\n\n<style><a id="instyle"></a></style>\n\n<title><a id="intitle"></a></title>\n\n<textarea><a id="intextarea"></a></textarea>\n\n## After Raw Text Tags',
+      [
+        "after-raw-text-tags",
+        "inxmp",
+        "iniframe",
+        "innoembed",
+        "innoframes",
+        "inscript",
+        "instyle",
+        "intitle",
+        "intextarea",
+      ],
+    ],
+    [
+      "an HTML heading holding a legacy entity with no semicolon, which is text",
+      '<h2><em>Nested</em> <code>code</code> &amp; <a href="#x">link</a> &copy; R&D &copy 2024&nbsp;x</h2>',
+      ["nested-code--link--rd-copy-2024x"],
+    ],
+    [
+      "attribute values, a legacy entity with no semicolon kept as text",
+      '<a id="a&amp;b"></a> <a name="c&copy"></a> <a id="x y"></a> <a id=" pad "></a> <a id="\u00dcn\u00ef-c\u00f4d\u00e9"></a> <a id=\'sq"q\'></a> <a id=bare&amp;v></a> <a\nid="multi-line"\nname="second"></a> <a id></a> <a id="dup" id="dup2" name="nm"></a>\n\n## After Attributes',
+      [
+        "after-attributes",
+        "a&b",
+        "c&copy",
+        "x y",
+        " pad ",
+        "\u00dcn\u00ef-c\u00f4d\u00e9",
+        'sq"q',
+        "bare&v",
+        "multi-line",
+        "second",
+        "dup",
+        "nm",
+      ],
+    ],
+    [
+      "a p inside an HTML heading, where GitHub ends the heading, and other block children, which it keeps",
+      "<h2>Block child<p>para in heading</p> tail</h2>\n\n<h3><div>Div In Heading</div></h3>\n\n<h4>List<ul><li>item</li></ul></h4>\n\n<h5><span>Span In Heading</span></h5>\n\n## After Block Children",
+      ["block-child", "div-in-heading", "listitem", "span-in-heading", "after-block-children"],
+    ],
+    [
+      "an unclosed HTML heading followed by a paragraph, which ends the heading",
+      "<h4>Unclosed four\n\ntext after\n\n# Next Heading",
+      ["unclosed-four", "next-heading"],
+    ],
+    ["a self-closed tag GitHub's tag filter prints as text", "## a <script/> b", ["a-script-b"]],
+    ["an upper-case tag GitHub's tag filter prints as text", "## e <TITLE> f", ["e-title-f"]],
+    ["a closing tag GitHub's tag filter prints as text", "## g </style> h", ["g-style-h"]],
+    ["a tag whose name only starts with a filtered one, which is dropped", "## c <titlefoo>d</titlefoo>", ["c-d"]],
+    ["a decimal entity in an HTML heading, resolved", "<h2>i &#65; j</h2>", ["i-a-j"]],
+    ["an autolink holding underscores", "## See https://example.com/_foo_ now", ["see-httpsexamplecom_foo_-now"]],
+    ["a www autolink holding underscores", "## Visit www.example.com/_bar_ x", ["visit-wwwexamplecom_bar_-x"]],
+    [
+      "an email autolink holding underscores",
+      "## Mail first_last_@example.com done",
+      ["mail-first_last_examplecom-done"],
+    ],
   ])("reads %s as GitHub does", (_name, source, anchors) => {
     expect([...markdownAnchors("x.md", source)]).toEqual(anchors);
   });
@@ -796,5 +874,17 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
   test("known gap: a line opening with <source> or <search> is read by CommonMark 0.31's block-level tags", () => {
     expect(headingAnchors("x.md", '<source src="x"> text\n# A\n\n# B')).toEqual(["a", "b"]);
     expect(headingAnchors("x.md", "<search> text\n# A\n\n# B")).toEqual(["b"]);
+  });
+
+  // GitHub gives ["cost-_x_-end"] (2026-12-21): comrak counts a Unicode symbol as punctuation for emphasis, as
+  // CommonMark 0.31 does, so `€_x_` opens emphasis here, and GitHub does not.
+  test("known gap: a Unicode symbol counts as punctuation for emphasis", () => {
+    expect(headingAnchors("x.md", "## Cost \u20ac_x_ end")).toEqual(["cost-x-end"]);
+  });
+
+  // GitHub gives ["one-two"] (2026-12-21): it anchors only the outer heading of a heading nested in a heading through
+  // an inline tag.
+  test("known gap: a heading nested in a heading through an inline tag takes an anchor of its own", () => {
+    expect(headingAnchors("x.md", "<h2><b>One <h3>Two</h3></b></h2>")).toEqual(["one-two", "two"]);
   });
 });
