@@ -40,7 +40,8 @@ The guard reads the source before the run instead, and reports a file and a line
 
 `bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree, with TypeScript 7, whose `tsc` is a native program.
 `next build` runs the same `tsc` for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
-TypeScript 7 ships no compiler API, so the scripts and tests that read source through one import `@typescript/typescript6`, TypeScript 6 under its own package name; nothing installs another package under the name `typescript`.
+TypeScript 7.1 ships an API of its own under `typescript/sync`, `typescript/async` and other subpaths, not the compiler API of TypeScript 6, and its synchronous client fails to start under Bun 1.4.5.
+So the scripts and tests that read source through a compiler API import `@typescript/typescript6`, TypeScript 6 under its own package name, and the `typescript` package at the top of `node_modules` is TypeScript 7.
 A Node.js heap option bounds no native program, so the type check runs without one.
 `next build` runs on Node.js's default heap too: its own processes completed from a cold `.next` under a 768 MiB heap, and the 8 GB raise it carried was needed only while TypeScript 6 checked the tree inside Node.js.
 [`tests/unit/ci-node-heap.test.ts`](../tests/unit/ci-node-heap.test.ts) holds every workflow step that builds the app or runs the type check, and both scripts, to no heap.
@@ -177,9 +178,9 @@ A build has no deadline, since ending a process tree differs on every platform; 
 ## The library build (`build:lib`)
 
 `bun run build:lib` builds the npm package `@libredb/studio` with tsup ([`tsup.config.ts`](../tsup.config.ts)) as both ES modules and CommonJS.
-tsup's own declaration step is off, since it calls the compiler API from the `typescript` package.
+tsup's own declaration step is off, since it calls TypeScript 6's compiler API from the `typescript` package, which is TypeScript 7 here.
 [`scripts/build-lib-declarations.ts`](../scripts/build-lib-declarations.ts) then bundles the declarations with rollup and rollup-plugin-dts, the plugin tsup's step bundles, with tsup's entries and externals.
-The plugin loads `@typescript/typescript6` where `typescript` has no compiler API, and writes the `.d.mts` and `.d.ts` files the `package.json` exports map names.
+The plugin loads `@typescript/typescript6` where `typescript` lacks TypeScript 6's compiler API, as TypeScript 7 does, and writes the `.d.mts` and `.d.ts` files the `package.json` exports map names.
 Around tsup, [`scripts/library-providers.ts`](../scripts/library-providers.ts) stages the bundled provider packages, admits them through the server's own boot admission, and places them in `dist/providers/`; the library's providers entry imports each one by a literal path, so a host that bundles the library carries the packages with it.
 `bun run build` (Next.js) does not update the package's `dist`, so a change reachable from `src/exports/` is followed by `build:lib`.
 `bun run attw` checks type resolution on the packed tarball, and `bun run lib:closure` checks what each entry's closure of chunks holds.

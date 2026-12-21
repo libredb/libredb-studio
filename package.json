@@ -286,7 +286,7 @@
     "rollup-plugin-dts": "^6.5.1",
     "tailwindcss": "^4.3.5",
     "tsup": "^9.0.0",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "workflow": "5.12.0"
   }
 }

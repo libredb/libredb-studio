@@ -167,11 +167,12 @@ function isDuration(value: unknown): boolean {
  * The three accepted-value lists, each derived from a FULL keyed record of its union.
  *
  * `Object.keys(... satisfies Record<Union, true>)` and not `[...] satisfies readonly Union[]`, and
- * the difference is the whole point. MEASURED with this repository's tsc 6.0.3 on a standalone
- * probe: `const L: readonly string[] = ["a", "b"] satisfies readonly ("a" | "b" | "c")[]` compiles
- * SILENTLY, so the array form catches a misspelling (TS2322) and NOT a union that grew a member
- * the list does not carry. The same probe in the keyed form fails the build both ways: a missing
- * member is TS1360 ("Property 'c' is missing") and an extra one is TS2353.
+ * the difference is the whole point. MEASURED on a standalone probe with tsc 6.0.3, and again
+ * with 7.1.2: `const L: readonly string[] = ["a", "b"] satisfies readonly ("a" | "b" | "c")[]`
+ * compiles SILENTLY, so the array form catches a misspelling (TS2322) and NOT a union that grew a
+ * member the list does not carry. The same probe in the keyed form fails the build both ways: a
+ * missing member is TS1360 under 6.0.3 and TS2741 under 7.1.2 ("Property 'c' is missing"), and an
+ * extra one is TS2353.
  *
  * What that buys, in the failure it prevents: a later phase adds a seventh `ObjectEditStrategy`,
  * nobody updates this file, and typecheck, lint and the 100 percent line gate all stay green while
