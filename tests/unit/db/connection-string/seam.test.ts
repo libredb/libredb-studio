@@ -9,7 +9,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources, withSyntaxParser } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const REGISTRY = join(ROOT, "src/lib/db/connection-string");
@@ -26,9 +27,11 @@ const PROVIDERS = join(ROOT, "src/lib/db/providers");
 /** A repository path with `/` separators, so a comparison reads the same on Windows. */
 const slashed = (path: string): string => path.replaceAll("\\", "/");
 
-function parse(path: string, source: string): ts.SourceFile {
-  const kind = path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind);
+const kindOf = (path: string): ts.ScriptKind => (path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+
+async function parse(path: string, source: string): Promise<ts.SourceFile> {
+  const [file] = await parseSources([{ path, text: source, kind: kindOf(path) }]);
+  return file;
 }
 
 interface ImportFact {
@@ -37,8 +40,12 @@ interface ImportFact {
 }
 
 /** Every import, re-export and dynamic import of `source`, each marked whether it loads nothing at run time. */
-function importFacts(path: string, source: string): ImportFact[] {
-  const file = parse(path, source);
+async function importFacts(path: string, source: string): Promise<ImportFact[]> {
+  return importFactsIn(await parse(path, source));
+}
+
+/** Every import, re-export and dynamic import of a parsed file, as `importFacts` reads them. */
+function importFactsIn(file: ts.SourceFile): ImportFact[] {
   const found: ImportFact[] = [];
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
@@ -49,7 +56,7 @@ function importFacts(path: string, source: string): ImportFact[] {
       const clause = statement.importClause;
       const bindings = clause?.namedBindings;
       typeOnly =
-        clause?.isTypeOnly === true ||
+        clause?.phaseModifier === ts.SyntaxKind.TypeKeyword ||
         (clause !== undefined &&
           clause.name === undefined &&
           bindings !== undefined &&
@@ -66,11 +73,11 @@ function importFacts(path: string, source: string): ImportFact[] {
       ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
       node.arguments.length > 0 &&
-      ts.isStringLiteralLike(node.arguments[0])
+      ts.isStringLiteralLikeNode(node.arguments[0])
     ) {
       found.push({ specifier: node.arguments[0].text, typeOnly: false });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return found;
@@ -94,9 +101,9 @@ function resolveLocal(from: string, specifier: string): string | null {
 }
 
 /** The engine modules as the registry index imports them, keyed by the type id their exports name, each once. */
-function engineModules(): { id: string; specifier: string; path: string }[] {
+async function engineModules(): Promise<{ id: string; specifier: string; path: string }[]> {
   const index = join(REGISTRY, "index.ts");
-  const file = parse(index, readFileSync(index, "utf8"));
+  const file = await parse(index, readFileSync(index, "utf8"));
   const found: { id: string; specifier: string; path: string }[] = [];
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
@@ -118,7 +125,7 @@ function engineModules(): { id: string; specifier: string; path: string }[] {
   return found;
 }
 
-const MODULES = engineModules();
+const MODULES = await engineModules();
 
 /**
  * The provider directory an engine module owns: the directory it sits in when that directory is named for the engine
@@ -141,9 +148,9 @@ function inOwnDirectory(id: string, path: string, specifier: string): boolean {
  * Each import of an engine module that the seam does not allow, named by the engine: only the registry's `types` and
  * `shared`, a type-only `@/lib/types`, and a module of the engine's own provider directory.
  */
-function engineFindings(id: string, path: string, source: string): string[] {
+async function engineFindings(id: string, path: string, source: string): Promise<string[]> {
   const allowed = new Set([TYPES, SHARED]);
-  return importFacts(path, source)
+  return (await importFacts(path, source))
     .filter(({ specifier, typeOnly }) => !allowed.has(specifier) && !(specifier === "@/lib/types" && typeOnly))
     .filter(({ specifier }) => !inOwnDirectory(id, path, specifier))
     .map(({ specifier }) => `${id}: ${relative(ROOT, path)} imports ${specifier}`);
@@ -153,21 +160,25 @@ function engineFindings(id: string, path: string, source: string): string[] {
  * Every value import the run-time graph of `entry` reaches, followed through repository files, with its importer. A
  * JSON file is a leaf: it imports nothing.
  */
-function reachedImports(entry: string): { from: string; specifier: string; resolved: string | null }[] {
+async function reachedImports(entry: string): Promise<{ from: string; specifier: string; resolved: string | null }[]> {
   const seen = new Set<string>();
   const reached: { from: string; specifier: string; resolved: string | null }[] = [];
   const queue = [entry];
-  while (queue.length > 0) {
-    const path = queue.pop() as string;
-    if (seen.has(path)) continue;
-    seen.add(path);
-    for (const { specifier, typeOnly } of importFacts(path, readFileSync(path, "utf8"))) {
-      if (typeOnly) continue;
-      const resolved = resolveLocal(path, specifier);
-      reached.push({ from: path, specifier, resolved });
-      if (resolved !== null && extname(resolved) !== ".json") queue.push(resolved);
+  await withSyntaxParser(async (parser) => {
+    while (queue.length > 0) {
+      const path = queue.pop() as string;
+      if (seen.has(path)) continue;
+      seen.add(path);
+      // oxlint-disable-next-line no-await-in-loop -- the imports of each file name the files parsed after it.
+      const file = await parser.parse(path, readFileSync(path, "utf8"), kindOf(path));
+      for (const { specifier, typeOnly } of importFactsIn(file)) {
+        if (typeOnly) continue;
+        const resolved = resolveLocal(path, specifier);
+        reached.push({ from: path, specifier, resolved });
+        if (resolved !== null && extname(resolved) !== ".json") queue.push(resolved);
+      }
     }
-  }
+  });
   return reached;
 }
 
@@ -178,16 +189,19 @@ describe("the engine connection string modules", () => {
     expect(MODULES.map(({ id }) => id)).toEqual([]);
   });
 
-  test.each(MODULES.map(({ id, path }) => [id, path] as const))("%s imports only the registry's leaves", (id, path) => {
-    expect(engineFindings(id, path, readFileSync(path, "utf8"))).toEqual([]);
-  });
+  test.each(MODULES.map(({ id, path }) => [id, path] as const))(
+    "%s imports only the registry's leaves",
+    async (id, path) => {
+      expect(await engineFindings(id, path, readFileSync(path, "utf8"))).toEqual([]);
+    },
+  );
 
-  test("an engine module that imports another engine's module fails by name", () => {
+  test("an engine module that imports another engine's module fails by name", async () => {
     // A planted flat module stands in for the flat modules the moves into provider packages took with them, the last
     // PostgreSQL's (#3177); the seam reads only its path and the text handed to it.
     const flat = join(PROVIDERS, "sql", "acmeflat.ts");
     const planted = 'import { x } from "@/lib/db/providers/sql/duckdb/client";\n';
-    expect(engineFindings("acmeflat", flat, planted)).toEqual([
+    expect(await engineFindings("acmeflat", flat, planted)).toEqual([
       `acmeflat: ${relative(ROOT, flat)} imports @/lib/db/providers/sql/duckdb/client`,
     ]);
     for (const forbidden of [
@@ -197,19 +211,19 @@ describe("the engine connection string modules", () => {
       "@/lib/db/connection-string/index",
       "@/lib/db/connection-string",
     ]) {
-      expect(engineFindings("acmeflat", flat, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
+      expect(await engineFindings("acmeflat", flat, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
     }
-    expect(engineFindings("acmeflat", flat, `import { x } from "${DUCKDB_OWN}";\n`)).toHaveLength(1);
+    expect(await engineFindings("acmeflat", flat, `import { x } from "${DUCKDB_OWN}";\n`)).toHaveLength(1);
     // No engine's connection string module sits in a directory of its own since Db2's moved into its provider package.
-    expect(engineFindings("acmeflat", flat, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
-    expect(engineFindings("acmeflat", flat, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
+    expect(await engineFindings("acmeflat", flat, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
+    expect(await engineFindings("acmeflat", flat, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
   });
 
   test.each(MODULES.map(({ id, path }) => [id, path] as const))(
     "%s reaches at run time neither the parser, the registry index, nor another engine's provider module",
-    (id, path) => {
+    async (id, path) => {
       const own = ownDirectory(id, path);
-      const found = reachedImports(path)
+      const found = (await reachedImports(path))
         .filter(({ resolved }) => resolved !== null)
         .filter(({ resolved }) => {
           const target = slashed(resolved as string);
@@ -222,16 +236,19 @@ describe("the engine connection string modules", () => {
     },
   );
 
-  test("shared.ts imports only the registry's types", () => {
+  test("shared.ts imports only the registry's types", async () => {
     const path = join(REGISTRY, "shared.ts");
-    const specifiers = importFacts(path, readFileSync(path, "utf8")).map(({ specifier }) => specifier);
+    const specifiers = (await importFacts(path, readFileSync(path, "utf8"))).map(({ specifier }) => specifier);
     expect(specifiers.filter((specifier) => specifier !== "./types" && specifier !== TYPES)).toEqual([]);
   });
 
-  test("no engine module imports the no-connection spec", () => {
+  test("no engine module imports the no-connection spec", async () => {
     const targets = new Set([join(REGISTRY, "no-connection.ts")]);
-    const found = MODULES.flatMap(({ id, path }) =>
-      importFacts(path, readFileSync(path, "utf8"))
+    const files = await parseSources(
+      MODULES.map(({ path }) => ({ path, text: readFileSync(path, "utf8"), kind: kindOf(path) })),
+    );
+    const found = MODULES.flatMap(({ id, path }, index) =>
+      importFactsIn(files[index])
         .filter(({ specifier }) => targets.has(resolveLocal(path, specifier) ?? ""))
         .map(({ specifier }) => `${id} imports ${specifier}`),
     );
@@ -243,8 +260,8 @@ describe("the seed loader and the connection-field record", () => {
   const DIALOG_TABLE = join(ROOT, "src/lib/db-ui-config.ts");
   test.each(["src/lib/seed/types.ts", "src/lib/seed/connection-filter.ts", "src/lib/db/connection-fields.ts"])(
     "%s reaches neither the icon set nor the dialog's table at run time",
-    (module) => {
-      const found = reachedImports(join(ROOT, module))
+    async (module) => {
+      const found = (await reachedImports(join(ROOT, module)))
         .filter(
           ({ specifier, resolved }) =>
             specifier === "lucide-react" || specifier.startsWith("lucide-react/") || resolved === DIALOG_TABLE,
