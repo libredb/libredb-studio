@@ -183,7 +183,12 @@ function insideExpect(node: ts.Node, stop: ts.Node): boolean {
 
 function bindingNames(name: ts.BindingName): string[] {
   if (ts.isIdentifier(name)) return [name.text];
-  return name.elements.flatMap((element) => (ts.isOmittedExpression(element) ? [] : bindingNames(element.name)));
+  return name.elements.flatMap((element) => {
+    if (ts.isOmittedExpression(element)) return [];
+    // TypeScript 7 types a binding element's name as optional; the parser gives every element in a pattern one.
+    if (element.name === undefined) throw new Error(`the binding element at ${element.pos} has no name`);
+    return bindingNames(element.name);
+  });
 }
 
 /** The names a declaration binds from a port read of `receiver`, when it does. */

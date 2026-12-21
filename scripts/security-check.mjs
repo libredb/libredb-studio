@@ -616,6 +616,7 @@ const PARSE_CHUNK = 200;
  */
 export function readDeclarationsIn(files) {
   return withSyntaxParser(async (parser) => {
+    /** @type {ReturnType<typeof declarationsOf>[]} */
     const read = [];
     for (let start = 0; start < files.length; start += PARSE_CHUNK) {
       const chunk = files.slice(start, start + PARSE_CHUNK);
