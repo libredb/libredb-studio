@@ -29,6 +29,7 @@ import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalo
 import { acmereadReaderData, acmetextData } from "../../../helpers/declared-agent-language";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { readAcmeRequest, readAcmeText } from "../../../helpers/planted-request-readers";
+import { sdkTestingModule } from "../../../helpers/sdk-files";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 
@@ -180,7 +181,7 @@ describe("the planted readers under the SDK's check", () => {
       writeFileSync(
         entry,
         [
-          `import { checkRequestReader } from ${JSON.stringify(path.join(ROOT, "packages/provider-sdk/src/testing/request-reader-check.ts"))};`,
+          `import { checkRequestReader } from ${JSON.stringify(sdkTestingModule())};`,
           `import { ${reader} } from ${JSON.stringify(path.join(ROOT, "tests/helpers/planted-request-readers.ts"))};`,
           `const report = checkRequestReader(${reader}, ${JSON.stringify(options)});`,
           'process.stdout.write(JSON.stringify(report) + "\\n");',

@@ -12,17 +12,9 @@ import { DataImportModal } from "@/components/DataImportModal";
 import { QuerySafetyDialog } from "@/components/QuerySafetyDialog";
 import { DataProfiler } from "@/components/DataProfiler";
 import { CodeGenerator } from "@/components/CodeGenerator";
-import { TestDataGenerator } from "@/components/TestDataGenerator";
+import { TestDataGenerator, type TestDataGeneratorProps } from "@/components/TestDataGenerator";
+import type { TestDataRequestWriter } from "@/lib/test-data/values";
 import { SaveQueryModal } from "@/components/SaveQueryModal";
-import { TriangleAlert } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 
 type SafetyAnalyzer = NonNullable<React.ComponentProps<typeof QuerySafetyDialog>["onAnalyzeSafety"]>;
 
@@ -90,12 +82,13 @@ interface StudioModalsProps {
   showTestDataGenerator: boolean;
   testDataPath: readonly string[] | null;
   onCloseTestData: () => void;
-  onExecuteTestData: (sql: string) => void;
-
-  // The unlimited-rows warning both shells draw.
-  unlimitedWarningOpen: boolean;
-  onUnlimitedWarningChange: (open: boolean) => void;
-  onLoadAll: () => void;
+  onExecuteTestData: TestDataGeneratorProps["onExecuteQuery"];
+  /**
+   * How the dialog asks a server for Generate Test Data's whole request where the engine's provider package writes it:
+   * each shell's own writer for the open connection. Absent where the shell can ask none, and the dialog then draws why
+   * for such an engine.
+   */
+  writeTestDataRequest?: TestDataRequestWriter;
 }
 
 export function StudioModals({
@@ -129,9 +122,7 @@ export function StudioModals({
   testDataPath,
   onCloseTestData,
   onExecuteTestData,
-  unlimitedWarningOpen,
-  onUnlimitedWarningChange,
-  onLoadAll,
+  writeTestDataRequest,
 }: StudioModalsProps) {
   return (
     <>
@@ -202,40 +193,10 @@ export function StudioModals({
           tableSchema={objectAtPath(schema, testDataPath)}
           databaseType={databaseType}
           capabilities={capabilities}
+          writeTestDataRequest={writeTestDataRequest}
           onExecuteQuery={onExecuteTestData}
         />
       )}
-
-      {/* Unlimited Query Warning */}
-      <AlertDialog open={unlimitedWarningOpen} onOpenChange={onUnlimitedWarningChange}>
-        <AlertDialogContent className="bg-overlay border-hairline max-w-sm p-0 gap-0 overflow-hidden">
-          <div className="px-6 pt-6 pb-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/20 to-red-500/10 flex items-center justify-center shrink-0">
-                <TriangleAlert strokeWidth={1.5} className="w-5 h-5 text-warning" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <AlertDialogTitle className="text-xs font-medium text-fg mb-1">Load all results?</AlertDialogTitle>
-                <AlertDialogDescription className="text-xs text-fg-muted leading-relaxed">
-                  This may slow down your browser. Max <span className="text-fg-tertiary">100K</span> rows will be
-                  loaded.
-                </AlertDialogDescription>
-              </div>
-            </div>
-          </div>
-          <div className="px-6 pb-6 flex gap-2">
-            <AlertDialogCancel className="flex-1 h-9 bg-fill border-0 text-fg-tertiary text-xs font-medium hover:bg-fill-strong hover:text-fg dark:bg-fill dark:hover:bg-fill-strong">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={onLoadAll}
-              className="flex-1 h-9 bg-warning-solid border-0 text-white text-xs font-medium hover:bg-warning-solid-hover"
-            >
-              Load All
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

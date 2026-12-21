@@ -9,11 +9,12 @@
  * inline caller-supplied connection carrying superuser credentials and with a managed seed
  * connection whose roles admit `*`. What it buys is a LIE IN THE AUDIT: the apply route records
  * the object path, the kind and the strategy and may never record the statement, so a forged plan
- * would write a true-looking row about an object that was never touched. And on Redis the premise
- * does not hold at all: that measurement covers SQL engines, so for the one non-SQL engine in the
- * day-one set this may be a genuinely new capability and the token is a real boundary.
+ * would write a true-looking row about an object that was never touched. And on the key-value engine of the
+ * day-one set the premise does not hold at all: that measurement covers SQL engines, so for the one non-SQL engine
+ * in that set this may be a genuinely new capability and the token is a real boundary.
  */
 import { SignJWT, jwtVerify } from "jose";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { getJwtSecret } from "@/lib/config/auth-env";
 import type { ObjectEditPlan } from "@/lib/db/types";
 import { sha256Hex } from "@/lib/api/utf16-digest";
@@ -125,24 +126,28 @@ export async function digestPlan(plan: ObjectEditPlan): Promise<string> {
 }
 
 // The SERVER fingerprint is `src/lib/db/connection-fingerprint.ts`'s and is NOT redefined here:
-// a legacy PROVIDER writes it onto the plan from the connection it was built with, and Studio writes
-// it onto a provider package's plan from the connection the plan request resolved; this module and
+// Studio writes it onto a provider package's plan from the connection the plan request resolved; this module and
 // the routes only VERIFY it. Two definitions of one digest is two chances for them to disagree.
 
 /**
- * The Studio session a plan is built and applied in, as the seal names it: its username, and the identity provider's
- * subject where the session has one, so a plan built in one Studio session applies only in that session.
+ * The Studio session a plan is built and applied in, as the seal names it: its username, and its principal
+ * (src/lib/session-principal.ts) where the session has an identity provider's subject, so a plan built in one Studio session applies only in that session.
  */
 export interface PlanSealSession {
   readonly username: string;
   readonly idpSubject?: string;
+  readonly idpIssuer?: string;
+}
+
+/** The claim beside the username: the principal of a session with a provider subject, and none for any other. */
+function sealedSubject(session: PlanSealSession): string | undefined {
+  return session.idpSubject === undefined ? undefined : sessionPrincipal(session);
 }
 
 /**
  * What a token seals beside the plan: the session that built it, and, for a provider package's plan, `preimage`, the
  * digest of the text the plan read (`digestPreimage`), which the apply compares the object's current text with before
- * it sends anything (`POST` in src/app/api/db/objects/edit-apply/route.ts). A legacy provider compares the object
- * itself, so its plan seals none.
+ * it sends anything (`POST` in src/app/api/db/objects/edit-apply/route.ts).
  */
 export interface PlanSeal {
   readonly session: PlanSealSession;
@@ -151,8 +156,8 @@ export interface PlanSeal {
 
 /**
  * What an apply holds a token to: the fingerprint of the server its request resolved, the session it runs in, and
- * whether the token must seal the text its plan read (`sealed`, a provider package's plan) or must seal none (`none`,
- * a legacy provider's).
+ * whether the token must seal the text its plan read (`sealed`, a provider package's plan) or must seal none
+ * (`none`).
  */
 export interface PlanSealExpectation {
   readonly fingerprint: string;
@@ -162,8 +167,7 @@ export interface PlanSealExpectation {
 
 /** A token that verifies, with the preimage digest it seals where it seals one; or why it does not verify. */
 export type PlanTokenVerdict =
-  | { readonly valid: true; readonly preimage?: string }
-  | { readonly valid: false; readonly reason: string };
+  { readonly valid: true; readonly preimage?: string } | { readonly valid: false; readonly reason: string };
 
 /**
  * The digest a token seals for the text a plan read: SHA-256 over the text's UTF-16 code units, hex, the same digest the
@@ -179,6 +183,7 @@ export async function mintPlanToken(
   clock: () => number = Date.now,
 ): Promise<string> {
   const issuedAt = Math.floor(clock() / 1000);
+  const subject = sealedSubject(seal.session);
   // The DIGEST rather than the plan's bytes, so the token stays a few hundred bytes whatever the
   // plan weighs, and a maximal plan does not become a maximal header. The session's subject and the
   // preimage are claims only where they have a value, so a verify reads an absent claim as absent.
@@ -187,7 +192,7 @@ export async function mintPlanToken(
     fingerprint: plan.connectionFingerprint,
     planVersion: plan.planVersion,
     user: seal.session.username,
-    ...(seal.session.idpSubject === undefined ? {} : { subject: seal.session.idpSubject }),
+    ...(subject === undefined ? {} : { subject }),
     ...(seal.preimage === undefined ? {} : { preimage: seal.preimage }),
   })
     .setProtectedHeader({ alg: "HS256" })
@@ -231,7 +236,7 @@ export async function verifyPlanToken(
   if (claims.planVersion !== 1 || plan.planVersion !== 1) {
     return { valid: false, reason: "this preview was issued by a different version of this server" };
   }
-  if (claims.user !== session.username || claims.subject !== session.idpSubject) {
+  if (claims.user !== session.username || claims.subject !== sealedSubject(session)) {
     return { valid: false, reason: "this preview was built in another Studio session" };
   }
   const { preimage } = claims;
@@ -272,11 +277,11 @@ function frame(value: string): string {
 }
 
 /**
- * HMAC(JWT_SECRET, label), the same derivation `src/lib/agent/drive-token.ts` uses for its own
+ * HMAC(JWT_SECRET, label), the same derivation `src/lib/mcp/token.ts` uses under its own
  * label: a key that can neither mint nor verify a session, so a session cookie is not a plan token
  * and a plan token is not a session.
  *
- * Derived per call rather than cached, for the reason recorded there: it is two symmetric
+ * Derived per call rather than cached: it is two symmetric
  * operations on 32 bytes, while a cache would hold a key that outlived a rotated secret.
  */
 async function planSigningKey(): Promise<Uint8Array> {

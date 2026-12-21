@@ -1,10 +1,12 @@
 import type { DatabaseConnection } from "@/lib/types";
 import { getSeedConnectionByIdUnfiltered } from "./index";
 import { resolveVaultCredentials } from "./credential-resolver";
+import { isRecord } from "@/lib/is-record";
 import { logger } from "@/lib/logger";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { consumeRateLimit } from "@/lib/api/rate-limit";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { emitAuditEvent } from "@/lib/audit";
 import { CUSTOM_CONNECTIONS_DISABLED_MESSAGE, customConnectionsAllowed } from "@/lib/config/custom-connections";
 import { governanceEnabled } from "@/lib/governance/config";
@@ -15,6 +17,19 @@ import {
   type VisibilityOptions,
   visibleConnectionById,
 } from "@/lib/governance/visible";
+import { AGENT_FIELDS, type AgentCredentialFields, agentCredentialRefusals } from "@/lib/db/credential-form-rules";
+import {
+  OWN_CONNECTION_NOT_FOUND_MESSAGE,
+  OWN_CONNECTIONS_UNREADABLE_MESSAGE,
+  ownAgentCredentialSentence,
+  ownAgentFieldNotTextSentence,
+  ownConnectionsRefusal,
+  ownSecretUnreadableSentence,
+} from "@/lib/own-connections/sentences";
+import { ownConnectionsStore } from "@/lib/own-connections/store";
+import { isOwnConnectionId, type OwnConnectionId, ownConnectionId, storedIdOf } from "@/lib/own-connections/vocabulary";
+import { ownConnectionsOwnerKey } from "@/lib/storage/owner-key";
+import type { OmittedSecret, SealedStorageProvider } from "@/lib/storage/types";
 
 export class SeedConnectionError extends Error {
   constructor(
@@ -25,6 +40,18 @@ export class SeedConnectionError extends Error {
   ) {
     super(message);
     this.name = "SeedConnectionError";
+  }
+}
+
+/**
+ * A user's own stored connections could not be read (#3632): answered 503 as every other unreadable store is, and kept
+ * apart from a connection that does not resolve, since the connection may still be stored. A run that meets it records
+ * `internal`, whose sentence sends the reader to the server log where the read wrote the cause.
+ */
+export class OwnConnectionsUnreadableError extends SeedConnectionError {
+  constructor() {
+    super(OWN_CONNECTIONS_UNREADABLE_MESSAGE, 503);
+    this.name = "OwnConnectionsUnreadableError";
   }
 }
 
@@ -59,20 +86,20 @@ async function visibleSeedConnection(session: Principal, seedId: string, options
  * The audit line of a uniform miss, under governance or the Kubernetes access review, which is the only record of one:
  * the 404 it answers is the same for every miss.
  *
- * METERED on the `anon` bucket and keyed on the username, as `auditRoleDenial` in src/lib/api/require-session.ts is
+ * METERED on the `anon` bucket and keyed on the session's principal, as `auditRoleDenial` in src/lib/api/require-session.ts is
  * and for its reason: a signed-in session can probe ids in a loop, and every line would fill a container log volume
  * and push real events out of the ring the admin UI reads. The refusal is unconditional; only its record is bounded.
  * Isolated in its own try/catch, so a broken audit sink never turns the decided 404 into a 500.
  */
-function auditUniformMiss(seedId: string, username: string, target: string): void {
-  const notice = consumeRateLimit("anon", username);
+function auditUniformMiss(seedId: string, session: Principal, target: string): void {
+  const notice = consumeRateLimit("anon", sessionPrincipal(session));
   if (!notice.allowed && !notice.tripped) return;
   try {
     emitAuditEvent({
       type: "permission_denied",
       action: "denied",
       target,
-      user: username,
+      user: session.username,
       result: "failure",
       reason: "connection_not_granted",
       connectionName: seedId,
@@ -92,7 +119,7 @@ export interface ResolvedConnection {
 }
 
 /**
- * The id a request names: its `connectionId`, else the `seed:` id its inline record claims, else nothing.
+ * The id a request names: its `connectionId`, else the `seed:` or `own:` id its inline record claims, else nothing.
  *
  * THE `seed:` NAMESPACE IS THE OPERATOR'S, AND A CALLER MAY NOT CLAIM INTO IT (GHSA-3wh2-8x78-jfw4 root cause 2).
  *
@@ -103,7 +130,10 @@ export interface ResolvedConnection {
  * from the operator's config, exactly as if it had arrived as `connectionId`, and the caller's own copy of the record
  * is discarded.
  *
- * An id outside the namespace is a user's own saved connection and stays untouched: those carry the caller's own
+ * The `own:` namespace, a user's own stored connection (#3632), is claimed the same way: it is resolved from the
+ * caller's own store row and the caller's copy is discarded, so a record that claims one is never opened as sent.
+ *
+ * An id outside both namespaces is a user's own saved connection and stays untouched: those carry the caller's own
  * credentials and are not what the role filter is about.
  *
  * @throws {SeedConnectionError} 400 when the `connectionId` or the inline record's id is present and not a non-empty
@@ -120,8 +150,10 @@ function requestedConnectionId({ connection, connectionId }: ConnectionBody): st
   if (connection?.id != null && typeof connection.id !== "string") {
     throw new SeedConnectionError("Invalid connection ID format", 400);
   }
-  const claimedSeedId = connection?.id?.startsWith("seed:") ? connection.id : undefined;
-  return connectionId ?? claimedSeedId;
+  // A null id claims nothing: it stays on the inline path, where a route refuses the missing id itself (#1539).
+  const id = connection?.id;
+  const claimedId = typeof id === "string" && (id.startsWith("seed:") || isOwnConnectionId(id)) ? id : undefined;
+  return connectionId ?? claimedId;
 }
 
 /**
@@ -181,9 +213,9 @@ function refuseReadRoots(connection: DatabaseConnection): void {
  * (`connection.operatorOnlyFields` of `engine`, the record its type names): a field only the operator's seed file or an
  * embedder's own code sets, such as a host path field. The first such field the connection sets in
  * declaration order is refused by name, `null` and an empty string included, in core's one sentence. A connection of
- * another engine is not refused for the name: no provider of that engine is handed it (`providerFields` in
- * src/lib/db/provider-connection.ts reads the engine's own rows), and no host file is admitted for it, since the
- * admission reads the connection's own engine's grant.
+ * another engine is not refused for the name: no package session of that engine is handed it, since a package's open
+ * context carries only the fields its own engine declares, and no host file is admitted for it, since the admission
+ * reads the connection's own engine's grant.
  *
  * @throws {SeedConnectionError} 400 naming the first field the engine declares with no dialog that the connection sets.
  */
@@ -244,8 +276,127 @@ function resolveInlineConnection(connection: DatabaseConnection, session: Princi
   refuseReadRoots(connection);
   const engine = inlineEngineRecord(connection);
   refuseOperatorOnlyFields(connection, engine);
-  // `managed` is the operator's grant (BigQuery and Firestore read it to use server credentials).
+  // `managed` is the operator's grant (an engine that reads it uses server credentials).
   return { connection: { ...connection, managed: false }, engine };
+}
+
+/** One read of a principal's own stored connections: the records, and every secret the read left out of one. */
+export interface OwnConnectionsRead {
+  readonly records: readonly DatabaseConnection[];
+  readonly omitted: readonly OmittedSecret[];
+}
+
+/**
+ * One read of the principal's own `connections` row, under the key `ownConnectionsOwnerKey` derives from the verified
+ * principal alone, never from the request; null when the principal has no owner key here. Called only after the
+ * feature's availability passed (`ownConnectionsStore`). A key the principal may not have at all (a local username in
+ * the subjects' namespace, a session without a subject outside local sign-in) throws as it does on the storage routes.
+ *
+ * @throws {OwnConnectionsUnreadableError} 503 when the store cannot be read, after an error line that carries the cause.
+ */
+export async function readOwnConnections(
+  session: Principal,
+  store: SealedStorageProvider,
+): Promise<OwnConnectionsRead | null> {
+  const owner = ownConnectionsOwnerKey(session);
+  if (owner === null) return null;
+  try {
+    const { connections, omitted } = await store.readConnections(owner);
+    return { records: connections, omitted };
+  } catch (error) {
+    logger.error("A user's stored connections could not be read", error, { route: "seed/resolve-connection" });
+    throw new OwnConnectionsUnreadableError();
+  }
+}
+
+/**
+ * The members a stored record may carry that only the operator's seed file grants, dropped from a user's own
+ * connection, so a hand-written store row carries no operator trust. `mcp`, the owner's own tick, stays.
+ */
+const OPERATOR_MEMBERS = ["roles", "seedId", "literal", "kubernetesSecret", "sharedWithNonAdminRoles", "access"];
+
+/**
+ * A stored record as a user's own connection: under its `own:` id, without the members only the operator grants and
+ * with `managed: false`. The MCP listing gives a record that fails `checkOwnConnection` this shape too, so a refused
+ * record carries no operator trust either.
+ */
+export function ownConnectionOf(record: DatabaseConnection): EngineConnection {
+  const connection: Record<string, unknown> = { ...record, id: ownConnectionId(record.id), managed: false };
+  for (const member of OPERATOR_MEMBERS) delete connection[member];
+  return connection as unknown as EngineConnection;
+}
+
+/**
+ * One record of a read, checked as a stored connection: the read roots, the record and its engine and the fields that
+ * engine declares with no dialog, by the functions `resolveInlineConnection` calls; then any secret the read could not
+ * open, since the connection is never opened with a field missing; then each agent credential field, which is text
+ * where present, and the agent credential under the engine's form, worded for its owner. The result carries the record
+ * under its `own:` id, without the members only the operator grants and with `managed: false`, and resolves no
+ * reference: a stored value is the text its owner typed.
+ *
+ * @throws {SeedConnectionError} The refusal of the first rule the record breaks: 400 for the read roots, the record, a
+ * field only the operator sets, an agent credential field that is not text or the agent credential; 409 for a secret
+ * that did not open.
+ * @throws {UnknownProviderError} From `inlineEngineRecord`.
+ * @throws {ProviderUnavailableError} From `inlineEngineRecord`.
+ */
+export function checkOwnConnection(record: DatabaseConnection, read: OwnConnectionsRead): ResolvedConnection {
+  refuseReadRoots(record);
+  const engine = inlineEngineRecord(record);
+  refuseOperatorOnlyFields(record, engine);
+  // The agent credential's form is judged on a record whose secrets all opened: an agent password the read left out is
+  // a secret to enter again, never half of a pair to clear.
+  const unopened = read.omitted.filter((entry) => entry.id === record.id).map((entry) => entry.path);
+  if (unopened.length > 0) throw new SeedConnectionError(ownSecretUnreadableSentence(unopened), 409);
+  for (const field of AGENT_FIELDS) {
+    const value: unknown = record[field];
+    if (value !== undefined && typeof value !== "string") {
+      throw new SeedConnectionError(
+        ownAgentFieldNotTextSentence(field, engine.grants.agentCredential?.form ?? null),
+        400,
+      );
+    }
+  }
+  const [credential] = agentCredentialRefusals(
+    record as unknown as AgentCredentialFields,
+    { credential: engine.grants.agentCredential, connection: () => engine.connection },
+    () => false,
+  );
+  if (credential !== undefined) {
+    const separate = engine.connection.fields.filter((field) => field !== "connectionString");
+    throw new SeedConnectionError(
+      ownAgentCredentialSentence(credential, engine.displayName, separate, engine.grants.agentCredential?.form ?? null),
+      400,
+    );
+  }
+  return { connection: ownConnectionOf(record), engine };
+}
+
+/**
+ * The caller's own stored connection an `own:` id names (#3632): malformed ids first, as any malformed id is refused,
+ * then the feature's availability, then one read of the caller's own row and the record, among its object elements,
+ * whose `id` is the stored id, checked by `checkOwnConnection`. No other owner's row is read, so a miss names no one,
+ * and the admin role reaches nothing more than any other.
+ *
+ * @throws {SeedConnectionError} 400 for an empty stored id or one in the `seed:` namespace, which is an editable seed
+ * copy and never a user connection; 403 OWN_CONNECTIONS_UNAVAILABLE naming every unmet condition; 503 when the store
+ * cannot be read; 404 CONNECTION_NOT_FOUND when the caller has no such record; the refusals of `checkOwnConnection`.
+ */
+async function resolveOwnConnection(effectiveId: OwnConnectionId, session: Principal): Promise<ResolvedConnection> {
+  const storedId = storedIdOf(effectiveId);
+  if (storedId === "" || storedId.startsWith("seed:")) {
+    throw new SeedConnectionError("Invalid connection ID format", 400);
+  }
+  const opened = await ownConnectionsStore();
+  if ("unmet" in opened) {
+    throw new SeedConnectionError(ownConnectionsRefusal(opened.unmet), 403, ApiErrorCode.OWN_CONNECTIONS_UNAVAILABLE);
+  }
+  const read = await readOwnConnections(session, opened.store);
+  const record = read?.records.find((stored: unknown) => isRecord(stored) && stored.id === storedId);
+  if (read == null || record === undefined) {
+    throw new SeedConnectionError(OWN_CONNECTION_NOT_FOUND_MESSAGE, 404, ApiErrorCode.CONNECTION_NOT_FOUND);
+  }
+  return checkOwnConnection(record, read);
 }
 
 /**
@@ -262,7 +413,7 @@ function resolveInlineConnection(connection: DatabaseConnection, session: Princi
  */
 async function seedMissRefusal(seedId: string, session: Principal): Promise<SeedConnectionError> {
   if (governanceEnabled() || accessReviewEnabled()) {
-    auditUniformMiss(seedId, session.username, governanceEnabled() ? GOVERNED_MISS_TARGET : REVIEWED_MISS_TARGET);
+    auditUniformMiss(seedId, session, governanceEnabled() ? GOVERNED_MISS_TARGET : REVIEWED_MISS_TARGET);
     return new SeedConnectionError(CONNECTION_NOT_FOUND_MESSAGE, 404, ApiErrorCode.CONNECTION_NOT_FOUND);
   }
   const exists = await getSeedConnectionByIdUnfiltered(seedId);
@@ -338,10 +489,10 @@ async function resolveSeedConnection(
 }
 
 /**
- * The connection a request names, resolved under `session`: an inline record of the caller's own, or the operator's
- * `seed:` entry, after the access decision and with its Vault references read, with the server catalog's record of its
- * engine. It is the one resolve of every request that names a connection (docs/providers/CONTRACT.md, clause C-107).
- * What it returns carries the type of an engine the server catalog serves, a legacy engine's or a provider package's,
+ * The connection a request names, resolved under `session`: an inline record of the caller's own, the caller's own
+ * stored connection an `own:` id names, or the operator's `seed:` entry, after the access decision and with its Vault
+ * references read, with the server catalog's record of its engine. It is the one resolve of every request that names a connection.
+ * What it returns carries the type of an engine the server catalog serves,
  * since the inline and the seed resolve both read the type through `servedEngineRecord` (src/lib/db/server-catalog.ts)
  * and refuse every other value (FND-1), so a caller reads what the record offers, never who serves it, without a check
  * of its own.
@@ -362,6 +513,7 @@ export async function resolveServedConnection(
   const { connection } = body;
   const effectiveId = requestedConnectionId(body);
   if (connection && !effectiveId) return resolveInlineConnection(connection, session);
+  if (effectiveId && isOwnConnectionId(effectiveId)) return resolveOwnConnection(effectiveId, session);
   if (effectiveId) return resolveSeedConnection(effectiveId, session, options);
   throw new SeedConnectionError("Either connection or connectionId is required", 400);
 }

@@ -372,7 +372,7 @@ describe("the plan token", () => {
   });
 
   test("fifteen minutes and one second is too late; fourteen fifty-nine is not", async () => {
-    // The clock is INJECTED, the way drive-token.ts already takes one, so a lifetime is asserted
+    // The clock is INJECTED, so a lifetime is asserted
     // rather than waited out.
     const subject = plan();
     const minted = Date.parse("2026-09-13T12:00:00.000Z");
@@ -478,15 +478,18 @@ describe("the plan token", () => {
   test("a token names the session that built the plan, and another session's is refused with its own sentence", async () => {
     const subject = plan();
     const idpSubject = crypto.randomUUID();
-    const builder: PlanSealSession = { username: "ada", idpSubject };
+    const idpIssuer = "https://idp.example.test";
+    const builder: PlanSealSession = { username: "ada", idpSubject, idpIssuer };
     const token = await mintPlanToken(subject, { session: builder });
     const expected = (session: PlanSealSession) => ({ fingerprint: FINGERPRINT, session, preimage: "none" }) as const;
     expect(await verifyPlanToken(token, subject, expected(builder))).toEqual({ valid: true });
     const refused = { valid: false, reason: "this preview was built in another Studio session" };
-    // Another username, the same username under another identity provider subject, and the same username with none.
+    // Another username, the same username under another identity provider subject, the same subject of another
+    // provider, and the same username with none.
     const others: PlanSealSession[] = [
-      { username: "bob", idpSubject },
-      { username: "ada", idpSubject: crypto.randomUUID() },
+      { username: "bob", idpSubject, idpIssuer },
+      { username: "ada", idpSubject: crypto.randomUUID(), idpIssuer },
+      { username: "ada", idpSubject, idpIssuer: "https://other.example.test" },
       { username: "ada" },
     ];
     const verdicts = await Promise.all(others.map((other) => verifyPlanToken(token, subject, expected(other))));
@@ -494,7 +497,7 @@ describe("the plan token", () => {
     // A session with no identity provider subject seals none, and one that has a subject does not verify it.
     const plain = await mintPlanToken(subject, SEAL);
     expect(await verifyPlanToken(plain, subject, expected(SESSION))).toEqual({ valid: true });
-    expect(await verifyPlanToken(plain, subject, expected({ ...SESSION, idpSubject }))).toEqual(refused);
+    expect(await verifyPlanToken(plain, subject, expected({ ...SESSION, idpSubject, idpIssuer }))).toEqual(refused);
   });
 
   test("a token sealing a preimage digest verifies only with that claim", async () => {

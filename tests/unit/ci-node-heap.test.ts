@@ -2,18 +2,22 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { posixShell, testIf } from "../helpers/posix-tools";
 
-// tsconfig.json includes every TypeScript file in the repository, tests among them, and checking that program peaks
-// within tens of MB of Node's default heap of about 4 GB on a GitHub runner: a pull request that added 0.3% more types
-// ran out of memory in `tsc --noEmit` and, in another run, in `next build`, whose type check is the same program,
-// while main still passed. The release payload build raised its heap for the same reason in #1535
-// (scripts/build-standalone-payload.sh). So every step of every workflow that runs that check, through
-// `bun run typecheck`, `bun run build` or a Playwright run whose first web server builds, carries the same raise, and a
-// new such step without it fails here instead of on a pull request, an image build or a release that happens to tip
-// the limit: the image workflow's type check ran out of memory on main once ci.yml's had been raised alone.
-
-const HEAP = "--max-old-space-size=6144";
+// The app's type check and build run on Node's default heap, and a workflow step or a script that sets a heap fails
+// here: a raise is a measured decision, and this comment is where its measurement lives.
+//
+// Under TypeScript 6 the type check ran inside Node.js. Checking tsconfig.json's program peaked within tens of MB of
+// Node's default heap of about 4 GB on a GitHub runner, so every step that ran it, through `bun run typecheck`,
+// `bun run build` or a Playwright run whose first web server builds, carried a raise; on 2026-12-08 a pull request that
+// added 0.3% more types outgrew 6 GB (each last full collection keeping about 6,090 MiB live of 6,144), and the raise
+// became 8 GB. The release payload build raised its heap for the same reason in #1535: the 0.18.0 tag stopped on
+// macos-14 and macos-15-intel with "JavaScript heap out of memory" at about 2 GB.
+//
+// TypeScript 7's `tsc` is a native program, and `next build` runs it for its own type check (Next.js's
+// `experimental.useTypeScriptCli`): checking the whole tree cold peaked at 3.35 GB of its own memory on 2026-12-12,
+// which no Node heap option bounds. The build's own Node.js processes, measured the same day from a cold `.next`,
+// completed `next build` under `--max-old-space-size` of 768, 1024 and 1536 MiB, below the 2 GB that stopped the
+// smaller release runners. So nothing sets a heap.
 
 interface Step {
   readonly name?: string;
@@ -30,59 +34,49 @@ interface Workflow {
 
 const WORKFLOWS = join(import.meta.dir, "../../.github/workflows");
 
-/** Whether a command type-checks the whole tree: `tsc` through `typecheck`, or `next build`, alone or in Playwright. */
-const typeChecksTheTree = (run: string): boolean =>
-  /\bbun run (typecheck|build)\b(?!:)/.test(run) ||
-  /\bplaywright test\b/.test(run) ||
-  /\btest:e2e:base-path\b/.test(run);
+/** Whether a command builds the app: `next build`, alone or in Playwright. */
+const buildsTheApp = (run: string): boolean =>
+  /\bbun run build\b(?!:)/.test(run) || /\bplaywright test\b/.test(run) || /\btest:e2e:base-path\b/.test(run);
 
-/** Each such step of every workflow, with the NODE_OPTIONS it runs under: its own, else its job's, else the workflow's. */
-const guarded = readdirSync(WORKFLOWS)
-  .filter((file) => /\.ya?ml$/.test(file))
-  .sort()
-  .flatMap((file) => {
-    const workflow = parse(readFileSync(join(WORKFLOWS, file), "utf8")) as Workflow;
-    return Object.entries(workflow.jobs ?? {}).flatMap(([job, { env, steps = [] }]) =>
-      steps
-        .filter((step) => typeChecksTheTree(step.run ?? ""))
-        .map((step) => ({
-          where: `${file} ${job}: ${step.name}`,
-          nodeOptions: String(step.env?.NODE_OPTIONS ?? env?.NODE_OPTIONS ?? workflow.env?.NODE_OPTIONS ?? ""),
-        })),
+/** Each step of every workflow `matches` picks, with the NODE_OPTIONS it runs under: its own, else its job's, else the workflow's. */
+const stepsWhere = (matches: (run: string) => boolean) =>
+  readdirSync(WORKFLOWS)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .sort()
+    .flatMap((file) => {
+      const workflow = parse(readFileSync(join(WORKFLOWS, file), "utf8")) as Workflow;
+      return Object.entries(workflow.jobs ?? {}).flatMap(([job, { env, steps = [] }]) =>
+        steps
+          .filter((step) => matches(step.run ?? ""))
+          .map((step) => ({
+            where: `${file} ${job}: ${step.name}`,
+            nodeOptions: String(step.env?.NODE_OPTIONS ?? env?.NODE_OPTIONS ?? workflow.env?.NODE_OPTIONS ?? ""),
+          })),
+      );
+    });
+
+const builds = stepsWhere(buildsTheApp);
+const typeChecks = stepsWhere((run) => /\bbun run typecheck\b/.test(run));
+
+describe("no CI step that builds the app or runs the type check sets a Node heap", () => {
+  test("finds the builds and type checks of every workflow, so the check below cannot pass empty", () => {
+    expect(builds.map(({ where }) => where)).toEqual(
+      expect.arrayContaining(["ci.yml lint-and-build: Build project", "npm-publish.yml validate: Build"]),
     );
-  });
-
-describe("every CI step that type-checks the whole tree runs Node with a 6 GB heap", () => {
-  test("finds the type checks and the builds of every workflow, so the check below cannot pass empty", () => {
-    expect(guarded.map(({ where }) => where)).toEqual(
+    expect(typeChecks.map(({ where }) => where)).toEqual(
       expect.arrayContaining([
         "ci.yml lint-and-build: Run TypeScript type check",
-        "ci.yml lint-and-build: Build project",
         "docker-build-push.yml prepare: Run TypeScript type check",
         "npm-publish.yml validate: Typecheck",
-        "npm-publish.yml validate: Build",
       ]),
     );
   });
 
-  test("each of them sets NODE_OPTIONS to the raised heap", () => {
-    const missing = guarded.filter(({ nodeOptions }) => !nodeOptions.includes(HEAP)).map(({ where }) => where);
-    expect(missing).toEqual([]);
+  test("none of them sets --max-old-space-size", () => {
+    const raised = [...builds, ...typeChecks].filter(({ nodeOptions }) => nodeOptions.includes("--max-old-space-size"));
+    expect(raised.map(({ where }) => where)).toEqual([]);
   });
 });
-
-// The same check outgrows the default heap on a workstation too, whenever it runs cold: a fresh clone or worktree, or
-// a change that invalidates most of tsconfig.tsbuildinfo, aborted `tsc --noEmit` at about 4.07 GB against a 4288 MiB
-// default, while the warm incremental run that follows passes and makes the first failure look flaky. So the scripts
-// raise the heap themselves, through NODE_OPTIONS because `next build` type-checks in a worker that takes its heap from
-// NODE_OPTIONS (node_modules/next/dist/lib/worker.js), with the caller's own NODE_OPTIONS after it so a caller can still
-// choose a larger heap. `bun run` runs scripts in the system shell on POSIX and in Bun's own shell on Windows, the
-// documented default of Bun's `run.shell` setting, which this repo's bunfig.toml does not change, so the prefix is
-// proven in both.
-// ESLint's type-aware layer builds the same program through typescript-eslint's projectService (eslint.config.mjs), so
-// `eslint .` peaks near the same limit: 3,905 MiB of used heap against the 4288 MiB default on a whole-tree run
-// (measured 2026-12-03 on node v24.22.1), and it ran out of memory on two pull requests' GitHub runs that day. The lint
-// script raises ESLint's heap the same way.
 
 const SCRIPTS = (
   JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8")) as {
@@ -90,64 +84,7 @@ const SCRIPTS = (
   }
 ).scripts;
 
-/** The NODE_OPTIONS assignment that prefixes `command` inside a package.json script, or "" when there is none. */
-const heapPrefix = (script: string, command: string): string =>
-  new RegExp(`(NODE_OPTIONS="[^"]*") ${command}`).exec(script)?.[1] ?? "";
-
-const LOCAL = [
-  { script: "typecheck", command: "tsc --noEmit" },
-  { script: "build", command: "next build" },
-  { script: "lint", command: "eslint" },
-] as const;
-
-const PRINT_HEAP_MIB = `node -p "Math.round(v8.getHeapStatistics().heap_size_limit / 2 ** 20)"`;
-
-/** The process environment without NODE_OPTIONS, plus `nodeOptions` when given. */
-const envWith = (nodeOptions?: string): Record<string, string> => {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-  delete env.NODE_OPTIONS;
-  return nodeOptions === undefined ? env : { ...env, NODE_OPTIONS: nodeOptions };
-};
-
-const heapUnderBunShell = async (command: string, env: Record<string, string>): Promise<number> =>
-  Number((await Bun.$`${{ raw: command }}`.env(env).quiet().text()).trim());
-
-// On Windows `bun run` never hands a script to sh, and a bare `sh` is not on a PowerShell PATH there
-// (tests/helpers/posix-tools.ts), so the system-shell leg runs only where it is the shell scripts run in.
-const SYSTEM_SHELL = process.platform === "win32" ? null : posixShell("sh");
-const MISSING_SYSTEM_SHELL: string | null =
-  process.platform === "win32"
-    ? "system shell: on Windows `bun run` runs scripts in Bun's own shell, which the other leg covers"
-    : SYSTEM_SHELL === null
-      ? "no POSIX sh on PATH"
-      : null;
-
-const heapUnderSystemShell = (command: string, env: Record<string, string>): number => {
-  const run = Bun.spawnSync([SYSTEM_SHELL ?? "sh", "-c", command], { env, stdout: "pipe", stderr: "pipe" });
-  expect(run.stderr.toString()).toBe("");
-  return Number(run.stdout.toString().trim());
-};
-
-describe("the typecheck, build and lint scripts raise the heap themselves, so a cold local run does not need CI's env", () => {
-  for (const { script, command } of LOCAL) {
-    test(`${script} runs \`${command}\` with the raised heap first and the caller's NODE_OPTIONS after it`, () => {
-      expect(heapPrefix(SCRIPTS[script] ?? "", command)).toBe(`NODE_OPTIONS="${HEAP} $NODE_OPTIONS"`);
-    });
-
-    const probe = `${heapPrefix(SCRIPTS[script] ?? "", command)} ${PRINT_HEAP_MIB}`;
-
-    test(`${script}'s prefix gives Node the raised heap under Bun's shell`, async () => {
-      expect(await heapUnderBunShell(probe, envWith())).toBeGreaterThanOrEqual(6144);
-      expect(await heapUnderBunShell(probe, envWith("--max-old-space-size=8192"))).toBeGreaterThanOrEqual(8192);
-      expect(await heapUnderBunShell(probe, envWith("--max-old-space-size=8192"))).toBeLessThan(8192 + 1024);
-    });
-
-    testIf(MISSING_SYSTEM_SHELL, `${script}'s prefix gives Node the raised heap under the system shell`, () => {
-      expect(heapUnderSystemShell(probe, envWith())).toBeGreaterThanOrEqual(6144);
-      expect(heapUnderSystemShell(probe, envWith("--max-old-space-size=8192"))).toBeGreaterThanOrEqual(8192);
-      expect(heapUnderSystemShell(probe, envWith("--max-old-space-size=8192"))).toBeLessThan(8192 + 1024);
-    });
-  }
+test("the build and typecheck scripts set no Node heap", () => {
+  expect(SCRIPTS.build).toBe("node scripts/copy-monaco.mjs && next build");
+  expect(SCRIPTS.typecheck).toBe("tsc --noEmit");
 });

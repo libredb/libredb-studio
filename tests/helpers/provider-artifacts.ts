@@ -68,7 +68,7 @@ export function writeArtifact(providers: string, pkg: FixturePackage): string {
 
 /**
  * The lock entry of a package as its artifact stands now: its import record scanned by the lock command's scanner, its
- * digest computed by Studio's own walk. It does not judge the runtime loads the scanner finds (C-114): the lock command
+ * digest computed by Studio's own walk. It does not judge the runtime loads the scanner finds: the lock command
  * refuses them (`artifactEntry` in scripts/providers-lock.ts), and a test plants a lock directly.
  */
 export function lockEntryOf(providers: string, pkg: FixturePackage): LockEntry {

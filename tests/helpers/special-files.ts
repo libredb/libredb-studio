@@ -80,33 +80,3 @@ export async function runInChild(body: string, hardLimitMs = CHILD_HARD_TIMEOUT_
     rmSync(dir, { recursive: true, force: true });
   }
 }
-
-/** Studio's provider-files module, which admits a local-file connection's file as the provider factory does. */
-const PROVIDER_FILES_MODULE = join(import.meta.dir, "..", "..", "src", "lib", "db", "provider-files.ts");
-
-/**
- * Construct the provider `exportName` of the module at `modulePath` on `config`, admitted as Studio's
- * provider factory admits it (`admittedFileConnection`, FND-2 slice 3), connect it in a child, and
- * report the error's class and message, or that it connected.
- */
-export function connectInChild(
-  modulePath: string,
-  exportName: string,
-  config: Record<string, unknown>,
-  execution: Record<string, unknown> = {},
-): Promise<ChildOutcome> {
-  return runInChild(
-    [
-      `const { ${exportName}: Provider } = await import(${JSON.stringify(modulePath)});`,
-      `const { admittedFileConnection } = await import(${JSON.stringify(PROVIDER_FILES_MODULE)});`,
-      `const provider = new Provider(admittedFileConnection(${JSON.stringify(config)}), {}, ${JSON.stringify(execution)});`,
-      "try {",
-      "  await provider.connect();",
-      "  await provider.disconnect();",
-      "  report({ connected: true });",
-      "} catch (error) {",
-      "  report({ connected: false, error: error.constructor.name, message: error.message });",
-      "}",
-    ].join("\n"),
-  );
-}

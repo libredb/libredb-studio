@@ -9,42 +9,40 @@
  * - `sqlState`: the five-character SQLSTATE the driver reported, when it reported one (`DatabaseError.sqlstate`).
  * - `engineCode`: an engine's own error code, which only a provider package's error carries, through its record below.
  * - `outcome`: `not-sent` when the statement never reached the database, because Studio refused it before sending
- *   it, the provider's connect failed, the provider's checkout of a connection or session before the send failed
- *   (`checkoutPhase`), or the provider found a held transaction's session already ended before sending
+ *   it, the provider's connect failed, or the provider found a held transaction's session already ended before sending
  *   (`TransactionLostError` raised with `beforeSend`); `unknown` otherwise, since the statement may have run.
  * - `sessionState`: whether the session is in a transaction. Defined and read here; no error carries one yet.
  *
  * The record holds no text of the error: no message, detail, statement or identifier. The full record is built only
  * by `errorRecord` in src/lib/db/operations/provider-text.ts, which applies the core scrub first, so its string
  * fields are never a credential of the connection; a withheld error's record keeps its kind, code and outcome and
- * leaves out its SQLSTATE and engine code. `readErrorRecord` reads one from the wire and refuses anything
- * else by naming the field, never its value.
+ * leaves out its SQLSTATE and engine code.
  *
- * A provider package raises a kind as data (docs/providers/CONTRACT.md, clause E-9): the `Error` that the SDK's
+ * A provider package raises a kind as data: the `Error` that the SDK's
  * `providerError` returns, carrying a record under `PROVIDER_ERROR_KEY`. `errorKind` reads Studio's classes only, so
  * such a value is `internal` to it; `packageErrorKind` reads the record, and only the one answer of a package's failure
  * (`packageFailureAnswer` in src/lib/api/package-errors.ts) calls it.
  *
  * The record's fields, their vocabularies and patterns are the provider contract's (`@libredb/provider-sdk/errors`,
- * docs/providers/CONTRACT.md, Errors); this module is core's reading of Studio's error classes into a record, with
- * Studio's own code vocabulary.
+ * the contract's section "9. Errors", https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/CONTRACT.md); this module is core's reading of Studio's error classes into a
+ * record, with Studio's own code vocabulary.
  *
  * Free of Node-only globals and of server-only imports, so every bundle that carries `./errors` can carry it.
  */
 import {
   type ErrorRecord as ContractErrorRecord,
   ENGINE_CODE_PATTERN,
-  ERROR_KINDS,
   type ErrorKind,
-  EXECUTE_OUTCOMES,
   type ExecuteOutcome,
+  isFixStatement,
+  isStatementPosition,
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
+  PROVIDER_ERROR_POSITION_KEY,
   PROVIDER_NOT_SENT_KINDS,
   PROVIDER_PROFILE_DENY_CODES,
   type ProviderErrorKind,
   type ProviderProfileDenyCode,
-  SESSION_STATES,
   SQLSTATE_PATTERN,
 } from "@libredb/provider-sdk/errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
@@ -107,12 +105,10 @@ const DENY_CODES: Readonly<Record<ExecutionProfileDenyCode, true>> = {
 
 export const EXECUTION_PROFILE_DENY_CODES = Object.keys(DENY_CODES) as readonly ExecutionProfileDenyCode[];
 
-const API_CODES: ReadonlySet<string> = new Set(Object.values(ApiErrorCode));
-
 /**
  * Each class's prototype and its kind. A kind is found by walking the thrown value's prototype chain to the first
  * prototype here, so the order of the entries does not matter, and no property of the error is read: a provider class
- * may have an own field of the same name and another meaning, as `TransportError`'s `kind` has.
+ * may have an own field of the same name and another meaning.
  */
 const KIND_OF_PROTOTYPE: ReadonlyMap<object, ErrorKind> = new Map<object, ErrorKind>([
   [DatabaseError.prototype, "database"],
@@ -174,83 +170,8 @@ export function errorOutcome(error: unknown): ExecuteOutcome {
   return "unknown";
 }
 
-/** A value `readErrorRecord` refused. `field` names the field at fault; neither it nor the message holds its value. */
-export class ErrorRecordError extends Error {
-  constructor(
-    readonly field: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = "ErrorRecordError";
-    Object.setPrototypeOf(this, ErrorRecordError.prototype);
-  }
-}
-
-const RECORD_KEYS: ReadonlySet<string> = new Set(["kind", "code", "sqlState", "engineCode", "outcome", "sessionState"]);
-
 function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
   return typeof value === "string" && (values as readonly string[]).includes(value);
-}
-
-/** The optional string field `key` of `value`, refused when it is present and does not hold. */
-function optional<T extends string>(
-  value: Record<string, unknown>,
-  key: string,
-  holds: (field: unknown) => field is T,
-  what: string,
-): T | undefined {
-  if (!(key in value)) return undefined;
-  if (!holds(value[key])) throw new ErrorRecordError(key, `The error record's ${key} is not ${what}.`);
-  return value[key];
-}
-
-/**
- * The record a JSON value holds, read strictly: a value that is not an object, a missing `kind` or `code`, a field
- * outside its vocabulary or pattern, a code of the wrong family for its kind, or a key the record does not define is
- * refused with an `ErrorRecordError` naming the field.
- */
-export function readErrorRecord(value: unknown): ErrorRecord {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new ErrorRecordError("record", "An error record is a JSON object.");
-  }
-  const fields = value as Record<string, unknown>;
-  for (const key of Object.keys(fields)) {
-    if (!RECORD_KEYS.has(key)) throw new ErrorRecordError(key, "The error record has a field it does not define.");
-  }
-  const kind = fields.kind;
-  if (!isOneOf(ERROR_KINDS, kind)) throw new ErrorRecordError("kind", "The error record's kind is not an error kind.");
-  const code = fields.code;
-  const profile = PROFILE_KINDS.has(kind);
-  if (profile ? !isOneOf(EXECUTION_PROFILE_DENY_CODES, code) : !(typeof code === "string" && API_CODES.has(code))) {
-    throw new ErrorRecordError(
-      "code",
-      profile
-        ? "The error record's code is not an execution profile deny code, which its kind takes."
-        : "The error record's code is not an API error code, which its kind takes.",
-    );
-  }
-  const sqlState = optional(
-    fields,
-    "sqlState",
-    (field): field is string => typeof field === "string" && SQLSTATE_PATTERN.test(field),
-    "a SQLSTATE",
-  );
-  const engineCode = optional(
-    fields,
-    "engineCode",
-    (field): field is string => typeof field === "string" && ENGINE_CODE_PATTERN.test(field),
-    "an engine code",
-  );
-  const outcome = optional(fields, "outcome", (field) => isOneOf(EXECUTE_OUTCOMES, field), "an execute outcome");
-  const sessionState = optional(fields, "sessionState", (field) => isOneOf(SESSION_STATES, field), "a session state");
-  return {
-    kind,
-    code: code as ErrorRecordCode,
-    ...(sqlState === undefined ? {} : { sqlState }),
-    ...(engineCode === undefined ? {} : { engineCode }),
-    ...(outcome === undefined ? {} : { outcome }),
-    ...(sessionState === undefined ? {} : { sessionState }),
-  };
 }
 
 /** What `packageErrorKind` reads from a provider package's thrown record: its kind and the members it carries. */
@@ -261,10 +182,11 @@ export type PackageErrorKind =
       readonly engineCode?: string;
       readonly sqlState?: string;
       readonly reasonCode?: ProviderProfileDenyCode;
+      readonly fixStatement?: string;
     }
   | { readonly kind: "internal" };
 
-const PACKAGE_RECORD_KEYS = ["kind", "outcome", "engineCode", "sqlState", "reasonCode"] as const;
+const PACKAGE_RECORD_KEYS = ["kind", "outcome", "engineCode", "sqlState", "reasonCode", "fixStatement"] as const;
 
 const PACKAGE_RECORD_MEMBERS: ReadonlySet<PropertyKey> = new Set(PACKAGE_RECORD_KEYS);
 
@@ -277,13 +199,14 @@ function ownData(object: object, key: PropertyKey): { readonly value: unknown } 
 }
 
 /**
- * The kind a provider package's thrown value raises as data (docs/providers/CONTRACT.md, clause E-9): the record the
+ * The kind a provider package's thrown value raises as data: the record the
  * SDK's `providerError` put under `PROVIDER_ERROR_KEY`, read from own data properties only, so no getter of the package
  * runs. The value must be an `Error`, the brand an own data property, and the record a plain object whose own keys,
- * symbols included, are among `kind`, `outcome`, `engineCode`, `sqlState` and `reasonCode`, each an own data property:
- * `kind` one of `PROVIDER_ERROR_KINDS`, `outcome` absent or `not-sent` on a kind of `PROVIDER_NOT_SENT_KINDS`, the
- * engine code and the SQLSTATE matching their patterns, and `reasonCode` absent or one of `PROVIDER_PROFILE_DENY_CODES`
- * on kind `execution-profile`, so a deny code the SDK would refuse is never passed through. Anything else is
+ * symbols included, are among `kind`, `outcome`, `engineCode`, `sqlState`, `reasonCode` and `fixStatement`, each an
+ * own data property: `kind` one of `PROVIDER_ERROR_KINDS`, `outcome` absent or `not-sent` on a kind of
+ * `PROVIDER_NOT_SENT_KINDS`, the engine code and the SQLSTATE matching their patterns, `reasonCode` absent or one of
+ * `PROVIDER_PROFILE_DENY_CODES` on kind `execution-profile`, so a deny code the SDK would refuse is never passed
+ * through, and `fixStatement` absent or one the SDK's `isFixStatement` admits on kind `authentication`. Anything else is
  * `internal`, the reading of any value a package throws that is no such record. The record need not be frozen, since it
  * is read once here; a value whose reading throws, such as a revoked proxy, throws here as it does in `errorKind`.
  */
@@ -299,7 +222,7 @@ export function packageErrorKind(error: unknown): PackageErrorKind {
     Object.hasOwn(record, key) ? ownData(record, key) : { value: undefined },
   );
   if (members.some((member) => member === undefined)) return INTERNAL;
-  const [kind, outcome, engineCode, sqlState, reasonCode] = members.map((member) => member?.value);
+  const [kind, outcome, engineCode, sqlState, reasonCode, fixStatement] = members.map((member) => member?.value);
   if (!isOneOf(PROVIDER_ERROR_KINDS, kind)) return INTERNAL;
   if (outcome !== undefined && !(outcome === "not-sent" && isOneOf(PROVIDER_NOT_SENT_KINDS, kind))) return INTERNAL;
   if (engineCode !== undefined && !(typeof engineCode === "string" && ENGINE_CODE_PATTERN.test(engineCode))) {
@@ -309,11 +232,25 @@ export function packageErrorKind(error: unknown): PackageErrorKind {
   if (reasonCode !== undefined && !(kind === "execution-profile" && isOneOf(PROVIDER_PROFILE_DENY_CODES, reasonCode))) {
     return INTERNAL;
   }
+  if (fixStatement !== undefined && !(kind === "authentication" && isFixStatement(fixStatement))) return INTERNAL;
   return {
     kind,
     ...(outcome === undefined ? {} : { outcome: "not-sent" as const }),
     ...(engineCode === undefined ? {} : { engineCode: engineCode as string }),
     ...(sqlState === undefined ? {} : { sqlState: sqlState as string }),
     ...(reasonCode === undefined ? {} : { reasonCode: reasonCode as ProviderProfileDenyCode }),
+    ...(fixStatement === undefined ? {} : { fixStatement }),
   };
+}
+
+/**
+ * Where a provider package's `error` says the fault lies in the statement it was sent, from 1 in UTF-16 code units: the
+ * position it states under `PROVIDER_ERROR_POSITION_KEY`, read as `packageErrorKind` reads the record, from an own data
+ * property only. Undefined where it states none, or a value that is no whole number from 1, which costs the failure its
+ * position and never its kind. It counts in the statement as sent, so only the reader that holds the request's own text
+ * may answer it (`notePackageBound` in src/lib/api/package-errors.ts).
+ */
+export function packageErrorPosition(error: Error): number | undefined {
+  const position = ownData(error, PROVIDER_ERROR_POSITION_KEY)?.value;
+  return isStatementPosition(position) ? position : undefined;
 }

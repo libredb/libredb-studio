@@ -2,7 +2,13 @@ import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { bootstrapAuth, isBootstrapEnabled, resolveBootstrapPath } from "@/lib/auth-bootstrap";
+import {
+  authSecretOrigins,
+  bootstrapAuth,
+  forgetAuthSecretOrigins,
+  isBootstrapEnabled,
+  resolveBootstrapPath,
+} from "@/lib/auth-bootstrap";
 import { BOOTSTRAP_FILE_NAME, isReservedStoragePath } from "@/lib/data-dir";
 
 const ENV_KEYS = [
@@ -499,5 +505,66 @@ describe("auth-bootstrap bootstrapAuth()", () => {
     const stored = readStored();
     expect(stored.jwtSecret).toBe(winner.jwtSecret);
     expect(stored.adminPassword).toBe(process.env.ADMIN_PASSWORD!);
+  });
+});
+
+describe("auth-bootstrap authSecretOrigins() (#3539)", () => {
+  let orig: Record<string, string | undefined>;
+  let tmpDir: string;
+
+  beforeEach(() => {
+    orig = {};
+    for (const key of ENV_KEYS) {
+      orig[key] = process.env[key];
+      delete process.env[key];
+    }
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-origins-"));
+    process.env.STORAGE_SQLITE_PATH = path.join(tmpDir, "libredb-storage.db");
+    forgetAuthSecretOrigins();
+  });
+
+  afterEach(() => {
+    for (const key of ENV_KEYS) {
+      if (orig[key] === undefined) delete process.env[key];
+      else process.env[key] = orig[key];
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    forgetAuthSecretOrigins();
+  });
+
+  test("is null until bootstrapAuth runs, and kept on globalThis under a registered symbol once it has", () => {
+    expect(authSecretOrigins()).toBeNull();
+    process.env.JWT_SECRET = "x".repeat(40);
+    process.env.ADMIN_PASSWORD = "set-by-the-operator";
+    bootstrapAuth();
+    expect(authSecretOrigins()).toEqual({ jwtSecret: "environment", adminPassword: "environment" });
+    expect((globalThis as Record<symbol, unknown>)[Symbol.for("libredb-studio.auth-secret-origins")]).toEqual({
+      jwtSecret: "environment",
+      adminPassword: "environment",
+    });
+  });
+
+  test("a secret and a password the bootstrap filled are the bootstrap file's, generated or read back", () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      bootstrapAuth();
+      expect(authSecretOrigins()).toEqual({ jwtSecret: "bootstrap-file", adminPassword: "bootstrap-file" });
+      delete process.env.JWT_SECRET;
+      process.env.ADMIN_PASSWORD = "set-by-the-operator";
+      bootstrapAuth();
+      expect(authSecretOrigins()).toEqual({ jwtSecret: "bootstrap-file", adminPassword: "environment" });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  test("with the bootstrap off, or no password under OIDC, what is unset is absent", () => {
+    process.env.AUTH_BOOTSTRAP = "off";
+    bootstrapAuth();
+    expect(authSecretOrigins()).toEqual({ jwtSecret: "absent", adminPassword: "absent" });
+    delete process.env.AUTH_BOOTSTRAP;
+    process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+    bootstrapAuth();
+    expect(authSecretOrigins()).toEqual({ jwtSecret: "bootstrap-file", adminPassword: "absent" });
   });
 });

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE } from "@/lib/db/type-id-sentences";
 import { HELD_BACK } from "../../../src/backend/channel";
 import { engineForm } from "../../../src/backend/engine-catalog";
@@ -21,13 +18,16 @@ import {
 import { DECLARED_FIELD_NAME } from "../../../src/host/connections/secret-keys";
 import type { EngineForm, WireConnection } from "../../../src/protocol";
 import {
+  committedPackageCatalog,
   DECLARED_FIELD_GRANTS,
   declaresFields,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
+  publishedPackageCatalog,
 } from "../../fakes/package-catalog";
 import { MONGO, PG, SRV, wireMongo, wirePg } from "../../fakes/profiles";
 import { TEST_PASSWORD } from "../../fakes/credentials";
+import { sdkSchemaFile } from "../../fakes/sdk-files";
 
 const invalid = (raw: unknown) => readProfiles([raw])[0];
 const valid = (entry: unknown) => ({ kind: "valid", entry });
@@ -120,8 +120,13 @@ describe("readProfiles", () => {
   it("keeps every external type id, the ones the channel does not enable included (rule 5)", () => {
     const heldBack = Object.keys(HELD_BACK);
     assert.ok(heldBack.length > 0);
-    for (const type of heldBack) assert.ok((EXTERNAL_DATABASE_TYPES as readonly string[]).includes(type), type);
-    for (const type of EXTERNAL_DATABASE_TYPES) {
+    // Every engine is served by a provider package, so the served set is the published catalog's; Db2 and DuckDB, held
+    // back, are among its external engines.
+    const { engines } = publishedPackageCatalog();
+    for (const type of heldBack) assert.equal(engines.get(type)?.client.location, "external", type);
+    const external = [...engines.values()].filter(({ client }) => client.location === "external").map(({ id }) => id);
+    assert.ok(external.length > heldBack.length);
+    for (const type of external) {
       assert.deepEqual(invalid({ ...PG, type }), valid({ ...PG, type }), type);
     }
   });
@@ -292,7 +297,9 @@ describe("a connection of an engine that declares fields of its own", () => {
       { field: "viewNote", class: "public" },
       { field: "planNote", class: "secret" },
     ]);
-    assert.deepEqual(classesOf(engineForm(LEGACY_ENGINES.get("postgres") as EngineRecord)), []);
+    // PostgreSQL's form, served by its provider package, declares no field of its own.
+    const postgres = committedPackageCatalog("provider-postgres").engines.get("postgres") as EngineRecord;
+    assert.deepEqual(classesOf(engineForm(postgres)), []);
   });
 
   it("the split reads a declared field at its granted class", () => {
@@ -357,12 +364,56 @@ describe("a connection of an engine that declares fields of its own", () => {
   });
 
   it("checks a declared path by the SDK schema's form of a declared field name", () => {
-    const schema = JSON.parse(
-      readFileSync(
-        join(__dirname, "..", "..", "..", "..", "packages/provider-sdk/src/manifest/manifest.schema.json"),
-        "utf8",
-      ),
-    ) as { $defs: { declaredFieldName: { pattern: string } } };
+    const schema = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as {
+      $defs: { declaredFieldName: { pattern: string } };
+    };
     assert.equal(DECLARED_FIELD_NAME.source, schema.$defs.declaredFieldName.pattern);
+  });
+});
+
+/**
+ * The eleven connection field names one engine states (#3309): a profile the extension saved before the names left
+ * Studio's closed field vocabulary, MongoDB's authentication database readable in the setting and Elasticsearch's API
+ * key pair in SecretStorage, listed in secretFields, each engine served by its committed package.
+ */
+describe("a profile saved by an earlier version, of an engine that states a field alone", () => {
+  /** The form engines/list lists for `type`, served by its committed package. */
+  const formOf = (type: string): EngineForm =>
+    engineForm(committedPackageCatalog(`provider-${type}`).engines.get(type) as EngineRecord);
+
+  it("opens MongoDB's readable authentication database with the value saved", () => {
+    const authSource = `auth-${randomUUID()}`;
+    const entry = { ...MONGO, authSource } as ProfileEntry;
+    const form = formOf("mongodb");
+    assert.deepEqual(readProfiles([entry]), [valid(entry)]);
+    assert.equal(openRefusal(entry, form), undefined);
+    const wire = toWireConnection(entry, { connectionString: SRV }, classesOf(form)) as unknown as Record<
+      string,
+      unknown
+    >;
+    assert.equal(wire.authSource, authSource);
+    assert.deepEqual(toEntry(wire as unknown as WireConnection, classesOf(form)), {
+      entry,
+      secrets: { connectionString: SRV },
+    });
+  });
+
+  it("opens Elasticsearch's API key pair from secret storage with the values saved", () => {
+    const secrets = { apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() };
+    const entry = {
+      id: "es1",
+      name: "logs",
+      type: "elasticsearch",
+      host: "logs.internal",
+      port: 9200,
+      createdAt: "2026-12-02T09:00:00.000Z",
+      secretFields: ["apiKeyId", "apiKeySecret"],
+    } as ProfileEntry;
+    const form = formOf("elasticsearch");
+    assert.deepEqual(readProfiles([entry]), [valid(entry)]);
+    assert.equal(openRefusal(entry, form), undefined);
+    const wire = toWireConnection(entry, secrets, classesOf(form)) as unknown as Record<string, unknown>;
+    assert.deepEqual([wire.apiKeyId, wire.apiKeySecret], [secrets.apiKeyId, secrets.apiKeySecret]);
+    assert.deepEqual(toEntry(wire as unknown as WireConnection, classesOf(form)), { entry, secrets });
   });
 });

@@ -63,7 +63,7 @@
  * direction. Exactly three engines are the former (druid, mongodb, libredb). The third guard's
  * mirror is `noColumnKinds`: a provider with no column-bearing kind can never answer the column
  * set invariant 7's guard asks for, so its expectation says so, and the bulk read then holds every
- * listed kind to an empty answer instead; s3's provider is one.
+ * listed kind to an empty answer instead.
  *
  * Invariant 4 replaced an assertion that `name` equals the last path segment. That is no
  * longer true and must not be: `DatabaseObject.path` addresses, `DatabaseObject.name`
@@ -102,7 +102,6 @@ import type {
 } from "@/lib/db/types";
 import { sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
 import {
-  callerBoundTruncationReason,
   declaredKinds,
   enumerableKinds,
   findKind,
@@ -118,6 +117,11 @@ import {
 // certify a provider whose own reader disagrees with it about what one path is.
 import { pathKey } from "@/lib/db/object-path";
 
+/** The one sentence a provider reports a CALLER's bulk-read bound with (#789), naming the number that bit. */
+export function callerBoundTruncationReason(limit: number): string {
+  return `the bulk column read was bounded at ${limit} object${limit === 1 ? "" : "s"} by its caller`;
+}
+
 export interface ObjectSurfaceExpectation {
   readonly containers: readonly (readonly string[])[];
   /**
@@ -127,7 +131,7 @@ export interface ObjectSurfaceExpectation {
    * exception and the reason this exists: it publishes five schemas and the server orders
    * them by name, so `containers[0]` is `INFORMATION_SCHEMA` and the contract ran against
    * four system tables while the datasources sat in `druid`. The flat reading is scoped to
-   * `TABLE_SCHEMA = 'druid'` (`druid/introspect.ts`), so the two readings shared no name
+   * `TABLE_SCHEMA = 'druid'` (`libredb-studio-plugins/providers/druid/src/introspect.ts`), so the two readings shared no name
    * and the join was reported vacuous on a provider whose join is correct.
    *
    * It is not a way out of a red. Every PREFIX of the container named must be one
@@ -168,11 +172,8 @@ export interface ObjectSurfaceExpectation {
    * the ninth at zero certifies that ninth unread.
    *
    * A non-zero is deliberately NOT demanded instead, because legitimate zeros are already
-   * committed here, and the two suites that carry one are the list rather than a digit that
-   * goes stale: Trino counts `materialized_view` at 0, because the compose cluster configures
-   * no Iceberg catalog and only a Hive-metastore-backed one creates a materialized view on 476
-   * (`tests/integration/db/trino-provider.test.ts`), and Druid counts `lookup` and
-   * `system_table` at 0 (`tests/integration/db/druid-provider.test.ts`). So the bar is the
+   * committed here, and a suite that carries one is the list rather than a digit that
+   * goes stale. So the bar is the
    * repository's own grammar for an absence, the one `KindCount` already uses in its
    * `{ unavailable }` arm: an absence that says WHICH absence it is, in the engine's or the
    * fixture's own words.
@@ -185,8 +186,8 @@ export interface ObjectSurfaceExpectation {
    * views disabled" reads like a fact and is FALSE here, because the compose service rewrites
    * both into `cassandra.yaml` precisely so the fixture measures an engine and not a
    * configuration, and the committed expectation counts `materialized_view` at 1 and
-   * `function` at 4 (`tests/integration/db/cassandra-provider.test.ts`,
-   * `docs/providers/cassandra.md`). Check the fixture, then write the sentence.
+   * `function` at 4 (@libredb/provider-cassandra's `tests/integration/cassandra-provider.test.ts`).
+   * Check the fixture, then write the sentence.
    *
    * "not applicable", "n/a", "none" and "TODO" are verdicts rather than facts, and all four
    * are refused by name, as is a blank one. The helper also asks `listObjects` for the kind,
@@ -218,7 +219,7 @@ export interface ObjectSurfaceExpectation {
    * This provider declares `hasColumns` on NO kind, so invariant 7's vacuity guard, which wants a
    * listed kind answering a column set, can never be met. The mirror of `noAbstainingKinds`, stated
    * rather than silent for the same reason. A provider whose every listed kind answers `{ details: [] }`
-   * says so with this field; s3's, whose only listed kind, `bucket`, answers that, is one.
+   * says so with this field.
    * When set, the bulk read holds every listed kind to an empty answer with no truncation, unbounded
    * and with limit 1, and the field is refused by name when any kind the provider declares carries
    * `hasColumns`.
@@ -727,7 +728,7 @@ async function assertNoColumnRead(
  * mirrored in the libSQL fixture) and for the expression column of
  * `CREATE VIEW ... AS SELECT id, total * 2 AS doubled`; Cassandra answers it too, mapping a UDT
  * field whose position has no entry in `field_types` to `type: types[index] ?? ""`
- * (`sql/cassandra/objects.ts`). The renderer agrees: `TreeRow` gates the type slot on
+ * (@libredb/provider-cassandra's `src/objects.ts`). The renderer agrees: `TreeRow` gates the type slot on
  * `row.column.type !== ""` and draws an empty type as an honest blank. This arm refused all of
  * it until the #789 review, and reached no fixture only because each kind is probed at ONE
  * object: point `sampleObject` at `notes` and a CORRECT provider goes red, told to stop

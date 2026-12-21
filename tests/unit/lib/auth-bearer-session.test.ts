@@ -50,7 +50,9 @@ beforeEach(async () => {
   cookieWrites = [];
   requestHeaders = {};
   // A valid cookie session for someone else, so every case shows which credential decided.
-  cookieStore = { "auth-token": { value: await signJWT({ role: "admin", username: "cookie@example.test" }) } };
+  const identity = { idpSubject: "cookie-subject", idpIssuer: BEARER_ISSUER };
+  const token = await signJWT({ role: "admin", username: "cookie@example.test", ...identity });
+  cookieStore = { "auth-token": { value: token } };
 });
 
 afterEach(() => {
@@ -60,7 +62,7 @@ afterEach(() => {
   else process.env.GOVERNANCE_SOURCE = savedGovernance;
 });
 
-describe("getSession() and a bearer access token", () => {
+describe("control 1.11: getSession() and a bearer access token", () => {
   test("answers the access token's session, marked bearer, and touches no cookie", async () => {
     requestHeaders.authorization = `Bearer ${await signBearer()}`;
 
@@ -125,7 +127,7 @@ describe("getSession() and a bearer access token", () => {
   });
 });
 
-describe("getSession() and a bearer access token under governance", () => {
+describe("control 1.10: getSession() and a bearer access token under governance", () => {
   beforeEach(() => {
     process.env.GOVERNANCE_SOURCE = "postgres";
   });

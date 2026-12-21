@@ -64,7 +64,7 @@ async function expectNotLinked(identity: LaunchIdentity): Promise<void> {
   expect(error.message).toBe(NOT_LINKED);
 }
 
-describe("provisionLaunchAccount without a server store", () => {
+describe("control 1.9: provisionLaunchAccount without a server store", () => {
   const KEYS = ["NEXT_PUBLIC_AUTH_PROVIDER", "STORAGE_PROVIDER", "STORAGE_POSTGRES_URL"] as const;
   const saved: Record<string, string | undefined> = {};
 
@@ -105,7 +105,7 @@ describe("provisionLaunchAccount without a server store", () => {
   });
 });
 
-describe("provisionLaunchAccount in the server store", () => {
+describe("control 1.9: provisionLaunchAccount in the server store", () => {
   let fixture: StoreFixture;
 
   beforeEach(async () => {

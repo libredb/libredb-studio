@@ -2,7 +2,7 @@ import type { ExecuteRequest, TransactionAction, TransactionRequest } from "@lib
 import { CLEANUP_DEADLINE_MS, checkConsoleFacet } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import {
-  callContext,
+  withCallContext,
   type EditorQueryBody,
   EXECUTE_SLACK_MS,
   executeDeadlineFor,
@@ -10,7 +10,7 @@ import {
   executeViewsFor,
   hostPorts,
 } from "@/lib/api/editor-query";
-import { notePackageBound } from "@/lib/api/package-errors";
+import { notePackageBound, type RequestPosition } from "@/lib/api/package-errors";
 import { type ConsoleTarget, markedCall, type StatementForm } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { DatabaseError, markNotSent, StudioOffsetRefusal, waitedSeconds } from "@/lib/db/errors";
@@ -22,25 +22,25 @@ import type { ExecuteRecord, PageRecord, RefusedRecord, TransactionRecord } from
 import { hostCore } from "@/lib/provider-host/instance";
 
 /*
- * THE TRANSACTION ROUTE'S CALLS ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-48, C-58 and C-59).
+ * THE TRANSACTION ROUTE'S CALLS ON THE PROVIDER HOST CORE.
  *
  * The caller facade of `POST /api/db/transaction`, beside `runEditorQuery`: a begin, a COMMIT, a ROLLBACK, the state
  * read and one statement inside the transaction each run on the console target's session (`ConsoleTarget` in
- * ./session-target), a legacy provider's bridged session or a provider package's session, through the host core's
+ * ./session-target), a provider package's session, through the host core's
  * transaction or execute call, each call counted on the cache entry its session lives in from its start until it
  * answered, or until the call a stop answered has settled, on the core the process's composition root installed, read
  * before anything else in every call. Each
  * call builds a fresh request and context, so the core freezes nothing a caller holds, and the facade keeps no state:
- * every outcome carries the session state its own call answered, never one kept from an earlier call (clause C-58).
+ * every outcome carries the session state its own call answered, never one kept from an earlier call.
  * A script of several statements inside the transaction runs its units through `openTransactionScript` in
- * src/lib/api/editor-script.ts (clause C-84), whose stopped unit is this module's `UnansweredCall`. Whether a target's
+ * src/lib/api/editor-script.ts, whose stopped unit is this module's `UnansweredCall`. Whether a target's
  * session offers the transaction at all is `transactionOffered`, which the route reads before any call.
  *
- * Deadlines (clause C-59). A begin, a COMMIT, a ROLLBACK and a statement wait until `executeDeadlineFor` the target's
+ * Deadlines. A begin, a COMMIT, a ROLLBACK and a statement wait until `executeDeadlineFor` the target's
  * statement timeout, that timeout plus `EXECUTE_SLACK_MS`, and the state read until `CLEANUP_DEADLINE_MS`, each also ended by the caller's
  * signal. The rollback after a credential change reads the state and rolls back within one allowance of its own,
  * `CREDENTIAL_CHANGE_ROLLBACK_MS`, under a signal of its own and not the caller's: it is Studio's own cleanup, which
- * the caller did not ask for (clause C-47's reason).
+ * the caller did not ask for, and the caller's signal may have aborted already.
  *
  * Outcomes. A call is `answered` with its session state; `failed` with the provider's error by reference and the state
  * read at once after it, except a begin's failure, after which nothing is read since the route claims nothing for it;
@@ -75,8 +75,8 @@ export interface FailedCall {
 
 /**
  * A call the host stopped waiting for, or whose answer it could not read: its session state is unknown. `settled`
- * resolves once the call itself has settled, and never rejects: until then it may still change the session (clause
- * C-58). A call whose answer the host could not read has settled already.
+ * resolves once the call itself has settled, and never rejects: until then it may still change the session.
+ * A call whose answer the host could not read has settled already.
  */
 export interface UnansweredCall {
   readonly kind: "unanswered";
@@ -102,14 +102,13 @@ export type EndOutcome = AnsweredCall | FailedCall | UnansweredCall | NotSentCal
 
 /** What a statement inside the transaction answers: its page's body when it answered. */
 export type StatementOutcome =
-  | (AnsweredCall & { readonly body: EditorQueryBody })
-  | FailedCall
-  | UnansweredCall
-  | NotSentCall;
+  (AnsweredCall & { readonly body: EditorQueryBody }) | FailedCall | UnansweredCall | NotSentCall;
 
 /** One statement inside the transaction: its text, its bound params, its page options and the connection's scrub. */
 export interface TransactionStatement {
   readonly statement: string;
+  /** Where `statement` is a part of the request's own text: the place there a failure's position is answered as. */
+  readonly inRequest?: RequestPosition;
   readonly params?: readonly unknown[];
   readonly options: QueryPrepareOptions;
   readonly scrub: ProviderTextScrub;
@@ -183,19 +182,15 @@ function transactionOn(
 ): Promise<TransactionRecord> {
   const core = hostCore();
   return markedCall(target, () =>
-    core.transactionCall(
-      target.session,
-      request,
-      callContext(deadline, signal, target.env, target.socketEgress),
-      hostPorts(route),
+    withCallContext(deadline, signal, target, (ctx) =>
+      core.transactionCall(target.session, request, ctx, hostPorts(route)),
     ),
   );
 }
 
 /** A state read, or the error of a read the host stopped waiting for or refused before the call. */
 type StateRead =
-  | { readonly kind: "read"; readonly sessionState: SessionState }
-  | { readonly kind: "unread"; readonly error: Error };
+  { readonly kind: "read"; readonly sessionState: SessionState } | { readonly kind: "unread"; readonly error: Error };
 
 /**
  * Reads the session state of `target` until `deadline` under `signal`.
@@ -326,7 +321,7 @@ export async function endTransaction(
  * write a page into, which the target refuses as `StudioOffsetRefusal` when it builds the form, is answered not-sent
  * before anything is sent, and any other refusal of Studio's while it builds the form, such as the limiter's
  * `QueryError` for a statement that ends in more clauses than it reads, is a failed statement marked not-sent, with the
- * session state read after it, as the legacy bridge answers the same refusal from inside its execute. A host defect
+ * session state read after it. A host defect
  * there stays a rejection.
  */
 export async function runInTransaction(
@@ -343,7 +338,7 @@ export async function runInTransaction(
   } catch (error) {
     // Refused before anything was sent: a non-zero offset on a statement Studio did not write a page into.
     if (error instanceof StudioOffsetRefusal) return { kind: "not-sent", error };
-    // Studio's refusal to write the statement's bound, nothing sent: a failed statement, as the legacy path answers it.
+    // Studio's refusal to write the statement's bound, nothing sent: a failed statement.
     if (!(error instanceof DatabaseError)) throw error;
     markNotSent(error);
     return { kind: "failed", error, sessionState: await readTransactionStateOrUnknown(target, caller) };
@@ -358,19 +353,16 @@ export async function runInTransaction(
   let record: ExecuteRecord | undefined;
   try {
     try {
-      record = await core.executeCall(
-        form.session,
-        request,
-        callContext(executeDeadlineFor(target.timeout(), now), caller.signal, target.env, target.socketEgress),
-        form.pumpLimits,
-        hostPorts(caller.route),
+      record = await withCallContext(executeDeadlineFor(target.timeout(), now), caller.signal, target, (ctx) =>
+        core.executeCall(form.session, request, ctx, form.pumpLimits, hostPorts(caller.route)),
       );
+      // The package makes each of the page's JSON texts as the body walks them, so it can fail here too.
+      return answeredStatement(record, form.body, views);
     } catch (error) {
       // An error that names the bound Studio wrote says so; a statement sent as written gets no note.
-      const noted = notePackageBound(error, run.statement, form.statement);
+      const noted = notePackageBound(error, run.statement, form.statement, run.inRequest);
       return { kind: "failed", error: noted, sessionState: await readTransactionStateOrUnknown(target, caller) };
     }
-    return answeredStatement(record, form.body, views);
   } finally {
     target.ended(record);
   }
@@ -386,7 +378,7 @@ function answeredStatement(
   if (record.kind === "stopped") {
     return { kind: "unanswered", error: stopError(record.reason, views.stopView(record)), settled: record.settled };
   }
-  // Present on every page of a statement sent with `transaction` (clause C-48).
+  // Present on every page of a statement sent with `transaction`.
   const sessionState = record.sessionState as SessionState;
   return { kind: "answered", body: body(record).body, sessionState };
 }
@@ -421,8 +413,8 @@ export async function rollBackAfterCredentialChange(
 
 /**
  * Whether `target`'s session offers `console.transaction`, read from its calls as the host core reads them
- * (`checkConsoleFacet`): a provider package's session as its open answered them, and a legacy provider's bridged
- * session exactly where the provider holds a transaction session. The transaction route answers its one refusal where
+ * (`checkConsoleFacet`): a provider package's session as its open answered them. The transaction route answers its one
+ * refusal where
  * it does not, before any call, and the rollback after a credential change finds no transaction there.
  */
 export function transactionOffered(target: ConsoleTarget): boolean {

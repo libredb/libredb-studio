@@ -207,6 +207,41 @@ describe("auth", () => {
       }
     });
 
+    describe("in oidc mode", () => {
+      const IDENTITY = { idpSubject: "subject-ada", idpIssuer: "https://sso.example.com" };
+      const savedMode = process.env.NEXT_PUBLIC_AUTH_PROVIDER;
+
+      beforeEach(() => {
+        process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+      });
+
+      afterEach(() => {
+        if (savedMode === undefined) delete process.env.NEXT_PUBLIC_AUTH_PROVIDER;
+        else process.env.NEXT_PUBLIC_AUTH_PROVIDER = savedMode;
+      });
+
+      test.each([
+        ["no idpSubject", {}],
+        ["an empty idpSubject", { ...IDENTITY, idpSubject: "" }],
+      ])("a cookie session with %s reads as signed out and its cookie is cleared", async (_case, identity) => {
+        mockCookieStore["auth-token"] = {
+          value: await signJWT({ role: "admin", username: "admin@libredb.org", ...identity }),
+        };
+
+        expect(await readSession()).toEqual({ kind: "anonymous" });
+        expect(mockDeleteCalls).toEqual([{ name: "auth-token", path: "/" }]);
+      });
+
+      test("a cookie session with an idpSubject is served, and its cookie is kept", async () => {
+        mockCookieStore["auth-token"] = {
+          value: await signJWT({ role: "user", username: "ada@example.com", ...IDENTITY }),
+        };
+
+        expect(await getSession()).toMatchObject({ role: "user", username: "ada@example.com", ...IDENTITY });
+        expect(mockDeleteCalls).toEqual([]);
+      });
+    });
+
     test("under an invalid sign-in mode it fails closed, and the log names NEXT_PUBLIC_AUTH_PROVIDER, not the registry", async () => {
       const token = await signJWT({ role: "user", username: "user" });
       mockCookieStore["auth-token"] = { value: token };
@@ -570,7 +605,7 @@ describe("auth", () => {
     // shell (issue #232): libsoup, the cookie store behind WebKitGTK, drops a
     // Secure cookie delivered over http outright, so the loopback session the
     // desktop app hands off would be discarded on arrival.
-    describe("Secure flag", () => {
+    describe("control 1.13: Secure flag", () => {
       // NODE_ENV is typed read-only by the Next.js env declarations.
       const setNodeEnv = (value: string | undefined) => {
         if (value === undefined) delete (process.env as Record<string, string>).NODE_ENV;
@@ -759,7 +794,7 @@ describe("auth", () => {
 
   // Whenever the session cookie is Secure it is named __Host-auth-token: host-only, Path=/, no Domain. Readers accept
   // only the name of the current mode, so a plain-named cookie is never read in Secure mode.
-  describe("host-prefixed names", () => {
+  describe("control 1.13: host-prefixed names", () => {
     const setNodeEnv = (value: string | undefined) => {
       if (value === undefined) delete (process.env as Record<string, string>).NODE_ENV;
       else (process.env as Record<string, string>).NODE_ENV = value;

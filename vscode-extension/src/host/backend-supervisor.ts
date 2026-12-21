@@ -49,6 +49,11 @@ export interface SupervisorDeps {
   fork(modulePath: string, args: readonly string[], options: ForkOptions): ChildProcess;
   /** Where dist/backend.js lies, and the child's cwd. */
   extensionPath: string;
+  /**
+   * The child's data directory, prepared before each fork (`prepareDataDirectory` in src/host/data-directory.ts); what
+   * it throws is a failed start.
+   */
+  dataDirectory(): string;
   log: Pick<vscode.LogOutputChannel, "info" | "warn" | "error">;
   window: Pick<typeof vscode.window, "showWarningMessage" | "showErrorMessage">;
   /** Runs libredb.showLog. */
@@ -206,10 +211,12 @@ export class BackendSupervisor implements BackendLink {
     );
     let proc: ChildProcess;
     try {
-      proc = this.deps.fork(join(extensionPath, "dist", "backend.js"), [], backendForkOptions(extensionPath));
+      const options = backendForkOptions(extensionPath, this.deps.dataDirectory());
+      proc = this.deps.fork(join(extensionPath, "dist", "backend.js"), [], options);
     } catch (error) {
       // Node's spawn throws, rather than emitting error, for any errno but EACCES, EAGAIN, EMFILE, ENFILE and ENOENT
-      // (E2BIG for an environment too large, EPERM): a failed start as well.
+      // (E2BIG for an environment too large, EPERM): a failed start as well, as is a data directory that could not be
+      // prepared or an inherited variable the fork options refuse.
       this.couldNotStart(error as Error);
       return start.promise;
     }

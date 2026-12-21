@@ -6,11 +6,7 @@ if (typeof globalThis.window === "undefined") {
 }
 
 import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
-import {
-  claimWorkspaceForSignedInAccount,
-  readSignedInUsername,
-  SessionEndedError,
-} from "@/lib/storage/workspace-owner";
+import { claimWorkspaceForSignedInAccount, readSignedInOwner, SessionEndedError } from "@/lib/storage/workspace-owner";
 import { SERVER_MIGRATED_KEY, WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
 
 const SERVER_MODE = { "/api/storage/config": { json: { provider: "postgres", serverMode: true } } };
@@ -34,6 +30,27 @@ describe("claimWorkspaceForSignedInAccount", () => {
 
     expect(localStorage.getItem("libredb_connections")).toBeNull();
     expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("user@libredb.org");
+  });
+
+  test("server mode: a subject's copy is cleared for another subject with the same display name", async () => {
+    const signedInAs = (idpSubject: string) =>
+      mockGlobalFetch({
+        ...SERVER_MODE,
+        "/api/auth/me": { json: { user: { username: "chef", idpSubject, idpIssuer: "https://idp.example.test" } } },
+      });
+    // The copy an earlier release kept under the display name is nobody's, so it is cleared once.
+    localStorage.setItem(WORKSPACE_OWNER_KEY, "chef");
+    signedInAs("s-1");
+    const first = await claimWorkspaceForSignedInAccount();
+    expect(localStorage.getItem("libredb_connections")).toBeNull();
+
+    localStorage.setItem("libredb_connections", JSON.stringify([{ id: "c1" }]));
+    expect(await claimWorkspaceForSignedInAccount()).toBe(first);
+    expect(localStorage.getItem("libredb_connections")).not.toBeNull();
+
+    signedInAs("s-2");
+    expect(await claimWorkspaceForSignedInAccount()).not.toBe(first);
+    expect(localStorage.getItem("libredb_connections")).toBeNull();
   });
 
   test("server mode: the same account keeps its copy", async () => {
@@ -92,30 +109,30 @@ describe("claimWorkspaceForSignedInAccount", () => {
   });
 });
 
-describe("readSignedInUsername", () => {
+describe("readSignedInOwner", () => {
   afterEach(() => {
     restoreGlobalFetch();
   });
 
   test("answers the username of GET /api/auth/me", async () => {
     mockGlobalFetch({ "/api/auth/me": { json: { user: { username: "user@libredb.org" } } } });
-    expect(await readSignedInUsername()).toBe("user@libredb.org");
+    expect(await readSignedInOwner()).toBe("user@libredb.org");
   });
 
   test("a 401 throws SessionEndedError: the session has ended", async () => {
     mockGlobalFetch({ "/api/auth/me": { status: 401, json: { authenticated: false } } });
-    const failure = await readSignedInUsername().catch((err: unknown) => err);
+    const failure = await readSignedInOwner().catch((err: unknown) => err);
     expect(failure).toBeInstanceOf(SessionEndedError);
   });
 
   test("any other failure is not SessionEndedError", async () => {
     mockGlobalFetch({ "/api/auth/me": { status: 503, json: { error: "down" } } });
-    const failure = await readSignedInUsername().catch((err: unknown) => err);
+    const failure = await readSignedInOwner().catch((err: unknown) => err);
     expect(failure).not.toBeInstanceOf(SessionEndedError);
   });
 
   test("an answer without a username throws", async () => {
     mockGlobalFetch({ "/api/auth/me": { json: { user: { username: "" } } } });
-    await expect(readSignedInUsername()).rejects.toThrow("no username");
+    await expect(readSignedInOwner()).rejects.toThrow("no username");
   });
 });

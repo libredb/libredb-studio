@@ -16,13 +16,13 @@
  * otherwise: knip named eighteen re-exported lines there as reaching nobody, and a barrel that
  * re-exports everything cannot be read as a statement about what the outside uses (#789).
  *
- * The apply seam's three names earn their place the same way (#789 Phase 3), and BOTH SHELLS NOW
+ * The apply seam's two names earn their place the same way (#789 Phase 3), and BOTH SHELLS NOW
  * NAME THEM. The standalone one builds its `onApply` from `httpSourceApplier`
  * (`src/components/Studio.tsx`), the embedded one builds an `ObjectSourceApplier` from its host's
  * `objectEditor` exactly as it builds a reader from the host's source method
  * (`src/workspace/hooks/use-connection-adapter.ts`, mounted at `src/workspace/StudioWorkspace.tsx`),
- * and both tell an expired plan apart from a failure by reading `ObjectEditRequestError`'s `code`
- * (`src/components/object-source/ObjectSourceView.tsx`). RE-MEASURED at this commit:
+ * and the viewer tells an expired plan apart from a failure by reading `ObjectEditRequestError`'s `code`,
+ * imported by path (`src/components/object-source/ObjectSourceView.tsx`). RE-MEASURED at this commit:
  * `grep -rnE "httpSourceApplier|objectEditor|sourceApplier" src/` answers thirteen lines outside
  * this directory. An earlier revision of this paragraph said it found nothing and that both shells
  * landed in later waves, which was read off this same grep before they did; the barrel test in
@@ -32,5 +32,5 @@
  * this folder's own.
  */
 export { ObjectSourceView, type ObjectSourcePatch } from "./ObjectSourceView";
-export { httpSourceApplier, ObjectEditRequestError, type ObjectSourceApplier } from "./source-applier";
-export { isSourceDocumentShape, type ObjectSourceReader } from "./source-reader";
+export { httpSourceApplier, type ObjectSourceApplier } from "./source-applier";
+export type { ObjectSourceReader } from "./source-reader";

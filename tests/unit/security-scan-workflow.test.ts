@@ -96,7 +96,7 @@ function imageArgument(block: string): string | undefined {
 
 const PINNED_IMAGE_ARG = /^"?\$(TRIVY_IMAGE|GITLEAKS_IMAGE)"?$/;
 
-describe("security-scan.yml wiring", () => {
+describe("control 2.1: security-scan.yml wiring", () => {
   test("runs on pull requests, on main, on a schedule and on demand", () => {
     // The four together are the control: pull requests get the deterministic
     // scan, main and the cron get the gate, dispatch is how a maintainer
@@ -195,7 +195,7 @@ describe("security-scan.yml wiring", () => {
   });
 });
 
-describe("secret-scan is the one scan allowed to fail a check", () => {
+describe("control 2.1: secret-scan is the one scan allowed to fail a check", () => {
   const job = workflow.jobs["secret-scan"];
   const steps = job?.steps ?? [];
   const checkout = steps.find((s) => s.uses?.startsWith("actions/checkout@"));
@@ -312,7 +312,7 @@ describe("secret-scan is the one scan allowed to fail a check", () => {
   });
 });
 
-describe("dependency-scan reports on pull requests and gates elsewhere", () => {
+describe("control 2.1: dependency-scan reports on pull requests and gates elsewhere", () => {
   const job = workflow.jobs["dependency-scan"];
   const steps = job?.steps ?? [];
   const install = steps.find((s) => s.uses === "./.github/actions/bun-install");
@@ -420,7 +420,7 @@ describe("dependency-scan reports on pull requests and gates elsewhere", () => {
   });
 });
 
-describe("image-scan reports everything and gates on the actionable slice", () => {
+describe("control 2.1: image-scan reports everything and gates on the actionable slice", () => {
   const job = workflow.jobs["image-scan"];
   const steps = job?.steps ?? [];
   const resolve = steps.find((s) => s.id === "image");

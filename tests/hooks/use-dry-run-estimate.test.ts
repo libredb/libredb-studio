@@ -10,6 +10,11 @@ import type { DatabaseConnection } from "@/lib/types";
 const connection = { id: "c1", name: "bq", type: "bigquery" } as unknown as DatabaseConnection;
 const WAIT = { timeout: 2000 };
 
+/** What the query route answers an estimate with: the rows its plan request answered, and the plan drawn from them. */
+function estimateAnswer(processed: string) {
+  return { rows: [{ amount: processed }], plan: { root: { label: "Estimate", children: [] }, raw: [], processed } };
+}
+
 describe("useDryRunEstimate", () => {
   afterEach(() => restoreGlobalFetch());
 
@@ -27,7 +32,7 @@ describe("useDryRunEstimate", () => {
 
   test("pending, then ok after the debounce with the estimate request", async () => {
     const fetchMock = mockGlobalFetch({
-      "/api/db/query": { ok: true, json: { rows: [{ bytes_processed_human: "1.2 GB" }] } },
+      "/api/db/query": { ok: true, json: estimateAnswer("1.2 GB") },
     });
     const { result } = renderHook(() => useDryRunEstimate(connection, " SELECT 1 ", true));
     expect(result.current).toEqual({ state: "pending" });
@@ -57,8 +62,28 @@ describe("useDryRunEstimate", () => {
     await waitFor(() => expect(result.current).toEqual({ state: "error", message: "HTTP 403" }), WAIT);
   });
 
-  test("ok response without bytes_processed_human reports the HTTP status", async () => {
-    mockGlobalFetch({ "/api/db/query": { status: 200, json: { rows: [{}] } } });
+  // The estimate is the plan's processed amount, as the server drew it: the rows are the engine's, and no member of
+  // theirs is read here, so a row that names an amount is no estimate.
+  test("the estimate is the plan's processed amount", async () => {
+    mockGlobalFetch({
+      "/api/db/query": {
+        ok: true,
+        json: { ...estimateAnswer("3.4 TB"), rows: [{ bytes_processed_human: "9 B" }] },
+      },
+    });
+    const { result } = renderHook(() => useDryRunEstimate(connection, "SELECT 1", true));
+    await waitFor(() => expect(result.current).toEqual({ state: "ok", bytesHuman: "3.4 TB" }), WAIT);
+
+    restoreGlobalFetch();
+    mockGlobalFetch({ "/api/db/query": { ok: true, json: { rows: [{ bytes_processed_human: "9 B" }], plan: null } } });
+    const unread = renderHook(() =>
+      useDryRunEstimate({ ...connection, id: "c3" } as DatabaseConnection, "SELECT 1", true),
+    );
+    await waitFor(() => expect(unread.result.current).toEqual({ state: "error", message: "HTTP 200" }), WAIT);
+  });
+
+  test("an ok response whose plan states no processed amount reports the HTTP status", async () => {
+    mockGlobalFetch({ "/api/db/query": { status: 200, json: { rows: [{}], plan: { root: null, raw: [] } } } });
     const { result } = renderHook(() => useDryRunEstimate(connection, "SELECT 1", true));
     await waitFor(() => expect(result.current).toEqual({ state: "error", message: "HTTP 200" }), WAIT);
   });
@@ -87,7 +112,7 @@ describe("useDryRunEstimate", () => {
           signal.addEventListener("abort", () => reject(new Error("aborted")));
         });
       }
-      return Promise.resolve(new Response(JSON.stringify({ rows: [{ bytes_processed_human: "5 MB" }] })));
+      return Promise.resolve(new Response(JSON.stringify(estimateAnswer("5 MB"))));
     }) as unknown as typeof fetch;
 
     const { result, rerender } = renderHook(({ sql }) => useDryRunEstimate(connection, sql, true), {
@@ -113,8 +138,7 @@ describe("useDryRunEstimate", () => {
     let calls = 0;
     globalThis.fetch = mock(() => {
       calls++;
-      if (calls === 1)
-        return Promise.resolve(new Response(JSON.stringify({ rows: [{ bytes_processed_human: "1 GB" }] })));
+      if (calls === 1) return Promise.resolve(new Response(JSON.stringify(estimateAnswer("1 GB"))));
       return new Promise<Response>(() => {});
     }) as unknown as typeof fetch;
     const other = { ...connection, id: "c2" } as DatabaseConnection;

@@ -16,7 +16,7 @@ import path from "node:path";
 import { PROVIDER_CONTRACT } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { build } from "esbuild";
-import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256, languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { declaredLanguageDataRequest, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { contractRefusal, schemaRefusal } from "@/lib/provider-host/provider-refusals";
@@ -132,11 +132,14 @@ function admitted(raw: unknown): ProviderManifest {
 function composerKeys(manifest: ProviderManifest) {
   return [...manifest.engines]
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((engine) => ({
-      engine: engine.id,
-      grammarSha256: declaredSqlTextRequest(engine).grammarSha256,
-      languageSha256: declaredLanguageDataRequest(engine).languageSha256,
-    }));
+    .map((engine) => {
+      const { grammar } = declaredSqlTextRequest(engine);
+      return {
+        engine: engine.id,
+        grammarSha256: grammar === null ? null : grammar.sha256,
+        languageSha256: declaredLanguageDataRequest(engine).languageSha256,
+      };
+    });
 }
 
 /** The key command's standard output for `pkg` and `engines`. */
@@ -174,10 +177,10 @@ describe("the key command", () => {
     expect(runKey(`--dir=${directory}`).stdout).toBe(run.stdout);
   });
 
-  test("a null sqlText or statementLanguageData prints null for its digest", async () => {
+  test("a left-out sqlText or statementLanguageData prints null for its digest", async () => {
     // The out-of-tree fixture, built with the options of its own build (tests/fixtures/out-of-tree-provider/build.mjs),
-    // against the workspace's SDK rather than a packed one, and placed as the pack step places it: its sqlText is null,
-    // and its statementLanguageData, its own language, has the digest the composer computes from it.
+    // against the workspace's SDK rather than a packed one, and placed as the pack step places it: it leaves its
+    // sqlText out, and its statementLanguageData, its own language, has the digest the composer computes from it.
     const fixture = readFixture(FIXTURE, (file) => fs.readFileSync(file, "utf8"));
     const providers = freshProviders();
     const artifact = artifactDirectoryOf(providers, fixture);
@@ -281,7 +284,7 @@ describe("the key command", () => {
         () => undefined,
       ],
       [
-        // One runtime load C-114 refuses, so the lock prints one sentence for the package.
+        // One runtime load the lock refuses, so the lock prints one sentence for the package.
         {
           name: "acme-loads",
           version: "1.0.0",
@@ -335,7 +338,6 @@ describe("the key command", () => {
         queryLanguage: "json",
         monacoId: "acme-request",
         accent: "border-hue-teal/40",
-        console: true,
         consoleData: structuredClone(CONSOLE_ROUTE_DATA),
       },
     };
@@ -418,14 +420,13 @@ describe("the key command", () => {
     ];
     expect(specifiers.sort()).toEqual(
       [
-        "../src/lib/db/grammar-digest",
-        "../src/lib/db/language-digest",
         "../src/lib/provider-host/lock-refusals",
         "../src/lib/provider-host/provider-artifact",
         "../src/lib/provider-host/provider-refusals",
         "../src/lib/provider-host/providers-lock-format",
         "./providers-lock",
         "@libredb/provider-sdk/calls",
+        "@libredb/provider-sdk/digests",
         "@libredb/provider-sdk/manifest",
         "@libredb/provider-sdk/manifest-schema",
         "node:fs",

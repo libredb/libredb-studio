@@ -34,9 +34,8 @@ afterAll(async () => {
  * Plan mode, driven end to end against the run loop, on every engine the harness
  * carries — including one this server cannot ground at all.
  *
- * This is the eval-level half of the plan-mode grounding design of 2026-08-15
- * (`docs/superpowers/specs/2026-08-15-plan-mode-sql-generator-design.md`, work items
- * 2 and 3). The unit tests assert what each piece composes and packs; what only a
+ * This is the eval-level half of the plan-mode grounding design of 2026-08-15 (work
+ * items 2 and 3). The unit tests assert what each piece composes and packs; what only a
  * drive can show is what a whole planning run DID: which statements reached the
  * engine, what the model was actually sent, and what the ledger records afterwards.
  *
@@ -76,9 +75,9 @@ beforeEach(() => {
   forgetHeldSnapshots();
 });
 
-afterEach(() => {
+afterEach(async () => {
   consoleSpy.mockRestore();
-  for (const run of runs.splice(0)) run.dispose();
+  await Promise.all(runs.splice(0).map((run) => run.dispose()));
 });
 
 async function openPlan(engine: EvalEngine): Promise<EvalRun> {
@@ -160,14 +159,14 @@ describe("a plan run on a cold process grounds itself in the database it is abou
 });
 
 describe("a plan run on an engine this server cannot ground says so", () => {
-  test("mysql: no statement is sent, nothing is captured, and the run is told it has seen nothing", async () => {
-    // `catalogCapture` is supplied for PostgreSQL and the package engine and MySQL is not one of them,
+  test("libredb: no statement is sent, nothing is captured, and the run is told it has seen nothing", async () => {
+    // `catalogCapture` is supplied for PostgreSQL and the package engine and Oracle is not one of them,
     // so no catalog STATEMENT is composed here — which is what `drive.statements`
     // pins. Since #414 that is no longer the whole reason the run is ungrounded: the
     // dialect falls through to its PROVIDER instead, and this preset's provider
     // carries no `getSchema` (nor `queryReadOnly`), so it stands in for an engine
     // whose provider cannot describe itself.
-    const run = await openPlan("mysql");
+    const run = await openPlan("libredb");
 
     const drive = await run.drive(PLAN);
 
@@ -176,8 +175,8 @@ describe("a plan run on an engine this server cannot ground says so", () => {
     const sent = drive.transcripts[0] ?? "";
     // The capture's own diagnosis (#414). This asserted "on this mysql connection"
     // while the note was written here and named the engine; the engine is not the
-    // reason now, and saying it would report a property of MySQL on a build where a
-    // real MySQL provider describes itself perfectly well. What stopped THIS run is a
+    // reason now, and saying it would report a property of Oracle on a build where a
+    // real Oracle provider describes itself perfectly well. What stopped THIS run is a
     // `getSchema()` that rejected — the only way a provider fails to describe a
     // database, since the method is required on every one of them — so the engine's own
     // words are what the run is told, and they arrive fenced because the database wrote
@@ -278,11 +277,11 @@ describe("a refused capture records why it was refused", () => {
     expect(event).not.toHaveProperty("rowBudget");
   });
 
-  test("mysql: a provider that cannot describe itself records the reason and states no budget", async () => {
+  test("libredb: a provider that cannot describe itself records the reason and states no budget", async () => {
     // The other refusal family, and the reason `rowBudget` is optional rather than a
     // pair of zeros: this run met no budget, so a number here would be a measurement
     // nobody took.
-    const run = await openPlan("mysql");
+    const run = await openPlan("libredb");
 
     const drive = await run.drive(PLAN);
 

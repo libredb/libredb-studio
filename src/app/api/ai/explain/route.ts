@@ -4,11 +4,13 @@ import { createErrorResponse } from "@/lib/api/errors";
 import { guardRoute } from "@/lib/api/require-session";
 import { fenceExplainPlan, fenceForPrompt } from "@/lib/ai/prompt-fence";
 
-function buildExplainSystemPrompt(databaseType: string, schemaContext: string): string {
+/** The system prompt of an explain analysis, naming the engine only where the request names one. */
+function buildExplainSystemPrompt(databaseType: string | undefined, schemaContext: string): string {
   // The schema context is database content: fence it so a table or column name chosen
   // by whoever writes to the database cannot be read as the server's own instruction.
   const schemaBlock = schemaContext ? fenceForPrompt(schemaContext, "explain") : "No schema context available.";
-  return `You are an Expert Database Performance Analyst specializing in query optimization for ${databaseType || "PostgreSQL"}.
+  const engineClause = databaseType ? ` for ${databaseType}` : "";
+  return `You are an Expert Database Performance Analyst specializing in query optimization${engineClause}.
 
 ROLE: Analyze EXPLAIN plans and provide actionable, plain-language explanations.
 

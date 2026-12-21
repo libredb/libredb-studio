@@ -10,12 +10,12 @@
  * every_release - remote catalogs are upstream-owned and never gate.
  *
  * `--matrix` is this file's second job: it regenerates the marker regions of
- * docs/CHANNELS.md (the audience coverage matrix) from the same channel
+ * distribution/CHANNELS.md (the audience coverage matrix) from the same channel
  * inventory. `--check` alongside it verifies those regions are up to date
  * without writing, for use as a freshness gate.
  *
  * The checker only ever READS channels.yaml; version bumps in pin files and
- * inventory edits are human work (see docs/DISTRIBUTION.md). Mirrors the
+ * inventory edits are human work (see distribution/README.md). Mirrors the
  * style of scripts/sync-chart-version.mjs; the pure functions below are unit
  * tested in tests/unit/distribution-check.test.ts.
  */
@@ -26,12 +26,13 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 
 const CHANNELS_YAML = "distribution/channels.yaml";
+const CHANNELS_MD = "distribution/CHANNELS.md";
 const STATUSES = ["live", "pending", "deprecated"];
 const STRATEGIES = ["local_file", "remote_file", "probe", "none"];
 const METHODS = ["ci_publish", "commit", "upstream_pr", "manual_ui"];
 const SLAS = ["every_release", "minor_plus", "major_only", "on_demand"];
 
-/** Business-facing buckets for docs/CHANNELS.md (not the maintainer tier axis). */
+/** Business-facing buckets for distribution/CHANNELS.md (not the maintainer tier axis). */
 export const CHANNEL_CATEGORIES = [
   "registries-releases",
   "containers",
@@ -546,8 +547,9 @@ export function parseChannels(yamlText) {
 /**
  * Whether release CI may publish this switchable channel: the flag says it
  * should, and the status says there is a listing to publish to. A pending
- * channel (staged before its account or listing exists, as the AUR was, #971)
- * or a deprecated one is never published, so going live is the switch.
+ * channel (staged before its account or listing exists, as the AUR was, #971,
+ * or with a listing waiting to come back) or a deprecated one is never
+ * published, so going live is the switch.
  */
 export function ciPublishes(channel) {
   return channel.status === "live" && channel.update.ci_enabled === true;
@@ -723,13 +725,13 @@ export function humanizeSla(sla) {
   return SLA_LABELS[sla] ?? sla;
 }
 
-/** Resolve a channels.yaml docs path for links from docs/CHANNELS.md. */
+/** Resolve a channels.yaml docs path for links from distribution/CHANNELS.md. */
 export function docsHref(docsPath) {
   if (!docsPath) {
-    return "DISTRIBUTION.md";
+    return "../docs/DISTRIBUTION.md";
   }
-  if (docsPath.startsWith("docs/")) {
-    return docsPath.slice("docs/".length);
+  if (docsPath.startsWith("distribution/")) {
+    return docsPath.slice("distribution/".length);
   }
   return `../${docsPath}`;
 }
@@ -816,7 +818,7 @@ function livePlatformCounts(channels) {
   })).filter((entry) => entry.count > 0);
 }
 
-/** Coverage scorecard for docs/CHANNELS.md: users, developers and buyers in one snapshot. */
+/** Coverage scorecard for distribution/CHANNELS.md: users, developers and buyers in one snapshot. */
 export function renderScorecard(channels) {
   const total = channels.length;
   const live = channels.filter((c) => c.status === "live").length;
@@ -856,7 +858,7 @@ export function renderScorecard(channels) {
   return `${lines.join("\n")}\n`;
 }
 
-/** Full channel inventory table for docs/CHANNELS.md. */
+/** Full channel inventory table for distribution/CHANNELS.md. */
 export function renderChannelMatrix(channels) {
   const lines = [
     "| Channel | Category | Platform | Status | Updates | Guide |",
@@ -884,7 +886,7 @@ function replaceMarkerRegion(doc, begin, end, body) {
   const start = doc.indexOf(begin);
   const stop = doc.indexOf(end);
   if (start === -1 || stop === -1 || stop < start) {
-    throw new Error(`docs/CHANNELS.md is missing markers ${begin} / ${end}`);
+    throw new Error(`distribution/CHANNELS.md is missing markers ${begin} / ${end}`);
   }
   const before = doc.slice(0, start + begin.length);
   const after = doc.slice(stop);
@@ -936,20 +938,20 @@ async function main(argv) {
   }
 
   if (matrix) {
-    const docPath = path.join(root, "docs/CHANNELS.md");
+    const docPath = path.join(root, CHANNELS_MD);
     const channels = parseChannels(fs.readFileSync(path.join(root, CHANNELS_YAML), "utf8"));
     const current = fs.readFileSync(docPath, "utf8");
     const next = buildChannelsDoc(current, channels);
     if (checkOnly) {
       if (current !== next) {
-        console.error("ERROR: docs/CHANNELS.md is stale; run: bun run distribution:matrix");
+        console.error("ERROR: distribution/CHANNELS.md is stale; run: bun run distribution:matrix");
         process.exit(1);
       }
-      console.log("docs/CHANNELS.md matrix regions are up to date");
+      console.log("distribution/CHANNELS.md matrix regions are up to date");
       return;
     }
     fs.writeFileSync(docPath, next);
-    console.log("Updated docs/CHANNELS.md matrix regions");
+    console.log("Updated distribution/CHANNELS.md matrix regions");
     return;
   }
 

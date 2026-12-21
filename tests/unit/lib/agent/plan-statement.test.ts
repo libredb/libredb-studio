@@ -1,16 +1,31 @@
-import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   isPlanRefusal,
   PLAN_NO_STATEMENT_MARKER,
   type PlanDraftConnection,
   readPlanStatement,
 } from "@/lib/agent/plan-draft";
-import { readStatementTables, validatePlanStatement } from "@/lib/agent/plan-statement";
+import { type PlanDraftRequestCheck, readStatementTables, validatePlanStatement } from "@/lib/agent/plan-statement";
 import { languageServer } from "@/lib/agent/languages/server";
 import type { AgentInventory } from "@/lib/agent/types";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+
+// PostgreSQL (#3177) and LibreDB (#3182) are served from their provider packages, as boot admits them: each case reads
+// its engine from the package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres", "provider-libredb")));
+afterAll(forgetServerCatalog);
+
+/**
+ * The published catalog's fence tags: the bundled engines' and those of every package the distribution lists, so
+ * PostgreSQL's id and aliases, which its package declares (#3177), name it.
+ */
+const PUBLISHED_FENCE_TAGS = clientFenceTags(publishedClientCatalog());
 
 /**
  * The statement a plan run drafted, made a fact rather than a parse (the plan-mode
@@ -89,7 +104,7 @@ describe("the drafted statement is read out of the closing prose", () => {
         "",
         "It reads one table.",
       ].join("\n"),
-      BUNDLED_FENCE_TAGS,
+      PUBLISHED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT title FROM film;", tag: "postgres" });
@@ -164,7 +179,7 @@ describe("the drafted statement is read out of the closing prose", () => {
         "SELECT title FROM film;",
         "```",
       ].join("\n"),
-      BUNDLED_FENCE_TAGS,
+      PUBLISHED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT title FROM film;", tag: "postgres" });
@@ -238,25 +253,26 @@ describe("the drafted statement is read out of the closing prose", () => {
     The fence tag is the model saying which engine it wrote for. A block tagged for a
     DIFFERENT engine than the connection is not this run's deliverable: the recorder
     stamps the event with the connection's own dialect, so taking it would file the
-    model's MySQL as PostgreSQL and report the run as answered (#396 review).
+    model's Oracle SQL as PostgreSQL and report the run as answered (#396 review).
   */
   test("a block tagged for another engine is not this run's deliverable", () => {
-    const text = ["```mysql", "SELECT 1;", "```"].join("\n");
+    const text = ["```libredb", "SELECT 1;", "```"].join("\n");
 
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
+    // The published catalog's tags, where LibreDB's id names its engine since its move into its provider package (#3182).
+    expect(readPlanStatement(text, PUBLISHED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "absent",
     });
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("mysql"))).toEqual({
+    expect(readPlanStatement(text, PUBLISHED_FENCE_TAGS, bundledDraftConnection("libredb"))).toEqual({
       kind: "statement",
       sql: "SELECT 1;",
-      tag: "mysql",
+      tag: "libredb",
     });
   });
 
   test("an alias that names the connection's engine is this run's deliverable", () => {
     const draft = readPlanStatement(
       ["```postgresql", "SELECT 1;", "```"].join("\n"),
-      BUNDLED_FENCE_TAGS,
+      PUBLISHED_FENCE_TAGS,
       bundledDraftConnection("postgres"),
     );
 
@@ -276,102 +292,12 @@ describe("the drafted statement is read out of the closing prose", () => {
 
   test("a conflicting block does not hide the run's real one", () => {
     const draft = readPlanStatement(
-      ["```mysql", "SELECT 1;", "```", "", "```postgres", "SELECT 2;", "```"].join("\n"),
-      BUNDLED_FENCE_TAGS,
+      ["```oracle", "SELECT 1;", "```", "", "```postgres", "SELECT 2;", "```"].join("\n"),
+      PUBLISHED_FENCE_TAGS,
       bundledDraftConnection("postgres"),
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT 2;", tag: "postgres" });
-  });
-
-  /*
-    #1085. `promql` is a language tag, and it still names one engine: every PromQL server this
-    product reaches, VictoriaMetrics included, connects through the `prometheus` type-id. So a
-    PromQL block on any other connection is the `mysql` case above, and a monitoring question
-    invites exactly that shape: the exporter metric first, then the SQL that answers the question.
-    Read as naming no engine, the PromQL was filed as this run's PostgreSQL statement.
-  */
-  test("a PromQL block is not the deliverable of a run on another engine", () => {
-    const promql = ["```promql", "pg_replication_lag_seconds > 30", "```"].join("\n");
-    const sql = ["```postgres", "SELECT client_addr, replay_lag FROM pg_stat_replication;", "```"].join("\n");
-
-    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
-      kind: "absent",
-    });
-    expect(
-      readPlanStatement([promql, "", sql].join("\n"), BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres")),
-    ).toEqual({
-      kind: "statement",
-      sql: "SELECT client_addr, replay_lag FROM pg_stat_replication;",
-      tag: "postgres",
-    });
-  });
-
-  test("a PromQL block is still the deliverable of a Prometheus run", () => {
-    const expression = "sum by (job) (rate(prometheus_http_requests_total[5m]))";
-    const promql = ["```promql", expression, "```"].join("\n");
-
-    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, bundledDraftConnection("prometheus"))).toEqual({
-      kind: "statement",
-      sql: expression,
-      tag: "promql",
-    });
-    // With no connection to contradict, a named engine rejects nothing, the rule every tag follows.
-    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS)).toEqual({
-      kind: "statement",
-      sql: expression,
-      tag: "promql",
-    });
-  });
-
-  /*
-    Neo4j spec 6.4. `cypher` is a language tag, and it still names one engine while `neo4j` is the only
-    type-id that runs Cypher: the `promql` case. Read as naming no engine, a Cypher block on a PostgreSQL
-    run was filed as that run's statement.
-  */
-  test("a Cypher block is the deliverable of a Neo4j run, and of no other engine's", () => {
-    const statement = "MATCH (n:Person) RETURN n";
-    const cypher = ["```cypher", statement, "```"].join("\n");
-
-    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
-      kind: "absent",
-    });
-    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, bundledDraftConnection("neo4j"))).toEqual({
-      kind: "statement",
-      sql: statement,
-      tag: "cypher",
-    });
-  });
-
-  /*
-    InfluxDB spec 6.5. `influxql` is a language tag that names one engine, `influxdb` (the `promql` rule): its
-    block is the deliverable of an InfluxDB run and of no other engine's, and an InfluxDB 3 run, whose language
-    is DataFusion SQL, is another engine.
-  */
-  test("an InfluxQL block is the deliverable of an InfluxDB run, and of no other engine's", () => {
-    const statement = 'SELECT * FROM "home".."cpu" WHERE time > now() - 1h';
-    const influxql = ["```influxql", statement, "```"].join("\n");
-    const influxdb = ["```influxdb", statement, "```"].join("\n");
-
-    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
-      kind: "absent",
-    });
-    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb3"))).toEqual({
-      kind: "absent",
-    });
-    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb"))).toEqual({
-      kind: "statement",
-      sql: statement,
-      tag: "influxql",
-    });
-    expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb"))).toEqual({
-      kind: "statement",
-      sql: statement,
-      tag: "influxdb",
-    });
-    expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb3"))).toEqual({
-      kind: "absent",
-    });
   });
 
   /*
@@ -467,7 +393,7 @@ describe("the drafted statement is read out of the closing prose", () => {
       ["NO STATEMENT: no table records payments.", "", "```sql", "SELECT 1;", "```"].join("\n"),
       ["```sql", "SELECT 'NO STATEMENT: none' AS note", "```"].join("\n"),
       ["```text", "NO STATEMENT: an illustration", "```", "NO STATEMENT: the real one."].join("\n"),
-      ["```mysql", "SELECT 1;", "```", "", "NO STATEMENT: written after a block."].join("\n"),
+      ["```oracle", "SELECT 1;", "```", "", "NO STATEMENT: written after a block."].join("\n"),
       ["```sql", "NO STATEMENT: inside a fence never closed"].join("\n"),
       "SELECT 1;\nThis query returns one row.",
       "I would start by inspecting the indexes on the orders table.",
@@ -558,6 +484,22 @@ describe("the tables a statement names are read from its own code", () => {
 });
 
 describe("a drafted statement is validated before anything offers it", () => {
+  test("a read carrying an executable comment is not labelled read-only", () => {
+    for (const sql of [
+      "SELECT 1 /*! ; DROP TABLE t */",
+      "SELECT 1 /*!80000 ; DELETE FROM t */",
+      "SELECT 1 /*M! ; DELETE FROM t */",
+      "SELECT * FROM film /*! INTO OUTFILE '/tmp/x' */",
+      "/*! CREATE TABLE x AS */ SELECT 1",
+    ]) {
+      expect([sql, validatePlanStatement(sql, INVENTORY, "sql")]).toMatchObject([
+        sql,
+        { readOnly: false, guardApplicable: true, guardViolation: "DIALECT_AMBIGUOUS_TEXT" },
+      ]);
+    }
+    expect(validatePlanStatement("SELECT * FROM film /*m! x */", INVENTORY, "sql").readOnly).toBe(true);
+  });
+
   test("a read of tables the inventory holds is read-only with nothing unknown", () => {
     expect(validatePlanStatement("SELECT title FROM film JOIN actor ON true", INVENTORY, "sql")).toEqual({
       readOnly: true,
@@ -716,19 +658,6 @@ describe("an engine whose statements are not SQL is not judged by a SQL reader (
     expect(validation.guardViolation).toBe("NON_READ_STATEMENT");
   });
 
-  test("a PromQL draft is declined the same way: the reader speaks SQL and nothing else (#1085)", () => {
-    const PROMQL = "sum by (job) (rate(prometheus_http_requests_total[5m]))";
-
-    expect(validatePlanStatement(PROMQL, INVENTORY, "promql")).toEqual({
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    expect(validatePlanStatement(PROMQL, null, "promql").identifiers).toEqual({ kind: "not-applicable" });
-    // The control: the same text on a SQL engine is judged, and the guard objects to it.
-    expect(validatePlanStatement(PROMQL, INVENTORY, "sql").guardViolation).toBe("NON_READ_STATEMENT");
-  });
-
   test("a Cypher draft is declined the same way: the reader speaks SQL and nothing else (Neo4j spec 6.5)", () => {
     // Correct as a fall-through: `language !== "sql"` declines every language the guard cannot read.
     const CYPHER = "MATCH (n:`Person`) RETURN n LIMIT 100";
@@ -739,19 +668,6 @@ describe("an engine whose statements are not SQL is not judged by a SQL reader (
       identifiers: { kind: "not-applicable" },
     });
     expect(validatePlanStatement(CYPHER, null, "cypher").identifiers).toEqual({ kind: "not-applicable" });
-  });
-
-  test("an InfluxQL draft is declined the same way: the reader speaks SQL and nothing else (InfluxDB spec 6.5)", () => {
-    // Correct as a fall-through (`plan-statement.ts`, `language !== "sql"`): the draft meets the InfluxQL read
-    // policy when the user runs it. A regex holding `\/` is the text the SQL guard would misread.
-    const INFLUXQL = 'SELECT mean("temp") FROM "home".."cpu" WHERE "room" =~ /kitchen\\/a/ AND time > now() - 1h';
-
-    expect(validatePlanStatement(INFLUXQL, INVENTORY, "influxql")).toEqual({
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    expect(validatePlanStatement(INFLUXQL, null, "influxql").identifiers).toEqual({ kind: "not-applicable" });
   });
 
   test("a Kafka read request is declined the same way: it is JSON, and the reader speaks SQL (#1088)", () => {
@@ -786,6 +702,91 @@ describe("an engine whose statements are not SQL is not judged by a SQL reader (
     expect(validatePlanStatement(COMMAND, null, "json").identifiers).toEqual({ kind: "not-applicable" });
     // The control: the same text on a SQL engine is judged.
     expect(validatePlanStatement(COMMAND, INVENTORY, "sql").guardApplicable).toBe(true);
+  });
+});
+
+/*
+  #3379. A draft in a language the guard cannot read is read by its engine's own request check where the engine states
+  one: the reader the run hands in, built by `planDraftRequestReader` from the engine's row and its agent request rules.
+  This module calls it and records its answer, and nothing else: which check reads a draft is that function's decision.
+*/
+describe("a draft the SQL guard cannot read is read by its engine's request check (#3379)", () => {
+  const DRAFT = '{"topic": "orders", "partition": 0}';
+
+  /** A reader answering `check`, recording every text it is handed. */
+  const recordingReader = (check: PlanDraftRequestCheck) => {
+    const texts: string[] = [];
+    const reader = (text: string): PlanDraftRequestCheck => {
+      texts.push(text);
+      return check;
+    };
+    return { reader, texts };
+  };
+
+  test("a draft in a language that is not SQL carries the request reader's verdict, read once from the draft as written", () => {
+    const accepted = recordingReader({ rules: "agent", verdict: "accepted" });
+    expect(validatePlanStatement(DRAFT, INVENTORY, "json", undefined, accepted.reader)).toEqual({
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: { kind: "not-applicable" },
+      requestCheck: { rules: "agent", verdict: "accepted" },
+    });
+    expect(accepted.texts).toEqual([DRAFT]);
+
+    const refusal: PlanDraftRequestCheck = {
+      rules: "editor",
+      verdict: "refused",
+      sentence: `refused ${randomUUID()}`,
+    };
+    const refused = recordingReader(refusal);
+    expect(validatePlanStatement(DRAFT, null, "json", undefined, refused.reader).requestCheck).toEqual(refusal);
+    expect(refused.texts).toEqual([DRAFT]);
+  });
+
+  test("a language that reads its own drafts' names carries both readings", () => {
+    const unknown = `ghost_${randomUUID()}`;
+    const refusal: PlanDraftRequestCheck = {
+      rules: "agent",
+      verdict: "refused",
+      code: "not-a-get",
+      sentence: `refused ${randomUUID()}`,
+    };
+    const refused = recordingReader(refusal);
+    const validation = validatePlanStatement(
+      DRAFT,
+      INVENTORY,
+      "json",
+      () => ({ kind: "checked", unknownTables: [unknown] }),
+      refused.reader,
+    );
+
+    expect(validation).toEqual({
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: { kind: "checked", unknownTables: [unknown] },
+      requestCheck: refusal,
+    });
+    expect(refused.texts).toEqual([DRAFT]);
+  });
+
+  test("a SQL draft is never handed to a request reader and its validation is unchanged", () => {
+    const SQL = "SELECT title FROM public.film";
+    const handed = recordingReader({ rules: "editor", verdict: "accepted" });
+    const validation = validatePlanStatement(SQL, INVENTORY, "sql", undefined, handed.reader);
+
+    expect(validation).toEqual(validatePlanStatement(SQL, INVENTORY, "sql"));
+    expect(validation).not.toHaveProperty("requestCheck");
+    expect(handed.texts).toEqual([]);
+  });
+
+  test("with no request reader the validation is what it was", () => {
+    const json = validatePlanStatement(DRAFT, INVENTORY, "json");
+    expect(json).toEqual({ readOnly: false, guardApplicable: false, identifiers: { kind: "not-applicable" } });
+    expect(json).not.toHaveProperty("requestCheck");
+
+    const named = validatePlanStatement(DRAFT, INVENTORY, "json", () => ({ kind: "no-inventory" }));
+    expect(named).toEqual({ readOnly: false, guardApplicable: false, identifiers: { kind: "no-inventory" } });
+    expect(named).not.toHaveProperty("requestCheck");
   });
 });
 
@@ -948,55 +949,5 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1\nstill part of it");
-  });
-});
-
-/*
-  A MongoDB draft IS readable for its names, because it is one JSON command whose collections sit in known keys. Three
-  of ten live plan drafts on 2026-10-17 named `"collection": "shop.orders"`, which the editor reads as a collection
-  that does not exist and answers with no rows, under a card that said the names were "not checked".
-*/
-describe("a MongoDB draft's collections are checked against the inventory by their own names", () => {
-  const MONGO_DRAFT_IDENTIFIERS = languageServer("mongo").planDraftIdentifiers;
-  const MONGO_INVENTORY: AgentInventory = {
-    objects: [
-      { name: "shop.orders", path: ["shop", "orders"], kind: "collection", columns: [], indexes: [] },
-      { name: "shop.customers", path: ["shop", "customers"], kind: "collection", columns: [], indexes: [] },
-    ],
-    kinds: [{ id: "collection", role: "relation", label: "Collection", labelPlural: "Collections" }],
-  };
-
-  test("a qualified spelling and an invented name are unknown, the bare names are not, and the guard still declines", () => {
-    const draft = JSON.stringify({
-      collection: "shop.orders",
-      operation: "aggregate",
-      pipeline: [{ $lookup: { from: "customers" } }, { $unionWith: "invoices" }],
-    });
-    expect(validatePlanStatement(draft, MONGO_INVENTORY, "json", MONGO_DRAFT_IDENTIFIERS)).toEqual({
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "checked", unknownTables: ["shop.orders", "invoices"] },
-    });
-    expect(
-      validatePlanStatement(
-        '{"collection": "orders", "operation": "count"}',
-        MONGO_INVENTORY,
-        "json",
-        MONGO_DRAFT_IDENTIFIERS,
-      ).identifiers,
-    ).toEqual({ kind: "checked", unknownTables: [] });
-  });
-
-  test("with no inventory nothing is checked, and a draft that is not JSON is one no reader here can open", () => {
-    expect(
-      validatePlanStatement('{"collection": "orders"}', null, "json", MONGO_DRAFT_IDENTIFIERS).identifiers,
-    ).toEqual({
-      kind: "no-inventory",
-    });
-    expect(
-      validatePlanStatement("db.orders.find({})", MONGO_INVENTORY, "json", MONGO_DRAFT_IDENTIFIERS).identifiers,
-    ).toEqual({
-      kind: "not-applicable",
-    });
   });
 });

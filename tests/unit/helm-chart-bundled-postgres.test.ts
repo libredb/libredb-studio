@@ -7,12 +7,12 @@
  * database while the subchart's TLS is off, and leaves the secure default alone when
  * it is on. Without that, sign-in answered 500 "server does not support SSL".
  * Exercises the real `helm template` output, then hands the rendered URL to the
- * same pgSslConfig the storage provider uses.
+ * same pgConnection the storage provider uses.
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { parseAllDocuments } from "yaml";
-import { pgSslConfig } from "@/lib/pg-ssl";
+import { pgConnection } from "@/lib/pg-ssl";
 import { howItFailed } from "../helpers/spawn-outcome";
 
 const CHART_DIR = join(import.meta.dir, "../../charts/libredb-studio");
@@ -57,7 +57,7 @@ describe("charts/libredb-studio STORAGE_POSTGRES_URL for the bundled PostgreSQL"
     expect(url).toBe(
       "postgresql://libredb:$(POSTGRES_PASSWORD)@release-under-test-postgresql:5432/libredb_storage?sslmode=disable",
     );
-    expect(pgSslConfig(expanded(url ?? ""))).toBe(false);
+    expect(pgConnection("STORAGE_POSTGRES_URL", expanded(url ?? "")).ssl).toBe(false);
   });
 
   test("postgresql.tls.enabled=false explicitly is the same as the default", () => {
@@ -79,7 +79,7 @@ describe("charts/libredb-studio STORAGE_POSTGRES_URL for the bundled PostgreSQL"
       ]),
     )?.value;
     expect(url).toBe("postgresql://libredb:$(POSTGRES_PASSWORD)@release-under-test-postgresql:5432/libredb_storage");
-    expect(pgSslConfig(expanded(url ?? ""))).toEqual({ rejectUnauthorized: false });
+    expect(pgConnection("STORAGE_POSTGRES_URL", expanded(url ?? "")).ssl).toEqual({ rejectUnauthorized: false });
   });
 
   test("a non-boolean postgresql.tls.enabled fails schema validation instead of reading as truthy", () => {

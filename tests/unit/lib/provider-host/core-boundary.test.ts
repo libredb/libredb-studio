@@ -16,13 +16,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { isSourcePath, moduleSpecifiers } from "../db/provider-imports/scan";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const CORE_DIRECTORY = path.join(REPOSITORY_ROOT, "src", "lib", "provider-host", "core");
 const SDK_PREFIX = "@libredb/provider-sdk/";
-/** The SDK's test entry, which no runtime file imports (docs/providers/CONTRACT.md, clause C-18). */
+/** The SDK's test entry, which no runtime file imports. */
 const SDK_TESTING = "@libredb/provider-sdk/testing";
 /** The constructors whose instance at module scope would be a table every caller of the module copy shares. */
 const TABLE_CONSTRUCTORS: ReadonlySet<string> = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
@@ -112,8 +112,11 @@ describe("the host core's boundary", () => {
 
   test("the host core imports only the SDK, Node built-ins and itself", () => {
     expect(files.map(({ file }) => path.relative(CORE_DIRECTORY, file)).sort()).toEqual([
+      "call-deadline.ts",
+      "call-refusal-record.ts",
       "console.ts",
       "contract-session.ts",
+      "curated-reading.ts",
       "host-core.ts",
       "maintenance.ts",
       "monitoring.ts",

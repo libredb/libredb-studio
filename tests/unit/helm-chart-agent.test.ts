@@ -25,9 +25,9 @@
  *  3. **Multi-replica with a possible agent fails to render.** The zero-config ledger
  *     takes file locks and each pod gets its own `emptyDir`, so a run started on one
  *     pod is invisible to the next request. The only backend that lifts it
- *     (`@workflow/world-postgres`) is not loadable in the published image at all
- *     (backlog B16), so the message has to say that rather than sell an
- *     opt-in that does not exist yet.
+ *     (`@workflow/world-postgres`) is not loadable in the published image at all,
+ *     so the message has to say that rather than sell an opt-in that does not
+ *     exist yet.
  *
  * Exercises real `helm template` output — no reimplementation of the templates.
  */
@@ -230,13 +230,13 @@ describe("multi-replica with an agent that could run fails to render", () => {
     expect(run.stderr).toContain("agent.enabled=false");
   });
 
-  test("the message says the postgres world is not loadable in the published image (B16)", () => {
+  test("the message says the postgres world is not loadable in the published image, and cites no document the repository lacks", () => {
     // The honest half: this is not merely unconfigured, it is unsupported today.
     // A message that only said "set WORKFLOW_TARGET_WORLD" would send an operator
     // to a variable that changes nothing in the image they are running.
     const run = helmTemplate([...MODEL, "--set", "replicaCount=2", ...JWT]);
-    expect(run.stderr).toMatch(/B16/);
-    expect(run.stderr).toMatch(/image/i);
+    expect(run.stderr).toContain("is not loadable in the published container image today");
+    expect(run.stderr).not.toContain("docs/BACKLOG.md");
   });
 
   test("ollama needs no key, so it counts as a configured model too", () => {

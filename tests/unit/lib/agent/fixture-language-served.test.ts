@@ -30,10 +30,9 @@
  */
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import {
   type CallContext,
   encodedRowBytes,
@@ -43,7 +42,6 @@ import {
   type ProviderModule,
 } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { createLocalWorld } from "@workflow/world-local";
 import { notReviewedSentence } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { agentLanguageMcpFacets, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
@@ -52,15 +50,13 @@ import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { McpConnectionContext } from "@/lib/mcp/context";
 import { databaseContentNotice } from "@/lib/mcp/output";
-import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
-import { runStatement } from "@/lib/mcp/tools/run-statement";
 import {
   mcpStatementArm,
   mcpStatementSurface,
@@ -70,8 +66,6 @@ import {
 import { type BootAdmission, bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import type { DatabaseType } from "@/lib/types";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { readFixture } from "../../../../scripts/out-of-tree-acceptance";
 import { configureAgentModel, restoreAgentModel } from "../../../helpers/agent-model-env";
@@ -79,6 +73,7 @@ import { mcpPackageLanguageRow, offByOneByte } from "../../../helpers/agent-pack
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../../helpers/mcp-fixtures";
 import { packageRow } from "../../../helpers/package-catalog";
 import { placeOutOfTreeFixture } from "../../../helpers/out-of-tree-fixture";
+import { runArmStatement } from "../../../helpers/run-arm-statement";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import {
   answersProse,
@@ -88,6 +83,7 @@ import {
   scriptedModel,
 } from "../../../isolated/fixtures/agent-scripted-model";
 import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 pinMcpTestEnvironment();
 const SESSION = { role: "admin" as const, username: "admin", iat: 1_700_000_000 };
@@ -97,8 +93,8 @@ mock.module("@/lib/auth", () => ({
   getSession: mock(async () => SESSION),
   readSession: mock(async () => ({ kind: "authenticated", session: SESSION })),
 }));
-const ledger = fs.mkdtempSync(path.join(os.tmpdir(), "fixture-language-served-"));
-const world = createLocalWorld({ dataDir: ledger, recoverActiveRuns: false });
+const ledger = ledgerFolder("fixture-language-served-");
+const world = localWorldAt(ledger);
 /** The model the drive builds, set by the agent case; null outside a drive. */
 let model: Promise<AgentModel> | null = null;
 const realRunStore = { ...(await import("@/lib/agent/run-store")) };
@@ -151,7 +147,7 @@ function registerOf(languageDigest: string) {
         readsSqlText: false,
       }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
 }
 
@@ -192,7 +188,7 @@ afterEach(async () => {
 });
 
 const savedSeedPath = process.env.SEED_CONFIG_PATH;
-afterAll(() => {
+afterAll(async () => {
   restoreAgentModel();
   if (savedSeedPath === undefined) delete process.env.SEED_CONFIG_PATH;
   else process.env.SEED_CONFIG_PATH = savedSeedPath;
@@ -200,7 +196,7 @@ afterAll(() => {
   forgetHostCore();
   removeScratch(providers);
   removeScratch(seeds);
-  fs.rmSync(ledger, { recursive: true, force: true });
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 /** The query route's answer to `statement` on the seed connection, asking to be confirmed when `confirmation` says so. */
@@ -219,11 +215,14 @@ async function gate(statement: string, confirmation: "ask") {
 /** The language's MCP statement tool's answer to `request` on the seed connection, called by an admin. */
 async function mcp(request: string) {
   const arm = mcpStatementArm(tool);
-  const args = arm.inputSchema.parse({ connection_id: CONNECTION_ID, [arm.argument]: request });
-  return runStatement(arm, args as McpStatementInput, {
-    context: new McpConnectionContext({ username: SESSION.username, role: SESSION.role }),
-    signal: new AbortController().signal,
-  });
+  return runArmStatement(
+    arm,
+    { connection_id: CONNECTION_ID, [arm.argument]: request },
+    {
+      context: new McpConnectionContext({ username: SESSION.username, role: SESSION.role }),
+      signal: new AbortController().signal,
+    },
+  );
 }
 
 test("the out-of-tree fixture's own language, granted by a planted row, is served on the confirmation gate, in agent mode and on MCP with no composer change", async () => {
@@ -241,7 +240,7 @@ test("the out-of-tree fixture's own language, granted by a planted row, is serve
   expect(record.offers.readOnlyStatements).toBe(true);
   expect(Object.keys(servedClientPacks())).toContain(language);
   expect(agentLanguageMcpFacets()[language as keyof ReturnType<typeof agentLanguageMcpFacets>]?.tool).toBe(tool);
-  expect(mcpStatementToolFor(engine as DatabaseType)).toBe(tool);
+  expect(mcpStatementToolFor(engine)).toBe(tool);
   expect(workflowAvailability("agent", "investigation", record, servedAvailabilityTables())).toMatchObject({
     open: true,
     statementLanguage: language,
@@ -348,7 +347,7 @@ test("with the row's digest off by one byte it is served on none", async () => {
   expect(record.grants).toMatchObject({ statementLanguage: null, decidesAlone: false, readsSqlText: true });
   expect(Object.keys(servedClientPacks())).not.toContain(language);
   expect(agentLanguageMcpFacets()[language as keyof ReturnType<typeof agentLanguageMcpFacets>]).toBeUndefined();
-  expect(mcpStatementToolFor(engine as DatabaseType)).toBeNull();
+  expect(mcpStatementToolFor(engine)).toBeNull();
   expect(mcpStatementSurface().declared.map((arm) => arm.tool)).not.toContain(tool);
   expect(workflowAvailability("agent", "investigation", record, servedAvailabilityTables())).toEqual({
     open: false,

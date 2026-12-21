@@ -8,7 +8,7 @@ import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../
 
 import { useKeyDatabases } from "@/components/key-browser/use-key-databases";
 import type { ContainerLevelSpec } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The container list a walk can be pointed at.
@@ -25,7 +25,7 @@ const KEY_STORE_TYPE: string = "acmekeys";
 const CONNECTION: DatabaseConnection = {
   id: "keys-1",
   name: "Local key store",
-  type: KEY_STORE_TYPE as DatabaseType,
+  type: KEY_STORE_TYPE,
   host: "127.0.0.1",
   port: 6380,
   createdAt: new Date(0),

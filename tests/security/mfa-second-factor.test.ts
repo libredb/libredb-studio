@@ -18,7 +18,7 @@ import { RFC6238_SECRET } from "../helpers/rfc6238";
  * without the password, or it would undo the uniform 401 that control 1.5 exists to guarantee.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockLogin = mock(async (_role: string, _email?: string) => {});
 
 mock.module("@/lib/auth", () => ({
@@ -58,7 +58,7 @@ async function read(res: Response): Promise<LoginBody> {
   return (await res.json()) as LoginBody;
 }
 
-describe("control 1.6 — a password alone does not open a TOTP-protected account", () => {
+describe("control 1.6: a password alone does not open a TOTP-protected account", () => {
   const ENV_KEYS = ["ADMIN_PASSWORD", "USER_PASSWORD", "ADMIN_TOTP_SECRET", "USER_TOTP_SECRET"] as const;
   const snapshot: Record<string, string | undefined> = {};
   let nowSpy: ReturnType<typeof spyOn<DateConstructor, "now">>;

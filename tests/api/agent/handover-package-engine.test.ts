@@ -1,8 +1,8 @@
 /**
- * The hand-over's replay of a run on a provider package's engine (src/app/api/agent/runs/[runId]/handover/route.ts;
- * docs/providers/CONTRACT.md, clauses C-39, C-78 and C-109): the answer a run recorded as auto-executed is replayed on
- * the package's read-only statement session, opened through the package as the run's actor, as the seed's agent
- * credential where the seed states one, under the hand-over budget, and answered in the form a legacy replay has.
+ * The hand-over's replay of a run on a provider package's engine (src/app/api/agent/runs/[runId]/handover/route.ts):
+ * the answer a run recorded as auto-executed is replayed on the package's read-only statement session, opened through
+ * the package as the run's actor, as the seed's agent credential where the seed states one, under the hand-over budget,
+ * and answered in the form a legacy replay has.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each with a register row that grants agent execution and requires no
@@ -14,7 +14,13 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type CallContext, type ExecuteRequest, type OpenContext, sparseRowsSource } from "@libredb/provider-sdk/calls";
+import {
+  type CallContext,
+  DEFAULT_CONNECT_BUDGET_MS,
+  type ExecuteRequest,
+  type OpenContext,
+  sparseRowsSource,
+} from "@libredb/provider-sdk/calls";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_HANDOVER_BUDGET, AGENT_HANDOVER_READ_ALLOWANCE } from "@/lib/agent/execution-policy";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -34,11 +40,14 @@ import {
   vectorResultRow,
 } from "../../helpers/package-vector-result";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { SERVER_LEVEL_ROW, serverLevelPackage } from "../../helpers/server-level-package";
 
 /** A package that honours readOnly and takes the seed's agent credential as a pair, its words code-only. */
 const MAIN = "acmehandovermain";
 /** The same package, its register row granting its own words through core's scrub. */
 const WORDS = "acmehandoverwords";
+/** The same package, its engine reaching a whole server when its connection names no database, its row granting it. */
+const SERVER = "acmehandoverserver";
 
 const AGENT_PAIR = plantedAgentCredential("pair");
 /**
@@ -97,8 +106,20 @@ beforeAll(async () => {
     [
       { name: "acme-handover-main", engine: MAIN, honours: ["readOnly"], edit: AGENT_PAIR.edit },
       { name: "acme-handover-words", engine: WORDS, honours: ["readOnly"], edit: AGENT_PAIR.edit },
+      {
+        ...serverLevelPackage("acme-handover-server", SERVER),
+        honours: ["readOnly"],
+        edit: (engine) => {
+          serverLevelPackage("acme-handover-server", SERVER).edit?.(engine);
+          AGENT_PAIR.edit(engine);
+        },
+      },
     ],
-    { [MAIN]: REVIEWED, [WORDS]: { ...REVIEWED, ownWords: "scrubbed" } },
+    {
+      [MAIN]: REVIEWED,
+      [WORDS]: { ...REVIEWED, ownWords: "scrubbed" },
+      [SERVER]: { ...REVIEWED, ...SERVER_LEVEL_ROW },
+    },
   );
 });
 afterAll(async () => {
@@ -189,7 +210,7 @@ function hooksFor(
   engine: string,
   options: {
     hold?: boolean;
-    open?: () => Promise<unknown>;
+    open?: (ctx: OpenContext) => Promise<unknown>;
     execute?: (request: ExecuteRequest, ctx: CallContext) => Promise<unknown>;
   } = {},
 ): Seen {
@@ -205,7 +226,7 @@ function hooksFor(
     open: (...args) => {
       seen.calls.push({ name: "open", args });
       opened.resolve();
-      if (options.open !== undefined) return options.open();
+      if (options.open !== undefined) return options.open(args[0] as OpenContext);
       if (options.hold !== true) return Promise.resolve({ handle: { session: randomUUID() } });
       return new Promise((resolve) => {
         seen.release = () => resolve({ handle: { session: randomUUID() } });
@@ -358,7 +379,7 @@ describe("the hand-over on a provider package's engine", () => {
     ]);
   });
 
-  test("a run recorded with a database on a package engine that offers no catalog session is refused by name before anything opens", async () => {
+  test("a run recorded with a database on a connection that serves no catalog session is refused by name before anything opens", async () => {
     const seen = hooksFor(MAIN);
     runs = new Map([["arun_1", fakeRun(undefined, { catalog: "sales" })]]);
     const quiet = spyOn(logger, "warn").mockImplementation(() => undefined);
@@ -367,13 +388,25 @@ describe("the hand-over on a provider package's engine", () => {
       const body = await parseResponseJSON<AnswerBody>(res);
       expect(res.status).toBe(409);
       expect(body.error).toBe(
-        `This run reads the database "sales" of connection "seed:acme", and its engine, ${servedEngineRecord(MAIN).displayName}, offers no catalog session in this LibreDB Studio, so the run's connection no longer resolves.`,
+        `This run reads the database "sales" of connection "seed:acme", and that connection of ${servedEngineRecord(MAIN).displayName} no longer reaches every database on its server in this LibreDB Studio, so the run's connection no longer resolves.`,
       );
     } finally {
       quiet.mockRestore();
     }
     expect(seen.calls).toEqual([]);
     expect(factory.getExecutionProfileCacheStats().size).toBe(0);
+  });
+
+  test("a run recorded with a database on a server-level connection replays its answer in that database", async () => {
+    const seen = hooksFor(SERVER);
+    resolvedConnection = connectionOf(SERVER);
+    runs = new Map([["arun_1", fakeRun(undefined, { catalog: "sales" })]]);
+    expect((await POST(request(), params())).status).toBe(200);
+    const [opened] = opens(seen);
+    expect(opens(seen)).toHaveLength(1);
+    expect(opened?.connection.database).toBe("sales");
+    expect(opened?.serverLevel).toBeUndefined();
+    expect(executes(seen)).toHaveLength(1);
   });
 
   test("a package engine's replay runs under the hand-over budget, and its deadline is the budget's own bound", async () => {
@@ -586,6 +619,22 @@ describe("the hand-over on a provider package's engine", () => {
       errors.mockRestore();
     }
   });
+
+  test("a package engine's replay answers the texts it states of its JSON documents", async () => {
+    const jsonTexts = [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }];
+    hooksFor(MAIN, {
+      execute: () =>
+        Promise.resolve({
+          results: [{ ...source(["doc"], [[{ n: "9007199254740993" }]]), jsonTexts }],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const body = await parseResponseJSON<AnswerBody>(await POST(request(), params()));
+    expect(body.result).toMatchObject({ rows: [{ doc: { n: "9007199254740993" } }], jsonTexts });
+  });
+
   test("a sparse package engine's hand-over rows are byte equal to a legacy engine's rows", async () => {
     const rows = sparseDocumentRows(20);
     hooksFor(MAIN, {
@@ -605,6 +654,32 @@ describe("the hand-over on a provider package's engine", () => {
     expect(JSON.stringify(rows.keysUndefined)).toBe(legacy);
     expect(JSON.stringify((JSON.parse(text) as AnswerBody).result?.rows)).toBe(legacy);
     expect(text).toContain(`"rows":${legacy}`);
+  });
+
+  test("a package engine's open is handed the connection's statement timeout", async () => {
+    const errors = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      resolvedConnection = connectionOf(WORDS, { queryTimeout: 5_000 });
+      // The package's connect waited the handed bound and got nothing, so it answers in its own words naming it.
+      const seen = hooksFor(WORDS, {
+        open: (ctx) => Promise.reject(new Error(`no answer within ${ctx.statementTimeoutMs} ms`)),
+      });
+      const start = Date.now();
+      const res = await POST(request(), params());
+      const body = await parseResponseJSON<AnswerBody>(res);
+      expect(opens(seen).map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000]);
+      // Studio still waits the engine's connect budget.
+      expect(opens(seen)[0]?.deadline ?? 0).toBeGreaterThanOrEqual(start + DEFAULT_CONNECT_BUDGET_MS - 1_000);
+      expect(res.status).toBe(503);
+      expect(body).toMatchObject({
+        code: "CONNECTION_ERROR",
+        kind: "connection",
+        outcome: "not-sent",
+        error: "no answer within 5000 ms",
+      });
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   test("a package engine's open that fails is answered not-sent in the words its record grants, and logged once", async () => {

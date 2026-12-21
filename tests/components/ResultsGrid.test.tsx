@@ -259,20 +259,19 @@ mock.module("lucide-react", () => {
 });
 
 // ── Imports AFTER mocks ─────────────────────────────────────────────────────
-import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { render, fireEvent, createEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { ResultsGrid, type CellChange } from "@/components/ResultsGrid";
 import { ResultsGridView } from "@/components/results-grid/ResultsGridView";
 import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
-import {
-  getContentFitColumnSize,
-  getHeaderFitColumnSize,
-  RESULT_COLUMN_RESIZE_MAX_SIZE,
-} from "@/components/results-grid/column-sizing";
-import type { DatabaseType, QueryResult } from "@/lib/types";
-import { UnknownProviderError } from "@/lib/db/errors";
-import { OUTSIDE_THE_UNION, refusalOf, shapeOfRefusal } from "../helpers/outside-the-union";
+import { getContentFitColumnSize, RESULT_COLUMN_RESIZE_MAX_SIZE } from "@/components/results-grid/column-sizing";
+import { keepJsonTexts } from "@/lib/results/json-texts";
+import type { QueryResult } from "@/lib/types";
+
+/** The width a field's header alone needs: the content fit over no values. */
+const headerFit = (field: string, declaredType?: string, hasMarker = false): number =>
+  getContentFitColumnSize(field, declaredType, hasMarker, []);
 
 // ── Test data ───────────────────────────────────────────────────────────────
 
@@ -473,7 +472,7 @@ describe("ResultsGrid", () => {
     expect(findDesktopHeader(container, "id").style.width).toBe(
       `${getContentFitColumnSize("id", undefined, false, [longValue])}px`,
     );
-    expect(findDesktopHeader(container, "name").style.width).toBe(`${getHeaderFitColumnSize("name")}px`);
+    expect(findDesktopHeader(container, "name").style.width).toBe(`${headerFit("name")}px`);
 
     cleanup();
 
@@ -482,10 +481,8 @@ describe("ResultsGrid", () => {
       rows: [{ id: "1", name: "short" }],
     };
     const shortValueRender = render(React.createElement(ResultsGrid, { result: shortValueResult }));
-    expect(findDesktopHeader(shortValueRender.container, "id").style.width).toBe(`${getHeaderFitColumnSize("id")}px`);
-    expect(findDesktopHeader(shortValueRender.container, "name").style.width).toBe(
-      `${getHeaderFitColumnSize("name")}px`,
-    );
+    expect(findDesktopHeader(shortValueRender.container, "id").style.width).toBe(`${headerFit("id")}px`);
+    expect(findDesktopHeader(shortValueRender.container, "name").style.width).toBe(`${headerFit("name")}px`);
 
     const longField = "x".repeat(200);
     const longFieldRender = render(
@@ -1269,25 +1266,6 @@ describe("ResultsGrid", () => {
     expect(queryByTestId("order-notice")).toBeNull();
   });
 
-  test("reads the statement under the connection's own dialect", () => {
-    // `#` opens a comment in MySQL and is ordinary text in PostgreSQL (#292), so the
-    // same statement is ordered under one dialect and not the other.
-    const props = {
-      result: mockPaginatedResult,
-      onLoadMore: mock(() => {}),
-      supportsResultPagination: true,
-      resultQuery: "SELECT * FROM users # ORDER BY id",
-    };
-
-    expect(
-      render(React.createElement(ResultsGrid, { ...props, databaseType: "mysql" })).queryByTestId("order-notice"),
-    ).not.toBeNull();
-    cleanup();
-    expect(
-      render(React.createElement(ResultsGrid, { ...props, databaseType: "postgres" })).queryByTestId("order-notice"),
-    ).toBeNull();
-  });
-
   /**
    * The gate that #933 got wrong and its own test could not see, because its fixture
    * always had `hasMore: true`. An auto-limited unordered result that fits in ONE page
@@ -1594,6 +1572,32 @@ describe("ResultsGrid", () => {
       expect(count()).toContain("0 filtered");
       fireEvent.change(input(), { target: { value: "zaba" } });
       expect(count()).toContain("0 filtered");
+    });
+
+    test("an array document is found by the number the grid shows and by its elements as before", () => {
+      const result = keepJsonTexts({
+        rows: [{ d: ["a", "b", 0.3333333333333333] }, { d: [0.3333333333333333] }, { d: { avg: 0.3333333333333333 } }],
+        fields: ["d"],
+        rowCount: 3,
+        executionTime: 1,
+        jsonTexts: [
+          { row: 0, column: 0, text: '["a", "b", 0.33333333333333333333]' },
+          { row: 2, column: 0, text: '{"avg": 0.33333333333333333333}' },
+        ],
+      });
+      const { container, getByTestId } = render(React.createElement(ResultsGrid, { result }));
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.click(container.querySelector('button[title="Filter column"]')!);
+      const found = (value: string) => {
+        fireEvent.change(container.querySelector('input[placeholder="Filter d..."]')!, { target: { value } });
+        return container.querySelector('[data-testid="filtered-count"]')?.textContent;
+      };
+
+      expect(found("0.33333333333333333333")).toContain("1 filtered");
+      expect(found("0.3333333333333333")).toContain("2 filtered");
+      expect(found("A,B")).toContain("1 filtered");
+      // No object document is found by its content, so the one with a text is not found alone.
+      expect(found("avg")).toContain("0 filtered");
     });
 
     describe("filter lifetime (#1409)", () => {
@@ -2725,12 +2729,12 @@ describe("ResultsGrid", () => {
 
       // `name` opens at its header ("Ada" is shorter), `email` at its value.
       const emailFit = getContentFitColumnSize("email", undefined, false, ["ada@example.com"]);
-      expect(nameHeader.style.width).toBe(`${getHeaderFitColumnSize("name") + 50}px`);
+      expect(nameHeader.style.width).toBe(`${headerFit("name") + 50}px`);
       expect(emailHeader.style.width).toBe(`${emailFit + 60}px`);
 
       fireEvent.doubleClick(nameHandle);
 
-      expect(nameHeader.style.width).toBe(`${getHeaderFitColumnSize("name")}px`);
+      expect(nameHeader.style.width).toBe(`${headerFit("name")}px`);
       expect(emailHeader.style.width).toBe(`${emailFit + 60}px`);
     });
 
@@ -2748,7 +2752,7 @@ describe("ResultsGrid", () => {
       const { container } = render(React.createElement(ResultsGrid, { result, maskingEnabled: true }));
       const header = findDesktopHeader(container, "name");
 
-      expect(header.style.width).toBe(`${getHeaderFitColumnSize("name", "VARCHAR(255)", true)}px`);
+      expect(header.style.width).toBe(`${headerFit("name", "VARCHAR(255)", true)}px`);
       expect(header.querySelector("span.truncate")?.getAttribute("title")).toBe("name");
     });
   });
@@ -3343,7 +3347,7 @@ describe("ResultsGrid", () => {
       expect(findDesktopHeader(container, "id").style.width).toBe(
         `${getContentFitColumnSize("id", undefined, false, ["a value far longer than the two-letter header above it"])}px`,
       );
-      expect(findDesktopHeader(container, "n").style.width).toBe(`${getHeaderFitColumnSize("n")}px`);
+      expect(findDesktopHeader(container, "n").style.width).toBe(`${headerFit("n")}px`);
     });
 
     test("a masked column is sized by its mask, so the width does not tell the hidden value's length", () => {
@@ -3373,114 +3377,6 @@ describe("ResultsGrid", () => {
         `${getContentFitColumnSize("doc", undefined, false, [long], RESULT_COLUMN_RESIZE_MAX_SIZE)}px`,
       );
     });
-  });
-});
-
-// ResultsGrid is published and types `databaseType` as a DatabaseType, which only a caller outside TypeScript's checks
-// can break (FND-1, D-a). Such a value is refused by name as the grid renders, before the result-order reader runs
-// beside a paging offer, and the host's error boundary receives the error.
-describe("ResultsGrid and a databaseType outside DatabaseType (FND-1)", () => {
-  /** A test's own error boundary, which records what it caught. */
-  class RecordingBoundary extends React.Component<
-    { children?: React.ReactNode; onCaught: (error: unknown) => void },
-    { caught: boolean }
-  > {
-    state = { caught: false };
-    static getDerivedStateFromError() {
-      return { caught: true };
-    }
-    componentDidCatch(error: unknown) {
-      this.props.onCaught(error);
-    }
-    render() {
-      return this.state.caught ? React.createElement("p", { "data-testid": "boundary-caught" }) : this.props.children;
-    }
-  }
-
-  const ROWS = OUTSIDE_THE_UNION.filter(([, value]) =>
-    ["acmefoo", "constructor", "", null, 5].includes(value as never),
-  );
-  let caught: unknown[];
-  let consoleError: ReturnType<typeof spyOn>;
-
-  beforeEach(() => {
-    caught = [];
-    // React reports an error its boundary caught on console.error; the boundary's record is what is asserted.
-    consoleError = spyOn(console, "error").mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    consoleError.mockRestore();
-    cleanup();
-  });
-
-  /** A pageable, unordered result, so the order reader would run under `databaseType`. */
-  function gridUnder(databaseType: unknown) {
-    return React.createElement(
-      RecordingBoundary,
-      { onCaught: (error: unknown) => caught.push(error) },
-      React.createElement(ResultsGrid, {
-        result: mockPaginatedResult,
-        onLoadMore: mock(() => {}),
-        supportsResultPagination: true,
-        resultQuery: "SELECT * FROM users",
-        databaseType: databaseType as DatabaseType,
-      }),
-    );
-  }
-
-  test("ROWS holds the five values named for this table", () => {
-    expect(ROWS.map(([label]) => label)).toEqual([
-      "acmefoo",
-      "constructor",
-      "the empty string",
-      "null",
-      "the number 5",
-    ]);
-  });
-
-  test.each(ROWS)("refuses %s by name as it renders", (_label, value) => {
-    const { queryByTestId } = render(gridUnder(value));
-    expect(caught).toHaveLength(1);
-    expect(caught[0]).toBeInstanceOf(UnknownProviderError);
-    expect(shapeOfRefusal(caught[0] as UnknownProviderError)).toEqual(refusalOf(value));
-    expect(queryByTestId("boundary-caught")).not.toBeNull();
-    expect(queryByTestId("page-offer")).toBeNull();
-  });
-
-  // With no paging offer the result-order reader never runs, so the check at the top of render is the only place a
-  // refusal can come from.
-  test.each(ROWS)("refuses %s by name as it renders a result with no paging offer", (_label, value) => {
-    const { queryByTestId } = render(
-      React.createElement(
-        RecordingBoundary,
-        { onCaught: (error: unknown) => caught.push(error) },
-        React.createElement(ResultsGrid, { result: mockResult, databaseType: value as DatabaseType }),
-      ),
-    );
-    expect(caught).toHaveLength(1);
-    expect(caught[0]).toBeInstanceOf(UnknownProviderError);
-    expect(shapeOfRefusal(caught[0] as UnknownProviderError)).toEqual(refusalOf(value));
-    expect(queryByTestId("boundary-caught")).not.toBeNull();
-  });
-
-  test("a type id renders a result with no paging offer", () => {
-    const { queryByTestId } = render(
-      React.createElement(
-        RecordingBoundary,
-        { onCaught: (error: unknown) => caught.push(error) },
-        React.createElement(ResultsGrid, { result: mockResult, databaseType: "postgres" }),
-      ),
-    );
-    expect(caught).toHaveLength(0);
-    expect(queryByTestId("boundary-caught")).toBeNull();
-  });
-
-  test("a type id renders the grid and reads its order", () => {
-    const { queryByTestId } = render(gridUnder("postgres"));
-    expect(caught).toHaveLength(0);
-    expect(queryByTestId("page-offer")).not.toBeNull();
-    expect(queryByTestId("order-notice")).not.toBeNull();
   });
 });
 

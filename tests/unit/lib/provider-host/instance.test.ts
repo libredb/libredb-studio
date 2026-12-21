@@ -1,10 +1,9 @@
 /**
- * One host core per process (src/lib/provider-host/instance.ts; docs/providers/CONTRACT.md, clause C-52): a composition
- * root installs the core once under a registered symbol, the caller facade reads it at the start of every call, a call
- * made before the install fails by name, a second install from the same root keeps the first core, and one from another
- * root is refused by name. The library entries reach the slot only through the library's session-backed provider,
- * which installs the core from its own root when it is built, and the caller facades it reads through; the client
- * entries never reach it.
+ * One host core per process (src/lib/provider-host/instance.ts): a composition root installs the core once under a
+ * registered symbol, the caller facade reads it at the start of every call, a call made before the install fails by
+ * name, a second install from the same root keeps the first core, and one from another root is refused by name. The
+ * library entries reach the slot only through the library's session-backed provider, which installs the core from its
+ * own root when it is built, and the caller facades it reads through; the client entries never reach it.
  *
  * Value imports are read with Bun's transpiler (tests/helpers/value-import-closure.ts), so a type-only import, which is
  * erased and loads nothing, is left out, and a path in a comment or a string is never one.
@@ -13,9 +12,6 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
-import { providerConsoleTarget } from "@/lib/api/session-target";
-import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import {
   forgetHostCore,
@@ -144,36 +140,8 @@ describe("one host core per process", () => {
     );
   });
 
-  test("a call made with no host core installed fails by name, and nothing reaches the provider", async () => {
-    const provider = Object.assign(createMockProvider(), { cancelQuery: mock(async () => true) });
-    const connection = { id: randomUUID(), name: "c", type: "postgres", createdAt: new Date(0) } as DatabaseConnection;
-    const run = {
-      statement: "SELECT 1",
-      options: { limit: 1 },
-      queryId: randomUUID(),
-      signal: new AbortController().signal,
-      route: "test",
-      scrub: providerTextScrub(connection, "any"),
-    };
-
-    installHostCore(createHostCore(), "test");
-    forgetHostCore();
-    const [ran, cancelled] = await Promise.all([
-      runEditorQuery(providerConsoleTarget(provider), run).catch((error: unknown) => error),
-      cancelEditorRun(providerConsoleTarget(provider), randomUUID(), new AbortController().signal, "test").catch(
-        (error: unknown) => error,
-      ),
-    ]);
-
-    expect(() => hostCore()).toThrow(HostCoreBootOrderError);
-    for (const caught of [ran, cancelled]) {
-      expect(caught).toBeInstanceOf(HostCoreBootOrderError);
-      expect((caught as Error).message).toBe(NOT_INSTALLED);
-    }
-    expect(provider.prepareQuery).not.toHaveBeenCalled();
-    expect(provider.query).not.toHaveBeenCalled();
-    expect(provider.cancelQuery).not.toHaveBeenCalled();
-  });
+  // A call made with no host core installed was held on a legacy provider's bridged console target, and LibreDB's was
+  // the last engine the bridge served (#3182); the bridged target goes with the legacy machinery (backlog PP398).
 
   test("only a composition root creates the host core, and only the core reaches its console calls", () => {
     const sources = trackedSources("src", "vscode-extension/src");

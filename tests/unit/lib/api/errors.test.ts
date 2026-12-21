@@ -40,7 +40,11 @@ import {
 import { logger } from "@/lib/logger";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
-import { ConnectionWriteRefused } from "@/lib/storage/types";
+import {
+  ConnectionWriteRefused,
+  STORED_CONNECTIONS_UNREADABLE_SENTENCE,
+  StoredConnectionsUnreadable,
+} from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 
 describe("createErrorResponse: a statement's deadline", () => {
@@ -66,7 +70,7 @@ describe("createErrorResponse: a statement's deadline", () => {
   });
 });
 
-describe("createErrorResponse with the connection's scrub", () => {
+describe("control 3.43: createErrorResponse with the connection's scrub", () => {
   const password = crypto.randomUUID();
   const connection = {
     id: "c1",
@@ -403,6 +407,44 @@ describe("createErrorResponse for a failure its caller logged already", () => {
         for (const spy of lines) spy.mockClear();
         expect([logged.status, await logged.json()]).toEqual([unlogged.status, await unlogged.json()]);
       }
+    } finally {
+      for (const spy of lines) spy.mockRestore();
+    }
+  });
+});
+
+describe("createErrorResponse: a connections write the store refused", () => {
+  test("answers 400 and logs the refusal's message beside the route, so the operator reads what the client was told", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const message =
+        "connections[1] cannot be stored: password holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.";
+      const res = createErrorResponse(new ConnectionWriteRefused(message), { route: "/api/storage/connections" });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(message);
+      expect(warn).toHaveBeenCalledWith("Connection write refused", { route: "/api/storage/connections", message });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("createErrorResponse: a write over stored connections that do not parse", () => {
+  test("answers 409 with the refusal's sentence, and logs it once with the user, never as an unhandled error", async () => {
+    const lines = (["error", "warn", "info"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(() => {}),
+    );
+    try {
+      const route = "PUT /api/storage/[collection]";
+      const res = createErrorResponse(new StoredConnectionsUnreadable("alice@example.org"), { route });
+      // 409, which no client sends again by itself: the stored row refuses the save until an operator repairs it.
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: STORED_CONNECTIONS_UNREADABLE_SENTENCE, statusCode: 409 });
+      // One line for the operator, the sentence with whose row it is; the sentence itself names no user.
+      expect(lines.flatMap((spy) => spy.mock.calls)).toEqual([
+        [STORED_CONNECTIONS_UNREADABLE_SENTENCE, undefined, { route, userId: "alice@example.org" }],
+      ]);
+      expect(STORED_CONNECTIONS_UNREADABLE_SENTENCE).not.toContain("alice");
     } finally {
       for (const spy of lines) spy.mockRestore();
     }

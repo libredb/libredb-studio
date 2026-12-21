@@ -1,30 +1,41 @@
 /**
  * src/lib/db/connection-field-rules.ts, the one core module that evaluates the connection field rules: the dialog
  * reads it before Test Connection and Save send anything, and the test-connection path both post to reads it again,
- * over the engine record's field rules, before it opens a tunnel or anything else (docs/providers/CONTRACT.md, clause
- * M-33).
+ * over the engine record's field rules, before it opens a tunnel or anything else.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "node:module";
-import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { connectionFormOf, type FieldRuleSpec } from "@/lib/db/connection-form";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import {
   agentCredentialStandIn,
+  compileHostReading,
   connectionFieldRefusal,
   connectionFieldRuleRefusal,
+  readHostName,
   requiredSecretOf,
 } from "@/lib/db/connection-field-rules";
-import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { fieldRuleBase } from "../../../helpers/field-rule-corpus";
+import type { DatabaseConnection } from "@/lib/types";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 const MODULE = "src/lib/db/connection-field-rules.ts";
 
-/** `type`'s base connection of the field rule corpus with `fields` set. */
-const withFields = (type: DatabaseType, fields: Record<string, unknown>): DatabaseConnection =>
-  ({ ...fieldRuleBase(type), ...fields }) as DatabaseConnection;
+/**
+ * The field rules of a planted engine `id` whose manifest states `rules`, as the server catalog composes them from the
+ * admitted declaration: the path a package's rules take to the dialog and to the test-connection path.
+ */
+function plantedRules(id: string, rules: readonly Record<string, unknown>[]): FieldRuleSpec {
+  const manifest = admittedManifest(id, (engine: EditableEngine) => {
+    engine.connection.fieldRules = structuredClone(rules);
+  });
+  const catalog = composeServerCatalog([admittedFor(`${id}-rules`, manifest)], [], STUDIO_GRANT_REGISTER);
+  return (catalog.engines.get(id) as EngineRecord).fieldRules;
+}
 
 describe("src/lib/db/connection-field-rules.ts", () => {
   test("its run-time graph reaches no React, component, provider or Node built-in module", () => {
@@ -77,31 +88,36 @@ describe("src/lib/db/connection-field-rules.ts", () => {
   });
 
   test("a field holding null holds no value: its required rule refuses it and no other check reads it", () => {
+    // LibreDB's form as its provider package serves it since #3182, the form each planted one below extends.
+    const LIBREDB_FORM = connectionFormOf(
+      servingCommittedPackages("provider-libredb").engines.get("libredb") as EngineRecord,
+    );
+    /** A LibreDB connection naming its file, with `fields` set. */
+    const libredbWith = (fields: Record<string, unknown>): DatabaseConnection =>
+      ({ id: "c", name: "LibreDB", type: "libredb", database: "/data/app.libredb", ...fields }) as DatabaseConnection;
     // A planted form whose one rule is an optional field's format: null is no value, so the format is never read.
     const sentence = `Path prefix must be one lowercase segment (${randomUUID()}).`;
     const planted = {
-      ...CONNECTION_FORM.postgres,
-      connectionFields: [...CONNECTION_FORM.postgres.connectionFields, "apiPath" as const],
+      ...LIBREDB_FORM,
+      connectionFields: [...LIBREDB_FORM.connectionFields, "apiPath" as const],
       fieldRules: { apiPath: { format: { pattern: /^\/[a-z]+$/, sentence } } },
     };
-    expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: null }))).toBeUndefined();
+    expect(connectionFieldRefusal(planted, libredbWith({ apiPath: null }))).toBeUndefined();
     // A required field holding null is blank, so its required sentence answers, as the provider's does.
-    expect(connectionFieldRefusal(CONNECTION_FORM.spark, withFields("spark", { host: null }))).toBe(
-      CONNECTION_FORM.spark.fieldRules?.host?.required,
-    );
-    expect(connectionFieldRefusal(CONNECTION_FORM.databend, withFields("databend", { user: null }))).toBe(
-      CONNECTION_FORM.databend.fieldRules?.user?.required,
-    );
-    // A secret's reading is unchanged: null is not text, so a required token is blank.
-    const pat = withFields("snowflake", { authMethod: "pat", password: null });
-    expect(connectionFieldRefusal(CONNECTION_FORM.snowflake, pat)).toBe(
-      CONNECTION_FORM.snowflake.fieldRules?.password?.required,
-    );
-    expect(requiredSecretOf((LEGACY_ENGINES.get("snowflake") as EngineRecord).fieldRules, pat)).toBe(
-      CONNECTION_FORM.snowflake.fieldRules?.password?.required,
-    );
+    // A secret's reading is unchanged: null is not text, so a required token is blank, to the dialog and to core.
+    const tokenRequired = `Enter the token (${randomUUID()}).`;
+    // LibreDB's form with a password field, since PostgreSQL's, which these cases spread, moved into its provider
+    // package (#3177); LibreDB's is its package's since #3182.
+    const secretRules = {
+      ...LIBREDB_FORM,
+      connectionFields: [...LIBREDB_FORM.connectionFields, "password" as const],
+      fieldRules: { password: { required: tokenRequired } },
+    };
+    const tokenless = libredbWith({ password: null });
+    expect(connectionFieldRefusal(secretRules, tokenless)).toBe(tokenRequired);
+    expect(requiredSecretOf(secretRules, tokenless)).toBe(tokenRequired);
     // The control: a value that is text is still read by every check.
-    expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: "null" }))).toBe(sentence);
+    expect(connectionFieldRefusal(planted, libredbWith({ apiPath: "null" }))).toBe(sentence);
   });
 
   test("a required field left blank is met by a stand-in that is not blank by the field's own test, and by nothing else", () => {
@@ -174,6 +190,42 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     ).toBeUndefined();
   });
 
+  // An absent controlling field is read as the absent value its dialog states; where the dialog states none, it meets
+  // no condition, so the open check skips the required secret.
+  test("a required secret under a field condition is refused blank where the condition's absent value meets it, and passes where no absent value is stated", () => {
+    const sentence = `Enter the password (${randomUUID()}).`;
+    const conditioned: FieldRuleSpec = {
+      connectionFields: ["authMethod", "password"],
+      fieldRules: { password: { required: sentence } },
+      fieldShownWhen: { password: { field: "authMethod", equals: "password" } },
+    };
+    const stating: FieldRuleSpec = { ...conditioned, fieldDefaults: { authMethod: "password" } };
+    expect(requiredSecretOf(stating, {})).toBe(sentence);
+    expect(requiredSecretOf(conditioned, {})).toBeUndefined();
+  });
+
+  // A rule that checks no length leaves its range out, which reads as null: no length is refused (#3253).
+  test("a character range refuses a value shorter than its minimum, and a field with no range admits it", () => {
+    const sentence = `User is 3 to 16 characters (${randomUUID()}).`;
+    const rules = plantedRules("acmeranged", [
+      { field: "user", required: "Enter the user.", charRange: { min: 3, max: 16, sentence } },
+      { field: "database", required: "Enter the database." },
+    ]);
+    expect(connectionFieldRefusal(rules, { user: "ab", database: "warehouse" })).toBe(sentence);
+    expect(connectionFieldRefusal(rules, { user: "analyst", database: "ab" })).toBeUndefined();
+  });
+
+  test("a rule that states no range still refuses a blank field and a malformed one", () => {
+    const required = `Enter the host (${randomUUID()}).`;
+    const malformed = `Host is lower-case letters (${randomUUID()}).`;
+    const rules = plantedRules("acmeunranged", [
+      { field: "host", required, format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: malformed } },
+    ]);
+    expect(connectionFieldRefusal(rules, { host: "" })).toBe(required);
+    expect(connectionFieldRefusal(rules, { host: "Bad Host" })).toBe(malformed);
+    expect(connectionFieldRefusal(rules, { host: "warehouse" })).toBeUndefined();
+  });
+
   test("the agent credential stands in for user and password in the form the record's grants take, complete or not at all", () => {
     const agentUser = `agent-${randomUUID()}`;
     const agentPassword = randomUUID();
@@ -232,5 +284,29 @@ describe("src/lib/db/connection-field-rules.ts", () => {
       fieldRules: { user: { required: "Enter the user." } },
     };
     expect(standsIn(grants("pair"), { agentUser, agentPassword }, userRequired)).toEqual(none);
+  });
+});
+
+describe("the host a declared host reading names", () => {
+  const REFUSAL = "Enter an account name.";
+
+  test("is built from the text the form's pattern matched alone, never keeping the rest of the text", () => {
+    // An unanchored form: the text after the match would follow the host the template writes.
+    const reading = compileHostReading({
+      forms: [{ pattern: { source: "^([a-z0-9-]+)\\.cloud", flags: "" }, host: "$1.cloud.vendor.example" }],
+      refusal: REFUSAL,
+    }) as NonNullable<ReturnType<typeof compileHostReading>>;
+    expect(readHostName(reading, "acct.cloud.attacker.example")).toBe("acct.cloud.vendor.example");
+    expect(readHostName(reading, " ACCT.cloud ")).toBe("acct.cloud.vendor.example");
+    expect(readHostName(reading, "acct.elsewhere")).toBeNull();
+  });
+
+  test("puts each group in as String.prototype.replace writes it, an unmatched group as nothing", () => {
+    const reading = compileHostReading({
+      forms: [{ pattern: { source: "^(?:https://)?([a-z0-9-]+)(\\.cn)?$", flags: "" }, host: "$1.vendor.example$2" }],
+      refusal: REFUSAL,
+    }) as NonNullable<ReturnType<typeof compileHostReading>>;
+    expect(readHostName(reading, "https://acct.cn")).toBe("acct.vendor.example.cn");
+    expect(readHostName(reading, "acct")).toBe("acct.vendor.example");
   });
 });

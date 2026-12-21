@@ -60,6 +60,7 @@ import { useDismissOnOutsideClick } from "@/hooks/use-dismiss-on-outside-click";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
+import { exactJson } from "@/lib/results/json-texts";
 
 export interface CellChange {
   rowIndex: number;
@@ -85,7 +86,7 @@ function affectedRowsLabel(result: QueryResult | undefined): string | undefined 
 }
 /**
  * The empty state's headline. A result Studio or the provider bounded (`pagination.wasLimited`) that kept no row was
- * cut before its first one - a Snowflake row past the 16 MiB budget - so "no data" would call held-back rows absent.
+ * cut before its first one - a row past an engine's per-row byte budget - so "no data" would call held-back rows absent.
  */
 function emptyHeadline(result: QueryResult | undefined): string {
   return result?.pagination?.wasLimited === true
@@ -407,7 +408,10 @@ export function ResultsGridView({
         const value = row[col];
         const shown =
           maskPattern && value !== null && value !== undefined ? maskValueByPattern(value, maskPattern) : value;
-        if (!foldFilterCase(String(shown ?? "")).includes(folded)) return false;
+        if (foldFilterCase(String(shown ?? "")).includes(folded)) continue;
+        // An array is drawn with the engine's own digits where it arrived with them, which its elements may not hold.
+        const drawn = Array.isArray(shown) ? exactJson(shown) : undefined;
+        if (drawn === undefined || !foldFilterCase(drawn).includes(folded)) return false;
       }
       return true;
     });
@@ -548,7 +552,7 @@ export function ResultsGridView({
   }, []);
 
   // The reason a column cannot be edited inline, keyed by field, for the columns whose declared
-  // type the provider refuses (K24 on Db2), and for the columns the result had to name itself:
+  // type the provider refuses (K24), and for the columns the result had to name itself:
   // an edit writes the field name into `UPDATE ... SET`, and `name (2)` or `(No column name)` is
   // no column of the table. Such a cell opens no editor and shows the reason.
   const editRefusals = useMemo(() => {
@@ -701,7 +705,7 @@ export function ResultsGridView({
       // accessorKey as a path into the row, so `shipping.city` was fetched as
       // `row.shipping.city` while the row carries the flat key `"shipping.city"` -
       // and the cell rendered NULL over a value the API had returned. Measured in
-      // the browser on 2026-08-19 against Elasticsearch 9.1.4, where every object
+      // the browser on 2026-08-19 against a search engine, where every object
       // field in a mapping flattens to exactly that shape, so most of a search
       // cluster's columns were affected; the CSV export, which reads `row[column]`
       // (`src/lib/export/csv.ts`), wrote the right value the whole time.
@@ -1036,7 +1040,7 @@ export function ResultsGridView({
    * order on screen (#1491). Same row objects in the same order, so `row.index` and
    * `row.original` mean what they did.
    */
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- maskedSortFns is the invalidation key, not an input.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- maskedSortFns is the invalidation key, not an input.
   const tableData = useMemo(() => filteredRows.slice(), [filteredRows, maskedSortFns]);
 
   const table = useTable({
@@ -1092,7 +1096,7 @@ export function ResultsGridView({
   // render, so naming it would clear the selection on every render.
   useEffect(() => {
     table.resetCellSelection(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows, sorting and visibility are the triggers; see above.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the rows, sorting and visibility are the triggers; see above.
   }, [tableData, sorting, columnVisibility]);
 
   /*
@@ -1360,8 +1364,8 @@ export function ResultsGridView({
         )}
         {/*
           NOT BESIDE A WARNING, because the two contradict each other. The panel above may be the
-          engine's own account of why there are no rows - on OPC UA, "the server answered
-          BadHistoryOperationUnsupported: that node keeps no history" - and "the operation was
+          engine's own account of why there are no rows - that a node keeps no history, for
+          example - and "the operation was
           successful" under it tells the reader the opposite of what they just read. Measured in a
           browser on a history read of a node that keeps none, in both themes. The hint is for the
           case it was written for: an answer with nothing to say about itself.

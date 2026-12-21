@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
 import {
   AddConnectionFlow,
@@ -29,12 +28,22 @@ import type {
 } from "../../../src/protocol";
 import { TEST_PASSWORD } from "../../fakes/credentials";
 import {
+  committedPackageCatalog,
   DECLARED_FIELD_GRANTS,
   declaresFields,
   type Editable,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
 } from "../../fakes/package-catalog";
+
+/**
+ * Two cautions as packages' paste readers write them, which Studio's server hands the extension in the reading: the
+ * flow shows each as written, in the reading's order.
+ */
+const READ_FILE_CAUTION =
+  "tlsCAFile is a file path, which the server reads when it connects. The other fields were filled in: paste the certificate's contents into the CA field instead.";
+const READ_PROTOCOL_CAUTION =
+  'Server not applied: "np:" is a SQL Server protocol this connection cannot use, because it connects over TCP only. The other fields were filled in. Enter the server\'s host name and TCP port in Host / Port.';
 
 const field = (name: ConnectionField): EngineField => ({
   name,
@@ -56,7 +65,14 @@ const FIXTURE: EngineForm = {
   fields: (["host", "port", "user", "password", "allowInsecureAuth"] as const).map(field),
 };
 const CATALOG: EngineCatalog = {
-  engines: [...engineCatalog(LEGACY_ENGINES, ["postgres", "mssql", "mysql", "mongodb"]).engines, FIXTURE],
+  // SQL Server and MongoDB, two of the four v0 engines, are served from their provider packages, as boot serves them.
+  engines: [
+    ...engineCatalog(
+      committedPackageCatalog("provider-postgres", "provider-mssql", "provider-mongodb", "provider-mysql").engines,
+      ["postgres", "mssql", "mysql", "mongodb"],
+    ).engines,
+    FIXTURE,
+  ],
   pasteFormats: "fixture://, postgres://",
 };
 const UNREADABLE_PASTE = unreadablePaste(CATALOG.pasteFormats);
@@ -362,7 +378,8 @@ describe("AddConnectionFlow", () => {
         ["Password", "", true],
         ["Database", "", false],
       ];
-      if (type === "mongodb") expected.push(["Authentication database", "", false]);
+      // MongoDB declares its authentication database for itself, so it is asked under the engine's label (#3309).
+      if (type === "mongodb") expected.push(["Authentication Database", "", false]);
       assert.deepEqual(boxes, expected);
       assert.equal(step.kind, "test");
     });
@@ -372,7 +389,8 @@ describe("AddConnectionFlow", () => {
     const flow = flowOf();
     const steps = walk(flow, [pick("mongodb"), pick("details"), ...["localhost", "27017", "", "", ""].map(accept)]);
     const box = as(steps.at(-1) as FlowStep, "input");
-    assert.equal(suffix(box.title), "Authentication database");
+    // MongoDB declares the field for itself, so it is asked under the engine's label (#3309).
+    assert.equal(suffix(box.title), "Authentication Database");
     const hint = engineOf("mongodb").fields.find((each) => each.name === "authSource")?.hint;
     assert.ok(hint);
     assert.equal(box.prompt, hint);
@@ -567,14 +585,14 @@ describe("AddConnectionFlow", () => {
     }
 
     it("keeps the box with its text for an engine the catalogue does not offer (criterion 9)", () => {
-      const text = "oracle://db.example:1521/ORCL";
-      const box = pasteAgain(text, { parsed: { type: "oracle", host: "db.example", port: "1521" }, label: "Oracle" });
+      const text = "duckdb:///srv/shop.duckdb";
+      const box = pasteAgain(text, { parsed: { type: "duckdb", database: "/srv/shop.duckdb" }, label: "DuckDB" });
       assert.deepEqual(
         [box.title, box.value, box.validationMessage],
         [
           "Add PostgreSQL Connection: Connection string",
           text,
-          "Oracle is not available in LibreDB Studio for VS Code.",
+          "DuckDB is not available in LibreDB Studio for VS Code.",
         ],
       );
     });
@@ -606,7 +624,7 @@ describe("AddConnectionFlow", () => {
     });
 
     it("says why an engine is not offered and a name is taken", () => {
-      assert.equal(notOffered("Oracle"), "Oracle is not available in LibreDB Studio for VS Code.");
+      assert.equal(notOffered("DuckDB"), "DuckDB is not available in LibreDB Studio for VS Code.");
       assert.equal(nameTaken("shop"), "A connection named shop already exists.");
     });
   });
@@ -814,30 +832,32 @@ describe("AddConnectionFlow", () => {
       assert.equal(as(flow.advance(OK), "input").value, "Shop on staging");
     });
 
-    it("lists an advanced field as optional and edits it in its own box (SQL Server's Instance name)", () => {
+    it("lists an advanced field as optional and edits it in its own box (SQL Server's Instance Name)", () => {
       const flow = flowOf();
       walk(flow, [pick("mssql"), pick("details"), MORE]);
       assert.deepEqual(rows(flow.step).slice(6, 8), [
         ["field:database", "Database", ""],
-        ["field:instanceName", "Instance name (optional)", ""],
+        ["field:instanceName", "Instance Name (optional)", ""],
       ]);
       const box = as(flow.advance(pick("field:instanceName")), "input");
       const hint = engineOf("mssql").fields.find((each) => each.name === "instanceName")?.hint;
       assert.ok(hint);
       assert.deepEqual(
         [box.title, box.prompt, box.value, box.password, box.step, box.totalSteps, box.back, box.moreOptions],
-        ["Add SQL Server Connection: Instance name", hint, "", false, undefined, undefined, true, false],
+        ["Add SQL Server Connection: Instance Name", hint, "", false, undefined, undefined, true, false],
       );
       assert.equal(flow.validate("54x2"), undefined);
       assert.deepEqual(rows(flow.advance(accept("SQLEXPRESS")))[7], [
         "field:instanceName",
-        "Instance name (optional)",
+        "Instance Name (optional)",
         "SQLEXPRESS",
       ]);
       const test = as(flow.advance(pick("test")), "test");
-      assert.equal(test.connection.instanceName, "SQLEXPRESS");
+      // A field SQL Server declares for itself, which neither wire type names (#3309).
+      assert.equal((test.connection as Readonly<Record<string, unknown>>).instanceName, "SQLEXPRESS");
       assert.equal(as(flow.advance(OK), "input").value, "localhost");
-      assert.equal(as(flow.advance(accept("local")), "save").entry.instanceName, "SQLEXPRESS");
+      const saved = as(flow.advance(accept("local")), "save").entry as Readonly<Record<string, unknown>>;
+      assert.equal(saved.instanceName, "SQLEXPRESS");
     });
 
     it("returns to Review from a field's box with Back, keeping the value, and checks a port there", () => {
@@ -868,7 +888,7 @@ describe("AddConnectionFlow", () => {
         pick("mongodb"),
         pick("paste"),
         accept(SRV),
-        parsed({ parsed: { ...MONGO_SRV, tlsFileParam: "tlsCAFile=/etc/ssl/ca.pem" }, label: "MongoDB" }),
+        parsed({ parsed: { ...MONGO_SRV, cautions: [READ_FILE_CAUTION] }, label: "MongoDB" }),
       ]);
       const review = as(steps[4], "pick");
       assert.deepEqual(review.items, [
@@ -876,14 +896,10 @@ describe("AddConnectionFlow", () => {
         { id: "separator:0", label: "", separator: true },
         { id: "connectionString", label: "Connection string", description: "set" },
         { id: "field:database", label: "Database", description: "orders" },
-        { id: "field:authSource", label: "Authentication database", description: "" },
+        { id: "field:authSource", label: "Authentication Database", description: "" },
         { id: "ssl", label: "SSL mode", description: "verify-system" },
         { id: "separator:1", label: "Check before testing", separator: true },
-        {
-          id: "caution:0",
-          label:
-            "tlsCAFile=/etc/ssl/ca.pem names a file, which is read on the machine running the extension when it connects.",
-        },
+        { id: "caution:0", label: READ_FILE_CAUTION },
       ]);
       assert.deepEqual([review.title, review.back], ["Add MongoDB Connection: Review", false]);
       assert.equal(JSON.stringify(review).includes(TEST_PASSWORD), false);
@@ -1017,73 +1033,34 @@ describe("AddConnectionFlow", () => {
         .map((row) => row[1]);
     }
 
-    it("shows each caution in Review before any test", () => {
-      assert.deepEqual(
-        cautionsOf(
-          "postgres",
-          "postgres://db.example/shop?sslmode=prefer",
-          { type: "postgres", host: "db.example", database: "shop", unmappedTLSParam: "sslmode=prefer" },
-          "PostgreSQL",
-        ),
-        [
-          "TLS setting not applied: sslmode=prefer has no equivalent among the SSL modes. SSL mode stays disable; change it in SSL mode before testing.",
-        ],
-      );
-      assert.deepEqual(
-        cautionsOf(
-          "mongodb",
-          "mongodb://app:p@ss@db.example/orders",
-          { type: "mongodb", connectionString: "mongodb://app:p@ss@db.example/orders", credentialsAmbiguous: true },
-          "MongoDB",
-        ),
-        [
-          "User and password could not be read: the string holds more than one unescaped @. Percent-encode it as %40 and paste it again.",
-        ],
-      );
+    it("shows each caution of the reading in Review before any test", () => {
       assert.deepEqual(
         cautionsOf(
           "mongodb",
           `${SRV}?tlsCAFile=/etc/ssl/ca.pem`,
-          { ...MONGO_SRV, tlsFileParam: "tlsCAFile=/etc/ssl/ca.pem" },
+          { ...MONGO_SRV, cautions: [READ_FILE_CAUTION] },
           "MongoDB",
         ),
-        [
-          "tlsCAFile=/etc/ssl/ca.pem names a file, which is read on the machine running the extension when it connects.",
-        ],
+        [READ_FILE_CAUTION],
       );
       assert.deepEqual(
         cautionsOf(
           "mssql",
           "Server=np:myserver;Database=shop",
-          { type: "mssql", database: "shop", unsupportedServerProtocol: "np" },
+          { type: "mssql", database: "shop", cautions: [READ_PROTOCOL_CAUTION] },
           "SQL Server",
         ),
-        [
-          "Server not applied: np: is a SQL Server protocol this connection cannot use, because it connects over TCP only.",
-        ],
+        [READ_PROTOCOL_CAUTION],
       );
     });
 
-    it("words the four cautions in their order, with the SSL mode after the paste", () => {
-      assert.deepEqual(
-        pasteCautions(
-          {
-            type: "postgres",
-            unsupportedServerProtocol: "lpc",
-            tlsFileParam: "tlsCAFile=/x",
-            credentialsAmbiguous: true,
-            unmappedTLSParam: "ssl-mode=PREFERRED",
-          },
-          "require",
-        ),
-        [
-          "TLS setting not applied: ssl-mode=PREFERRED has no equivalent among the SSL modes. SSL mode stays require; change it in SSL mode before testing.",
-          "User and password could not be read: the string holds more than one unescaped @. Percent-encode it as %40 and paste it again.",
-          "tlsCAFile=/x names a file, which is read on the machine running the extension when it connects.",
-          "Server not applied: lpc: is a SQL Server protocol this connection cannot use, because it connects over TCP only.",
-        ],
-      );
-      assert.deepEqual(pasteCautions({ type: "postgres", credentialsAmbiguous: false }, "disable"), []);
+    it("words the cautions as the package's reader wrote them, in its order, and none for a reading with none", () => {
+      assert.deepEqual(pasteCautions({ type: "mssql", cautions: [READ_PROTOCOL_CAUTION, READ_FILE_CAUTION] }), [
+        READ_PROTOCOL_CAUTION,
+        READ_FILE_CAUTION,
+      ]);
+      assert.deepEqual(pasteCautions({ type: "postgres" }), []);
+      assert.deepEqual(pasteCautions({ type: "postgres", notice: "A notice is no caution." }), []);
     });
   });
 
@@ -1220,7 +1197,7 @@ describe("AddConnectionFlow", () => {
   describe("out of turn", () => {
     it("throws for an input of the wrong kind, and for an item the step does not offer", () => {
       assert.throws(() => flowOf().advance(accept("x")), { message: "accept does not answer a pick step" });
-      assert.throws(() => flowOf().advance(pick("oracle")), { message: '"oracle" is not an item of this step' });
+      assert.throws(() => flowOf().advance(pick("duckdb")), { message: '"duckdb" is not an item of this step' });
       assert.throws(() => flowOf().advance(MORE), {
         message: "moreOptions does not answer a step without More Options",
       });

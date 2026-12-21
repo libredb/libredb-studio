@@ -15,24 +15,24 @@
  * A stored statement is cut at `queryLog.maxStatementBytes` UTF-8 bytes on a character boundary, with
  * `statement_truncated` set. A refused request whose connection did not resolve keeps no statement and no error text
  * in any mode, because the engine that would read them is unknown. Every other unit is read from its engine's record in
- * the server's catalog (src/lib/db/server-catalog.ts), a legacy engine's and a provider package's alike: its text under
+ * the server's catalog (src/lib/db/server-catalog.ts): its text under
  * the record's grammar, `statementGrammar`, and the redaction and `readsSqlText` its register row grants for that
- * grammar (`EngineGrants` in src/lib/db/claim-grants.ts; docs/providers/CONTRACT.md, S-7). A unit of an engine whose
+ * grammar (`EngineGrants` in src/lib/db/claim-grants.ts). A unit of an engine whose
  * grammar no register row reviewed, `grants.reviewedGrammar` false, keeps no statement and no error text in any mode,
  * and its statement is read as `OTHER`: so is every unit of an engine that states no SQL text, whose record holds no
- * grammar for a row to review (S-3). An event naming an engine the server serves no record of is the caller's defect
+ * grammar for a row to review. An event naming an engine the server serves no record of is the caller's defect
  * and throws, and so is one whose record's grants say a row reviewed a grammar the record does not hold, a host
  * defect no composed record gives.
  *
  * Every row has exactly the columns of the manifest and keeps their rules, so the governance source never refuses a
- * row for its shape: a bounded text column is cut to its limit by character, the unit PostgreSQL's `char_length`
- * counts, a NUL, which no PostgreSQL text value holds, becomes U+FFFD, and a client address that is not an IP address
- * is left out. An input no row can be made of, such as a connection id outside the `seed:` namespace or a duration
- * measured across two clocks, is the caller's defect and throws.
+ * row for its shape: a bounded text column is cut to its limit by character, the unit the governance store's
+ * `char_length` counts, a NUL, which no text value of that store holds, becomes U+FFFD, and a client address that is
+ * not an IP address is left out. An input no row can be made of, such as a connection id outside the `seed:`
+ * namespace or a duration measured across two clocks, is the caller's defect and throws.
  */
 import { isIP } from "node:net";
 import { analyzeQuery, analyzeUnderGrammar } from "@/lib/db/utils/query-limiter";
-import type { ExplainMode } from "@/lib/explain";
+import type { PlanMode } from "@libredb/provider-sdk/plan";
 import { runtimeSetting } from "@/lib/governance/settings";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { grantsWithoutGrammarDefect } from "@/lib/sql/dangerous-query";
@@ -63,7 +63,7 @@ const CONNECTION_ID = /^[a-z0-9-]{1,64}$/;
 
 /** The CHECK on `statement`, in every capture mode: at most this many UTF-8 bytes. */
 const STATEMENT_MAX_BYTES = 65536;
-/** The largest PostgreSQL `integer`, the type of `unit_index` and `duration_ms`. */
+/** The largest `integer` of the governance store, the type of `unit_index` and `duration_ms`. */
 const INTEGER_MAX = 2_147_483_647;
 
 /**
@@ -82,7 +82,7 @@ const LIMITS = {
 } as const;
 
 /** The `explain` column of each plan mode a request can ask for. */
-const EXPLAIN: Readonly<Record<ExplainMode, QueryEventRow["explain"]>> = { estimate: "plan", analyze: "analyze" };
+const EXPLAIN: Readonly<Record<PlanMode, QueryEventRow["explain"]>> = { estimate: "plan", analyze: "analyze" };
 
 /** What a row keeps of its statement. */
 interface CapturedStatement {
@@ -121,12 +121,12 @@ export function contractConnectionId(id: string): string | null {
   return CONNECTION_ID.test(connectionId) ? connectionId : null;
 }
 
-/** `text` with every NUL replaced by U+FFFD, since a PostgreSQL text value cannot hold one and the insert would fail. */
+/** `text` with every NUL replaced by U+FFFD, since the store's text cannot hold one and the insert would fail. */
 function storable(text: string): string {
   return text.replaceAll("\u0000", "�");
 }
 
-/** `text` cut to its first `max` characters: code points, the unit PostgreSQL's `char_length` counts in UTF-8. */
+/** `text` cut to its first `max` characters: code points, the unit the store's `char_length` counts in UTF-8. */
 function clampCharacters(text: string, max: number): string {
   let count = 0;
   let end = 0;
@@ -181,8 +181,9 @@ function wholeNumber(name: string, value: number, max: number): number {
 }
 
 /**
- * The client address when PostgreSQL's `inet` reads it, else NULL: `clientAddress()` answers `unknown` without a
- * trusted proxy header, and a forwarded entry can carry a port, brackets or an IPv6 zone index, which `inet` refuses.
+ * The client address when the governance store's `inet` reads it, else NULL: `clientAddress()` answers `unknown`
+ * without a trusted proxy header, and a forwarded entry can carry a port, brackets or an IPv6 zone index, which
+ * `inet` refuses.
  */
 function clientIp(address: string | undefined): string | null {
   return address !== undefined && isIP(address) !== 0 && !address.includes("%") ? address : null;

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import { WandSparkles, X, Play, RefreshCw } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoaderCircle, Play, RefreshCw, TriangleAlert, WandSparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
 import type { DetailedObject } from "@/lib/db/detailed-object";
@@ -11,7 +11,30 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
-import { quoteIdentifier, quoteObjectPath, requestAddress } from "@/lib/query-generators";
+import { quoteIdentifier, quoteObjectPath } from "@/lib/query-generators";
+import { testDataFunctionNamed } from "@/lib/db/query-generators";
+import {
+  FAKE,
+  FOREIGN_KEY_FAKER,
+  inferFakerType,
+  LEFT_OUT_GENERATORS,
+  randomHex,
+  type TestDataRequestWriter,
+  uniqueValue,
+} from "@/lib/test-data/values";
+
+/**
+ * The sentence the dialog draws in place of the request where the engine's provider package writes Generate Test Data's
+ * request on a server and the shell handed no way to ask for it, or the ask was refused without a sentence.
+ */
+const TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE =
+  "Studio cannot ask for this engine's test data request here: its provider package writes it on Studio's server, and this page offers no way to ask for it.";
+
+/**
+ * The sentence the dialog draws when a host's run rejects without a message of its own, so the refusal its author
+ * wrote is never replaced by nothing (#3316).
+ */
+const TEST_DATA_RUN_FAILED_SENTENCE = "The test data statement failed and the host gave no message.";
 
 export interface TestDataGeneratorProps {
   isOpen: boolean;
@@ -40,349 +63,24 @@ export interface TestDataGeneratorProps {
    * `databaseType` names.
    */
   capabilities?: ProviderCapabilities;
-  onExecuteQuery: (query: string) => void;
+  /**
+   * How the dialog asks for the whole request an engine's provider package writes for Generate Test Data, where the
+   * engine's dialect row names that function (`requestFunctions.insert`): the package's code never runs in the browser,
+   * so the shell asks a server, with the object's path, its columns, the row count and the unique columns. Asked on
+   * opening, on a row count change and on Regenerate, and its answer shown and run as written; omitted, such an engine
+   * is drawn the reason in place of the request and offered neither Copy nor Execute. Not read for any other engine.
+   */
+  writeTestDataRequest?: TestDataRequestWriter;
+  /**
+   * Runs the statement the dialog hands over, and says how it went (#3316). The contract is the Import dialog's
+   * (#1396): `onFailure` beside the statement, and `false` together with a message handed to it keeps this dialog open
+   * with the statement, the row count and the message shown; anything else closes it, a host that reports no outcome
+   * and a `false` with no message (a run handed to the safety dialog or cancelled) included. A rejection is a failure:
+   * the dialog stays open with the error's message, or {@link TEST_DATA_RUN_FAILED_SENTENCE} where it carries none.
+   * Both are optional, so a host that takes today's one argument and returns nothing keeps today's behaviour.
+   */
+  onExecuteQuery: (query: string, onFailure?: (message: string) => void) => Promise<boolean | void> | void;
 }
-
-function inferFakerType(colName: string, colType: string): { generator: string; example: string } {
-  const name = colName.toLowerCase();
-  const type = colType.toLowerCase();
-
-  // Name-based inference
-  if (name.includes("email")) return { generator: "email", example: "user@example.com" };
-  if (name.includes("phone") || name.includes("mobile") || name.includes("tel"))
-    return { generator: "phone", example: "+1-555-0123" };
-  if (name === "first_name" || name === "firstname") return { generator: "firstName", example: "John" };
-  if (name === "last_name" || name === "lastname" || name === "surname")
-    return { generator: "lastName", example: "Doe" };
-  if (name === "name" || name === "full_name" || name === "fullname")
-    return { generator: "fullName", example: "John Doe" };
-  if (name.includes("address") || name.includes("street")) return { generator: "address", example: "123 Main St" };
-  if (name.includes("city")) return { generator: "city", example: "New York" };
-  if (name.includes("country")) return { generator: "country", example: "United States" };
-  if (name.includes("zip") || name.includes("postal")) return { generator: "zipCode", example: "10001" };
-  if (name.includes("state") || name.includes("province")) return { generator: "state", example: "California" };
-  if (name.includes("url") || name.includes("website") || name.includes("link"))
-    return { generator: "url", example: "https://example.com" };
-  if (name.includes("company") || name.includes("organization") || name.includes("org"))
-    return { generator: "company", example: "Acme Corp" };
-  if (name.includes("title") || name.includes("subject"))
-    return { generator: "sentence", example: "A brief title here" };
-  if (
-    name.includes("description") ||
-    name.includes("bio") ||
-    name.includes("about") ||
-    name.includes("content") ||
-    name.includes("body")
-  )
-    return { generator: "paragraph", example: "Lorem ipsum dolor sit amet..." };
-  if (name.includes("avatar") || name.includes("image") || name.includes("photo") || name.includes("picture"))
-    return { generator: "imageUrl", example: "https://picsum.photos/200" };
-  if (name.includes("color") || name.includes("colour")) return { generator: "color", example: "#3b82f6" };
-  if (name.includes("ip")) return { generator: "ip", example: "192.168.1.1" };
-  if (name.includes("username") || name === "login") return { generator: "username", example: "johndoe42" };
-  if (name.includes("password") || name.includes("hash") || name.includes("token") || name.includes("secret"))
-    return { generator: "hash", example: "a1b2c3d4e5f6..." };
-  if (
-    name.includes("price") ||
-    name.includes("amount") ||
-    name.includes("cost") ||
-    name.includes("total") ||
-    name.includes("salary")
-  )
-    return { generator: "price", example: "99.99" };
-  if (name.includes("age")) return { generator: "age", example: "28" };
-  if (name.includes("status")) return { generator: "status", example: "active" };
-  if (name.includes("gender") || name.includes("sex")) return { generator: "gender", example: "male" };
-
-  // Type-based inference
-  if (type.includes("serial") || name === "id" || name.endsWith("_id"))
-    return { generator: "autoIncrement", example: "1" };
-  if (type.includes("bool")) return { generator: "boolean", example: "true" };
-  if (type.includes("int")) return { generator: "integer", example: "42" };
-  if (type.includes("float") || type.includes("double") || type.includes("decimal") || type.includes("numeric"))
-    return { generator: "decimal", example: "3.14" };
-  // Oracle's one numeric family (#1400). `NUMBER(10,2)` reaches here as its `baseType`, `NUMBER`,
-  // so precision and scale are not in view. An integer avoids a fraction that a scale of 0 would
-  // round away, but it is not bounded by the precision: the generator draws up to 9999, which a
-  // narrow column such as `NUMBER(1)` or `NUMBER(5,2)` refuses with ORA-01438. Without this arm
-  // the column got `Sample text`.
-  if (type.startsWith("number")) return { generator: "integer", example: "42" };
-  if (type.includes("date") && !type.includes("time")) return { generator: "date", example: "2024-03-15" };
-  if (type.includes("time")) return { generator: "datetime", example: "2024-03-15 14:30:00" };
-  if (type.includes("uuid")) return { generator: "uuid", example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" };
-  if (type.includes("json")) return { generator: "json", example: "{}" };
-
-  return { generator: "text", example: "Lorem ipsum" };
-}
-
-/** The generators whose text is a number, so a numeric MongoDB field can keep what its name picked. */
-const NUMERIC_GENERATORS: ReadonlySet<string> = new Set(["price", "age", "integer", "decimal", "zipCode"]);
-
-/**
- * The generators whose column is left out of the INSERT: the engine fills in an auto-increment key,
- * and a foreign key needs a value that exists in the table it points at, which the generator cannot
- * know (#1400).
- */
-const LEFT_OUT_GENERATORS: ReadonlySet<string> = new Set(["autoIncrement", "foreignKey"]);
-
-const FOREIGN_KEY_FAKER = { generator: "foreignKey", example: "an existing id" };
-
-/**
- * The generators whose value has a FORMAT a suffix would break: numbers, booleans, dates, UUIDs, IP
- * addresses, colours, phone numbers and hashes. Every other generator writes free text, so a suffix
- * keeps it valid.
- */
-const FORMAT_BOUND_GENERATORS: ReadonlySet<string> = new Set([
-  ...NUMERIC_GENERATORS,
-  "autoIncrement",
-  "foreignKey",
-  "boolean",
-  "date",
-  "datetime",
-  "uuid",
-  "ip",
-  "color",
-  "phone",
-  "hash",
-  "json",
-  "object",
-  "array",
-  "null",
-  "objectId",
-]);
-
-/** How many draws a unique column's value gets before the generator is taken to have run out. */
-const MAX_DISTINCT_DRAWS = 20;
-
-/**
- * The value of a column under a unique constraint (#1400), distinct from the other rows of the same
- * run. A free-text value gets a suffix: `token` is fixed for one generation and new for the next, so
- * it is also distinct from any earlier run, and the row index keeps the rows of one run apart where
- * the generator picks from a short list. A generator with a format of its own (see
- * {@link FORMAT_BOUND_GENERATORS}) cannot take a suffix, so it is drawn again, up to
- * {@link MAX_DISTINCT_DRAWS} times, until the column has not used the value in this run. That makes
- * it distinct within a run only where the generator has enough values: a boolean has two, so its
- * later rows still repeat. `taken` holds what each column has used so far in the run.
- */
-function uniqueValue(
-  column: string,
-  generator: string,
-  next: () => unknown,
-  index: number,
-  token: string,
-  taken: Map<string, Set<string>>,
-): unknown {
-  let used = taken.get(column);
-  if (used === undefined) {
-    used = new Set();
-    taken.set(column, used);
-  }
-  let value = next();
-  if (typeof value === "string" && !FORMAT_BOUND_GENERATORS.has(generator)) {
-    if (generator === "email") {
-      const at = value.indexOf("@");
-      return `${value.slice(0, at)}.${token}${value.slice(at)}`;
-    }
-    return `${value}-${token}-${index + 1}`;
-  }
-  for (let draw = 1; draw < MAX_DISTINCT_DRAWS && used.has(JSON.stringify(value)); draw++) value = next();
-  used.add(JSON.stringify(value));
-  return value;
-}
-
-/**
- * The type a MongoDB field is written as. `inferSchemaFromDocuments` in the provider reports a field
- * seen with several types as `mixed(a|b)`; the first that is a value wins, and one seen only as
- * null or absent is null.
- */
-function documentFieldType(declared: string): string {
-  const type = declared.toLowerCase();
-  const mixed = /^mixed\((.*)\)$/.exec(type);
-  if (mixed === null) return type;
-  return mixed[1].split("|").find((member) => member !== "null" && member !== "undefined") ?? "null";
-}
-
-/**
- * The generator for one field of a MongoDB document (#1468), where a dot in the name is a document
- * path. Name rules read the LEAF, so `address.city` is a city rather than a street address because
- * an ancestor is called `address`, and the type the provider inferred decides the JSON type of the
- * value. Only `_id` is left to the server: it is the one field the engine fills in.
- */
-function inferDocumentFakerType(path: string, declared: string): { generator: string; example: string } {
-  if (path === "_id") return { generator: "autoIncrement", example: "ObjectId" };
-  const type = documentFieldType(declared);
-  const leaf = path.slice(path.lastIndexOf(".") + 1);
-  const byName = inferFakerType(leaf, type);
-  const picked = byName.generator === "autoIncrement" ? { generator: "text", example: "Lorem ipsum" } : byName;
-  switch (type) {
-    case "object":
-      return { generator: "object", example: "{}" };
-    case "array":
-      return { generator: "array", example: "[]" };
-    case "null":
-    case "undefined":
-      return { generator: "null", example: "null" };
-    case "boolean":
-      return { generator: "boolean", example: "true" };
-    case "date":
-      return { generator: "datetime", example: '{"$date": "2024-03-15T14:30:00.000Z"}' };
-    case "objectid":
-      return { generator: "objectId", example: '{"$oid": "65f1a2b3c4d5e6f708192a3b"}' };
-    case "uuid":
-      return { generator: "uuid", example: '{"$uuid": "a1b2c3d4-e5f6-4890-abcd-ef1234567890"}' };
-    case "number":
-    case "int":
-    case "long":
-    case "double":
-    case "decimal":
-      if (NUMERIC_GENERATORS.has(picked.generator)) return picked;
-      return type === "double" || type === "decimal"
-        ? { generator: "decimal", example: "3.14" }
-        : { generator: "integer", example: "42" };
-    default:
-      return picked;
-  }
-}
-
-/**
- * Random hex from `crypto.getRandomValues`, which every browser exposes on plain HTTP too. The
- * values are fake, but an ObjectId and a UUID are identifiers, and CodeQL reads `Math.random`
- * behind an identifier as a weak secret (js/insecure-randomness).
- */
-function randomHex(bytes: number): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function randomUuidV4(): string {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/**
- * One generated value for a MongoDB field, in the JSON type its inferred type names. The command
- * is read as Extended JSON by the provider, so a date, an ObjectId, a UUID, a 64-bit integer and a
- * Decimal128 are written as their `$date`, `$oid`, `$uuid`, `$numberLong` and `$numberDecimal`
- * wrappers and reach the server as those BSON types rather than as strings.
- */
-function documentFieldValue(generator: string, declared: string, index: number): unknown {
-  const type = documentFieldType(declared);
-  switch (generator) {
-    case "object":
-      return {};
-    case "array":
-      return [];
-    case "null":
-      return null;
-    case "boolean":
-      return Math.random() > 0.5;
-    case "objectId":
-      return { $oid: randomHex(12) };
-    case "uuid":
-      return { $uuid: randomUuidV4() };
-  }
-  // A BSON date. Any other field whose name picked the datetime generator, such as a BSON
-  // Timestamp, keeps the text it had: a `$date` would change its type.
-  if (type === "date") return { $date: new Date(Date.now() - Math.random() * 365 * 86400000).toISOString() };
-  const text = FAKE[generator as keyof typeof FAKE](index);
-  if (type === "long") return { $numberLong: String(Math.trunc(Number(text))) };
-  if (type === "decimal") return { $numberDecimal: text };
-  if (NUMERIC_GENERATORS.has(generator) && (type === "number" || type === "int" || type === "double"))
-    return Number(text);
-  return text;
-}
-
-function setNestedValue(doc: Record<string, unknown>, path: string, value: unknown): void {
-  const parts = path.split(".");
-  let current = doc;
-
-  for (let index = 0; index < parts.length - 1; index++) {
-    const part = parts[index];
-    if (!Object.hasOwn(current, part) || typeof current[part] !== "object" || current[part] === null) {
-      current[part] = Object.create(null) as Record<string, unknown>;
-    }
-    current = current[part] as Record<string, unknown>;
-  }
-
-  current[parts[parts.length - 1]] = value;
-}
-
-// Lightweight fake data generators
-const FAKE = {
-  autoIncrement: (i: number) => String(i + 1),
-  email: (i: number) => `user${i + 1}@example.com`,
-  phone: () => `+1-555-${String(Math.floor(Math.random() * 9000) + 1000)}`,
-  firstName: () =>
-    ["John", "Jane", "Alice", "Bob", "Charlie", "Diana", "Eve", "Frank", "Grace", "Henry"][
-      Math.floor(Math.random() * 10)
-    ],
-  lastName: () =>
-    ["Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Wilson", "Taylor"][
-      Math.floor(Math.random() * 10)
-    ],
-  fullName: () => `${FAKE.firstName()} ${FAKE.lastName()}`,
-  address: (i: number) =>
-    `${(i + 1) * 100} ${["Main", "Oak", "Pine", "Elm", "Maple"][Math.floor(Math.random() * 5)]} St`,
-  city: () =>
-    ["New York", "Los Angeles", "Chicago", "Houston", "Phoenix", "London", "Paris", "Berlin", "Tokyo", "Sydney"][
-      Math.floor(Math.random() * 10)
-    ],
-  country: () =>
-    ["United States", "United Kingdom", "Canada", "Germany", "France", "Japan", "Australia", "Brazil"][
-      Math.floor(Math.random() * 8)
-    ],
-  zipCode: () => String(Math.floor(Math.random() * 90000) + 10000),
-  state: () =>
-    ["California", "New York", "Texas", "Florida", "Illinois", "Pennsylvania", "Ohio", "Georgia"][
-      Math.floor(Math.random() * 8)
-    ],
-  url: (i: number) => `https://example.com/page/${i + 1}`,
-  company: () =>
-    ["Acme Corp", "TechStart", "GlobalSync", "NovaTech", "DataFlow", "CloudPeak", "ByteWise", "NetSphere"][
-      Math.floor(Math.random() * 8)
-    ],
-  sentence: () =>
-    ["Quick update needed", "New feature request", "Bug fix applied", "Performance review", "System maintenance"][
-      Math.floor(Math.random() * 5)
-    ],
-  paragraph: () =>
-    "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore.",
-  imageUrl: (i: number) => `https://picsum.photos/200?id=${i}`,
-  color: () =>
-    "#" +
-    Math.floor(Math.random() * 16777215)
-      .toString(16)
-      .padStart(6, "0"),
-  ip: () =>
-    `${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
-  username: (i: number) => `user_${String.fromCharCode(97 + (i % 26))}${Math.floor(Math.random() * 100)}`,
-  hash: () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(""),
-  price: () => (Math.random() * 999 + 0.01).toFixed(2),
-  age: () => String(Math.floor(Math.random() * 60) + 18),
-  status: () => ["active", "inactive", "pending", "archived"][Math.floor(Math.random() * 4)],
-  gender: () => ["male", "female", "non-binary"][Math.floor(Math.random() * 3)],
-  boolean: () => (Math.random() > 0.5 ? "true" : "false"),
-  integer: () => String(Math.floor(Math.random() * 10000)),
-  decimal: () => (Math.random() * 1000).toFixed(2),
-  date: () => {
-    const d = new Date(Date.now() - Math.random() * 365 * 86400000);
-    return d.toISOString().split("T")[0];
-  },
-  datetime: () => {
-    const d = new Date(Date.now() - Math.random() * 365 * 86400000);
-    return d.toISOString().replace("T", " ").substring(0, 19);
-  },
-  uuid: () =>
-    "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-    }),
-  json: () => "{}",
-  text: () =>
-    ["Sample text", "Test data", "Example value", "Test content", "Placeholder"][Math.floor(Math.random() * 5)],
-};
 
 export function TestDataGenerator({
   isOpen,
@@ -391,6 +89,7 @@ export function TestDataGenerator({
   tableSchema,
   databaseType,
   capabilities,
+  writeTestDataRequest,
   onExecuteQuery,
 }: TestDataGeneratorProps) {
   const queryLanguage = capabilities?.queryLanguage;
@@ -404,6 +103,29 @@ export function TestDataGenerator({
   const capabilitiesKey = capabilities === undefined ? undefined : JSON.stringify(capabilities);
   const [rowCount, setRowCount] = useState(10);
   const [refreshKey, setRefreshKey] = useState(0);
+  // The run's own state (#3316): whether one is in flight, the refusal it ended in, and a counter bumped by every
+  // close, so an answer that settles after the dialog was closed or opened again changes nothing.
+  const [isRunning, setIsRunning] = useState(false);
+  const [failureMessage, setFailureMessage] = useState<string | null>(null);
+  const openingRef = useRef(0);
+
+  /** Closes the dialog, forgetting the run in flight so an outcome that arrives after it is dropped. */
+  const handleClose = useCallback(() => {
+    openingRef.current += 1;
+    setIsRunning(false);
+    setFailureMessage(null);
+    onClose();
+  }, [onClose]);
+
+  // A host that closes the dialog on its own (`isOpen` falls) drops the run in flight as well.
+  useEffect(() => {
+    if (!isOpen) {
+      openingRef.current += 1;
+      // oxlint-disable-next-line react/set-state-in-effect -- the close is the host's own `isOpen` prop, an event no handler of this component carries.
+      setIsRunning(false);
+      setFailureMessage(null);
+    }
+  }, [isOpen]);
   // Why `databaseType` is refused, or null for an engine the page's catalog serves and for no connection at all (FND-1):
   // capabilities without a type are refused too. The statement checks it before any writing rule is read, so a refused
   // value never reaches a per-engine table, and a declaration never reaches a generator without its engine.
@@ -413,31 +135,82 @@ export function TestDataGenerator({
   const engine =
     typeRefusal !== null || databaseType === undefined ? undefined : servedEngine(engineCatalog, databaseType);
   // This dialog takes no connection name, so the notice names "This connection".
-  const refusalNotice = typeRefusal === null ? null : unavailableConnectionNotice({}, typeRefusal.sentence);
+  const typeNotice = typeRefusal === null ? null : unavailableConnectionNotice({}, typeRefusal.sentence);
+
+  // An engine whose provider package writes Generate Test Data's whole request on a server (its dialect row names that
+  // function): the dialog asks the shell for it and shows the answer as written, whatever the engine's language.
+  const packageWrites = engine !== undefined && testDataFunctionNamed(engine);
+  // What the request is asked for: the engine, the object, the row count and the Regenerate count, so a change of any
+  // asks again and an answer for an earlier ask is never shown.
+  const askKey = `${databaseType ?? ""}\u0000${tablePathKey}\u0000${rowCount}\u0000${refreshKey}`;
+  const [packageAnswer, setPackageAnswer] = useState<{
+    readonly key: string;
+    readonly text?: string;
+    readonly sentence?: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!isOpen || !packageWrites || writeTestDataRequest === undefined) return undefined;
+    let current = true;
+    const columns = (tableSchema?.columns ?? []).map(({ name, type }) => ({ name, type }));
+    const names = new Set(columns.map(({ name }) => name));
+    // The columns under a unique constraint, as the SQL INSERT reads them: the primary key and every column of a
+    // unique index, each one of the columns asked with.
+    const unique = [
+      ...new Set([
+        ...(tableSchema?.columns ?? []).filter((c) => c.isPrimary).map((c) => c.name),
+        ...(Array.isArray(tableSchema?.indexes)
+          ? tableSchema.indexes.filter((index) => index.unique).flatMap((index) => index.columns)
+          : []),
+      ]),
+    ].filter((name) => names.has(name));
+    writeTestDataRequest(tablePath, columns, { rows: rowCount, unique }).then(
+      (text) => {
+        if (current) setPackageAnswer({ key: askKey, text });
+      },
+      (error: unknown) => {
+        if (!current) return;
+        const sentence =
+          error instanceof Error && error.message !== "" ? error.message : TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE;
+        setPackageAnswer({ key: askKey, sentence });
+      },
+    );
+    return () => {
+      current = false;
+    };
+    // `tablePath` is read through `askKey`, and the row count too.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, packageWrites, writeTestDataRequest, askKey, tableSchema]);
+  // The answer for this ask, or undefined while it is asked for.
+  const answered = packageWrites && packageAnswer?.key === askKey ? packageAnswer : undefined;
+  const packageSentence = !packageWrites
+    ? null
+    : writeTestDataRequest === undefined
+      ? TEST_DATA_REQUEST_UNAVAILABLE_SENTENCE
+      : (answered?.sentence ?? null);
+  const refusalNotice =
+    typeNotice ?? (packageSentence === null ? null : { title: "Test data unavailable", description: packageSentence });
+  // Copy and Execute wait for a request to hand over.
+  const awaitingRequest = packageWrites && refusalNotice === null && answered?.text === undefined;
 
   const columnConfigs = useMemo(() => {
-    if (!tableSchema?.columns) return [];
+    // The package picks each value of a request it writes, so no generator is read for its columns.
+    if (!tableSchema?.columns || packageWrites) return [];
     const foreignKeyColumns = new Set(tableSchema.foreignKeys?.map((fk) => fk.columnName));
     return tableSchema.columns.map((col) => {
       // The FAMILY where the provider reports one, and the declaration otherwise (#1033):
-      // MySQL and MariaDB report `enum('int','text')` in `type`, and every test below is a
+      // An engine may report `enum('int','text')` in `type`, and every test below is a
       // substring test, so the declaration alone types an ENUM of two words as a number.
-      // A JSON language's dotted name is a document path, and a SQL column's dot is part of
-      // its name, so only the JSON arm reads the leaf (#1468).
-      const inferred =
-        queryLanguage === "json"
-          ? inferDocumentFakerType(col.name, col.baseType ?? col.type)
-          : inferFakerType(col.name, col.baseType ?? col.type);
+      const inferred = inferFakerType(col.name, col.baseType ?? col.type);
       // A foreign key is decided by the catalog, not by its name: `dept_id` and `manager` are both
       // references, and `manager` would otherwise be generated as an age (#1400).
       return { ...col, faker: foreignKeyColumns.has(col.name) ? FOREIGN_KEY_FAKER : inferred };
     });
-  }, [tableSchema, queryLanguage]);
+  }, [tableSchema, packageWrites]);
 
   const foreignKeyNames = columnConfigs.filter((c) => c.faker.generator === "foreignKey").map((c) => c.name);
 
   const generatedQuery = useMemo(() => {
-    if (typeRefusal !== null || !tableSchema?.columns || columnConfigs.length === 0) return "";
+    if (typeRefusal !== null || packageWrites || !tableSchema?.columns || columnConfigs.length === 0) return "";
     // Every value and request is written under the engine's SQL writing from its catalog entry, Studio's no-connection
     // writing with no connection; an entry that states none gets no statement at all.
     const writing = sqlWritingOf(engine);
@@ -458,34 +231,10 @@ export function TestDataGenerator({
     // What each unique column has already written in this run.
     const taken = new Map<string, Set<string>>();
 
-    // Read through `capabilities` rather than `queryLanguage` so the declaration is in hand
-    // for the address below; `queryLanguage` is the same field and stays in the deps.
+    // Read through `capabilities`; `queryLanguage` is the same field and stays in the deps.
     if (capabilities?.queryLanguage === "json") {
-      // The request is the engine's own, written by its sql-writing row.
-      const insertDocuments = writing.insertDocuments;
-      if (insertDocuments === undefined) {
-        throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
-      }
-      // The inferred schema contains parent paths alongside their dotted children.
-      // Generate values for leaves and rebuild those paths as nested objects.
-      const leafCols = cols.filter(
-        (col) => !cols.some((other) => other.name !== col.name && other.name.startsWith(`${col.name}.`)),
-      );
-      const docs = Array.from({ length: rowCount }, (_, i) => {
-        const doc = Object.create(null) as Record<string, unknown>;
-        for (const col of leafCols) {
-          const next = () => documentFieldValue(col.faker.generator, col.baseType ?? col.type, i);
-          setNestedValue(
-            doc,
-            col.name,
-            uniqueColumns.has(col.name) ? uniqueValue(col.name, col.faker.generator, next, i, runToken, taken) : next(),
-          );
-        }
-        return doc;
-      });
-      // The database rides as its own key: without it the insert landed in the connected
-      // database's same-named collection, a write to the wrong place (#843).
-      return insertDocuments(requestAddress(tablePath, capabilities), docs);
+      // A JSON language's insert is a request of the engine's own, which no SQL writing row writes.
+      throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
     }
 
     // SQL INSERT
@@ -501,8 +250,8 @@ export function TestDataGenerator({
     const target =
       capabilities === undefined ? objectPathLabel(tablePath) : quoteObjectPath(tablePath, engine, capabilities);
     // Quoted by the CONNECTED engine's rule, like the target above: a hardcoded `"`
-    // made the two halves of one statement speak different dialects, and MySQL reads
-    // `"email"` as a string literal rather than a column, so the INSERT did not parse.
+    // made the two halves of one statement speak different dialects, and an engine that quotes
+    // names otherwise reads `"email"` as a string literal rather than a column, so the INSERT did not parse.
     // The fallback is the old spelling, for a caller that has no declaration to read.
     const colNames = cols
       .map((c) => (capabilities === undefined ? `"${c.name}"` : quoteIdentifier(c.name, engine, capabilities)))
@@ -533,9 +282,10 @@ export function TestDataGenerator({
           /^-?\d+(\.\d+)?$/.test(val)
         )
           return val;
-        // A date or a timestamp in the engine's own literal (#1400): Oracle refuses the
-        // quoted ISO text, so its row writes its own, and every other engine writes the
-        // text as its literal.
+        // A date or a timestamp in the engine's own literal where its row states one
+        // (#1400: one engine reads quoted ISO text through a session date format and refuses
+        // it, and another reads a datetime's through the session's date order, so each
+        // package states templates); every other engine writes the text as its literal.
         if (col.faker.generator === "date") return writing.temporalLiteral?.(val, "date") ?? writing.escapeLiteral(val);
         if (col.faker.generator === "datetime")
           return writing.temporalLiteral?.(val, "timestamp") ?? writing.escapeLiteral(val);
@@ -547,12 +297,12 @@ export function TestDataGenerator({
       return `(${values.join(", ")})`;
     });
 
-    // One statement per row where an INSERT takes a single row (CQL, #1410).
+    // One statement per row where an INSERT takes a single row (#1410).
     if (capabilities?.supportsMultiRowInsert === false) {
       return rows.map((row) => `INSERT INTO ${target} (${colNames})\nVALUES\n  ${row};`).join("\n\n");
     }
     return `INSERT INTO ${target} (${colNames})\nVALUES\n  ${rows.join(",\n  ")};`;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [
     tableSchema,
     columnConfigs,
@@ -564,13 +314,55 @@ export function TestDataGenerator({
     engine,
     refreshKey,
     typeRefusal,
+    packageWrites,
   ]);
+  // What the preview shows and Copy and Execute hand over: the package's answer as written, or the INSERT.
+  const shownRequest = packageWrites ? (answered?.text ?? "") : generatedQuery;
+  // The columns panel: each column and its type where the package writes the request, else each column's generator.
+  const packageColumns = packageWrites ? (tableSchema?.columns ?? []) : [];
+  const columnCount = packageWrites
+    ? packageColumns.length
+    : columnConfigs.filter((c) => !LEFT_OUT_GENERATORS.has(c.faker.generator)).length;
+
+  /**
+   * Runs the statement shown, waits for the host's answer and keeps the dialog when that answer is a refusal with a
+   * message or a rejection (#3316). Only `false` beside a message keeps it open: every other outcome, the empty one
+   * of an old one-argument host included, closes the dialog as before.
+   */
+  const handleExecute = async () => {
+    const statement = shownRequest;
+    setIsRunning(true);
+    setFailureMessage(null);
+    const opening = openingRef.current;
+    let failure: string | undefined;
+    try {
+      const outcome = await onExecuteQuery(statement, (message) => {
+        failure = message;
+      });
+      if (outcome !== false) failure = undefined;
+    } catch (error) {
+      failure = error instanceof Error && error.message !== "" ? error.message : TEST_DATA_RUN_FAILED_SENTENCE;
+    }
+    if (opening !== openingRef.current) return;
+    if (failure === undefined) {
+      handleClose();
+      return;
+    }
+    setIsRunning(false);
+    setFailureMessage(failure);
+  };
 
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="bg-overlay border border-hairline-strong rounded-xl shadow-2xl w-full max-w-2xl mx-4 max-h-[85vh] flex flex-col overflow-hidden">
+      <div
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a layer on the fixed overlay; `<dialog open>` keeps its UA position and margin here, and showModal would take the page's focus from the shell.
+        role="dialog"
+        aria-modal="true"
+        aria-label="Test Data Generator"
+        className="bg-overlay border border-hairline-strong rounded-xl shadow-2xl w-full max-w-2xl mx-4 max-h-[85vh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-hairline">
           <div className="flex items-center gap-2">
@@ -579,7 +371,7 @@ export function TestDataGenerator({
             <span className="text-xs text-fg-muted font-mono">{tableName}</span>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close"
             title="Close"
             className="p-1 rounded hover:bg-fill text-fg-muted"
@@ -635,6 +427,14 @@ export function TestDataGenerator({
                 {col.name}: {col.faker.generator}
               </span>
             ))}
+            {packageColumns.map((col) => (
+              <span
+                key={col.name}
+                className="text-xs px-1.5 py-0.5 rounded font-mono bg-hue-amber-tint/10 text-hue-amber/80"
+              >
+                {col.name}: {col.type}
+              </span>
+            ))}
           </div>
           {foreignKeyNames.length > 0 && (
             <p className="mt-2 text-xs text-fg-subtle">
@@ -648,7 +448,7 @@ export function TestDataGenerator({
         <div className="flex-1 overflow-auto relative">
           {refusalNotice === null ? (
             <pre className="p-5 text-xs font-mono text-hue-blue-alt whitespace-pre-wrap leading-relaxed">
-              {generatedQuery}
+              {shownRequest}
             </pre>
           ) : (
             <div className="p-5">
@@ -660,10 +460,23 @@ export function TestDataGenerator({
           )}
         </div>
 
+        {/* Why the last run did not land, where the results pane under the dialog cannot say it (#3316) */}
+        {failureMessage !== null && (
+          <div className="px-5 pb-3">
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-danger-tint/10 border border-danger-tint/20 flex items-start gap-2"
+            >
+              <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 text-danger shrink-0 mt-0.5" />
+              <span className="text-xs text-danger whitespace-pre-wrap break-words">{failureMessage}</span>
+            </div>
+          </div>
+        )}
+
         {/* Actions */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-hairline bg-surface">
           <p className="text-xs text-fg-subtle">
-            {columnConfigs.filter((c) => !LEFT_OUT_GENERATORS.has(c.faker.generator)).length} columns • {rowCount} rows
+            {columnCount} columns • {rowCount} rows
           </p>
           <div className="flex items-center gap-2">
             {/*
@@ -672,21 +485,27 @@ export function TestDataGenerator({
               clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
               which several distribution channels are. A refused type offers neither: there is no statement.
             */}
-            {refusalNotice === null && (
+            {refusalNotice === null && !awaitingRequest && (
               <>
                 <CopyButton
-                  text={generatedQuery}
+                  text={shownRequest}
                   testId="test-data-copy"
                   className="gap-1.5 px-3 py-1.5 rounded-lg bg-fill text-xs font-medium hover:bg-fill-strong"
                 />
                 <button
-                  onClick={() => {
-                    onExecuteQuery(generatedQuery);
-                    onClose();
-                  }}
-                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-warning-solid hover:bg-warning-solid-hover text-white text-xs font-medium transition-colors"
+                  onClick={handleExecute}
+                  disabled={isRunning || shownRequest.trim() === ""}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-warning-solid hover:bg-warning-solid-hover text-white text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Play strokeWidth={1.5} className="w-3 h-3 fill-current" /> Execute
+                  {isRunning ? (
+                    <>
+                      <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin" /> Running...
+                    </>
+                  ) : (
+                    <>
+                      <Play strokeWidth={1.5} className="w-3 h-3 fill-current" /> Execute
+                    </>
+                  )}
                 </button>
               </>
             )}

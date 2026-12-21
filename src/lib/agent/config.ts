@@ -4,6 +4,11 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { runtimeSetting } from "@/lib/governance/settings";
 import { authProviderSetting } from "@/lib/config/auth-provider";
 import { accessReviewEnabled, accessReviewSwitch } from "@/lib/kubernetes-access/config";
+import {
+  ACCESS_REVIEW_HOLD_SENTENCE,
+  GOVERNANCE_HOLD_SENTENCE,
+  SIGN_IN_MODE_HOLD_SENTENCE,
+} from "@/lib/own-connections/sentences";
 import { resolveConfig, validateConfig } from "@/lib/llm/utils/config";
 import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 
@@ -41,7 +46,7 @@ import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution
  *
  * Governance mode holds the agent off before any of that is read: this version does
  * not run the agent under governance (`isAgentHeldByGovernance` below). The
- * Kubernetes access review holds it off the same way (`readAgentEnableFlag`).
+ * cluster access review holds it off the same way (`readAgentEnableFlag`).
  *
  * An unrecognised backend is **refused**, not defaulted away. The storage factory
  * can safely fall back to `local` because every value it accepts is one of its
@@ -207,8 +212,7 @@ export class AgentConfigError extends Error {
 
 /** Resolved runtime configuration. Disabled carries no backend at all. */
 export type AgentRuntimeConfig =
-  | { readonly enabled: false }
-  | { readonly enabled: true; readonly backend: AgentDurableBackend };
+  { readonly enabled: false } | { readonly enabled: true; readonly backend: AgentDurableBackend };
 
 /**
  * Why the agent is unavailable — **one code per operator action**, which is what
@@ -229,7 +233,7 @@ export type AgentRuntimeConfig =
  * `GOVERNANCE_HOLD` is separate from `OPERATOR_DISABLED` for the same reason:
  * governance mode holds the agent off whatever `LIBREDB_AGENT_ENABLED` says, so an
  * operator sent to that variable would find nothing there to change.
- * `ACCESS_REVIEW_HOLD` is the Kubernetes access review's hold, kept apart from
+ * `ACCESS_REVIEW_HOLD` is the cluster access review's hold, kept apart from
  * governance's because the variable that lifts it is another one.
  */
 export type AgentUnavailableReason =
@@ -280,14 +284,12 @@ const runtimeDisabledMessage = (): string =>
   "the runtime setting agent.enabled is false, so this server runs no agent whatever else is configured";
 
 // The same rule: the hold answers before the off-switch and the model are read, so it names neither.
-const governanceHoldMessage = (): string =>
-  "GOVERNANCE_SOURCE is set: this version of Studio does not run the agent under governance, so this server runs no agent whatever else is configured";
+// The hold sentences live in src/lib/own-connections/sentences.ts, which says them for a user's own connections too.
+const governanceHoldMessage = (): string => GOVERNANCE_HOLD_SENTENCE;
 
 // The message names what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
 const accessReviewHoldMessage = (): string =>
-  accessReviewSwitch() !== "off"
-    ? "KUBERNETES_ACCESS_REVIEW is on: this version of Studio does not run the agent under the Kubernetes access review, so this server runs no agent whatever else is configured"
-    : "NEXT_PUBLIC_AUTH_PROVIDER is not local or oidc: this version of Studio does not run the agent with OpenShift sign-in, so this server runs no agent whatever else is configured";
+  accessReviewSwitch() !== "off" ? ACCESS_REVIEW_HOLD_SENTENCE : SIGN_IN_MODE_HOLD_SENTENCE;
 
 /** Every sign-in mode other than local and oidc holds the agent too: a run cannot carry the user's cluster sign-in. */
 function heldBySignInMode(): boolean {
@@ -336,7 +338,7 @@ export function isAgentHeldByGovernance(): boolean {
  * hold rather than an off-switch nobody set, and it is decided before the variable
  * is read. `runtime-off` is the control plane's `agent.enabled` set to false, kept
  * apart for the same reason: the answer names the setting, not the variable.
- * `review-held` is the Kubernetes access review's hold: a run keeps no groups record
+ * `review-held` is the cluster access review's hold: a run keeps no groups record
  * to review the connections it opens with, so the agent stays off while the review is
  * on, decided before the variable is read, as governance's hold is.
  */
@@ -486,7 +488,8 @@ export function isAgentRuntimeEnabled(): boolean {
  */
 export function resolveAgentLedgerDirectory(): string {
   const configured = process.env[AGENT_LOCAL_DATA_DIR_ENV]?.trim();
-  return path.resolve(configured || LOCAL_DATA_DIR_DEFAULT);
+  // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+  return path.resolve(/* turbopackIgnore: true */ configured || LOCAL_DATA_DIR_DEFAULT);
 }
 
 /**
@@ -710,7 +713,7 @@ export async function resolveAgentAvailability(): Promise<AgentAvailability> {
     return { available: false, reason: reasonCode, detail: message };
   }
 
-  // **The documented carve-out (B31).** The postgres world's ledger is a database,
+  // **The documented carve-out (B31).** The multi-replica world's ledger is a database,
   // and the only way to test it is to open a connection — on every page load of a
   // logged-in user, from a route outside the rate-limit bucket. So this backend is
   // accepted WITHOUT being contacted, and the answer says so rather than reading like

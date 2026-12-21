@@ -1,5 +1,5 @@
 /**
- * openshift sign-in fails closed (docs/SECURITY.md, control 3.27). Studio asks for exactly `user:info
+ * openshift sign-in fails closed (docs/SECURITY_CONTROLS.md, control 3.27). Studio asks for exactly `user:info
  * user:check-access`, whatever other variables say; a granted scope that is not exactly that signs nobody in; every
  * failure of the metadata, token and users/~ calls sets no session cookie, stores no token record and lands on the
  * login page with its code; the redirect URI comes from OPENSHIFT_PUBLIC_URL whatever the request headers say; no
@@ -9,9 +9,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { decodeJwt, SignJWT } from "jose";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { CookieJar } from "../helpers/openshift-auth/cookie-jar";
 import {
-  closedPort,
   type FakeCluster,
   METADATA_PATH,
   type ScriptedAnswer,
@@ -92,7 +92,7 @@ async function failsClosed(code: string, run: () => Promise<string>): Promise<vo
   }
 }
 
-describe("the scope", () => {
+describe("control 3.27: the scope", () => {
   test("Studio asks for exactly user:info user:check-access, whatever other variables say", async () => {
     process.env.OIDC_SCOPE = "openid profile user:full";
     process.env.OPENSHIFT_SCOPE = "user:full";
@@ -131,7 +131,7 @@ describe("the scope", () => {
   });
 });
 
-describe("fail closed", () => {
+describe("control 3.27: fail closed", () => {
   const otherCa = loadTlsFixtures().otherCa;
   /** Short deadlines for the hanging cases, so a test waits milliseconds instead of the 2 and 5 second deadlines. */
   async function withShortDeadlines(run: () => Promise<void>): Promise<void> {
@@ -144,7 +144,7 @@ describe("fail closed", () => {
   }
 
   test("every metadata failure", async () => {
-    const closed = `https://127.0.0.1:${await closedPort()}`;
+    const closed = `https://127.0.0.1:${REFUSED_LOOPBACK_PORT}`;
     const metadata = cluster.metadata();
     const cases: [string, () => void, string][] = [
       ["network", () => (process.env.OPENSHIFT_API_URL = closed), "openshift_unreachable"],
@@ -195,7 +195,7 @@ describe("fail closed", () => {
   });
 
   test("every token failure", async () => {
-    const closedOrigin = `https://localhost:${await closedPort()}`;
+    const closedOrigin = `https://localhost:${REFUSED_LOOPBACK_PORT}`;
     const cases: [string, (() => void) | null, ((params: URLSearchParams) => void) | null, string][] = [
       [
         "network",
@@ -282,7 +282,7 @@ describe("fail closed", () => {
   });
 });
 
-describe("the redirect URI", () => {
+describe("control 3.27: the redirect URI", () => {
   test("is the public callback URL on the authorize URL and in the token request, whatever the headers say", async () => {
     const forged = { host: "evil.example", "x-forwarded-host": "evil.example", "x-forwarded-proto": "http" };
     expect(await signIn(undefined, undefined, forged)).toBe("https://studio.apps.example.com/");
@@ -291,7 +291,7 @@ describe("the redirect URI", () => {
   });
 });
 
-describe("no role or record from groups, headers or cookie fields", () => {
+describe("control 3.30: no role or record from groups, headers or cookie fields", () => {
   test("groups on users/~, forged group headers and a groups cookie field change nothing and are recorded nowhere", async () => {
     cluster.user = { ...cluster.user, groups: ["system:cluster-admins", "admins"] };
     const live = await new SignJWT({ role: "user", username: "dev-a", groups: ["system:cluster-admins"] })

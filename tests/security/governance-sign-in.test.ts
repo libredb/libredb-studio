@@ -1,5 +1,5 @@
 /**
- * Control 1.10 (docs/SECURITY.md): under governance the identity provider is the only way in. A session the OIDC
+ * Control 1.10 (docs/SECURITY_CONTROLS.md): under governance the identity provider is the only way in. A session the OIDC
  * callback did not mint for the identity provider at OIDC_ISSUER reaches no route: getSession() refuses an env
  * password, passkey or launch session, an OIDC session whose subject is empty and one minted for another issuer, and
  * clears its cookie; the password route answers 403 without reading credentials; and an MCP token, whose owner
@@ -66,8 +66,6 @@ const GOVERNED_SESSION: UserPayload = {
  * governed rule does not decide. A handler here that starts reading the session fails the enumeration until it moves.
  */
 const READS_NO_SESSION: Record<string, string> = {
-  "POST /api/agent/drive":
-    "the durable transport's callback verifies a server-minted single-purpose credential, never a session",
   "POST /api/auth/launch":
     "exchanges a launch token for a session and is refused before any session is read while launch sign-in is unavailable, as it is with NEXT_PUBLIC_AUTH_PROVIDER=oidc",
   "POST /api/auth/login": "refuses every caller under governance before it reads a body or a session",
@@ -159,7 +157,7 @@ async function holdSession(session: UserPayload): Promise<string> {
 
 const sessionCleared = (): boolean => deletedCookies.some((cookie) => cookie.name === SESSION_COOKIE);
 
-describe("getSession() under governance", () => {
+describe("control 1.10: getSession() under governance", () => {
   for (const [kind, session] of Object.entries(REFUSED_SESSIONS)) {
     test(`refuses ${kind} and clears its cookie`, async () => {
       await holdSession(session);
@@ -184,7 +182,7 @@ function recordRevocations(revocations: ReadonlyArray<readonly [string, number]>
   recordGovernanceSnapshot({ ...grantedSnapshot([], [], Date.now() - ageMs), revocations: new Map(revocations) });
 }
 
-describe("getSession() and the session revocations of the governance source", () => {
+describe("control 1.10: getSession() and the session revocations of the governance source", () => {
   afterEach(() => {
     resetGovernanceState();
   });
@@ -221,7 +219,7 @@ describe("getSession() and the session revocations of the governance source", ()
   });
 });
 
-describe("routes under governance", () => {
+describe("control 1.10: routes under governance", () => {
   test("under governance no route accepts a session that lacks the identity provider subject", async () => {
     const answers: Array<{ handler: string; kind: string; status: number; cleared: boolean }> = [];
 

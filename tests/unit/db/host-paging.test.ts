@@ -8,15 +8,12 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { HostPaging as DeclaredHostPaging } from "@libredb/provider-sdk/manifest";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import { QueryError } from "@/lib/db/errors";
 import { composeHostPaging, type HostPaging, prepareHostPage } from "@/lib/db/host-paging";
-import { SQLBaseProvider } from "@/lib/db/providers/sql/sql-base";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import type { QueryPrepareOptions } from "@/lib/db/types";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { rawManifest } from "../../helpers/package-catalog";
 
 /** The planted unpaged ending: a statement that ends in `KEEP <word>` is sent as written. */
@@ -30,9 +27,12 @@ const PLANTED_GRAMMAR = grammarFromFacts(
 /** Both conditions of the host paging an engine's grants hold. */
 const REVIEWED = Object.freeze({ reviewedGrammar: true, readsSqlText: true });
 
-/** The planted engine's host paging, with the planted ending. */
-function plantedPaging(endings: DeclaredHostPaging["unpagedEndings"] = [KEEP_ENDING]): HostPaging {
-  const paging = composeHostPaging({ clause: "limit-offset", unpagedEndings: endings }, PLANTED_GRAMMAR, REVIEWED);
+/** The planted engine's host paging, with the planted ending, by the clause `clause`. */
+function plantedPaging(
+  endings: DeclaredHostPaging["unpagedEndings"] = [KEEP_ENDING],
+  clause: DeclaredHostPaging["clause"] = "limit-offset",
+): HostPaging {
+  const paging = composeHostPaging({ clause, unpagedEndings: endings }, PLANTED_GRAMMAR, REVIEWED);
   if (paging === null) throw new Error("a reviewed planted engine is host-paged");
   return paging;
 }
@@ -58,7 +58,7 @@ describe("the host's page writer", () => {
     // The bound goes before a trailing comment and a terminator, which stay as written.
     expect(written("SELECT * FROM t -- note").query).toBe("SELECT * FROM t LIMIT 500 -- note");
     expect(written("SELECT * FROM t;").query).toBe("SELECT * FROM t LIMIT 500;");
-    // Load All is a page of 100,000 rows written the same way.
+    // An unbounded page (`unlimited`) is a page of 100,000 rows written the same way.
     expect(written("SELECT * FROM t", { unlimited: true, limit: 5 })).toEqual({
       query: "SELECT * FROM t LIMIT 100000",
       wasLimited: true,
@@ -81,6 +81,30 @@ describe("the host's page writer", () => {
     }
     // A limit or offset that is no row bound is the limiter's refusal, for a SELECT.
     expect(() => written("SELECT * FROM t", { limit: -1 })).toThrow(QueryError);
+    expect(() => written("SELECT * FROM t", { limit: 10, offset: 1.5 })).toThrow(QueryError);
+  });
+
+  test("a limit clause writes LIMIT n at offset 0 and leaves a later page unwritten", () => {
+    const paging = plantedPaging([KEEP_ENDING], "limit");
+    const written = (statement: string, options: QueryPrepareOptions = {}) =>
+      prepareHostPage(paging, statement, options);
+
+    expect(written("SELECT * FROM t", { limit: 20 })).toEqual({
+      query: "SELECT * FROM t LIMIT 20",
+      wasLimited: true,
+      limit: 20,
+      offset: 0,
+    });
+    expect(written("SELECT * FROM t;", { unlimited: true }).query).toBe("SELECT * FROM t LIMIT 100000;");
+    // A page past offset 0 is no page the clause writes, so the statement is answered as written and the host refuses
+    // its offset before sending it (`unwrittenOffsetRefusal`).
+    expect(written("SELECT * FROM t", { limit: 20, offset: 40 })).toEqual({
+      query: "SELECT * FROM t",
+      wasLimited: false,
+      limit: 20,
+      offset: 40,
+    });
+    // A page option that is no row bound is still the limiter's refusal.
     expect(() => written("SELECT * FROM t", { limit: 10, offset: 1.5 })).toThrow(QueryError);
   });
 
@@ -141,6 +165,86 @@ describe("the host's page writer", () => {
     expect(composeHostPaging(declared, PLANTED_GRAMMAR, { ...REVIEWED, reviewedGrammar: false })).toBeNull();
     expect(composeHostPaging(declared, PLANTED_GRAMMAR, { ...REVIEWED, readsSqlText: false })).toBeNull();
   });
+
+  test("a paging that states no unpaged ending bounds every SELECT", () => {
+    // An engine with no unpaged ending leaves the member out (#3252); the composition writes its none, so no SELECT is
+    // sent unbounded, the planted ending's statement included.
+    const paging = composeHostPaging({ clause: "limit-offset" }, PLANTED_GRAMMAR, REVIEWED);
+    if (paging === null) throw new Error("a reviewed planted engine is host-paged");
+
+    expect(paging.unpagedEndings).toEqual([]);
+    expect(Object.isFrozen(paging.unpagedEndings)).toBe(true);
+    expect(prepareHostPage(paging, "SELECT * FROM t KEEP ROWS", { limit: 2 })).toEqual({
+      query: "SELECT * FROM t KEEP ROWS LIMIT 2",
+      wasLimited: true,
+      limit: 2,
+      offset: 0,
+    });
+  });
+});
+
+/** The planted engine's host paging under the offset-limit clause, with no unpaged ending. */
+function offsetLimitPaging(): HostPaging {
+  const paging = composeHostPaging({ clause: "offset-limit" }, PLANTED_GRAMMAR, REVIEWED);
+  if (paging === null) throw new Error("a reviewed planted engine is host-paged");
+  return paging;
+}
+
+describe("the host's page writer under the offset-limit clause", () => {
+  test("an offset-limit clause puts OFFSET before LIMIT on a page past the first", () => {
+    expect(prepareHostPage(offsetLimitPaging(), "SELECT * FROM t", { limit: 50, offset: 100 })).toEqual({
+      query: "SELECT * FROM t OFFSET 100 LIMIT 50",
+      wasLimited: true,
+      limit: 50,
+      offset: 100,
+    });
+    // Before a trailing comment and a terminator, where the limiter placed its bound.
+    expect(prepareHostPage(offsetLimitPaging(), "SELECT * FROM t -- note", { limit: 5, offset: 10 }).query).toBe(
+      "SELECT * FROM t OFFSET 10 LIMIT 5 -- note",
+    );
+  });
+
+  test("an offset-limit clause transposes the bound it appended and not an identical pair inside a comment", () => {
+    const prepared = prepareHostPage(offsetLimitPaging(), "SELECT * FROM (SELECT 1) t /* LIMIT 50 OFFSET 100 */", {
+      limit: 50,
+      offset: 100,
+    });
+
+    expect(prepared.query).toBe("SELECT * FROM (SELECT 1) t OFFSET 100 LIMIT 50 /* LIMIT 50 OFFSET 100 */");
+    expect(prepared.wasLimited).toBe(true);
+  });
+
+  test("an offset-limit clause writes LIMIT n alone at offset 0", () => {
+    expect(prepareHostPage(offsetLimitPaging(), "SELECT * FROM t", { limit: 50 })).toEqual({
+      query: "SELECT * FROM t LIMIT 50",
+      wasLimited: true,
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  test("an offset-limit clause leaves a statement the limiter did not touch as written", () => {
+    for (const statement of ["SHOW CATALOGS", "EXPLAIN SELECT * FROM t", "SELECT 1; SELECT 2"]) {
+      expect(prepareHostPage(offsetLimitPaging(), statement, { limit: 50, offset: 100 })).toEqual({
+        query: statement,
+        wasLimited: false,
+        limit: 50,
+        offset: 100,
+      });
+    }
+  });
+
+  test("an offset-limit clause leaves a statement that carries its own OFFSET m LIMIT n alone", () => {
+    const statement = "SELECT * FROM t OFFSET 1 LIMIT 3";
+
+    expect(prepareHostPage(offsetLimitPaging(), statement, { limit: 50 })).toEqual({
+      query: statement,
+      wasLimited: false,
+      limit: 50,
+      offset: 0,
+    });
+    expect(prepareHostPage(offsetLimitPaging(), statement, { limit: 50, offset: 100 }).query).toBe(statement);
+  });
 });
 
 describe("the host's page writer against the bundled providers", () => {
@@ -182,64 +286,24 @@ describe("the host's page writer against the bundled providers", () => {
     { limit: -1 },
   ];
 
-  test("for every bundled engine whose prepare is the SQL base's own, the host's page writer under its record's grammar prepares what its provider prepares", async () => {
-    let compared = 0;
-    let withClauses = 0;
-    // Each provider built unconnected from its census connection, none ever dialled.
-    const providers = await Promise.all(
-      Object.entries(CENSUS_CONNECTION).map(
-        async ([id, connection]) => [id, await createDatabaseProvider(connection)] as const,
-      ),
-    );
-    for (const [id, provider] of providers) {
-      if (!(provider instanceof SQLBaseProvider)) continue;
-      // The class that owns `prepareQuery`, found up the prototype chain.
-      let owner = Object.getPrototypeOf(provider);
-      while (!Object.hasOwn(owner, "prepareQuery")) owner = Object.getPrototypeOf(owner);
-      if (owner !== SQLBaseProvider.prototype) continue;
-      const record = LEGACY_ENGINES.get(id);
-      if (record?.statementGrammar === null || record === undefined)
-        throw new Error(`${id} has no legacy record grammar`);
-      const paging = composeHostPaging(
-        { clause: "limit-offset", unpagedEndings: [] },
-        record.statementGrammar,
-        REVIEWED,
-      );
-      if (paging === null) throw new Error("a reviewed grammar is host-paged");
-      if (record.statementGrammar.trailingLimitClauses.length > 0) withClauses += 1;
-      for (const statement of STATEMENTS) {
-        for (const options of OPTIONS) {
-          compared += 1;
-          expect({
-            id,
-            statement,
-            options,
-            answer: answerOf(() => prepareHostPage(paging, statement, { ...options })),
-          }).toEqual({
-            id,
-            statement,
-            options,
-            answer: answerOf(() => provider.prepareQuery(statement, { ...options })),
-          });
-        }
-      }
-    }
-    expect(compared).toBeGreaterThan(0);
-    // The writer meets a grammar whose trailing limit clauses follow the bound.
-    expect(withClauses).toBeGreaterThan(0);
-  });
+  // The comparison of the host's page writer with every bundled provider whose prepare is the SQL base's own left with
+  // PostgreSQL's and DuckDB's moves into their provider packages (#3177): no legacy provider extends the SQL base, and
+  // the writer's placing of the bound is held over the served PostgreSQL grammar and a planted one in
+  // tests/unit/db/query-limiter.test.ts (backlog PP398).
 
   // The session-backed provider's query prepares again the statement its prepareQuery answered, so the writer handed
   // its own output must send that statement unchanged, never a second bound.
   test("the host's page writer leaves a statement it bounded unchanged when handed it again, under every grammar the tests resolve", () => {
+    // The planted grammar and every grammar a record of the published catalog holds: the legacy records' grammars stood
+    // here until LibreDB, the last legacy engine, moved into its provider package (#3182).
     const grammars = new Set([PLANTED_GRAMMAR]);
-    for (const record of LEGACY_ENGINES.values()) {
+    for (const record of publishedServerCatalog().engines.values()) {
       if (record.statementGrammar !== null) grammars.add(record.statementGrammar);
     }
     const again: QueryPrepareOptions[] = [{}, { unlimited: true }];
     let bounded = 0;
     for (const grammar of grammars) {
-      const paging = composeHostPaging({ clause: "limit-offset", unpagedEndings: [] }, grammar, REVIEWED);
+      const paging = composeHostPaging({ clause: "limit-offset" }, grammar, REVIEWED);
       if (paging === null) throw new Error("a reviewed grammar is host-paged");
       for (const statement of STATEMENTS) {
         for (const options of OPTIONS) {

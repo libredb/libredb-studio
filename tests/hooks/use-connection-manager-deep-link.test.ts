@@ -5,7 +5,7 @@ import "../helpers/mock-navigation";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 import { StrictMode } from "react";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 
@@ -160,7 +160,7 @@ describe("opening the editor on a linked connection", () => {
     );
 
     const { result } = renderHook(() => useConnectionManager(true), {
-      catalog: plantedClientCatalog(["acmebrowse"]).client,
+      catalog: publishedPlantedClientCatalog(["acmebrowse"]).client,
     });
 
     await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:browse"));
@@ -180,7 +180,7 @@ describe("opening the editor on a linked connection", () => {
     );
 
     const { result } = renderHook(() => useConnectionManager(true), {
-      catalog: plantedClientCatalog(["acmebrowse"]).client,
+      catalog: publishedPlantedClientCatalog(["acmebrowse"]).client,
     });
 
     await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:orders"));

@@ -46,3 +46,22 @@ describe("the Playwright image in the workflows tracks the locked @playwright/te
     expect(drifted).toEqual([]);
   });
 });
+
+// `--with-deps` installs the browser's system packages through apt, so the step depends on the runner image's apt
+// sources and on an Ubuntu mirror. On ubuntu-26.04 image 20261207.23 apt had no Ubuntu archive source and the
+// extension's install failed on main. A job inside the Playwright image already has those packages, and a job on
+// ubuntu-latest has chromium's libraries from the image's Google Chrome, so no workflow needs apt for a browser.
+describe("no workflow installs a browser's system packages", () => {
+  test("no `playwright install` step passes --with-deps, and none runs install-deps", () => {
+    const withDeps: string[] = [];
+    for (const file of readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/.test(name))) {
+      readFileSync(join(WORKFLOWS, file), "utf8")
+        .split("\n")
+        .forEach((text, index) => {
+          if (/playwright install-deps|playwright install\b.*--with-deps/.test(text))
+            withDeps.push(`${file}:${index + 1}`);
+        });
+    }
+    expect(withDeps).toEqual([]);
+  });
+});

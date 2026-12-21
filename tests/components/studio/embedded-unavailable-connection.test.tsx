@@ -4,6 +4,7 @@ import "../../helpers/mock-navigation";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { setupFramerMotionMock, setupMonacoMock } from "../../helpers/mock-monaco";
+import { publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
 
 setupMonacoMock();
 setupFramerMotionMock();
@@ -19,7 +20,7 @@ const editorTypes: unknown[] = [];
 // `react-resizable-panels` are hostile to happy-dom. Everything between the published prop and the editor's prop is
 // the real code, adapter, sidebar and bottom panel included.
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     // A button that types a destructive statement, so a run can raise the safety confirmation.
@@ -35,7 +36,7 @@ mock.module("@/components/QueryEditor", () => {
 });
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),
@@ -44,9 +45,16 @@ mock.module("@/components/ui/resizable", () => {
   };
 });
 
-import { StudioWorkspace, type WorkspaceConnection, type WorkspaceObjectReader } from "@/exports/workspace";
+// The library's build carries the packages the distribution lists, PostgreSQL's among them (the type of this file's
+// connections), so `LIBRARY_CATALOG` serves their engines; StudioWorkspace is imported after the mock and dynamically,
+// for the reason embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { StudioWorkspace } = await import("@/exports/workspace");
+import type { WorkspaceConnection, WorkspaceObjectReader } from "@/exports/workspace";
 import type { SavedQueryInput, WorkspaceQueryResult } from "@/workspace/types";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { CONFIRMED_ELSEWHERE_SENTENCE } from "@/workspace/hooks/use-query-adapter";
 
 const ACME_SENTENCE = unknownTypeSentence("acmefoo");

@@ -11,7 +11,7 @@
  * That server keeps its storage in the browser, so what a test writes to `localStorage` is what the page reads.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "../src/lib/db/type-id";
+import { MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "../src/lib/db/type-id-sentences";
 
 const CONNECTIONS_KEY = "libredb_connections";
 const ACTIVE_KEY = "libredb_active_connection_id";

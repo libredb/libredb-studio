@@ -50,8 +50,8 @@
  *
  * An array is walked exactly like any other container — its own non-index
  * properties are subject to every rule. That is not a hypothetical: this
- * repository's own SQL Server provider reads `recordset.columns` off the array
- * the driver returned (`MSSQLProvider.query` in `src/lib/db/providers/sql/mssql.ts`), so a walk that
+ * repository's own provider for one engine reads `recordset.columns` off the array
+ * the driver returned (in its provider package's session module), so a walk that
  * stopped at "the elements are clean" would miss what a driver hangs beside
  * them.
  *
@@ -162,6 +162,7 @@ type ResultFieldClass = "payload" | "summary";
  * it compiles.
  *
  * `resultSets` is payload: every set of a multi-result batch, rows and all (#1312).
+ * `jsonTexts` is payload: each entry is a cell's whole document, as text.
  * `explainPlan` is payload: a plan tree is the output of the operation that
  * produced it and can be arbitrarily large. `warnings` is not — engine notices
  * are bounded diagnostics, and run state already carries engine text in a
@@ -172,6 +173,7 @@ const QUERY_RESULT_FIELDS: Record<keyof QueryResult, ResultFieldClass> = {
   rows: "payload",
   explainPlan: "payload",
   resultSets: "payload",
+  jsonTexts: "payload",
   fields: "summary",
   rowCount: "summary",
   executionTime: "summary",

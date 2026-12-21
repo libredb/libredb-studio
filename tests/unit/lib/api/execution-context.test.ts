@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { editorExecutionContext, sessionOwner } from "@/lib/api/execution-context";
 import { SETTINGS_REGISTRY } from "@/lib/governance/settings-registry";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
@@ -7,6 +7,13 @@ import { KUBERNETES_REVIEWED_ROLE, seedRolesOf } from "@/lib/seed/roles";
 import type { SeedConnection } from "@/lib/seed/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { grantedSnapshot } from "../../../helpers/governance/granted-snapshot";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// The seed projection reads the connection's engine record, the embedded store's committed package's since LibreDB, the
+// last legacy engine, moved into it (#3182).
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-libredb")));
+afterAll(forgetServerCatalog);
 
 /**
  * The one place the DuckDB editor file-access posture is decided (non-admin DuckDB file access).
@@ -16,7 +23,8 @@ import { grantedSnapshot } from "../../../helpers/governance/granted-snapshot";
  * configuration offers it to resolves the SAME record, and one record is one cached handle: DuckDB
  * serves one file through one read-write handle per process, and a second one beside it loses
  * committed writes. So on a seed a non-admin role can use, every requester, admin included, gets the
- * deny posture, and the record keeps one cache key and one handle.
+ * deny posture, and the record keeps one cache key and one handle. The posture reads no engine fact, so the connections
+ * here are LibreDB ones, its provider package's engine, standing in for any engine that opens a file.
  */
 
 const ADMIN = { role: "admin" };
@@ -26,8 +34,8 @@ function seed(roles: string[]): DatabaseConnection {
   return {
     id: "seed:warehouse",
     name: "Warehouse",
-    type: "duckdb",
-    database: "/srv/data/warehouse.duckdb",
+    type: "libredb",
+    database: "/srv/data/warehouse.libredb",
     createdAt: new Date(0),
     managed: true,
     seedId: "warehouse",
@@ -36,14 +44,14 @@ function seed(roles: string[]): DatabaseConnection {
 }
 
 const INLINE: DatabaseConnection = {
-  id: "my-duck",
-  name: "My DuckDB",
-  type: "duckdb",
-  database: "/srv/data/mine.duckdb",
+  id: "my-store",
+  name: "My LibreDB",
+  type: "libredb",
+  database: "/srv/data/mine.libredb",
   createdAt: new Date(0),
 };
 
-describe("editorExecutionContext on a connection only its requester uses", () => {
+describe("control 3.17: editorExecutionContext on a connection only its requester uses", () => {
   test("an admin keeps the full editor reach on an inline connection", () => {
     expect(editorExecutionContext(ADMIN, INLINE)).toEqual({ allowExternalFileAccess: true });
   });
@@ -68,7 +76,7 @@ describe("editorExecutionContext on a connection only its requester uses", () =>
   });
 });
 
-describe("editorExecutionContext on a seed a non-admin role can use", () => {
+describe("control 3.17: editorExecutionContext on a seed a non-admin role can use", () => {
   test.each([[["*"]], [["user"]], [["admin", "user"]], [["user", "admin"]]])(
     "every requester, admin included, gets the deny posture on a seed for %p",
     (roles) => {
@@ -104,13 +112,15 @@ describe("editorExecutionContext on a seed a non-admin role can use", () => {
  * filterByRoles, which keeps only the roles that caller holds: an admin's copy of a seed offered to ["admin", "user"]
  * names ["admin"] alone. The posture must still be the one the operator's list decides, the same for every caller.
  */
-describe("editorExecutionContext on the copy each caller resolves of one seed", () => {
-  /** The operator's entry: a DuckDB seed offered to `roles`. */
+describe("control 3.17: editorExecutionContext on the copy each caller resolves of one seed", () => {
+  /** The operator's entry: a LibreDB seed offered to `roles`. */
   const entry = (roles: string[]): SeedConnection => ({
     id: "warehouse",
     name: "Warehouse",
-    type: "duckdb",
-    database: "/srv/data/warehouse.duckdb",
+    // A package engine's type, which the seed schema's bundled type union cannot name since LibreDB, the last legacy
+    // engine, moved into its provider package (#3182): the loader admits it by the served catalog.
+    type: "libredb" as SeedConnection["type"],
+    database: "/srv/data/warehouse.libredb",
     roles,
   });
 
@@ -163,7 +173,7 @@ describe("editorExecutionContext on the copy each caller resolves of one seed", 
  * provider cache key and the transaction key frame, and `ownerPoolMax`, the pool size of that user's provider. Without
  * governance neither field is set, so the factory keys, pools and shares providers exactly as before.
  */
-describe("editorExecutionContext names the owner under governance", () => {
+describe("control 0.9: editorExecutionContext names the owner under governance", () => {
   const SUBJECT_MISSING = "Under governance every provider belongs to one user";
   /** An OIDC session: the username for display, the subject for identity. The subject of an LDAP-federated user. */
   const ALICE = { role: "user", username: "alice@example.com", idpSubject: "f:ldap-1:alice" };

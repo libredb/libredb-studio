@@ -5,23 +5,66 @@
  */
 
 import { accountFromRow, type AccountRow } from "../account-row";
+import {
+  assertLegacyKey,
+  claimOfOffer,
+  claimToMove,
+  OWNER_CLAIM_COLUMNS,
+  OWNER_CLAIM_ORDER,
+  ownerClaimFromRow,
+  type OwnerClaimRow,
+  ownerClaimValues,
+  ownerKeysOf,
+  type OwnerRow,
+  undecidedClaim,
+} from "../owner-claim-row";
+import { subjectOwnerKey } from "../owner-key";
 import { PASSKEY_COLUMNS, PASSKEY_COLUMNS_OF_C, passkeyFromRow, type PasskeyRow } from "../passkey-row";
+import {
+  connectionEnginesOf,
+  PLAN_COLUMNS,
+  planFromRow,
+  planValues,
+  type ProviderPlanRow,
+  type ProviderSetSummaryRow,
+  type ProviderSetVersionRow,
+  REPLICA_COLUMNS,
+  replicaFromRow,
+  type ReplicaRow,
+  replicaValues,
+  SET_SUMMARY_COLUMNS,
+  SET_VERSION_COLUMNS,
+  setSummaryFromRow,
+  setVersionFromRow,
+} from "../provider-set-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
+  OwnerClaimOffer,
+  OwnerClaimRefusal,
+  OwnerConnectionsReseal,
+  OwnerRowsMove,
   PasskeyMatch,
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
   PasskeySignInWrite,
+  ProviderPlanApply,
+  ProviderSetVersion,
+  ProviderSetVersionSummary,
   SealableStorageProvider,
   SpentChallenge,
   StorageCollection,
   StorageData,
   StoredAccount,
   StoredCredentialRewrite,
+  StoredConnectionEngines,
   StoredCredentialRewriteResult,
   StoredFactorRow,
+  StoredOwnerClaim,
+  StoredOwnerKey,
   StoredPasskey,
+  StoredProviderPlan,
+  StoredReplica,
   CredentialEnvelopeState,
 } from "../types";
 import {
@@ -30,9 +73,11 @@ import {
   envelopeStateOf,
   RETIRED_ENVELOPE_MARKER,
   LastAdminError,
+  OwnerClaimConflict,
   PasskeyRegistrationConflict,
   PasskeyRemovalConflict,
   PasskeySignInConflict,
+  ProviderSetConflict,
   STORAGE_COLLECTIONS,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
@@ -40,7 +85,7 @@ import type BetterSqlite3 from "better-sqlite3";
 import { logger } from "@/lib/logger";
 import { getStorageSqlitePath } from "@/lib/data-dir";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 let Database: any;
 
 /**
@@ -70,6 +115,10 @@ const STORE_TABLES = [
   "passkey_users",
   "passkey_credentials",
   "passkey_spent_challenges",
+  "provider_set_versions",
+  "provider_set_plans",
+  "provider_replicas",
+  "storage_owner_claims",
 ] as const;
 
 export class SQLiteStorageProvider implements SealableStorageProvider {
@@ -166,7 +215,52 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
           challenge_hash TEXT PRIMARY KEY,
           expires_at     TEXT NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at)
+        CREATE INDEX IF NOT EXISTS passkey_spent_challenges_expiry ON passkey_spent_challenges (expires_at);
+        CREATE TABLE IF NOT EXISTS provider_set_versions (
+          version    INTEGER PRIMARY KEY,
+          document   TEXT NOT NULL,
+          digest     TEXT NOT NULL,
+          author     TEXT NOT NULL,
+          action     TEXT NOT NULL,
+          subject    TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS provider_set_plans (
+          id           TEXT PRIMARY KEY,
+          base_version INTEGER NOT NULL,
+          document     TEXT NOT NULL,
+          digest       TEXT NOT NULL,
+          action       TEXT NOT NULL,
+          subject      TEXT NOT NULL,
+          report       TEXT NOT NULL,
+          author       TEXT NOT NULL,
+          created_at   TEXT NOT NULL,
+          expires_at   TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS provider_replicas (
+          replica         TEXT PRIMARY KEY,
+          running_version INTEGER,
+          running_digest  TEXT,
+          state           TEXT NOT NULL,
+          detail          TEXT,
+          booted_at       TEXT NOT NULL,
+          seen_at         TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS storage_owner_claims (
+          legacy_key     TEXT NOT NULL,
+          issuer         TEXT NOT NULL,
+          subject        TEXT NOT NULL,
+          display_name   TEXT NOT NULL,
+          evidence       TEXT NOT NULL,
+          state          TEXT NOT NULL,
+          blocked_reason TEXT,
+          offered_at     TEXT NOT NULL,
+          decided_at     TEXT,
+          decided_by     TEXT,
+          PRIMARY KEY (legacy_key, subject)
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved';
+        CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved';
       `);
         if (existed === undefined) {
           this.db!.prepare("INSERT INTO storage_meta (key, value) VALUES (?, ?)").run(
@@ -570,7 +664,8 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       rewrite.beforeRetire();
       // Created first, empty, with the store file's own mode, so the copy of every credential is no more readable
       // than the store; `wx` refuses a target that already exists. VACUUM INTO accepts an empty target.
-      fs.closeSync(fs.openSync(backup, "wx", fs.statSync(this.dbPath).mode & 0o777));
+      // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+      fs.closeSync(fs.openSync(/* turbopackIgnore: true */ backup, "wx", fs.statSync(this.dbPath).mode & 0o777));
       const copier = new Database(this.dbPath) as BetterSqlite3.Database;
       try {
         copier.prepare("VACUUM INTO ?").run(backup);
@@ -590,6 +685,260 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       return { kind: "rewritten", backup };
     });
     return run.immediate();
+  }
+
+  async readDesiredProviderSet(): Promise<ProviderSetVersion | null> {
+    this.ensureDb();
+    const row = this.db!.prepare(
+      `SELECT ${SET_VERSION_COLUMNS} FROM provider_set_versions ORDER BY version DESC LIMIT 1`,
+    ).get() as ProviderSetVersionRow | undefined;
+    return row ? setVersionFromRow(row) : null;
+  }
+
+  async listProviderSetVersions(): Promise<ProviderSetVersionSummary[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      `SELECT ${SET_SUMMARY_COLUMNS} FROM provider_set_versions ORDER BY version DESC`,
+    ).all() as ProviderSetSummaryRow[];
+    return rows.map(setSummaryFromRow);
+  }
+
+  async readProviderSetVersion(version: number): Promise<ProviderSetVersion | null> {
+    this.ensureDb();
+    const row = this.db!.prepare(`SELECT ${SET_VERSION_COLUMNS} FROM provider_set_versions WHERE version = ?`).get(
+      version,
+    ) as ProviderSetVersionRow | undefined;
+    return row ? setVersionFromRow(row) : null;
+  }
+
+  async writeProviderPlan(plan: StoredProviderPlan, purgeExpiredBefore: string): Promise<void> {
+    this.ensureDb();
+    const write = this.db!.transaction(() => {
+      this.db!.prepare("DELETE FROM provider_set_plans WHERE expires_at < ?").run(purgeExpiredBefore);
+      this.db!.prepare(`INSERT INTO provider_set_plans (${PLAN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        ...planValues(plan),
+      );
+    });
+    write.immediate();
+  }
+
+  async readProviderPlan(id: string): Promise<StoredProviderPlan | null> {
+    this.ensureDb();
+    const row = this.db!.prepare(`SELECT ${PLAN_COLUMNS} FROM provider_set_plans WHERE id = ?`).get(id) as
+      | ProviderPlanRow
+      | undefined;
+    return row ? planFromRow(row) : null;
+  }
+
+  /**
+   * `ProviderSetStore.applyProviderPlan`: one IMMEDIATE transaction, so the write lock is held from the plan read to
+   * the commit and a second apply, in this process or another, reads the version this one wrote.
+   */
+  async applyProviderPlan(apply: ProviderPlanApply): Promise<ProviderSetVersion> {
+    this.ensureDb();
+    const run = this.db!.transaction((): ProviderSetVersion => {
+      const row = this.db!.prepare(`SELECT ${PLAN_COLUMNS} FROM provider_set_plans WHERE id = ?`).get(apply.id) as
+        | ProviderPlanRow
+        | undefined;
+      if (!row) throw new ProviderSetConflict("plan-missing");
+      const plan = planFromRow(row);
+      if (plan.expiresAt <= apply.now) throw new ProviderSetConflict("plan-expired");
+      const highest = this.db!.prepare(
+        "SELECT COALESCE(MAX(version), 0) AS version FROM provider_set_versions",
+      ).get() as {
+        version: number;
+      };
+      if (highest.version !== plan.baseVersion) throw new ProviderSetConflict("base-moved");
+      const written: ProviderSetVersion = {
+        version: plan.baseVersion + 1,
+        digest: plan.digest,
+        author: apply.author,
+        action: plan.action,
+        subject: plan.subject,
+        createdAt: apply.now,
+        document: plan.document,
+      };
+      this.db!.prepare(`INSERT INTO provider_set_versions (${SET_VERSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+        written.version,
+        written.digest,
+        written.author,
+        written.action,
+        written.subject,
+        written.createdAt,
+        written.document,
+      );
+      this.db!.prepare("DELETE FROM provider_set_plans WHERE id = ?").run(plan.id);
+      return written;
+    });
+    return run.immediate();
+  }
+
+  async reportReplica(row: StoredReplica): Promise<void> {
+    this.ensureDb();
+    this.db!.prepare(
+      `INSERT INTO provider_replicas (${REPLICA_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (replica) DO UPDATE SET running_version = excluded.running_version,
+         running_digest = excluded.running_digest, state = excluded.state, detail = excluded.detail,
+         booted_at = excluded.booted_at, seen_at = excluded.seen_at`,
+    ).run(...replicaValues(row));
+  }
+
+  async listReplicas(): Promise<StoredReplica[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      `SELECT ${REPLICA_COLUMNS} FROM provider_replicas ORDER BY replica`,
+    ).all() as ReplicaRow[];
+    return rows.map(replicaFromRow);
+  }
+
+  async pruneReplicas(seenBefore: string): Promise<number> {
+    this.ensureDb();
+    return this.db!.prepare("DELETE FROM provider_replicas WHERE seen_at < ?").run(seenBefore).changes;
+  }
+
+  async listConnectionEngines(): Promise<StoredConnectionEngines> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      "SELECT user_id, data FROM user_storage WHERE collection = 'connections' ORDER BY user_id",
+    ).all() as { user_id: string; data: string }[];
+    return connectionEnginesOf(rows);
+  }
+
+  async listOwnerKeys(): Promise<StoredOwnerKey[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      "SELECT user_id, collection, updated_at FROM user_storage ORDER BY user_id, collection",
+    ).all() as OwnerRow[];
+    return ownerKeysOf(rows);
+  }
+
+  async hasOwnerRows(owner: string): Promise<boolean> {
+    this.ensureDb();
+    return this.hasRows(owner);
+  }
+
+  async recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void> {
+    this.ensureDb();
+    const record = this.db!.transaction(() => {
+      for (const offer of offers) {
+        assertLegacyKey(offer.legacyKey);
+        if (!this.hasRows(offer.legacyKey) || this.hasRows(subjectOwnerKey(offer.subject))) continue;
+        const movedAway = this.db!.prepare(
+          "SELECT 1 FROM storage_owner_claims WHERE legacy_key = ? AND subject <> ? AND state = 'moved'",
+        ).get(offer.legacyKey, offer.subject);
+        this.db!.prepare(
+          `INSERT INTO storage_owner_claims AS claim (${OWNER_CLAIM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (legacy_key, subject) DO UPDATE SET issuer = excluded.issuer, display_name = excluded.display_name,
+             evidence = excluded.evidence, offered_at = excluded.offered_at
+           WHERE claim.state IN ('pending', 'blocked')`,
+        ).run(...ownerClaimValues(claimOfOffer(offer, movedAway !== undefined)));
+      }
+    });
+    record.immediate();
+  }
+
+  async listOwnerClaims(): Promise<StoredOwnerClaim[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      `SELECT ${OWNER_CLAIM_COLUMNS} FROM storage_owner_claims ORDER BY ${OWNER_CLAIM_ORDER}`,
+    ).all() as OwnerClaimRow[];
+    return rows.map(ownerClaimFromRow);
+  }
+
+  async readOwnerClaims(subject: string): Promise<StoredOwnerClaim[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      `SELECT ${OWNER_CLAIM_COLUMNS} FROM storage_owner_claims WHERE subject = ? ORDER BY ${OWNER_CLAIM_ORDER}`,
+    ).all(subject) as OwnerClaimRow[];
+    return rows.map(ownerClaimFromRow);
+  }
+
+  async refuseOwnerClaim(refusal: OwnerClaimRefusal): Promise<StoredOwnerClaim> {
+    this.ensureDb();
+    const refuse = this.db!.transaction((): StoredOwnerClaim => {
+      const row = this.db!.prepare(
+        `SELECT ${OWNER_CLAIM_COLUMNS} FROM storage_owner_claims WHERE legacy_key = ? AND subject = ?`,
+      ).get(refusal.legacyKey, refusal.subject) as OwnerClaimRow | undefined;
+      const claim = undecidedClaim(row && ownerClaimFromRow(row));
+      return this.writeClaimState({
+        ...claim,
+        state: "refused",
+        blockedReason: null,
+        decidedAt: refusal.decidedAt,
+        decidedBy: refusal.decidedBy,
+      });
+    });
+    return refuse.immediate();
+  }
+
+  async deleteOwnerRows(legacyKey: string): Promise<number> {
+    this.ensureDb();
+    assertLegacyKey(legacyKey);
+    const remove = this.db!.transaction((): number => {
+      const open = this.db!.prepare(
+        "SELECT 1 FROM storage_owner_claims WHERE legacy_key = ? AND state IN ('pending', 'blocked')",
+      ).get(legacyKey);
+      if (open !== undefined) throw new OwnerClaimConflict("claim-open");
+      return this.db!.prepare("DELETE FROM user_storage WHERE user_id = ?").run(legacyKey).changes;
+    });
+    return remove.immediate();
+  }
+
+  /**
+   * `SealableStorageProvider.moveResealedOwnerRows`: one IMMEDIATE transaction, so the write lock is held from the claim
+   * read to the commit, and a second move, in this process or another, reads the claims this one settled.
+   */
+  async moveResealedOwnerRows(move: OwnerRowsMove, reseal: OwnerConnectionsReseal): Promise<StoredOwnerClaim> {
+    this.ensureDb();
+    const run = this.db!.transaction((): StoredOwnerClaim => {
+      const claims = this.db!.prepare(
+        `SELECT ${OWNER_CLAIM_COLUMNS} FROM storage_owner_claims WHERE legacy_key = ? OR subject = ?`,
+      ).all(move.legacyKey, move.subject) as OwnerClaimRow[];
+      const claim = claimToMove(claims.map(ownerClaimFromRow), move);
+      const owner = subjectOwnerKey(move.subject);
+      if (!this.hasRows(move.legacyKey)) throw new OwnerClaimConflict("key-empty");
+      if (this.hasRows(owner)) throw new OwnerClaimConflict("subject-has-rows");
+      const stored = this.db!.prepare(
+        "SELECT data FROM user_storage WHERE user_id = ? AND collection = 'connections'",
+      ).get(move.legacyKey) as { data: string } | undefined;
+      if (stored !== undefined) {
+        const resealed = reseal(stored.data);
+        if (resealed.kind === "blocked") {
+          return this.writeClaimState({ ...claim, state: "blocked", blockedReason: resealed.reason });
+        }
+        this.db!.prepare("UPDATE user_storage SET data = ? WHERE user_id = ? AND collection = 'connections'").run(
+          resealed.data,
+          move.legacyKey,
+        );
+      }
+      this.db!.prepare("UPDATE user_storage SET user_id = ? WHERE user_id = ?").run(owner, move.legacyKey);
+      this.db!.prepare(
+        `UPDATE storage_owner_claims SET state = 'refused', blocked_reason = NULL, decided_at = ?, decided_by = ?
+         WHERE legacy_key = ? AND subject <> ? AND state IN ('pending', 'blocked')`,
+      ).run(move.decidedAt, move.decidedBy, move.legacyKey, move.subject);
+      return this.writeClaimState({
+        ...claim,
+        state: "moved",
+        blockedReason: null,
+        decidedAt: move.decidedAt,
+        decidedBy: move.decidedBy,
+      });
+    });
+    return run.immediate();
+  }
+
+  /** Inside a write transaction: write the claim's state and decision columns, and return it as stored. */
+  private writeClaimState(claim: StoredOwnerClaim): StoredOwnerClaim {
+    this.db!.prepare(
+      `UPDATE storage_owner_claims SET state = ?, blocked_reason = ?, decided_at = ?, decided_by = ?
+       WHERE legacy_key = ? AND subject = ?`,
+    ).run(claim.state, claim.blockedReason, claim.decidedAt, claim.decidedBy, claim.legacyKey, claim.subject);
+    return claim;
+  }
+
+  /** Whether `owner` has any `user_storage` row. */
+  private hasRows(owner: string): boolean {
+    return this.db!.prepare("SELECT 1 FROM user_storage WHERE user_id = ? LIMIT 1").get(owner) !== undefined;
   }
 
   /** The `credential_envelope` row's value, or undefined when the store has none. */

@@ -120,17 +120,3 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     );
   });
 }
-
-// ============================================================================
-// Retry Decorators (for class methods)
-// ============================================================================
-
-/**
- * Create a retryable version of an async function
- */
-export function makeRetryable<T extends unknown[], R>(
-  fn: (...args: T) => Promise<R>,
-  options: RetryOptions = {},
-): (...args: T) => Promise<R> {
-  return (...args: T) => withRetry(() => fn(...args), options);
-}

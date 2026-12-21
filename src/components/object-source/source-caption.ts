@@ -4,10 +4,10 @@ import type { ObjectSourceForm, ObjectSourceOrigin } from "@/lib/db/types";
  * The one sentence that says what a definition on screen IS (#789).
  *
  * NOT decoration. Two measured readings go wrong without it, and both are silent: a
- * PostgreSQL `pg_get_viewdef` answer is a bare SELECT with no `CREATE VIEW` in front of it and
- * reads as a complete statement a user could copy and run, and a DuckDB macro body is the
+ * view definition an engine answers as a bare SELECT with no `CREATE VIEW` in front of it
+ * reads as a complete statement a user could copy and run, and a macro body may be the
  * engine's regeneration from its catalog rather than the bytes anybody typed, which reads as
- * the user's own text. The caption is what separates those from an SQL Server module, which is
+ * the user's own text. The caption is what separates those from a stored module, which is
  * genuinely the author's stored bytes run as given.
  *
  * A PURE exported function, not JSX and not a hook, and that is standing ruling 5b's
@@ -18,13 +18,13 @@ import type { ObjectSourceForm, ObjectSourceOrigin } from "@/lib/db/types";
  *
  * TWO INDEPENDENT AXES and therefore two records rather than one six-cell table. `origin` says
  * where the bytes came from and `form` says whether they run as given, and no engine couples
- * the two: PostgreSQL produces `regenerated` in both forms (a view is `partial`, a function is
- * `complete`), and Couchbase produces `partial` from a `rendered` origin. A keyed table would
+ * the two: one engine produces `regenerated` in both forms (a view is `partial`, a function is
+ * `complete`), and another produces `partial` from a `rendered` origin. A keyed table would
  * be six literals to keep in step for a fact that is three plus two.
  *
  * THE THIRD AXIS, added in Phase 3 to close shipped defect X17 (#789, from discussion #778).
  * `truncated` says whether ALL OF IT ARRIVED, which is a different question from where the bytes
- * came from and a different question from whether they run as given. MEASURED on PostgreSQL 18.4:
+ * came from and a different question from whether they run as given. MEASURED on one shipped engine:
  * `form` stays `complete` on a TRUNCATED part, because the engine's rendering of that definition
  * IS a complete statement and the bound is the READ's and not the object's. So the caption read
  * `form` alone and answered "Complete as shown." for a text that had been cut, and MEASURED in a
@@ -42,7 +42,7 @@ import type { ObjectSourceForm, ObjectSourceOrigin } from "@/lib/db/types";
 
 /**
  * The name a rendered definition's sentence gives the language the part is shown in, keyed by its Monaco language id:
- * Kubernetes renders an object as YAML, every other rendering producer as JSON. A rendered part in a language without a
+ * a cluster engine renders an object as YAML, every other rendering producer as JSON. A rendered part in a language without a
  * name here, a binary value shown as plain text, keeps the JSON sentence it had until backlog entry D223 gives such a
  * part a caption of its own.
  */

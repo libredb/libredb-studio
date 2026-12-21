@@ -137,13 +137,13 @@ import userEvent from "@testing-library/user-event";
 // anywhere in the tree, so its re-export lines produced no `DA:` record at all and the 100
 // percent gate could not see them. A type-only import is erased and does not count (#789).
 import {
-  isSourceDocumentShape,
-  ObjectEditRequestError,
   ObjectSourceView,
   type ObjectSourceApplier,
   type ObjectSourcePatch,
   type ObjectSourceReader,
 } from "@/components/object-source";
+import { ObjectEditRequestError } from "@/components/object-source/source-applier";
+import { isSourceDocumentShape } from "@/components/object-source/source-reader";
 import { DRAFT_KEY, draftKeyFor, readDraft } from "@/components/object-source/source-drafts";
 import { NOT_OFFERED_SENTENCE } from "@/components/object-source/source-editable";
 import { SOURCE_CHARACTER_LIMIT, SOURCE_PART_LIMIT } from "@libredb/provider-sdk/calls";

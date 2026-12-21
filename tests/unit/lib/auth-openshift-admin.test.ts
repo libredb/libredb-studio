@@ -129,7 +129,7 @@ async function signedIn(role: "admin" | "user", mintedAt = T - 60_000): Promise<
 const names = (op: string) => writes.filter((write) => write.op === op).map((write) => write.name);
 const markerSets = () => writes.filter((write) => write.op === "set" && write.name === "access-review-retry");
 
-describe("an admin session in openshift mode", () => {
+describe("control 3.30: an admin session in openshift mode", () => {
   test("keeps admin while its own review allows, from the cache within its lifetime, touching no cookie", async () => {
     cluster.grants = [UPDATE_STUDIO];
     await signedIn("admin");
@@ -219,7 +219,7 @@ describe("an admin session in openshift mode", () => {
   });
 });
 
-describe("a user session in openshift mode", () => {
+describe("control 3.30: a user session in openshift mode", () => {
   test("sends no request and stays a user, whatever the review would answer", async () => {
     cluster.grants = [UPDATE_STUDIO];
     await signedIn("user");

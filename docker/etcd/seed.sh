@@ -3,7 +3,7 @@
 #   seed.sh <client URL>        for example http://etcd:2379
 # Idempotent: every key is written only if absent and every lease has a fixed id, so a second
 # run against a seeded server changes nothing (not even the revision). With auth on it signs in
-# as root first (lib.sh). The keys are listed, with what each exists for, in README.md.
+# as root first (lib.sh). The keys are listed, with what each exists for, in the fixture README.
 ETCD_URL="$1"
 . "$(dirname "$0")/lib.sh"
 login_if_auth_enabled

@@ -143,8 +143,8 @@ test.describe("Login showcase", () => {
 
   test("hero names every wire-compatible relative, with the registry's own count", async ({ page }) => {
     // The gap this closes: the hero named the shipped drivers and stopped, while the product
-    // also connects to every wire-compatible relative: the bundled rows of WIRE_COMPATIBLE_ENGINES
-    // and the relatives each bundled provider package's manifest declares. Those relatives
+    // also connects to every wire-compatible relative: the relatives each bundled provider
+    // package's manifest declares. Those relatives
     // were published in README.md and the docs compatibility table but on no surface a visitor
     // sees first.
     const names = publishedRelativeNames();

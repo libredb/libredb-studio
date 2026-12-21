@@ -3,16 +3,20 @@
  *
  * The agent runtime is the first feature in this repository whose behaviour is
  * spread across a dozen modules, six API route paths, a rail, a durable backend and a
- * chart constraint, and none of that is derivable from any single file. `docs/AGENT.md`,
- * where it is written down, is parked outside the repository until M18b (owner, 2026-12-04), so
- * the tests that read it left with it; these keep the claims of the kept files below honest:
+ * chart constraint, and none of that is derivable from any single file. `docs/AGENT.md`
+ * is where an operator reads it. These tests keep the claims below honest, because
+ * prose is the one part of the repository nothing else checks:
  *
  *  1. **The configuration surface is complete.** Every environment variable the agent
- *     modules read is documented in `.env.example`, and the
+ *     modules read is documented in BOTH `.env.example` and `docs/AGENT.md`, and the
  *     companion assertion is what keeps that check honest: across every agent-owned file
  *     (the runtime, the routes, the rail, its hooks, the run-access helper) only
  *     `config.ts` touches `process.env`, so a fourth variable read from one of them
  *     cannot slip past undocumented.
+ *  2. **The descriptor table is the registry.** The operations Studio's own modules
+ *     register are listed with the risk class, access level, cost and approval the
+ *     registry declares, and a statement language a provider package declares is
+ *     described by its rule, never by its name.
  *
  * The chart block covers the one deployment constraint the runtime imposes (the
  * zero-config durable backend takes file locks, so it is single-instance) plus the
@@ -20,15 +24,16 @@
  * `bun run chart:bump` actually produces — CI catches it, and this is the local guard.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { operatorCopyViolations } from "../../scripts/sync-chart-version.mjs";
 import { namedList } from "@/lib/agent/engine-support";
 import { AGENT_HISTORY_MAX_CONVERSATIONS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterEngines } from "../helpers/legacy-register";
-import { providerDirectoryFiles } from "../helpers/provider-directory-map";
-import { providerTriad } from "../helpers/provider-layout";
+import { declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
+import { declaredReadingDescriptor } from "@/lib/db/operations/declared-reading";
+import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
+import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -50,6 +55,9 @@ const read = (relative: string): string => readFileSync(path.join(ROOT, relative
 const scan = (pattern: string): string[] =>
   [...new Bun.Glob(pattern).scanSync(ROOT)].map((hit) => hit.replaceAll("\\", "/"));
 
+const AGENT_DOC_PATH = "docs/AGENT.md";
+/** Read when a test asks, so a missing document fails the tests that read it and no other. */
+const agentDoc = (): string => read(AGENT_DOC_PATH);
 const ENV_EXAMPLE = read(".env.example");
 const AGENT_CONFIG = read("src/lib/agent/config.ts");
 const CHART_VALUES = read("charts/libredb-studio/values.yaml");
@@ -73,6 +81,10 @@ describe("the agent's environment surface is documented where an operator looks"
 
   test.each(envNames)("%s is documented in .env.example", (name) => {
     expect(ENV_EXAMPLE).toContain(name);
+  });
+
+  test.each(envNames)("%s is documented in docs/AGENT.md", (name) => {
+    expect(agentDoc()).toContain(name);
   });
 
   test("no other agent module reads process.env, so the documented set is the whole set", () => {
@@ -99,7 +111,7 @@ describe("the two companion pages exist and are reachable", () => {
    * `docs/AGENT.md` is the behaviour document, and #331 T6 split two audiences out of
    * it: the user guide and the data-flow page. A page nobody links is a page nobody
    * reads, and the data-flow
-   * page in particular is what `docs/SECURITY.md` now points at for egress, so it
+   * page in particular is what `docs/SECURITY_CONTROLS.md` now points at for egress, so it
    * cannot quietly stop existing.
    */
   const COMPANIONS = ["docs/AGENT_GUIDE.md", "docs/AGENT_DATA_FLOW.md"];
@@ -282,35 +294,6 @@ describe("the chart says the zero-config durable backend is single-instance", ()
   });
 });
 
-/** The engines whose legacy row of the grant register grants agent execution, in catalog order: the list. */
-const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
-
-/** A provider module that defines the `queryReadOnly` method, read from its source. */
-const DEFINES_QUERY_READ_ONLY = /^\s+(public\s+)?(override\s+)?(async\s+)?queryReadOnly\s*\(/m;
-
-/**
- * The provider files that implement a listed engine's `queryReadOnly`, which `docs/AGENT.md` links in its engine
- * paragraph, read from the tree: the files of the engine's provider code (`providerTriad`), a directory's files narrowed
- * to the engine's own and the shared ones where two type-ids share it (`providerDirectoryFiles`), that define the method.
- */
-function readOnlyProviderFiles(type: DatabaseType): string[] {
-  const code = providerTriad(ROOT, type).code;
-  const files = statSync(code).isFile()
-    ? [code]
-    : (providerDirectoryFiles(code, type) ??
-      readdirSync(code)
-        .filter((name) => name.endsWith(".ts"))
-        .map((name) => path.join(code, name)));
-  return files
-    .filter((file) => DEFINES_QUERY_READ_ONLY.test(readFileSync(file, "utf8")))
-    .map((file) => path.relative(ROOT, file).split(path.sep).join("/"));
-}
-
-/** The one read-only provider file of each listed engine, keyed by the list. */
-const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = Object.fromEntries(
-  AGENT_EXECUTION.map((type) => [type, readOnlyProviderFiles(type).join(", ")]),
-);
-
 /**
  * The copy that names the engines agent mode executes on: the READMEs and their translations, the agent pages, and the
  * marketplace listings (the `LISTINGS` of `tests/unit/marketplace-copy.test.ts` that carry such a sentence, plus the
@@ -318,14 +301,15 @@ const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = Object.fromEn
  */
 const ENGINE_CLAIM_FILES = [
   "README.md",
-  "README_hi.md",
-  "README_ja.md",
-  "README_ko.md",
-  "README_ru.md",
-  "README_zh.md",
+  "docs/i18n/README.hi.md",
+  "docs/i18n/README.id.md",
+  "docs/i18n/README.ja.md",
+  "docs/i18n/README.ko.md",
+  "docs/i18n/README.ru.md",
+  "docs/i18n/README.zh-CN.md",
   "DOCKERHUB.md",
+  "docs/AGENT.md",
   "docs/AGENT_GUIDE.md",
-  "docs/AGENT_DEMO.md",
   "deploy/railway/TEMPLATE_OVERVIEW.md",
   "deploy/digitalocean/assets/description-long.md",
   "deploy/rancher/CATALOG_LISTING.md",
@@ -336,10 +320,11 @@ const ENGINE_CLAIM_FILES = [
 
 /** Copy that names no agent-mode engine today, scanned so that a count added there fails too. */
 const ENGINE_CLAIM_SCANNED = [
-  "README_es.md",
-  "README_pt.md",
-  "README_ur.md",
+  "docs/i18n/README.es.md",
+  "docs/i18n/README.pt-BR.md",
+  "docs/i18n/README.ur.md",
   "docs/AGENT_DATA_FLOW.md",
+  "docs/FEATURES.md",
   "deploy/azure/listing/listing-fields.md",
   "deploy/aws/listing/listing-fields.md",
 ];
@@ -364,8 +349,8 @@ const rancherSubmittedCopy = (): string => {
 describe("every agent-mode engine sentence is the one engine list (#246)", () => {
   /**
    * The published engines granted agent execution are the list, a legacy row's grant or a listed provider package's
-   * register row's, read from the published catalog, and the sentences of `.env.example` and the factory's profile
-   * comment that name the engines agent mode executes on are derived from it. These said PostgreSQL and SQLite long
+   * register row's, read from the published catalog, and the sentence of `.env.example` that names the engines
+   * agent mode executes on is derived from it. These said PostgreSQL and SQLite long
    * after DuckDB and SQL Server joined, which no test could see. Every line break is joined away first,
    * with the comment marker that continues it, if any, and the indentation around it, so a
    * sentence may wrap where the file wraps: in a docblock, in a # comment, or in a block comment
@@ -392,15 +377,9 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     expect(env).not.toContain("POSTGRESQL AND SQLITE ONLY");
   });
 
-  test("the factory's profile comment states it", () => {
-    expect(prose("src/lib/db/factory.ts")).toContain(`implement that: ${list} (`);
-  });
-
-  test("each engine on the list has exactly one read-only provider file", () => {
-    expect(AGENT_EXECUTION.length).toBeGreaterThan(0);
-    for (const type of AGENT_EXECUTION) expect([type, readOnlyProviderFiles(type).length]).toEqual([type, 1]);
-    for (const file of Object.values(READ_ONLY_PROVIDER_FILES)) expect(existsSync(path.join(ROOT, file))).toBe(true);
-  });
+  // The case "each engine on the list has exactly one read-only provider file" read the legacy register rows that
+  // grant agent execution and each one's legacy provider module, of which none is left since LibreDB moved into its
+  // provider package (#3182); the legacy layout goes with PP398. A package engine's read-only session is its package's.
 
   test.each([
     ...ENGINE_CLAIM_FILES,
@@ -412,5 +391,77 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     const text = file === "deploy/rancher/CATALOG_LISTING.md" ? rancherSubmittedCopy() : read(file);
     // The READMEs and listings wrap their lines, so a count split by a line break is matched too.
     expect(text.replace(/\s+/g, " ")).not.toMatch(ENGINE_COUNT);
+  });
+});
+
+/**
+ * The descriptor table of `docs/AGENT.md`, pinned against the registry that declares each row.
+ *
+ * The table lists the operations Studio's own modules define. A statement language a provider package declares adds
+ * its own read and its curated readings to the registry; the document states the rule those ids follow and names none
+ * of them, because a package's language is the package's fact. Each package id is composed here by the functions the
+ * registry composes it with, from the published catalog's served languages, so the split follows the registry.
+ */
+describe("docs/AGENT.md's descriptor table is the operation registry", () => {
+  const HEADER = "| Descriptor | Risk class | Access level | Cost | Needs approval |";
+  const cells = (row: string): string[] =>
+    row
+      .split("|")
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+  const ticked = (cell: string): string => /`([^`]+)`/.exec(cell)?.[1] ?? "";
+
+  /** The registry over the published catalog, and the ids its packages' declared languages add to it. */
+  const composed = (): { registry: ReturnType<typeof createCanonicalOperationRegistry>; packageIds: Set<string> } => {
+    installServerCatalog(publishedServerCatalog());
+    try {
+      const packageIds = new Set<string>();
+      for (const language of servedLanguageData()) {
+        if (language.agent === null) continue;
+        const admission = servedLanguageAdmission(language.name);
+        packageIds.add(declaredLanguageReadDescriptor(language, admission).id);
+        for (const reading of language.agent.readings ?? []) {
+          packageIds.add(declaredReadingDescriptor(language.name, reading, admission).id);
+        }
+      }
+      return { registry: createCanonicalOperationRegistry(), packageIds };
+    } finally {
+      forgetServerCatalog();
+    }
+  };
+
+  test("the table holds every descriptor Studio's own modules register, each row as the registry declares it", () => {
+    const { registry, packageIds } = composed();
+    // Non-vacuity: the published packages declare languages, so the split below removes something.
+    expect(packageIds.size).toBeGreaterThan(0);
+    const own = registry.registeredIds().filter((id) => !packageIds.has(id));
+    expect(own).toContain("sql.query.read");
+
+    const table = agentDoc().split(`${HEADER}\n`)[1]?.split(/\n\n/)[0] ?? "";
+    const rows = table
+      .split("\n")
+      .filter((line) => line.startsWith("| `"))
+      .map(cells);
+    expect(rows.map((row) => ticked(row[0])).sort()).toEqual([...own].sort());
+    for (const row of rows) {
+      const resolution = registry.resolve(ticked(row[0]));
+      expect(resolution.kind).toBe("resolved");
+      if (resolution.kind !== "resolved") continue;
+      const { descriptor } = resolution;
+      expect(row.slice(1)).toEqual([
+        `R${descriptor.riskClass}`,
+        `\`${descriptor.accessLevel}\``,
+        `\`${descriptor.resourceCost}\``,
+        descriptor.requiresApproval ? "Yes" : "No",
+      ]);
+    }
+  });
+
+  test("states the rule a package's language ids follow, and names none of them", () => {
+    const { packageIds } = composed();
+    const doc = agentDoc();
+    expect(doc).toContain("`<language>.query.read`");
+    expect(doc).toContain("`<language>.<reading>.read`");
+    expect([...packageIds].filter((id) => doc.includes(id))).toEqual([]);
   });
 });

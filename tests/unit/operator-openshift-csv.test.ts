@@ -110,58 +110,71 @@ function csv(file: string): Csv {
   return parse(readFileSync(file, "utf8")) as Csv;
 }
 
-describe.each(Object.entries(CSVS))("the %s CSV", (_name, file) => {
-  test("declares exactly the seven OpenShift feature annotations, each the string false", () => {
-    const annotations = csv(file).metadata.annotations;
-    const features = Object.fromEntries(
-      Object.entries(annotations).filter(([key]) => key.startsWith("features.operators.openshift.io/")),
-    );
-    expect(features).toEqual(FEATURE_ANNOTATIONS);
-  });
+describe("control 3.36: every operator CSV", () => {
+  describe.each(Object.entries(CSVS))("the %s CSV", (_name, file) => {
+    test("declares exactly the seven OpenShift feature annotations, each the string false", () => {
+      const annotations = csv(file).metadata.annotations;
+      const features = Object.fromEntries(
+        Object.entries(annotations).filter(([key]) => key.startsWith("features.operators.openshift.io/")),
+      );
+      expect(features).toEqual(FEATURE_ANNOTATIONS);
+    });
 
-  test("declares the console plugin libredb-studio", () => {
-    const plugins = csv(file).metadata.annotations["console.openshift.io/plugins"];
-    expect(typeof plugins).toBe("string");
-    expect(JSON.parse(plugins as string)).toEqual(["libredb-studio"]);
-  });
+    test("names a few engines and links the generated provider list instead of counting or listing every engine", () => {
+      const { metadata, spec } = csv(file);
+      const count = /\b(?:\d{2,}|(?:twenty|thirty|forty|fifty)(?:-\w+)?)\s+(?:database\s+)?engines\b/i;
+      expect(String(metadata.annotations.description)).not.toMatch(count);
+      expect(spec.description).not.toMatch(count);
+      expect(spec.description).toContain(
+        "https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md",
+      );
+      expect(spec.description).not.toContain("natural-language-to-SQL");
+    });
 
-  test("tells the admin how the plugin is turned on, and on which OpenShift", () => {
-    const description = csv(file).spec.description;
-    expect(description).toContain("defaults to Disabled");
-    expect(description).toContain("Console plugins");
-    expect(description).toContain("OpenShift 4.19");
-    expect(description).toContain("openshift.consolePlugin.enabled");
-  });
+    test("declares the console plugin libredb-studio", () => {
+      const plugins = csv(file).metadata.annotations["console.openshift.io/plugins"];
+      expect(typeof plugins).toBe("string");
+      expect(JSON.parse(plugins as string)).toEqual(["libredb-studio"]);
+    });
 
-  test("tells a resource author which values the operator refuses", () => {
-    const owned = csv(file).spec.customresourcedefinitions.owned.find((crd) => crd.kind === "LibreDBStudio");
-    expect(owned?.description).toContain("extraObjects");
-    expect(owned?.description).toContain("bundled PostgreSQL");
-  });
+    test("tells the admin how the plugin is turned on, and on which OpenShift", () => {
+      const description = csv(file).spec.description;
+      expect(description).toContain("defaults to Disabled");
+      expect(description).toContain("Console plugins");
+      expect(description).toContain("OpenShift 4.19");
+      expect(description).toContain("openshift.consolePlugin.enabled");
+    });
 
-  test("supports the OwnNamespace install mode and no other", () => {
-    expect(csv(file).spec.installModes).toEqual(INSTALL_MODES);
-  });
+    test("tells a resource author which values the operator refuses", () => {
+      const owned = csv(file).spec.customresourcedefinitions.owned.find((crd) => crd.kind === "LibreDBStudio");
+      expect(owned?.description).toContain("extraObjects");
+      expect(owned?.description).toContain("bundled PostgreSQL");
+    });
 
-  test("suggests the libredb-studio namespace, which the console creates when it does not exist", () => {
-    expect(csv(file).metadata.annotations["operatorframework.io/suggested-namespace"]).toBe("libredb-studio");
-  });
+    test("supports the OwnNamespace install mode and no other", () => {
+      expect(csv(file).spec.installModes).toEqual(INSTALL_MODES);
+    });
 
-  test("says the operator manages only its own namespace, that teams use the Helm chart, and how 1.1.0 moves", () => {
-    const description = csv(file).spec.description;
-    expect(description).toContain("manages only its own namespace");
-    expect(description).toContain("Helm chart");
-    expect(description).toContain("1.1.0");
-    expect(description).toContain("docs/OPENSHIFT.md#moving-from-operator-110");
-  });
+    test("suggests the libredb-studio namespace, which the console creates when it does not exist", () => {
+      expect(csv(file).metadata.annotations["operatorframework.io/suggested-namespace"]).toBe("libredb-studio");
+    });
 
-  test("tells a resource author that only the operator's namespace is reconciled", () => {
-    const owned = csv(file).spec.customresourcedefinitions.owned.find((crd) => crd.kind === "LibreDBStudio");
-    expect(owned?.description).toContain("Reconciled only in the namespace the operator is installed in.");
+    test("says the operator manages only its own namespace, that teams use the Helm chart, and how 1.1.0 moves", () => {
+      const description = csv(file).spec.description;
+      expect(description).toContain("manages only its own namespace");
+      expect(description).toContain("Helm chart");
+      expect(description).toContain("1.1.0");
+      expect(description).toContain("docs/OPENSHIFT.md#moving-from-operator-110");
+    });
+
+    test("tells a resource author that only the operator's namespace is reconciled", () => {
+      const owned = csv(file).spec.customresourcedefinitions.owned.find((crd) => crd.kind === "LibreDBStudio");
+      expect(owned?.description).toContain("Reconciled only in the namespace the operator is installed in.");
+    });
   });
 });
 
-describe("the bundle CSV's controller", () => {
+describe("control 3.36: the bundle CSV's controller", () => {
   const deployments = csv(CSVS.bundle).spec.install.spec.deployments;
   const manager = deployments[0]?.spec.template.spec.containers.find((container) => container.name === "manager");
 

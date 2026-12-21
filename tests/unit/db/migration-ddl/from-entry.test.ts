@@ -1,6 +1,6 @@
 /**
- * The schema diff reads an engine's migration DDL from its catalog entry, never its type (docs/providers/CONTRACT.md,
- * clause S-19): `migrationDdlOf` composes the entry's migration DDL once per entry from Studio's migration DDL function
+ * The schema diff reads an engine's migration DDL from its catalog entry, never its type:
+ * `migrationDdlOf` composes the entry's migration DDL once per entry from Studio's migration DDL function
  * table under the engine's id, so a bundled engine's row is its row of Studio's migration DDL, and a package engine
  * naming Studio's shared functions and declined changes composes with no package code. A name Studio holds no function
  * for under the engine's id is refused by name, and an entry stating none has none.
@@ -12,29 +12,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
-import { MIGRATION_DDL, migrationDdlOf } from "@/lib/db/migration-ddl";
+import { migrationDdlOf } from "@/lib/db/migration-ddl";
 import { insideCreateTableForeignKey, standardColumnDef } from "@/lib/db/migration-ddl/shared";
-import type { MigrationDdlSpec } from "@/lib/db/migration-ddl/types";
-import { bundledGeneratorCatalog, plantedEngineId } from "../../../helpers/generator-engine";
+import { plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
-
-/** Every function `value` holds, with its path, in member order. */
-function functionsOf(value: unknown, at = "row"): [string, unknown][] {
-  if (typeof value === "function") return [[at, value]];
-  if (typeof value !== "object" || value === null) return [];
-  return Object.entries(value).flatMap(([member, inner]) => functionsOf(inner, `${at}.${member}`));
-}
-
-/** `actual` equals `expected`, and each function it holds is the same function at the same path. */
-function expectSameRow(actual: MigrationDdlSpec | null, expected: MigrationDdlSpec, id: string): void {
-  expect([id, actual]).toEqual([id, expected]);
-  const want = functionsOf(expected);
-  const got = functionsOf(actual);
-  expect([id, got.map(([at]) => at)]).toEqual([id, want.map(([at]) => at)]);
-  for (const [index, [at, fn]] of want.entries()) expect([id, at, got[index][1] === fn]).toEqual([id, at, true]);
-}
 
 /** `engine` with its entry's migration DDL replaced by `migrationDdl`, a new entry object as a later catalog serves. */
 function withMigrationDdl(engine: ClientEngine, migrationDdl: MigrationDdlEntry | null): ClientEngine {
@@ -56,19 +38,6 @@ function writtenOf(engine: ClientEngine): Extract<MigrationDdlEntry, { readonly 
 }
 
 describe("an engine's migration DDL from its catalog entry", () => {
-  test("every bundled engine's migration DDL from its entry is its row of Studio's migration DDL", () => {
-    const { engines } = bundledGeneratorCatalog();
-    expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(MIGRATION_DDL).sort());
-    for (const engine of engines) {
-      expectSameRow(migrationDdlOf(engine), MIGRATION_DDL[engine.id as BundledEngineId], engine.id);
-    }
-    // Vacuity: the census reads both CREATE TABLE forms and a refused form.
-    const rows = engines.map((engine) => migrationDdlOf(engine));
-    expect(rows.some((row) => row?.tableDdl === "refused")).toBe(true);
-    expect(rows.some((row) => row?.tableDdl === "written" && row.createTable.kind === "refused")).toBe(true);
-    expect(rows.some((row) => row?.tableDdl === "written" && row.createTable.kind === "written")).toBe(true);
-  });
-
   test("a package engine's migration DDL in shared names and declined changes is composed from its entry", () => {
     const id = plantedEngineId();
     const line = `-- Acme: Cannot alter column "{name}". ${randomUUID()}`;
@@ -96,7 +65,7 @@ describe("an engine's migration DDL from its catalog entry", () => {
     const id = plantedEngineId();
     const { client } = plantedClientCatalog([id], [], {
       [id]: (engine) => {
-        (engine as Record<string, unknown>).migrationDdl = null;
+        delete (engine as Record<string, unknown>).migrationDdl;
       },
     });
     const engine = servedOf(client.engines, id);

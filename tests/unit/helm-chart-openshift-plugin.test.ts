@@ -172,7 +172,7 @@ function operatorOn(changes: Record<string, string | null> = {}): string[] {
 const values = parse(readFileSync(join(CHART_DIR, "values.yaml"), "utf8"));
 const helpers = readFileSync(join(CHART_DIR, "templates/_helpers.tpl"), "utf8");
 
-describe("openshift.consolePlugin values", () => {
+describe("control 3.37: openshift.consolePlugin values", () => {
   test("default off, with no namespace, the pinned image and the template's server size", () => {
     expect(values.openshift.consolePlugin).toEqual({
       enabled: false,
@@ -241,7 +241,7 @@ describe("openshift.consolePlugin values", () => {
   });
 });
 
-describe("the console plugin guards, each naming the value to change", () => {
+describe("control 3.37: the console plugin guards, each naming the value to change", () => {
   test("PLUGIN_ON renders, so every case below fails on the value it changes", () => {
     const docs = render(PLUGIN_ON);
     expect(docs.filter((doc) => doc.kind === "ConsoleLink").map((doc) => doc.metadata.name)).toEqual([
@@ -435,7 +435,7 @@ describe("the console plugin guards, each naming the value to change", () => {
   });
 });
 
-describe("the plugin server and the ConsolePlugin", () => {
+describe("control 3.37: the plugin server and the ConsolePlugin", () => {
   const docs = render(PLUGIN_ON);
 
   test("the ConsolePlugin libredb-studio is cluster-scoped and points at the server's Service", () => {
@@ -594,7 +594,7 @@ describe("the plugin server and the ConsolePlugin", () => {
   });
 });
 
-describe("the plugin server's NetworkPolicy", () => {
+describe("control 3.37: the plugin server's NetworkPolicy", () => {
   test("admits only the console's namespace on 9443 and allows no egress", () => {
     const docs = render(PLUGIN_ON);
     const policy = one(docs, "NetworkPolicy", SERVER);
@@ -635,7 +635,7 @@ describe("the plugin server's NetworkPolicy", () => {
  * Guard (6) in action. helm template has no cluster, so lookup returns nothing; a private copy of the chart
  * replaces the one lookup call with the Namespace a project request creates, which carries openshift.io/requester.
  */
-describe("guard (6) with a Namespace in place of the lookup", () => {
+describe("control 3.37: guard (6) with a Namespace in place of the lookup", () => {
   const LOOKUP = 'lookup "v1" "Namespace" "" $checked';
   const REQUESTED = '(dict "metadata" (dict "annotations" (dict "openshift.io/requester" "dev-a")))';
   let requested: string;
@@ -801,11 +801,12 @@ describe("install notes with the console plugin", () => {
   });
 });
 
-describe("the chart README documents the console plugin", () => {
+describe("docs/OPENSHIFT.md documents the chart's console plugin, and the chart README lists its values", () => {
   const readme = readFileSync(join(CHART_DIR, "README.md"), "utf8");
-  const section = readme.slice(
-    readme.indexOf("### The console plugin"),
-    readme.indexOf("### The cluster's trusted CA bundle"),
+  const doc = readFileSync(join(import.meta.dir, "../../docs/OPENSHIFT.md"), "utf8");
+  const section = doc.slice(
+    doc.indexOf("\n## The console plugin\n"),
+    doc.indexOf("\n## ", doc.indexOf("\n## The console plugin\n") + 1),
   );
 
   test.each([
@@ -814,16 +815,13 @@ describe("the chart README documents the console plugin", () => {
     "oc adm policy who-can update deployments.apps -n",
     "system:image-pullers",
     "--reset-then-reuse-values",
-    "before deleting the plugin namespace or Studio's namespace",
     "openshift.io/requester",
-    "`helm template` and a client-side dry run skip it",
+    "`helm template` and a client-side dry run skip that lookup",
     "openshift-console",
     "no proxy and no content security policy",
     "Console plugins",
     "spec.plugins",
     "The chart renders no Job",
-    "the release's namespace falls under the [cluster Studio namespace](https://github.com/libredb/libredb-studio/blob/main/docs/OPENSHIFT.md#the-cluster-studio-namespace) rule",
-    "only cluster admins may hold RoleBindings there",
     "the server's name `libredb-studio-console-plugin`",
     "An upgrade with `--reuse-values` from chart 0.1.117 or earlier",
   ])("names %s", (needle) => {
@@ -831,14 +829,10 @@ describe("the chart README documents the console plugin", () => {
     expect(section).toContain(needle);
   });
 
-  test("says the details item shows on the generic details page only, not on the operator's operand page", () => {
-    expect(section).toContain("generic details page");
-    expect(section).toContain("operand details page that Installed Operators opens");
-  });
-
   test("puts the server in the operator's own namespace under the operator, and refuses Studio's only on a Helm install", () => {
-    expect(section).toContain("Under the OLM operator the server runs in the operator's own namespace");
-    expect(section).toContain("on a Helm install, is the release's own namespace");
+    expect(section).toContain("Under the operator, the server runs in the operator's own namespace");
+    expect(section).toContain("On a Helm install, `openshift.consolePlugin.namespace` names it.");
+    expect(section).toContain("As the plugin namespace, the chart refuses Studio's own namespace");
     expect(section).not.toContain("is the release's own namespace or is listed");
     expect(section).not.toContain("on a Helm install, is the release's own namespace or a project someone requested");
   });
@@ -892,7 +886,7 @@ describe("docs/OPENSHIFT.md on the console plugin", () => {
   });
 
   test("Uninstall removes the ConsolePlugin before the namespaces it names", () => {
-    expect(uninstall.length).toBeGreaterThan(0);
+    expect(doc).toContain("\n## Uninstall\n");
     expect(uninstall).toContain("before deleting the plugin namespace or Studio's namespace");
   });
 });
@@ -920,18 +914,8 @@ describe("docs/HELM_CHART.md on the console plugin guards", () => {
   });
 });
 
-describe("security control 3.37 and the chart's release notes", () => {
-  const security = readFileSync(join(import.meta.dir, "../../docs/SECURITY.md"), "utf8");
-  const row = security.split("\n").find((line) => line.startsWith("| 3.37 |")) ?? "";
+describe("the chart's release notes", () => {
   const chartYaml = readFileSync(join(CHART_DIR, "Chart.yaml"), "utf8");
-
-  test("the row refuses Studio's namespace on a Helm install and pins the operator's own namespace under the operator", () => {
-    expect(row).toContain("never runs in Studio's namespace on a Helm install");
-    expect(row).toContain("under the operator it runs only in the operator's own namespace (row 3.36)");
-    expect(row).toContain("where the render can look the namespace up");
-    expect(row).toContain("the release's own namespace may then not be a requested project either");
-    expect(row).toContain("[`operator/config/manager/manager.yaml`]");
-  });
 
   test("Chart.yaml records why 0.1.118's consolePlugin entry carries no security flag", () => {
     expect(chartYaml).toContain("# False: 0.1.118 adds openshift.consolePlugin");
@@ -943,7 +927,7 @@ describe("security control 3.37 and the chart's release notes", () => {
  * chart renders may change the console's configuration (consoles.operator.openshift.io), which only a cluster admin
  * edits to turn the plugin on.
  */
-describe("across every render of this file", () => {
+describe("control 3.37: across every render of this file", () => {
   test("console-plugin.yaml renders no Job, CronJob, ClusterRole or ClusterRoleBinding", () => {
     const fromPlugin = RENDERED.flatMap(sourced).filter(({ source }) =>
       source.endsWith("/templates/console-plugin.yaml"),

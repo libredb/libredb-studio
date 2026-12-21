@@ -1,42 +1,18 @@
-import { describe, test, expect, afterEach, spyOn } from "bun:test";
+import { describe, test, expect, spyOn } from "bun:test";
 import {
-  CREDENTIAL_WARNINGS,
   type CredentialWarning,
   credentialWarningFor,
-  publishedDefaultPairWarning,
-  readOnlySeedRefusal,
+  publishedDefaultPairWarningIn,
+  readOnlySeedRefusalIn,
 } from "@/lib/db/credential-warnings";
 import {
-  declareCredentialWarnings,
   SYNTHETIC_JWT,
   SYNTHETIC_NO_SECRET,
   SYNTHETIC_PAIR,
   SYNTHETIC_PASSWORD,
 } from "../../../helpers/synthetic-credential-warnings";
-import type { DatabaseType } from "@/lib/types";
-import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const OTHER_PASSWORD = ["Other", "1"].join("");
-
-/** Engine `type`'s row of the shared record, or none: the warnings its catalog entry holds for a bundled engine. */
-const warningsOf = (type: DatabaseType): readonly CredentialWarning[] => CREDENTIAL_WARNINGS[type] ?? [];
-
-/**
- * The type the synthetic pair and no-secret cases declare on, read at run time: the first shipped type that declares no
- * credential warning of its own. `readOnlySeedRefusal` reads the type's declared warnings and no write reach, so any
- * such type holds the rule.
- */
-const SYNTHETIC_TYPE: DatabaseType = (() => {
-  const type = legacyEngineIds().find((candidate) => warningsOf(candidate).length === 0);
-  if (type === undefined) throw new Error("no shipped type declares no credential warning");
-  return type;
-})();
-
-const restores: (() => void)[] = [];
-afterEach(() => {
-  for (const restore of restores.splice(0)) restore();
-});
 
 const PAIR_SENTENCE = `Credential warning: ${SYNTHETIC_PAIR.message}`;
 const JWT_SENTENCE = `Credential warning: ${SYNTHETIC_JWT.message}`;
@@ -50,84 +26,28 @@ const MANAGE_NO_EXP_URL_SAFE = "e30.eyJhY2Nlc3MiOiJtIiwic3ViIjoieHg_Pz8_Pz4-In0.
 
 type Credential = { user?: string; password?: string };
 
-describe("CREDENTIAL_WARNINGS", () => {
-  test("the shipped types that declare credential warnings are the ones whose census states their kinds, each with those kinds (vector-family spec 3.12, InfluxDB spec E12, SB3-1.5, Databend design 7.2)", () => {
-    const stated = legacyEngineIds().flatMap((id) => {
-      const kinds = censusOf(id).credentialWarningKinds;
-      return kinds === null ? [] : [[id, kinds] as const];
-    });
-    expect(stated.length).toBeGreaterThan(0);
-    expect(Object.keys(CREDENTIAL_WARNINGS).sort()).toEqual(stated.map(([id]) => id).sort());
-    for (const [id, kinds] of stated) {
-      expect(
-        warningsOf(id as DatabaseType).map((entry) => entry.kind),
-        id,
-      ).toEqual([...kinds]);
-    }
-  });
-});
-
-describe("the influxdb rows", () => {
-  test("influxdb and influxdb3 each declare one no-secret entry (InfluxDB spec E12)", () => {
-    const record: Readonly<Record<string, readonly { readonly kind: string }[] | undefined>> = CREDENTIAL_WARNINGS;
-    expect(record.influxdb?.map((entry) => entry.kind)).toEqual(["no-secret"]);
-    expect(record.influxdb3?.map((entry) => entry.kind)).toEqual(["no-secret"]);
-  });
-});
-
 /**
- * The S3 rows: MinIO and RustFS start with a documented default credential, so each pair warns
- * in the dialog and refuses a read-only seed. No no-secret row: an unsigned connection is anonymous to the server.
+ * A declared pair whose password is empty: a server user with no password, which such a server then accepts with any
+ * password or none, so a credential naming that user with no password warns before Test Connection.
  */
-describe("the s3 rows", () => {
-  const MINIO_SENTENCE =
-    "Credential warning: This is the documented default root credential a MinIO server starts with when MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are not set, so anyone who knows MinIO can sign in with it as the administrator. Set both on the server, or connect with an access key of your own.";
-  const RUSTFS_SENTENCE =
-    "Credential warning: This is the documented default credential a RustFS server starts with when RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set, so anyone who knows RustFS can sign in with it. Set both on the server, or connect with an access key of your own.";
+describe("credentialWarningFor: a declared pair with an empty password", () => {
+  const EMPTY_PAIR: CredentialWarning = {
+    kind: "pair",
+    user: "root",
+    password: "",
+    message: "Signing in as root with no password signs in as the server's administrator.",
+  };
+  const ROOT_SENTENCE = `Credential warning: ${EMPTY_PAIR.message}`;
 
-  test("the MinIO and RustFS default pairs warn with their framed sentences", () => {
-    expect(credentialWarningFor(warningsOf("s3"), { user: "minioadmin", password: "minioadmin" })).toBe(MINIO_SENTENCE);
-    expect(credentialWarningFor(warningsOf("s3"), { user: "rustfsadmin", password: "rustfsadmin" })).toBe(
-      RUSTFS_SENTENCE,
-    );
+  test("the user with no password, or an empty one, warns with the framed sentence", () => {
+    expect(credentialWarningFor([EMPTY_PAIR], { user: "root" })).toBe(ROOT_SENTENCE);
+    expect(credentialWarningFor([EMPTY_PAIR], { user: "root", password: "" })).toBe(ROOT_SENTENCE);
   });
 
-  test("a default access key with another secret does not warn", () => {
-    expect(credentialWarningFor(warningsOf("s3"), { user: "minioadmin", password: "rotated-secret" })).toBeUndefined();
-    expect(credentialWarningFor(warningsOf("s3"), { user: "rustfsadmin", password: "minioadmin" })).toBeUndefined();
-  });
-
-  test("a read-only seed with a default pair is refused, and an unsigned one is not", () => {
-    expect(readOnlySeedRefusal("s3", { user: "minioadmin", password: "minioadmin" })).toBe(MINIO_SENTENCE);
-    expect(readOnlySeedRefusal("s3", { user: "rustfsadmin", password: "rustfsadmin" })).toBe(RUSTFS_SENTENCE);
-    expect(readOnlySeedRefusal("s3", {})).toBeUndefined();
-    expect(readOnlySeedRefusal("s3", { user: "", password: "" })).toBeUndefined();
-  });
-});
-
-/**
- * Databend's row (design 6.4 and 7.2, probe UC1): a `root` user with no password is `no_password` on the server,
- * which then accepts any password or none for it, so the dialog warns before Test Connection.
- */
-describe("the databend row", () => {
-  const ROOT_SENTENCE =
-    "Credential warning: Signing in as root with no password works only when the server's root user has no password, and such a user accepts any password or none, so anyone who can reach the server signs in as its administrator. Set a password for root on the server, or connect as a user of your own.";
-
-  test("declares one pair entry, root with an empty password", () => {
-    expect(CREDENTIAL_WARNINGS.databend).toEqual([
-      expect.objectContaining({ kind: "pair", user: "root", password: "" }),
-    ]);
-  });
-
-  test("root with no password, or an empty one, warns with the framed sentence", () => {
-    expect(credentialWarningFor(warningsOf("databend"), { user: "root" })).toBe(ROOT_SENTENCE);
-    expect(credentialWarningFor(warningsOf("databend"), { user: "root", password: "" })).toBe(ROOT_SENTENCE);
-  });
-
-  test("root with a password, or another user with none, does not warn", () => {
-    expect(credentialWarningFor(warningsOf("databend"), { user: "root", password: "x" })).toBeUndefined();
-    expect(credentialWarningFor(warningsOf("databend"), { user: "reader" })).toBeUndefined();
-    expect(credentialWarningFor(warningsOf("databend"), {})).toBeUndefined();
+  test("the user with a password, or another user with none, does not warn", () => {
+    expect(credentialWarningFor([EMPTY_PAIR], { user: "root", password: "x" })).toBeUndefined();
+    expect(credentialWarningFor([EMPTY_PAIR], { user: "reader" })).toBeUndefined();
+    expect(credentialWarningFor([EMPTY_PAIR], {})).toBeUndefined();
   });
 });
 
@@ -209,6 +129,24 @@ describe("credentialWarningFor: a declared jwt entry", () => {
     },
   );
 
+  // The probe of `engines[].connection.credentialWarnings[].access` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): its
+  // none, an empty list, withholds the caution, so a member left out would read as the looser value.
+  test("a jwt entry warns of an access it names that the token holds, and an entry naming no access warns of none", () => {
+    const naming: CredentialWarning = {
+      kind: "jwt",
+      noExp: true,
+      access: ["m", "absent"],
+      message: SYNTHETIC_JWT.message,
+    };
+    const namingNone: CredentialWarning = { kind: "jwt", noExp: true, access: [], message: SYNTHETIC_JWT.message };
+    const manage = jwt({ access: "m", exp: EXP });
+    const noClaim = jwt({ exp: EXP });
+    expect(credentialWarningFor([naming], { password: manage })).toBe(JWT_SENTENCE);
+    expect(credentialWarningFor([naming], { password: noClaim })).toBe(JWT_SENTENCE);
+    expect(credentialWarningFor([namingNone], { password: manage })).toBeUndefined();
+    expect(credentialWarningFor([namingNone], { password: noClaim })).toBeUndefined();
+  });
+
   test("warnings with no pair entry do not read user:password", () => {
     expect(credentialWarningFor([SYNTHETIC_JWT], { user: "", password: `root:${SYNTHETIC_PASSWORD}` })).toBeUndefined();
   });
@@ -222,62 +160,56 @@ describe("credentialWarningFor: a no-secret entry", () => {
   });
 });
 
-describe("readOnlySeedRefusal", () => {
+describe("readOnlySeedRefusalIn", () => {
   test("refuses the declared pair with the dialog's own sentence", () => {
-    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
     const credential = { user: "root", password: SYNTHETIC_PASSWORD };
-    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, credential)).toBe(PAIR_SENTENCE);
-    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, credential)).toBe(
-      credentialWarningFor(warningsOf(SYNTHETIC_TYPE), credential),
+    expect(readOnlySeedRefusalIn([SYNTHETIC_PAIR], credential)).toBe(PAIR_SENTENCE);
+    expect(readOnlySeedRefusalIn([SYNTHETIC_PAIR], credential)).toBe(
+      credentialWarningFor([SYNTHETIC_PAIR], credential),
     );
   });
 
   test("refuses the pair written as user:password with an empty user", () => {
-    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
-    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "", password: `root:${SYNTHETIC_PASSWORD}` })).toBe(
+    expect(readOnlySeedRefusalIn([SYNTHETIC_PAIR], { user: "", password: `root:${SYNTHETIC_PASSWORD}` })).toBe(
       PAIR_SENTENCE,
     );
   });
 
   test("accepts the declared user with another password", () => {
-    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
-    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "root", password: "Other1" })).toBeUndefined();
+    expect(readOnlySeedRefusalIn([SYNTHETIC_PAIR], { user: "root", password: OTHER_PASSWORD })).toBeUndefined();
   });
 
-  test("refuses no password, and an empty one, where the type declares no-secret", () => {
-    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET]));
-    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "reader" })).toBe(NO_SECRET_SENTENCE);
-    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "reader", password: "" })).toBe(NO_SECRET_SENTENCE);
-    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "reader", password: "x" })).toBeUndefined();
+  test("refuses no password, and an empty one, where the entries declare no-secret", () => {
+    const entries: readonly CredentialWarning[] = [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET];
+    expect(readOnlySeedRefusalIn(entries, { user: "reader" })).toBe(NO_SECRET_SENTENCE);
+    expect(readOnlySeedRefusalIn(entries, { user: "reader", password: "" })).toBe(NO_SECRET_SENTENCE);
+    expect(readOnlySeedRefusalIn(entries, { user: "reader", password: "x" })).toBeUndefined();
   });
 
-  test("accepts no password where the type declares no no-secret entry", () => {
-    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
-    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, {})).toBeUndefined();
+  test("accepts no password where the entries declare no no-secret entry", () => {
+    expect(readOnlySeedRefusalIn([SYNTHETIC_PAIR], {})).toBeUndefined();
   });
 
   test("a jwt entry refuses nothing", () => {
-    restores.push(declareCredentialWarnings("druid", [SYNTHETIC_JWT]));
-    expect(readOnlySeedRefusal("druid", { password: jwt({ access: "m" }) })).toBeUndefined();
+    expect(readOnlySeedRefusalIn([SYNTHETIC_JWT], { password: jwt({ access: "m" }) })).toBeUndefined();
   });
 
-  test("a type that declares nothing refuses nothing", () => {
-    expect(readOnlySeedRefusal("postgres", {})).toBeUndefined();
+  test("no entry refuses nothing", () => {
+    expect(readOnlySeedRefusalIn([], {})).toBeUndefined();
   });
 });
 
 /** The pair-only reader the seed schema holds an agent credential to: a published default, never a token caution. */
-describe("publishedDefaultPairWarning", () => {
+describe("publishedDefaultPairWarningIn", () => {
   test("answers the declared pair with the dialog's own sentence", () => {
-    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
     const credential = { user: "root", password: SYNTHETIC_PASSWORD };
-    expect(publishedDefaultPairWarning(SYNTHETIC_TYPE, credential)).toBe(PAIR_SENTENCE);
-    expect(publishedDefaultPairWarning(SYNTHETIC_TYPE, { user: "root", password: OTHER_PASSWORD })).toBeUndefined();
+    expect(publishedDefaultPairWarningIn([SYNTHETIC_PAIR], credential)).toBe(PAIR_SENTENCE);
+    expect(publishedDefaultPairWarningIn([SYNTHETIC_PAIR], { user: "root", password: OTHER_PASSWORD })).toBeUndefined();
   });
 
   test("answers nothing for a jwt or no-secret entry, which are cautions and not a published default", () => {
-    restores.push(declareCredentialWarnings("druid", [SYNTHETIC_JWT, SYNTHETIC_NO_SECRET]));
-    expect(publishedDefaultPairWarning("druid", { password: jwt({ access: "m" }) })).toBeUndefined();
-    expect(publishedDefaultPairWarning("druid", {})).toBeUndefined();
+    const entries: readonly CredentialWarning[] = [SYNTHETIC_JWT, SYNTHETIC_NO_SECRET];
+    expect(publishedDefaultPairWarningIn(entries, { password: jwt({ access: "m" }) })).toBeUndefined();
+    expect(publishedDefaultPairWarningIn(entries, {})).toBeUndefined();
   });
 });

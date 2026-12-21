@@ -4,8 +4,8 @@
  * A record read from storage may carry a `type` or a `connectionType` that names no provider this Studio has: one saved
  * by a newer Studio that shares the same storage, a hand-edited record, one with no type, or one whose type is not
  * text. Availability is derived here from that field on every read and never written into the record, so a record is
- * kept as stored. A connection is available when its type names an engine the page's engine catalog serves, legacy or
- * package alike, and the sentences that say why one is not come from `engineRefusal` in `@/lib/catalog/client-catalog`;
+ * kept as stored. A connection is available when its type names an engine the page's engine catalog serves,
+ * and the sentences that say why one is not come from `engineRefusal` in `@/lib/catalog/client-catalog`;
  * this module only names the record they refuse.
  */
 import { type ClientCatalog, engineRefusal } from "@/lib/catalog/client-catalog";

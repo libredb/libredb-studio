@@ -80,7 +80,7 @@ export const dynamic = "force-dynamic";
  * a short column read is exactly as much a bounded inventory as a short listing.
  *
  * `includeDefaultSql` is the one read here that is NOT bounded by the pair count (#1031). It asks
- * each `describeObjects` for `defaultSql`, which on MySQL is one `SHOW CREATE TABLE` per table with
+ * each `describeObjects` for `defaultSql`, which on one shipped engine is one `SHOW CREATE TABLE` per table with
  * a default, because that catalog spells a default as a value rather than as SQL. SchemaDiff asks,
  * since a migration pastes the text and a snapshot must capture it when taken; every other reader
  * does not, and gets exactly the call it got before. It needs `includeColumns`, since the text is
@@ -95,7 +95,7 @@ export const dynamic = "force-dynamic";
  *
  * Every read of the inventory runs on the record's metadata session (`{ reads: "tree" }`), a provider package's
  * through its package, beside the editor's, so it never waits for the editor's statements, except on a connection that
- * serves one session (docs/providers/CONTRACT.md, clause C-66).
+ * serves one session.
  */
 export async function POST(req: NextRequest) {
   return handleObjectRequest(

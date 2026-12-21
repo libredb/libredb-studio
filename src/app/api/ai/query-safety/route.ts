@@ -13,7 +13,7 @@ function buildSafetySystemPrompt(databaseType: string, schemaContext: string): s
   const schemaBlock = schemaContext ? fenceForPrompt(schemaContext, "query-safety") : "No schema available.";
   return `You are a Database Safety Analyst. Your job is to analyze SQL queries BEFORE they are executed and warn the user about potential dangers.
 
-DATABASE TYPE: ${databaseType || "PostgreSQL"}
+DATABASE TYPE: ${databaseType}
 
 SCHEMA CONTEXT:
 ${schemaBlock}
@@ -72,6 +72,10 @@ export async function POST(req: NextRequest) {
     if (!query) {
       return NextResponse.json({ error: "Query is required" }, { status: 400 });
     }
+    // The prompt names the engine the caller's connection is: with none named, no engine is assumed for it.
+    if (!databaseType) {
+      return NextResponse.json({ error: "Database type is required" }, { status: 400 });
+    }
 
     const provider = await createLLMProvider();
     const systemPrompt = buildSafetySystemPrompt(databaseType, schemaContext);
@@ -103,6 +107,16 @@ Return your analysis as a JSON code block.`;
       return NextResponse.json(
         { error: "The AI safety analysis did not finish in time.", code: ApiErrorCode.TIMEOUT_ERROR },
         { status: 504 },
+      );
+    }
+    // The dialog drops its request when the person decides before the analysis is done. The provider reports that
+    // abort as a stream error too, and it is the caller's cancel, not a failure of the provider: answered as one,
+    // every early decision was a 502 and an error line in the log.
+    if (req.signal.aborted) {
+      logger.info("Query safety analysis cancelled by the caller");
+      return NextResponse.json(
+        { error: "The AI safety analysis was cancelled.", code: ApiErrorCode.QUERY_CANCELLED },
+        { status: 499 },
       );
     }
     return createErrorResponse(error, { route: "api/ai/query-safety" });

@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { agentModelTurnTimeoutMs } from "@/lib/agent/config";
 import {
-  AGENT_EXECUTION_PROFILE,
   AGENT_HANDOVER_BUDGET,
-  AGENT_HANDOVER_PROFILE,
   AGENT_MAX_REPAIR_ATTEMPTS,
   AGENT_MINIMUM_CALL_MS,
   AGENT_MODEL_TURN_TIMEOUT_MS,
@@ -278,10 +276,6 @@ describe("AGENT_WORKFLOW_BUDGETS — shape", () => {
 });
 
 describe("the run-level constants the tool layer and the run service share", () => {
-  test("the execution profile is the agent read-only one, never the shared writable path", () => {
-    expect(AGENT_EXECUTION_PROFILE).toBe("agent-read-only");
-  });
-
   test("the minimum viable call fits under every statement ceiling, so admit can never throw on it", () => {
     expect(AGENT_MINIMUM_CALL_MS).toBeGreaterThanOrEqual(1);
     for (const workflow of workflowTypes) {
@@ -305,12 +299,9 @@ describe("the run-level constants the tool layer and the run service share", () 
  * promises: the editor's row limit, and no statement timeout.
  */
 describe("the budget the editor hand-over is replayed under", () => {
-  test("it is a distinct profile, and the agent's own is not widened to serve it", () => {
-    // The two bound different things — what a MODEL may spend on a run, and what a
-    // USER's replay may spend — so a shared row would have made a change to one move
-    // the other. Asserted as the pair, because the point is that they differ.
-    expect(AGENT_HANDOVER_PROFILE).toBe("agent-handover");
-    expect(AGENT_HANDOVER_PROFILE).not.toBe(AGENT_EXECUTION_PROFILE);
+  test("the agent's own workflow budgets are not widened to serve it", () => {
+    // The two bound different things: what a MODEL may spend on a run, and what a USER's replay may spend, so a shared
+    // row would have made a change to one move the other.
     for (const workflow of workflowTypes) {
       expect(AGENT_WORKFLOW_BUDGETS[workflow].policy.budgets.statementTimeoutMs, workflow).toBe(10_000);
       expect(AGENT_WORKFLOW_BUDGETS[workflow].policy.budgets.maxResultRows, workflow).toBe(200);

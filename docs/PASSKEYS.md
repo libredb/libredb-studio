@@ -217,7 +217,7 @@ So a passkey registration whose account's sessions ended during the ceremony sto
 
 **What is stored.**
 Three tables sit next to `accounts` in the server store: `passkey_users` (one random 64-byte user handle per account, never the email), `passkey_credentials` (the public key, credential ID, counter, sync flags, transports, the RP ID it was registered under, name and dates) and `passkey_spent_challenges`.
-None of it signs anything, so the rows are not sealed with the storage encryption key; the DDL is in [STORAGE.md](STORAGE.md#manual-table-creation-optional).
+None of it signs anything, so the rows are not sealed with the storage encryption key; the DDL is in [STORAGE.md](STORAGE.md#manual-table-creation).
 Both passkey tables follow their account through foreign keys with `ON DELETE CASCADE`.
 
 **Verification.**
@@ -280,12 +280,12 @@ Where the application creates its own tables, an upgrade needs nothing: the firs
 On PostgreSQL that needs `REFERENCES` on `accounts`, for the foreign keys, in addition to `CREATE` on the schema that every start already needs.
 
 Where a DBA owns the schema, create the three tables and grant them **before** the new image starts.
-Otherwise the server keeps running and health checks pass, but every request that needs the store, sign-in first, fails with an error that names the tables, the privileges and [STORAGE.md](STORAGE.md#manual-table-creation-optional-1), so a rollout gated on readiness completes anyway:
+Otherwise the server keeps running and health checks pass, but every request that needs the store, sign-in first, fails with an error that names the tables, the privileges and [STORAGE.md](STORAGE.md#postgresql-tables), so a rollout gated on readiness completes anyway:
 
-1. Run the PostgreSQL DDL for `passkey_users`, `passkey_credentials` and `passkey_spent_challenges`, with their two indexes, from [STORAGE.md](STORAGE.md#manual-table-creation-optional-1).
+1. Run the PostgreSQL DDL for `passkey_users`, `passkey_credentials` and `passkey_spent_challenges`, with their two indexes, from [STORAGE.md](STORAGE.md#postgresql-tables).
 2. Grant the app user `SELECT, INSERT, UPDATE, DELETE` on the three tables.
    It needs no `REFERENCES` when the DBA created them.
-3. Keep `CREATE` on the schema for the app user: PostgreSQL checks it even for `CREATE TABLE IF NOT EXISTS` of a table that already exists (see [STORAGE.md](STORAGE.md#minimal-privileges-when-table-already-exists)).
+3. Keep `CREATE` on the schema for the app user: PostgreSQL checks it even for `CREATE TABLE IF NOT EXISTS` of a table that already exists (see [STORAGE.md](STORAGE.md#required-privileges)).
 
 ---
 
@@ -412,7 +412,7 @@ What it does not cover:
 - **Script on Studio's own origin.**
   Injected script can phish the password in the page and relay a registration to an attacker's authenticator; the password (and code) are still required, and the new passkey appears in the owner's list and the audit log.
   While passkeys are ready, such script could also ask for assertions for a registrable parent of Studio's host, which matters only if another application uses that parent as its RP ID and accepts subdomain origins; Studio's `Permissions-Policy` blocks that in Chromium whenever passkeys are not ready.
-  See [SECURITY.md](SECURITY.md#known-limits).
+  See [SECURITY_CONTROLS.md](SECURITY_CONTROLS.md#known-limits).
 - **The NIST binding rule, for accounts with a passkey but no authenticator app.**
   NIST would ask for an existing passkey before adding another; Studio asks for the password, because every account keeps its password and whoever holds it already reaches everything a passkey would.
   The residual, a stolen password buying a passkey that survives recovery, is closed by an admin password set removing passkeys by default and by `ADMIN_PASSWORD_RESET`.
@@ -422,4 +422,4 @@ What it does not cover:
 - **Plain HTTP and IP addresses.**
   A plain-HTTP LAN install and the desktop shell on `127.0.0.1` cannot use passkeys, because browsers refuse WebAuthn there.
 
-Stated as controls, with their verifying tests, in [`docs/SECURITY.md`](SECURITY.md#controls).
+Stated as controls in [`docs/SECURITY_CONTROLS.md`](SECURITY_CONTROLS.md#controls); `bun run security:check --list` names their tests.

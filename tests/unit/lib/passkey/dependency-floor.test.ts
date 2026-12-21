@@ -55,8 +55,10 @@ describe("passkey dependency floor", () => {
     const server = readJson("node_modules/@simplewebauthn/server/package.json") as {
       dependencies: Record<string, string>;
     };
-    expect(pkg.dependencies["@simplewebauthn/server"]).toBe("^14.0.3");
-    expect(pkg.dependencies["@simplewebauthn/browser"]).toBe("^14.0.0");
+    // A caret range whose lower bound is at or above the floor, so a bump of the range never drops under it.
+    const lowerBound = (range: string) => /^\^(\d+\.\d+\.\d+)$/.exec(range)?.[1] ?? `not a caret range: ${range}`;
+    expect(atLeast(lowerBound(pkg.dependencies["@simplewebauthn/server"]), "14.0.3")).toBe(true);
+    expect(atLeast(lowerBound(pkg.dependencies["@simplewebauthn/browser"]), "14.0.0")).toBe(true);
     expect(typeof server.dependencies["@peculiar/x509"]).toBe("string");
     expect(pkg.devDependencies["@peculiar/x509"]).toBe(server.dependencies["@peculiar/x509"]);
   });

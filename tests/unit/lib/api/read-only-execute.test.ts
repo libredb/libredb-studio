@@ -1,16 +1,17 @@
 /**
- * The read-only execute facade (src/lib/api/read-only-execute.ts; docs/providers/CONTRACT.md, clause C-79): one agent
- * or hand-over statement runs through the host core's execute on the legacy bridge's read-only statement session, or on
- * a provider package's read-only statement session the provider factory opened through its package, under
- * a deadline of the statement timeout from its own start and the caller's signal, and keeps today's answers: the review
- * gate and the budget check first, the provider's result by reference, the row and byte refusals in the providers'
- * sentences, the time refusal's class and sentence at every wait a stop ends, and the caller's hold of a stopped call.
+ * The read-only execute facade (src/lib/api/read-only-execute.ts): one agent or hand-over statement runs through the
+ * host core's execute on a provider package's read-only statement session the provider factory opened through its
+ * package, under a deadline of the statement timeout from its own start and the caller's signal, and keeps today's
+ * answers: the review gate and the budget check first, the row and byte refusals in the providers' sentences, the time
+ * refusal's class and sentence at every wait a stop ends, and the caller's hold of a stopped call.
  *
  * The real host core is installed for the file; a case that needs to see the call, or a record the real core would
  * answer only at a real deadline, installs a core of its own around the real one and restores it. A deadline case runs
  * a short real deadline settled with a plain `await` before asserting, and a caller's leaving is driven by the test
- * once the provider's call has reached it. `read-only-execute-bounds.test.ts` holds a provider that never answers in a
- * bounded Node child. A `process.on("unhandledRejection")` counter must read zero after every abandoned call settled.
+ * once the provider's call has reached it. A bounded Node child held a provider that never answers over the legacy
+ * bridge's target until LibreDB, the last legacy engine, moved into its provider package (#3182); restating it on a
+ * package session's target is backlog PP398. A `process.on("unhandledRejection")` counter must read zero after every
+ * abandoned call settled.
  *
  * A provider package's session is opened by the factory's own opener over packages written into a scratch providers
  * directory and admitted by Studio's boot admission (tests/helpers/package-session-fixture.ts), so the session arm runs
@@ -18,18 +19,17 @@
  * execute hook settles, never on a timer. Paths are the scratch directory's real paths, the same step on every
  * platform; every password and marker is generated at run time.
  */
-import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CallContext, Column, ExecuteRequest } from "@libredb/provider-sdk/calls";
 import { type ReadOnlyExecuteCall, runReadOnlyExecute, runReadOnlyPage } from "@/lib/api/read-only-execute";
-import { entryReadOnlyTarget, providerReadOnlyTarget } from "@/lib/api/session-target";
+import { entryReadOnlyTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import { type CachedSession, clearProviderCache, getOrCreateReadOnlyStatementSession } from "@/lib/db/factory";
 import { connectionTextScrub, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
-import { openedSession } from "@/lib/provider-host/open-engine";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
-import { PAGE_MAX_BYTES, sparseRowsSource } from "@libredb/provider-sdk/calls";
+import { encodedRowBytes, PAGE_MAX_BYTES, sparseRowsSource } from "@libredb/provider-sdk/calls";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -40,25 +40,22 @@ import { withHostPaging } from "../../../helpers/package-catalog";
 import { SPARSE_COLUMNS, sparseDocumentRows } from "../../../helpers/package-sparse-rows";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import {
-  ExecutionProfileError,
   QueryCancelledError,
   QueryError,
   ReadAllowanceExceededError,
   StudioByteBudgetRefusal,
   StudioOffsetRefusal,
-  StudioProfileRefusal,
   StudioRowBudgetRefusal,
   StudioTimeBudgetRefusal,
 } from "@/lib/db/errors";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
-import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
+import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
 import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
 import {
   VECTOR_RESULT_COLUMN_TYPES,
@@ -66,7 +63,6 @@ import {
   VECTOR_RESULT_VECTOR_COLUMNS,
   vectorResultRow,
 } from "../../../helpers/package-vector-result";
-
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
@@ -85,34 +81,6 @@ afterAll(() => {
 const ROUTE = "read-only-execute-test";
 const marker = (): string => randomUUID();
 
-const resultOf = (rows: Record<string, unknown>[]): QueryResult => ({
-  rows,
-  fields: Object.keys(rows[0] ?? { n: 1 }),
-  rowCount: rows.length,
-  executionTime: 2,
-});
-
-/** A provider whose read-only path answers what `answer` gives, beside a plain path that is never to be called. */
-function providerOf(answer: () => Promise<QueryResult>) {
-  const reached = Promise.withResolvers<void>();
-  const queryReadOnly = mock<(...args: unknown[]) => Promise<QueryResult>>(() => {
-    reached.resolve();
-    return answer();
-  });
-  const provider: DatabaseProvider = Object.assign(createMockProvider(), { queryReadOnly });
-  return { provider, queryReadOnly, reached: reached.promise };
-}
-
-/** The budget the provider's read-only path was handed on its call at `index`. */
-function budgetAt(
-  queryReadOnly: { readonly mock: { readonly calls: unknown[][] } },
-  index: number,
-): ReadOnlyStatementBudget {
-  const call = queryReadOnly.mock.calls[index];
-  if (call === undefined) throw new Error(`The provider's read-only path has no call at ${index}.`);
-  return call[1] as ReadOnlyStatementBudget;
-}
-
 const budgetOf = (over: Partial<ReadOnlyStatementBudget> = {}): ReadOnlyStatementBudget => ({
   statementTimeoutMs: 60_000,
   maxResultRows: 200,
@@ -124,7 +92,9 @@ const budgetOf = (over: Partial<ReadOnlyStatementBudget> = {}): ReadOnlyStatemen
 function callOf(over: Partial<ReadOnlyExecuteCall> = {}): ReadOnlyExecuteCall & { readonly held: Promise<void>[] } {
   const held: Promise<void>[] = [];
   return {
-    type: "postgres",
+    // The main package engine of the block below; the embedded store's legacy record stood here before LibreDB, the
+    // last legacy engine, moved into its provider package (#3182).
+    type: PKG,
     statement: `SELECT ${marker()}`,
     budget: budgetOf(),
     caller: new AbortController().signal,
@@ -177,101 +147,28 @@ async function warningsOf(body: () => Promise<void>): Promise<unknown[][]> {
 const timeSentence = (ms: number) => `Read-only execution exceeded the time budget: no answer within ${ms}ms`;
 
 describe("runReadOnlyExecute", () => {
-  test("a read-only execute runs the provider's read-only path once through one host core execute call, on a fresh request and a context of deadline, signal and env alone", async () => {
-    const result = resultOf([{ n: 1 }]);
-    const { provider, queryReadOnly } = providerOf(async () => result);
-    const readAllowance = new RunReadAllowance(3);
-    const seen: { request: ExecuteRequest; ctx: CallContext }[] = [];
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 5_000, readAllowance }), mode: "estimate-plan" });
-    const plain = callOf({ budget: budgetOf({ statementTimeoutMs: 5_000 }) });
-    const before = Date.now();
+  // The cases of this block read the facade's legacy arm, a legacy provider's read-only path on the legacy bridge's
+  // read-only statement session (`providerReadOnlyTarget`), before LibreDB, the last legacy engine, moved into its
+  // provider package (#3182); that arm goes with the legacy machinery in M18a (backlog PP398). The facade's rules that
+  // hold for every target are restated here on a provider package's read-only statement session (`packageSession`), and
+  // the block "a provider package's read-only statement session" holds the rest on it: the call and its budget, the
+  // answer held to the row and byte budgets, a stopped call handed to the caller's hold, a caller that leaves, a
+  // package's failure, and a paged execute. The cases dropped with the legacy arm: "a read-only execute runs the
+  // provider's read-only path once through one host core execute call, on a fresh request and a context of deadline,
+  // signal and env alone", "its answer is the provider's result by reference, held to the row budget, except for an
+  // estimating plan, and to the byte budget, in the providers' sentences", "a statement its deadline stopped is refused
+  // in the time budget's sentence, its settlement handed to the caller's hold, and a later failure is logged by kind
+  // and code only", "a stop at any wait of the run answers the time refusal", "a statement whose caller left is
+  // QueryCancelledError: outcome unknown once sent, not-sent before", "a row larger than one page is refused by the
+  // host's page budget", "a provider's error passes as the same object", and the provider without a read-only path of
+  // "a budget that is not whole positive numbers and a provider without a read-only path are each refused by name
+  // before any provider call". The block runReadOnlyPage's two cases on the same arm, "a paged read-only execute sends
+  // its page through one host core execute call and answers whether the provider applied it" and "a paged read-only
+  // execute whose offset the provider's prepare did not apply is refused as Studio's own refusal before the read-only
+  // path is called", went with it; the package block's paged cases hold a page on a package session.
 
-    await withCore(
-      (real) => ({
-        ...real,
-        executeCall: (session, request, ctx, limits, ports) => {
-          seen.push({ request, ctx });
-          return real.executeCall(session, request, ctx, limits, ports);
-        },
-      }),
-      async () => {
-        await runReadOnlyExecute(providerReadOnlyTarget(provider), call);
-        await runReadOnlyExecute(providerReadOnlyTarget(provider), plain);
-      },
-    );
-    const after = Date.now();
-
-    expect(queryReadOnly).toHaveBeenCalledTimes(2);
-    expect(provider.query).not.toHaveBeenCalled();
-    expect(provider.prepareQuery).not.toHaveBeenCalled();
-    expect(queryReadOnly.mock.calls[0]).toEqual([
-      call.statement,
-      { statementTimeoutMs: 5_000, maxResultRows: 200, maxResultBytes: 262_144, readAllowance },
-      "estimate-plan",
-    ]);
-    expect(budgetAt(queryReadOnly, 0).readAllowance).toBe(readAllowance);
-    expect(queryReadOnly.mock.calls[0]?.[1]).not.toBe(call.budget);
-    expect(queryReadOnly.mock.calls[1]?.[2]).toBeUndefined();
-    expect(seen).toHaveLength(2);
-    expect(seen[0]?.request).toEqual({
-      statement: call.statement,
-      page: { unlimited: true },
-      readOnly: { budget: { maxRows: 200, maxBytes: 262_144 }, mode: "estimate-plan" },
-    });
-    expect(seen[1]?.request).toEqual({
-      statement: plain.statement,
-      page: { unlimited: true },
-      readOnly: { budget: { maxRows: 200, maxBytes: 262_144 } },
-    });
-    expect(Object.hasOwn(seen[1]?.request.readOnly ?? {}, "mode")).toBe(false);
-    for (const { ctx } of seen) {
-      expect(Reflect.ownKeys(ctx).sort()).toEqual(["deadline", "env", "signal"]);
-      expect(ctx.deadline).toBeGreaterThanOrEqual(before + 5_000);
-      expect(ctx.deadline).toBeLessThanOrEqual(after + 5_000);
-      expect(ctx.signal.aborted).toBe(false);
-    }
-    expect(Object.isFrozen(call.budget)).toBe(false);
-    expect(call.held).toEqual([]);
-  });
-
-  test("its answer is the provider's result by reference, held to the row budget, except for an estimating plan, and to the byte budget, in the providers' sentences", async () => {
-    const three = resultOf([{ n: 1 }, { n: 2 }, { n: 3 }]);
-    const answering = providerOf(async () => three);
-    const statement = `SELECT ${marker()}`;
-    const rowBudget = budgetOf({ maxResultRows: 2 });
-
-    expect(await runReadOnlyExecute(providerReadOnlyTarget(answering.provider), callOf())).toBe(three);
-    const rows = await failure(() =>
-      runReadOnlyExecute(
-        providerReadOnlyTarget(answering.provider),
-        callOf({ statement, budget: rowBudget, type: "mysql" }),
-      ),
-    );
-    const plan = await runReadOnlyExecute(
-      providerReadOnlyTarget(answering.provider),
-      callOf({ budget: rowBudget, mode: "estimate-plan" }),
-    );
-    const rowBytes = measureRowBytes({ n: 1 });
-    const bytes = await failure(() =>
-      runReadOnlyExecute(
-        providerReadOnlyTarget(answering.provider),
-        callOf({ statement, budget: budgetOf({ maxResultBytes: rowBytes }) }),
-      ),
-    );
-
-    expect(rows).toBeInstanceOf(StudioRowBudgetRefusal);
-    expect((rows as Error).message).toBe(rowBudgetSentence(3, 2));
-    expect((rows as QueryError).provider).toBe("mysql");
-    expect((rows as QueryError).query).toBe(statement);
-    expect(plan).toBe(three);
-    expect(bytes).toBeInstanceOf(StudioByteBudgetRefusal);
-    expect((bytes as Error).message).toBe(byteBudgetSentence(rowBytes * 2, rowBytes));
-    expect((bytes as QueryError).query).toBe(statement);
-  });
-
-  test("an engine off the review record, a budget that is not whole positive numbers and a provider without a read-only path are each refused by name before any provider call", async () => {
-    const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
-    const plain: DatabaseProvider = createMockProvider();
+  test("a budget that is not whole positive numbers is refused by name before any call", async () => {
+    const opened = await packageSession(PKG, () => answerOf([], []));
     const seen: string[] = [];
 
     const refusals = await withCore(
@@ -284,112 +181,25 @@ describe("runReadOnlyExecute", () => {
       }),
       async () => [
         await failure(() =>
-          runReadOnlyExecute(
-            providerReadOnlyTarget(provider),
-            callOf({ type: "snowflake", budget: budgetOf({ maxResultRows: 0 }) }),
-          ),
+          runReadOnlyExecute(opened.target, callOf({ type: PKG, budget: budgetOf({ maxResultRows: 1.5 }) })),
         ),
         await failure(() =>
-          runReadOnlyExecute(providerReadOnlyTarget(provider), callOf({ budget: budgetOf({ maxResultRows: 1.5 }) })),
+          runReadOnlyExecute(opened.target, callOf({ type: PKG, budget: budgetOf({ statementTimeoutMs: 0 }) })),
         ),
-        await failure(() =>
-          runReadOnlyExecute(providerReadOnlyTarget(provider), callOf({ budget: budgetOf({ statementTimeoutMs: 0 }) })),
-        ),
-        await failure(() => runReadOnlyExecute(providerReadOnlyTarget(plain), callOf({ type: "mysql" }))),
       ],
     );
-    const [notReviewed, fractional, zeroTime, without] = refusals;
 
-    expect(notReviewed).toBeInstanceOf(ExecutionProfileError);
-    expect((notReviewed as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    for (const error of [fractional, zeroTime]) {
+    for (const error of refusals) {
       expect(error).toBeInstanceOf(QueryError);
       expect((error as Error).message).toMatch(/^Read-only execution budget field \w+ must be a positive integer/);
     }
-    expect(without).toBeInstanceOf(StudioProfileRefusal);
-    expect((without as StudioProfileRefusal).reasonCode).toBe("PROFILE_UNSUPPORTED_BY_PROVIDER");
-    expect((without as Error).message).toBe(
-      'Provider type "mysql" implements no read-only statement path (queryReadOnly)',
-    );
     expect(seen).toEqual([]);
-    expect(queryReadOnly).not.toHaveBeenCalled();
-    expect(plain.query).not.toHaveBeenCalled();
+    expect(opened.seen).toEqual([]);
   });
 
-  test("a statement its deadline stopped is refused in the time budget's sentence, its settlement handed to the caller's hold, and a later failure is logged by kind and code only", async () => {
-    const secret = marker();
-    const pending = Promise.withResolvers<QueryResult>();
-    const { provider } = providerOf(() => pending.promise);
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 50 }), type: "postgres" });
-    let settledSeen = false;
-
-    const warned = await warningsOf(async () => {
-      const stopped = await failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), call));
-
-      expect(stopped).toBeInstanceOf(StudioTimeBudgetRefusal);
-      expect((stopped as Error).message).toBe(timeSentence(50));
-      expect((stopped as QueryError).provider).toBe("postgres");
-      expect((stopped as QueryError).query).toBe(call.statement);
-      expect(errorKind(stopped)).toBe("studio-time-budget-refusal");
-      expect(errorOutcome(stopped)).toBe("unknown");
-      expect(call.held).toHaveLength(1);
-      const held = call.held[0]?.then(() => {
-        settledSeen = true;
-      });
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(settledSeen).toBe(false);
-      pending.reject(new Error(secret));
-      await held;
-      expect(settledSeen).toBe(true);
-      await new Promise((resolve) => setImmediate(resolve));
-    });
-
-    expect(warned).toEqual([
-      [
-        "A statement Studio stopped waiting for failed afterwards",
-        { route: ROUTE, kind: "internal", code: "INTERNAL_ERROR" },
-      ],
-    ]);
-    expect(JSON.stringify(warned)).not.toContain(secret);
-  });
-
-  test("a stop at any wait of the run answers the time refusal", async () => {
-    const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
-    const reason = new DOMException("The call's deadline has passed.", "TimeoutError");
-
-    const waits = [undefined, "large-page-slot", "page", "other-results"] as const;
-    const calls = waits.map(() => callOf({ budget: budgetOf({ statementTimeoutMs: 1_234 }) }));
-    const pending = [...waits];
-    // One stub core for the four calls, each answered the stop of the next wait in turn.
-    const stopped = await withCore(
-      (real) => ({
-        ...real,
-        executeCall: async () => {
-          const waitingFor = pending.shift();
-          return {
-            kind: "stopped" as const,
-            reason,
-            ...(waitingFor === undefined ? {} : { waitingFor }),
-            settled: Promise.resolve(),
-          };
-        },
-      }),
-      () => Promise.all(calls.map((call) => failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), call)))),
-    );
-
-    expect(pending).toEqual([]);
-    for (const error of stopped) {
-      expect(error).toBeInstanceOf(StudioTimeBudgetRefusal);
-      expect((error as Error).message).toBe(timeSentence(1_234));
-      expect(errorOutcome(error)).toBe("unknown");
-    }
-    expect(calls.map((call) => call.held.length)).toEqual([1, 1, 1, 1]);
-    expect(queryReadOnly).not.toHaveBeenCalled();
-  });
-
-  test("a statement whose deadline passed before its call starts is refused in the time budget's sentence, outcome not-sent, and never reaches the provider", async () => {
-    const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "mysql" });
+  test("a statement whose deadline passed before its call starts is refused in the time budget's sentence, outcome not-sent, and never reaches the package", async () => {
+    const opened = await packageSession(PKG, () => answerOf([], []));
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: PKG });
     const records: Awaited<ReturnType<HostCore["executeCall"]>>[] = [];
 
     const refused = await withCore(
@@ -405,7 +215,7 @@ describe("runReadOnlyExecute", () => {
           return record;
         },
       }),
-      () => failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), call)),
+      () => failure(() => runReadOnlyExecute(opened.target, call)),
     );
 
     expect(records).toHaveLength(1);
@@ -418,17 +228,16 @@ describe("runReadOnlyExecute", () => {
     });
     expect(refused).toBeInstanceOf(StudioTimeBudgetRefusal);
     expect((refused as Error).message).toBe(timeSentence(1));
-    expect((refused as QueryError).provider).toBe("mysql");
     expect((refused as QueryError).query).toBe(call.statement);
     expect(errorKind(refused)).toBe("studio-time-budget-refusal");
     expect(errorOutcome(refused)).toBe("not-sent");
-    expect(queryReadOnly).not.toHaveBeenCalled();
+    expect(opened.seen).toEqual([]);
     expect(call.held).toEqual([]);
   });
 
   test("a statement whose deadline passed and whose deadline signal also fired before its call starts, as on a loaded machine, is refused the same way", async () => {
-    const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "mysql" });
+    const opened = await packageSession(PKG, () => answerOf([], []));
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: PKG });
     const records: Awaited<ReturnType<HostCore["executeCall"]>>[] = [];
 
     const refused = await withCore(
@@ -445,7 +254,7 @@ describe("runReadOnlyExecute", () => {
           return record;
         },
       }),
-      () => failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), call)),
+      () => failure(() => runReadOnlyExecute(opened.target, call)),
     );
 
     expect(records).toHaveLength(1);
@@ -459,175 +268,40 @@ describe("runReadOnlyExecute", () => {
     });
     expect(refused).toBeInstanceOf(StudioTimeBudgetRefusal);
     expect((refused as Error).message).toBe(timeSentence(1));
-    expect((refused as QueryError).provider).toBe("mysql");
     expect((refused as QueryError).query).toBe(call.statement);
     expect(errorKind(refused)).toBe("studio-time-budget-refusal");
     expect(errorOutcome(refused)).toBe("not-sent");
-    expect(queryReadOnly).not.toHaveBeenCalled();
+    expect(opened.seen).toEqual([]);
     expect(call.held).toEqual([]);
   });
 
-  test("a statement whose caller left is QueryCancelledError: outcome unknown once sent, not-sent before", async () => {
-    const pending = Promise.withResolvers<QueryResult>();
-    const { provider, queryReadOnly, reached } = providerOf(() => pending.promise);
-    const controller = new AbortController();
-    const call = callOf({ caller: controller.signal });
-
-    const running = failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), call));
-    await reached;
-    controller.abort(new Error(marker()));
-    const left = await running;
-    pending.resolve(resultOf([]));
-    await call.held[0];
-
-    expect(left).toBeInstanceOf(QueryCancelledError);
-    expect((left as Error).message).toBe("The query was cancelled.");
-    expect(errorOutcome(left)).toBe("unknown");
-    expect(call.held).toHaveLength(1);
-
-    const gone = new AbortController();
-    gone.abort(new Error(marker()));
-    const early = callOf({ caller: gone.signal });
-    const before = await failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), early));
-
-    expect(before).toBeInstanceOf(QueryCancelledError);
-    expect(errorOutcome(before)).toBe("not-sent");
-    expect(queryReadOnly).toHaveBeenCalledTimes(1);
-    expect(early.held).toEqual([]);
-  });
-
-  test("a row larger than one page is refused by the host's page budget", async () => {
-    const wide = "x".repeat(33 * 1024 * 1024);
-    const { provider } = providerOf(async () => resultOf([{ wide }]));
-
-    const refused = await failure(() =>
-      runReadOnlyExecute(
-        providerReadOnlyTarget(provider),
-        callOf({ budget: budgetOf({ maxResultBytes: 64 * 1024 * 1024 }) }),
-      ),
-    );
-
-    expect(refused).toBeInstanceOf(StudioByteBudgetRefusal);
-    expect((refused as Error).message).toMatch(
-      /^A row of the result is larger than the 33554432 bytes one page of a result may hold, so Studio answers no page of it\.$/,
-    );
-    expect(errorOutcome(refused)).toBe("unknown");
-  });
-
-  test("a provider's error passes as the same object", async () => {
-    const thrown = new Error(marker());
-    const { provider } = providerOf(async () => {
-      throw thrown;
-    });
-    const call = callOf();
-
-    expect(await failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), call))).toBe(thrown);
-    expect(call.held).toEqual([]);
-  });
-
-  test("before the host core is installed the read fails by name and calls no provider", async () => {
-    const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
+  test("before the host core is installed the read fails by name and calls no package", async () => {
+    const opened = await packageSession(PKG, () => answerOf([], []));
     const real = hostCore();
     forgetHostCore();
     let error: unknown;
     try {
-      error = await failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), callOf()));
+      error = await failure(() => runReadOnlyExecute(opened.target, callOf({ type: PKG })));
     } finally {
       installHostCore(real, "test");
     }
 
     expect(error).toBeInstanceOf(HostCoreBootOrderError);
-    expect(queryReadOnly).not.toHaveBeenCalled();
+    expect(opened.seen).toEqual([]);
   });
 
   test("a time budget at the longest a timer waits builds its deadline", async () => {
-    const result = resultOf([{ n: 1 }]);
-    const { provider, queryReadOnly } = providerOf(async () => result);
+    const opened = await packageSession(PKG, () => answerOf([{ name: "n" }], [[1]]));
+    const start = Date.now();
 
     expect(
       await runReadOnlyExecute(
-        providerReadOnlyTarget(provider),
-        callOf({ budget: budgetOf({ statementTimeoutMs: 2_147_483_647 }) }),
+        opened.target,
+        callOf({ type: PKG, budget: budgetOf({ statementTimeoutMs: 2_147_483_647 }) }),
       ),
-    ).toBe(result);
-    expect(budgetAt(queryReadOnly, 0).statementTimeoutMs).toBe(2_147_483_647);
-  });
-});
-
-describe("runReadOnlyPage", () => {
-  /**
-   * A provider whose prepare answers `wasLimited` with a text of its own, and whose read-only path answers `result`.
-   */
-  function pagingProviderOf(wasLimited: boolean, result: QueryResult) {
-    const prepared = `SELECT ${marker()}`;
-    const prepareQuery = mock((_statement: string, options: { limit: number; offset: number }) => ({
-      query: prepared,
-      wasLimited,
-      ...options,
-    }));
-    const queryReadOnly = mock<(...args: unknown[]) => Promise<QueryResult>>(async () => result);
-    const provider: DatabaseProvider = Object.assign(createMockProvider(), { prepareQuery, queryReadOnly });
-    return { provider, prepareQuery, queryReadOnly, prepared };
-  }
-
-  test("a paged read-only execute sends its page through one host core execute call and answers whether the provider applied it", async () => {
-    const result = resultOf([{ n: 1 }, { n: 2 }]);
-    const applying = pagingProviderOf(true, result);
-    const notApplying = pagingProviderOf(false, result);
-    const seen: ExecuteRequest[] = [];
-    const call = callOf({ type: "postgres" });
-
-    const [applied, notApplied] = await withCore(
-      (real) => ({
-        ...real,
-        executeCall: (session, request, ctx, limits, ports) => {
-          seen.push(request);
-          return real.executeCall(session, request, ctx, limits, ports);
-        },
-      }),
-      async () => [
-        await runReadOnlyPage(providerReadOnlyTarget(applying.provider), { ...call, page: { limit: 4, offset: 2 } }),
-        await runReadOnlyPage(providerReadOnlyTarget(notApplying.provider), { ...call, page: { limit: 4, offset: 0 } }),
-      ],
-    );
-
-    expect(seen).toEqual([
-      {
-        statement: call.statement,
-        page: { limit: 4, offset: 2 },
-        readOnly: { budget: { maxRows: 200, maxBytes: 262_144 } },
-      },
-      {
-        statement: call.statement,
-        page: { limit: 4, offset: 0 },
-        readOnly: { budget: { maxRows: 200, maxBytes: 262_144 } },
-      },
-    ]);
-    expect(applied).toEqual({ result, pageApplied: true });
-    expect(applied.result).toBe(result);
-    expect(notApplied).toEqual({ result, pageApplied: false });
-    expect(applying.prepareQuery.mock.calls).toEqual([[call.statement, { limit: 4, offset: 2 }]]);
-    expect(applying.queryReadOnly.mock.calls[0]?.[0]).toBe(applying.prepared);
-    expect(notApplying.queryReadOnly.mock.calls[0]?.[0]).toBe(notApplying.prepared);
-    expect(applying.provider.query).not.toHaveBeenCalled();
-  });
-
-  test("a paged read-only execute whose offset the provider's prepare did not apply is refused as Studio's own refusal before the read-only path is called", async () => {
-    const { provider, prepareQuery, queryReadOnly } = pagingProviderOf(false, resultOf([{ n: 1 }]));
-
-    const refused = await failure(() =>
-      runReadOnlyPage(providerReadOnlyTarget(provider), {
-        ...callOf({ type: "postgres" }),
-        page: { limit: 4, offset: 2 },
-      }),
-    );
-
-    expect(refused).toBeInstanceOf(StudioOffsetRefusal);
-    expect(errorKind(refused)).toBe("studio-offset-refusal");
-    expect(errorOutcome(refused)).toBe("not-sent");
-    expect(prepareQuery).toHaveBeenCalledTimes(1);
-    expect(queryReadOnly).not.toHaveBeenCalled();
-    expect(provider.query).not.toHaveBeenCalled();
+    ).toEqual(expect.objectContaining({ rows: [{ n: 1 }] }));
+    expect(opened.seen).toHaveLength(1);
+    expect(opened.seen[0]?.ctx.deadline).toBeGreaterThanOrEqual(start + 2_147_483_647);
   });
 });
 
@@ -748,7 +422,7 @@ const answerOf = (columns: readonly Column[], rows: unknown[][], over: Record<st
     ...over,
   });
 
-describe("a provider package's read-only statement session", () => {
+describe("control 3.42, 3.43: a provider package's read-only statement session", () => {
   test("the read-only execute runs a statement on a provider package's read-only statement session through one host core execute call, held to the budget it sends", async () => {
     const columns = [{ name: "key" }, { name: "value", type: "text" }];
     const { entry, seen, target } = await packageSession(PKG, () =>
@@ -783,7 +457,7 @@ describe("a provider package's read-only statement session", () => {
     ]);
     expect(() => seen[0]?.ctx.env.get("PATH")).toThrow();
     // The session's socket egress service, the one its open was handed, by reference.
-    const opened = openedSession(entry.opened);
+    const { opened } = entry;
     expect(typeof opened.socketEgress.lookup).toBe("function");
     expect(seen[0]?.ctx.socketEgress).toBe(opened.socketEgress);
     // The entry counted the call while it ran, and not after.
@@ -870,6 +544,79 @@ describe("a provider package's read-only statement session", () => {
     expect(Object.hasOwn(await runReadOnlyExecute(plain, callOf({ type: PKG })), "vectorColumns")).toBe(false);
   });
 
+  test("a read-only execute on a package's session answers its documents' texts where the byte budget holds them with the rows, and the rows alone where it does not", async () => {
+    const rows = [[{ n: "9007199254740993" }], [{ n: 1 }]];
+    const jsonTexts = [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }];
+    const { target } = await packageSession(PKG, () =>
+      answerOf([], [], { results: [{ ...sourceOf([{ name: "doc" }], rows), jsonTexts }] }),
+    );
+    const answered = await runReadOnlyExecute(target, callOf({ type: PKG }));
+    expect(answered.jsonTexts).toEqual(jsonTexts);
+    expect(answered.rows).toEqual(rows.map(([doc]) => ({ doc })));
+
+    // The rows as the pump measured them, then their text as the answer holds it and the comma after it.
+    const bytes = rows.reduce((sum, row) => sum + encodedRowBytes(row), JSON.stringify(jsonTexts[0]).length + 1);
+    const held = await runReadOnlyExecute(target, callOf({ type: PKG, budget: budgetOf({ maxResultBytes: bytes }) }));
+    expect(held).toEqual({ ...answered, executionTime: held.executionTime });
+    const bare = await runReadOnlyExecute(
+      target,
+      callOf({ type: PKG, budget: budgetOf({ maxResultBytes: bytes - 1 }) }),
+    );
+    expect(Object.hasOwn(bare, "jsonTexts")).toBe(false);
+    expect(bare.rows).toEqual(answered.rows);
+    // A reader of this answer may carry no text at all, so none is told that one is missing.
+    expect(Object.hasOwn(bare, "warnings")).toBe(false);
+  });
+
+  test("a failure of a package's JSON texts while Studio walks them is answered as one of its execute, in the words its record grants", async () => {
+    const jsonTexts = {
+      [Symbol.iterator](): never {
+        throw new Error(randomUUID());
+      },
+    };
+    const { target } = await packageSession(PKG, () =>
+      answerOf([], [], { results: [{ ...sourceOf([{ name: "doc" }], [[{ n: 1 }]]), jsonTexts }] }),
+    );
+    const handed: unknown[] = [];
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const failed = await failure(() =>
+        runReadOnlyExecute(target, { ...callOf({ type: PKG }), packageAnswered: (answer) => handed.push(answer) }),
+      );
+      expect((failed as Error).message).toBe(
+        "The provider package's execute failed (INTERNAL_ERROR); the server's log holds its words.",
+      );
+      expect(handed).toEqual([failed]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a read-only execute answers its documents' texts beside the package's warnings, and within a page's bytes under a larger budget", async () => {
+    const half = "x".repeat(PAGE_MAX_BYTES / 2);
+    const text = `{"n": 9007199254740993, "s": "${half}"}`;
+    const doc = { n: "9007199254740993", s: half };
+    const budget = budgetOf({ maxResultBytes: 2 * PAGE_MAX_BYTES });
+    const read = async (rows: unknown[][], jsonTexts: unknown) => {
+      const { target } = await packageSession(PKG, () =>
+        answerOf([], [], {
+          results: [{ ...sourceOf([{ name: "doc" }], rows), jsonTexts }],
+          warnings: [{ message: "a notice" }],
+        } as never),
+      );
+      return runReadOnlyExecute(target, callOf({ type: PKG, budget }));
+    };
+
+    const small = [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }];
+    const answered = await read([[{ n: "9007199254740993" }]], small);
+    expect(answered.jsonTexts).toEqual(small);
+    expect(answered.warnings).toHaveLength(1);
+
+    const large = await read([[doc]], [{ row: 0, column: 0, text }]);
+    expect(large.rows).toEqual([{ doc }]);
+    expect(Object.hasOwn(large, "jsonTexts")).toBe(false);
+  });
+
   test("an estimating plan of every row on a provider package's session asks every row and answers a plan longer than the row budget whole", async () => {
     const plan = [[1], [2], [3], [4], [5]];
     const { seen, target } = await packageSession(PKG, () => answerOf([{ name: "op" }], plan));
@@ -877,7 +624,7 @@ describe("a provider package's read-only statement session", () => {
       ...callOf({ type: PKG, budget: budgetOf({ maxResultRows: 1 }), mode: "estimate-plan" }),
       page: { unlimited: true },
     });
-    // A plan's rows are the optimizer's operators, held to the bytes alone (clause C-78), so the page is every row.
+    // A plan's rows are the optimizer's operators, held to the bytes alone, so the page is every row.
     expect(seen.map(({ request }) => request.page)).toEqual([{ unlimited: true }]);
     expect(answer.result.rows).toEqual(plan.map(([op]) => ({ op })));
     expect(answer.result.rowCount).toBe(5);
@@ -1268,44 +1015,19 @@ describe("a provider package's read-only statement session", () => {
     // One below is sent, its page one row past it the largest safe integer.
     await runReadOnlyExecute(target, callOf({ type: PKG, budget: budgetOf({ maxResultRows: largest }) }));
     expect(seen.map(({ request }) => request.page)).toEqual([{ limit: Number.MAX_SAFE_INTEGER, offset: 0 }]);
-
-    // The provider arm takes both, since its bridge asks for no page past the budget.
-    const { provider, queryReadOnly } = providerOf(async () => resultOf([{ n: 1 }]));
-    await Promise.all(
-      [Number.MAX_SAFE_INTEGER, largest].map((maxResultRows) =>
-        runReadOnlyExecute(providerReadOnlyTarget(provider), callOf({ budget: budgetOf({ maxResultRows }) })),
-      ),
-    );
-    expect(queryReadOnly).toHaveBeenCalledTimes(2);
+    // The case also held that the legacy arm took both, its bridge asking for no page past the budget, before LibreDB,
+    // the last legacy engine, moved into its provider package (#3182); that arm goes with the legacy machinery in M18a
+    // (backlog PP398).
   });
 
-  test("a read-only target is the session form only for a provider package's entry, and the facade refuses a target of another engine than its call's", async () => {
+  test("the facade refuses a target of another engine than its call's", async () => {
     const { target } = await packageSession(PKG, () => answerOf([{ name: "n" }], [[1]]));
-    expect(target.form).toBe("session");
-    // A legacy provider's entry reaches no read-only target: its statements go through the execution-profile acquisition.
-    const legacyEntry = { opened: { form: "provider", provider: createMockProvider() } } as unknown as CachedSession;
-    expect(() =>
-      entryReadOnlyTarget(
-        legacyEntry,
-        packageConnection(PKG),
-        connectionTextScrub(packageConnection(PKG), undefined, "any"),
-      ),
-    ).toThrow(
-      "A legacy provider's cache entry reached the read-only statement target of a provider package's session: a host defect.",
-    );
     // A call naming another engine than the session's is a host defect, refused before anything is sent.
     expect(await failure(() => runReadOnlyExecute(target, callOf({ type: WORDS })))).toBeInstanceOf(Error);
     expect(((await failure(() => runReadOnlyExecute(target, callOf({ type: WORDS })))) as Error).message).toBe(
       `A read-only execute named the engine "${WORDS}" on the read-only statement session of "${PKG}": a host defect.`,
     );
-    // A provider target of a provider package's engine is a host defect too.
-    const { provider, queryReadOnly } = providerOf(async () => resultOf([{ n: 1 }]));
-    expect(
-      ((await failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), callOf({ type: PKG })))) as Error)
-        .message,
-    ).toBe(
-      `A read-only execute named the engine "${PKG}", which a provider package serves, on a legacy provider: a host defect.`,
-    );
-    expect(queryReadOnly).not.toHaveBeenCalled();
+    // A legacy provider's entry and target reached no read-only session of a package's engine either, until the legacy
+    // provider forms went in M18a (#3204).
   });
 });

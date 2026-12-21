@@ -15,8 +15,8 @@
  * the admin dashboard and the launch page have nothing pending and only clear.
  */
 
-import { hasUnsavedCollections, resetAccountWorkspace } from "./local-storage";
-import { readServerMode, readSignedInUsername, SessionEndedError } from "./workspace-owner";
+import { hasUnsavedCollections, isServerStorageRefused, resetAccountWorkspace } from "./local-storage";
+import { readServerMode, readSignedInOwner, SessionEndedError } from "./workspace-owner";
 
 /** The mounted sync, as a sign-out sees it. */
 export interface WorkspaceSync {
@@ -49,7 +49,7 @@ export function registerWorkspaceSync(sync: WorkspaceSync): () => void {
 /** Whether GET /api/auth/me says no session is left. Not knowing counts as a session that goes on. */
 async function sessionHasEnded(): Promise<boolean> {
   try {
-    await readSignedInUsername();
+    await readSignedInOwner();
     return false;
   } catch (err) {
     return err instanceof SessionEndedError;
@@ -86,8 +86,10 @@ export async function releaseAccountWorkspace(signOut: () => Promise<Response>):
 
   const sync = mountedSync;
   // A page with no sync (the admin dashboard) cannot push what an earlier sign-out kept, so it
-  // keeps the copy for this account rather than clear those changes.
-  let changesKept = !sync && hasUnsavedCollections();
+  // keeps the copy for this account rather than clear those changes. A copy the server takes
+  // nothing from has no such changes: what was made in it stays in this browser until the
+  // sign-out, as the notice says.
+  let changesKept = !sync && hasUnsavedCollections() && !isServerStorageRefused();
   if (sync) {
     try {
       await sync.flush();

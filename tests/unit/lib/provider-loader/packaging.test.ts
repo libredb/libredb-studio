@@ -1,6 +1,5 @@
 /**
- * How Studio installs and reaches the provider loader (docs/providers/CONTRACT.md, clause C-90; docs/TOOLCHAIN.md,
- * "The provider loader").
+ * How Studio installs and reaches the provider loader (docs/TOOLCHAIN.md, "The provider loader").
  *
  * Next.js bundles a package that bun links into node_modules from a workspace directory: measured on Next.js 16.4.6,
  * Turbopack followed the link, bundled one copy of the loader into instrumentation and another into a route, and
@@ -28,16 +27,7 @@ const INSTALLED_DIR = path.join(ROOT, "node_modules", "@libredb", "provider-load
 const REINSTALL = "the installed provider loader differs from src/lib/provider-loader: run bun install";
 const LOADER_DIRECTORY = "src/lib/provider-loader";
 /** The directories whose code could import the loader. */
-const SCANNED_ROOTS = [
-  "src",
-  "bin",
-  "scripts",
-  "tests",
-  "e2e",
-  "vscode-extension/src",
-  "vscode-extension/test",
-  "packages",
-];
+const SCANNED_ROOTS = ["src", "bin", "scripts", "tests", "e2e", "vscode-extension/src", "vscode-extension/test"];
 /** The loader's own tests, which import its source path so that its lines are measured. */
 const OWN_TESTS = "tests/unit/lib/provider-loader/";
 

@@ -18,8 +18,8 @@ import {
   saveMaskingConfig,
   getPreviewMasked,
   DEFAULT_MASKING_CONFIG,
-  MASKING_CONFIG_KEY,
 } from "@/lib/data-masking";
+import { getKey } from "@/lib/storage/local-storage";
 import { uniqueFieldNames } from "@/lib/db/utils/result-fields";
 import type { MaskingPattern, MaskingConfig, MaskType } from "@/lib/data-masking";
 import {
@@ -31,6 +31,9 @@ import {
 } from "../../fixtures/masking-configs";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
+
+/** The localStorage key the storage facade keeps the masking config under. */
+const MASKING_CONFIG_KEY = getKey("masking_config");
 
 function makePattern(maskType: MaskType, customMask?: string): MaskingPattern {
   return {

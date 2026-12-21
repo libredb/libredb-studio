@@ -19,7 +19,6 @@ import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
@@ -34,7 +33,6 @@ import {
   writeLock,
 } from "../../../helpers/provider-artifacts";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
-import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");
 
@@ -60,17 +58,13 @@ describe("library catalog", () => {
   test("the library composes the bundled catalog", () => {
     forgetServerCatalog();
     const served = servedClientCatalog().catalog;
-    // A legacy engine carries rail words exactly where its declaration states a language with an agent part as data:
-    // the legacy part of the shipped engines that state one. The library carries none, its packages' engines included.
-    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent);
-    expect(stating.length).toBeGreaterThan(0);
-    expect(served.engines.filter(({ agentRail }) => agentRail !== null).map(({ id }) => id)).toEqual(
-      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
-    );
+    // Nothing installed serves no engine, so no engine carries rail words; the library carries none, its packages'
+    // engines included.
+    expect(served.engines).toEqual([]);
     expect(LIBRARY_CATALOG.engines.every(({ agentRail }) => agentRail === null)).toBe(true);
     const withoutRail = { ...served, engines: served.engines.map((engine) => ({ ...engine, agentRail: null })) };
     expect(canonicalJsonText(LIBRARY_CATALOG, "library catalog")).toBe(canonicalJsonText(withoutRail, "served"));
-    expect(LIBRARY_CATALOG.engines.map(({ id }) => id)).toEqual([...SHIPPED_DATABASE_TYPES]);
+    expect(LIBRARY_CATALOG.engines).toEqual([]);
     expect(LIBRARY_CATALOG.unavailable).toEqual([]);
   });
 
@@ -113,7 +107,7 @@ describe("library catalog", () => {
     const library = libraryCatalogOf(LIBRARY_PACKAGE_ENGINES);
 
     expect(canonicalJsonText(library, "library catalog")).toBe(canonicalJsonText(withoutRail, "served"));
-    expect(library.engines.map(({ id }) => id)).toEqual([...SHIPPED_DATABASE_TYPES, "acmelisted"]);
+    expect(library.engines.map(({ id }) => id)).toEqual(["acmelisted"]);
     expect(JSON.stringify(library.engines.at(-1)?.client)).toContain('"Acme Listed"');
     expect(Object.isFrozen(library.engines)).toBe(true);
     expect(library.unavailable).toEqual([]);

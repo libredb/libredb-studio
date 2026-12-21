@@ -1,19 +1,16 @@
 /**
- * The one boundary a server's own text crosses before Studio puts it into an error, a warning, a log line or an
- * audit row.
+ * The secret forms a server's own text is matched against before Studio puts it into an error, a warning, a log line
+ * or an audit row.
  *
- * A provider computes its secret's forms once at connect, with `secretForms`, and passes every server text
- * through `serverText` once, at the entry of its error mapping, before any sentence is built from it. A text that
- * holds any form is replaced whole by one fixed sentence, never masked in part, because a partial mask still
- * shows the secret's length and its neighbours. A hostile endpoint that holds the secret can still return it
- * transformed in a way no list catches, which each provider doc states as a limit.
+ * `secretForms` computes a secret's forms once, and `holdsSecretForm` finds any of them in a text, for core's scrub of
+ * provider text (src/lib/db/operations/provider-text.ts), which replaces a text that holds any form whole by one fixed
+ * sentence, never masked in part, because a partial mask still shows the secret's length and its neighbours. A hostile
+ * endpoint that holds the secret can still return it transformed in a way no list catches.
  *
- * Server only, and it names no engine: each provider passes its own secrets.
+ * Server only, and it names no engine.
  */
 
 import { withoutDroppedControls } from "@/lib/logged-text";
-
-const WITHHELD = "(the server's text was withheld because it contained the configured credential)";
 
 /** A JSON string escape: `\uXXXX` or a backslash before one of `"\/bfnrt`. */
 const JSON_ESCAPE = /\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g;
@@ -102,17 +99,11 @@ function* readings(raw: string): Generator<string> {
  * readings: through JSON string escapes, nested up to `MAX_ESCAPE_LEVELS` levels, and without the control characters
  * the logger drops (`withoutDroppedControls`), so a form written with JSON string escapes, or with such a character
  * between its characters, is found. A tab, a line feed or a carriage return is read as written, as the logger keeps
- * it. The one predicate `serverText` applies, and the one core's scrub of provider text
- * (src/lib/db/operations/provider-text.ts) applies, so the two never match differently.
+ * it. The one predicate core's scrub of provider text (src/lib/db/operations/provider-text.ts) applies.
  */
 export function holdsSecretForm(raw: string, forms: readonly string[]): boolean {
   const present = forms.filter((form) => form !== "");
   if (present.length === 0) return false;
   for (const reading of readings(raw)) if (present.some((form) => reading.includes(form))) return true;
   return false;
-}
-
-/** The raw text unchanged, or the withheld sentence when any form occurs in it, matched case-sensitively. */
-export function serverText(raw: string, forms: readonly string[]): string {
-  return holdsSecretForm(raw, forms) ? WITHHELD : raw;
 }

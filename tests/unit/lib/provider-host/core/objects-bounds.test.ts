@@ -1,6 +1,6 @@
 /**
- * A tree call that never settles, with a real deadline, in a bounded Node child (src/lib/provider-host/core/objects.ts;
- * docs/providers/CONTRACT.md, clause C-64): the call's wait ends at the deadline's signal and answers a stop, so the
+ * A tree call that never settles, with a real deadline, in a bounded Node child
+ * (src/lib/provider-host/core/objects.ts): the call's wait ends at the deadline's signal and answers a stop, so the
  * child answers within its spawn timeout. Without the wait the child waits until the spawn timeout kills it, and the
  * case fails within seconds; the child holds a referenced interval, so Node cannot exit early on the unsettled call
  * (tests/helpers/bounded-node-child.ts).
@@ -39,13 +39,10 @@ const child = boundedChild({
         containerPathShapes: "exact",
         containerNameSpelling: null,
         objectKinds: [],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
       },
       tree: () => new Promise<never>(() => {}),
     } as unknown as Parameters<typeof deps.treeCall>[0];

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, setSystemTime, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "path";
@@ -6,16 +6,9 @@ import { type DatabaseConnection, LITERAL_SEED_FILE } from "@/lib/types";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
 import { randomUUID } from "node:crypto";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
-import {
-  admittedFor,
-  admittedManifest,
-  packageRow,
-  withCatalog,
-  withOperatorOnlyFields,
-} from "../../helpers/package-catalog";
+import { withEgressFlag } from "../../helpers/egress-flag";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
+import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
 import {
   admittedConnection,
   grantedSnapshot,
@@ -26,24 +19,56 @@ import {
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "multi-role-config.yaml");
 process.env.ADMIN_PG_PASS = "admin-secret";
-process.env.USER_MYSQL_PASS = "user-secret";
+process.env.USER_ANALYTICS_PASS = "user-secret";
 process.env.SHARED_PG_PASS = "shared-secret";
 process.env.BOTH_PG_PASS = "both-secret";
 
 import * as seedIndex from "@/lib/seed";
 import { getManagedConnections, resetCache } from "@/lib/seed";
-import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { type ConnectionBody, resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import type { Principal } from "@/lib/governance/visible";
+import { packageOpenContext } from "@/lib/provider-host/open-context";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { providerFields } from "@/lib/db/provider-connection";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import * as vaultClient from "@/lib/seed/vault-client";
 import { logger } from "@/lib/logger";
 import { resetLiteralModeNotices, resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { recordGovernanceFailure, recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import {
+  servingCommittedPackagesBeside,
+  servingCommittedPackagesWithFunctions,
+  withCatalogInPlaceOf,
+} from "../../helpers/committed-package-catalog";
 
-describe("resolve-connection", () => {
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+// A discovered service is connected by its provider package's discovery function, so the package serves its functions.
+const SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+beforeAll(() => installServerCatalog(SERVED));
+afterAll(forgetServerCatalog);
+
+/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => SERVED, catalog, read);
+
+/** Whether the open of the connection `body` names refuses private hosts while DB_HTTP_BLOCK_PRIVATE_HOSTS is on. */
+const privateHostsBlocked = (body: ConnectionBody, session: Principal): Promise<boolean> =>
+  withEgressFlag("true", async () => {
+    const { connection, engine } = await resolveServedConnection(body, session);
+    const { signal } = new AbortController();
+    const context = packageOpenContext({ connection, engine, execution: {}, deadline: Date.now() + 1000, signal });
+    return context.egress.blocksPrivateHosts;
+  });
+
+describe("control 3.39, 3.48: resolve-connection", () => {
   beforeEach(() => {
     resetCache();
   });
@@ -65,12 +90,12 @@ describe("resolve-connection", () => {
 
   it("strips a client's managed claim from an inline connection", async () => {
     const conn = {
-      id: "user-bq",
-      name: "User BQ",
-      type: "bigquery",
+      id: "user-pg",
+      name: "User PG",
+      type: "postgres",
+      host: "localhost",
       database: "p",
       managed: true,
-      location: "EU",
       createdAt: new Date(),
     } as DatabaseConnection;
     const { connection: result } = await resolveServedConnection(
@@ -78,24 +103,7 @@ describe("resolve-connection", () => {
       { role: "user", username: "test" },
     );
     expect(result.managed).toBe(false);
-    expect(result.location).toBe("EU");
-  });
-
-  it("strips a client's managed claim from an inline Firestore connection, which would otherwise reach the server's identity", async () => {
-    const conn = {
-      id: "user-fs",
-      name: "User FS",
-      type: "firestore",
-      database: "acme-orders",
-      managed: true,
-      createdAt: new Date(),
-    } as DatabaseConnection;
-    const { connection: result } = await resolveServedConnection(
-      { connection: conn },
-      { role: "user", username: "test" },
-    );
-    expect(result.managed).toBe(false);
-    expect(result.database).toBe("acme-orders");
+    expect(result.database).toBe("p");
   });
 
   /*
@@ -121,6 +129,17 @@ describe("resolve-connection", () => {
       resolveServedConnection({ connection: forged }, { role: "user", username: "test" }),
     ).rejects.toMatchObject({
       statusCode: 403,
+    });
+  });
+
+  /*
+   * Two namespaces name a connection by id: the operator's `seed:` and a user's own stored `own:` (#3632). Any other id
+   * names nothing the server can read, so it is malformed, whatever its spelling.
+   */
+  it.each([["user-conn"], ["OWN:c1"], ["own"], ["Seed:x"]])("refuses a connectionId of %p", async (connectionId) => {
+    await expect(resolveServedConnection({ connectionId }, { role: "user", username: "test" })).rejects.toMatchObject({
+      message: "Invalid connection ID format",
+      statusCode: 400,
     });
   });
 
@@ -170,6 +189,24 @@ describe("resolve-connection", () => {
       message: "Invalid connection ID format",
       statusCode: 400,
     });
+  });
+
+  /*
+   * An inline record whose id is null claims no namespace: it reaches the inline path as before the `own:` claim, where
+   * a route refuses the missing id itself (#1539), rather than throwing the runtime's own TypeError from the claim check.
+   */
+  it("resolves an inline connection whose id is null on the inline path", async () => {
+    const inline = {
+      id: null,
+      name: "Null id",
+      type: "postgres",
+      host: "db.example.com",
+      createdAt: new Date(),
+    } as unknown as DatabaseConnection;
+
+    const { connection } = await resolveServedConnection({ connection: inline }, { role: "user", username: "test" });
+    expect(connection.id).toBeNull();
+    expect([connection.host, connection.managed]).toEqual(["db.example.com", false]);
   });
 
   /*
@@ -306,7 +343,7 @@ describe("resolve-connection", () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
-      type: LEGACY_STAND_IN.type,
+      type: PACKAGE_STAND_IN.type,
       host: "plant.ornek.net",
       agentReadRoots: [`root-${randomUUID()}`],
       createdAt: new Date(),
@@ -370,12 +407,13 @@ describe("resolve-connection", () => {
       admittedManifest(OPERATOR_ONLY_ENGINE, withOperatorOnlyFields(OPERATOR_ONLY_FIELDS)),
     );
     const granted = OPERATOR_ONLY_FIELDS.map((field) => ({ field, class: "identity" as const }));
-    return composeServerCatalog(
+    // Beside PostgreSQL's package, which serves the seed file's connections (#3177), and LibreDB's, the other engine's
+    // (#3182).
+    return servingCommittedPackagesBeside(
       [pkg],
-      [],
-      STUDIO_GRANT_REGISTER.withPackageRows([
-        packageRow(pkg, OPERATOR_ONLY_ENGINE, { connectionFieldClasses: granted }),
-      ]),
+      [packageRow(pkg, OPERATOR_ONLY_ENGINE, { connectionFieldClasses: granted })],
+      "provider-postgres",
+      "provider-libredb",
     );
   };
   for (const field of OPERATOR_ONLY_FIELDS) {
@@ -392,7 +430,7 @@ describe("resolve-connection", () => {
           createdAt: new Date(),
         } as unknown as DatabaseConnection;
         // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
-        const refused = await withCatalog(operatorOnlyCatalog(), () =>
+        const refused = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
           resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
             () => null,
             (error: unknown) => error,
@@ -407,16 +445,22 @@ describe("resolve-connection", () => {
       const conn = {
         id: "user-stand-in",
         name: "User Stand-in",
-        type: LEGACY_STAND_IN.type,
-        host: "db.ornek.net",
+        type: PACKAGE_STAND_IN.type,
+        database: "/data/app.libredb",
         [field]: written,
         createdAt: new Date(),
       } as unknown as DatabaseConnection;
-      const { connection, fields } = await withCatalog(operatorOnlyCatalog(), async () => {
+      const { connection, fields } = await inPlaceOfFileCatalog(operatorOnlyCatalog(), async () => {
         const resolved = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
-        return { connection: resolved.connection, fields: providerFields(LEGACY_STAND_IN.type) };
+        // A package engine's provider is handed the fields its record declares, with a dialog or without one, and no
+        // other (`declaredValues` in src/lib/provider-host/open-context.ts); `providerFields` is a bundled engine's.
+        const { connection: declared } = servedEngineRecord(PACKAGE_STAND_IN.type);
+        return {
+          connection: resolved.connection,
+          fields: [...declared.fields, ...declared.operatorOnlyFields],
+        };
       });
-      expect(connection.type).toBe(LEGACY_STAND_IN.type);
+      expect(connection.type).toBe(PACKAGE_STAND_IN.type);
       expect(fields).not.toContain(field);
     });
   }
@@ -430,7 +474,7 @@ describe("resolve-connection", () => {
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
     // Settled by a plain await inside the catalog's lifetime, then asserted.
-    const refused = await withCatalog(operatorOnlyCatalog(), () =>
+    const refused = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
       resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
         () => null,
         (error: unknown) => error,
@@ -451,7 +495,7 @@ describe("resolve-connection", () => {
       acmeKeyPath: "/run/secrets/client.key",
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
-    const { connection: resolved } = await withCatalog(operatorOnlyCatalog(), () =>
+    const { connection: resolved } = await inPlaceOfFileCatalog(operatorOnlyCatalog(), () =>
       resolveServedConnection({ connection: claimed }, { role: "user", username: "test" }),
     );
     const result = resolved as unknown as Readonly<Record<string, unknown>>;
@@ -736,6 +780,26 @@ describe("resolve-connection with discovered connections", () => {
     }
   });
 
+  it("with private hosts blocked, reaches them only for the operator's own entry: not for a literal-mode, a discovered or a caller's row", async () => {
+    const copy = { name: "Copy", type: "postgres", host: "10.0.0.1", createdAt: new Date(0) } as const;
+    expect(await privateHostsBlocked({ connectionId: "seed:caprover-x" }, ADMIN)).toBe(false);
+    // A body claiming the seed opens the operator's host, never its own.
+    const claimed: DatabaseConnection = { ...copy, id: "seed:caprover-x", seedId: "caprover-x" };
+    expect((await resolveServedConnection({ connection: claimed }, ADMIN)).connection.host).toBe("file-pg.internal");
+    // A copy of the seed under an id of its own is the caller's, whatever it says of itself.
+    const duplicate: DatabaseConnection = { ...copy, id: "mine", seedId: "caprover-x", managed: true };
+    expect(await privateHostsBlocked({ connection: duplicate }, ADMIN)).toBe(true);
+    // Another app on the platform network sets a discovered row's host.
+    expect(await privateHostsBlocked({ connectionId: "seed:caprover-pg" }, ADMIN)).toBe(true);
+    // A platform writes a literal-mode seed file from data its users control.
+    process.env.SEED_LITERAL_VALUES = "true";
+    try {
+      expect(await privateHostsBlocked({ connectionId: "seed:caprover-x" }, ADMIN)).toBe(true);
+    } finally {
+      delete process.env.SEED_LITERAL_VALUES;
+    }
+  });
+
   it("still resolves a seed-file connection whose id starts with caprover- through Vault", async () => {
     const { connection: result } = await resolveServedConnection({ connectionId: "seed:caprover-x" }, ADMIN);
     expect(result.password).toBe("vault-resolved-secret");
@@ -744,39 +808,10 @@ describe("resolve-connection with discovered connections", () => {
     expect(readVaultSecret).toHaveBeenCalledWith("secret/data/x", "y", undefined);
   });
 
-  // The marker is set in code only. A seed file that writes `literal: true` on its own connection is not the
-  // discovery source, so that connection is listed without the field and its ${vault:...} is still resolved.
-  it("ignores a literal key written in the seed file: no marker is listed and Vault is still read", async () => {
-    const seedFile = path.join(scratch, "seed-with-literal-key.json");
-    writeFileSync(
-      seedFile,
-      JSON.stringify({
-        version: "1",
-        connections: [
-          {
-            id: "file-literal",
-            name: "File seed that asks to be literal",
-            type: "postgres",
-            host: "file-pg.internal",
-            password: VAULT_REFERENCE,
-            roles: ["admin"],
-            literal: true,
-          },
-        ],
-      }),
-    );
-    process.env.SEED_CONFIG_PATH = seedFile;
-    resetCache();
-
-    const listed = (await getManagedConnections(["admin"])).find((c) => c.seedId === "file-literal");
-    expect(listed?.host).toBe("file-pg.internal");
-    expect(listed).not.toHaveProperty("literal");
-
-    const { connection: result } = await resolveServedConnection({ connectionId: "seed:file-literal" }, ADMIN);
-    expect(result.password).toBe("vault-resolved-secret");
-    expect(readVaultSecret).toHaveBeenCalledTimes(1);
-    expect(readVaultSecret).toHaveBeenCalledWith("secret/data/x", "y", undefined);
-  });
+  // A `literal` key written on a legacy engine's seed (listed without the marker, its ${vault:...} still resolved) left
+  // with LibreDB's move into its provider package (#3182): no legacy engine is left, and a package engine's seed schema
+  // refuses every member its declaration does not name, `literal` among them, so the key never reaches the listing. The
+  // legacy seed schema goes with the legacy machinery (backlog PP398).
 
   it("answers a standard user who names a discovered id with the 404 of an unknown id", async () => {
     const session = { role: "user", username: "test" };
@@ -917,12 +952,13 @@ describe("resolve-connection with SEED_LITERAL_VALUES toggled on a warm operator
   caller's own grants alone, so nothing tells a caller which ids exist. The snapshot is built directly
   (tests/helpers/governance/granted-snapshot.ts) and the clock is frozen, so each case states its grants and its time.
 */
-describe("resolve-connection under governance", () => {
+describe("control 0.8: resolve-connection under governance", () => {
   const T = Date.parse("2026-10-15T08:00:00.000Z");
   const ORDERS = admittedConnection("orders", { write: true });
   const BILLING = admittedConnection("billing");
-  const ALICE = { role: "user", username: "alice@example.com", idpSubject: "alice-subject" };
-  const BOB = { role: "admin", username: "bob@example.com", idpSubject: "bob-subject" };
+  const ISSUER = "https://idp.example.test";
+  const ALICE = { role: "user", username: "alice@example.com", idpSubject: "alice-subject", idpIssuer: ISSUER };
+  const BOB = { role: "admin", username: "bob@example.com", idpSubject: "bob-subject", idpIssuer: ISSUER };
   const NOT_FOUND = {
     name: "SeedConnectionError",
     message: "Connection not found: it does not exist or is not granted to you",
@@ -972,6 +1008,11 @@ describe("resolve-connection under governance", () => {
     resetGovernanceState();
     clearRateLimitState();
     delete process.env.GOVERNANCE_SOURCE;
+  });
+
+  it("governance: with private hosts blocked, a governed connection's open refuses them, since a control plane set its host", async () => {
+    expect(await privateHostsBlocked({ connectionId: "seed:orders" }, ALICE)).toBe(true);
+    expect(await privateHostsBlocked({ connectionId: "seed:billing" }, ALICE)).toBe(true);
   });
 
   it("governance: an unknown id and a non-granted id answer the same 404 CONNECTION_NOT_FOUND and getSeedConnectionByIdUnfiltered is never called", async () => {
@@ -1061,6 +1102,11 @@ describe("resolve-connection under governance", () => {
     expect(await failureOf(resolveServedConnection({ connectionId: "seed:crm" }, ALICE))).toMatchObject(NOT_FOUND);
     expect(auditLines()).toHaveLength(7);
     expect(auditLines()[6]).toMatchObject({ actor: "alice@example.com", connection: "crm" });
+    // So are another subject's that shares the display name.
+    const namesake = { ...BOB, idpSubject: "carol-subject" };
+    expect(await failureOf(resolveServedConnection({ connectionId: "seed:crm" }, namesake))).toMatchObject(NOT_FOUND);
+    expect(auditLines()).toHaveLength(8);
+    expect(auditLines()[7]).toMatchObject({ actor: "bob@example.com", connection: "crm" });
   });
 
   it("governance: a broken audit sink still answers the 404", async () => {

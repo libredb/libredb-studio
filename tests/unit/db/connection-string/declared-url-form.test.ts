@@ -1,8 +1,7 @@
 /**
- * A paste read from a served engine's declared URL form (docs/providers/CONTRACT.md, clauses M-40, M-41 and M-95):
- * Studio's own URL reader reads the form as data, so a provider package's engine reads a pasted URL with no package
- * code, and the served walk offers each paste to Studio's bundled readers that claim their own spellings, then to the
- * declared forms, then to every catch-all.
+ * A paste read from a served engine's declared URL form: Studio's URL reader reads the form as data, so a provider
+ * package's engine reads a pasted URL with no package code, and the served walk offers each paste to the declared
+ * forms, then to every catch-all.
  *
  * Every engine here is a planted `acme<case>` engine whose manifest the SDK's validator admitted, every host a reserved
  * example name, and every password or marker generated at run time.
@@ -10,39 +9,24 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { parsePaste } from "@/lib/connection-string-parser";
-import {
-  CONNECTION_STRING_FUNCTIONS,
-  CONNECTION_STRING_PASTE_OVERLAPS,
-  CONNECTION_STRING_PASTES,
-  composeServedPaste,
-  type PasteSource,
-  servedPasteRows,
-} from "@/lib/db/connection-string";
+import { composeServedPaste, type PasteSource, servedPasteRows } from "@/lib/db/connection-string";
+import { type ConnectionStringEntry, projectConnectionStrings } from "@/lib/db/engine-catalog/projection";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { admittedManifest, type PlantedUrlForm, withUrlForm } from "../../../helpers/package-catalog";
 
+/**
+ * `engine`'s connection string entry as Studio serves it (`projectConnectionStrings`), with no member where it states
+ * none.
+ */
+function entryOf(engine: EngineDeclaration): ConnectionStringEntry {
+  return projectConnectionStrings([engine])[engine.id];
+}
 /** A served engine `id` whose admitted manifest states `form` as its paste, as the catalog serves its client facts. */
 function formSource(id: string, form: PlantedUrlForm, catchAll = false): PasteSource {
   const [engine] = admittedManifest(id, withUrlForm(form, { catchAll })).engines;
   if (engine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
-  return { id, client: { connectionString: engine.connection.connectionString } };
-}
-
-/** A served engine `id` whose admitted manifest names the paste reader `pasteReader`, with a scheme of its own. */
-function namedReaderSource(id: string): PasteSource {
-  const [engine] = admittedManifest(id, (declared) => {
-    declared.connection.connectionString = {
-      accepted: true,
-      dialogOffersUri: false,
-      scheme: id,
-      urlTls: null,
-      paste: { reader: "pasteReader", catchAll: false, formats: [`${id}://`] },
-      seedCheck: null,
-    };
-  }).engines;
-  if (engine === undefined) throw new Error(`the planted manifest of ${id} has no engine`);
-  return { id, client: { connectionString: engine.connection.connectionString } };
+  return { id, client: { connectionString: entryOf(engine) } };
 }
 
 /** One scheme, port 7443, TLS require, its password carried by `?ticket=`, no user and no database. */
@@ -64,7 +48,7 @@ const pasted = (text: string, ...sources: PasteSource[]) => parsePaste(text, ser
 
 /** The composed paste of `source`, which must read one. */
 function pasteOf(source: PasteSource): ConnectionStringPaste {
-  const paste = composeServedPaste(source, CONNECTION_STRING_FUNCTIONS);
+  const paste = composeServedPaste(source);
   if (paste === null) throw new Error(`${source.id} composes no paste`);
   return paste;
 }
@@ -134,30 +118,10 @@ describe("a declared URL form", () => {
     });
     expect(pasted(`acmeurlthree://db.example.test/%zz`, source)?.database).toBe("%zz");
 
-    // The walk: the bundled readers that claim their own spellings, then the declared forms, then every catch-all.
+    // The walk: the declared forms that are no catch-all in the catalog's order, then every catch-all.
     const catchAll = formSource("acmeurlcatch", { schemes: [["acmeurlcatch", 9000, null]] }, true);
-    const rows = servedPasteRows([catchAll, ...LEGACY_ENGINES.values(), source]);
-    const bundled = CONNECTION_STRING_PASTES.map(({ type }) => type);
-    const bundledCatchAlls = CONNECTION_STRING_PASTES.filter(({ paste }) => paste.catchAll).map(({ type }) => type);
-    expect(rows.map(({ type }) => type)).toEqual([
-      ...bundled.filter((type) => !bundledCatchAlls.includes(type)),
-      "acmeurlthree",
-      ...bundledCatchAlls,
-      "acmeurlcatch",
-    ]);
-    // A bundled row that claims a catch-all's text on its own host still reads it first: every overlap of the bundled
-    // walk keeps its answer with the declared forms walked beside it.
-    const texts = [
-      ...CONNECTION_STRING_PASTES.flatMap(({ paste }) =>
-        paste.formats
-          .filter((text) => /^[a-z][a-z0-9+.-]*:\/\/$/.test(text))
-          .map((format) => `${format}db.example.test`),
-      ),
-      ...CONNECTION_STRING_PASTE_OVERLAPS.map(({ text }) => text),
-    ];
-    for (const text of texts) {
-      expect<string | undefined>(parsePaste(text, rows)?.type).toBe(parsePaste(text, CONNECTION_STRING_PASTES)?.type);
-    }
+    const rows = servedPasteRows([catchAll, source]);
+    expect(rows.map(({ type }) => type)).toEqual(["acmeurlthree", "acmeurlcatch"]);
   });
 
   test("a form reads the user and the path only where it says so, and never decodes a part it does not read", () => {
@@ -172,6 +136,15 @@ describe("a declared URL form", () => {
     expect(pasted(`acmeurlthree://%zz:${secret}@db.example.test/shop`, read)).toBeNull();
     expect(pasted(`acmeurlform://ignored:%zz@db.example.test`, unread)).toBeNull();
     expect(pasted(`acmeurlthree://app:%zz@db.example.test/shop`, read)).toBeNull();
+  });
+
+  test("a URL naming a comma-separated host list fills its first host", () => {
+    const read = formSource("acmeurlthree", THREE_SCHEMES);
+    expect(pasted("acmeurlthree://node1.example.test,node2.example.test/shop", read)).toMatchObject({
+      host: "node1.example.test",
+      database: "shop",
+    });
+    expect(pasted("acmeurlthree://,node2.example.test/shop", read)).toMatchObject({ host: "localhost" });
   });
 
   test("a declared form claims only its own schemes, and a text that is no URL parses to null", () => {
@@ -203,22 +176,7 @@ describe("a declared URL form", () => {
 });
 
 describe("the served paste walk", () => {
-  test("the served walk over the bundled catalog is the bundled rows, reader for reader, in their order", () => {
-    const rows = servedPasteRows(LEGACY_ENGINES.values());
-
-    expect(rows.map(({ type }) => type)).toEqual(CONNECTION_STRING_PASTES.map(({ type }) => type));
-    rows.forEach(({ paste }, index) => {
-      const bundled = CONNECTION_STRING_PASTES[index]?.paste;
-      expect(paste.claims).toBe(bundled?.claims as ConnectionStringPaste["claims"]);
-      expect(paste.names).toBe(bundled?.names as ConnectionStringPaste["names"]);
-      expect(paste.parse).toBe(bundled?.parse as ConnectionStringPaste["parse"]);
-      expect(paste.catchAll).toBe(bundled?.catchAll as boolean);
-      expect(paste.formats).toEqual(bundled?.formats as readonly string[]);
-    });
-    expect(Object.isFrozen(rows)).toBe(true);
-  });
-
-  test("a catch-all form over http and https takes every such paste no bundled reader claims, on any port and in any case, and leaves a Snowflake account URL to Snowflake", () => {
+  test("a catch-all form over http and https takes every such paste no bundled reader claims, on any port and in any case", () => {
     const source = formSource(
       "acmeurlweb",
       {
@@ -232,7 +190,7 @@ describe("the served paste walk", () => {
       },
       true,
     );
-    const rows = servedPasteRows([...LEGACY_ENGINES.values(), source]);
+    const rows = servedPasteRows([source]);
     const secret = randomUUID();
     const typeOf = (text: string): string | undefined => parsePaste(text, rows)?.type;
 
@@ -255,22 +213,5 @@ describe("the served paste walk", () => {
       sslMode: "require",
     });
     expect(typeOf("https://myacct.example.test:8443")).toBe("acmeurlweb");
-    // A host that only spells Snowflake's suffix before another domain is not Snowflake's.
-    expect(typeOf("https://snowflakecomputing.com.evil.example/")).toBe("acmeurlweb");
-    expect(typeOf("https://app.snowflake.com.evil.example/a/b")).toBe("acmeurlweb");
-    // Snowflake's reader claims its account hosts and Snowsight on its own, and is walked before every catch-all.
-    expect(typeOf("https://myorg-myacct.snowflakecomputing.com")).toBe("snowflake");
-    expect(typeOf("https://app.snowflake.com/myorg/myacct/")).toBe("snowflake");
-  });
-
-  test("a package engine whose paste names a reader gets no row", () => {
-    const named = namedReaderSource("acmepaste");
-
-    expect(composeServedPaste(named, CONNECTION_STRING_FUNCTIONS)).toBeNull();
-    expect(servedPasteRows([named]).map(({ type }) => type)).toEqual([]);
-    expect(servedPasteRows([...LEGACY_ENGINES.values(), named]).map(({ type }) => type)).toEqual(
-      CONNECTION_STRING_PASTES.map(({ type }) => type),
-    );
-    expect(pasted("acmepaste://db.example.test", named)).toBeNull();
   });
 });

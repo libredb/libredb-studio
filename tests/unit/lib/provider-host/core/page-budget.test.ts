@@ -1,7 +1,7 @@
 /**
- * The host's page budget (src/lib/provider-host/core/page-budget.ts; docs/providers/CONTRACT.md, clause C-53): a budget
- * of large-page slots, one in a host core, taken in arrival order and released exactly once, and the source wrapper that
- * takes a slot before a page's second pull and runs every later pull under it.
+ * The host's page budget (src/lib/provider-host/core/page-budget.ts): a budget of large-page slots, one in a host core,
+ * taken in arrival order and released exactly once, and the source wrapper that takes a slot before a page's second
+ * pull and runs every later pull under it.
  *
  * Every wait here is ended by a signal the test aborts itself or by a release the test makes; no timer is awaited and
  * no assertion follows one. `page-budget-bounds.test.ts` holds a wait a real deadline ends, in a bounded Node child.

@@ -1,5 +1,5 @@
 /**
- * The provider loader's registry of admitted records, in the test process (docs/providers/CONTRACT.md, clause C-90).
+ * The provider loader's registry of admitted records, in the test process.
  *
  * The registry is the loader module's own, so a process holds one; this file runs in its own process (tests/run-tests.ts)
  * and every case registers names of its own, since the registry has no reset.

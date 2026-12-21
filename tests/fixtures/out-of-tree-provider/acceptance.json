@@ -7,6 +7,7 @@
     {
       "statement": "list",
       "columns": ["name", "value"],
+      "columnTypes": ["text", "text"],
       "rows": [
         ["alpha", "first"],
         ["beta", "second"]
@@ -15,6 +16,7 @@
     {
       "statement": "get beta",
       "columns": ["name", "value"],
+      "columnTypes": ["text", "text"],
       "rows": [["beta", "second"]]
     }
   ],
@@ -28,6 +30,7 @@
     "atBound": {
       "statement": "list\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000",
       "columns": ["name", "value"],
+      "columnTypes": ["text", "text"],
       "rows": [
         ["alpha", "first"],
         ["beta", "second"]

@@ -11,8 +11,8 @@
 #   3. docker compose up -d
 #   4. open http://localhost:3000
 #
-# Every supported environment variable is listed below. Commonly-used ones are
-# active; less-frequently-used ones are shown commented out — uncomment as needed.
+# The commonly used variables are set below and some others are shown commented
+# out; .env.example documents every variable.
 # Secrets are read from the .env file via ${VAR} interpolation and are never
 # hardcoded in this file.
 # =============================================================================
@@ -132,7 +132,7 @@ services:
     #   - ./seed-connections.yaml:/app/config/seed-connections.yaml:ro
 
     # Image runs as node:24.16.0-trixie-slim (no curl/wget) — use Node's built-in fetch.
-    # BASE_PATH must match a custom image built with that prefix (docs/SUBPATH.md).
+    # BASE_PATH must match a custom image built with that prefix (docs/REVERSE_PROXY.md, "Serving under a path").
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000${BASE_PATH:-}/api/db/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

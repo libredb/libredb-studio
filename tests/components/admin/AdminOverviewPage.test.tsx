@@ -5,7 +5,7 @@ import { mock } from "bun:test";
 
 mock.module("@/components/admin/tabs/OverviewTab", () => ({
   OverviewTab: ({ user }: { user?: { username?: string } | null }) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement(
       "div",
@@ -18,7 +18,7 @@ mock.module("@/components/admin/tabs/OverviewTab", () => ({
 import { afterEach, beforeEach, describe, expect, test, mock as bunMock } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import React from "react";
-import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
+import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../../helpers/mock-fetch";
 
 const { default: AdminOverviewPage } = await import("@/app/admin/overview/page");
 
@@ -220,6 +220,39 @@ describe("AdminOverviewPage", () => {
     });
 
     expect(renderResult!.queryByTestId("governance-status-card")).toBeNull();
+  });
+
+  describe("storage owners card", () => {
+    async function card(answer: MockFetchResponse) {
+      mockGlobalFetch({ "/api/auth/me": AUTH_ME, "/api/admin/storage-owners": answer });
+      let view!: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(<AdminOverviewPage />);
+      });
+      return view.queryByTestId("storage-owners-card");
+    }
+
+    test("counts the earlier keys that wait and links to their tab", async () => {
+      const one = await card({ json: { keys: [], waiting: 1 } });
+      expect(one?.textContent).toContain("1 earlier key waits for your decision.");
+      expect(one?.querySelector("a")?.getAttribute("href")).toBe("/admin/storage-owners");
+      cleanup();
+      expect((await card({ json: { keys: [], waiting: 3 } }))?.textContent).toContain(
+        "3 earlier keys wait for your decision.",
+      );
+    });
+
+    test("is not shown when none waits or no earlier key is decided", async () => {
+      expect(await card({ json: { keys: [], waiting: 0 } })).toBeNull();
+      cleanup();
+      expect(await card({ json: { keys: null } })).toBeNull();
+    });
+
+    test("says when the keys could not be read", async () => {
+      expect((await card({ status: 500, json: { error: "down" } }))?.textContent).toContain(
+        "The storage owners could not be read (HTTP 500).",
+      );
+    });
   });
 
   test("logs error when auth fetch fails", async () => {

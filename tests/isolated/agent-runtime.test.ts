@@ -10,11 +10,8 @@
  * record, and a fake store would let that pass while the record said something else.
  */
 
-import { describe, test, expect, mock, beforeEach, afterEach, afterAll } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
+import { describe, test, expect, mock, beforeAll, beforeEach, afterEach, afterAll } from "bun:test";
+import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode } from "@libredb/provider-sdk/errors";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -23,54 +20,52 @@ import { AgentRunServiceError } from "@/lib/agent/run-service";
 import { LLMAuthError, LLMConfigError, LLMRateLimitError } from "@/lib/llm/types";
 import {
   ConnectionError,
-  DatabaseConfigError,
   type ExecutionProfileDenyCode,
   ExecutionProfileError,
   ProviderTextWithheldError,
+  StudioProfileRefusal,
   UnknownProviderError,
 } from "@/lib/db/errors";
-import { assertDatabaseType } from "@/lib/db/type-id";
-import { withheldErrorMessage, withheldProviderError } from "@/lib/db/operations/provider-text";
+import { typeIdRefusal } from "@/lib/db/type-id";
+import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage, withheldProviderError } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
-import { filterByRoles } from "@/lib/seed/connection-filter";
-import { seedRolesOf } from "@/lib/seed/roles";
-import type { SeedConnection } from "@/lib/seed/types";
-import * as realDb from "@/lib/db";
-import * as realFactory from "@/lib/db/factory";
-import { editorExecutionContext } from "@/lib/api/execution-context";
+import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import type { AgentToolResources } from "@/lib/agent/investigation";
-import { TABLE_LABELS } from "../fixtures/provider-labels";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import { servedResolveOver } from "../helpers/served-resolve";
-import type { ProviderCapabilities } from "@/lib/db/types";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
+import * as realLocalAccounts from "@/lib/local-accounts";
+import { connectionIdentity } from "@/lib/agent/context-snapshot";
+import { OWN_CONNECTIONS_UNREADABLE_MESSAGE } from "@/lib/own-connections/sentences";
 
-const { executionContextFor } = realFactory;
-
-const dataDirs: string[] = [];
+// PostgreSQL is served from its provider package (#3177) with its function table, as boot admits it: the run reads its
+// record, and its package's declarations stand for the engine's capabilities and labels.
+beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 function freshDataDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-runtime-"));
-  dataDirs.push(dir);
-  return dir;
+  return ledgerFolder("agent-runtime-");
 }
 
 // One world for the whole file: `driveAgentRun` opens its own service each call, and
 // the run it reads has to be the one the previous call wrote.
-const world = createLocalWorld({ dataDir: freshDataDir(), recoverActiveRuns: false });
+const world = localWorldAt(freshDataDir());
 
-// Only the fields the composition root reads; the run loop is mocked away here.
+// Only the fields the composition root reads; the run loop is mocked away here. A provider package engine that grants
+// agent execution in SQL, the language a run opened with no other records: no legacy engine is left since LibreDB moved
+// into its provider package (#3182), so the legacy acquisition seam (`acquireExecutionProfileProvider`) and the legacy
+// declaration read (`readProviderDeclarations`) serve no engine, and their cases left with it (M18a deletes the
+// machinery, PP398).
 const CONNECTION = { id: "seed:sales", name: "Sales", type: "postgres" } as unknown as DatabaseConnection;
-const CAPABILITIES = { supportsTransactions: true } as unknown as ProviderCapabilities;
 
 const { SeedConnectionError } = realResolveConnection;
 const mockResolveConnection = mock(async () => CONNECTION);
-const mockGetCapabilities = mock(() => CAPABILITIES);
-// Read from the same provider as the capabilities (#414): the run's declared behaviour
-// and its declared vocabulary must not be able to come from two different readings.
-const mockGetLabels = mock(() => TABLE_LABELS);
 const mockCreateAgentModel = mock(async () => ({ provider: "gemini", modelId: "gemini-3-pro" }));
+const mockAccountAllowsRun = mock<(username: string) => Promise<boolean>>(async () => true);
 
 let investigationCalls: { runId: string; resources: AgentToolResources }[] = [];
 
@@ -84,21 +79,7 @@ mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: servedResolveOver(mockResolveConnection),
 }));
-// What the run's declarations were read with, so the context they come from can be read back.
-const mockReadProviderDeclarations = mock(async (...args: unknown[]) => {
-  void args;
-  return { capabilities: mockGetCapabilities(), labels: mockGetLabels(), supportsQueryCancel: false };
-});
-mock.module("@/lib/db", () => ({ ...realDb, readProviderDeclarations: mockReadProviderDeclarations }));
-// The profiled seam itself, so what the run's acquirer hands it can be read back.
-const mockAcquireExecutionProfileProvider = mock(async (...args: unknown[]) => {
-  void args;
-  return {} as never;
-});
-mock.module("@/lib/db/factory", () => ({
-  ...realFactory,
-  acquireExecutionProfileProvider: mockAcquireExecutionProfileProvider,
-}));
+mock.module("@/lib/local-accounts", () => ({ ...realLocalAccounts, accountAllowsRun: mockAccountAllowsRun }));
 mock.module("@/lib/agent/model-adapter", () => ({ createAgentModel: mockCreateAgentModel }));
 mock.module("@/lib/agent/investigation", () => ({ runInvestigation: mockRunInvestigation }));
 
@@ -128,14 +109,15 @@ beforeEach(() => {
   configureAgentModel();
   investigationCalls = [];
   mockResolveConnection.mockClear();
+  mockAccountAllowsRun.mockClear();
 });
 
 afterEach(() => {
   restoreAgentModel();
 });
 
-afterAll(() => {
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 describe("getAgentRunService", () => {
@@ -184,24 +166,9 @@ describe("driveAgentRun", () => {
     expect(await (await getAgentRunService()).status("arun_neverwas")).toBeNull();
   });
 
-  test("a run on a server-level connection reads the one database it opened on (#1530)", async () => {
-    const service = await getAgentRunService();
-    await service.start({
-      mode: "agent",
-      actor: ACTOR,
-      connectionId: "seed:sales",
-      catalog: "shop",
-      objective: "why is checkout slow",
-      runId: "arun_catalog",
-    });
-    expect((await service.status("arun_catalog"))?.record.catalog).toBe("shop");
-
-    await driveAgentRun("arun_catalog");
-
-    // That database's session IS the connection naming it, so the run is a single-database run.
-    const { resources } = investigationCalls[investigationCalls.length - 1];
-    expect(resources.connection).toEqual({ ...CONNECTION, database: "shop" });
-  });
+  // A run on a server-level connection reading the one database it opened on (#1530) is held over a planted provider
+  // package by tests/isolated/agent-package-engine-drive.test.ts ("the run's drive reads a connection naming the
+  // catalog") and tests/api/agent/runs-server-level.test.ts.
 
   test("resolves the connection as the run's persisted actor, not as the caller", async () => {
     await openRun("arun_actor");
@@ -216,6 +183,23 @@ describe("driveAgentRun", () => {
     );
   });
 
+  test("resolves the connection under the display name a run keeps beside its subject", async () => {
+    await (await getAgentRunService()).start({
+      mode: "agent",
+      actor: { sessionId: "subject-key", username: "chef", role: "user" },
+      connectionId: "seed:sales",
+      objective: "why is checkout slow",
+      runId: "arun_subject",
+    });
+
+    await driveAgentRun("arun_subject");
+
+    expect(mockResolveConnection).toHaveBeenCalledWith(
+      { connectionId: "seed:sales" },
+      { role: "user", username: "chef" },
+    );
+  });
+
   test("scopes the run to its own connection and reaches the database through the profiled seam", async () => {
     await openRun("arun_scope");
 
@@ -224,101 +208,22 @@ describe("driveAgentRun", () => {
     const { resources } = investigationCalls[0];
     expect(resources.scope.connectionId).toBe("seed:sales");
     expect(resources.connection).toEqual(CONNECTION);
-    expect(resources.capabilities).toEqual(CAPABILITIES);
-    // And the provider's own vocabulary beside them (#414), which is what lets the
+    // The engine's declarations, read from its record without connecting, under the agent-mode context and the run
+    // actor's editor posture.
+    const declared = agentEngineDeclarations(servedEngineRecord(CONNECTION.type));
+    expect(resources.capabilities).toEqual(declared.capabilities);
+    // And the engine's own vocabulary beside them (#414), which is what lets the
     // prompt layer name a Redis inventory's rows without asking the connection's type.
-    expect(resources.labels).toEqual(TABLE_LABELS);
-    // Never the shared writable cache: a provider is acquired for the run's
-    // execution profile, which is the only seam the tool layer is allowed to use.
-    mockAcquireExecutionProfileProvider.mockClear();
-    await resources.acquireProvider(CONNECTION, "agent-operations");
-    // With the editor posture the run's persisted actor gets on this connection (non-admin DuckDB file access): it decides
-    // only which open single-writer handle an operations acquisition may borrow. A user is denied.
-    expect(mockAcquireExecutionProfileProvider).toHaveBeenCalledWith(
-      CONNECTION,
-      "agent-operations",
-      {},
-      { allowExternalFileAccess: false },
-    );
+    expect(resources.labels).toEqual(declared.labels);
+    // The half that read the profiled seam (`acquireProvider` handing `acquireExecutionProfileProvider` the run actor's
+    // editor posture) left with LibreDB, the last legacy engine (#3182): a package engine's run reaches its database
+    // through its read-only sessions, opened under the run actor's role (M18a deletes the seam, PP398).
   });
 
-  test("the drive's acquisitions pass no wait of their own: the open's own deadline bounds them", async () => {
-    await openRun("arun_no_wait");
-    await driveAgentRun("arun_no_wait");
-    const { resources } = investigationCalls[investigationCalls.length - 1];
-    mockAcquireExecutionProfileProvider.mockClear();
-
-    await resources.acquireProvider(CONNECTION, "agent-operations");
-    await resources.acquireProvider(CONNECTION, "agent-read-only");
-
-    // Four arguments each, and no fifth: the drive has no signal of its own, so a wait would end only where the open's
-    // own deadline, its engine's connect budget, already ends it.
-    expect(mockAcquireExecutionProfileProvider.mock.calls.map((call) => call.length)).toEqual([4, 4]);
-  });
-
-  test("an admin's run on a seed offered to admin and user acquires under the posture a user's run gets", async () => {
-    // The drive resolves the run actor's own copy of the seed, which names only the roles that actor holds, so an
-    // admin's copy of a seed offered to ["admin", "user"] reads ["admin"]. The acquirer's posture is still the one the
-    // operator's roles decide (docs/providers/duckdb.md 3.16), so every run on that seed acquires one handle.
-    const warehouse = (roles: string[]): SeedConnection => ({
-      id: "warehouse",
-      name: "Warehouse",
-      type: "duckdb",
-      database: "/srv/data/warehouse.duckdb",
-      roles,
-    });
-    async function acquirerPosture(role: "admin" | "user", roles: string[], runId: string): Promise<unknown> {
-      const [copy] = filterByRoles([warehouse(roles)], seedRolesOf({ role }));
-      if (copy === undefined) throw new Error(`a ${role} run cannot resolve a seed offered to ${roles.join(", ")}`);
-      mockResolveConnection.mockImplementation(async () => copy);
-      const service = await getAgentRunService();
-      await service.start({
-        mode: "agent",
-        actor: { sessionId: role, role },
-        connectionId: "seed:warehouse",
-        objective: "which region sells most",
-        runId,
-      });
-      await driveAgentRun(runId);
-      const { resources } = investigationCalls[investigationCalls.length - 1];
-      mockAcquireExecutionProfileProvider.mockClear();
-      await resources.acquireProvider(resources.connection, "agent-read-only");
-      return mockAcquireExecutionProfileProvider.mock.calls[0]?.[3];
-    }
-
-    try {
-      expect(await acquirerPosture("admin", ["admin", "user"], "arun_posture_admin_pair")).toEqual({
-        allowExternalFileAccess: false,
-      });
-      expect(await acquirerPosture("user", ["admin", "user"], "arun_posture_user_pair")).toEqual({
-        allowExternalFileAccess: false,
-      });
-      expect(await acquirerPosture("admin", ["admin"], "arun_posture_admin_only")).toEqual({
-        allowExternalFileAccess: true,
-      });
-    } finally {
-      mockResolveConnection.mockImplementation(async () => CONNECTION);
-    }
-  });
-
-  test("reads the run's declarations from a provider built as an agent-mode handle, never as an editor one", async () => {
-    await openRun("arun_declared");
-    mockReadProviderDeclarations.mockClear();
-
-    await driveAgentRun("arun_declared");
-
-    // A provider that declares less on an agent-mode handle than on an editor one (a tree whose every level is a
-    // withheld value) is grounded on what the handle the run acquires declares, so the walk never lists a level the
-    // handle refuses. Every agent profile opens readOnly; the operations context sends no statement. It carries the run
-    // actor's editor posture, the one its acquirer gets (tests/isolated/agent-runtime-file-posture.test.ts drives it
-    // through the real factory).
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
-    expect(mockReadProviderDeclarations.mock.calls[0]).toEqual([
-      CONNECTION,
-      executionContextFor("agent-operations", editorExecutionContext(ACTOR, CONNECTION)),
-    ]);
-    expect(executionContextFor("agent-operations")).toMatchObject({ readOnly: true, sendsStatements: false });
-  });
+  // Three cases read the legacy acquisition seam or the legacy declaration read, which serve no engine since LibreDB, the
+  // last legacy engine, moved into its provider package (#3182), and left with it (M18a deletes the machinery, PP398):
+  // the drive's acquisitions passing no wait, an admin's run acquiring under a user's posture, and the declarations read
+  // from an agent-mode provider handle. A package engine's declarations are read from its record, which opens nothing.
 
   test("reads a tunnelled connection's declarations without opening its tunnel (FND-2 slice 5)", async () => {
     await openRun("arun_tunnelled");
@@ -329,7 +234,7 @@ describe("driveAgentRun", () => {
       sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
     } as DatabaseConnection;
     mockResolveConnection.mockImplementation(async () => tunnelled);
-    mockReadProviderDeclarations.mockImplementationOnce(realFactory.readProviderDeclarations as never);
+    // A package engine's declarations are read from its record (`agentEngineDeclarations`), which opens nothing.
     try {
       await driveAgentRun("arun_tunnelled");
 
@@ -640,8 +545,7 @@ describe("a drive that fails before the loop", () => {
   test("a drive whose connection's type names no provider records provider-unknown, not internal", async () => {
     await openRun("arun_providerunknown");
     mockResolveConnection.mockImplementationOnce(async () => {
-      assertDatabaseType("acmefoo");
-      return CONNECTION;
+      throw new UnknownProviderError(typeIdRefusal("acmefoo"));
     });
 
     await expect(driveAgentRun("arun_providerunknown")).rejects.toThrow(UnknownProviderError);
@@ -654,7 +558,9 @@ describe("a drive that fails before the loop", () => {
 
   test("does not dress an unrecognised failure up as a specific one", async () => {
     await openRun("arun_odd");
-    mockGetCapabilities.mockImplementationOnce(() => {
+    // The model's build, the last step before the loop: the capability read that threw here was the legacy
+    // declaration read, which serves no engine since LibreDB moved into its provider package (#3182).
+    mockCreateAgentModel.mockImplementationOnce(async () => {
       throw new TypeError("capabilities blew up");
     });
 
@@ -676,7 +582,7 @@ describe("a drive that fails before the loop", () => {
   });
 });
 
-describe("driveAgentRun, a failure whose text carries the connection's credential", () => {
+describe("control 3.43: driveAgentRun, a failure whose text carries the connection's credential", () => {
   const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
   const credentialed = { ...CONNECTION, password } as DatabaseConnection;
 
@@ -787,44 +693,10 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
     }
   });
 
-  test("a provider constructor error in the drive's capability read is withheld too", async () => {
-    await openRun("arun_constructor");
-    mockResolveConnection.mockImplementation(async () => credentialed);
-    try {
-      mockReadProviderDeclarations.mockImplementationOnce(async () => {
-        throw new DatabaseConfigError(`bad configuration ${password}`, "postgres");
-      });
-      const error = await driveAgentRun("arun_constructor").then(
-        () => null,
-        (thrown: unknown) => thrown,
-      );
-      expect(error).toBeInstanceOf(ProviderTextWithheldError);
-    } finally {
-      mockResolveConnection.mockImplementation(async () => CONNECTION);
-    }
-  });
-
-  test("under an agent credential, the capability read's echo of the connection's own password is withheld, since that read is built from it", async () => {
-    await openRun("arun_ownpassword");
-    mockResolveConnection.mockImplementation(
-      async () =>
-        ({ ...credentialed, agentUser: "agent_reader", agentPassword: crypto.randomUUID() }) as DatabaseConnection,
-    );
-    try {
-      mockReadProviderDeclarations.mockImplementationOnce(async () => {
-        throw new ConnectionError(`could not connect with ${password}`, "postgres");
-      });
-      const error = await driveAgentRun("arun_ownpassword").then(
-        () => null,
-        (thrown: unknown) => thrown,
-      );
-      expect(error).toBeInstanceOf(ProviderTextWithheldError);
-      expect((error as Error).message).toBe(withheldErrorMessage("ConnectionError"));
-      for (const each of secretForms([password])) expect(String((error as Error).stack)).not.toContain(each);
-    } finally {
-      mockResolveConnection.mockImplementation(async () => CONNECTION);
-    }
-  });
+  // Two cases read the legacy declaration read, a provider built from the connection before the loop: its constructor
+  // error withheld, and its echo of the connection's own password withheld under an agent credential. A package engine's
+  // declarations are read from its record, which builds no provider; the read serves no engine since LibreDB, the last
+  // legacy engine, moved into its provider package (#3182), and the cases left with it (PP398).
 
   test("the drive's outcome answers the original failure with the run's scrub, and records the reason driveAgentRun records", async () => {
     await openRun("arun_outcome_wrapped");
@@ -855,26 +727,8 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
     }
   });
 
-  test("under an agent credential, the outcome's scrub covers the capability read's echo of the connection's own password", async () => {
-    await openRun("arun_outcome_ownpassword");
-    mockResolveConnection.mockImplementation(
-      async () =>
-        ({ ...credentialed, agentUser: "agent_reader", agentPassword: crypto.randomUUID() }) as DatabaseConnection,
-    );
-    try {
-      mockReadProviderDeclarations.mockImplementationOnce(async () => {
-        throw new ConnectionError(`could not connect with ${password}`, "postgres");
-      });
-
-      const outcome = await driveAgentRunOutcome("arun_outcome_ownpassword");
-
-      expect(outcome.kind).toBe("failed");
-      if (outcome.kind !== "failed") return;
-      expect(withheldProviderError(outcome.scrub, outcome.error)).not.toBeNull();
-    } finally {
-      mockResolveConnection.mockImplementation(async () => CONNECTION);
-    }
-  });
+  // The outcome's scrub over the legacy declaration read's echo under an agent credential left with that read (#3182,
+  // PP398), as the two cases above did.
 
   test("a drive that finishes answers its result", async () => {
     await openRun("arun_outcome_finished");
@@ -901,6 +755,125 @@ describe("driveAgentRun, a failure whose text carries the connection's credentia
 
     expect(error).toBeInstanceOf(AgentRunServiceError);
     expect((error as AgentRunServiceError).reasonCode).toBe("RUN_NOT_FOUND");
+  });
+});
+
+describe("control 3.43: driveAgentRun, a provider package's profile refusal", () => {
+  const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
+  const credentialed = { ...CONNECTION, password } as DatabaseConnection;
+
+  async function finishedOf(runId: string): Promise<Record<string, unknown>> {
+    const report = await (await getAgentRunService()).status(runId);
+    const finished = report?.record.events.find((event) => event.kind === "run-finished");
+    if (finished === undefined) throw new Error(`run ${runId} did not finish`);
+    return finished as unknown as Record<string, unknown>;
+  }
+
+  async function eventsOf(runId: string): Promise<string> {
+    return JSON.stringify((await (await getAgentRunService()).status(runId))?.record.events);
+  }
+
+  /** Drives `runId` on the credentialed connection, its loop failing with `failure`; answers the drive's rejection. */
+  async function failedDrive(runId: string, failure: unknown): Promise<unknown> {
+    await openRun(runId);
+    mockResolveConnection.mockImplementation(async () => credentialed);
+    try {
+      mockRunInvestigation.mockImplementationOnce(async () => {
+        throw failure;
+      });
+      return await driveAgentRun(runId).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    } finally {
+      mockResolveConnection.mockImplementation(async () => CONNECTION);
+    }
+  }
+
+  test("the engine of this file grants its package's own words, so the cases below are not vacuous", () => {
+    expect(servedEngineRecord(CONNECTION.type).grants.ownWords).toBe("scrubbed");
+  });
+
+  /**
+   * The reason each code a provider package's refusal is answered under is recorded as: every code of the SDK's set,
+   * and the code core answers a refusal that states none with (`raisedKindAnswer` in src/lib/api/package-errors.ts).
+   */
+  const PACKAGE_REASON: Readonly<Record<ProviderProfileDenyCode | "PROFILE_UNSUPPORTED_BY_PROVIDER", string>> = {
+    PROFILE_UNSUPPORTED_TARGET: "profile-target-unsupported",
+    PROFILE_PRIVILEGES_TOO_BROAD: "agent-principal-refused",
+    PROFILE_PRIVILEGES_TOO_NARROW: "agent-principal-underprivileged",
+    PROFILE_SERVER_UNENFORCED: "server-authorization-off",
+    PROFILE_UNSUPPORTED_BY_PROVIDER: "engine-unsupported",
+  };
+
+  test.each([...PROVIDER_PROFILE_DENY_CODES, "PROFILE_UNSUPPORTED_BY_PROVIDER" as const])(
+    "a profile refusal a provider package raised records its sentence beside the reason: %s",
+    async (reasonCode) => {
+      const runId = `arun_spoke_${reasonCode.toLowerCase()}`;
+      const sentence = `The read-only profile needs another server setting ${crypto.randomUUID()}.`;
+
+      await failedDrive(runId, new ExecutionProfileError(sentence, reasonCode));
+
+      expect(await finishedOf(runId)).toMatchObject({
+        status: "failed",
+        reason: PACKAGE_REASON[reasonCode],
+        packageSentence: sentence,
+      });
+    },
+  );
+
+  test.each(secretForms([password]))(
+    "a sentence holding the connection's credential in any form is recorded withheld, and no event holds the form: %s",
+    async (form) => {
+      const runId = `arun_spoke_secret_${form.length}_${Math.floor(Math.random() * 1e9)}`;
+
+      await failedDrive(runId, new ExecutionProfileError(`refused as ${form}`, "PROFILE_PRIVILEGES_TOO_BROAD"));
+
+      expect(await finishedOf(runId)).toMatchObject({
+        reason: "agent-principal-refused",
+        packageSentence: PROVIDER_TEXT_WITHHELD,
+      });
+      const events = await eventsOf(runId);
+      for (const each of secretForms([password])) expect(events).not.toContain(each);
+    },
+  );
+
+  // Controls: green before the change and after it.
+  test("Studio's own profile refusal, a refusal before the connection resolved and any other failure record no sentence", async () => {
+    const words = `refused ${crypto.randomUUID()}`;
+    await failedDrive("arun_studio_refusal", new StudioProfileRefusal(words, "PROFILE_UNSUPPORTED_BY_PROVIDER"));
+    await failedDrive("arun_other_failure", new ConnectionError(words, "postgres"));
+    await openRun("arun_before_resolve");
+    mockResolveConnection.mockImplementationOnce(async () => {
+      throw new ExecutionProfileError(words, "AGENT_CREDENTIAL_UNRESOLVABLE");
+    });
+    await driveAgentRun("arun_before_resolve").then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+
+    const endings = await Promise.all(
+      ["arun_studio_refusal", "arun_other_failure", "arun_before_resolve"].map(async (runId) => ({
+        runId,
+        finished: await finishedOf(runId),
+        events: await eventsOf(runId),
+      })),
+    );
+    for (const { runId, finished, events } of endings) {
+      expect(finished.status, runId).toBe("failed");
+      expect("packageSentence" in finished, runId).toBe(false);
+      expect(events, runId).not.toContain(words);
+    }
+  });
+
+  test.each([
+    ["arun_spoke_empty", ""],
+    ["arun_spoke_blank", "  \n "],
+  ])("a profile refusal whose message is empty records no sentence: %s", async (runId, message) => {
+    await failedDrive(runId, new ExecutionProfileError(message, "PROFILE_UNSUPPORTED_TARGET"));
+    const finished = await finishedOf(runId);
+    expect(finished.reason).toBe("profile-target-unsupported");
+    expect("packageSentence" in finished).toBe(false);
   });
 });
 
@@ -939,6 +912,34 @@ describe("readAgentArtifact", () => {
 
     // The TTL is the store's, not this module's: past it the same id is simply gone.
     expect(readAgentArtifact("corr_read", 1_000 + LONGEST_DEADLINE_MS * 4)).toBeUndefined();
+  });
+
+  test("a copy of the runtime another bundle loads drives against the same results and executions", async () => {
+    const runId = "arun_cross_bundle";
+    const correlationId = "corr_cross_bundle";
+    await openRun(runId);
+    await driveAgentRun(runId);
+    const { artifacts, tracker } = investigationCalls[0].resources;
+    const artifact = { correlationId, runId, operationId: "sql.query.read", createdAtMs: 1_000, value: RESULT };
+    artifacts.put(artifact, 1_000);
+
+    try {
+      // Bun caches the query-suffixed import as a module of its own, as Next.js bundles instrumentation, whose
+      // resume sweep imports this runtime (src/lib/agent/resume-sweep.ts), apart from the route handlers.
+      const otherBundle = "../../src/lib/agent/runtime.ts?other-bundle";
+      const otherRuntime = (await import(otherBundle)) as typeof import("@/lib/agent/runtime");
+      expect(otherRuntime.readAgentArtifact).not.toBe(readAgentArtifact);
+      expect(otherRuntime.readAgentArtifact(correlationId, 1_500)).toEqual(artifact);
+
+      await openRun("arun_cross_bundle_driven");
+      await otherRuntime.driveAgentRun("arun_cross_bundle_driven");
+      const driven = investigationCalls[investigationCalls.length - 1];
+      expect(driven.runId).toBe("arun_cross_bundle_driven");
+      expect(driven.resources.artifacts).toBe(artifacts);
+      expect(driven.resources.tracker).toBe(tracker);
+    } finally {
+      artifacts.releaseRun(runId);
+    }
   });
 
   /**
@@ -990,5 +991,186 @@ describe("AGENT_MAX_ARTIFACTS", () => {
 
   test("holds every artifact the busiest workflow can produce, on all the runs assumed at once", () => {
     expect(AGENT_MAX_ARTIFACTS).toBeGreaterThanOrEqual(LARGEST_STATEMENT_CEILING * ASSUMED_CONCURRENT_RUNS);
+  });
+});
+
+/*
+  A run on a user's own stored connection (#3632). Its connection is the store row its owner may edit while the run is
+  open, so each drive asks again whether the run's account may still read, and holds the connection to the address, the
+  login and the connection string the run started on: a new password, a new name or a new colour is the same database,
+  another server is not.
+*/
+describe("driveAgentRun on an own: connection", () => {
+  const OWN = {
+    id: "own:c1",
+    name: "Mine",
+    color: "#112233",
+    type: "postgres",
+    host: "a.example",
+    port: 5432,
+    database: "shop",
+    user: "reader",
+    password: ["first", "secret"].join("-"),
+  } as unknown as DatabaseConnection;
+
+  async function openOwnRun(runId: string, connection: DatabaseConnection = OWN): Promise<void> {
+    const engine = servedEngineRecord("postgres");
+    await (await getAgentRunService()).start({
+      mode: "agent",
+      actor: ACTOR,
+      connectionId: "own:c1",
+      connectionIdentity: connectionIdentity(connection as never, engine.connection.agentIdentityFields),
+      objective: "why is checkout slow",
+      runId,
+    });
+  }
+
+  async function finishedEvent(runId: string): Promise<Record<string, unknown> | undefined> {
+    const report = await (await getAgentRunService()).status(runId);
+    return report?.record.events.find((event) => event.kind === "run-finished") as Record<string, unknown> | undefined;
+  }
+
+  afterEach(() => {
+    mockResolveConnection.mockImplementation(async () => CONNECTION);
+    mockAccountAllowsRun.mockImplementation(async () => true);
+  });
+
+  test("an own: run whose account is disabled fails before its connection is resolved", async () => {
+    await openOwnRun("arun_own_disabled");
+    mockAccountAllowsRun.mockImplementation(async () => false);
+
+    await expect(driveAgentRun("arun_own_disabled")).rejects.toThrow(
+      "The account this run belongs to is disabled or removed, so the run stops before reading its connection.",
+    );
+
+    expect(mockAccountAllowsRun).toHaveBeenCalledWith("ada");
+    expect(await finishedEvent("arun_own_disabled")).toMatchObject({
+      status: "failed",
+      reason: "connection-unresolvable",
+    });
+    expect(mockResolveConnection).not.toHaveBeenCalled();
+  });
+
+  test("an own: run whose connection now names another server fails before any session opens", async () => {
+    await openOwnRun("arun_own_moved");
+    mockResolveConnection.mockImplementation(async () => ({ ...OWN, host: "b.example" }) as DatabaseConnection);
+
+    await expect(driveAgentRun("arun_own_moved")).rejects.toThrow(
+      "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.",
+    );
+
+    expect(await finishedEvent("arun_own_moved")).toMatchObject({ status: "failed", reason: "connection-changed" });
+    expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_moved");
+  });
+
+  /*
+    Studio cannot read an engine's connection string engine-neutrally, so the identity compares it whole: a new password
+    inside it is a changed connection, and the sentence names the connection string beside the address and the login.
+  */
+  test("a new password inside a connection string stops an own: run as changed", async () => {
+    // The two strings differ only in the text between the user and the host, where a connection string keeps its
+    // password; each is built from parts so no scanner reads a literal URL with credentials in it.
+    const withString = (connectionString: string) =>
+      ({
+        ...OWN,
+        host: undefined,
+        port: undefined,
+        database: undefined,
+        user: undefined,
+        password: undefined,
+        connectionString,
+      }) as unknown as DatabaseConnection;
+    await openOwnRun(
+      "arun_own_string",
+      withString(["postgres://reader:", "first-value", "@a.example:5432/shop"].join("")),
+    );
+    mockResolveConnection.mockImplementation(async () =>
+      withString(["postgres://reader:", "second-value", "@a.example:5432/shop"].join("")),
+    );
+
+    await expect(driveAgentRun("arun_own_string")).rejects.toThrow(
+      "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.",
+    );
+
+    expect(await finishedEvent("arun_own_string")).toMatchObject({ status: "failed", reason: "connection-changed" });
+    expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_string");
+  });
+
+  // A run recorded with no identity has none to match: it is refused as changed rather than driven on whatever the
+  // connection is now.
+  test("an own: run recorded without a connection identity is refused as changed", async () => {
+    await (await getAgentRunService()).start({
+      mode: "agent",
+      actor: ACTOR,
+      connectionId: "own:c1",
+      objective: "why is checkout slow",
+      runId: "arun_own_unrecorded",
+    });
+    mockResolveConnection.mockImplementation(async () => OWN);
+
+    await expect(driveAgentRun("arun_own_unrecorded")).rejects.toThrow(
+      "This run's connection was changed while the run was open: its address, its login or its connection string is not the one the run started on. Start a new run on the connection as it is now.",
+    );
+
+    expect(await finishedEvent("arun_own_unrecorded")).toMatchObject({
+      status: "failed",
+      reason: "connection-changed",
+    });
+    expect(investigationCalls.map((call) => call.runId)).not.toContain("arun_own_unrecorded");
+  });
+
+  test("a new password, a new name or a new colour keeps an own: run going", async () => {
+    const edits = [{ password: ["second", "secret"].join("-") }, { name: "Renamed" }, { color: "#445566" }] as const;
+    for (const [index, edit] of edits.entries()) {
+      const runId = `arun_own_edit_${index}`;
+      // oxlint-disable-next-line no-await-in-loop -- each edit is resolved by the one mock the drive after it reads.
+      await openOwnRun(runId);
+      mockResolveConnection.mockImplementation(async () => ({ ...OWN, ...edit }) as DatabaseConnection);
+
+      // oxlint-disable-next-line no-await-in-loop -- the drive must read this edit before the next one replaces it.
+      await driveAgentRun(runId);
+    }
+
+    expect(investigationCalls.map((call) => call.runId)).toEqual(edits.map((_, index) => `arun_own_edit_${index}`));
+  });
+
+  /*
+    The store holding the account and the connection could not be read: the run ends, since no drive retries a failure
+    before its session opens, as internal, whose sentence sends the reader to the server log where the cause was
+    written. Not as connection-unresolvable, which tells the owner the connection no longer resolves while it is still
+    stored.
+  */
+  test("a store that cannot be read at a drive ends an own: run as internal under oidc sign-in", async () => {
+    await openOwnRun("arun_own_store_down");
+    mockResolveConnection.mockImplementation(async () => {
+      throw new realResolveConnection.OwnConnectionsUnreadableError();
+    });
+
+    await expect(driveAgentRun("arun_own_store_down")).rejects.toThrow(OWN_CONNECTIONS_UNREADABLE_MESSAGE);
+
+    expect(await finishedEvent("arun_own_store_down")).toMatchObject({ status: "failed", reason: "internal" });
+  });
+
+  test("a store that cannot be read at a drive ends an own: run as internal under local sign-in", async () => {
+    await openOwnRun("arun_own_accounts_down");
+    mockAccountAllowsRun.mockImplementation(async () => {
+      throw new Error("SQLITE_BUSY");
+    });
+
+    await expect(driveAgentRun("arun_own_accounts_down")).rejects.toThrow("SQLITE_BUSY");
+
+    expect(await finishedEvent("arun_own_accounts_down")).toMatchObject({ status: "failed", reason: "internal" });
+    expect(mockResolveConnection).not.toHaveBeenCalled();
+  });
+
+  test("a seed run reads no account and compares no identity", async () => {
+    await openRun("arun_seed_unread");
+    // The seed connection resolves to another server than any identity a run could hold, and the run still drives.
+    mockResolveConnection.mockImplementation(async () => ({ ...CONNECTION, host: "b.example" }) as DatabaseConnection);
+
+    await driveAgentRun("arun_seed_unread");
+
+    expect(mockAccountAllowsRun).not.toHaveBeenCalled();
+    expect(investigationCalls.map((call) => call.runId)).toContain("arun_seed_unread");
   });
 });

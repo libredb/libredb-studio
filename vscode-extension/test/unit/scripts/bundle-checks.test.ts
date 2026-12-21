@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   assertNoViolations,
   CHILD_IMPORT_META,
   childViolations,
   hostViolations,
   inputPackage,
-  OPTIONAL_REQUIRES,
   repoPath,
   WEBVIEW_FORBIDDEN_PACKAGES,
+  WEBVIEW_SDK_ENTRIES,
   WEBVIEW_SINGLE_COPY,
   webviewOutputViolations,
   webviewViolations,
 } from "../../../scripts/bundle-checks.mjs";
+import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
+import { SDK_BROWSER_ENTRIES } from "../../../../tests/helpers/sdk-browser-entries";
 
 const wd = "/repo/vscode-extension";
 
@@ -19,6 +23,7 @@ interface Import {
   path: string;
   kind: string;
   external?: boolean;
+  original?: string;
 }
 
 /**
@@ -65,7 +70,7 @@ describe("repoPath and inputPackage", () => {
 
 describe("hostViolations", () => {
   const offending = [
-    "../src/lib/db/providers/sql/postgres.ts",
+    "../src/lib/db/providers/embedded/libredb.ts",
     "../src/lib/db/factory.ts",
     "../src/lib/db/engine-catalog/catalog.generated.ts",
     "../src/lib/db/engine-catalog/connection-flags.generated.ts",
@@ -151,14 +156,14 @@ describe("hostViolations", () => {
     });
   }
 
-  it("refuses workspace package code in the host", () => {
-    assert.deepEqual(hostViolations(hostInput("../packages/planted/src/index.ts"), wd), [
-      "packages/planted/src/index.ts: the host never bundles workspace package code",
+  it("refuses the grant register in the host", () => {
+    assert.deepEqual(hostViolations(hostInput("../src/lib/grant-register/index.ts"), wd), [
+      "src/lib/grant-register/index.ts: the host never bundles the grant register",
     ]);
     // The SDK's object paths entry included: src/lib/db/object-path.ts, which the host's tree reads, states no order
     // and re-exports none, so every reader of the order imports the SDK's and the host carries none of it.
-    assert.deepEqual(hostViolations(hostInput("../packages/provider-sdk/src/objects/index.ts"), wd), [
-      "packages/provider-sdk/src/objects/index.ts: the host never bundles workspace package code",
+    assert.deepEqual(hostViolations(hostInput("../node_modules/@libredb/provider-sdk/dist/objects/index.js"), wd), [
+      "node_modules/@libredb/provider-sdk/dist/objects/index.js: the host's only package is vscode-jsonrpc",
     ]);
   });
 
@@ -183,7 +188,8 @@ describe("childViolations", () => {
       [],
       "node_modules/ssh2/",
     ],
-    ["an external on neither CHILD_EXTERNALS nor OPTIONAL_REQUIRES", [], ["better-sqlite3"], "better-sqlite3"],
+    ["an external not on CHILD_EXTERNALS", [], ["better-sqlite3"], "better-sqlite3"],
+    ["the Oracle driver left external, which its provider package bundles", [], ["oracledb"], "oracledb"],
   ];
   for (const [label, inputs, externals, prefix] of cases) {
     it(`refuses ${label}`, () => {
@@ -205,18 +211,17 @@ describe("childViolations", () => {
   it("keeps a child of the factory, a driver, Node built-ins and the listed externals", () => {
     const clean = metafile(
       ["src/backend/main.ts", "../src/lib/db/factory.ts", "../node_modules/pg/lib/index.js"],
-      ["node:fs", "fs", "oracledb", "@duckdb/node-api", "../build/Release/sshcrypto.node"],
+      ["node:fs", "fs", "../build/Release/sshcrypto.node"],
     );
     assert.deepEqual(childViolations(clean, wd), []);
   });
 
   // Part 3 "Backend additions" 3: the child takes in the editor language, the generators and the run target, whose
   // Monaco imports are type-only, so Monaco itself never reaches it.
-  it("keeps a child of the editor language, the dialect editors, the generators and the run target", () => {
+  it("keeps a child of the editor language, the generators and the run target", () => {
     const clean = metafile([
       "src/backend/main.ts",
       "../src/lib/editor/tab-language.ts",
-      "../src/lib/editor/dialect-editors.ts",
       "../src/lib/query-generators.ts",
       "../src/lib/sql/run-target.ts",
     ]);
@@ -230,74 +235,21 @@ describe("childViolations", () => {
     ]);
   });
 
-  it("reports vscode, or an external on neither list, once however many inputs import it", () => {
+  it("reports vscode, or an external not on CHILD_EXTERNALS, once however many inputs import it", () => {
     const twice = metafile(["src/backend/main.ts", "src/backend/start.ts"], ["vscode", "left-pad"]);
     twice.inputs["src/backend/start.ts"].imports = twice.inputs["src/backend/main.ts"].imports;
     assert.deepEqual(childViolations(twice, wd), [
       "vscode: the child never imports vscode",
-      "left-pad: an external import that is not on CHILD_EXTERNALS or OPTIONAL_REQUIRES",
-    ]);
-  });
-});
-
-describe("childViolations and OPTIONAL_REQUIRES", () => {
-  it("names the nine optional packages the bundled drivers require inside their own try", () => {
-    assert.deepEqual(Object.keys(OPTIONAL_REQUIRES).sort(), [
-      "@aws-sdk/credential-providers",
-      "@mongodb-js/zstd",
-      "cardinal",
-      "gcp-metadata",
-      "kerberos",
-      "mongodb-client-encryption",
-      "pg-native",
-      "snappy",
-      "socks",
+      "left-pad: an external import that is not on CHILD_EXTERNALS",
     ]);
   });
 
-  it("accepts an optional require() from a package OPTIONAL_REQUIRES names for it", () => {
+  // A driver reaches no bundle since the engines moved into provider packages, which the child does not bundle, so an
+  // optional package a driver requires inside its own try has no requirer the child could accept.
+  it("an optional require left external is refused like any external the child does not list", () => {
     assert.deepEqual(
       childViolations(oneExternal("../node_modules/mongodb/lib/deps.js", "snappy", "require-call"), wd),
-      [],
-    );
-    assert.deepEqual(
-      childViolations(oneExternal("../node_modules/pg/lib/native/client.js", "pg-native", "require-call"), wd),
-      [],
-    );
-    assert.deepEqual(
-      childViolations(
-        oneExternal("../node_modules/cassandra-driver/lib/insights-client.js", "kerberos", "require-call"),
-        wd,
-      ),
-      [],
-    );
-  });
-
-  it("refuses an optional require from a package OPTIONAL_REQUIRES does not name for it", () => {
-    assert.deepEqual(childViolations(oneExternal("../node_modules/pg/lib/client.js", "snappy", "require-call"), wd), [
-      "snappy: required from node_modules/pg/lib/client.js, but OPTIONAL_REQUIRES lets only mongodb require it",
-    ]);
-  });
-
-  it("refuses an optional require from first-party code, which never makes one", () => {
-    assert.deepEqual(childViolations(oneExternal("../src/lib/db/x.ts", "kerberos", "require-call"), wd), [
-      "kerberos: required from src/lib/db/x.ts, but OPTIONAL_REQUIRES lets only mongodb, cassandra-driver require it",
-    ]);
-  });
-
-  it("refuses an optional package imported other than by a require() call", () => {
-    assert.deepEqual(
-      childViolations(oneExternal("../node_modules/mongodb/lib/deps.js", "snappy", "import-statement"), wd),
-      [
-        "snappy: imported by import-statement from node_modules/mongodb/lib/deps.js; an optional require must be a require() call",
-      ],
-    );
-  });
-
-  it("refuses a require() of a package on neither list, whoever makes it", () => {
-    assert.deepEqual(
-      childViolations(oneExternal("../node_modules/mongodb/lib/deps.js", "left-pad", "require-call"), wd),
-      ["left-pad: an external import that is not on CHILD_EXTERNALS or OPTIONAL_REQUIRES"],
+      ["snappy: an external import that is not on CHILD_EXTERNALS"],
     );
   });
 
@@ -316,35 +268,6 @@ describe("childViolations and OPTIONAL_REQUIRES", () => {
       outputs: { "dist/backend.js": { bytes: 1, inputs: {}, imports: [] } },
     };
     assert.deepEqual(childViolations(elided, wd), []);
-  });
-
-  it("refuses an optional package an output leaves external when no input imports it", () => {
-    const orphan = {
-      inputs: { "src/backend/main.ts": { bytes: 1, imports: [] } },
-      outputs: {
-        "dist/backend.js": {
-          bytes: 1,
-          inputs: {},
-          imports: [{ path: "snappy", kind: "require-call", external: true }],
-        },
-      },
-    };
-    assert.deepEqual(childViolations(orphan, wd), ["snappy: an output leaves it external, but no input imports it"]);
-  });
-
-  it("reports an optional require once per offending importer", () => {
-    const record = { path: "snappy", kind: "require-call", external: true };
-    const twice = {
-      inputs: {
-        "../node_modules/pg/lib/client.js": { bytes: 1, imports: [record, record] },
-        "../node_modules/pg/lib/index.js": { bytes: 1, imports: [record] },
-      },
-      outputs: { "dist/backend.js": { bytes: 1, inputs: {}, imports: [record] } },
-    };
-    assert.deepEqual(childViolations(twice, wd), [
-      "snappy: required from node_modules/pg/lib/client.js, but OPTIONAL_REQUIRES lets only mongodb require it",
-      "snappy: required from node_modules/pg/lib/index.js, but OPTIONAL_REQUIRES lets only mongodb require it",
-    ]);
   });
 });
 
@@ -365,30 +288,86 @@ describe("webviewViolations", () => {
     "../node_modules/get-nonce/dist/es5/index.js",
   ];
 
-  /** A clean webview metafile, with `extra` inputs added. */
-  function webview(extra: string[] = [], options: { drop?: string[]; externals?: string[] } = {}) {
+  const SDK_DIST = "../node_modules/@libredb/provider-sdk/dist";
+
+  /** An import as esbuild records it: the resolved path and, for a package entry, the specifier as written. */
+  const sdkImport = (entry: string, file: string): Import => ({
+    path: `${SDK_DIST}/${file}`,
+    kind: "import-statement",
+    original: `@libredb/provider-sdk/${entry}`,
+  });
+  const chunkImport = (file: string): Import => ({ path: `${SDK_DIST}/${file}`, kind: "import-statement" });
+
+  /** A clean webview metafile, with `extra` inputs (and the imports `extraImports` names) added. */
+  function webview(
+    extra: string[] = [],
+    options: { drop?: string[]; externals?: string[]; imports?: Record<string, Import[]> } = {},
+  ) {
+    const imports: Record<string, Import[]> = {
+      "../src/lib/sql/spans.ts": [sdkImport("sql", "sql/index.js")],
+      "../src/lib/sql/words.ts": [sdkImport("sql", "sql/index.js")],
+      "../src/components/results-grid/ResultsGridView.tsx": [sdkImport("rows", "rows/index.js")],
+      [`${SDK_DIST}/sql/index.js`]: [chunkImport("chunk-SQL.js")],
+      ...options.imports,
+    };
     const inputs = [
       "src/webview/main.tsx",
       "../src/components/results-grid/ResultsGridView.tsx",
       "../src/lib/sql/result-order.ts",
       "../src/lib/sql/spans.ts",
       "../src/lib/sql/words.ts",
-      "../packages/provider-sdk/src/sql/index.ts",
-      "../packages/provider-sdk/src/sql/grammar.ts",
-      "../packages/provider-sdk/src/rows/index.ts",
-      "../packages/provider-sdk/src/rows/result-fields.ts",
+      `${SDK_DIST}/sql/index.js`,
+      `${SDK_DIST}/chunk-SQL.js`,
+      `${SDK_DIST}/rows/index.js`,
       ...singles,
       ...extra,
     ].filter((input) => !options.drop?.includes(input));
     const externals = (options.externals ?? []).map((path) => ({ path, kind: "import-statement", external: true }));
     return {
-      inputs: Object.fromEntries(inputs.map((input) => [input, { bytes: 1, imports: [] }])),
+      inputs: Object.fromEntries(inputs.map((input) => [input, { bytes: 1, imports: imports[input] ?? [] }])),
       outputs: { "dist/webview/results.js": { imports: externals } },
     };
   }
 
   it("keeps a webview of its sources, the grid view, Studio's SQL readers, the SDK's SQL and row helper entries and one React, React DOM and get-nonce", () => {
     assert.deepEqual(webviewViolations(webview(), wd), []);
+  });
+
+  it("names the SDK entries the webview may import, each one Studio's browser code may import", () => {
+    assert.deepEqual(WEBVIEW_SDK_ENTRIES, [
+      "@libredb/provider-sdk/rows",
+      "@libredb/provider-sdk/sql",
+      "@libredb/provider-sdk/vector",
+    ]);
+    assert.deepEqual(
+      WEBVIEW_SDK_ENTRIES.filter((entry) => !SDK_BROWSER_ENTRIES.includes(entry)),
+      [],
+    );
+  });
+
+  it("refuses an SDK entry the webview may not import, by its importer and specifier", () => {
+    const manifest = `${SDK_DIST}/manifest/index.js`;
+    const bare = { path: `${SDK_DIST}/index.js`, kind: "import-statement", original: "@libredb/provider-sdk" };
+    const metafile = webview(["../src/lib/planted.ts", manifest, `${SDK_DIST}/index.js`], {
+      imports: { "../src/lib/planted.ts": [sdkImport("manifest", "manifest/index.js"), bare] },
+    });
+    assert.deepEqual(webviewViolations(metafile, wd), [
+      "src/lib/planted.ts: imports @libredb/provider-sdk/manifest, an SDK entry the webview may not import",
+      "src/lib/planted.ts: imports @libredb/provider-sdk, an SDK entry the webview may not import",
+      "node_modules/@libredb/provider-sdk/dist/manifest/index.js: an SDK module no entry the webview may import reaches",
+      "node_modules/@libredb/provider-sdk/dist/index.js: an SDK module no entry the webview may import reaches",
+    ]);
+  });
+
+  it("refuses an SDK chunk reached only from an entry the webview may not import", () => {
+    const manifest = `${SDK_DIST}/manifest/index.js`;
+    const metafile = webview([manifest, `${SDK_DIST}/chunk-MANIFEST.js`], {
+      imports: { [manifest]: [chunkImport("chunk-MANIFEST.js"), chunkImport("chunk-SQL.js")] },
+    });
+    assert.deepEqual(webviewViolations(metafile, wd), [
+      "node_modules/@libredb/provider-sdk/dist/manifest/index.js: an SDK module no entry the webview may import reaches",
+      "node_modules/@libredb/provider-sdk/dist/chunk-MANIFEST.js: an SDK module no entry the webview may import reaches",
+    ]);
   });
 
   it("names the packages it refuses and the ones it needs exactly once", () => {
@@ -399,12 +378,26 @@ describe("webviewViolations", () => {
       "@monaco-editor/loader",
       "sonner",
       "pg",
-      "mysql2",
-      "mssql",
-      "tedious",
-      "mongodb",
     ]);
     assert.deepEqual(WEBVIEW_SINGLE_COPY, ["react", "react-dom", "get-nonce"]);
+  });
+
+  // The list names a driver only where Studio's own code imports it: pg, the storage layer's driver.
+  it("the webview's forbidden packages name no driver a provider package depends on, but one Studio depends on itself", () => {
+    const repository = join(__dirname, "..", "..", "..", "..");
+    const readJson = (path: string) => JSON.parse(readFileSync(join(repository, path), "utf8"));
+    const studio = new Set(Object.keys(readJson("package.json").dependencies ?? {}));
+    const bundled = bundledPackages(repository);
+    const drivers = new Set(
+      bundled.flatMap(({ directory }) =>
+        Object.keys(JSON.parse(readFileSync(join(directory, "package.json"), "utf8")).dependencies ?? {}),
+      ),
+    );
+    assert.ok(bundled.length > 0, "the bundled set holds no package");
+    assert.deepEqual(
+      WEBVIEW_FORBIDDEN_PACKAGES.filter((name) => drivers.has(name) && !studio.has(name)),
+      [],
+    );
   });
 
   it("refuses an external import", () => {
@@ -438,31 +431,19 @@ describe("webviewViolations", () => {
   });
 
   it("refuses any input under src/lib/db/providers, a grammar row's included", () => {
-    const inputs = ["../src/lib/db/providers/sql/postgres-sql-grammar.ts", "../src/lib/db/providers/sql/postgres.ts"];
+    const inputs = [
+      "../src/lib/db/providers/embedded/libredb-editor-syntax.ts",
+      "../src/lib/db/providers/embedded/libredb.ts",
+    ];
     assert.deepEqual(webviewViolations(webview(inputs), wd), [
-      "src/lib/db/providers/sql/postgres-sql-grammar.ts: the webview never bundles a provider",
-      "src/lib/db/providers/sql/postgres.ts: the webview never bundles a provider",
+      "src/lib/db/providers/embedded/libredb-editor-syntax.ts: the webview never bundles a provider",
+      "src/lib/db/providers/embedded/libredb.ts: the webview never bundles a provider",
     ]);
   });
 
-  it("refuses workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries", () => {
-    const inputs = [
-      "../packages/planted/src/x.ts",
-      "../packages/provider-sdk/src/manifest/index.ts",
-      "../packages/provider-sdk/src/calls/index.ts",
-      "../packages/provider-sdk/src/console/index.ts",
-      "../packages/provider-sdk/src/console/tagged-json.ts",
-      "../packages/provider-sdk/src/console/parser.ts",
-      "../packages/provider-sdk/src/vector/index.ts",
-      "../packages/provider-sdk/src/vector/sparse.ts",
-    ];
-    const rule =
-      "the webview never bundles workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries";
-    assert.deepEqual(webviewViolations(webview(inputs), wd), [
-      `packages/planted/src/x.ts: ${rule}`,
-      `packages/provider-sdk/src/manifest/index.ts: ${rule}`,
-      `packages/provider-sdk/src/calls/index.ts: ${rule}`,
-      `packages/provider-sdk/src/console/parser.ts: ${rule}`,
+  it("refuses the grant register", () => {
+    assert.deepEqual(webviewViolations(webview(["../src/lib/grant-register/register.json"]), wd), [
+      "src/lib/grant-register/register.json: the webview never bundles the grant register",
     ]);
   });
 

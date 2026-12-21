@@ -305,8 +305,6 @@ export function maskingInForce(role: string | undefined, config: MaskingConfig, 
 
 import { storage } from "@/lib/storage";
 
-export const MASKING_CONFIG_KEY = "libredb_masking_config";
-
 export function loadMaskingConfig(): MaskingConfig {
   return storage.getMaskingConfig();
 }

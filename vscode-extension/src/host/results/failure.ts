@@ -34,7 +34,7 @@ export function toRunFailure(error: unknown, log?: Pick<vscode.LogOutputChannel,
   return { kind: "error", message };
 }
 
-/** details.detail when details is a plain object and its detail a string (the PostgreSQL LINE excerpt). */
+/** details.detail when details is a plain object and its detail a string (such as an excerpt of the failing line). */
 function detailOf(details: unknown): string | undefined {
   if (typeof details !== "object" || details === null || Array.isArray(details)) return undefined;
   const { detail } = details as { detail?: unknown };

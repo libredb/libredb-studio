@@ -87,7 +87,7 @@ describe(".dockerignore keeps every file next build type-checks resolvable", () 
     const files = typeCheckedContextFiles();
     expect(files).toContain("src/proxy.ts");
     expect(files).toContain("next.config.ts");
-    expect(files).toContain("scripts/generate-governance-manifest.ts");
+    expect(files).toContain("scripts/providers-doc.ts");
     expect(files.some((file) => file.startsWith("tests/"))).toBe(false);
   });
 
@@ -115,5 +115,20 @@ describe(".dockerignore keeps every file next build type-checks resolvable", () 
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe(".dockerignore keeps every installed tree out of the context", () => {
+  test("the bundled install's and each seed image's node_modules are dropped, as the root's is", () => {
+    // `node_modules` alone matches at the context's root only, so the bundled install (about 147 MB after
+    // `bun run bundled:install`) and a seed image's install would enter every local build's `COPY . .`.
+    for (const path of [
+      "node_modules/next/package.json",
+      "distribution/bundled/node_modules/@libredb/provider-postgres/package.json",
+      "docker/kafka/node_modules/kafkajs/package.json",
+    ]) {
+      expect([path, ignored(path)]).toEqual([path, true]);
+    }
+    expect(ignored("distribution/bundled/package.json")).toBe(false);
   });
 });

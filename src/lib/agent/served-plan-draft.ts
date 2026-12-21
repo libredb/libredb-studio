@@ -5,7 +5,7 @@
  * (`servedClientCatalog`), composed once per installed catalog (`clientFenceTags`), so the rail's "Apply to editor"
  * control and the recorded draft agree on every served engine's tags, a provider package's id and aliases included. A
  * read while boot composes the catalog, or after a boot that did not finish, is `servedClientCatalog`'s named refusal,
- * never an answer from the bundled set.
+ * never an answer composed without the catalog.
  */
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";

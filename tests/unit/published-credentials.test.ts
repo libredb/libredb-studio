@@ -32,13 +32,6 @@ import { JWT_SECRET_MIN_LENGTH } from "@/lib/config/auth-env";
  */
 const ROOTS = [
   "README.md",
-  "README_es.md",
-  "README_hi.md",
-  "README_ja.md",
-  "README_ru.md",
-  "README_ur.md",
-  "README_zh.md",
-  "README_pt.md",
   "DOCKERHUB.md",
   "CONTRIBUTING.md",
   ".env.example",
@@ -239,7 +232,7 @@ function isTableRule(line: string): boolean {
 
 /**
  * The header cells governing each line, and which lines are the table's own scaffolding.
- * the "What is encrypted" section of docs/STORAGE.md writes `| `STORAGE_ENCRYPTION_KEY` | Key used |` as a HEADER; a header
+ * the "The key" section of docs/STORAGE.md writes `| `STORAGE_ENCRYPTION_KEY` | Key used |` as a HEADER; a header
  * states a column, it does not publish a value, so it is not read as a row.
  */
 function tableStructure(lines: string[]): { header: string[] | null; structural: boolean }[] {
@@ -425,7 +418,7 @@ describe("the documentation publishes no credential that works", () => {
     expect(files).toContain("README.md");
     expect(files).toContain("DOCKERHUB.md");
     expect(files).toContain(".env.example");
-    expect(files).toContain("README_zh.md");
+    expect(files).toContain("docs/i18n/README.zh-CN.md");
     expect(files).toContain("packaging/linux/env");
     expect(files).toContain("render.yaml");
     expect(files).toContain("Dockerfile");
@@ -687,7 +680,7 @@ describe("the documentation publishes no credential that works", () => {
       "| Variable | Value | Description |\n|---|---|---|\n| `ADMIN_PASSWORD` | `${{ secret(16) }}` | Auto |";
     expect(caught(railway)).toEqual([]);
 
-    // the "What is encrypted" section of docs/STORAGE.md writes the name in a HEADER cell. A header states what a column
+    // the "The key" section of docs/STORAGE.md writes the name in a HEADER cell. A header states what a column
     // holds; it does not publish a value.
     const heading =
       "| `STORAGE_ENCRYPTION_KEY` | Key used |\n|---|---|\n| unset (default) | Derived from `JWT_SECRET` |";

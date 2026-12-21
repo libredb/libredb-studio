@@ -11,7 +11,7 @@ import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { KEY_ROW_HEIGHT } from "@/components/key-browser/tree";
 import { HELD_KEY_LIMIT, SCAN_ALL_MAX_KEYS } from "@/components/key-browser/use-key-scan";
 import type { ContainerLevelSpec, KeyScanCapability, KeyScanPage } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The panel: a sampled walk drawn as the tree its names imply.
@@ -27,7 +27,7 @@ const KEY_STORE_TYPE: string = "acmekeys";
 const CONNECTION: DatabaseConnection = {
   id: "keys-1",
   name: "Local key store",
-  type: KEY_STORE_TYPE as DatabaseType,
+  type: KEY_STORE_TYPE,
   host: "127.0.0.1",
   port: 6380,
   createdAt: new Date(0),
@@ -919,9 +919,16 @@ describe("KeyBrowser", () => {
     // VISIBLE, because the count is what the panel divides by everywhere: a reader who has to hover to
     // learn that two thirds of the key space is missing from the denominator is a reader who will not
     // learn it (#1094). The two tooltips agree with the sentence.
-    expect(screen.getByTestId("key-browser-clustered").textContent).toContain("one node at a time");
-    expect(screen.getByTestId("key-browser-progress").getAttribute("title")).toContain("this NODE holds");
-    expect(screen.getByTestId("key-browser-database-total").getAttribute("title")).toContain("THIS NODE counts");
+    // They name the walk and its count, never one engine's commands: the panel serves every engine's walk.
+    expect(screen.getByTestId("key-browser-clustered").textContent).toBe(
+      "Clustered server: the walk and its key count answer for one node at a time, so these counts are this node's.",
+    );
+    expect(screen.getByTestId("key-browser-progress").getAttribute("title")).toContain(
+      "out of every key this NODE holds (this server is clustered: the walk and its count are per node)",
+    );
+    expect(screen.getByTestId("key-browser-database-total").getAttribute("title")).toBe(
+      "Keys in this database as THIS NODE counts them: the server is clustered, and the walk and its count have no cluster-wide form",
+    );
   });
 
   test("draws no node warning for a server that answered that it is not clustered", async () => {
@@ -2965,7 +2972,7 @@ describe("a panel listed one level at a time", () => {
     });
     const before = route.seen.length;
 
-    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "s3-2" }} capability={LEVEL_SCAN} />);
+    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "level-2" }} capability={LEVEL_SCAN} />);
 
     await waitFor(() => {
       expect(rows()).toEqual(["a/@0", "z/@0", "top.txt@0"]);

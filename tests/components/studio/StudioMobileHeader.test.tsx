@@ -5,7 +5,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
-import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedPlantedClientCatalog, withGrants } from "../../helpers/planted-client-catalog";
 import { mockToastError } from "../../helpers/mock-sonner";
 
 // The insecure-context harness, as in tests/components/copy-button.test.tsx: an absent
@@ -174,7 +174,8 @@ describe("StudioMobileHeader", () => {
   });
 
   test("a planted package engine's active connection renders the mobile header and its menu lists it with no marker", () => {
-    const planted = plantedClientCatalog(["acmeview"]);
+    // Planted beside the published engines, so the PostgreSQL connection listed beside it is one the catalog serves.
+    const planted = publishedPlantedClientCatalog(["acmeview"]);
     const acmeview = { ...conn, id: "a-1", name: "Acme View", type: "acmeview" } as unknown as typeof conn;
     const onSelectConnection = mock<(c: unknown) => void>(() => {});
     const { getAllByText, queryByText } = render(
@@ -590,7 +591,12 @@ describe("StudioMobileHeader", () => {
     });
 
     test("renders for a connection to an engine Studio has no write path on, without the field", () => {
-      const { getByText } = render(<StudioMobileHeader {...defaults} activeConnection={{ ...conn, type: "s3" }} />);
+      // A planted engine whose grant of write reach is none: Studio has no write path on it.
+      const catalog = withGrants(plantedClientCatalog(["acmeheadnowrite"]).client, "acmeheadnowrite", {
+        writeReach: "none",
+      });
+      const noWrite = { ...conn, type: "acmeheadnowrite" } as unknown as typeof conn;
+      const { getByText } = render(<StudioMobileHeader {...defaults} activeConnection={noWrite} />, { catalog });
 
       expect(getByText("Read-only").getAttribute("title")).toBe(
         "Writes, value edits and maintenance are refused on this connection",

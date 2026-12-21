@@ -1,12 +1,14 @@
 // Provider packages planted on disk for the backend's admission, as a channel's bundled providers directory holds them
 // (docs/DISTRIBUTION.md, "Bundled providers directory"): each artifact written as `<name>/<version>/` with its
 // package.json, its manifest and an entry that imports nothing, beside the lock Studio's own serializer writes, its
-// digest computed by Studio's own walk. The manifest is the SDK's minimal manifest, read by path and never copied, with
-// its engine id, display name, commit keyword and object model changed, offering the object tree and nothing else beyond
+// digest computed by Studio's own walk. The manifest is the installed SDK's minimal manifest, read through
+// test/fakes/sdk-files.ts and never copied, with its engine id, display name, commit keyword and object model changed,
+// offering the object tree and nothing else beyond
 // the execute call, `console.cancel` too where the package says so, and its Test Connection check,
 // `testConnection.check`, where it says so; where it states the statement sessions its execute serves, its execute
-// honours `readOnly` and states them. The entry answers by itself, with no hook a test sets, so a forked child admits
-// it as the unit leg's process does: every open answers a handle that carries the connection's user, every statement
+// honours `readOnly` and states them. The entry of a package that is not hooked answers by itself, with no hook a test
+// sets, so a forked child admits it as the unit leg's process does: every open answers a handle that carries the
+// connection's user, every statement
 // `PLANTED_ROWS` under `PLANTED_COLUMNS` but `PLANTED_CELLS_STATEMENT`, which answers one row of every cell kind outside
 // plain JSON, and `PLANTED_VERSION_STATEMENT`, which answers the Studio version its call's context carries, every tree
 // request one container and one object of the one kind its model states, every cancel that the run was not cancelled,
@@ -19,7 +21,15 @@
 // withdraws `console.cancel` and states that its statements run on the host's own thread. A package that says how
 // (`requests`) states a query dialect of its own, speaking json in the editor of the bundled engine that speaks json with
 // no dialect, whose row names two request functions its entry exports: each writes `walk <object> <column count>`, or
-// the scope it was handed as JSON, or declines.
+// the scope it was handed as JSON, or declines. A package that says so (`speaksJson`) states a query dialect named
+// after its engine, speaking json as a `requests` package does, with no request functions and its SQL text kept, as a
+// shipped engine that speaks json keeps its own.
+// A hooked package (`hooked`) offers `console.cancel`, `console.endScope` and the object tree, and its entry answers
+// nothing by itself: its `open`, `close`, `health`, execute, cancel, endScope and tree each call the hook of the same
+// name (`execute`, `cancel`, `endScope`, `tree` for the calls of a segment) on
+// `globalThis[Symbol.for("libredb-test.<engine>")]`, which `setPlantedHooks` sets, the convention of the repository's
+// tests/helpers/package-session-fixture.ts. Only the process that sets those hooks can serve it, so a hooked package is
+// planted for an in-process admission and never for a forked child.
 // The repository's own helpers (tests/helpers/provider-artifacts.ts, package-session-fixture.ts) read import.meta.dir
 // or the lock command's Bun-run scanner, so the unit and integration legs, which run under Node, have this one. The
 // import record of an entry that imports nothing is empty, which is what the lock command's scanner answers for it.
@@ -27,12 +37,12 @@
 // own, since the loader's registry keeps every package a process admitted.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { artifactDigest, MANIFEST_FILE_NAME, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import { LOCK_FILE_NAME, type LockEntry, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
+import { sdkFixtureFile } from "./sdk-files";
 
-const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
-const MINIMAL_MANIFEST_FILE = join(REPOSITORY_ROOT, "packages/provider-sdk/tests/fixtures/minimal-manifest.json");
+const MINIMAL_MANIFEST_FILE = sdkFixtureFile("minimal-manifest.json");
 
 /** The entry every planted package declares. */
 const ENTRY = "dist/index.mjs";
@@ -65,6 +75,16 @@ export interface PlantedPackage {
    */
   readonly requests?: "walk" | "scope" | "decline";
   /**
+   * Whether the engine states a query dialect named after its id, speaking Monaco's json as a `requests` engine does,
+   * with no request functions and the minimal manifest's SQL text kept; absent, it speaks the minimal manifest's SQL.
+   */
+  readonly speaksJson?: true;
+  /**
+   * Whether the package offers `console.cancel`, `console.endScope` and the object tree through an entry whose every
+   * call is the hook of its name a test sets with `setPlantedHooks`; absent, its entry answers by itself.
+   */
+  readonly hooked?: true;
+  /**
    * Connection fields the engine declares for itself, listed after the minimal manifest's fields, each with its label:
    * a text box declared secret, or, with `choices`, a select declared identity that offers None, framed in the provider
    * cache key, which no row grants, so Studio stores it as secret; absent, it declares none.
@@ -74,6 +94,24 @@ export interface PlantedPackage {
     readonly label: string;
     readonly choices?: readonly { readonly value: string; readonly label: string }[];
   }[];
+}
+
+/** The hooks a hooked package's calls reach, by name: `open`, `close`, `health`, `execute`, `cancel`, `endScope`, `tree`. */
+export type PlantedHooks = Readonly<Record<string, (...args: never[]) => unknown>>;
+
+/** The key a hooked package of `engine` reads its hooks under. */
+function hooksKey(engine: string): symbol {
+  return Symbol.for(`libredb-test.${engine}`);
+}
+
+/**
+ * Sets the hooks a hooked package of `engine` calls, replacing any it had; `undefined` deletes them, after which a call
+ * of that package throws a TypeError naming the missing hook's read.
+ */
+export function setPlantedHooks(engine: string, hooks: PlantedHooks | undefined): void {
+  const global = globalThis as Record<symbol, unknown>;
+  if (hooks === undefined) delete global[hooksKey(engine)];
+  else global[hooksKey(engine)] = hooks;
 }
 
 /** The names a planted dialect row states for its request functions. */
@@ -107,6 +145,9 @@ export const PLANTED_VERSION_STATEMENT = "planted-studio-version";
 
 /** The columns the cells statement answers, in its row's order. */
 export const PLANTED_CELL_COLUMNS = Object.freeze(["blob", "nan", "inf", "ninf", "big", "at", "doc", "nested"]);
+
+/** The text the cells statement's answer states of its `nested` document. */
+export const PLANTED_CELL_TEXTS = Object.freeze([{ row: 0, column: 7, text: '{"n": 9007199254740993}' }]);
 
 /** The instant of the cells statement's instant cells, as `toISOString` writes it. */
 export const PLANTED_CELL_INSTANT = "2026-11-30T12:00:00.000Z";
@@ -163,26 +204,15 @@ const OBJECT_MODEL = {
       role: "relation",
       label: "Item",
       labelPlural: "Items",
-      hasSource: false,
-      sourceLanguage: null,
       hasColumns: true,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** The container every planted tree answers. */
@@ -200,7 +230,10 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   (engine as Record<string, unknown>).displayName = pkg.displayName;
   (manifest.compatibility[0] as Record<string, unknown>).engine = pkg.engine;
   (manifest.calls.objects as Record<string, unknown>).tree = "offered";
-  if (pkg.offersCancel === true) (manifest.calls.console as Record<string, unknown>).cancel = "offered";
+  if (pkg.offersCancel === true || pkg.hooked === true) {
+    (manifest.calls.console as Record<string, unknown>).cancel = "offered";
+  }
+  if (pkg.hooked === true) (manifest.calls.console as Record<string, unknown>).endScope = "offered";
   if (pkg.offersTestCheck === true) manifest.calls.testConnection = { check: "offered" };
   if (pkg.sessions !== undefined) {
     (manifest.calls.console as Record<string, unknown>).execute = {
@@ -217,77 +250,77 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   if (pkg.presentation !== undefined)
     (engine as Record<string, unknown>).presentation = structuredClone(pkg.presentation);
   if (pkg.requests !== undefined) withRequestDialect(engine as Record<string, unknown>, pkg.engine);
+  if (pkg.speaksJson === true) withJsonDialect(engine as Record<string, unknown>, pkg.engine, undefined);
   const declared = pkg.declaredFields ?? [];
-  const connection = engine.connection as Record<string, unknown> & { dialog: Record<string, unknown[]> };
-  connection.fields = [...(connection.fields as string[]), ...declared.map(({ name }) => name)];
-  connection.declaredFields = declared.map(({ name, choices }) =>
-    choices === undefined
-      ? {
-          name,
-          class: "secret",
-          cacheKey: true,
-          resolvable: false,
-          fingerprint: false,
-          agentIdentity: false,
-          dialog: {
-            control: { kind: "text", typing: "verbatim", monospace: false, numeric: false },
-            save: "typed",
-            icon: null,
+  // A package that declares no field of its own leaves the members out, their only spelling of none.
+  if (declared.length > 0) {
+    const connection = engine.connection as Record<string, unknown> & { dialog: Record<string, unknown[] | undefined> };
+    connection.fields = [...(connection.fields as string[]), ...declared.map(({ name }) => name)];
+    connection.declaredFields = declared.map(({ name, choices }) =>
+      choices === undefined
+        ? {
+            name,
+            class: "secret",
+            cacheKey: true,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: {
+              control: { kind: "text", typing: "verbatim" },
+              save: "typed",
+            },
+          }
+        : {
+            name,
+            class: "identity",
+            cacheKey: true,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
           },
-        }
-      : {
-          name,
-          class: "identity",
-          cacheKey: true,
-          resolvable: false,
-          fingerprint: false,
-          agentIdentity: false,
-          dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
-        },
-  );
-  connection.dialog.options = [
-    ...connection.dialog.options,
-    ...declared.flatMap(({ name, choices }) => (choices === undefined ? [] : [{ field: name, choices }])),
-  ];
-  connection.dialog.labels = [
-    ...connection.dialog.labels,
-    ...declared.map(({ name, label }) => ({ field: name, text: label })),
-  ];
+    );
+    const options = declared.flatMap(({ name, choices }) => (choices === undefined ? [] : [{ field: name, choices }]));
+    // The dialog is stated here where the manifest leaves it out, since every declared field has a label.
+    const dialog = connection.dialog ?? {};
+    if (options.length > 0) dialog.options = [...(dialog.options ?? []), ...options];
+    dialog.labels = [...(dialog.labels ?? []), ...declared.map(({ name, label }) => ({ field: name, text: label }))];
+    connection.dialog = dialog;
+  }
   return manifest;
 }
 
 /**
- * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS`, speaking json in the editor
- * of the bundled engine that speaks json with no dialect, read from the bundled records by what its entry states.
+ * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS`, and leaves out its SQL
+ * text, writing and DDL (`withJsonDialect`).
  */
 function withRequestDialect(engine: Record<string, unknown>, id: string): void {
-  const lender = [...LEGACY_ENGINES.values()].find(
-    (record) => record.client.editor.queryLanguage === "json" && record.client.editor.queryDialect === null,
-  );
-  if (lender === undefined) throw new Error("no bundled engine speaks json with no dialect");
-  const { editor } = lender.client;
+  withJsonDialect(engine, id, REQUEST_FUNCTIONS);
+  delete engine.sqlText;
+  delete engine.sqlWriting;
+  delete engine.migrationDdl;
+}
+
+/**
+ * States a query dialect named after `id` on `engine`, speaking Monaco's json with the facts Studio holds it with
+ * (`HELD_EDITOR_LANGUAGES`), whose row names `requestFunctions` where they are given and none where they are not.
+ */
+function withJsonDialect(
+  engine: Record<string, unknown>,
+  id: string,
+  requestFunctions: Readonly<Record<string, string>> | undefined,
+): void {
   engine.editor = {
     ...(engine.editor as Record<string, unknown>),
     dialect: {
       name: id,
-      offersColumnProfiling: false,
-      offersCodeGeneration: false,
-      offersCountQuery: false,
-      offersSqlExport: false,
-      historyMask: null,
-      generators: null,
-      requestFunctions: { ...REQUEST_FUNCTIONS },
+      withholdsSqlExport: true,
+      ...(requestFunctions !== undefined && { requestFunctions: { ...requestFunctions } }),
     },
     language: {
       queryLanguage: "json",
-      monacoId: editor.tabEditor.monacoId,
-      accent: editor.language.accent,
-      console: editor.language.console,
+      monacoId: "json",
+      accent: HELD_EDITOR_LANGUAGES.json.accent,
     },
   };
-  engine.sqlText = null;
-  engine.sqlWriting = null;
-  engine.migrationDdl = null;
 }
 
 /** The function table a package of `pkg` exports, as entry source: none, or its two request functions. */
@@ -301,8 +334,32 @@ function functionsSource(pkg: PlantedPackage): string {
   return `, functions: { ${JSON.stringify(pkg.engine)}: { ${REQUEST_FUNCTIONS.table}: ${write}, ${REQUEST_FUNCTIONS.select}: ${write} } }`;
 }
 
+/**
+ * The entry of a hooked package of `manifest`: the record whose every call is the hook of its name, read when the call is
+ * made, so a test changes them between calls.
+ */
+function hookedEntryOf(manifest: Record<string, unknown>, engine: string): string {
+  const hook = (name: string) => `(...args) => globalThis[KEY].${name}(...args)`;
+  return [
+    `const KEY = Symbol.for(${JSON.stringify(`libredb-test.${engine}`)});`,
+    `const manifest = ${JSON.stringify(manifest)};`,
+    "const impl = {",
+    `  open: ${hook("open")},`,
+    `  close: ${hook("close")},`,
+    `  health: ${hook("health")},`,
+    `  console: { execute: ${hook("execute")}, cancel: ${hook("cancel")}, endScope: ${hook("endScope")} },`,
+    `  objects: { tree: ${hook("tree")} },`,
+    "  maintenance: {},",
+    "  monitoring: {},",
+    "};",
+    'export default { contract: "0.1", manifest, impl };',
+    "",
+  ].join("\n");
+}
+
 /** The entry of a package of `manifest`: the record whose calls answer by themselves, as the file's comment says. */
 function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string {
+  if (pkg.hooked === true) return hookedEntryOf(manifest, pkg.engine);
   const declared = (pkg.declaredFields ?? []).map(({ name }) => name);
   return [
     `const manifest = ${JSON.stringify(manifest)};`,
@@ -353,6 +410,7 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     "  let sent = false;",
     "  return {",
     "    columns: cellColumns,",
+    `    jsonTexts: ${JSON.stringify(PLANTED_CELL_TEXTS)},`,
     "    next: () => {",
     "      const batch = sent ? [] : [cellRow()];",
     "      sent = true;",

@@ -72,7 +72,7 @@ async function refusal(token: string, offered: RunConfirmationBinding, clock = a
   return verdict.valid ? undefined : verdict.reason;
 }
 
-describe("the run confirmation token (FND-5)", () => {
+describe("control 3.47: the run confirmation token (FND-5)", () => {
   beforeEach(() => {
     forgetUsedRunConfirmations();
   });
@@ -88,6 +88,17 @@ describe("the run confirmation token (FND-5)", () => {
     const token = await minted();
     const offered = { ...binding(), issuer: runConfirmationIssuerForSession({ ...session(), username: "bob" }) };
     expect(await refusal(token, offered)).toBe("this confirmation was issued for another session");
+  });
+
+  test("refused for another subject under the same username, role and issue time", async () => {
+    const as = (idpSubject: string) =>
+      runConfirmationIssuerForSession({ ...session(), idpSubject, idpIssuer: "https://idp.example.test" });
+    const token = await minted({ ...binding(), issuer: as("s-1") });
+    expect(await refusal(token, { ...binding(), issuer: as("s-2") })).toBe(
+      "this confirmation was issued for another session",
+    );
+    expect(await refusal(token, { ...binding(), issuer: as("s-1") })).toBeUndefined();
+    expect(as("s-1").user).toBe("alice");
   });
 
   test("refused for another role", async () => {

@@ -131,7 +131,7 @@ function expectFencedOnce(messages: Array<{ role: string; content: string }>, ho
   expect(joined.slice(end)).not.toContain(hostile);
 }
 
-describe("the standalone AI routes fence database content", () => {
+describe("control 0.11: the standalone AI routes fence database content", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockCreateLLMProvider.mockClear();

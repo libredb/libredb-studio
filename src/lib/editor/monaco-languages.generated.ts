@@ -1,5 +1,5 @@
 // GENERATED FILE - do not edit. Run: bun run editor:languages
-// Written by scripts/generate-monaco-languages.ts from monaco-editor 0.57.0.
+// Written by scripts/generate-monaco-languages.ts from monaco-editor 0.58.0.
 
 /**
  * The ids of the Monaco languages the installed editor registers itself, sorted by code unit: a console or tokenizer

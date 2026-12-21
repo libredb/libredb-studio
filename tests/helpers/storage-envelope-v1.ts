@@ -27,3 +27,28 @@ export function sealVersionOne(plaintext: string): string {
   const body = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final(), cipher.getAuthTag()]);
   return `v1:${iv.toString("base64url")}:${body.toString("base64url")}`;
 }
+
+/** A spelling of an envelope other than the unpadded base64url Studio writes, which Node's base64url decoder also reads. */
+export type EnvelopeSpelling = "padded" | "standard-alphabet";
+
+/**
+ * Seals `plaintext` as `sealVersionOne` does and spells its IV and body another way: `padded` adds the `=` padding of
+ * the body, `standard-alphabet` writes both in the standard base64 alphabet, padded, with at least one `+` or `/`.
+ * Neither writer of Studio ever wrote these spellings; a hand edit or another writer can, and `openSecret` opens them,
+ * because `Buffer.from(text, "base64url")` reads padding and both alphabets on Node and Bun alike.
+ */
+export function sealVersionOneSpelled(plaintext: string, spelling: EnvelopeSpelling): string {
+  for (let attempt = 0; attempt < 64; attempt += 1) {
+    const [tag, iv64, body64] = sealVersionOne(plaintext).split(":");
+    const iv = Buffer.from(iv64!, "base64url");
+    const body = Buffer.from(body64!, "base64url");
+    if (spelling === "padded") {
+      const padding = "=".repeat((4 - (body64!.length % 4)) % 4);
+      if (padding === "") throw new Error("sealVersionOneSpelled: this plaintext's body needs no padding");
+      return `${tag}:${iv64}:${body64}${padding}`;
+    }
+    const standard = `${tag}:${iv.toString("base64")}:${body.toString("base64")}`;
+    if (/[+/]/.test(standard)) return standard;
+  }
+  throw new Error("sealVersionOneSpelled: no standard-alphabet spelling with + or / in 64 seals");
+}

@@ -2,7 +2,7 @@
  * `CONTRIBUTORS.md` is a credential, so it has to stay checkable.
  *
  * The page exists because a merged pull request here is evidence about the person who wrote it:
- * every change lands with its tests in the same PR, under a 100% line-coverage gate. A page making
+ * every change lands with its tests in the same PR, under the line coverage gate. A page making
  * that claim is only worth reading if each entry points at the change it is claiming, so these
  * tests pin the three things a reader would otherwise have to take on trust:
  *

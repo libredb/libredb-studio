@@ -1,7 +1,8 @@
 # The VS Code extension's gates (docs/TOOLCHAIN.md, "VS Code extension").
 # A reusable workflow: ci.yml calls it on every push to main and on a dispatch,
-# and vscode-extension-release.yml calls the same file on a vscode-extension-*
-# tag, so the gates a release passes cannot drift from main's.
+# macos-daily.yml once a day for the macOS smoke, and
+# vscode-extension-release.yml on a vscode-extension-* tag, so the gates a
+# release passes cannot drift from main's.
 #
 # vscode-extension/ is its own npm package beside the Bun root. Its bundles and
 # tests resolve React, the drivers and the provider layer from the root's
@@ -13,6 +14,15 @@ name: VS Code Extension
 
 on:
   workflow_call:
+    inputs:
+      smoke-os:
+        # ci.yml and the release pass Windows only, since a hosted macOS runner
+        # can stay unacquired for over an hour and no timeout bounds that wait;
+        # macos-daily.yml passes macOS (#3368). No default, so every caller
+        # names its operating systems.
+        description: The runner labels of the smoke subset, as a JSON array.
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -31,7 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -40,7 +50,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install the root's dependencies
         uses: ./.github/actions/bun-install
@@ -59,7 +69,9 @@ jobs:
 
       - name: Install Chromium for the browser leg, through the root's Playwright
         working-directory: .
-        run: bunx playwright install --with-deps chromium
+        # No --with-deps (apt): ubuntu-latest's Google Chrome already carries chromium's libraries.
+        # Not the Playwright image either: the later legs start database containers on the host's Docker.
+        run: bunx playwright install chromium
 
       - name: Browser leg, the results webview in Chromium
         run: npm run test:browser
@@ -110,8 +122,9 @@ jobs:
           if-no-files-found: error
 
   # Hosted macOS and Windows runners cannot start the Linux database containers,
-  # so these two run the e2e leg's smoke subset only: activation, the child forked
-  # from VS Code's own binary, and its shutdown. Neither needs Xvfb.
+  # so the runners smoke-os names run the e2e leg's smoke subset only:
+  # activation, the child forked from VS Code's own binary, and its shutdown.
+  # Neither needs Xvfb.
   vscode-extension-smoke:
     name: VS Code Extension Smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -119,7 +132,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.smoke-os) }}
     defaults:
       run:
         working-directory: vscode-extension
@@ -129,7 +142,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -138,7 +151,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Install the root's dependencies
         uses: ./.github/actions/bun-install

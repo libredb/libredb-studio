@@ -13,6 +13,7 @@ import {
   type SupervisorDeps,
 } from "../../src/host/backend-supervisor";
 import { OpenConnections } from "../../src/host/open-connections";
+import { scratchDataDirectory } from "../backend-session";
 import type { ConnectionParams } from "../../src/protocol";
 import { type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "../integration/containers";
 import { engineFixture } from "../integration/engines";
@@ -69,6 +70,7 @@ function recordingDeps(extensionPath: string): { deps: SupervisorDeps; recording
   const deps: SupervisorDeps = {
     fork,
     extensionPath,
+    dataDirectory: scratchDataDirectory,
     log: {
       info: (message: string) => info.push(message),
       warn: () => undefined,

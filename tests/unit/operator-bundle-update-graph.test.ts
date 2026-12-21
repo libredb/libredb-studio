@@ -18,7 +18,7 @@
  * every release.
  *
  * So the field is derived and injected at submission time instead, from the
- * catalog being submitted to. See docs/DISTRIBUTION.md, "The update graph".
+ * catalog being submitted to. See operator/README.md, "The update graph".
  *
  * The consequence is worth stating plainly, because it looks like an omission:
  * this bundle on its own does NOT pass `opm index add --mode replaces`, which

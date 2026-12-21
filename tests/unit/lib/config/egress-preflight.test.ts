@@ -9,7 +9,7 @@ import { setEgressFlag } from "../../../helpers/egress-flag";
  * cannot read would otherwise surface only at the first guarded connection, so a standalone server refuses to boot
  * on it, naming the variable, the value it got and the spellings it accepts.
  */
-describe("config/egress-preflight verifyEgressDecisionAtBoot", () => {
+describe("control 0.6: config/egress-preflight verifyEgressDecisionAtBoot", () => {
   const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
   let info: ReturnType<typeof spyOn>;
 

@@ -33,7 +33,7 @@ afterEach(() => {
 
 const view = (host: string | null, forwardedProto: string | null = null) => ({ host, forwardedProto });
 
-describe("secureCookieDecision()", () => {
+describe("control 1.13: secureCookieDecision()", () => {
   test("is off outside production, whatever the request", () => {
     expect(secureCookieDecision(view("studio.example.com"))).toBe(false);
     expect(secureCookieDecision(undefined)).toBe(false);
@@ -82,7 +82,7 @@ describe("secureCookieDecision()", () => {
   });
 });
 
-describe("cookieScope()", () => {
+describe("control 1.13: cookieScope()", () => {
   test("plain mode keeps the base name and the plain path, byte for byte", () => {
     expect(cookieScope(SESSION_COOKIE, "/", false)).toEqual({ name: "auth-token", path: "/", secure: false });
     expect(cookieScope("passkey-sign-in", "/api/auth/passkey", false)).toEqual({
@@ -124,7 +124,7 @@ describe("cookieScope()", () => {
   });
 });
 
-describe("cookieDeletion()", () => {
+describe("control 1.13: cookieDeletion()", () => {
   test("plain mode names the cookie and its path, exactly as the deletes always did", () => {
     expect(cookieDeletion(cookieScope(SESSION_COOKIE, "/tools/libredb", false))).toEqual({
       name: "auth-token",
@@ -167,7 +167,7 @@ function setCookieLines(scope: ReturnType<typeof cookieScope>): string[] {
   return [...set, ...removal.headers.getSetCookie()];
 }
 
-describe("Set-Cookie through Next's serializer", () => {
+describe("control 1.13: Set-Cookie through Next's serializer", () => {
   for (const [name, plainPath] of STUDIO_COOKIES) {
     test(`${name}: setting and deleting meet the __Host- rules in Secure mode`, async () => {
       const check = (suffix: string) => {

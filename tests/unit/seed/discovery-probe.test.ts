@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { createConnection, Socket } from "node:net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { createProbe, defaultProbe } from "@/lib/seed/discovery-probe";
 import { closeAll, countingListener, eventually, silentListener } from "../../helpers/node-transport-fixtures";
 
@@ -33,13 +34,6 @@ function neverConnecting() {
   };
 }
 
-/** A port nothing listens on: a listener's port after it closed. */
-async function closedPort(): Promise<number> {
-  const listener = await countingListener();
-  await listener.close();
-  return listener.port;
-}
-
 describe("discovery probe", () => {
   afterEach(async () => {
     defaultProbe.reset();
@@ -65,12 +59,11 @@ describe("discovery probe", () => {
   });
 
   it("answers false for a refused port and never caches the failure", async () => {
-    const port = await closedPort();
     const dial = countingConnect();
     const probe = createProbe({ connect: dial.connect });
 
-    expect(await probe.check(HOST, port)).toBe(false);
-    expect(await probe.check(HOST, port)).toBe(false);
+    expect(await probe.check(HOST, REFUSED_LOOPBACK_PORT)).toBe(false);
+    expect(await probe.check(HOST, REFUSED_LOOPBACK_PORT)).toBe(false);
     expect(dial.calls).toBe(2);
   });
 

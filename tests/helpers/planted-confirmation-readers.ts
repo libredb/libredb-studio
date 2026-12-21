@@ -19,7 +19,7 @@
  * grammar and the language data and grants the language and text-not-SQL, decides-alone as the case says, every other
  * member at its claim's restrictive value.
  */
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { GrammarFacts, ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
@@ -27,9 +27,8 @@ import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import type { EngineRecord } from "@/lib/db/server-catalog";
+import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import {
   admittedFor,
@@ -72,8 +71,8 @@ export function confirmationLanguageData(
       operations: [...confirmation.operations],
       reader: "package-function",
       function: PLANTED_CONFIRMATION_FUNCTION,
-      decidesAlone: confirmation.decidesAlone,
-      safetyAnalysis: confirmation.safetyAnalysis,
+      ...(confirmation.decidesAlone ? { decidesAlone: true } : {}),
+      ...(confirmation.safetyAnalysis ? { safetyAnalysis: true } : {}),
       maxTextBytes: confirmation.maxTextBytes,
     },
     agent: null,
@@ -118,8 +117,13 @@ export function fromLegacyRow(row: DestructiveVocabulary, declared: readonly str
  */
 export type PlantedConfirmationRow = "granted" | "absent" | "other-digest" | "other-language";
 
-/** The planted engine's record on the server and its entry in the browser's catalog. */
+/**
+ * The planted engine's record on the server, the server's catalog that composed it (a case installs it with
+ * `withCatalog`, tests/helpers/package-catalog.ts, to read it through a published entry) and its entry in the browser's
+ * catalog.
+ */
 export interface PlantedConfirmationEngine {
+  readonly server: ServerCatalog;
   readonly record: EngineRecord;
   readonly entry: ClientEngine;
 }
@@ -128,7 +132,7 @@ export interface PlantedConfirmationEngine {
  * The planted engine `id`, whose package exports `reader` under `PLANTED_CONFIRMATION_FUNCTION` and whose language data
  * names it with `options.confirmation` (`DROP_CONFIRMATION` by default), its engine changed further by `options.edit`,
  * composed with the row `options.row` says (`granted` by default), granting decides-alone as the confirmation part
- * claims it, its grants changed by `options.grants`: the server's record and the browser's entry of it.
+ * claims it, its grants changed by `options.grants`: the server's catalog, its record and the browser's entry of it.
  */
 export function confirmationCatalog(
   id: string,
@@ -163,7 +167,7 @@ export function confirmationCatalog(
             ...options.grants,
           }),
         ];
-  const server = composeServerCatalog([pkg], [], parseGrantRegister(rows, LEGACY_ENGINE_IDS));
+  const server = composeServerCatalog([pkg], [], parseGrantRegister(rows, []));
   const record = server.engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog composed no record of ${id}`);
   const client = JSON.parse(
@@ -174,7 +178,7 @@ export function confirmationCatalog(
   ) as { engines: ClientEngine[] };
   const entry = client.engines.find((engine) => engine.id === id);
   if (entry === undefined) throw new Error(`the planted client catalog serves no ${id}`);
-  return { record, entry };
+  return { server, record, entry };
 }
 
 /** The SQL grammar `manifest`'s first engine declares. */

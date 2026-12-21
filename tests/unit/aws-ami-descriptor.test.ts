@@ -116,7 +116,7 @@ describe("AWS AMI Packer template", () => {
   });
 
   test("ami_description repeats the listing's first sentence verbatim", () => {
-    const description = fs.readFileSync(path.join(AMI, "../listing/description.md"), "utf8");
+    const description = fs.readFileSync(path.join(AMI, "..", "listing", "description.md"), "utf8");
     const firstSentence = description
       .split("\n")
       .filter((line) => !line.trim().startsWith("<!--") && !line.startsWith("#") && line.trim().length > 0)
@@ -386,7 +386,7 @@ describe("AWS AMI SSH policy", () => {
 
 describe("AWS AMI build workflow", () => {
   const workflow = fs.readFileSync(path.join(AMI, "../../../.github/workflows/aws-ami-build.yml"), "utf8");
-  const readme = fs.readFileSync(path.join(AMI, "../README.md"), "utf8");
+  const readme = fs.readFileSync(path.join(AMI, "..", "README.md"), "utf8");
   /** The preflight step that decides whether there is anything to build. */
   const decide = workflow.slice(workflow.indexOf("- id: decide"), workflow.indexOf("  build:\n"));
 
@@ -475,9 +475,9 @@ describe("AWS AMI build workflow", () => {
   });
 
   test("a prerelease is recognised by its tag shape, not by the release flag", () => {
-    // release-artifacts.yml publishes prerelease tags without --prerelease, so
-    // github.event.release.prerelease is false for them and testing it is a
-    // no-op. The version string is what tells them apart.
+    // A dispatched run has no release, so github.event.release.prerelease is
+    // empty there, and a release a person publishes by hand may leave the flag
+    // off. The version string is what tells them apart on every path.
     expect(workflow).not.toContain("github.event.release.prerelease");
     // Scoped to the semver block itself: a slice spanning the whole step lets a
     // lazy match walk past a downgraded check and find the next one's exit.

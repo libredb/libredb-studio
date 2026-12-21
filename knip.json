@@ -4,7 +4,6 @@
     ".": {
       "entry": [
         "src/exports/index.js",
-        "src/components/ui/**/*.{ts,tsx}",
         "tests/**/*.{ts,tsx}",
         "e2e/**/*.ts",
         "scripts/*.mjs",
@@ -17,21 +16,6 @@
         "scripts/*.mjs",
         "scripts/*.ts"
       ]
-    },
-    "packages/provider-milvus": {
-      "entry": ["tests/fixtures/milvus/*-probe.ts"]
-    },
-    "packages/provider-netconf": {
-      "entry": ["tests/fixtures/docker/verify.mjs"]
-    },
-    "packages/provider-oxia": {
-      "entry": ["tests/live/oxia-agent-boundary.ts"]
-    },
-    "packages/provider-qdrant": {
-      "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
-    },
-    "packages/provider-weaviate": {
-      "entry": ["tests/fixtures/*-probe.mjs"]
     },
     "vscode-extension": {
       "entry": [
@@ -62,20 +46,14 @@
   ],
   "ignoreBinaries": [
     "genhtml",
-    "java",
+    "import",
     "kubectl",
     "oc",
-    "openssl",
-    "ss"
+    "prlimit"
   ],
   "ignoreExportsUsedInFile": {
     "interface": true,
     "type": true
-  },
-  "ignoreIssues": {
-    "packages/provider-sdk/package.json": [
-      "optionalPeerDependencies"
-    ]
   },
   "tags": [
     "-lintignore"

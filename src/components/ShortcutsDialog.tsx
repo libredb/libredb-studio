@@ -78,7 +78,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   if (target.isContentEditable) return true;
   // Monaco 0.57 focuses a `div.native-edit-context`, not a textarea or a contentEditable
   // element, so neither check above sees it - and `?` is the positional-parameter
-  // placeholder in SQLite and MySQL, so missing this let the dialog eat the keystroke
+  // placeholder of several engines, so missing this let the dialog eat the keystroke
   // mid-query. `.monaco-editor` is Monaco's own stable root class, not an internal we're
   // reaching past: checking "inside the editor at all" survives Monaco changing which
   // element it focuses next, where chasing that element by name would not.

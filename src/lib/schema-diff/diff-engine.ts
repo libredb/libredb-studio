@@ -1,7 +1,37 @@
 import type { ColumnSchema, IndexSchema, ForeignKeySchema } from "@/lib/types";
-import type { StoredObject } from "@/lib/db/detailed-object";
+import { displayedColumnType, type StoredObject } from "@/lib/db/detailed-object";
+import { resolveObjectAddress } from "@/lib/db/object-address";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
+import { normalizedType } from "./normalized-type";
 import type { SchemaDiff, TableDiff, ColumnDiff, IndexDiff, ForeignKeyDiff } from "./types";
+
+/**
+ * The types of a column both readings hold, as the diff carries them: `changed` says whether the type changed, and
+ * `source` and `target` are the two types a migration compares and writes.
+ *
+ * A provider that records the base name and the declaration apart answers `type: "character varying"` beside
+ * `declaredType: "character varying(50)"`, and a migration written from the base name alone drops every length and
+ * precision. So where both readings carry a declaration, the declarations are the types, and `character varying(30)`
+ * to `character varying(50)` is a change.
+ *
+ * A snapshot taken before the provider read declarations holds the base name alone and cannot say its modifier:
+ * compared with today's declaration it would report every column with a modifier as changed. Such a pair is compared
+ * by base name, as it always was. Where the base names are spelled alike the pair carries one type on both sides, the
+ * target's as it is shown, so a column modified for another reason gets no type statement; where they differ, each
+ * side carries its own, the target's with its modifier.
+ */
+function comparedTypes(
+  source: ColumnSchema,
+  target: ColumnSchema,
+): { changed: boolean; source: string; target: string } {
+  const written = displayedColumnType(target);
+  if (source.declaredType !== undefined && target.declaredType !== undefined) {
+    const changed = normalizedType(source.declaredType) !== normalizedType(target.declaredType);
+    return { changed, source: source.declaredType, target: written };
+  }
+  const changed = normalizedType(source.type) !== normalizedType(target.type);
+  return { changed, source: source.type === target.type ? written : displayedColumnType(source), target: written };
+}
 
 function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly ColumnSchema[]): ColumnDiff[] {
   const diffs: ColumnDiff[] = [];
@@ -14,12 +44,12 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "added",
         columnName: name,
-        targetType: col.type,
+        targetType: displayedColumnType(col),
         targetNullable: col.nullable,
         targetDefault: col.defaultValue,
         targetDefaultSql: col.defaultExpression,
         targetIsPrimary: col.isPrimary,
-        changes: [`Added column "${name}" (${col.type})`],
+        changes: [`Added column "${name}" (${displayedColumnType(col)})`],
       });
     }
   }
@@ -30,11 +60,11 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "removed",
         columnName: name,
-        sourceType: col.type,
+        sourceType: displayedColumnType(col),
         sourceNullable: col.nullable,
         sourceDefault: col.defaultValue,
         sourceIsPrimary: col.isPrimary,
-        changes: [`Removed column "${name}" (${col.type})`],
+        changes: [`Removed column "${name}" (${displayedColumnType(col)})`],
       });
     }
   }
@@ -46,26 +76,27 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
 
     const changes: string[] = [];
 
-    if (sourceCol.type.toLowerCase() !== targetCol.type.toLowerCase()) {
-      changes.push(`Type changed: ${sourceCol.type} → ${targetCol.type}`);
+    const types = comparedTypes(sourceCol, targetCol);
+    if (types.changed) {
+      changes.push(`Type changed: ${types.source} → ${types.target}`);
     }
     if (sourceCol.nullable !== targetCol.nullable) {
       changes.push(`Nullable changed: ${sourceCol.nullable} → ${targetCol.nullable}`);
     }
     // Compare the SQL TEXT where the provider gave one, which is the quantity the migration
     // generator emits, and fall back to the value where it did not. Presence, not truthiness:
-    // MariaDB reports `DEFAULT ''` as the value "" with the expression "''", and a column
+    // a decoding provider reports `DEFAULT ''` as the value "" with the expression "''", and a column
     // with no default at all as neither field, so a `||` fallback collapses the two onto the
     // same string and reports no change for a real difference, in both directions. Reading
     // the text first also makes a snapshot taken before the decoding, which stored the
     // catalog text in `defaultValue`, compare EQUAL to the same unchanged table read today.
     // One stale case it does NOT settle, measured and accepted rather than repaired: a
-    // pre-decoding MariaDB snapshot stored the four-character keyword `NULL` for a column
+    // pre-decoding snapshot of such an engine stored the four-character keyword `NULL` for a column
     // with NO default, and today that column carries neither field, so such a snapshot
     // reports one "Default changed: NULL -> none" per no-default column and one MODIFY that
     // changes nothing. Reading the keyword as absence here would put back the very ambiguity
     // #795 removed, since `NULL` is also a value a column can really default to.
-    // A second one, same verdict (#1031): a MySQL snapshot taken before SchemaDiff read the
+    // A second one, same verdict (#1031): a snapshot of another engine taken before SchemaDiff read the
     // DDL holds only the catalog's value, and today's reading carries the SQL text too, so it
     // reports "Default changed: abc -> 'abc'" for every default the server spells with quotes
     // or as an expression (string, date, enum, binary, expression). A bare number is the same
@@ -84,8 +115,8 @@ function diffColumns(sourceCols: readonly ColumnSchema[], targetCols: readonly C
       diffs.push({
         action: "modified",
         columnName: name,
-        sourceType: sourceCol.type,
-        targetType: targetCol.type,
+        sourceType: types.source,
+        targetType: types.target,
         sourceNullable: sourceCol.nullable,
         targetNullable: targetCol.nullable,
         sourceDefault: sourceCol.defaultValue,
@@ -177,39 +208,101 @@ function diffIndexes(sourceIndexes: readonly IndexSchema[], targetIndexes: reado
   return diffs;
 }
 
+/**
+ * Where a foreign key's referenced table is placed; `undefined` where it cannot be said. Built once per referencing
+ * object by `diffSchemas`, which holds the target reading the reference is found in.
+ */
+type ReferencePlacer = (fk: ForeignKeySchema) => readonly string[] | undefined;
+
+/**
+ * What a foreign key's referenced table is, for comparing one reading's key with the other's: two spellings of one
+ * table are one table. Built once per referencing object by `diffSchemas`, over that object's own reading.
+ */
+type ReferenceIdentity = (fk: ForeignKeySchema) => Reference;
+
+/**
+ * A foreign key's referenced table as `ReferenceIdentity` says it: `id` compares it, and `unheld` says its reading
+ * holds no such table, so `id` is a path or a spelling rather than an object of the diff.
+ */
+interface Reference {
+  readonly id: string;
+  readonly unheld: boolean;
+}
+
+/** A foreign key the target has and the source lacks, its referenced table placed where `place` can place it. */
+function addedForeignKey(fk: ForeignKeySchema, place: ReferencePlacer): ForeignKeyDiff {
+  const path = place(fk);
+  return {
+    action: "added",
+    columnName: fk.columnName,
+    targetReferencedTable: fk.referencedTable,
+    ...(path === undefined ? {} : { targetReferencedPath: path }),
+    targetReferencedColumn: fk.referencedColumn,
+    changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
+  };
+}
+
+/**
+ * The foreign keys the two readings of one object differ by, each key compared by its column, the table it references
+ * as `sourceReference` and `targetReference` identify it, and its referenced column. Compared by spelling, a snapshot
+ * that spelled a table bare and a reading that spells it qualified reported a key removed and added, and the
+ * migration's drop, by a constraint name of its own making, left the table with two foreign keys.
+ *
+ * A key into a table its reading does not hold has no object to be compared by, only a path or a spelling. Two such
+ * keys are one by their paths where both carry one, and by their spellings where neither does. A key with a path and
+ * one without are one where the pathless key is spelled as the path's last segment, on the same column and
+ * referenced column: a snapshot stored before keys carried paths spelled a reference into the default container bare
+ * whatever the referencing container. Such a pair is taken only where exactly one key on each side answers to the
+ * other, and nothing is guessed where more than one does.
+ */
 function diffForeignKeys(
   sourceFKs: readonly ForeignKeySchema[],
   targetFKs: readonly ForeignKeySchema[],
+  sourceReference: ReferenceIdentity,
+  targetReference: ReferenceIdentity,
+  place: ReferencePlacer,
 ): ForeignKeyDiff[] {
   const diffs: ForeignKeyDiff[] = [];
 
-  const makeKey = (fk: ForeignKeySchema) => `${fk.columnName}→${fk.referencedTable}.${fk.referencedColumn}`;
+  const read = (reference: ReferenceIdentity) => (fk: ForeignKeySchema) => {
+    const { id, unheld } = reference(fk);
+    return { key: JSON.stringify([fk.columnName, id, fk.referencedColumn]), unheld, fk };
+  };
+  const sourceMap = new Map(sourceFKs.map(read(sourceReference)).map((entry) => [entry.key, entry]));
+  const targetMap = new Map(targetFKs.map(read(targetReference)).map((entry) => [entry.key, entry]));
 
-  const sourceMap = new Map(sourceFKs.map((fk) => [makeKey(fk), fk]));
-  const targetMap = new Map(targetFKs.map((fk) => [makeKey(fk), fk]));
-
-  for (const [key, fk] of targetMap) {
-    if (!sourceMap.has(key)) {
-      diffs.push({
-        action: "added",
-        columnName: fk.columnName,
-        targetReferencedTable: fk.referencedTable,
-        targetReferencedColumn: fk.referencedColumn,
-        changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-      });
-    }
+  const sourceLeft = [...sourceMap.values()].filter((entry) => !targetMap.has(entry.key));
+  const targetLeft = [...targetMap.values()].filter((entry) => !sourceMap.has(entry.key));
+  type Entry = (typeof sourceLeft)[number];
+  // One key with a path and one without, on the same columns, the pathless one spelled as the path's name.
+  const namedBy = (spelled: ForeignKeySchema, path: readonly string[] | undefined) =>
+    spelled.referencedPath === undefined && path !== undefined && spelled.referencedTable === path.at(-1);
+  const pairs = (one: Entry, other: Entry) =>
+    one.unheld &&
+    other.unheld &&
+    one.fk.columnName === other.fk.columnName &&
+    one.fk.referencedColumn === other.fk.referencedColumn &&
+    (namedBy(one.fk, other.fk.referencedPath) || namedBy(other.fk, one.fk.referencedPath));
+  const paired = new Set<Entry>();
+  for (const entry of sourceLeft) {
+    const answers = targetLeft.filter((other) => pairs(entry, other));
+    if (answers.length !== 1 || sourceLeft.filter((other) => pairs(other, answers[0])).length !== 1) continue;
+    paired.add(entry);
+    paired.add(answers[0]);
   }
 
-  for (const [key, fk] of sourceMap) {
-    if (!targetMap.has(key)) {
-      diffs.push({
-        action: "removed",
-        columnName: fk.columnName,
-        sourceReferencedTable: fk.referencedTable,
-        sourceReferencedColumn: fk.referencedColumn,
-        changes: [`Removed FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-      });
-    }
+  for (const entry of targetLeft) {
+    if (!paired.has(entry)) diffs.push(addedForeignKey(entry.fk, place));
+  }
+
+  for (const { fk } of sourceLeft.filter((entry) => !paired.has(entry))) {
+    diffs.push({
+      action: "removed",
+      columnName: fk.columnName,
+      sourceReferencedTable: fk.referencedTable,
+      sourceReferencedColumn: fk.referencedColumn,
+      changes: [`Removed FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
+    });
   }
 
   return diffs;
@@ -256,7 +349,7 @@ function sharedContainerDepth(objects: readonly StoredObject[]): number | undefi
 function keyedReadings(
   source: readonly StoredObject[],
   target: readonly StoredObject[],
-): { source: Keyed[]; target: Keyed[]; root?: readonly string[] } {
+): { source: Keyed[]; target: Keyed[]; root?: readonly string[]; targetRoot?: readonly string[] } {
   const hasPath = (object: StoredObject) => Array.isArray(object.path) && object.path.length > 0;
   if (![...source, ...target].every(hasPath)) {
     const byName = (object: StoredObject): Keyed => ({ key: object.name, label: object.name, object });
@@ -271,7 +364,20 @@ function keyedReadings(
     return { key: pathKey(relative), label: objectPathLabel(relative), object, relative };
   };
   const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, drop) : undefined;
-  return { source: source.map(byPath), target: target.map(byPath), root };
+  const targetRoot = target.length > 0 ? (target[0].path as readonly string[]).slice(0, drop) : undefined;
+  return {
+    source: source.map((object) => byPath(object)),
+    target: target.map((object) => byPath(object)),
+    root,
+    targetRoot,
+  };
+}
+
+/** `path` below `root`, where it is under it, as `keyedReadings` takes an object's path below its reading's root. */
+function belowRoot(path: readonly string[], root: readonly string[] | undefined): readonly string[] | undefined {
+  const prefix = root ?? [];
+  const under = path.length > prefix.length && prefix.every((segment, index) => path[index] === segment);
+  return under ? path.slice(prefix.length) : undefined;
 }
 
 /** The kind a migration judges an object by: for a pair, whichever side is not a table. */
@@ -313,6 +419,58 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         ? entry.relative
         : [...readings.root, ...entry.relative];
 
+  const segments = (entry: Keyed) => entry.object.path as readonly string[];
+
+  // The object of `reading` a foreign key of `from`, an object of that reading, references: the one at the key's
+  // `referencedPath` where the package gave one, else the one its spelling names, a bare spelling resolved in `from`'s
+  // own container first (Studio's rule, `resolveObjectAddress`; an engine may resolve it through a search path). A
+  // reading without paths, or a reference that names no single object there, finds nothing.
+  const referenced = (reading: readonly Keyed[], from: Keyed, fk: ForeignKeySchema): Keyed | undefined => {
+    if (from.relative === undefined) return undefined;
+    if (fk.referencedPath !== undefined) {
+      const key = pathKey(fk.referencedPath);
+      return reading.find((entry) => pathKey(segments(entry)) === key);
+    }
+    const resolution = resolveObjectAddress(reading, segments, fk.referencedTable, segments(from).slice(0, -1));
+    return resolution.kind === "resolved" ? resolution.object : undefined;
+  };
+
+  // Where a referenced table the target reading does not hold is placed, from the path its package gave: under the
+  // source's root, as an added table is, when the path is under the target's root, and otherwise where it is, a table
+  // outside what was compared (an engine's listing may leave out the tables an extension owns).
+  const absentPath = (path: readonly string[]): readonly string[] => {
+    const relative = belowRoot(path, readings.targetRoot);
+    if (relative === undefined) return path;
+    return readings.root === undefined ? relative : [...readings.root, ...relative];
+  };
+
+  // Where a foreign key of `from`, a target object, points: the table it references in the target reading, placed
+  // where an added table would be, or the path its package gave for a table the reading does not hold.
+  const placer =
+    (from: Keyed): ReferencePlacer =>
+    (fk) => {
+      const entry = referenced(readings.target, from, fk);
+      if (entry !== undefined) return addedPath(entry);
+      return from.relative !== undefined && fk.referencedPath !== undefined ? absentPath(fk.referencedPath) : undefined;
+    };
+
+  // A foreign key's referenced table as the comparison identifies it: the object of `from`'s reading it references,
+  // by its key in this diff; else the path its package gave, below the reading's root where it is under it, as an
+  // object's key is; else its spelling, which is all a reading without paths can say.
+  const identity =
+    (reading: readonly Keyed[], root: readonly string[] | undefined, from: Keyed): ReferenceIdentity =>
+    (fk) => {
+      if (from.relative === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: false };
+      const entry = referenced(reading, from, fk);
+      if (entry !== undefined) return { id: `object:${entry.key}`, unheld: false };
+      if (fk.referencedPath === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: true };
+      const relative = belowRoot(fk.referencedPath, root);
+      return {
+        id: relative === undefined ? `path:${pathKey(fk.referencedPath)}` : `object:${pathKey(relative)}`,
+        unheld: true,
+      };
+    };
+
   const tables: TableDiff[] = [];
   let added = 0,
     removed = 0,
@@ -328,12 +486,12 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         columns: table.columns.map((c) => ({
           action: "added" as const,
           columnName: c.name,
-          targetType: c.type,
+          targetType: displayedColumnType(c),
           targetNullable: c.nullable,
           targetDefault: c.defaultValue,
           targetDefaultSql: c.defaultExpression,
           targetIsPrimary: c.isPrimary,
-          changes: [`Added column "${c.name}" (${c.type})`],
+          changes: [`Added column "${c.name}" (${displayedColumnType(c)})`],
         })),
         indexes: (Array.isArray(table.indexes) ? table.indexes : []).map((idx) => ({
           action: "added" as const,
@@ -342,13 +500,7 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
           targetUnique: idx.unique,
           changes: [`Added index "${idx.name}"`],
         })),
-        foreignKeys: (table.foreignKeys || []).map((fk) => ({
-          action: "added" as const,
-          columnName: fk.columnName,
-          targetReferencedTable: fk.referencedTable,
-          targetReferencedColumn: fk.referencedColumn,
-          changes: [`Added FK: ${fk.columnName} → ${fk.referencedTable}(${fk.referencedColumn})`],
-        })),
+        foreignKeys: (table.foreignKeys || []).map((fk) => addedForeignKey(fk, placer(entry))),
       });
       added++;
     }
@@ -364,7 +516,7 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
         columns: table.columns.map((c) => ({
           action: "removed" as const,
           columnName: c.name,
-          sourceType: c.type,
+          sourceType: displayedColumnType(c),
           sourceNullable: c.nullable,
           sourceDefault: c.defaultValue,
           sourceIsPrimary: c.isPrimary,
@@ -389,7 +541,13 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
       !Array.isArray(sourceTable.indexes) || !Array.isArray(targetTable.indexes)
         ? []
         : diffIndexes(sourceTable.indexes, targetTable.indexes);
-    const foreignKeys = diffForeignKeys(sourceTable.foreignKeys || [], targetTable.foreignKeys || []);
+    const foreignKeys = diffForeignKeys(
+      sourceTable.foreignKeys || [],
+      targetTable.foreignKeys || [],
+      identity(readings.source, readings.root, entry),
+      identity(readings.target, readings.targetRoot, targetEntry),
+      placer(targetEntry),
+    );
 
     if (columns.length > 0 || indexes.length > 0 || foreignKeys.length > 0) {
       tables.push({

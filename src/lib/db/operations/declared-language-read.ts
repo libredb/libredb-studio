@@ -20,11 +20,11 @@
  * language data by its digest.
  */
 import {
-  type AgentRequestForm,
   admitDeclaredRequest,
+  type ComposedAgentRequestForm,
+  type ComposedStatementLanguageData,
   type DeclaredRequestRefusal,
   declaredRequestIdentity,
-  type StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import type { PackageRequestReading } from "@/lib/provider-host/package-functions";
@@ -47,7 +47,7 @@ export interface DeclaredAdmission {
  * @throws {Error} A host defect: a form that names a reader handed none, or a reader handed with a form that names none.
  */
 export function composeDeclaredAdmission(
-  form: AgentRequestForm,
+  form: ComposedAgentRequestForm,
   reader: ((text: string) => PackageRequestReading) | null,
 ): DeclaredAdmission {
   if (reader === null) {
@@ -97,7 +97,7 @@ const DECLARED_LANGUAGE_VERIFICATION = Object.freeze({
  * @throws {Error} Naming the language, for data with no agent part, since agent mode sends such a language nothing.
  */
 export function declaredLanguageReadDescriptor(
-  data: NonNullable<StatementLanguageData>,
+  data: ComposedStatementLanguageData,
   admission: DeclaredAdmission,
 ): RegistrableOperationDescriptor {
   const { agent } = data;

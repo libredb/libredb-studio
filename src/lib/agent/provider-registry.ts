@@ -57,7 +57,7 @@
  */
 
 import type { CallWarning, LanguageModel } from "ai";
-import { type LLMConfig, type LLMProviderType, LLMConfigError } from "@/lib/llm/types";
+import { type LLMConfig, type LLMModelEffort, type LLMProviderType, LLMConfigError } from "@/lib/llm/types";
 import { resolveGeminiSdkBaseUrl } from "@/lib/llm/utils/gemini-endpoint";
 
 /**
@@ -201,9 +201,9 @@ const noAdapterMessage = (kind: string): string =>
  * provider options, without sending it.
  *
  * `prepareRequest` is the step every Responses call runs before its first byte leaves: it reads the
- * SDK's per-model capability table and drops, with a warning, a reasoning effort the model does not
- * take. Calling it on its own asks that table the question with no network call and no copy of the
- * table here. It is a public static on the Responses model in the package's `internal` entry point,
+ * SDK's per-model capability table, and drops with a warning a reasoning effort sent to a model that
+ * does not reason. Calling it on its own asks that table the question with no network call and no
+ * copy of the table here. It is a public static on the Responses model in the package's `internal` entry point,
  * and the package is pinned to an exact version (`tests/unit/agent-dependency-boundary.test.ts`), so
  * an upgrade that moved it fails the typecheck and the tests that pin its sentence to a real call's.
  *
@@ -231,4 +231,31 @@ export async function openAIResponsesRequestWarnings(
     },
   });
   return prepared.warnings;
+}
+
+/**
+ * The SDK's `reasoning` warnings for `modelId` asked at `effort`: empty when the model takes that
+ * effort, and otherwise the warning that names the effort the SDK would send instead.
+ *
+ * Since `@ai-sdk/openai` 4.0.105 an effort in `providerOptions.openai.reasoningEffort` is sent as it
+ * is, whatever the model takes, so the request a call prepares no longer answers whether the model
+ * takes it. The portable `reasoning` call setting is still resolved against the same per-model table
+ * (`resolveOpenAIReasoningEffort`), and the SDK warns when that table lacks the effort, so preparing
+ * a request with it, and with no provider effort that would win over it, asks the table directly.
+ * Nothing prepared here is sent: a call keeps sending the effort through its provider options.
+ */
+export async function openAIResponsesReasoningWarnings(
+  modelId: string,
+  effort: LLMModelEffort,
+): Promise<CallWarning[]> {
+  const { OpenAIResponsesLanguageModel } = await import("@ai-sdk/openai/internal");
+  const prepared = await OpenAIResponsesLanguageModel.prepareRequest({
+    modelId,
+    config: { provider: "openai.responses", url: () => "" },
+    options: { prompt: [], reasoning: effort },
+  });
+  return prepared.warnings.filter(
+    (warning) =>
+      (warning.type === "unsupported" || warning.type === "compatibility") && warning.feature === "reasoning",
+  );
 }

@@ -2,7 +2,7 @@
  * The second reference engine of the agent evals (tests/isolated/fixtures/agent-eval-harness.ts): a planted provider
  * package SQL engine, written into a scratch providers directory and admitted through Studio's own boot admission
  * (tests/helpers/package-session-fixture.ts), so the eval scenarios also run on an engine a provider package serves and
- * not only on PostgreSQL's legacy provider.
+ * not only on PostgreSQL's.
  *
  * What the package states, it states here and nowhere else, and the evals read these constants rather than copying
  * them:
@@ -16,9 +16,11 @@
  *    read, `estimatedRows: null` where the row states none, so an unanalysed table is listed as having no estimate,
  *    and one limit note (`EVAL_PACKAGE_LIMIT_NOTE`) in place of per-column statistics;
  *  - its foreign keys: read from a columns row that states `referenced_table` and `referenced_column`;
- *  - its plans: the `sqlite-queryplan` explain format, the one uncosted plan format Studio holds a strategy for
- *    (src/lib/explain/sqlite-queryplan.ts, which core keeps). The strategy reads a plan's rows and not the statement,
- *    so it pairs with the planted estimating prefix (`PLANTED_ESTIMATE_PREFIX`), a pairing no real engine has;
+ *  - its plans: an explain format of its own (`EVAL_PACKAGE_EXPLAIN_FORMAT`), whose plan is asked and read through the
+ *    package's functions: its plan statement is the planted estimating prefix
+ *    (`PLANTED_ESTIMATE_PREFIX`) in front of the statement, and its uncosted plan reading reads each row's `detail`, a
+ *    leading `SEARCH` as an indexed step and a leading `SCAN` as a full read, and counts every other row as a step it
+ *    did not read;
  *  - its readings: the storage panel, the one curated reading it offers.
  *
  * The package's functions answer through hooks (`installEvalPackageHooks`), which a drive sets over its own seams
@@ -28,14 +30,17 @@
  */
 import {
   AgentComposedSqlError,
+  type AgentPlanSummary,
   attach,
   type CatalogRows,
   type ComposedKindResolver,
   emptyTable,
   equalsClause,
+  type PlanAccessTally,
+  planAccessOf,
   type TableIndex,
 } from "@libredb/provider-sdk/agent";
-import { type ExecuteAnswer, rowsSource } from "@libredb/provider-sdk/calls";
+import { type ExecuteAnswer, type PlanStatementAnswer, rowsSource } from "@libredb/provider-sdk/calls";
 import { type AgentEngineDeclarations, agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { clearProviderCache } from "@/lib/db/factory";
 import { type EngineConnection, type EngineRecord, forgetServerCatalog } from "@/lib/db/server-catalog";
@@ -47,8 +52,9 @@ import {
   type SessionPackage,
   setHooks,
 } from "../../helpers/package-session-fixture";
-import { plantedSqlAgent } from "../../helpers/planted-sql-agent";
+import { PLANTED_ESTIMATE_PREFIX, plantedSqlAgent } from "../../helpers/planted-sql-agent";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { committedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
 
 /** The package engine's id, a fixture word no engine of Studio's uses. */
 const EVAL_PACKAGE_ENGINE = "acmeevalsql";
@@ -78,13 +84,19 @@ export const EVAL_PACKAGE_STATISTICS_PROBE = `SELECT name FROM ${EVAL_PACKAGE_CA
 /** What the package says once of its statistics, in place of a per-column gap. */
 export const EVAL_PACKAGE_LIMIT_NOTE = "This engine records no per-column distinct count or null fraction.";
 
+/** The package's own explain format, a name no shipped engine declares. */
+const EVAL_PACKAGE_EXPLAIN_FORMAT = "acme-eval-plan";
+
 /** The package's one relation kind, by the word its catalog rows carry. */
 const KIND_WORDS = Object.freeze([{ word: "table", kind: "table" }] as const);
 
 /** The readings the package offers, in its declaration and in its register row alike. */
 const READINGS = Object.freeze(["storage"] as const);
 
-/** The manifest's edit: the object model, the agent segment, the explain format and the storage reading. */
+/**
+ * The manifest's edit: the object model, the agent segment with its plan reading, the explain format with its plan
+ * statement, and the storage reading.
+ */
 function declare(engine: EditableEngine): void {
   const model = kindWordsModel(KIND_WORDS) as { objectKinds: Record<string, unknown>[] };
   for (const kind of model.objectKinds) {
@@ -96,7 +108,11 @@ function declare(engine: EditableEngine): void {
     kinds: [...EVAL_PACKAGE_CAPTURE_KINDS],
     kindWords: [...KIND_WORDS],
   });
-  engine.editor.explainFormat = "sqlite-queryplan";
+  (engine.agent as { overlay: { dialect: Record<string, unknown> } }).overlay.dialect.planReading = {
+    summarise: "planSummarise",
+  };
+  engine.editor.explainFormat = EVAL_PACKAGE_EXPLAIN_FORMAT;
+  engine.editor.plan = { statement: "planStatement" };
   engine.facets = {
     ...engine.facets,
     monitoring: { ...(engine.facets.monitoring as Record<string, unknown>), storage: "offered" },
@@ -161,7 +177,27 @@ function statisticsBuild(rows: readonly Record<string, unknown>[]) {
   );
 }
 
-/** The package's function table, by the names its agent segment states. */
+/** The plan statement: the planted estimating prefix in front of the statement, in every mode. */
+function planStatement(_format: string, statement: string): PlanStatementAnswer {
+  return { statement: `${PLANTED_ESTIMATE_PREFIX} ${statement}` };
+}
+
+/**
+ * The plan reading's summary: each row's `detail`, a leading `SEARCH` an indexed step and a leading `SCAN` a full read,
+ * every other row a step it did not read. Uncosted: the plan carries no cost and no row estimate.
+ */
+function planSummarise(rows: readonly Readonly<Record<string, unknown>>[]): AgentPlanSummary {
+  const tally: PlanAccessTally = { scanned: false, indexed: false, uninterpreted: false };
+  for (const row of rows) {
+    const detail = typeof row.detail === "string" ? row.detail.trim() : "";
+    if (/^SEARCH\b/.test(detail)) tally.indexed = true;
+    else if (/^SCAN\b/.test(detail)) tally.scanned = true;
+    else tally.uninterpreted = true;
+  }
+  return { access: planAccessOf(tally), ...(tally.uninterpreted && { uninterpretedStep: true }) };
+}
+
+/** The package's function table, by the names its agent segment and its editor state. */
 const FUNCTIONS = Object.freeze({
   catalogColumns: composer(EVAL_PACKAGE_CATALOG.columns),
   catalogRelations: composer(EVAL_PACKAGE_CATALOG.relations),
@@ -172,10 +208,15 @@ const FUNCTIONS = Object.freeze({
   digitRunShapeTest: (quoted: string, runLength: number) => `${quoted} LIKE '%${"_".repeat(runLength)}%'`,
   statisticsBuild,
   captureBuild,
+  planStatement,
+  planSummarise,
 });
 
-/** A scripted engine's answer as the package's execute answers it: one rows source, in the answer's field order. */
-function asExecuteAnswer(result: QueryResult): ExecuteAnswer {
+/**
+ * A scripted engine's answer as a package's execute answers it: one rows source, in the answer's field order, counting
+ * the rows the answer counts (a driver counts an `EXPLAIN`'s plan as no rows) and stating its warnings.
+ */
+export function asExecuteAnswer(result: QueryResult): ExecuteAnswer {
   if (result.fields.length === 0 && result.rows.length > 0) {
     throw new Error("a scripted answer states rows but no fields, so the package could not name its cells");
   }
@@ -184,9 +225,14 @@ function asExecuteAnswer(result: QueryResult): ExecuteAnswer {
       rowsSource(
         result.fields.map((name) => ({ name })),
         result.rows.map((row) => result.fields.map((field) => row[field])),
+        result.rowCount,
       ),
     ],
-    warnings: [],
+    warnings: (result.warnings ?? []).map(({ message, code, severity }) => ({
+      message,
+      ...(code === undefined ? {} : { code }),
+      ...(severity === undefined ? {} : { severity }),
+    })),
     executionTimeMs: result.executionTime ?? 0,
     pageApplied: false,
   };
@@ -201,7 +247,8 @@ let admitted: { readonly providers: string; readonly engine: AdmittedEvalPackage
 
 /**
  * Writes the package into a scratch providers directory, admits it with its register row, installs the catalog it
- * composes, and reads its engine's declarations as a drive builds them (`agentEngineDeclarations`) for its connection
+ * composes beside PostgreSQL's committed provider package with its function table (the harness's other reference
+ * engine) and LibreDB's (the engine the harness cannot ground, served from its package since #3182), and reads its engine's declarations as a drive builds them (`agentEngineDeclarations`) for its connection
  * (`EVAL_PACKAGE_CONNECTION`).
  *
  * @throws {Error} When this process already admitted it, or when the fixture is refused.
@@ -209,19 +256,24 @@ let admitted: { readonly providers: string; readonly engine: AdmittedEvalPackage
 export async function admitEvalPackageEngine(): Promise<void> {
   if (admitted !== undefined) throw new Error("admitEvalPackageEngine ran twice in one process: a test defect");
   const providers = scratchDirectory("studio-eval-package-");
-  const engines = await admitSessionPackages(providers, [PACKAGE], {
-    [EVAL_PACKAGE_ENGINE]: {
-      deniedFileAccessRefusal: null,
-      statementLanguage: "sql",
-      grammarSha256: declaredGrammarSha256(PACKAGE),
-      agentExecution: true,
-      readRootsRequired: false,
-      agentReadings: [...READINGS],
+  const engines = await admitSessionPackages(
+    providers,
+    [PACKAGE],
+    {
+      [EVAL_PACKAGE_ENGINE]: {
+        deniedFileAccessRefusal: null,
+        statementLanguage: "sql",
+        grammarSha256: declaredGrammarSha256(PACKAGE),
+        agentExecution: true,
+        readRootsRequired: false,
+        agentReadings: [...READINGS],
+      },
     },
-  });
+    await committedPackagesWithFunctions("provider-postgres", "provider-libredb"),
+  );
   const engine = engines.get(EVAL_PACKAGE_ENGINE);
   if (engine === undefined) throw new Error(`the eval package's engine ${EVAL_PACKAGE_ENGINE} was not admitted`);
-  const declarations = await agentEngineDeclarations(engine, EVAL_PACKAGE_CONNECTION, {});
+  const declarations = agentEngineDeclarations(engine);
   admitted = { providers, engine: { engine, ...declarations } };
 }
 

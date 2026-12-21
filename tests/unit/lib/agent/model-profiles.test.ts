@@ -3,17 +3,14 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_THREAD_CONTEXT_MAX_CHARS } from "@/lib/agent/execution-policy";
-import { resetTuning } from "@/lib/agent/model-tuning";
+import { activeTuning, resetTuning } from "@/lib/agent/model-tuning";
 import {
   answersUnreadStop,
   ceilingFor,
   compareHoldLimitFor,
-  modelProfiles,
-  planStatementRetriesFor,
   presentReminderLimitFor,
   reportReminderLimitFor,
   retriesEmptyTurn,
-  retriesUnreadStop,
   samplingFor,
   threadContextMaxCharsFor,
   turnTimeoutMsFor,
@@ -131,8 +128,8 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
     // compared two `samplingFor` answers, which are equal for this model because its entry states
     // no per-surface sampling — a pass that says nothing about tags. Presence in the register is
     // the fact.
-    expect(modelProfiles()["qwen3.8:latest"]).toBeDefined();
-    expect(modelProfiles()["qwen3.8"]).toBeUndefined();
+    expect(activeTuning().models["qwen3.8:latest"]).toBeDefined();
+    expect(activeTuning().models["qwen3.8"]).toBeUndefined();
   });
 
   test("the unreported-call ceiling moves only where a ledger showed it firing", () => {
@@ -170,36 +167,13 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
     expect(reportReminderLimitFor("some-model-released-tomorrow:70b")).toBe(1);
   });
 
-  test("a plan that names no statement is retried only where a measurement asked for it", () => {
-    /*
-      `qwen3:14b` locks five surfaces and loses `plan` 4 of 5 on one shortfall, `no-statement`.
-      Its losing run is not a bad plan — it lists all eight tables, their columns, both join
-      tables and which key each relation travels on, and it marks the two column-less views as
-      views. What it never writes is a runnable statement or the explicit `NO STATEMENT:`
-      refusal, and plan mode's bar is one of those two.
-
-      Planning has no notice for that today: the run produces its prose and the drive concludes.
-      One extra turn is offered here, and only to the model measured needing it — a planning run
-      costs 15 seconds, so the turn is cheap, but spending it on 24 models that already clear
-      the bar is the trade this repository has twice lost a cell to.
-    */
-    expect(planStatementRetriesFor("qwen3:14b")).toBe(1);
-    expect(planStatementRetriesFor("qwen3:8b")).toBe(0);
-    expect(planStatementRetriesFor("some-model-released-tomorrow:70b")).toBe(0);
-  });
-
   test("a stop that read nothing is answered for a model nobody has measured, and not against one who has", () => {
     /*
-      The same distinction, on the other setting that carries it. `retriesUnreadStop` reads the
-      shipped document, where all thirty entries state the field and three — `nemotron3:33b`,
+      The shipped document's thirty entries all state the field and three — `nemotron3:33b`,
       `qwen3.5:27b` and `qwen3.6:35b` — state `true`; `answersUnreadStop` is what the drive asks, and it separates a stated `false`
       from no entry at all. The gate behind it fires only where the run called no tool, so it is
       reachable only on a run that has already earned `no-report` and cannot cost a pass.
     */
-    expect(retriesUnreadStop("nemotron3:33b")).toBe(true);
-    expect(retriesUnreadStop("qwen3:8b")).toBe(false);
-    expect(retriesUnreadStop("some-model-released-tomorrow:70b")).toBe(false);
-
     expect(answersUnreadStop("nemotron3:33b")).toBe(true);
     expect(answersUnreadStop("qwen3:8b")).toBe(false);
     expect(answersUnreadStop("some-model-released-tomorrow:70b")).toBe(true);
@@ -235,7 +209,7 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
       Every model therefore resolves to the compiled budget, including the ten that ARE
       measured for everything else.
     */
-    for (const modelId of Object.keys(modelProfiles())) {
+    for (const modelId of Object.keys(activeTuning().models)) {
       expect(threadContextMaxCharsFor(modelId)).toBe(AGENT_THREAD_CONTEXT_MAX_CHARS);
     }
     expect(threadContextMaxCharsFor("some-model-released-tomorrow:70b")).toBe(AGENT_THREAD_CONTEXT_MAX_CHARS);
@@ -290,7 +264,7 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
       the one it can act on, and the cell closed at five. Every other shipped model still resolves
       to two, and so does a model nobody has measured.
     */
-    for (const [modelId, profile] of Object.entries(modelProfiles())) {
+    for (const [modelId, profile] of Object.entries(activeTuning().models)) {
       expect(verdictHoldLimitFor(modelId)).toBe(profile.verdictHoldLimit ?? 2);
     }
     expect(verdictHoldLimitFor("laguna-xs-2.1:latest")).toBe(5);
@@ -321,7 +295,7 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
       asked for it carries five: at one its optimize cell held 4/5 across five rolls and the run it
       lost was always the one that reported without comparing; at five it read 5/5.
     */
-    for (const [modelId, profile] of Object.entries(modelProfiles())) {
+    for (const [modelId, profile] of Object.entries(activeTuning().models)) {
       expect(compareHoldLimitFor(modelId)).toBe(profile.compareHoldLimit ?? 1);
     }
     expect(compareHoldLimitFor("laguna-xs-2.1:latest")).toBe(5);
@@ -331,7 +305,7 @@ describe("sampling is decided per model, defaulting to deterministic", () => {
   test("every profile states what measured it", () => {
     // The guard against a pile of invented constants: an override with no measurement behind
     // it is indistinguishable from a guess, and this file is where guesses would accumulate.
-    for (const [name, profile] of Object.entries(modelProfiles())) {
+    for (const [name, profile] of Object.entries(activeTuning().models)) {
       expect(profile.measured.length, `${name} has no measurement recorded`).toBeGreaterThan(20);
     }
   });

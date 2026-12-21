@@ -18,6 +18,7 @@
  */
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { randomUUID } from "node:crypto";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { prepareHostPage } from "@/lib/db/host-paging";
@@ -31,11 +32,17 @@ import { type EditableEngine, withHostPaging } from "../../helpers/package-catal
 import {
   admitSessionPackages,
   declaredGrammarSha256,
+  hooksKey,
+  type SessionHooks,
   type SessionPackage,
   setHooks,
 } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
+import * as dialectRequests from "@/lib/provider-host/dialect-requests";
+import { PACKAGE_REQUEST_DECLINED_SENTENCE } from "@/lib/provider-host/dialect-requests";
+import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -65,8 +72,6 @@ mock.module("@/lib/db/factory", () => ({
     return openEditorSession(...args);
   },
 }));
-const realDb = { ...(await import("@/lib/db")) };
-mock.module("@/lib/db", () => ({ ...realDb, getOrCreateProvider: unreached }));
 
 /*
  * The query events the route records, captured in place of the sink's recording. Governance is off in this file, where
@@ -84,24 +89,53 @@ mock.module("@/lib/query-events/sink", () => ({
 const { POST } = await import("@/app/api/db/profile/route");
 const { clearProviderCache } = await import("@/lib/db/factory");
 
-/** An engine that states no SQL generator forms of its own and no paging: its session is sent the page. */
+/** An engine that states no paging: its session is sent the page. */
 const SESSION = "acmepfsession";
 /** The same, stating the paging Studio writes under a grammar its register row reviews, which grants its own words. */
 const HOST = "acmepfhost";
-/** The SDK's minimal manifest's engine, whose SQL generator forms name functions of its own. */
+/** The SDK's minimal manifest's engine, withholding its column profile. */
 const MINIMAL = "acmepfminimal";
+/** A JSON engine whose dialect row names its package's request functions, a count among them, and offers Profile. */
+const DOCS = "acmepfdocs";
 
-/** An engine edit stating no SQL generator forms of its own, so Studio writes its names with its own. */
-const noGeneratorForms = (engine: EditableEngine) => {
-  (engine as Record<string, unknown>).sqlGenerators = null;
+/** The names the documents engine's dialect row states for its request functions. */
+const DOC_REQUESTS = Object.freeze({
+  table: "treeClickRequest",
+  select: "generateQueryRequest",
+  count: "countRequest",
+});
+
+/**
+ * An engine edit giving the engine Studio's held JSON editor language and a dialect row of its own that offers Profile
+ * and Generate Count Query and names request functions, so its package's entry exports the three, each calling the hook
+ * of its own name; it states no SQL text, SQL writing or migration DDL.
+ */
+const writesDocumentRequests = (engine: EditableEngine) => {
+  const held = HELD_EDITOR_LANGUAGES.json;
+  engine.editor = {
+    ...engine.editor,
+    dialect: {
+      name: "acmepfdocs",
+      offersColumnProfiling: true,
+      offersCountQuery: true,
+      withholdsSqlExport: true,
+      requestFunctions: { ...DOC_REQUESTS },
+    },
+    language: { queryLanguage: "json", monacoId: "json", accent: held.accent },
+  };
+  for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
+    delete (engine as Record<string, unknown>)[member];
+  }
+};
+
+/** An engine edit withholding the column profile its engine would otherwise be offered. */
+const withholdsProfile = (engine: EditableEngine) => {
+  (engine.editor as Record<string, unknown>).withholdsColumnProfile = true;
 };
 const HOST_PACKAGE: SessionPackage = {
   name: "acme-pf-host",
   engine: HOST,
-  edit: (engine) => {
-    noGeneratorForms(engine);
-    withHostPaging()(engine);
-  },
+  edit: withHostPaging(),
 };
 
 const providers = scratchDirectory("studio-profile-package-");
@@ -112,9 +146,10 @@ beforeAll(async () => {
   engines = await admitSessionPackages(
     providers,
     [
-      { name: "acme-pf-session", engine: SESSION, edit: noGeneratorForms },
+      { name: "acme-pf-session", engine: SESSION },
       HOST_PACKAGE,
-      { name: "acme-pf-minimal", engine: MINIMAL },
+      { name: "acme-pf-minimal", engine: MINIMAL, edit: withholdsProfile },
+      { name: "acme-pf-docs", engine: DOCS, edit: writesDocumentRequests },
     ],
     { [HOST]: { grammarSha256: declaredGrammarSha256(HOST_PACKAGE), ownWords: "scrubbed" } },
   );
@@ -353,11 +388,12 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       columns: COLUMNS,
       catalog: "other",
     });
+    // A catalog on a connection that serves no catalog session, Studio's own refusal.
     expect([catalog.status, catalog.body.code, catalog.body.outcome, catalog.body.error]).toEqual([
       400,
-      "FACET_NOT_OFFERED",
+      "CONFIG_ERROR",
       "not-sent",
-      "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
+      `This ${SESSION} connection runs every request in its own database and cannot run one in "other"`,
     ]);
     expect([opens, names(minimal.calls), names(offered.calls)]).toEqual([[], [], []]);
   });
@@ -397,7 +433,9 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       expect(scrubbed.status).toBe(200);
       expect(JSON.stringify(scrubbed.body)).not.toContain(secret);
       expect(warningsOf(scrubbed.body)).toEqual([
-        ["Distinct count: (Studio withheld this text because it contained a credential of this connection)"],
+        [
+          "Distinct count: (Studio withheld this text because it contained a credential of this connection. A password that is also a word of the text, such as the user name, causes this too: choose one used nowhere else)",
+        ],
       ]);
 
       // A timeout on the count ends the profile with its own status, logged once as the package's: the route writes no
@@ -420,6 +458,26 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       error.mockRestore();
       warn.mockRestore();
       removeScratch(directory);
+    }
+  });
+
+  test("a fault a package places in a statement the profile composed is answered without the place, since the request holds no such text", async () => {
+    const message = `no such relation ${randomUUID()}`;
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooksFor(
+        HOST,
+        tableAnswer((statement) =>
+          statement.startsWith("SELECT COUNT(*) AS total FROM")
+            ? providerError("query", { message, position: statement.length })
+            : undefined,
+        ),
+      );
+      const gone = await post({ connection: connectionOf(HOST), tablePath: TABLE_PATH, columns: ["id"] });
+      expect([gone.status, gone.body.code, gone.body.error]).toEqual([400, "QUERY_ERROR", message]);
+      expect(gone.body).not.toHaveProperty("details");
+    } finally {
+      error.mockRestore();
     }
   });
 
@@ -583,5 +641,191 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       { statement: combined('"order"'), page: { unlimited: true } },
       { statement: `SELECT "order" FROM ${QUOTED_PATH}`, page: { limit: 6, offset: 0 } },
     ]);
+  });
+
+  test("a collection of an engine whose package writes its requests is profiled over the documents its select request reads", async () => {
+    const select = `read ${randomUUID()}`;
+    const count = `count ${randomUUID()}`;
+    const handed: unknown[][] = [];
+    const documentColumns = [{ name: "_id" }, { name: "name" }, { name: "address" }, { name: "tags" }];
+    const documents: unknown[][] = [
+      [1, "ada", { city: "Oslo", geo: { lat: 59 } }, ["a"]],
+      [2, null, { city: "Oslo" }, ["a"]],
+      [3, "bob", "unknown", null],
+      [4, "ada", { city: null }, ["b", "c"]],
+    ];
+    const seen = hooksFor(DOCS, (_handle, request) => {
+      const { statement } = request as { statement: string };
+      if (statement === select) return answerOf(documentColumns, documents);
+      if (statement === count) return answerOf([{ name: "n" }], [[BigInt(1234)]]);
+      return Promise.reject(new Error(`an unexpected statement: ${statement}`));
+    });
+    setHooks(DOCS, {
+      ...((globalThis as Record<symbol, unknown>)[hooksKey(DOCS)] as SessionHooks),
+      [DOC_REQUESTS.table]: () => {
+        throw new Error("a profile never writes the tree click");
+      },
+      [DOC_REQUESTS.select]: (...args: unknown[]) => {
+        handed.push(["select", ...args]);
+        return select;
+      },
+      [DOC_REQUESTS.count]: (...args: unknown[]) => {
+        handed.push(["count", ...args]);
+        return count;
+      },
+    });
+    recordedEvents.length = 0;
+    const columns = ["name", "address.city", "address.geo.lat", "tags"];
+    const { status, body } = await post({ connection: connectionOf(DOCS), tablePath: ["shop", "people"], columns });
+    expect(status).toBe(200);
+
+    // The package wrote the select from the path and the profiled fields' names, told how many documents the profile
+    // samples, and the count from the path alone, each in the scope of an object the tree drew.
+    const scope = { namesKey: false, readOnly: false };
+    const named = columns.map((name) => ({ name, type: "" }));
+    expect(handed).toEqual([
+      ["select", ["shop", "people"], named, { ...scope, sampleSize: 1000 }],
+      ["count", ["shop", "people"], [], scope],
+    ]);
+    // Each was sent exactly as written, every row as its page, and nothing else.
+    expect(requests(seen.calls)).toEqual([
+      { statement: select, page: { unlimited: true } },
+      { statement: count, page: { unlimited: true } },
+    ]);
+    // Each field's figures over the documents read, a dotted field read by path, the total from the count.
+    expect(body).toEqual({
+      tableName: "people",
+      totalRows: 1234,
+      columns: [
+        {
+          name: "name",
+          type: "string",
+          totalRows: 1234,
+          nullCount: 1,
+          nullPercent: 25,
+          distinctCount: 2,
+          sampleValues: ["ada", "NULL", "bob", "ada"],
+        },
+        {
+          name: "address.city",
+          type: "string",
+          totalRows: 1234,
+          nullCount: 2,
+          nullPercent: 50,
+          distinctCount: 1,
+          sampleValues: ["Oslo", "Oslo", "NULL"],
+        },
+        {
+          name: "address.geo.lat",
+          type: "number",
+          totalRows: 1234,
+          nullCount: 3,
+          nullPercent: 75,
+          distinctCount: 1,
+          sampleValues: ["59"],
+        },
+        {
+          name: "tags",
+          type: "object",
+          totalRows: 1234,
+          nullCount: 1,
+          nullPercent: 25,
+          distinctCount: 2,
+          sampleValues: ['["a"]', '["a"]', "NULL", '["b","c"]'],
+        },
+      ],
+    });
+    // The run is recorded with the select request as its statement.
+    expect(
+      recordedEvents.map(({ source: kind, statement, statementType }) => [kind, statement, statementType]),
+    ).toEqual([["profile", select, "SELECT"]]);
+
+    // A select function that declines the collection answers 422 in Studio's sentence, and nothing is sent.
+    const declined = hooksFor(DOCS);
+    setHooks(DOCS, {
+      ...((globalThis as Record<symbol, unknown>)[hooksKey(DOCS)] as SessionHooks),
+      [DOC_REQUESTS.select]: () => null,
+      [DOC_REQUESTS.count]: () => count,
+    });
+    expect(await post({ connection: connectionOf(DOCS), tablePath: ["shop", "people"], columns })).toEqual({
+      status: 422,
+      body: { error: PACKAGE_REQUEST_DECLINED_SENTENCE },
+    });
+    expect(requests(declined.calls)).toEqual([]);
+  });
+
+  /** Hooks for the documents engine: its select function writes "read people", its count function is `count`, and its execute `execute`. */
+  const documentHooks = (count: () => unknown, execute: (...args: unknown[]) => Promise<unknown>) => {
+    const seen = hooksFor(DOCS, execute);
+    setHooks(DOCS, {
+      ...((globalThis as Record<symbol, unknown>)[hooksKey(DOCS)] as SessionHooks),
+      [DOC_REQUESTS.select]: () => "read people",
+      [DOC_REQUESTS.count]: count,
+    });
+    return seen;
+  };
+
+  test("a count function that throws answers 502 in Studio's sentence for the package's failure, logged once, and nothing is sent", async () => {
+    const thrown = randomUUID();
+    const seen = documentHooks(
+      () => {
+        throw new Error(thrown);
+      },
+      () => Promise.reject(new Error("nothing is sent")),
+    );
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const answer = await post({ connection: connectionOf(DOCS), tablePath: ["shop", "people"], columns: ["name"] });
+      expect(answer).toEqual({
+        status: 502,
+        body: { error: new PackageFunctionError(DOCS, "/editor/dialect/requestFunctions/count", "threw").message },
+      });
+      expect(JSON.stringify(answer.body)).not.toContain(thrown);
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally {
+      error.mockRestore();
+    }
+    expect(requests(seen.calls)).toEqual([]);
+  });
+
+  test("a count request that answers no number ends the profile as a configuration error, after both requests were sent", async () => {
+    const seen = documentHooks(
+      () => "count people",
+      (_handle, request) =>
+        (request as { statement: string }).statement === "count people"
+          ? answerOf([{ name: "n" }], [["many"]])
+          : answerOf([{ name: "name" }], [["ada"]]),
+    );
+    const answer = await post({ connection: connectionOf(DOCS), tablePath: ["shop", "people"], columns: ["name"] });
+    expect(answer.status).toBe(400);
+    expect(answer.body.error).toBe("This engine's count request answered no number, so the profile has no total.");
+    expect(requests(seen.calls)).toEqual([
+      { statement: "read people", page: { unlimited: true } },
+      { statement: "count people", page: { unlimited: true } },
+    ]);
+  });
+
+  test("an error the request write raises that is neither a decline nor a package's failure is answered as it is thrown, a server error", async () => {
+    const seen = documentHooks(
+      () => "count people",
+      () => Promise.reject(new Error("nothing is sent")),
+    );
+    const thrown = new Error(randomUUID());
+    const write = spyOn(dialectRequests, "writePackageRequest").mockImplementation(() => {
+      throw thrown;
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      const answer = await post({ connection: connectionOf(DOCS), tablePath: ["shop", "people"], columns: ["name"] });
+      expect(answer).toEqual({
+        status: 500,
+        body: { error: thrown.message, code: "INTERNAL_ERROR", statusCode: 500 },
+      });
+      expect(error).toHaveBeenCalledWith("Unhandled error", thrown, { route: "api/db/profile" });
+    } finally {
+      write.mockRestore();
+      error.mockRestore();
+    }
+    expect(requests(seen.calls)).toEqual([]);
   });
 });

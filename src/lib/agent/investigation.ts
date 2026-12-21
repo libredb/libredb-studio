@@ -75,6 +75,7 @@ import {
   reusableSnapshot,
   scrubSnapshotSentences,
 } from "./context-snapshot";
+import { inventoryGaps } from "./inventory-objects";
 import { agentModelTurnTimeoutMs } from "./config";
 import { tuningProvenance } from "./model-tuning";
 import { BASELINE_NOTICES } from "./models/notices";
@@ -96,7 +97,7 @@ import {
 import { mergeDisjoint } from "./disjoint-merge";
 import { erDetailForWorkflow, renderErDiagram } from "./er-diagram";
 import { recommendsIndex } from "./goal-claims";
-import { type AgentGoalShortfall, verifyRunGoal } from "./goal-verifier";
+import { type AgentGoalShortfall, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import { type AgentInventoryNoun, inventoryNoun } from "./inventory-noun";
 import {
   CALL_NAMING_KEYS,
@@ -107,6 +108,7 @@ import {
   readPromptedPayload,
 } from "./prompted-tools";
 import { PLAN_NO_STATEMENT_MARKER } from "./plan-draft";
+import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
 import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
@@ -126,7 +128,7 @@ import {
   agentProviderOptions,
   agentSamplingFor,
   mapAgentModelError,
-  refusedEffortError,
+  untakenEffortError,
 } from "./model-adapter";
 import { modelToolSchema } from "./model-tool-schema";
 import {
@@ -139,6 +141,7 @@ import type { AgentSettledStepEvent } from "./run-store";
 import {
   type AgentToolContext,
   type AgentToolDefinition,
+  type AgentCoreToolName,
   type AgentToolName,
   type AgentTableProfileOutcome,
   type AgentToolOutcome,
@@ -157,15 +160,16 @@ import {
   presentableArtifact,
 } from "./tools";
 import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, citeSnapshot, handoverText } from "./tool-contracts";
-import { evidenceEventSpec, isPackEvidenceEvent, statementFamilyOf } from "./languages/client";
-import { runServerPack } from "./languages/engines/server";
-import { AGENT_EVIDENCE_TOOLS, agentLanguagePack } from "./languages/index";
-import type { EvidenceToolName, ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
+import { statementFamilyOf } from "./languages/client";
+import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
+import type { ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
 import {
+  declaredCardPriorProgress,
+  declaredPriorProgress,
+  declaredShortfallNotice,
   LANGUAGE_SHORTFALL_NOTICES,
-  LANGUAGE_USAGE_BAR_NOTICE,
-  LANGUAGE_USAGE_BAR_TOOL,
   languageServer,
+  runServerPack,
   serverLanguageClientPack,
   servedClientPacks,
 } from "./languages/server";
@@ -182,6 +186,7 @@ import {
   type AgentRunStopReason,
   type AgentRunTerminalStatus,
   type AgentRunWorkflowType,
+  isStudioRecommendation,
 } from "./types";
 import {
   UNTRUSTED_CONTENT_BEGIN,
@@ -196,8 +201,8 @@ import {
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
-import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
-import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
+import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
+import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { AgentEngineCapabilities } from "./engine-view";
 
 /** Everything a tool call needs EXCEPT what the run's own record decides. */
@@ -259,7 +264,7 @@ export type AgentInvestigationResult =
  * so a new database tool stops this file compiling until it names its handler. Adding a
  * tool means deciding, here, which side it is on.
  */
-type DatabaseToolName = Exclude<AgentToolName, LedgerOnlyToolName | EvidenceToolName>;
+type DatabaseToolName = Exclude<AgentCoreToolName, LedgerOnlyToolName>;
 
 /**
  * Tools that do NOT go through `invokeDatabaseTool`.
@@ -381,10 +386,10 @@ export const AGENT_REPORT_RESERVE_NOTICE = [
  * to become six, one parameter at a time, through five rule builders that all need the
  * same ones. Bundling them is not tidiness: it is what makes it impossible to thread a
  * new engine fact into three of the five and forget the other two, which is how a
- * grounded Redis plan came to be handed an inventory headed "17 table(s)".
+ * grounded key-value plan came to be handed an inventory headed "17 table(s)".
  *
  * Every field is DECLARED by the engine, its provider's declarations or its package's admitted declaration
- * (`agentEngineDeclarations`), never inferred from `connection.type`: the rule `CLAUDE.md` states, and the
+ * (`agentEngineDeclarations`), never inferred from `connection.type`: the rule `tests/unit/lib/no-engine-branches.test.ts` holds, and the
  * reason `tablesAreDerivedGroupings` exists at all. `type` is here because two sentences legitimately name the
  * engine to the model (the fence tag, and the rule binding a prose plan's readings to this engine); it is the id
  * of an engine the server catalog serves, of the type-id form, in both.
@@ -395,8 +400,8 @@ interface PlanningEngine {
   /** What this engine calls the rows of its inventory. See `inventory-noun.ts`. */
   readonly noun: AgentInventoryNoun;
   /**
-   * The engine's `tablesAreDerivedGroupings` (`ProviderCapabilities.tablesAreDerivedGroupings` for a legacy
-   * engine, its object model's member for a provider package's), already resolved to a boolean.
+   * The engine's `tablesAreDerivedGroupings` (its object model's member for a provider package's engine), already
+   * resolved to a boolean.
    *
    * Resolved at the edge rather than carried optional, so the `=== true` gate the
    * published-interface default requires is applied once, where the capability is
@@ -404,18 +409,21 @@ interface PlanningEngine {
    */
   readonly derivedGroupings: boolean;
   /**
-   * The words the engine's statements are written in: a legacy engine's `ProviderLabels.statementLanguage`, or the
-   * `writtenIn` of a package engine's declared language, carried by the run's own server pack only under the register
-   * row's grant of that language. The two never meet: no legacy declaration states statement language data, and a
-   * package engine's labels state no statement language. Absent on every engine that states neither. Said by agent
-   * mode's rules and by `planningStatementContract`.
+   * The words the engine's statements are written in: the run's `statementLanguage` label, the written-in words a
+   * package SQL engine's SQL statement facts state, which
+   * its labels carry only under the register row's grant of its statement language (`agentEngineDeclarations` in
+   * ./engine-view); else the `writtenIn` of a package engine's declared language, carried by the run's own server pack
+   * only under the register row's grant of that language. The two never meet: a package engine stating statement
+   * language data states no words among its SQL statement facts, which
+   * admission refuses. Absent on every engine that states neither. Said by agent mode's rules and by
+   * `planningStatementContract`.
    */
   readonly statementLanguage?: string;
   /**
    * The planning rules of the run's own server pack (`runServerPack`), empty where its `grounding` carries none. A
-   * MongoDB plan draft names a collection the way a command does, so plan mode is told the collection rule agent mode
-   * is told (`MONGO_COLLECTION_RULE` in `languages/mongo/server.ts`): without it, three of ten live plan drafts on 2026-10-17 named
-   * `"collection": "shop.orders"`, which the editor reads as a collection that does not exist and answers with no rows.
+   * language whose plan draft names an object the way a statement does tells plan mode the rule agent mode is told:
+   * without it, three of ten live plan drafts on a document engine on 2026-10-17 named `"collection":
+   * "shop.orders"`, which the editor reads as a collection that does not exist and answers with no rows.
    */
   readonly planningRules: readonly string[];
   /**
@@ -589,7 +597,8 @@ function compareBeforeReportNotice(before: string, after: string): string {
 
 /**
  * The plans this run inspected, oldest first, by the artifact id a citation names: a completed step under any
- * language's plan-estimate operation (`PLAN_ESTIMATE_OPERATIONS`), so a MongoDB plan counts wherever a plan does.
+ * language's plan-estimate operation (`PLAN_ESTIMATE_OPERATIONS`), so a document engine's plan counts wherever a
+ * plan does.
  */
 function inspectedPlans(events: readonly AgentRunEvent[]): readonly string[] {
   return events.flatMap((event) =>
@@ -626,6 +635,8 @@ function shortfallsIfReported(
   events: readonly AgentRunEvent[],
   claims: readonly AgentReportClaim[],
 ): readonly AgentGoalShortfall[] {
+  // A run whose goal rule its provider package no longer states is judged by no rule, so nothing is missing from it.
+  if (withheldGoalRule(record) !== null) return [];
   return verifyRunGoal(
     {
       mode: record.mode,
@@ -789,25 +800,13 @@ const CORE_SHORTFALL_NOTICES: Readonly<Partial<Record<AgentGoalShortfall, Shortf
       narrow: false,
     };
   },
-  "no-plan-comparison": (_table, { plans, holdsCompare, noun }) => {
-    const latest = plans.at(-1);
-    if (latest !== undefined) {
-      // With a plan in hand the run is not missing the idea, it is one call short. Where it
-      // holds `compare_plans`, `compareBeforeReportNotice` says that better because it can name
-      // the ids. Saying "this run has inspected none" to a run that inspected two is worse than
-      // saying nothing, caught by the two gate evals that assert exactly that arc.
-      if (holdsCompare) return null;
-      // Where it does not, nothing else would speak: that notice is gated on the tool. The one
-      // route its verdict accepts is the index arm, so the sentence names it and the plan it
-      // holds, and narrows to it: `recommend_change` is the variant's `narrowedExtras`.
-      return {
-        said: [
-          "This workflow answers with an index recommended because of a plan, and this run holds a plan and has recommended nothing, so the report would be scored as having established nothing.",
-          `Your compose_report call was not run. Call recommend_change for an index citing artifact "${latest}", the plan whose access path it would change, and then call compose_report.`,
-        ].join(" "),
-        narrow: true,
-      };
-    }
+  "no-plan-comparison": (_table, { plans, noun }) => {
+    // With a plan in hand the run is not missing the idea, it is one call short, and
+    // `compareBeforeReportNotice` says that better because it can name the ids. Saying "this run
+    // has inspected none" to a run that inspected two is worse than saying nothing, caught by the
+    // two gate evals that assert exactly that arc. The one variant whose verdict is this shortfall
+    // holds `compare_plans`, so that notice always speaks for it.
+    if (plans.length > 0) return null;
     /*
       The largest shortfall that had no sentence at all. It blocks NINE cells across the
       measured models, five of them losing to nothing else, and `shortfallNotice` returned
@@ -830,11 +829,7 @@ const CORE_SHORTFALL_NOTICES: Readonly<Partial<Record<AgentGoalShortfall, Shortf
     return {
       said: [
         "This workflow is judged on plans: a report is scored on whether it shows HOW the engine reaches its rows, and this run has inspected none, so it would be scored as having established nothing.",
-        // The comparison route only where the run holds the tool (#350): a variant with no
-        // `compare_plans` is told the one route it has.
-        holdsCompare
-          ? `Your compose_report call was not run. Call inspect_plan on the ${noun} in question, then either recommend_change citing that plan's artifact id, or inspect_plan on a rewritten form and compare_plans on the two, and then call compose_report.`
-          : `Your compose_report call was not run. Call inspect_plan on the ${noun} in question, then recommend_change for an index citing that plan's artifact id, and then call compose_report.`,
+        `Your compose_report call was not run. Call inspect_plan on the ${noun} in question, then either recommend_change citing that plan's artifact id, or inspect_plan on a rewritten form and compare_plans on the two, and then call compose_report.`,
       ].join(" "),
       narrow: false,
     };
@@ -868,12 +863,20 @@ const SHORTFALL_NOTICES = mergeDisjoint([CORE_SHORTFALL_NOTICES, LANGUAGE_SHORTF
  * rule applied per case: `no-report` is impossible here (a report is being submitted),
  * `cancelled` is not the model's to fix, and the shortfalls that already have a purpose-
  * written notice keep it, because those carry ids this generic sentence cannot.
+ *
+ * A shortfall a curated reading of the run's language `language` states is told in its declared notice
+ * (`declaredShortfallNotice`), read first, and narrowed: the reading's tool is its variant's narrowed extra, so the
+ * tool the notice asks for stays in reach, as a command-line language's notices were narrowed before that language
+ * moved into its package. A declared id never shares a spelling with Studio's, which the manifest validator refuses.
  */
 function shortfallNotice(
   shortfall: AgentGoalShortfall,
   table: string | undefined,
   context: ShortfallContext,
+  language: AgentStatementLanguageId | undefined,
 ): ShortfallAdvice | null {
+  const declared = declaredShortfallNotice(language, shortfall);
+  if (declared !== undefined) return { said: declared, narrow: true };
   const notice = Object.hasOwn(SHORTFALL_NOTICES, shortfall) ? SHORTFALL_NOTICES[shortfall] : undefined;
   return notice === undefined ? null : notice(table, context);
 }
@@ -1084,7 +1087,7 @@ const planningOperationsContextNote = (noun: AgentInventoryNoun): string =>
  * the whole of it: `CATALOG_PLANS` served two dialects and the capture answered
  * `unavailable` on the rest before acquiring anything. A dialect with no catalog plan
  * now asks its PROVIDER to describe itself instead, and usually gets an inventory, so
- * this path is no longer where MySQL, MongoDB and Redis end up as a matter of course —
+ * this path is no longer where a relational, a document and a key-value engine end up as a matter of course -
  * it is where a provider that cannot describe itself, a description that overran its
  * time, and a refused reading all end up, on any engine. The run continues UNGROUNDED
  * either way, which is why operations still reaches the engines it exists to reach.
@@ -1095,8 +1098,8 @@ const planningOperationsContextNote = (noun: AgentInventoryNoun): string =>
  * The CAUSE is the capture's own `detail` rather than a sentence written here, and
  * review on #411 is why. A sentence of this file's own could only name the engine, so
  * an operations run whose catalog read was DENIED — or whose rows were released before
- * the inventory was built — was told "no inventory could be read on this postgres
- * connection", which reads as a property of PostgreSQL on a deployment where every
+ * the inventory was built - was told "no inventory could be read on this <type id>
+ * connection", which reads as a property of the engine on a deployment where every
  * other operations run is grounded, and which threw away the only record of the real
  * reason. So the diagnosis comes from the module that made it and only the ADVICE is
  * written here: the capture's own advice names `inspect_schema`, which no operations
@@ -1128,8 +1131,8 @@ const planningOperationsUngroundedNote = (detail: string, noun: AgentInventoryNo
  *
  * The DIAGNOSIS is the capture's own and is forwarded verbatim, which is #414's
  * correction and the second time this exact substitution has been caught. This
- * sentence used to be written here and to name the engine — "no schema inventory could
- * be read for this run on this mongodb connection" — and the engine was then genuinely
+ * sentence used to be written here and to name the engine - "no schema inventory could
+ * be read for this run on this <type id> connection" - and the engine was then genuinely
  * the reason, because `CATALOG_PLANS` served two dialects and refused the rest before
  * touching anything. Since #414 a dialect with no catalog plan asks its PROVIDER for
  * the same inventory and usually gets one, so on the very engines that sentence named
@@ -1230,7 +1233,7 @@ const PLANNING_NO_STATEMENT_RULE = [
  *
  * What the arm for every other language has to say instead is that SQL is the wrong language, and it has
  * to say it: the objective is prose, the words "statement", "table" and "column" are
- * all over the conversation, and a model handed a MongoDB inventory under those words
+ * all over the conversation, and a model handed a document engine's inventory under those words
  * will write SQL against it unless told not to. The second clause is about the same
  * vocabulary from the other side — this product records every engine's inventory under
  * the words table and column, so a model reading them on a document engine has to be
@@ -1246,10 +1249,11 @@ const planningStatementContract = (
     engine.language === "sql"
       ? `Produce ONE runnable statement: ${deliverable.noun}.`
       : `Produce ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
-    // Only where the engine states one (`PlanningEngine.statementLanguage`): a legacy
-    // provider's label, or a granted declared language's writtenIn. For the search
+    // Only where the engine states one (`PlanningEngine.statementLanguage`): its SQL
+    // statement facts' words, or a granted declared language's writtenIn. For the search
     // engines `queryLanguage: "sql"` is true and settles nothing for a
-    // model: asked for a statement on a connection stamped `elasticsearch`, a live run
+    // model: asked for a statement on a connection of a search engine reached through its
+    // SQL endpoint, a live run
     // on 2026-08-19 wrote a native aggregation body, which is correct for the product
     // and unrunnable through the SQL endpoint this provider speaks to. The sentence
     // ADDS to the contract above rather than replacing it — two contracts in one
@@ -1343,13 +1347,13 @@ interface PlanningGrounding {
  * so it may not be stated in the rules either.
  *
  * The composed arms keep their reference to agent mode because it is true where they
- * are said: on PostgreSQL and SQLite the agent path takes exactly that read.
+ * are said: on an engine whose dialect states a catalog capture the agent path takes exactly that read.
  */
 /**
  * A sentence that may name what the inventory holds, so it takes the engine's noun.
  *
  * The two provider arms are the ones that need it: they describe the reading as the
- * one the product performs when it lists your objects, and on Redis it lists key
+ * one the product performs when it lists your objects, and on a key-value engine it lists key
  * patterns. The composed arms take the noun and spend none of it, because the two
  * dialects that path serves are relational and their noun is "table" by definition —
  * the parameter is uniform so the record stays total over both axes, which is what
@@ -1411,7 +1415,7 @@ const PLANNING_PROSE_LIMIT_WITH_STATISTICS = `${PLANNING_STATISTICS_NATURE} Use 
  * decide whether a key pattern is a thing a command can be given, and the honest
  * answer is knowable only here: `user:*` is a grouping THIS SERVER made, by scanning a
  * bounded slice of the keyspace and collapsing the real key names it found under their
- * common prefix. Nothing about Redis or LibreDB tells a model that, because it is not a
+ * common prefix. Nothing about the key-value engines tells a model that, because it is not a
  * fact about either engine — it is a fact about how this product reads them. The live
  * evidence is in `tablesAreDerivedGroupings`' own docblock: two runs, two objectives,
  * `KEYS user:*` and `ZCARD user:*`, both naming a row as a key.
@@ -1427,7 +1431,7 @@ const PLANNING_PROSE_LIMIT_WITH_STATISTICS = `${PLANNING_STATISTICS_NATURE} Use 
  * choose for itself, and choosing is not this file's job.
  *
  * RULED 2026-08-22, and the reason is recorded here so the question is not reopened.
- * Two grounded Redis plan runs were driven after this rule landed: one refused to answer
+ * Two grounded key-value plan runs were driven after this rule landed: one refused to answer
  * a question the inventory could not support, and one drafted `KEYS user:*` for a count.
  * The second is the case for adding a cost sentence, and it was declined. Plan mode runs
  * nothing and holds no tools, so reaching the hazard takes the user applying the draft
@@ -1517,11 +1521,11 @@ const planningNoSchemaRules = (deliverable: { readonly noun: string }, noun: Age
  *
  * What that cost was found by driving the built branch in Chrome after #411, and it is
  * grounding that made it visible: the plans became specific without becoming right. On
- * a SQLite connection a grounded plan named the eight real tables of its inventory and
- * then proposed reading `pg_stat_user_indexes` and `pg_total_relation_size`; on a Redis
+ * an embedded engine's connection a grounded plan named the eight real tables of its inventory and
+ * then proposed reading another engine's statistics views; on a key-value
  * connection an ungrounded plan correctly said it could name no object and then
  * proposed wait event statistics, lock management views and a blocking chain
- * dependency tree. Redis has no locks and no wait events. The half of the answer the
+ * dependency tree. That engine has no locks and no wait events. The half of the answer the
  * user would act on was about a different database engine.
  *
  * Three constraints shape the wording, and each is a way this sentence could have gone
@@ -1529,7 +1533,7 @@ const planningNoSchemaRules = (deliverable: { readonly noun: string }, noun: Age
  *
  *  - It is about the READINGS, not about the engine's name. Naming the type alone was
  *    already happening and was measurably not enough: `planningUngroundedNote`
- *    interpolates "on this redis connection" and the run that proposed lock trees had
+ *    interpolates "on this <type id> connection" and the run that proposed lock trees had
  *    read that sentence.
  *  - It names NO tool. A plan run holds none at all, so a rule about readings that
  *    implied one could be taken would be the #350 failure this file keeps being bitten
@@ -1560,10 +1564,10 @@ const planningProseEngineRule = (type: string): string =>
  * the part that is wrong here.
  *
  * The premise the clause rested on — an operations reading is not SQL — is engine-
- * dependent, and the sentence was engine-blind. On PostgreSQL an operational reading
- * very often IS an ordinary statement: `pg_stat_user_indexes`, `pg_stat_activity` and
- * `pg_locks` are selectable objects a user can run in the editor. On Redis a reading is
- * `INFO`, `SLOWLOG GET`, `CLIENT LIST`, and on MongoDB a server-status command; there is
+ * dependent, and the sentence was engine-blind. On a relational engine an operational reading
+ * very often IS an ordinary statement: its statistics, activity and lock views are
+ * selectable objects a user can run in the editor. On a key-value engine a reading is
+ * `INFO`, `SLOWLOG GET`, `CLIENT LIST`, and on a document engine a server-status command; there is
  * nothing to fence. So the rule states the CONDITION and lets the engine decide.
  *
  * What did NOT change, and must not: the operations plan deliverable is still
@@ -1617,19 +1621,18 @@ const planningProseRules = (grounding: PlanningGrounding, engine: PlanningEngine
  *
  * The engine rule is stated HERE too, and this is the path that needs it most rather
  * than least: a run with no inventory has no real object to be specific about, so the
- * mechanism it names is the only thing left for it to be specific about. The live Redis
+ * mechanism it names is the only thing left for it to be specific about. The live key-value
  * run that proposed a blocking chain dependency tree was this path.
  *
  * `planningProseStatementRule` is stated here too, and that is a DECISION rather than
  * symmetry for its own sake. What "ungrounded" withholds is this DATABASE — not one
- * table, not one index — and it withholds nothing about the ENGINE: that a MySQL server
- * has `performance_schema` or a SQL Server one has `sys.dm_exec_requests` is a property
- * of the product, knowable to a run that has seen no schema at all, and it is knowledge
- * this path already spends when it names the readings it would take. Withholding the
+ * table, not one index - and it withholds nothing about the ENGINE: that a server
+ * has a performance schema or a requests view is a property of the product, knowable to a run that has seen no schema
+ * at all, and it is knowledge this path already spends when it names the readings it would take. Withholding the
  * FENCE while permitting the same reading in prose would be a distinction with nothing
  * behind it, and it would cost the editor hand-off on exactly the runs that have no
- * other deliverable. WHICH runs those are narrowed at #414: MySQL, SQL Server and
- * ClickHouse used to be this path as a matter of course and are now ordinarily grounded
+ * other deliverable. WHICH runs those are narrowed at #414: three relational engines
+ * used to be this path as a matter of course and are now ordinarily grounded
  * through their own providers, so what is left here is a run whose reading failed, on
  * any engine — a refusal, a provider that cannot describe itself, a description that
  * overran its time. Fewer runs take it; nothing about what it may say has changed.
@@ -1718,8 +1721,8 @@ function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engi
           : [...engine.ungroundedPlanning, planningStatementContract(deliverable, engine, false)].join(" ");
   const planningRules = `${PLANNING_TOOLLESS_RULE} ${planningDeliverableRules}`;
   // The language sentence is said only where the engine states the words its statements are
-  // written in (`PlanningEngine.statementLanguage`); no SQL agent engine does, so the SQL
-  // prompt is unchanged.
+  // written in (`PlanningEngine.statementLanguage`), so the prompt of an engine stating none is
+  // unchanged.
   const languageSentence =
     engine.statementLanguage === undefined ? "" : ` Write every statement in ${engine.statementLanguage}.`;
   const rules =
@@ -1734,7 +1737,7 @@ function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engi
   // The third check is the #350/#356 rule: never state a rule to a model whose tool
   // set cannot satisfy it. The variant's `canAutoExecute` is what the rail and the
   // route read too, so the setting cannot be offered where it is unsaid; on SQL it
-  // equals `AGENT_WORKFLOW_PRESENTS_ANSWER`, and no kubectl variant hands over.
+  // equals `AGENT_WORKFLOW_PRESENTS_ANSWER`, and a declared language's variant hands over only where it says so.
   const canHandOver =
     record.mode === "agent" &&
     record.autoExecute &&
@@ -1818,7 +1821,7 @@ function packSnapshotMessage(
  *
  * FOUR sentences since #414, over a second axis: WHO read it, and HOW. The composed
  * arm says "a read-only catalog read the server composed", which is exactly what
- * happens on PostgreSQL and SQLite and exactly what does not happen on the nine
+ * happens on an engine whose dialect states a catalog capture and exactly what does not happen on the nine
  * engines the provider path now grounds — there the server composes no statement at
  * all and asks the provider to describe itself, the same reading the sidebar takes
  * when it lists your tables. Leaving one sentence over both would have been this
@@ -1827,12 +1830,12 @@ function packSnapshotMessage(
  *
  * Two clauses in the provider arm that a reader will be tempted to cut, and must not:
  *
- *  - It does not claim that nothing of the DATA was touched. On MongoDB and Couchbase
+ *  - It does not claim that nothing of the DATA was touched. On a document engine
  *    the provider infers a table's fields from a sample of the user's own documents,
  *    so the existence of a field here is derived from data rather than read from a
  *    catalog. No value is kept, and the sentence says which of those two it is.
- *  - It says the reading is bounded. MongoDB stops at 200 collections, Redis scans
- *    1000 keys, LibreDB 10000 — so a provider inventory can be a PARTIAL reading
+ *  - It says the reading is bounded. Each provider stops its inventory at a bound of its
+ *    own, a number of collections or of scanned keys - so a provider inventory can be a PARTIAL reading
  *    carrying a whole-looking table count, and a model told only "here is the
  *    inventory" would conclude a table does not exist from its absence. Nothing else
  *    in the conversation says this; the fenced header states a count, not a bound.
@@ -1862,12 +1865,32 @@ const PLANNING_SNAPSHOT_PREFACE: Readonly<
   }),
 });
 
-/** Which of the four sentences this snapshot has earned. */
+/**
+ * What a Plan run is told, in the server's voice, of an inventory whose reading left parts unread (#3377): how many,
+ * and what that means for an object in one of them. By count alone, because a part's name is database content and
+ * belongs inside the fence, where the inventory's notes name each part with its reason. `undefined` where the reading
+ * read every part. The statement contract (use no name the inventory lacks) is not changed by it: an objective that
+ * needs an unread part is answered by saying which part was not read.
+ */
+const partialInventorySentence = (snapshot: AgentContextSnapshot): string | undefined => {
+  const gaps = inventoryGaps(snapshot);
+  const count = gaps.named.length + gaps.notNamed;
+  if (count === 0) return undefined;
+  return count === 1
+    ? "This inventory is partial: one part of this database could not be read. The note at the top of the inventory says which and why. You were not given it, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read."
+    : `This inventory is partial: ${count} parts of this database could not be read. The notes at the top of the inventory say which and why. You were not given them, so an object in one of them is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read.`;
+};
+
+/** Which of the four sentences this snapshot has earned, and what it says of a partial reading. */
 const planningSnapshotPreface = (
   snapshot: AgentContextSnapshot,
   readBy: PlanningGrounding["readBy"],
   noun: AgentInventoryNoun,
-): string => PLANNING_SNAPSHOT_PREFACE[readBy][snapshot.readVia ?? "composed-catalog"](noun);
+): string => {
+  const preface = PLANNING_SNAPSHOT_PREFACE[readBy][snapshot.readVia ?? "composed-catalog"](noun);
+  const partial = partialInventorySentence(snapshot);
+  return partial === undefined ? preface : `${preface} ${partial}`;
+};
 
 function packPlanningSnapshotMessage(
   snapshot: AgentContextSnapshot,
@@ -1909,7 +1932,7 @@ function packPlanningSnapshotMessage(
  *
  * `capabilities` is passed for one flag and one sentence (#414): an engine that cannot
  * declare a foreign key at all must not be described as one that happens to declare
- * none. The provider is the only thing that knows, and `CLAUDE.md` forbids asking the
+ * none. The provider is the only thing that knows, and `tests/unit/lib/no-engine-branches.test.ts` forbids asking the
  * connection's type here instead.
  *
  * `relayedBy` names the provider that relayed the inventory the relations are read from (`engineAuthor`).
@@ -2023,15 +2046,18 @@ function describeSettled(event: AgentSettledStepEvent, toolName: string, connect
 }
 
 /**
- * A recommendation a resumed run already made, told apart by its `change`. Every name in it is the model's own
- * argument to an earlier call (a container and its owner, a collection, a statement), so none of it is database text.
+ * A recommendation a resumed run already made, told apart by its `change`: Studio's own cards by their words, which the
+ * provider SDK refuses to a declared card (`agent-card-change-studio`), and every other word by the card the run's
+ * language `language` declares, in the card's own words or in Studio's sentence for a card its provider package no
+ * longer declares (`declaredCardPriorProgress`). Every name in it is the model's own argument to an earlier call (a
+ * statement, a declared card's values), so none of it is database text.
  */
-function describePriorRecommendation(event: Extract<AgentRunEvent, { kind: "recommendation" }>): string {
+function describePriorRecommendation(
+  event: Extract<AgentRunEvent, { kind: "recommendation" }>,
+  language: AgentStatementLanguageId | undefined,
+): string {
+  if (!isStudioRecommendation(event)) return declaredCardPriorProgress(language, event);
   switch (event.change) {
-    case "resources":
-      return `New requests and limits for container ${event.container} of ${event.ownerKind}/${event.ownerName} were already recommended and are recorded. Do not propose them a second time.`;
-    case "document-index":
-      return `An index was already recommended and is recorded: on collection ${event.collection}. Do not propose it a second time.`;
     case "index":
     case "rewrite":
       return `A ${event.change} was already recommended and is recorded: ${event.statement}. Do not propose it a second time.`;
@@ -2101,11 +2127,13 @@ function describePriorProgress(record: AgentRunRecord, connection: EngineConnect
           },
         )}`,
       );
-    } else if (isPackEvidenceEvent(event)) {
-      // Durable and non-terminal like the profile above, so a resumed run is told in the words its pack declares.
-      lines.push(evidenceEventSpec(event).priorProgress(event));
+    } else if (event.kind === "declared-evidence") {
+      // Durable and non-terminal like the profile above, for a provider package's curated reading: a resumed run is
+      // told in its reading's words, read by the run's own language, or in Studio's sentence naming the stored
+      // spelling where the language no longer declares it.
+      lines.push(declaredPriorProgress(record.statementLanguage, event));
     } else if (event.kind === "recommendation") {
-      lines.push(describePriorRecommendation(event));
+      lines.push(describePriorRecommendation(event, record.statementLanguage));
     }
   }
 
@@ -2232,10 +2260,10 @@ function deriveStepId(toolName: string, input: unknown): string {
  * A tool call's arguments as its step identity reads them: the language's argument, when it arrived as an OBJECT,
  * replaced by the text the language's `canonicalize` makes of it, and everything else as it came.
  *
- * Without it, `deriveStepId`'s key sort would reach inside a mongo command and make `{"b": 1, "a": 1}` and
+ * Without it, `deriveStepId`'s key sort would reach inside a document command and make `{"b": 1, "a": 1}` and
  * `{"a": 1, "b": 1}` one step, so the second sort would be answered with the first one's documents. Only an object
- * argument is touched, so a SQL or kubectl call, whose argument is text, keeps the id it always had; and the text is
- * the one the run executes, in the order the model wrote it, so one read is one step and two reads are two.
+ * argument is touched, so a SQL or command-line call, whose argument is text, keeps the id it always had; and the
+ * text is the one the run executes, in the order the model wrote it, so one read is one step and two reads are two.
  */
 function identifyingInput(input: unknown, language: AgentStatementLanguageId): unknown {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return input;
@@ -2251,10 +2279,9 @@ function identifyingInput(input: unknown, language: AgentStatementLanguageId): u
  * whose field stays `sql` whatever the language calls its argument, so a persisted event reads the same.
  *
  * Read by the language's own `canonicalize`, the one the tool dispatch reads with (`runReadQueryTool`), so the draft,
- * the ledger's statement, the repair identity and the provider's read are one text by construction: a mongo command
- * arrives as a JSON OBJECT and is written out in the order the model wrote it.
+ * the ledger's statement, the repair identity and the provider's read are one text by construction.
  */
-export function draftedStatement(
+function draftedStatement(
   input: unknown,
   language: AgentStatementLanguageId,
 ): { sql: string; rationale: string } | null {
@@ -2455,22 +2482,13 @@ function narrowedToolNames(record: AgentRunRecord, since = Number.POSITIVE_INFIN
   return kept;
 }
 
-/** What a core instrument writes when it worked. A pack's evidence tool writes the event its own row names. */
-const CORE_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = Object.freeze({
+/** What an instrument writes when it worked, so a narrowed run can be asked how often it has. */
+const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = Object.freeze({
   recommend_change: "recommendation",
   compare_plans: "plan-comparison",
   profile_table: "table-profiled",
   present_answer: "answer-composed",
 });
-
-/** What an instrument writes when it worked, so a narrowed run can be asked how often it has. */
-const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEvent["kind"]>>> = mergeDisjoint(
-  [
-    CORE_INSTRUMENT_RESULT,
-    Object.fromEntries(Object.entries(AGENT_EVIDENCE_TOOLS).map(([name, evidence]) => [name, evidence.event])),
-  ],
-  "AGENT_INSTRUMENT_RESULT",
-);
 
 /**
  * Whether a narrowed run has used one of its kept instruments enough times to stop keeping it.
@@ -2504,9 +2522,17 @@ const AGENT_INSTRUMENT_RESULT: Readonly<Partial<Record<AgentToolName, AgentRunEv
 const AGENT_NARROWED_INSTRUMENT_USES = 3;
 
 function usedUp(record: AgentRunRecord, name: AgentToolName, since: number): boolean {
-  const result = AGENT_INSTRUMENT_RESULT[name];
+  const events = record.events.slice(since);
+  // A curated reading the run's own language declares counts its own evidence events, read by its spelling.
+  const reading = declaredReadingTool(record.statementLanguage, name);
+  if (reading !== undefined) {
+    const spelling = reading.declared.evidence;
+    const held = events.filter((event) => event.kind === "declared-evidence" && event.event === spelling);
+    return held.length >= AGENT_NARROWED_INSTRUMENT_USES;
+  }
+  const result = Object.hasOwn(AGENT_INSTRUMENT_RESULT, name) ? AGENT_INSTRUMENT_RESULT[name] : undefined;
   if (result === undefined) return false;
-  return record.events.slice(since).filter((event) => event.kind === result).length >= AGENT_NARROWED_INSTRUMENT_USES;
+  return events.filter((event) => event.kind === result).length >= AGENT_NARROWED_INSTRUMENT_USES;
 }
 
 /** The tool set the SDK is given: the server's selection, declared but never executed by it. */
@@ -2604,6 +2630,10 @@ async function takeTurn(
   // its plan turn was not measured needing it while holding tools. See both fields in `profile.ts`.
   const quiet =
     mode === "agent" ? suppressesAgentReasoning(agentModel.modelId) : suppressesPlanReasoning(agentModel.modelId);
+  // Asked of the SDK's table before anything is sent: the SDK would send an effort a reasoning
+  // model does not take as it is, and drop one sent to a model that does not reason.
+  const untaken = await untakenEffortError(agentModel, quiet);
+  if (untaken !== undefined) throw untaken;
   const providerOptions = agentProviderOptions(agentModel, quiet);
   // The `openai` kind's SDK drops `temperature`/`topP` for reasoning models and logs a warning; a
   // call sends only what the SDK would keep, asked from its own offline `prepareRequest`. Every
@@ -2654,15 +2684,7 @@ async function takeTurn(
 
   try {
     for await (const part of stream.fullStream) {
-      if (part.type === "start-step") {
-        // The SDK drops an effort this model does not take and sends the turn at another one.
-        // Stopped here, before a word of that answer is read, and raised.
-        const refused = refusedEffortError(part.warnings, agentModel);
-        if (refused !== undefined) {
-          failure = refused;
-          break;
-        }
-      } else if (part.type === "text-delta") text += part.text;
+      if (part.type === "text-delta") text += part.text;
       else if (part.type === "tool-call") {
         toolCalls.push({ toolCallId: part.toolCallId, toolName: part.toolName, input: part.input });
       } else if (part.type === "finish-step" || part.type === "finish") {
@@ -2823,24 +2845,6 @@ export function guidanceDelivered(events: readonly AgentRunEvent[]): Readonly<Re
     else if (event.kind === "call-held" && event.notice !== undefined) counts[event.notice] += 1;
   }
   return counts;
-}
-
-/**
- * The editor language a plan draft is recorded in. A provider package's engine renders in the Monaco language its
- * served record states (`client.editor.tabEditor`): its dialect and its console are its own, so Studio's bundled dialect
- * registry, which the capabilities ladder reads, holds neither, and that ladder would answer the language of the
- * engine's query language instead (a console request tinted as JSON). A legacy engine's is resolved from the drive's
- * capabilities by the ladder its editor tabs walk (`resolveTabType`), as before.
- */
-function planStatementLanguage(
-  engine: EngineRecord,
-  capabilities: Parameters<typeof resolveTabType>[0],
-): ReturnType<typeof editorLanguageForTabType> {
-  if (engine.source.package !== null) {
-    // Text a package states, typed as the published union at this one boundary, as the browser's catalog reads it.
-    return engine.client.editor.tabEditor.monacoId as ReturnType<typeof editorLanguageForTabType>;
-  }
-  return editorLanguageForTabType(resolveTabType(capabilities));
 }
 
 export async function runInvestigation(
@@ -3230,6 +3234,9 @@ export async function runInvestigation(
           arrive — a clock reading that went backwards — rather than recording an age that
           says the reading has not been taken yet.
         */
+        // What the reused reading did not read, through core's scrub as the prompt is shown it: the entry carries no
+        // snapshot, so this is how the rail can say which parts the run was not given (#3377).
+        const unread = inventoryGaps(scrubSnapshotSentences(held, runTextScrub(context)));
         await service.recordEvent(runId, {
           kind: "context-reused",
           fingerprint: held.fingerprint,
@@ -3238,6 +3245,7 @@ export async function runInvestigation(
           // The same noun the capture entry records, and from the same source: what this
           // engine calls these rows is part of what the run was shown.
           noun: engine.noun,
+          ...(unread.named.length === 0 && unread.notNamed === 0 ? {} : { unread }),
         });
       }
 
@@ -3382,7 +3390,7 @@ export async function runInvestigation(
         await establishPlanningContext();
         return;
       }
-      // The words this run is grounded in are its language's: a kubectl run holds no `inspect_schema` to name.
+      // The words this run is grounded in are its language's: a command-line run holds no `inspect_schema` to name.
       const languageGrounding = runServer.grounding;
 
       /**
@@ -3452,7 +3460,7 @@ export async function runInvestigation(
         // The capture's own words send a model to `inspect_schema`, which an operations
         // run does not hold: naming a tool the run has not got is the #350 failure, and
         // this workflow is the one that reaches engines where the capture always fails.
-        // A kubectl run holds no `inspect_schema` either, so its language words the advice.
+        // A command-line run holds no `inspect_schema` either, so its language words the advice.
         messages.push({
           role: "user",
           content: operations
@@ -3501,10 +3509,6 @@ export async function runInvestigation(
     let reserveAnnounced = delivered["report-reserve"] > 0;
     // Read from the ledger for the reason the line above is: a resumed run has already heard it.
     let planBarAnnounced = delivered["plan-bar"] > 0;
-    // The usage bar, seeded the same way.
-    let usageBarAnnounced = delivered["usage-bar"] > 0;
-    /** Whether THIS turn read usage, so the usage bar is announced after the turn's results, as the plan bar is. */
-    let usageBarDue = false;
     /*
       Whether THIS turn read a plan, so the bar can be announced once the turn's results are all in.
       It cannot be announced where the plan is read: every tool call in one assistant message must
@@ -3514,6 +3518,10 @@ export async function runInvestigation(
       measurement harness read that as a transport fault and threw two whole cells away.
     */
     let planBarDue = false;
+    // A curated reading's held notice, seeded the same way: the ledger records it delivered as `usage-bar`.
+    let heldNoticeAnnounced = delivered["usage-bar"] > 0;
+    /** The held notice THIS turn earned, announced after the turn's results for the reason the plan bar is. */
+    let heldNoticeDue: string | null = null;
     /** Tool calls this run has completed on a plan-judged workflow without inspecting a plan. */
     let planlessCalls = 0;
     /** Whether a tool this run HOLDS has been called; see `remindToReport`. */
@@ -3602,14 +3610,15 @@ export async function runInvestigation(
     };
 
     /**
-     * Tells a resource-efficiency run, once, what its report is judged on, at the moment it holds a usage reading.
-     * Safe for the reasons `announcePlanBar` is. Due only on a reading that landed: a cluster with no usage metrics
-     * gave the run nothing to cite, and telling it that it holds a reading would be false.
+     * Tells a run, once, what its report is judged on, at the moment it holds the evidence of a curated reading whose
+     * language states a held notice for it (`evidence.heldNotice`): the reading of the run's own language. Safe for the
+     * reasons `announcePlanBar` is. Due only on a reading that answered rows: a refused reading gave the run nothing to
+     * cite, and telling it that it holds a reading would be false.
      */
-    const announceUsageBar = async (): Promise<void> => {
-      if (!usageBarDue || usageBarAnnounced) return;
-      usageBarAnnounced = true;
-      messages.push({ role: "user", content: notice(LANGUAGE_USAGE_BAR_NOTICE) });
+    const announceHeldNotice = async (): Promise<void> => {
+      if (heldNoticeDue === null || heldNoticeAnnounced) return;
+      heldNoticeAnnounced = true;
+      messages.push({ role: "user", content: notice(heldNoticeDue) });
       await issueGuidance("usage-bar");
     };
 
@@ -3772,13 +3781,14 @@ export async function runInvestigation(
       if (record.mode === "agent" || record.workflowType === "operations") return;
       // The engine goes IN as well as onto the event (#396 review): the reader needs it
       // to reject a block the model tagged for another engine, because stamping this
-      // connection's type onto a fence the model labelled `mysql` would file the run as
+      // connection's type onto a fence the model labelled with another engine's tag would file the run as
       // having drafted for a database it explicitly did not write for. A provider package's
       // engine is named by its own id and declared aliases, read from the served catalog's
-      // fence tags, and its unfenced draft reads under the compatibility grammar, since its
-      // record offers no legacy provider.
-      const draft = readServedPlanStatement(closing, runEngine(context));
+      // fence tags, and its unfenced draft reads under the compatibility grammar.
+      const engineRecord = runEngine(context);
+      const draft = readServedPlanStatement(closing, engineRecord);
       if (draft.kind !== "statement") return;
+      const adapter = context.statementLanguage === undefined ? undefined : languageServer(context.statementLanguage);
       await service.recordEvent(runId, {
         kind: "plan-statement-drafted",
         sql: draft.sql,
@@ -3786,21 +3796,29 @@ export async function runInvestigation(
         // written for the connection it would actually be run against.
         dialect: context.connection.type,
         // The language its editor renders it in, because the rail's answer card has none to read it from
-        // and tinted every etcd draft "unknown" (#1089): see `planStatementLanguage`.
-        language: planStatementLanguage(runEngine(context), context.capabilities),
+        // and tinted every key-value command draft "unknown" (#1089): the Monaco id the served records state for the
+        // tab type the engine's record states, as the web editor's tab renders it, so a package engine whose dialect
+        // and console are its own is tinted in its own language, never in its query language's (a console request as
+        // JSON).
+        language: servedEditorLanguageOf(engineRecord),
         // The engine's own query language goes in beside the inventory (#414): both
         // halves of this validation are SQL readers, and on an engine that speaks no SQL
         // both were wrong at once — the guard marking every correct draft as not
         // classified as a read, and the identifier check affirming an inventory it never
         // consulted. It declines to judge instead, and the rail says which check could
-        // not reach this draft rather than what it found.
+        // not reach this draft rather than what it found. Where the guard cannot read it, the
+        // engine's own request check does, where its provider package states one (#3379): the
+        // editor's reader of its statement language row, else its language's agent request rules
+        // (`planDraftRequestReader`). It runs here, on the server, and only its verdict is
+        // recorded, its sentence scrubbed of the connection's secrets. Nothing is executed.
         ...validatePlanStatement(
           draft.sql,
           planningInventory,
           context.capabilities.queryLanguage,
-          context.statementLanguage === undefined
-            ? undefined
-            : languageServer(context.statementLanguage).planDraftIdentifiers,
+          adapter?.planDraftIdentifiers,
+          planDraftRequestReader(engineRecord.statementLanguageRow, adapter?.admit, (sentence) =>
+            scrubProviderText(runTextScrub(context), sentence),
+          ),
         ),
       });
     };
@@ -4343,18 +4361,22 @@ export async function runInvestigation(
             event.kind === "context-captured" && event.snapshot !== undefined ? event.snapshot.objects : [],
           );
           const spoken = would.flatMap((shortfall) => {
-            const advice = shortfallNotice(shortfall, tableToProfile(inventory, previewClaims(call.input)), {
-              // Counted the way `compareBeforeReportNotice` counts them below: a plan is a
-              // completed step under a plan-estimate operation, not an event kind of its own.
-              plans: inspectedPlans(sofar.events),
-              readingsHeld: sofar.events.filter((event) => event.kind === "tool-completed").length,
-              readings: agentReadingsOf(record.engine),
-              // Asked of the same function `present_answer` asks, so "presentable" cannot
-              // drift between the notice and the tool it points at.
-              holdsPresentable: presentableArtifact(sofar.events) !== undefined,
-              holdsCompare: holdsTool("compare_plans"),
-              noun: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.noun,
-            });
+            const advice = shortfallNotice(
+              shortfall,
+              tableToProfile(inventory, previewClaims(call.input)),
+              {
+                // Counted the way `compareBeforeReportNotice` counts them below: a plan is a
+                // completed step under a plan-estimate operation, not an event kind of its own.
+                plans: inspectedPlans(sofar.events),
+                readingsHeld: sofar.events.filter((event) => event.kind === "tool-completed").length,
+                readings: agentReadingsOf(record.engine),
+                // Asked of the same function `present_answer` asks, so "presentable" cannot
+                // drift between the notice and the tool it points at.
+                holdsPresentable: presentableArtifact(sofar.events) !== undefined,
+                noun: serverLanguageClientPack(statementFamilyOf(record.statementLanguage)).copy.noun,
+              },
+              record.statementLanguage,
+            );
             return advice === null ? [] : [{ shortfall, advice }];
           })[0];
           if (spoken !== undefined) {
@@ -4516,15 +4538,19 @@ export async function runInvestigation(
           if (call.toolName === "inspect_plan") planBarDue = true;
           else if (++planlessCalls >= 2) planBarDue = true;
         }
-        if (call.toolName === LANGUAGE_USAGE_BAR_TOOL && holdsTool(LANGUAGE_USAGE_BAR_TOOL) && !usageBarAnnounced) {
+        const reading = declaredReadingTool(record.statementLanguage, call.toolName);
+        if (reading?.declared.heldNotice !== undefined && !heldNoticeAnnounced && heldNoticeDue === null) {
           const { record: sofar } = await service.resume(context.runId);
-          const barEvent = AGENT_EVIDENCE_TOOLS[LANGUAGE_USAGE_BAR_TOOL].event;
-          if (sofar.events.some((event) => event.kind === barEvent)) usageBarDue = true;
+          const spelling = reading.declared.evidence;
+          const holds = sofar.events.some(
+            (event) => event.kind === "declared-evidence" && event.event === spelling && event.artifact !== undefined,
+          );
+          if (holds) heldNoticeDue = reading.declared.heldNotice;
         }
       }
       // After every result this turn owes, never between two of them.
       await announcePlanBar();
-      await announceUsageBar();
+      await announceHeldNotice();
       return null;
     };
 
@@ -4594,10 +4620,10 @@ async function handleCall(input: {
   // own inventory rather than from the model's arguments, so its step identity is
   // the table and depth it names. Handled here, where the run record is in hand.
   if (call.toolName === "profile_table") return profileTable(service, context, call, known);
-  // An evidence reading reaches the cluster as a database tool does, and writes its own event beside the step.
-  if (Object.hasOwn(AGENT_EVIDENCE_TOOLS, call.toolName)) {
-    return readEvidence(service, context, call, known, call.toolName as EvidenceToolName);
-  }
+  // A curated reading the run's own language declares reaches the engine as a database tool does, and writes its
+  // declared event beside the step; read by the run's language first, so its name never resolves to another's tool.
+  const reading = declaredReadingTool(context.statementLanguage, call.toolName);
+  if (reading !== undefined) return readDeclaredReading(service, context, call, known, reading);
 
   const name = call.toolName as DatabaseToolName;
   const language = statementFamilyOf(context.statementLanguage);
@@ -4657,7 +4683,7 @@ async function handleCall(input: {
 
 /**
  * One table profiled, recorded and NOT terminal, on the arm of whichever language the run speaks
- * (`agentLanguagePack`): a SQL table's catalog-composed aggregates, or a MongoDB collection's `$group`.
+ * (`agentLanguagePack`): a SQL table's catalog-composed aggregates, or a document collection's `$group`.
  *
  * It reaches the database through `executeAgentOperation`, like every other reach, and so through the run's deadline,
  * its repair ledger, its budgets and the audit trail; and it settles a step through `runStep`, like every database
@@ -4730,44 +4756,44 @@ export async function profileTable(
 }
 
 /**
- * One evidence reading, settled as a step and recorded as the event its verdict reads.
+ * One curated reading a declared language states, settled as a step and recorded as the event its goal rule reads.
  *
  * Modelled on `profileTable`: the step settles through `service.runStep`, so a replay, a cancellation and the audit
  * trail treat it as every other reach, and the event is written inside the settled step, so a reader never sees
- * evidence whose read was not also recorded. A completed reading writes the event its tool builds from the artifact
- * and what it covered, of the kind `AGENT_EVIDENCE_TOOLS[tool].event`. A refusal writes the event its tool builds for
- * it, if any: a refusal alone cannot tell the verdict that the engine, not the run, is why the reading was never taken.
+ * evidence whose read was not also recorded. A completed reading writes its `declared-evidence` event with the artifact
+ * and the values the model wrote (`tool.completed`); a declared refusal that states an event writes it with the values
+ * and no artifact (`tool.refused`), since a refusal alone cannot tell the goal rule that the engine, not the run, is
+ * why the reading was never taken.
  *
  * The step id is derived from the PARSED arguments where they parse, so two calls that differ only in key order are
- * one step; arguments that do not parse keep their raw form and the tool answers them as invalid.
+ * one step; arguments that do not parse keep their raw form and the tool answers them as invalid, writing no event.
  */
-async function readEvidence(
+async function readDeclaredReading(
   service: AgentRunService,
   context: AgentToolContext,
   call: { readonly input: unknown },
   known: Set<string>,
-  tool: EvidenceToolName,
+  tool: DeclaredReadingTool,
 ): Promise<CallResult> {
-  const parsed = AGENT_EVIDENCE_TOOLS[tool].input.safeParse(call.input);
+  const parsed = tool.input.safeParse(call.input);
   const covered = parsed.success ? parsed.data : undefined;
-  const stepId = deriveStepId(tool, covered ?? call.input);
+  const stepId = deriveStepId(tool.name, covered ?? call.input);
   known.add(stepId);
 
-  const { operationId } = agentToolDefinition(context.statementLanguage, context.workflowType, tool);
   let modelText = "";
   const result = await service.runStep(
     context.runId,
-    { stepId, tool, ...(operationId === undefined ? {} : { operationId }) },
+    { stepId, tool: tool.name, operationId: tool.operationId },
     async () => {
-      const outcome = await AGENT_EVIDENCE_TOOLS[tool].run(context, call.input);
+      const outcome = await tool.run(context, call.input);
       modelText = outcome.modelText;
       const event =
         covered === undefined
           ? null
           : outcome.kind === "completed"
-            ? AGENT_EVIDENCE_TOOLS[tool].completed(outcome.artifact, covered)
+            ? tool.completed(outcome.artifact, covered)
             : outcome.kind === "refused"
-              ? AGENT_EVIDENCE_TOOLS[tool].refused(outcome.refusal, covered)
+              ? tool.refused(outcome.refusal, covered)
               : null;
       if (event !== null) await service.recordEvent(context.runId, event);
       return settlementOf(outcome);
@@ -4781,10 +4807,10 @@ async function readEvidence(
   if (result.kind === "replayed") {
     return {
       kind: "answered",
-      text: `This exact call was already made in this run. ${describeSettled(result.event, tool, context.connection)}`,
+      text: `This exact call was already made in this run. ${describeSettled(result.event, tool.name, context.connection)}`,
     };
   }
-  return { kind: "answered", text: indeterminateText(result.stepId, tool) };
+  return { kind: "answered", text: indeterminateText(result.stepId, tool.name) };
 }
 
 /**

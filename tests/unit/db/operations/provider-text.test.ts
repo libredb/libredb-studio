@@ -6,7 +6,6 @@
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import { SOURCE_CHARACTER_LIMIT, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import {
   AuthenticationError,
   ByteBudgetRefusal,
@@ -33,14 +32,12 @@ import {
 } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import {
   engineAuthor,
   errorRecord,
   isStudioRefusal,
   PROVIDER_TEXT_WITHHELD,
   PACKAGE_SENTENCE_WITHHELD,
-  providerAuthor,
   providerSentence,
   type ProviderWords,
   type ProviderTextScrub,
@@ -55,10 +52,6 @@ import {
   scrubMaintenanceResult,
   scrubMonitoringData,
   scrubObjectDetail,
-  scrubObjectEditOutcome,
-  scrubObjectEditPlan,
-  scrubObjectEditPreimage,
-  scrubObjectEditRefusal,
   scrubProviderText,
   scrubProviderWarnings,
   scrubSourceDocument,
@@ -69,11 +62,10 @@ import {
 } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
-import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingSingleEnginePackages, singleEngineConnection } from "../../../helpers/single-engine-fields";
 import { CONNECTION_FIELDS, SSH_TUNNEL_FIELDS, SSL_FIELDS, type FieldClass } from "@/lib/storage/secret-fields";
 import type {
   KeyScanPage,
@@ -84,12 +76,11 @@ import type {
   ObjectDetail,
   ObjectEditOutcome,
   ObjectEditPlan,
-  ObjectEditPreimage,
   ObjectEditRefusal,
   ObjectSourceDocument,
   ObjectSourcePart,
 } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
+import type { DatabaseConnection, QueryResult } from "@/lib/types";
 
 const generated = () => `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
 
@@ -133,7 +124,7 @@ const generatedJwt = () =>
 const providerPaths = () => secretPaths().filter((path) => !path.startsWith("sshTunnel."));
 const tunnelPaths = () => secretPaths().filter((path) => path.startsWith("sshTunnel."));
 
-describe("providerTextScrub", () => {
+describe("control 3.43: providerTextScrub", () => {
   test.each(providerPaths().flatMap((path) => (["profiled", "any"] as const).map((reach) => [path, reach] as const)))(
     "withholds a text holding the value of any secret-class field a provider receives: %s (%s)",
     (path, reach) => {
@@ -223,18 +214,216 @@ describe("providerTextScrub", () => {
     expect(scrubProviderText(scrub, "any text")).toBe("any text");
   });
 
+  // Elasticsearch's API key pair (#3309), its engine served by its package as boot admits it: a text holding either
+  // half is withheld, whichever classification map stores the pair as secret.
+  test("withholds a provider text holding either half of an Elasticsearch connection's API key pair", () => {
+    installServerCatalog(servingSingleEnginePackages());
+    try {
+      const connection = singleEngineConnection("elasticsearch") as unknown as DatabaseConnection &
+        Record<"apiKeyId" | "apiKeySecret", string>;
+      for (const reach of ["profiled", "any"] as const) {
+        const scrub = providerTextScrub(connection, reach);
+        for (const half of [connection.apiKeyId, connection.apiKeySecret]) {
+          expect({ reach, text: scrubProviderText(scrub, `rejected ${half}`) }).toEqual({
+            reach,
+            text: PROVIDER_TEXT_WITHHELD,
+          });
+        }
+      }
+    } finally {
+      forgetServerCatalog();
+    }
+  });
+
   test("names the connection's type", () => {
     expect(providerTextScrub(connectionWith({ type: "mysql" }), "any").type).toBe("mysql");
   });
 
-  test("matches as serverText does, case-sensitively", () => {
+  test("matches case-sensitively", () => {
     const value = `Upper${crypto.randomUUID()}`;
     const scrub = providerTextScrub(connectionWith({ password: value }), "profiled");
     expect(scrubProviderText(scrub, `rejected ${value.toLowerCase()}`)).toBe(`rejected ${value.toLowerCase()}`);
   });
 });
 
-describe("withholdProviderError", () => {
+/** The fixed hint each withheld sentence ends with: what the person changes when the credential is an ordinary word. */
+const HINT =
+  "A password that is also a word of the text, such as the user name, causes this too: choose one used nowhere else";
+
+describe("control 3.43: the withheld sentences", () => {
+  test("say what was withheld and end with the fixed hint", () => {
+    expect(PROVIDER_TEXT_WITHHELD).toBe(
+      `(Studio withheld this text because it contained a credential of this connection. ${HINT})`,
+    );
+    // An agent's reason is cut at 200 code points, so the sentence fits whole, its hint included.
+    expect([...PROVIDER_TEXT_WITHHELD].length).toBeLessThanOrEqual(200);
+    expect(withheldErrorMessage("ConnectionError")).toBe(
+      `(Studio withheld the text of this ConnectionError because it contained a credential of this connection. ${HINT})`,
+    );
+  });
+
+  // A credential that is also a word of the text is withheld whole like any other, never masked in place: a mask
+  // leaves the rest of the text, which shows the secret where it is a word the server writes anyway, and the copies
+  // a mask cannot find (another case, a truncated or doubled or hex or form-encoded or split copy) beside the mark.
+  const strong = () => `S3${crypto.randomUUID().slice(0, 8)}Pass!`;
+  const cases: [string, () => { secret: string; text: string; replaced?: string }][] = [
+    [
+      "a password equal to the user name",
+      () => ({ secret: "postgres", text: 'password authentication failed for user "postgres"' }),
+    ],
+    ["the password password", () => ({ secret: "password", text: 'password authentication failed for user "app"' })],
+    ["a password inside a word", () => ({ secret: "auth", text: 'password authentication failed for user "app"' })],
+    // The class name holds the base64 form "E" of the password "a", so the sentence names no class.
+    [
+      "a one-character password",
+      () => ({ secret: "a", text: 'password authentication failed for user "app"', replaced: "error" }),
+    ],
+    ["a two-character password", () => ({ secret: "en", text: 'password authentication failed for user "app"' })],
+    ["a password equal to the database name", () => ({ secret: "orders", text: 'database "orders" does not exist' })],
+    [
+      "a copy in another case",
+      () => {
+        const secret = strong();
+        return { secret, text: `bad login ${secret} (normalized: ${secret.toLowerCase()})` };
+      },
+    ],
+    [
+      "a truncated copy",
+      () => {
+        const secret = strong();
+        return { secret, text: `dsn=u:${secret}@h; parsed token "${secret.slice(0, 7)}..."` };
+      },
+    ],
+    [
+      "a copy with its quote doubled",
+      () => {
+        const secret = `it's${crypto.randomUUID().slice(0, 6)}`;
+        return { secret, text: `login ${secret} failed near '${secret.replaceAll("'", "''")}'` };
+      },
+    ],
+    [
+      "a hex copy",
+      () => {
+        const secret = strong();
+        return { secret, text: `auth ${secret} raw=${Buffer.from(secret, "utf8").toString("hex")}` };
+      },
+    ],
+    [
+      "a form-encoded copy",
+      () => {
+        const secret = `a b&c=${crypto.randomUUID().slice(0, 4)}!9`;
+        return {
+          secret,
+          text: `pw ${encodeURIComponent(secret)} body=${new URLSearchParams({ pw: secret }).toString()}`,
+        };
+      },
+    ],
+    [
+      "a copy split by a line feed",
+      () => {
+        const secret = strong();
+        return { secret, text: `got ${secret}\nwire: ${secret.slice(0, 6)}\n${secret.slice(6)}` };
+      },
+    ],
+    ["overlapping copies", () => ({ secret: "abab9", text: "value abab9ab9 rejected" })],
+    ["longer overlapping copies", () => ({ secret: "xY7!xY7!q", text: "value xY7!xY7!xY7!q rejected" })],
+    [
+      "a word of a server's template",
+      () => ({ secret: "pg_hba.conf", text: 'no pg_hba.conf entry for host "10.0.0.1"' }),
+    ],
+    [
+      "a token of a server's version",
+      () => ({ secret: "x86_64-pc-linux-gnu", text: "PostgreSQL 16.2 on x86_64-pc-linux-gnu" }),
+    ],
+    [
+      "an echoed connection string",
+      () => {
+        const secret = strong();
+        return { secret, text: `could not parse "postgres://app:${secret}@db:5432/x"` };
+      },
+    ],
+    [
+      "an echoed JSON body",
+      () => {
+        const secret = strong();
+        return { secret, text: JSON.stringify({ password: secret, error: "denied" }) };
+      },
+    ],
+    [
+      "a doubled quote in a longer password",
+      () => ({ secret: "it's9Xq7", text: "login it's9Xq7 failed near 'it''s9Xq7'" }),
+    ],
+  ];
+
+  test.each(cases)("withhold a text holding %s whole, as a text and as an error", (_label, make) => {
+    const { secret, text, replaced = "ConnectionError" } = make();
+    const scrub = providerTextScrub(connectionWith({ password: secret }), "any");
+    expect(scrubProviderText(scrub, text)).toBe(PROVIDER_TEXT_WITHHELD);
+    const withheld = withheldProviderError(scrub, new ConnectionError(text, "postgres"));
+    expect(withheld?.message).toBe(withheldErrorMessage(replaced));
+    expect(withheld?.message).not.toContain("***");
+  });
+
+  // The hint holds ordinary words, so a password such as "password" occurs in a withheld sentence itself. A second
+  // pass over an error core withheld keeps it, class name included; a text is read only as text, so the error's
+  // sentence read as a text is withheld again and loses its class name, and nothing of the credential is shown.
+  describe("a second pass", () => {
+    const scrub = providerTextScrub(connectionWith({ password: "password" }), "any");
+    const first = () => {
+      const withheld = withheldProviderError(scrub, new ConnectionError('password "password" refused', "postgres"));
+      if (withheld === null) throw new Error("the first pass withheld nothing");
+      return withheld;
+    };
+
+    test("keeps an already withheld error and its class name", () => {
+      const withheld = first();
+      expect(withheld.message).toBe(withheldErrorMessage("ConnectionError"));
+      expect(withheldProviderError(scrub, withheld)).toBeNull();
+      expect(withholdProviderError(scrub, withholdProviderError(scrub, withheld))).toBe(withheld);
+    });
+
+    test("reads a withheld sentence as a text only: the error's sentence is withheld again, the fixed one stays", () => {
+      expect(scrubProviderText(scrub, first().message)).toBe(PROVIDER_TEXT_WITHHELD);
+      expect(scrubProviderText(scrub, PROVIDER_TEXT_WITHHELD)).toBe(PROVIDER_TEXT_WITHHELD);
+    });
+
+    test("withholds again a withheld error that core did not build as it builds one", () => {
+      const named = withheldErrorMessage("ConnectionError");
+      const unrecorded = new ProviderTextWithheldError(named, "postgres");
+      expect(withheldProviderError(scrub, unrecorded)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
+      const otherMessage = new ProviderTextWithheldError(`${named} password`, "postgres", "ConnectionError");
+      expect(withheldProviderError(scrub, otherMessage)).not.toBeNull();
+      const coded = first();
+      coded.sqlstate = "28P01";
+      expect(withheldProviderError(scrub, coded)).not.toBeNull();
+      const engineCoded = first();
+      engineCoded.engineCode = "1045";
+      expect(withheldProviderError(scrub, engineCoded)).not.toBeNull();
+    });
+
+    test("withholds again a withheld error whose recorded class holds a form of this scrub's credential", () => {
+      const secret = `Pw${crypto.randomUUID().replaceAll("-", "")}`;
+      const holding = providerTextScrub(connectionWith({ password: secret }), "any");
+      const recorded = new ProviderTextWithheldError(withheldErrorMessage(secret), "postgres", secret);
+      expect(withheldProviderError(holding, recorded)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
+    });
+
+    test("withholds a sentence of that shape whose class holds a form", () => {
+      const secret = `Pw${crypto.randomUUID().replaceAll("-", "")}`;
+      const holding = providerTextScrub(connectionWith({ password: secret }), "any");
+      expect(scrubProviderText(holding, withheldErrorMessage(secret))).toBe(PROVIDER_TEXT_WITHHELD);
+      const other = new ProviderTextWithheldError(withheldErrorMessage(secret), "postgres");
+      expect(withheldProviderError(holding, other)?.message).toBe(withheldErrorMessage("ProviderTextWithheldError"));
+    });
+
+    test("withholds a sentence of that shape where a form spans its class and the fixed words", () => {
+      const holding = providerTextScrub(connectionWith({ password: "Xq7 because it" }), "any");
+      expect(scrubProviderText(holding, withheldErrorMessage("Xq7"))).toBe(PROVIDER_TEXT_WITHHELD);
+    });
+  });
+});
+
+describe("control 3.43: withholdProviderError", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "profiled");
 
@@ -295,7 +484,7 @@ describe("withholdProviderError", () => {
     ["a thrown string", `failed for ${password}`, "thrown string"],
   ] as const)("names the class of %s it replaced, which is code and not provider text", (_label, error, replaced) => {
     expect((withholdProviderError(scrub, error) as Error).message).toBe(
-      `(Studio withheld the text of this ${replaced} because it contained a credential of this connection)`,
+      `(Studio withheld the text of this ${replaced} because it contained a credential of this connection. ${HINT})`,
     );
     expect(withheldErrorMessage(replaced)).toBe((withholdProviderError(scrub, error) as Error).message);
   });
@@ -304,7 +493,7 @@ describe("withholdProviderError", () => {
     const error = new Error("failed");
     error.name = `Error ${password}`;
     expect((withholdProviderError(scrub, error) as Error).message).toBe(
-      "(Studio withheld the text of this error because it contained a credential of this connection)",
+      `(Studio withheld the text of this error because it contained a credential of this connection. ${HINT})`,
     );
   });
 
@@ -323,7 +512,7 @@ describe("withholdProviderError", () => {
   });
 });
 
-describe("withheldProviderError", () => {
+describe("control 3.43: withheldProviderError", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "any");
 
@@ -376,7 +565,7 @@ describe("withheldProviderError", () => {
   });
 });
 
-describe("scrubProviderWarnings and withScrubbedWarnings", () => {
+describe("control 3.43: scrubProviderWarnings and withScrubbedWarnings", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "profiled");
 
@@ -416,7 +605,7 @@ describe("scrubProviderWarnings and withScrubbedWarnings", () => {
 /** The words of a record that grants an engine its own words through `scrub`, on a test route. */
 const scrubbed = (scrub: ProviderTextScrub): ProviderWords => ({ scrub, ownWords: "scrubbed", route: "provider-text" });
 
-describe("the object read sentences", () => {
+describe("control 3.43: the object read sentences", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "any");
 
@@ -690,7 +879,7 @@ describe("the object read sentences", () => {
   });
 });
 
-describe("the success sentences of a provider's answers", () => {
+describe("control 3.43: the success sentences of a provider's answers", () => {
   const password = generated();
   const scrub = providerTextScrub(connectionWith({ password }), "any");
 
@@ -817,8 +1006,7 @@ describe("the success sentences of a provider's answers", () => {
     expect(Object.keys(answered).sort()).toEqual(["facts", "summary"]);
   });
 
-  test("a maintenance run's message and a preview's summary, refusal and note are scrubbed where the record grants its words and Studio's sentence where it does not, logged once, and every legacy record grants its words scrubbed", () => {
-    for (const [id, engine] of LEGACY_ENGINES) expect([id, engine.grants.ownWords]).toEqual([id, "scrubbed"]);
+  test("a maintenance run's message and a preview's summary, refusal and note are scrubbed where the record grants its words and Studio's sentence where it does not, logged once", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
       const own = `the engine vacuumed ${generated()}`;
@@ -964,7 +1152,7 @@ describe("the success sentences of a provider's answers", () => {
     ...fields,
   });
 
-  test("scrubObjectEditRefusal withholds a sentence, code or hint that holds the connection's credential and keeps the class and the position", () => {
+  test("a package's edit refusal under a scrubbed words grant withholds a sentence, code or hint that holds the connection's credential and keeps the class and the position", () => {
     const refusal: ObjectEditRefusal = {
       refusal: "privilege",
       sentence: `must be owner of ${password}`,
@@ -972,7 +1160,7 @@ describe("the success sentences of a provider's answers", () => {
       hint: `Use DROP FUNCTION ${password} first.`,
       at: { within: "user", line: 3, column: 7 },
     };
-    expect(scrubObjectEditRefusal(scrub, refusal)).toEqual({
+    expect(readObjectEditRefusal(scrubbed(scrub), refusal)).toEqual({
       refusal: "privilege",
       sentence: PROVIDER_TEXT_WITHHELD,
       code: PROVIDER_TEXT_WITHHELD,
@@ -984,23 +1172,23 @@ describe("the success sentences of a provider's answers", () => {
       sentence: "syntax error at end of input",
       at: { within: "none" },
     };
-    const answered = scrubObjectEditRefusal(scrub, bare);
+    const answered = readObjectEditRefusal(scrubbed(scrub), bare);
     expect(answered).toEqual(bare);
     expect(Object.keys(answered).sort()).toEqual(["at", "refusal", "sentence"]);
   });
 
-  test("scrubObjectEditPlan withholds an unavailable revision's reason and answers any other plan as given", () => {
+  test("a package's edit plan under a scrubbed words grant withholds an unavailable revision's reason and answers any other plan as given", () => {
     const unavailable = editPlan({
       revision: { check: "unavailable", reason: `pg_proc is not readable by ${password}` },
     });
-    expect(scrubObjectEditPlan(scrub, unavailable)).toEqual({
+    expect(readObjectEditPlan(scrubbed(scrub), unavailable)).toEqual({
       ...unavailable,
       revision: { check: "unavailable", reason: PROVIDER_TEXT_WITHHELD },
     });
     const clean = editPlan({ revision: { check: "unavailable", reason: "pg_proc is not readable" } });
-    expect(scrubObjectEditPlan(scrub, clean)).toEqual(clean);
+    expect(readObjectEditPlan(scrubbed(scrub), clean)).toEqual(clean);
     const guarded = editPlan();
-    expect(scrubObjectEditPlan(scrub, guarded)).toBe(guarded);
+    expect(readObjectEditPlan(scrubbed(scrub), guarded)).toBe(guarded);
   });
 
   test("a package's edit refusal, plan and outcome sentences are read under the record's words grant", () => {
@@ -1029,12 +1217,14 @@ describe("the success sentences of a provider's answers", () => {
     ];
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
-      // Granted: through core's scrub, as a legacy record's are answered, the code included.
-      expect(readObjectEditRefusal(scrubbed(scrub), refusal)).toEqual(scrubObjectEditRefusal(scrub, refusal));
-      expect(readObjectEditPlan(scrubbed(scrub), unavailable)).toEqual(scrubObjectEditPlan(scrub, unavailable));
-      expect(outcomes.map((outcome) => readObjectEditOutcome(scrubbed(scrub), outcome))).toEqual(
-        outcomes.map((outcome) => scrubObjectEditOutcome(scrub, outcome)),
-      );
+      // Granted: through core's scrub, the code included, so only the hint that holds the credential is withheld.
+      const granted: ObjectEditRefusal = { ...refusal, hint: PROVIDER_TEXT_WITHHELD };
+      expect(readObjectEditRefusal(scrubbed(scrub), refusal)).toEqual(granted);
+      expect(readObjectEditPlan(scrubbed(scrub), unavailable)).toEqual(unavailable);
+      expect(outcomes.map((outcome) => readObjectEditOutcome(scrubbed(scrub), outcome))).toEqual([
+        { outcome: "refused", refusal: granted, duration: 1 },
+        ...outcomes.slice(1),
+      ]);
       expect(warn).not.toHaveBeenCalled();
 
       // Code-only: each sentence is Studio's and each engine code is left out, every one logged once through core's
@@ -1097,21 +1287,7 @@ describe("the success sentences of a provider's answers", () => {
     }
   });
 
-  test("scrubObjectEditPreimage withholds a truncation reason and keeps the text", () => {
-    const preimage: ObjectEditPreimage = {
-      text: "CREATE FUNCTION f() RETURNS integer",
-      language: "pgsql",
-      truncated: { limit: 1000, reason: `cut for ${password}` },
-    };
-    expect(scrubObjectEditPreimage(scrub, preimage)).toEqual({
-      ...preimage,
-      truncated: { limit: 1000, reason: PROVIDER_TEXT_WITHHELD },
-    });
-    const whole: ObjectEditPreimage = { text: "CREATE FUNCTION f() RETURNS integer", language: "pgsql" };
-    expect(scrubObjectEditPreimage(scrub, whole)).toBe(whole);
-  });
-
-  test("scrubObjectEditOutcome withholds every sentence and engine code of each outcome arm that holds the connection's credential, and keeps what was written and lost", () => {
+  test("a package's edit outcome under a scrubbed words grant withholds every sentence and engine code of each outcome arm that holds the connection's credential, and keeps what was written and lost", () => {
     const lost = [
       { loses: "replaces-whole-container", fact: { source: "FUNCTION LIST", observed: "order_tax" } },
     ] as const;
@@ -1205,7 +1381,7 @@ describe("the success sentences of a provider's answers", () => {
         { outcome: "applied-elsewhere", undone: false, wrote: password, duration: 10 },
       ],
     ];
-    for (const [given, answered] of arms) expect(scrubObjectEditOutcome(scrub, given)).toEqual(answered);
+    for (const [given, answered] of arms) expect(readObjectEditOutcome(scrubbed(scrub), given)).toEqual(answered);
 
     const changedWhole: ObjectEditOutcome = {
       outcome: "conflict",
@@ -1213,14 +1389,14 @@ describe("the success sentences of a provider's answers", () => {
       current: { text: "SELECT 2", language: "pgsql" },
       duration: 1,
     };
-    expect(scrubObjectEditOutcome(scrub, changedWhole)).toBe(changedWhole);
+    expect(readObjectEditOutcome(scrubbed(scrub), changedWhole)).toBe(changedWhole);
     const concurrentBare: ObjectEditOutcome = {
       outcome: "conflict",
       conflict: "engine-refused-concurrent",
       sentence: "tuple concurrently updated",
       duration: 1,
     };
-    const concurrentAnswered = scrubObjectEditOutcome(scrub, concurrentBare);
+    const concurrentAnswered = readObjectEditOutcome(scrubbed(scrub), concurrentBare);
     expect(concurrentAnswered).toEqual(concurrentBare);
     expect("code" in concurrentAnswered).toBe(false);
     const guarded: ObjectEditOutcome = {
@@ -1228,7 +1404,7 @@ describe("the success sentences of a provider's answers", () => {
       revision: { check: "guarded", token: password, basis: password, scope: "server" },
       duration: 1,
     };
-    expect(scrubObjectEditOutcome(scrub, guarded)).toBe(guarded);
+    expect(readObjectEditOutcome(scrubbed(scrub), guarded)).toBe(guarded);
   });
 
   test("recordedProviderCode keeps a clean code and records none for a code that holds the connection's credential", () => {
@@ -1271,18 +1447,16 @@ describe("the success sentences of a provider's answers", () => {
       revision: { check: "compared", token: password, basis: password, scope: "connection" },
       consequences: [{ loses: "destroys-comment", fact: { source: password, observed: password } }],
     });
-    expect(scrubObjectEditPlan(scrub, plan)).toEqual(plan);
-    const preimage: ObjectEditPreimage = { text: password, language: "pgsql", truncated: { limit: 1, reason: "cut" } };
-    expect(scrubObjectEditPreimage(scrub, preimage)).toEqual(preimage);
+    expect(readObjectEditPlan(scrubbed(scrub), plan)).toEqual(plan);
     const changed: ObjectEditOutcome = {
       outcome: "conflict",
       conflict: "object-changed",
       current: { text: password, language: "pgsql" },
       duration: 1,
     };
-    expect(scrubObjectEditOutcome(scrub, changed)).toEqual(changed);
+    expect(readObjectEditOutcome(scrubbed(scrub), changed)).toEqual(changed);
     const elsewhere: ObjectEditOutcome = { outcome: "applied-elsewhere", undone: true, wrote: password, duration: 1 };
-    expect(scrubObjectEditOutcome(scrub, elsewhere)).toEqual(elsewhere);
+    expect(readObjectEditOutcome(scrubbed(scrub), elsewhere)).toEqual(elsewhere);
   });
 
   test("an answer none of whose sentences holds a form answers deep-equal to the answer given, and the answer given is not changed", () => {
@@ -1314,11 +1488,6 @@ describe("the success sentences of a provider's answers", () => {
       at: { within: "none" },
     };
     const plan = editPlan({ revision: { check: "unavailable", reason: `unreadable for ${password}` } });
-    const preimage: ObjectEditPreimage = {
-      text: "SELECT 1",
-      language: "pgsql",
-      truncated: { limit: 8, reason: `cut for ${password}` },
-    };
     const outcomes: ObjectEditOutcome[] = [
       { outcome: "refused", refusal, duration: 1 },
       {
@@ -1337,53 +1506,30 @@ describe("the success sentences of a provider's answers", () => {
       { outcome: "interrupted", committed: "unknown", sentence: `lost ${password}`, duration: 1 },
       { outcome: "applied", revision: { check: "unavailable", reason: `unreadable ${password}` }, duration: 1 },
     ];
-    const before = structuredClone({ data, result, preview, page, refusal, plan, preimage, outcomes });
+    const before = structuredClone({ data, result, preview, page, refusal, plan, outcomes });
     scrubMonitoringData(scrubbed(scrub), data);
     scrubMaintenanceResult(scrubbed(scrub), result);
     scrubMaintenancePreview(scrubbed(scrub), preview);
     scrubKeyScanPage(scrubbed(scrub), page);
-    scrubObjectEditRefusal(scrub, refusal);
-    scrubObjectEditPlan(scrub, plan);
-    scrubObjectEditPreimage(scrub, preimage);
-    for (const outcome of outcomes) scrubObjectEditOutcome(scrub, outcome);
-    expect({ data, result, preview, page, refusal, plan, preimage, outcomes }).toEqual(before);
+    readObjectEditRefusal(scrubbed(scrub), refusal);
+    readObjectEditPlan(scrubbed(scrub), plan);
+    for (const outcome of outcomes) readObjectEditOutcome(scrubbed(scrub), outcome);
+    expect({ data, result, preview, page, refusal, plan, outcomes }).toEqual(before);
 
     const clean = providerTextScrub(connectionWith({ password: generated() }), "any");
     expect(scrubMonitoringData(scrubbed(clean), data)).toEqual(data);
     expect(scrubMaintenanceResult(scrubbed(clean), result)).toEqual(result);
     expect(scrubMaintenancePreview(scrubbed(clean), preview)).toEqual(preview);
     expect(scrubKeyScanPage(scrubbed(clean), page)).toEqual(page);
-    expect(scrubObjectEditRefusal(clean, refusal)).toEqual(refusal);
-    expect(scrubObjectEditPlan(clean, plan)).toEqual(plan);
-    expect(scrubObjectEditPreimage(clean, preimage)).toEqual(preimage);
-    for (const outcome of outcomes) expect(scrubObjectEditOutcome(clean, outcome)).toEqual(outcome);
+    expect(readObjectEditRefusal(scrubbed(clean), refusal)).toEqual(refusal);
+    expect(readObjectEditPlan(scrubbed(clean), plan)).toEqual(plan);
+    for (const outcome of outcomes) expect(readObjectEditOutcome(scrubbed(clean), outcome)).toEqual(outcome);
     expect(recordedProviderCode(clean, refusal.code)).toBe(refusal.code);
   });
 });
 
-describe("providerAuthor", () => {
-  test("names the PostgreSQL provider as bundled with Studio", () => {
-    expect(providerAuthor("postgres")).toBe("PostgreSQL provider, bundled with Studio");
-  });
-
-  test("names every engine by its form label", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(providerAuthor(type)).toBe(`${CONNECTION_FORM[type].label} provider, bundled with Studio`);
-    }
-  });
-
-  test("refuses by name a type that names no engine this build bundles", () => {
-    // A package engine's id: the type of a connection the legacy factory never builds.
-    const type = "acmeauthor" as DatabaseType;
-
-    expect(refusalThrownBy(() => providerAuthor(type))).toEqual(refusalOf(type));
-  });
-});
-
-describe("engineAuthor", () => {
-  test("names a legacy engine as providerAuthor does and a package's engine by its display name and its package", () => {
-    for (const type of SHIPPED_DATABASE_TYPES)
-      expect(engineAuthor(servedEngineRecord(type))).toBe(providerAuthor(type));
+describe("control 3.43: engineAuthor", () => {
+  test("names a package's engine by its display name and its package", () => {
     const catalog = composeServerCatalog(
       [admittedFor("acme-author", admittedManifest("acmeauthor"), { version: "2.3.4" })],
       [],
@@ -1395,7 +1541,7 @@ describe("engineAuthor", () => {
   });
 });
 
-describe("isStudioRefusal", () => {
+describe("control 3.43: isStudioRefusal", () => {
   test("is true for the two classes only core constructs", () => {
     expect(isStudioRefusal(new ReadAllowanceExceededError("too many reads", "postgres"))).toBe(true);
     expect(isStudioRefusal(new StudioProfileRefusal("refused", "AGENT_CREDENTIAL_REQUIRED"))).toBe(true);
@@ -1456,7 +1602,7 @@ describe("isStudioRefusal", () => {
   });
 });
 
-describe("the error record", () => {
+describe("control 3.43: the error record", () => {
   /** A five-character credential shaped as a SQLSTATE: upper-case hex with a digit, generated at run time. */
   const sqlstateShaped = () =>
     `${Math.floor(Math.random() * 10)}${crypto.randomUUID().replace(/-/g, "").slice(0, 4)}`.toUpperCase();

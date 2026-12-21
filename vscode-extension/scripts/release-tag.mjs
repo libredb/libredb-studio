@@ -1,4 +1,4 @@
-// The release workflow's tag guard (docs/DISTRIBUTION.md, "VS Code extension (Marketplace)"): a pushed
+// The release workflow's tag guard (vscode-extension/RELEASING.md, "The release workflow"): a pushed
 // vscode-extension-<version> tag releases the extension only when <version> is vscode-extension/package.json's version.
 // The workflow checks separately that the tag's commit is on main.
 

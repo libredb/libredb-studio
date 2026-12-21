@@ -4,18 +4,16 @@ machine, behind an automatically provisioned HTTPS endpoint, in about five minut
 
 <h3>What you get</h3>
 <ul>
-<li><strong>One workspace for forty-two engines</strong> - PostgreSQL, MySQL/MariaDB/TiDB, Microsoft SQL Server
-      (including Azure SQL), Oracle, Db2 LUW, SQLite, libSQL/Turso, DuckDB, MongoDB/FerretDB, Redis, Couchbase, Firestore,
-      ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, Databend, BigQuery, Snowflake, Apache Spark, Apache Cassandra, Prometheus,
-      InfluxDB (InfluxQL), InfluxDB 3 (SQL), Apache Kafka, etcd, Neo4j, Milvus, Qdrant, Weaviate, Oxia, S3-compatible object storage, Kubernetes, MQTT, RabbitMQ, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B.</li>
+  <li><strong>One workspace for many engines</strong> - PostgreSQL, MySQL/MariaDB/TiDB, Microsoft SQL Server
+      (including Azure SQL), Oracle, MongoDB, Redis, ClickHouse and many more; every engine is listed in
+      <a href="https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md">the provider list</a>.</li>
   <li><strong>A real editor</strong> - Monaco-based SQL editing with schema-aware autocomplete,
       formatting, query history and virtualized result grids that stay fast on large result sets.</li>
   <li><strong>Optional, read-only AI</strong> - an agent that investigates a question you state and
-      cites the result each claim came from, executing statements on PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino only,
+      cites the result each claim came from, executing statements only on the engines whose provider grants it,
       under the read-only boundary documented for each engine; on every other engine it drafts a statement and you
       run it. One-click plain-English explanation of a query is offered on the engines that return an
-      <code>EXPLAIN</code> plan - PostgreSQL, MySQL, SQLite, libSQL, DuckDB, Couchbase, ClickHouse,
-      Apache Druid, Trino, Databend, BigQuery, Snowflake and Apache Spark. You supply your own model provider key; the whole surface is off until you do, and
+      <code>EXPLAIN</code> plan. You supply your own model provider key; the whole surface is off until you do, and
       no query data is sent anywhere you have not configured.</li>
   <li><strong>Schema and operations tooling</strong> - ERD diagrams, data profiling, EXPLAIN plans,
       slow-query and session views, and code generation.</li>

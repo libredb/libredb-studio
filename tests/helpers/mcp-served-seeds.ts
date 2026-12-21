@@ -7,8 +7,6 @@
  */
 import { join } from "node:path";
 import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
-import { TEST_TOKEN } from "./kubernetes-connection";
 import type { SeedEntry } from "./mcp-fixtures";
 
 const HOST = "127.0.0.1";
@@ -18,7 +16,7 @@ const READ_KEY = ["AKID", "READ", "STANDIN"].join("");
 
 type SeedFields = Omit<SeedEntry, "id" | "type">;
 
-function servedSeedFields(dir: string): Partial<Record<DatabaseType, SeedFields>> {
+function servedSeedFields(dir: string): Partial<Record<string, SeedFields>> {
   return {
     postgres: { host: HOST, port: 5432, database: "shop" },
     sqlite: { database: join(dir, "served.db") },
@@ -34,7 +32,7 @@ function servedSeedFields(dir: string): Partial<Record<DatabaseType, SeedFields>
     db2: { host: HOST, port: 50000, database: "SAMPLE" },
     cassandra: { host: HOST, port: 9042, database: "shop" },
     couchbase: { host: HOST, port: 8091, database: "travel" },
-    kubernetes: { host: "api.example", port: 6443, database: "shop", password: TEST_TOKEN },
+    kubernetes: { host: "api.example", port: 6443, database: "shop", password: STAND_IN },
     mongodb: { host: HOST, port: 27017, database: "app" },
     libredb: { database: join(dir, "served.libredb") },
     weaviate: { host: HOST, port: 8080 },

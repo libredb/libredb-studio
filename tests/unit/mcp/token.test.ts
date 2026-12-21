@@ -1,5 +1,5 @@
 /**
- * The scoped MCP token (#246), in the shape of src/lib/agent/drive-token.ts: a key derived from
+ * The scoped MCP token (#246): a key derived from
  * JWT_SECRET under its own configured label, so a session never verifies as one and one never
  * verifies as a session; the owner's role, a lifetime and the canonical URL inside; and one closed
  * failure reason, which the audit line carries and the caller never sees.
@@ -18,7 +18,6 @@ mock.module("next/headers", () => ({
 
 const { getSession, signJWT, verifyJWT } = await import("@/lib/auth");
 const { AuthConfigError } = await import("@/lib/auth-errors");
-const { mintAgentDriveToken, verifyAgentDriveToken } = await import("@/lib/agent/drive-token");
 const { McpConfigError } = await import("@/lib/mcp/config");
 const {
   MCP_TOKEN_INVALID_MESSAGE,
@@ -59,6 +58,8 @@ interface Forged {
   readonly alg?: "HS256" | "HS512";
   readonly sv?: unknown;
   readonly claimRoles?: unknown;
+  readonly idpSubject?: unknown;
+  readonly idpIssuer?: unknown;
 }
 
 async function forge(change: Forged = {}): Promise<string> {
@@ -69,6 +70,8 @@ async function forge(change: Forged = {}): Promise<string> {
     scope: change.scope ?? MCP_TOKEN_SCOPE,
     ...(change.sv === undefined ? {} : { sv: change.sv }),
     ...(change.claimRoles === undefined ? {} : { claimRoles: change.claimRoles }),
+    ...(change.idpSubject === undefined ? {} : { idpSubject: change.idpSubject }),
+    ...(change.idpIssuer === undefined ? {} : { idpIssuer: change.idpIssuer }),
   })
     .setProtectedHeader(typ === null ? { alg } : { alg, typ })
     .setSubject(change.sub ?? "alice")
@@ -154,11 +157,6 @@ describe("verification", () => {
     // The control: the same cookie store hands getSession a real session.
     cookieStore["auth-token"] = { value: await signJWT({ username: "alice", role: "admin" }) };
     expect(await getSession()).toMatchObject({ username: "alice", role: "admin" });
-  });
-
-  test("refuses a drive token, and a drive verifier refuses an MCP token", async () => {
-    await expectRefused(await mintAgentDriveToken("arun_0123456789abcdef"));
-    expect(await verifyAgentDriveToken(await mintTestToken())).toBeNull();
   });
 
   test("refuses a token past its exp", async () => {
@@ -253,6 +251,24 @@ describe("the SDK token verifier", () => {
       role: "user",
       claimRoles: ["team-billing", "team-dev"],
     });
+  });
+
+  test("carries the owner's provider subject and issuer from mint to AuthInfo, beside the display name", async () => {
+    const identity = { idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
+    const token = await mintTestToken({ username: "chef", role: "user", ...identity });
+    expect(decodeJwt(token)).toMatchObject({ sub: "chef", ...identity });
+    expect((await mcpTokenVerifier.verifyAccessToken(token)).extra).toEqual({
+      username: "chef",
+      role: "user",
+      ...identity,
+    });
+  });
+
+  test("refuses a token that carries half an identity, or one that is not text", async () => {
+    await expectRefused(await forge({ idpSubject: "s-1" }));
+    await expectRefused(await forge({ idpIssuer: "https://idp.example.test" }));
+    await expectRefused(await forge({ idpSubject: "", idpIssuer: "https://idp.example.test" }));
+    await expectRefused(await forge({ idpSubject: 1, idpIssuer: "https://idp.example.test" }));
   });
 
   test("refuses a token with malformed claimRoles", async () => {

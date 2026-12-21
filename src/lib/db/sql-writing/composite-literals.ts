@@ -2,9 +2,11 @@
  * The SQL INSERT export's writer of an engine's composite cells from the forms its declaration states
  * (`sqlWriting.export.compositeLiterals`, the SDK's `CompositeLiterals`): its array, map and row containers, each
  * recognised by its declared type and written with the text the forms state, and the element types whose number is
- * written bare. An engine whose forms are stated has a null `typedLiteral` (the manifest validator holds the two apart),
- * so `optionalHooksOf` in ./index binds this writer as the row's typed literal, and the export path reads it as it reads
- * any engine's. Engine-neutral: no engine's container name, text or type is written here, every one is the forms'.
+ * written bare. `optionalHooksOf` in ./index binds this writer as the row's typed literal, and the export path reads it
+ * as it reads any engine's. Where the engine's package also names a typed literal of its own beside the forms, which
+ * only Studio's server calls, that typed literal is asked first for the cell and for each element inside a container,
+ * whatever its type, and the forms write a container it answers none for. Engine-neutral: no engine's container name,
+ * text or type is written here, every one is the forms'.
  */
 import type { CompositeLiterals } from "@libredb/provider-sdk/manifest";
 import type { NonFiniteWord } from "@/lib/non-finite";
@@ -37,6 +39,8 @@ interface CompositeContext {
   readonly nonFinite: Readonly<Record<NonFiniteWord, string>>;
   readonly numberType: RegExp;
   readonly scalar: ScalarLiteral;
+  /** The package's own typed literal stated beside the forms, asked first for every element; undefined where none. */
+  readonly typed: TypedWriter | undefined;
 }
 
 /** An array declared by suffix: its element type before a final `[]` or `[<digits>]`. */
@@ -171,12 +175,15 @@ function containerText(cell: unknown, container: Container, context: CompositeCo
 }
 
 /**
- * One value inside a container, by its declared type read through the vocabulary's numeric wrapper: NULL for null, a
- * container as its form, a non-finite in a float element as the engine's non-finite literal, a number or numeric text
- * in a `numberType` element bare, and anything else as the generic writer writes it.
+ * One value inside a container, by its declared type read through the vocabulary's numeric wrapper: NULL for null, the
+ * typed literal stated beside the forms where it answers one, a container as its form, a non-finite in a float element
+ * as the engine's non-finite literal, a number or numeric text in a `numberType` element bare, and anything else as the
+ * generic writer writes it.
  */
 function elementText(value: unknown, declared: string, context: CompositeContext): string {
   if (value === null || value === undefined) return "NULL";
+  const typed = context.typed?.(value, declared, context.scalar);
+  if (typed !== undefined) return typed;
   const container = containerOf(declared, context);
   if (container !== undefined) return containerText(value, container, context);
   const type = unwrappedNumericType(declared, context.vocabulary.numericWrapper).trim();
@@ -188,26 +195,32 @@ function elementText(value: unknown, declared: string, context: CompositeContext
 
 /**
  * The typed literal writer of an engine whose declaration states `forms`, reading its compiled type `vocabulary` and
- * its `nonFinite` literals: a cell of a column whose declared type is one of the stated containers is written by its
- * form; a non-finite in a column that is a float under the vocabulary's numeric wrapper is the engine's non-finite
- * literal, as an element of that type is, where the generic writer reads the declared type unwrapped and quotes the
- * word; and every other cell is left to the generic writer, a cell that is not an object or is binary included.
+ * its `nonFinite` literals: where `typed`, the package's own typed literal stated beside the forms, answers a cell, its
+ * answer, and it is asked again for each element inside a container; else a cell of a column whose declared type is
+ * one of the stated containers is written by its form; a non-finite in a column that is a float under the vocabulary's
+ * numeric wrapper is the engine's non-finite literal, as an element of that type is, where the generic writer reads the
+ * declared type unwrapped and quotes the word; and every other cell is left to the generic writer, a cell that is not
+ * an object or is binary included.
  *
- * @throws {UnwritableValue} Naming the container's kind, for a cell that does not have its container's shape.
+ * @throws {UnwritableValue} Naming the container's kind, for a cell that does not have its container's shape, or with
+ * the sentence `typed` answers for a value it cannot write.
  */
 export function compositeLiteralWriter(
   forms: CompositeLiterals,
   vocabulary: ExportTypeVocabulary,
   nonFinite: Readonly<Record<NonFiniteWord, string>>,
+  typed?: TypedWriter,
 ): TypedWriter {
   const numberType = new RegExp(forms.numberType.source, forms.numberType.flags);
   return (value, declared, scalar) => {
+    const answered = typed?.(value, declared, scalar);
+    if (answered !== undefined) return answered;
     if (declared === undefined) return undefined;
     const unwrapped = unwrappedNumericType(declared, vocabulary.numericWrapper).trim();
     const word = vocabulary.floatType.test(unwrapped) ? floatWord(value) : undefined;
     if (word !== undefined) return nonFinite[word];
     if (value === null || typeof value !== "object" || asBytes(value) !== undefined) return undefined;
-    const context: CompositeContext = { forms, vocabulary, nonFinite, numberType, scalar };
+    const context: CompositeContext = { forms, vocabulary, nonFinite, numberType, scalar, typed };
     const container = containerOf(declared, context);
     return container === undefined ? undefined : containerText(value, container, context);
   };

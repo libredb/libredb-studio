@@ -45,14 +45,3 @@ export function getThresholdColor(level: ThresholdLevel): string {
       return "border-hue-green-tint/30";
   }
 }
-
-export function getThresholdBadgeVariant(level: ThresholdLevel): "destructive" | "outline" | "secondary" {
-  switch (level) {
-    case "critical":
-      return "destructive";
-    case "warning":
-      return "outline";
-    case "healthy":
-      return "secondary";
-  }
-}

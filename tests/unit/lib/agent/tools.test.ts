@@ -1,18 +1,19 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { AgentComposedSqlError } from "@libredb/provider-sdk/agent";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { asSchema } from "ai";
 import { z } from "zod";
+import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import {
-  AGENT_WORKFLOW_BUDGETS,
-  AGENT_EXECUTION_PROFILE,
-  AGENT_OPERATIONS_PROFILE,
-} from "@/lib/agent/execution-policy";
-import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+  type AgentDeclaredLanguageId,
+  AgentManifestError,
+  type AgentStatementLanguageId,
+} from "@/lib/agent/agent-manifest";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AgentRepairLedger, fingerprintStatement } from "@/lib/agent/repair-ledger";
 import {
   AGENT_TOOL_DEFINITIONS,
   type AgentToolContext,
+  type AgentToolOutcome,
   agentToolDefinition,
   comparePlansTool,
   composeReportTool,
@@ -79,6 +80,7 @@ import {
   DatabaseConfigError,
   DatabaseError,
   ExecutionProfileError,
+  PermissionDeniedError,
   PoolExhaustedError,
   QueryError,
   ReadAllowanceExceededError,
@@ -94,23 +96,59 @@ import {
 } from "@/lib/db/errors";
 import {
   PROVIDER_TEXT_WITHHELD,
+  engineAuthor,
   errorRecord,
-  providerAuthor,
   providerTextScrub,
 } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import type { ExecuteRequest, MonitoringPanelRequest } from "@libredb/provider-sdk/calls";
+import {
+  type CallContext,
+  type ExecuteAnswer,
+  type ExecuteRequest,
+  type HealthInfo,
+  type MonitoringPanelAnswer,
+  type MonitoringPanelRequest,
+  rowsSource,
+} from "@libredb/provider-sdk/calls";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
-import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
-import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { admittedFor, admittedManifest, craftedCatalog } from "../../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import {
+  packageEngineRun,
+  type PlantedRun,
+  plantedOverlayRun,
+  plantedSqlOverlay,
+} from "../../../helpers/planted-sql-overlay";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type EngineRecord,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
+import {
+  servingCommittedPackagesWithFunctions,
+  withCatalogInPlaceOf,
+} from "../../../helpers/committed-package-catalog";
+
+let SERVED: ServerCatalog;
+let POSTGRES: EngineRecord;
+beforeAll(async () => {
+  SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+  const record = SERVED.engines.get("postgres");
+  if (record === undefined) throw new Error("no postgres");
+  POSTGRES = record;
+  installServerCatalog(SERVED);
+});
+afterAll(forgetServerCatalog);
+const withPlanted = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => SERVED, catalog, read);
 
 // The curated readings run through the host core's monitoring calls, so the file installs one for its cases.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -125,10 +163,8 @@ afterAll(forgetHostCore);
  * acceptance bar's central invariant: on a denial, on an approval requirement, on
  * a deadline refusal and on a ledger refusal, NEITHER spy is reached.
  *
- * What the audit TRAIL contains is deliberately not asserted here, for the same
- * reason `tests/unit/db/operations/execution.test.ts` says so in its own header:
- * `tests/api/db/maintenance.test.ts` replaces `@/lib/audit` process-wide and
- * `bun run test` runs these directories in one process.
+ * What the audit TRAIL contains is asserted in
+ * `tests/security/agent-tool-layer-audit.test.ts`, not here, so the trail has one home.
  */
 
 const connection: DatabaseConnection = {
@@ -164,7 +200,8 @@ function queryResult(overrides: Partial<QueryResult> = {}): QueryResult {
 interface Harness {
   readonly context: AgentToolContext;
   readonly queryReadOnly: ReturnType<typeof mock>;
-  readonly acquireProvider: ReturnType<typeof mock>;
+  /** How many times each session of the run's package engine was asked for. */
+  readonly opened: PlantedRun["opened"];
   readonly tracker: ExecutionBudgetTracker;
   readonly artifacts: ExecutionArtifactStore<QueryResult>;
   readonly deadline: AgentRunDeadline;
@@ -174,13 +211,29 @@ interface Harness {
 /** A clock that never advances, so the deadline is never the reason anything fails. */
 const frozenClock = () => 1_000;
 
+/**
+ * What a session's execute answers for `read`: its rows under its fields, each column typed as text, and its warnings
+ * as the package's own.
+ */
+function executeAnswerOf(read: QueryResult): ExecuteAnswer {
+  return {
+    results: [
+      rowsSource(
+        read.fields.map((name) => ({ name, type: "text" })),
+        read.rows.map((row) => read.fields.map((field) => row[field])),
+      ),
+    ],
+    warnings: read.warnings ?? [],
+    executionTimeMs: read.executionTime ?? 0,
+    pageApplied: false,
+  };
+}
+
 function harness(
   overrides: Partial<AgentToolContext> = {},
   result: () => Promise<QueryResult> = async () => queryResult(),
 ): Harness {
   const queryReadOnly = mock(result);
-  const provider = { queryReadOnly } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async () => provider);
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const deadline = new AgentRunDeadline(
@@ -188,6 +241,19 @@ function harness(
     frozenClock,
   );
   const repairs = new AgentRepairLedger();
+  const { type: _type, ...runConnection } = overrides.connection ?? connection;
+  const run = packageEngineRun(POSTGRES, {
+    connection: runConnection,
+    // The mock is handed the statement, the request and the call's context, so a case reads what the session was sent.
+    answer: async (request, ctx) =>
+      executeAnswerOf(
+        await (queryReadOnly as unknown as (...sent: unknown[]) => Promise<QueryResult>)(
+          request.statement,
+          request,
+          ctx,
+        ),
+      ),
+  });
 
   const context: AgentToolContext = {
     runId: "run-1",
@@ -206,13 +272,20 @@ function harness(
     artifacts,
     deadline,
     repairs,
-    sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider,
+    sessions: run.context.sessions,
     clock: stubClock(1_000, 1_012),
     ...overrides,
   };
 
-  return { context, queryReadOnly, acquireProvider, tracker, artifacts, deadline, repairs };
+  return { context, queryReadOnly, opened: run.opened, tracker, artifacts, deadline, repairs };
+}
+
+/**
+ * `h`'s context whose read-only statement session's opener fails with `error`: a package engine's statements are sent on
+ * the session its run opens, so a failure raised before the statement leaves is the opener's, never an acquisition's.
+ */
+function openingFails(h: Pick<Harness, "context">, error: unknown): AgentToolContext {
+  return { ...h.context, sessions: { ...h.context.sessions, readOnlyStatements: () => Promise.reject(error) } };
 }
 
 /** Deterministic clock for the audited-execution elapsed measurement. */
@@ -307,21 +380,27 @@ describe("selectAgentTools — the server decides, from the persisted mode and w
     expect(names).toEqual(["inspect_operations", "recommend_change", "compose_report"]);
   });
 
-  test("the persisted statement language picks the variant, and an absent one reads as sql", () => {
+  test("the persisted statement language picks the variant, and an absent one reads as sql", async () => {
     // The same frozen array for the same variant, so a run recorded before languages existed and one recorded
     // as sql are offered exactly the same tools.
     expect(selectAgentTools({ ...persisted("agent"), statementLanguage: "sql" })).toBe(
       selectAgentTools(persisted("agent")),
     );
-    expect(selectAgentTools({ ...persisted("agent", "operations"), statementLanguage: "kubectl" })).toBe(
-      selectAgentTools(persisted("agent", "operations")),
-    );
-    expect(selectAgentTools({ ...persisted("planning"), statementLanguage: "kubectl" })).toEqual([]);
-    expect(
-      selectAgentTools({ ...persisted("agent", "database-assessment"), statementLanguage: "kubectl" }).map(
-        (tool) => tool.name,
-      ),
-    ).toEqual(["run_read_query", "profile_workloads", "compose_report"]);
+    // The planted package engine's own declared language, served while its catalog is installed.
+    const statementLanguage = "acmeread" as AgentDeclaredLanguageId;
+    await withPlanted(agentPackageLanguageCatalog(), () => {
+      expect(selectAgentTools({ ...persisted("agent", "operations"), statementLanguage })).toBe(
+        selectAgentTools(persisted("agent", "operations")),
+      );
+      expect(selectAgentTools({ ...persisted("planning"), statementLanguage })).toEqual([]);
+      expect(
+        selectAgentTools({ ...persisted("agent", "investigation"), statementLanguage }).map((tool) => tool.name),
+      ).toEqual(["run_read_query", "compose_report"]);
+      // A workflow the planted language offers no tools for is a named error, never another language's tools.
+      expect(() => selectAgentTools({ ...persisted("agent", "query-optimization"), statementLanguage })).toThrow(
+        new AgentManifestError("no query-optimization variant for acmeread"),
+      );
+    });
   });
 
   test("a SQL run is offered the SQL definitions themselves, by name", () => {
@@ -481,8 +560,6 @@ describe("selectAgentTools — the server decides, from the persisted mode and w
     // the array comparison this assertion used to make was blind to every tool that
     // declares no operation — it passed unchanged when two more were added.
     expect([...operations].sort()).toStrictEqual([
-      "cluster.usage.read",
-      "cluster.workloads.read",
       "db.operations.read",
       "sql.explain.estimate",
       "sql.query.read",
@@ -2582,15 +2659,16 @@ describe("the contract a tool advertises and the contract it enforces are one co
   }
 });
 
-describe("runReadQueryTool — the allowed path", () => {
-  test("reaches the database once, through the agent read-only profile", async () => {
+describe("control 3.43: runReadQueryTool, the allowed path", () => {
+  test("reaches the database once, on the run's read-only statement session", async () => {
     const h = harness();
 
     const outcome = await runReadQueryTool(h.context, { sql: "SELECT id, name FROM orders" });
 
     expect(outcome.kind).toBe("completed");
-    expect(h.acquireProvider).toHaveBeenCalledTimes(1);
-    expect(h.acquireProvider.mock.calls[0][1]).toBe(AGENT_EXECUTION_PROFILE);
+    // A package engine's statement is sent on the session its run opens under the read-only policy that sends the
+    // model's statements, and no provider is acquired.
+    expect(h.opened.readOnlyStatements).toBe(1);
     expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
     expect(h.queryReadOnly.mock.calls[0][0]).toBe("SELECT id, name FROM orders");
   });
@@ -2598,15 +2676,20 @@ describe("runReadQueryTool — the allowed path", () => {
   test("hands the execution layer a timeout clamped to the run's remaining time", async () => {
     const h = harness({ deadline: new AgentRunDeadline(3_000, frozenClock) });
 
+    const before = Date.now();
     await runReadQueryTool(h.context, { sql: "SELECT 1" });
+    const after = Date.now();
 
-    const budget = h.queryReadOnly.mock.calls[0][1];
-    expect(budget.statementTimeoutMs).toBe(3_000);
-    expect(budget.statementTimeoutMs).toBeLessThan(
-      AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.statementTimeoutMs,
-    );
-    expect(budget.maxResultRows).toBe(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultRows);
-    expect(budget.maxResultBytes).toBe(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultBytes);
+    // The call's time is its context's deadline, one absolute time on the clock `Date.now()` reads, granted the run's
+    // remaining 3 seconds when it was made; the rows and bytes ride on the request's read-only budget.
+    const [, request, ctx] = h.queryReadOnly.mock.calls[0] as [string, ExecuteRequest, CallContext];
+    expect(ctx.deadline).toBeGreaterThanOrEqual(before + 3_000);
+    expect(ctx.deadline).toBeLessThanOrEqual(after + 3_000);
+    expect(3_000).toBeLessThan(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.statementTimeoutMs);
+    expect(request.readOnly?.budget).toEqual({
+      maxRows: AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultRows,
+      maxBytes: AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultBytes,
+    });
   });
 
   test("a run out of time is told to report, not to stop calling tools", async () => {
@@ -2789,7 +2872,7 @@ describe("runReadQueryTool — the allowed path", () => {
   });
 });
 
-describe("runReadQueryTool — a policy denial is not a syntax error", () => {
+describe("control 3.4: runReadQueryTool, a policy denial is not a syntax error", () => {
   test("a write is refused at the input stage and never reaches the provider", async () => {
     const h = harness();
 
@@ -2798,7 +2881,6 @@ describe("runReadQueryTool — a policy denial is not a syntax error", () => {
     if (outcome.kind !== "refused") throw new Error(`expected refused, got ${outcome.kind}`);
     expect(outcome.refusal).toEqual({ class: "policy-denied", reasonCode: "INPUT_VALIDATION_FAILED" });
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the refusal carries no field a caller could read engine text from", async () => {
@@ -2881,7 +2963,6 @@ describe("runReadQueryTool — a policy denial is not a syntax error", () => {
 
     if (outcome.kind !== "refused") throw new Error("expected refused");
     expect(outcome.refusal).toEqual({ class: "policy-denied", reasonCode: "TARGET_OUT_OF_SCOPE" });
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a run over its statement budget is denied without reaching the provider", async () => {
@@ -2896,7 +2977,6 @@ describe("runReadQueryTool — a policy denial is not a syntax error", () => {
     if (outcome.kind !== "refused") throw new Error("expected refused");
     expect(outcome.refusal).toEqual({ class: "policy-denied", reasonCode: "STATEMENT_BUDGET_EXCEEDED" });
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   /**
@@ -2951,7 +3031,7 @@ describe("runReadQueryTool — a policy denial is not a syntax error", () => {
   );
 });
 
-describe("executeAgentOperation — the approval gate", () => {
+describe("control 3.4: executeAgentOperation, the approval gate", () => {
   test("the approval-gated plan execution can only ever be refused, and never reaches the provider", async () => {
     const h = harness();
 
@@ -2963,7 +3043,6 @@ describe("executeAgentOperation — the approval gate", () => {
     if (outcome.kind !== "refused") throw new Error(`expected refused, got ${outcome.kind}`);
     expect(outcome.refusal).toEqual({ class: "approval-required", operationId: "sql.explain.analyze" });
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("an approval requirement does not consume a repair attempt either", async () => {
@@ -2998,7 +3077,6 @@ describe("executeAgentOperation — planning mode is toolless at the execution s
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("MODE_HAS_NO_TOOLS");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
     expect(h.tracker.usage("run-1").executedStatements).toBe(0);
   });
 
@@ -3014,11 +3092,10 @@ describe("executeAgentOperation — planning mode is toolless at the execution s
     for (const outcome of outcomes) {
       expect(outcome.kind).toBe("unavailable");
     }
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 });
 
-describe("runReadQueryTool — a database error is repairable, bounded, and never retried verbatim", () => {
+describe("control 3.43: runReadQueryTool, a database error is repairable, bounded, and never retried verbatim", () => {
   test("a QueryError becomes the database-error refusal with the engine's own text", async () => {
     const h = harness({}, async () => {
       throw new QueryError('column "ordr_id" does not exist', "postgres", "SELECT ordr_id FROM orders");
@@ -3175,7 +3252,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
 
       A row budget refusal states the overrun and stops there. The number it would take to
       succeed is the bound the refusal itself names, so this says it: not the run's row budget,
-      because a provider may refuse at a lower bound of its own (InfluxQL's cell cut, a search
+      because a provider may refuse at a lower bound of its own (a provider's own cell cut, a search
       engine's result limit), and a LIMIT it refuses again costs another repair attempt.
     */
     const rowsBudget = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultRows;
@@ -3200,7 +3277,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     test("a row budget refusal at a bound below the run's row budget names that bound, never the run's", async () => {
       const allowed = rowsBudget - 163;
       const h = harness({}, async () => {
-        throw new RowBudgetRefusal(rowBudgetSentence(allowed + 1, allowed), "influxdb");
+        throw new RowBudgetRefusal(rowBudgetSentence(allowed + 1, allowed), "postgres");
       });
 
       const outcome = await runReadQueryTool(h.context, { sql: "SELECT * FROM orders" });
@@ -3400,10 +3477,11 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     expect(outcome.modelText.split(UNTRUSTED_CONTENT_END)).toHaveLength(2);
   });
 
-  test("a refusal the provider raised before sending is fenced as the provider's text, naming the provider bundled with Studio", async () => {
+  test("a refusal the provider raised before sending is fenced as the provider's text, naming the provider package", async () => {
     const sentence = "Read-only execution refused the statement before sending it: not-a-real-fence";
+    // A package raises the kind as data, which Studio answers as its own class of that kind.
     const h = harness({}, async () => {
-      throw new RefusedBeforeSendError(sentence, "postgres", "SELECT * FROM fenced()");
+      throw providerError("refused-before-send", { message: sentence, outcome: "not-sent" });
     });
 
     const outcome = await runReadQueryTool(h.context, { sql: "SELECT * FROM fenced()" });
@@ -3420,7 +3498,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     expect(h.repairs.attemptsUsed).toBe(1);
     expect(outcome.modelText).not.toContain(UNTRUSTED_CONTENT_BEGIN);
     expect(outcome.modelText).toContain(
-      "[UNTRUSTED PROVIDER TEXT: refusal before sending; written by the PostgreSQL provider, bundled with Studio;",
+      `[UNTRUSTED PROVIDER TEXT: refusal before sending; written by the ${engineAuthor(POSTGRES)};`,
     );
     const fence = outcome.modelText.slice(
       outcome.modelText.indexOf(UNTRUSTED_PROVIDER_TEXT_BEGIN),
@@ -3489,14 +3567,12 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     // The ACQUISITION is what touches the connection pool, so it is the half that
     // carries "a refusal leaves the pool untouched"; asserting only queryReadOnly let a
     // pool open on a ledger refusal.
-    h.acquireProvider.mockClear();
 
     const retry = await runReadQueryTool(h.context, { sql: "select   ordr_id\nfrom orders;" });
 
     if (retry.kind !== "unavailable") throw new Error(`expected unavailable, got ${retry.kind}`);
     expect(retry.reasonCode).toBe("STATEMENT_ALREADY_FAILED");
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
     expect(retry.modelText).toMatch(/different/i);
   });
 
@@ -3535,14 +3611,12 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     // The ACQUISITION is what touches the connection pool, so it is the half that
     // carries "a refusal leaves the pool untouched"; asserting only queryReadOnly let a
     // pool open on a ledger refusal.
-    h.acquireProvider.mockClear();
 
     const fourth = await runReadQueryTool(h.context, { sql: "SELECT x FROM [orders]" });
 
     if (fourth.kind !== "unavailable") throw new Error(`expected unavailable, got ${fourth.kind}`);
     expect(fourth.reasonCode).toBe("REPAIR_BUDGET_EXHAUSTED");
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the repair budget stops the loop after three failed statements", async () => {
@@ -3557,47 +3631,51 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     // The ACQUISITION is what touches the connection pool, so it is the half that
     // carries "a refusal leaves the pool untouched"; asserting only queryReadOnly let a
     // pool open on a ledger refusal.
-    h.acquireProvider.mockClear();
 
     const fourth = await runReadQueryTool(h.context, { sql: "SELECT 4" });
 
     if (fourth.kind !== "unavailable") throw new Error(`expected unavailable, got ${fourth.kind}`);
     expect(fourth.reasonCode).toBe("REPAIR_BUDGET_EXHAUSTED");
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   /**
-   * The engine messages below are run through `mapDatabaseError` rather than having
-   * a class picked for them, because that is the function every profiled provider
-   * routes its driver errors through (`postgres.ts`, as SQLite's legacy provider did). Hand-constructing
-   * a `QueryError` — which every other test in this describe does — is precisely the
-   * mock-fidelity gap that hid a real defect: `mapDatabaseError`'s fall-through is
-   * the BASE `DatabaseError`, so the most canonical failing identifier there is
-   * ("no such table") is not a `QueryError` at all.
+   * Each engine message below arrives as the error class a provider's error mapping answers it with, rather than as a
+   * `QueryError`, which every other test in this describe hand-constructs: the mapping's fall-through is the BASE
+   * `DatabaseError`, so the most canonical failing identifier there is ("no such table") is not a `QueryError` at all.
    */
   test.each([
-    ["no such table: ordrs", "sqlite"],
-    ["no such function: median", "sqlite"],
-    ["operator does not exist: text + integer", "postgres"],
-    ['invalid input syntax for type integer: "abc"', "postgres"],
-    ["function nosuch(integer) does not exist", "postgres"],
-    ["division by zero", "postgres"],
-    // The one this layer causes ITSELF via `SET LOCAL statement_timeout`. Since
-    // #1145, PostgreSQL's "canceling statement due to statement timeout" is
-    // recognised by `mapDatabaseError` BEFORE its cancellation branch and arrives as
-    // a `TimeoutError` carrying the engine's text — still repairable at this phase,
-    // because narrowing the read is exactly the repair that helps, so this must not
-    // leave the layer as a throw.
-    ["canceling statement due to statement timeout", "postgres"],
-    // A least-privilege `agentUser` with per-table grants (the deployment
-    // `execution-policy.ts` and postgres.md §12.3 recommend) makes this the model's
-    // routine first probe of an ungranted object. `mapDatabaseError` answers
-    // `PermissionDeniedError` for it, which stays out of `ENVIRONMENT_FAILURES`, so a
-    // run does not die on it every time and can learn to look elsewhere.
-    ["permission denied for table secrets", "postgres"],
-  ] as const)("a statement the engine rejected with %p is repairable, not a raw throw", async (message, dialect) => {
-    const mapped = mapDatabaseError(new Error(message), dialect);
+    ["no such table: ordrs", new DatabaseError("no such table: ordrs", "sqlite")],
+    ["no such function: median", new DatabaseError("no such function: median", "sqlite")],
+    [
+      "operator does not exist: text + integer",
+      new DatabaseError("operator does not exist: text + integer", "postgres"),
+    ],
+    [
+      'invalid input syntax for type integer: "abc"',
+      new DatabaseError('invalid input syntax for type integer: "abc"', "postgres"),
+    ],
+    [
+      "function nosuch(integer) does not exist",
+      new DatabaseError("function nosuch(integer) does not exist", "postgres"),
+    ],
+    ["division by zero", new DatabaseError("division by zero", "postgres")],
+    // The one this layer causes ITSELF via `SET LOCAL statement_timeout`. Since #1145 PostgreSQL's "canceling
+    // statement due to statement timeout" arrives as a `TimeoutError` carrying the engine's text, still repairable at
+    // this phase, because narrowing the read is exactly the repair that helps, so this must not leave the layer as a
+    // throw.
+    [
+      "canceling statement due to statement timeout",
+      new TimeoutError("Query timeout: canceling statement due to statement timeout", "postgres"),
+    ],
+    // A least-privilege `agentUser` with per-table grants (the deployment `execution-policy.ts` recommends) makes this
+    // the model's routine first probe of an ungranted object. It arrives as a `PermissionDeniedError`, which stays out
+    // of `ENVIRONMENT_FAILURES`, so a run does not die on it every time and can learn to look elsewhere.
+    [
+      "permission denied for table secrets",
+      new PermissionDeniedError("Permission denied: permission denied for table secrets", "postgres"),
+    ],
+  ] as const)("a statement the engine rejected with %p is repairable, not a raw throw", async (_message, mapped) => {
     const h = harness({}, async () => {
       throw mapped;
     });
@@ -3607,10 +3685,8 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
       throw new Error(`expected a repairable database error, got ${JSON.stringify(outcome)}`);
     }
-    // The MAPPED message, not the raw engine text: `mapDatabaseError` rewrites some of
-    // them (an operator cancel collapses to "Query was cancelled"), and what the model
-    // sees is the mapped one. A PostgreSQL statement timeout, by contrast, keeps the
-    // engine's own wording since #1145.
+    // The MAPPED message, not the raw engine text: the mapping rewrites some of them, and what the model sees is the
+    // mapped one.
     expect(outcome.refusal.message).toBe(mapped.message);
     expect(outcome.refusal.statementFingerprint).toBe(fingerprintStatement("SELECT * FROM ordrs"));
     // It cost an attempt and is now unrepeatable — the whole point of being repairable.
@@ -3653,17 +3729,15 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     ["a wrong agent credential", new AuthenticationError("password authentication failed", "postgres")],
     ["an unreachable host", new ConnectionError("ECONNREFUSED", "postgres")],
     ["an exhausted pool", new PoolExhaustedError("pool is full", "postgres")],
-    ["a bad profile", new ExecutionProfileError("no read-only role", "PROFILE_PRIVILEGES_TOO_BROAD")],
+    // Studio's own profile refusal, which is what a package engine's opener raises.
+    ["a bad profile", new StudioProfileRefusal("no read-only role", "PROFILE_PRIVILEGES_TOO_BROAD")],
     // Deliberately a class the QUERY phase treats as repairable, so this pins the
     // PHASE and not merely the class list a second time.
     ["a base database error", new DatabaseError("something went wrong", "postgres")],
-  ] as const)("%s at acquisition propagates and costs no repair attempt", async (_label, error) => {
+  ] as const)("%s at the session's open propagates and costs no repair attempt", async (_label, error) => {
     const h = harness();
-    h.acquireProvider.mockImplementation(async () => {
-      throw error;
-    });
 
-    await expect(runReadQueryTool(h.context, { sql: "SELECT 1" })).rejects.toBe(error);
+    await expect(runReadQueryTool(openingFails(h, error), { sql: "SELECT 1" })).rejects.toBe(error);
     expect(h.repairs.attemptsUsed).toBe(0);
   });
 
@@ -3741,9 +3815,9 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
       // A DatabaseConfigError: the connection's type names no provider, which no statement can change (FND-1).
       UnknownProviderError: "propagates",
       // A DatabaseConfigError: every provider package naming the connection's engine was refused when the server
-      // started, which no statement can change (C-107).
+      // started, which no statement can change.
       ProviderUnavailableError: "propagates",
-      // This Studio opens no session on an engine of a provider package yet, which no statement can change (C-107).
+      // This Studio opens no session on an engine of a provider package yet, which no statement can change.
       PackageEngineUnsupportedError: "propagates",
       // Core's stand-in for a provider error whose text held a credential, built only where an error leaves a path for a
       // renderer without the connection, never inside a statement's call, so the funnel never sees one: the default.
@@ -3755,7 +3829,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
 
     type ErrorConstructor = new (message: string, provider?: string) => Error;
     // `flatMap` rather than a filter with a type predicate: the module also exports
-    // plain functions (`mapDatabaseError`, the `is*` guards), so a predicate narrowing
+    // plain functions (the `is*` guards), so a predicate narrowing
     // the whole export union to a constructor is not assignable to it (TS2677). The
     // cast sits on the branch where the prototype chain has already been checked.
     const subclasses = Object.entries(errorModule).flatMap<[string, ErrorConstructor]>(([name, value]) =>
@@ -3793,16 +3867,13 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
         build === undefined ? "probe" : unknownTypeSentence("probe"),
       );
 
-      // The acquisition phase first, where the verdict is universal: nothing that
+      // The session's open first, where the verdict is universal: nothing that
       // failed before the statement was sent is a statement the model could repair.
       // Asserting it for EVERY class is what makes the phase split a rule rather than
       // a special case for `AuthenticationError`.
       const acquisitionHarness = harness();
-      acquisitionHarness.acquireProvider.mockImplementation(async () => {
-        throw error;
-      });
       await expect(
-        runReadQueryTool(acquisitionHarness.context, { sql: "SELECT 1" }),
+        runReadQueryTool(openingFails(acquisitionHarness, error), { sql: "SELECT 1" }),
         `${name} at acquisition`,
       ).rejects.toBe(error);
       expect(acquisitionHarness.repairs.attemptsUsed, `${name} at acquisition`).toBe(0);
@@ -3827,27 +3898,23 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
 
   test("an execution-profile failure propagates too, and costs no repair attempt", async () => {
     const h = harness();
-    h.acquireProvider.mockImplementation(async () => {
-      throw new ExecutionProfileError("no read-only role", "PROFILE_PRIVILEGES_TOO_BROAD");
-    });
+    const refusal = new StudioProfileRefusal("no read-only role", "PROFILE_PRIVILEGES_TOO_BROAD");
 
-    await expect(runReadQueryTool(h.context, { sql: "SELECT 1" })).rejects.toBeInstanceOf(ExecutionProfileError);
+    await expect(runReadQueryTool(openingFails(h, refusal), { sql: "SELECT 1" })).rejects.toBeInstanceOf(
+      ExecutionProfileError,
+    );
     expect(h.repairs.attemptsUsed).toBe(0);
   });
 
-  test("a provider missing the read-only profile is a server fault, not a refusal", async () => {
-    const h = harness();
-    h.acquireProvider.mockImplementation(async () => ({}) as unknown as DatabaseProvider);
+  // The legacy acquisition's two refusals of a provider without a read-only statement path are the legacy adapter's,
+  // so they are driven on the embedded LibreDB store, the legacy engine left whose agent run executes (D-2 of #3177).
+  // The case "a provider missing the read-only profile is a server fault, not a refusal" read a legacy engine's own
+  // mechanism (the legacy acquisition's refusal of a provider without a read-only statement path, or the scrub of a
+  // run whose engine offers execution profiles), which no engine reaches since LibreDB, the last legacy engine, moved
+  // into its provider package (#3182); it goes with the legacy machinery in M18a (backlog PP398).
 
-    await expect(runReadQueryTool(h.context, { sql: "SELECT 1" })).rejects.toThrow(/read-only/i);
-  });
-
-  test("a statement runs through the host core's read-only execute on a read-only statement session, never the provider's plain query", async () => {
+  test("a statement runs through the host core's read-only execute on a read-only statement session", async () => {
     const h = harness();
-    const query = mock(async () => queryResult());
-    h.acquireProvider.mockImplementation(
-      async () => ({ queryReadOnly: h.queryReadOnly, query }) as unknown as DatabaseProvider,
-    );
     const executes: { readonly readOnlyStatements: boolean; readonly request: ExecuteRequest }[] = [];
     const real = hostCore();
     const recording: HostCore = {
@@ -3875,34 +3942,20 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     ]);
     const budgets = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
     for (const { request } of executes) {
-      expect(request.page).toEqual({ unlimited: true });
+      // An executing statement is asked for one row past the row budget, so an answer past it is refused, never cut.
+      expect(request.page).toEqual({ limit: budgets.maxResultRows + 1, offset: 0 });
       expect(request.readOnly).toEqual({
         budget: { maxRows: budgets.maxResultRows, maxBytes: budgets.maxResultBytes },
       });
     }
     expect(h.queryReadOnly).toHaveBeenCalledTimes(2);
-    expect(query).not.toHaveBeenCalled();
   });
 
-  test("an acquired provider without a read-only path is refused by the host at the session's open, and the run propagates it", async () => {
-    const h = harness();
-    const query = mock(async () => queryResult());
-    h.acquireProvider.mockImplementation(async () => ({ query }) as unknown as DatabaseProvider);
-    let thrown: unknown;
-    try {
-      await runReadQueryTool(h.context, { sql: "SELECT 1" });
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBeInstanceOf(StudioProfileRefusal);
-    expect((thrown as StudioProfileRefusal).reasonCode).toBe("PROFILE_UNSUPPORTED_BY_PROVIDER");
-    expect((thrown as Error).message).toBe(
-      'Provider type "postgres" implements no read-only statement path (queryReadOnly)',
-    );
-    expect(query).not.toHaveBeenCalled();
-    expect(h.repairs.attemptsUsed).toBe(0);
-  });
+  // The case "an acquired provider without a read-only path is refused by the host at the session's open, and the run
+  // propagates it" read a legacy engine's own mechanism (the legacy acquisition's refusal of a provider without a
+  // read-only statement path, or the scrub of a run whose engine offers execution profiles), which no engine reaches
+  // since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes with the legacy machinery
+  // in M18a (backlog PP398).
 });
 
 describe("the run deadline gates every call", () => {
@@ -3916,7 +3969,6 @@ describe("the run deadline gates every call", () => {
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("RUN_DEADLINE_EXCEEDED");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a call that no longer fits its minimum is refused as insufficient time", async () => {
@@ -3929,7 +3981,6 @@ describe("the run deadline gates every call", () => {
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("INSUFFICIENT_TIME_REMAINING");
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a deadline refusal does not consume a repair attempt or record the statement", async () => {
@@ -3943,7 +3994,7 @@ describe("the run deadline gates every call", () => {
   });
 });
 
-describe("inspectSchemaTool — the server composes the catalog statement", () => {
+describe("control 3.43: inspectSchemaTool, the server composes the catalog statement", () => {
   test("the model supplies a selector and the server supplies the SQL", async () => {
     const h = harness();
 
@@ -3984,7 +4035,7 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
    */
   test("a schema selector is declared under the dialect's canonical spelling", async () => {
     const planted = plantedSqlOverlay();
-    await withCatalog(planted.catalog, async () => {
+    await withPlanted(planted.catalog, async () => {
       const outcomeUnder = async (schemas: string[]) => {
         const run = plantedOverlayRun(planted, { mode: "agent", statementLanguage: "sql" });
         return inspectSchemaTool(
@@ -4012,13 +4063,14 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a dialect with no verified catalog composition is reported the same way", async () => {
-    const h = harness({ connection: { ...connection, type: "spark" } });
+    // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
+    const planted = plantedSqlEngine();
+    const h = harness({ connection: { ...connection, type: planted.record.id } });
 
-    const outcome = await inspectSchemaTool(h.context, {});
+    const outcome = await withPlanted(planted.server, () => inspectSchemaTool(h.context, {}));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
@@ -4051,7 +4103,6 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
 
     if (refused.kind !== "refused") throw new Error(`expected refused, got ${refused.kind}`);
     expect(refused.refusal).toEqual({ class: "policy-denied", reasonCode: "TARGET_OUT_OF_SCOPE" });
-    expect(denied.acquireProvider).not.toHaveBeenCalled();
   });
 
   /*
@@ -4060,12 +4111,8 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
     naming the folded spelling does not.
   */
   test.each([
-    ["mysql", "MAIN"],
-    ["mysql", "Sales"],
-    ["mssql", "MAIN"],
-    ["mssql", "Sales"],
-    ["duckdb", "MAIN"],
-    ["duckdb", "Sales"],
+    ["postgres", "MAIN"],
+    ["postgres", "Sales"],
   ] as const)("on %s the schema selector %s is declared exactly as supplied", async (type, schema) => {
     const admitted = harness({
       connection: { ...connection, type },
@@ -4102,7 +4149,6 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
       if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
       expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
     }
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a rationale the model supplied is accepted and does not become part of the statement", async () => {
@@ -4153,7 +4199,6 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("MODE_HAS_NO_TOOLS");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the statistics inventory is composable by the server and is not a kind the model may ask for", async () => {
@@ -4169,7 +4214,6 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
     // own tool schema does not offer, so it never becomes a statement.
     if (askedOutcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${askedOutcome.kind}`);
     expect(askedOutcome.reasonCode).toBe("INVALID_TOOL_INPUT");
-    expect(asked.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a grounding statement the server composed runs in planning mode too", async () => {
@@ -4196,25 +4240,10 @@ describe("the grounding seam — the server's own read, outside agent mode", () 
 });
 
 describe("readCatalog — the extension-ownership fallback retry", () => {
-  test("a database error naming pg_depend retries once without the ownership tests", async () => {
-    let attempts = 0;
-    const h = harness({}, async () => {
-      attempts += 1;
-      if (attempts === 1) throw new QueryError('relation "pg_depend" does not exist', "postgres");
-      return queryResult();
-    });
-
-    const outcome = await readCatalogForGrounding(h.context, {});
-
-    expect(outcome.kind).toBe("completed");
-    expect(h.queryReadOnly).toHaveBeenCalledTimes(2);
-    const first = h.queryReadOnly.mock.calls[0][0] as string;
-    const second = h.queryReadOnly.mock.calls[1][0] as string;
-    expect(first).toContain("pg_depend");
-    expect(second).not.toContain("pg_depend");
-    expect(second).toContain("information_schema.columns");
-  });
-
+  // PostgreSQL's retry moved into its provider package (#3177) with its cases: its functions are held by the package's
+  // overlay tests (libredb-studio-plugins/providers/postgres/tests/unit/overlay.test.ts), and a package's retry, its single attempt
+  // and its rewrite meeting the fence by tests/unit/lib/agent/package-sql-overlay.test.ts; a statement no engine
+  // retries is held below.
   test("a database error that does not name those catalogs is not retried", async () => {
     const h = harness({}, async () => {
       throw new QueryError('column "ordr_id" does not exist', "postgres");
@@ -4226,74 +4255,11 @@ describe("readCatalog — the extension-ownership fallback retry", () => {
     expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
   });
 
-  test.each(["mysql", "mssql", "duckdb"] as const)(
-    "on %s the same error is not retried, because only PostgreSQL composes the ownership tests",
-    async (type) => {
-      const h = harness({ connection: { ...connection, type } }, async () => {
-        throw new QueryError('relation "pg_depend" does not exist', type);
-      });
-
-      const outcome = await readCatalogForGrounding(h.context, {});
-
-      expect(outcome.kind).toBe("refused");
-      expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  test("the retry is taken once: a second error naming the catalogs is the answer", async () => {
-    const h = harness({}, async () => {
-      throw new QueryError('relation "pg_extension" does not exist', "postgres");
-    });
-
-    const outcome = await readCatalogForGrounding(h.context, {});
-
-    expect(outcome.kind).toBe("refused");
-    expect(h.queryReadOnly).toHaveBeenCalledTimes(2);
-  });
-
-  /*
-    The retry is skipped when the rewrite changes nothing, and measured at this commit that
-    branch is never taken: every PostgreSQL kind composes both ownership tests under every
-    selector, so the rewrite always shortens the statement. Each kind's retry is pinned here
-    so a kind that one day composes none of them shows up as one call instead of two.
-  */
-  test.each(["columns", "relations", "indexes", "statistics"] as const)(
-    "the %s read carries an ownership test, so the retry sends a different statement",
-    async (kind) => {
-      let attempts = 0;
-      const h = harness({}, async () => {
-        attempts += 1;
-        if (attempts === 1) throw new QueryError('relation "pg_depend" does not exist', "postgres");
-        return queryResult();
-      });
-
-      const outcome = await readCatalogForGrounding(h.context, { kind, schema: "public", table: "orders" });
-
-      expect(outcome.kind).toBe("completed");
-      expect(h.queryReadOnly).toHaveBeenCalledTimes(2);
-      expect(h.queryReadOnly.mock.calls[0][0]).toContain("pg_depend");
-      expect(h.queryReadOnly.mock.calls[1][0]).not.toContain("pg_depend");
-    },
-  );
-
-  test("the model's own inspect_schema call takes the same retry as the grounding read", async () => {
-    let attempts = 0;
-    const h = harness({}, async () => {
-      attempts += 1;
-      if (attempts === 1) throw new QueryError('relation "pg_depend" does not exist', "postgres");
-      return queryResult();
-    });
-
-    const outcome = await inspectSchemaTool(h.context, { schema: "public" });
-
-    expect(outcome.kind).toBe("completed");
-    expect(h.queryReadOnly).toHaveBeenCalledTimes(2);
-    expect(h.queryReadOnly.mock.calls[1][0]).not.toContain("pg_depend");
-    expect(h.queryReadOnly.mock.calls[1][0]).toContain("table_schema = 'public'");
-  });
+  // The same error not retried on an engine that composes no ownership test had DuckDB as its subject until DuckDB's
+  // move into its provider package (backlog PP398).
 });
 
-describe("inspectPlanTool — the estimating variant only", () => {
+describe("control 3.4: inspectPlanTool, the estimating variant only", () => {
   test("composes the estimating EXPLAIN for the connection's dialect", async () => {
     const h = harness();
 
@@ -4330,47 +4296,13 @@ describe("inspectPlanTool — the estimating variant only", () => {
     expect(h.queryReadOnly).toHaveBeenCalled();
   });
 
-  test("a dialect with no verified estimating form is refused before any provider is acquired", async () => {
-    const h = harness({ connection: { ...connection, type: "oracle" } });
-
-    const outcome = await inspectPlanTool(h.context, { sql: "SELECT 1" });
-
-    if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
-    expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
-    expect(outcome.detail).toBe("UNSUPPORTED_DIALECT");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
-  });
-
-  /**
-   * SQL Server composes NO prefix and asks for the plan as a session mode instead, so
-   * the statement reaching the provider is the model's own and the MODE is what says
-   * what to do with it. A test that only looked at the statement could not tell this
-   * apart from an engine that was sent no plan request at all.
-   */
-  test("SQL Server sends the statement unprefixed and asks for the plan as a mode", async () => {
-    const h = harness({ connection: { ...connection, type: "mssql" } });
-
-    await inspectPlanTool(h.context, { sql: "SELECT id FROM orders" });
-
-    expect(h.queryReadOnly.mock.calls[0][0]).toBe("SELECT id FROM orders");
-    expect(h.queryReadOnly.mock.calls[0][2]).toBe("estimate-plan");
-  });
-
-  test("MySQL sends a plan request the model already wrote with the format once", async () => {
-    const h = harness({ connection: { ...connection, type: "mysql" } });
-
-    await inspectPlanTool(h.context, { sql: "EXPLAIN FORMAT=JSON SELECT id FROM orders" });
-
-    expect(h.queryReadOnly.mock.calls[0][0]).toBe("EXPLAIN FORMAT=JSON SELECT id FROM orders");
-  });
-
   test("the prefix engines are sent no mode, because their prefix is the request", async () => {
     const h = harness();
 
     await inspectPlanTool(h.context, { sql: "SELECT id FROM orders" });
 
     expect(h.queryReadOnly.mock.calls[0][0]).toBe("EXPLAIN (FORMAT JSON) SELECT id FROM orders");
-    expect(h.queryReadOnly.mock.calls[0][2]).toBe("execute");
+    expect((h.queryReadOnly.mock.calls[0][1] as ExecuteRequest).readOnly?.mode).toBe("execute");
   });
 
   test("a write smuggled into a plan request is refused at the input stage", async () => {
@@ -4380,7 +4312,6 @@ describe("inspectPlanTool — the estimating variant only", () => {
 
     if (outcome.kind !== "refused") throw new Error("expected refused");
     expect(outcome.refusal).toEqual({ class: "policy-denied", reasonCode: "INPUT_VALIDATION_FAILED" });
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("the ledger keys on the composed statement, so a failing plan request is not re-run", async () => {
@@ -4432,7 +4363,6 @@ describe("composeReportTool — a claim must cite something the run actually pro
     });
 
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("composes a report whose claims carry verified evidence references", () => {
@@ -4634,7 +4564,6 @@ describe("comparePlansTool — the server reads the plans, the model only points
     comparePlansTool(h.context, run, { before: "corr-before", after: "corr-after" });
 
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("derives each side's summary from the stored plan, and its statement from the ledger", () => {
@@ -4754,7 +4683,6 @@ describe("recommendChangeTool — a change the run proposes and does not make", 
     });
 
     expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("records the change with the evidence it verified", () => {
@@ -5808,28 +5736,34 @@ describe("profileTableTool — the model names a table, the server decides the r
     expect(outcome.plan.target.schema).toBe("public");
   });
 
-  test("an engine with no verified profile composition is refused, not composed on a guess", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "oracle" } }), { table: "orders" });
+  test("an engine with no verified profile composition is refused, not composed on a guess", async () => {
+    // A planted SQL package engine with no dialect: LibreDB's legacy engine was this subject until its move (#3182).
+    const planted = plantedSqlEngine();
+    const h = harness({ connection: { ...connection, type: planted.record.id } });
+    const outcome = await withPlanted(planted.server, () => plan(h, { table: "orders" }));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
   });
 
   /*
-    DuckDB composes catalog reads and estimating plans but no profile (B111). The refusal
-    comes after the target is resolved, so a table the run never inventoried is still told
-    so, and an inventoried one is refused for the dialect.
+    An engine with no verified profile composition, a planted SQL package engine with no dialect here, as LibreDB's
+    legacy engine, Db2 and DuckDB were before their moves into their provider packages (B111, #3182). The refusal comes
+    after the target is resolved, so a table the run never inventoried is still told so, and an inventoried one is
+    refused for the dialect.
   */
-  test("on DuckDB an inventoried table is refused for the dialect, after it is resolved", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "duckdb" } }), { table: "orders" });
+  test("on an engine with no profile composition an inventoried table is refused for the dialect, after it is resolved", async () => {
+    const planted = plantedSqlEngine();
+    const h = harness({ connection: { ...connection, type: planted.record.id } });
+    const outcome = await withPlanted(planted.server, () => plan(h, { table: "orders" }));
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
     expect(outcome.detail).toBe("UNSUPPORTED_DIALECT");
   });
 
-  test("on DuckDB a table the run never inventoried is refused as not inventoried", () => {
-    const outcome = plan(harness({ connection: { ...connection, type: "duckdb" } }), { table: "secrets" });
+  test("on LibreDB a table the run never inventoried is refused as not inventoried", () => {
+    const outcome = plan(harness({ connection: { ...connection, type: "libredb" } }), { table: "secrets" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("TABLE_NOT_INVENTORIED");
@@ -5956,17 +5890,47 @@ function curatedHarness(
     })),
   };
 
-  // The readings reach the provider through the host core's panel and health calls on its bridged session, whose
-  // panels are its engine's row: a PostgreSQL provider's, which offers every panel, so each kind's member is reached,
-  // while the run's connection stays the engine with no read-only statement path.
-  // The bridged session also states the provider's object model, which this provider answers empty.
-  const provider = {
-    type: "postgres",
-    getCapabilities: () => ({}),
-    ...curated,
-    ...providerOverrides,
-  } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async () => provider);
+  // The readings reach the stub through the host core's panel and health calls on the metadata session of a run on
+  // PostgreSQL served from its provider package (#3177), whose declaration offers every panel, so each kind's member is
+  // reached; a member a case leaves out is a panel that session does not offer. The session's panel function answers
+  // each panel from the stub's member for it, handed what the panel request carries, and its health from `getHealth`.
+  const stub: Partial<Record<keyof CuratedStub, unknown>> = { ...curated, ...providerOverrides };
+  const member = (name: keyof CuratedStub) => stub[name] as ((...args: unknown[]) => Promise<unknown>) | undefined;
+  const PANEL_MEMBERS = {
+    activeSessions: "getActiveSessions",
+    slowQueries: "getSlowQueries",
+    tables: "getTableStats",
+    indexes: "getIndexStats",
+    storage: "getStorageStats",
+  } as const;
+  const declared = POSTGRES.source.package?.session.panels;
+  if (declared === undefined) throw new Error("the served PostgreSQL record holds no package session");
+  const panels = Object.fromEntries(
+    Object.entries(declared).map(([panel, offer]) => {
+      const name = PANEL_MEMBERS[panel as keyof typeof PANEL_MEMBERS];
+      return [panel, name !== undefined && member(name) === undefined ? "not-offered" : offer];
+    }),
+  ) as typeof declared;
+  const run = packageEngineRun(POSTGRES, {
+    mode: "agent",
+    connection: { id: connection.id, name: connection.name, createdAt: connection.createdAt },
+    answer: () => Promise.reject(new Error("an operations reading sends no statement: a test defect")),
+    monitoring: {
+      panels,
+      panel: async (request) => {
+        const name = PANEL_MEMBERS[request.panel as keyof typeof PANEL_MEMBERS];
+        const read = name === undefined ? undefined : member(name);
+        if (read === undefined) throw new Error(`the stub answers no ${request.panel} panel: a test defect`);
+        const { panel, ...args } = request;
+        return { [panel]: await read(args) } as unknown as MonitoringPanelAnswer;
+      },
+      health: async () => {
+        const read = member("getHealth");
+        if (read === undefined) throw new Error("the stub answers no health: a test defect");
+        return (await read()) as HealthInfo;
+      },
+    },
+  });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const deadline = new AgentRunDeadline(
@@ -5984,9 +5948,7 @@ function curatedHarness(
     mode: "agent",
     workflowType: "operations",
     actor: { sessionId: "session-1", role: "user" },
-    // A connection type with no read-only statement path at all, which is the whole
-    // point: this is the engine the other tools are refused on.
-    connection: { ...connection, type: "spark" },
+    connection: run.context.connection as DatabaseConnection,
     capabilities,
     labels: TABLE_LABELS,
     registry: createCanonicalOperationRegistry(),
@@ -5995,8 +5957,7 @@ function curatedHarness(
     artifacts,
     deadline,
     repairs,
-    sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider,
+    sessions: run.context.sessions,
     clock: () => {
       tick += 3;
       return tick;
@@ -6008,7 +5969,7 @@ function curatedHarness(
     context,
     curated,
     queryReadOnly: mock(async () => queryResult()),
-    acquireProvider,
+    opened: run.opened,
     tracker,
     artifacts,
     deadline,
@@ -6016,7 +5977,7 @@ function curatedHarness(
   };
 }
 
-describe("inspectOperationsTool — what the engine says about ITSELF", () => {
+describe("control 3.43: inspectOperationsTool, what the engine says about ITSELF", () => {
   /** Runs `body` with a core that records each panel request and counts each health call, then restores the real one. */
   async function recordingCore<T>(body: () => Promise<T>) {
     const panels: MonitoringPanelRequest[] = [];
@@ -6077,7 +6038,8 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
     expect(h.curated.getSlowQueries).toHaveBeenCalledWith({ limit: ceiling });
     expect(h.curated.getTableStats).toHaveBeenCalledWith({ schema: "public" });
     expect(h.curated.getIndexStats).toHaveBeenCalledWith({ schema: undefined });
-    expect(h.acquireProvider.mock.calls.map((call) => call[1])).toEqual(selectors.map(() => AGENT_OPERATIONS_PROFILE));
+    // Each reading opens the run's read-only metadata session, never a provider.
+    expect(h.opened.monitoring).toBe(selectors.length);
   });
 
   test("the health reading reads through the host core's health call", async () => {
@@ -6125,16 +6087,16 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
     expect(h.tracker.usage("run-1").activeExecutions).toBe(0);
   });
 
-  test("acquires under the OPERATIONS profile, not the read-only statement one", async () => {
-    // The engine gate, seen from the tool: this provider has no `queryReadOnly` and
-    // the call still completes, because the profile it asks for does not require one.
+  test("reads on the metadata session, not the read-only statement one", async () => {
+    // The engine gate, seen from the tool: the session the reading opens is the one opened under the read-only policy
+    // that sends no statement of the model's, so the call completes whether or not the engine takes a read-only
+    // execute.
     const h = curatedHarness();
 
     const outcome = await inspectOperationsTool(h.context, { kind: "sessions" });
 
     expect(outcome.kind).toBe("completed");
-    expect(h.acquireProvider.mock.calls[0][1]).toBe(AGENT_OPERATIONS_PROFILE);
-    expect(h.acquireProvider.mock.calls[0][1]).not.toBe(AGENT_EXECUTION_PROFILE);
+    expect(h.opened).toEqual({ metadataTree: 0, monitoring: 1, readOnlyStatements: 0, composedStatements: 0 });
   });
 
   test("projects a session reading into a QueryResult with declared columns", async () => {
@@ -6305,9 +6267,8 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
 
   test("a health summary carrying no slow-query list at all is refused at the core, never projected", async () => {
     // `HealthInfo` requires both lists, and the host core reads every health answer with the
-    // SDK's `checkHealthAnswer` before this layer sees it (clause C-112), so an answer
-    // without them reaches the model as Studio's bridge defect naming the pointers, never
-    // as a projection that looks complete.
+    // SDK's `checkHealthAnswer` before this layer sees it, so an answer without them reaches the model as Studio's
+    // bridge defect naming the pointers, never as a projection that looks complete.
     const h = curatedHarness(
       {},
       {
@@ -6384,7 +6345,6 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
       if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
       expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
     }
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("a provider that does not serve a kind is REFUSED, not crashed", async () => {
@@ -6757,7 +6717,6 @@ describe("inspectOperationsTool — what the engine says about ITSELF", () => {
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("MODE_HAS_NO_TOOLS");
-    expect(h.acquireProvider).not.toHaveBeenCalled();
   });
 
   test("two readings that differ only in argument ORDER are one call to the repair ledger", async () => {
@@ -6854,7 +6813,7 @@ function jsonObjectsIn(text: string): unknown[] {
   return objects;
 }
 
-describe("present_answer records which result IS the answer, and how to show it", () => {
+describe("control 3.43: present_answer records which result IS the answer, and how to show it", () => {
   const ANSWER_CORRELATION = "corr-answer";
 
   /** The read that produced the answer, as the ledger holds it: a draft, then a result. */
@@ -7330,37 +7289,40 @@ describe("present_answer records which result IS the answer, and how to show it"
       expect(outcome.modelText).toContain("run_read_query");
     });
 
-    test("a kubectl read the model drafted IS a data read, and is accepted as the answer", () => {
-      // The second statement-read operation. Its id is its own so the SQL contract stays
+    test("a declared language's read the model drafted IS a data read, and is accepted as the answer", async () => {
+      // Another statement-read operation. Its id is its own so the SQL contract stays
       // what it was, and that must not make it a plan or a profile in this tool's eyes:
-      // it is a statement the model wrote and the engine ran.
+      // it is a statement the model wrote and the engine ran. The planted package engine's
+      // own declared language, served while its catalog is installed.
       const h = harness();
       const events: AgentRunEvent[] = [
         {
           kind: "statement-drafted",
           atMs: 1,
-          stepId: "step-kubectl",
-          sql: "get pods -n shop",
-          rationale: "which pods run in shop",
+          stepId: "step-acmeread",
+          sql: '{"read": "topics"}',
+          rationale: "which topics there are",
         },
         {
           kind: "tool-completed",
           atMs: 2,
-          stepId: "step-kubectl",
+          stepId: "step-acmeread",
           artifact: {
-            correlationId: "corr-kubectl-read",
+            correlationId: "corr-acmeread-read",
             runId: "run-1",
-            operationId: "kubectl.query.read",
+            operationId: "acmeread.query.read",
             summary: { rowCount: 2, columnNames: ["NAME", "STATUS"], elapsedMs: 5 },
           },
         },
       ];
 
-      const outcome = present(h, events, { artifact: "corr-kubectl-read", presentation: { kind: "table" } });
+      const outcome = await withPlanted(agentPackageLanguageCatalog(), () =>
+        present(h, events, { artifact: "corr-acmeread-read", presentation: { kind: "table" } }),
+      );
 
       if (outcome.kind !== "answered") throw new Error(`expected an answer, got ${outcome.kind}`);
-      expect(outcome.answer.artifact.correlationId).toBe("corr-kubectl-read");
-      expect(outcome.answer.sql).toBe("get pods -n shop");
+      expect(outcome.answer.artifact.correlationId).toBe("corr-acmeread-read");
+      expect(outcome.answer.sql).toBe('{"read": "topics"}');
     });
 
     test("and when the run already holds a read, the refusal hands over ITS id", () => {
@@ -7503,7 +7465,7 @@ describe("present_answer records which result IS the answer, and how to show it"
 
     if (outcome.kind !== "unavailable") throw new Error("expected a refusal");
     expect(outcome.modelText).toContain(
-      `[UNTRUSTED DATABASE CONTENT: the 2 column name(s) of result ${ANSWER_CORRELATION}; relayed by the PostgreSQL provider, bundled with Studio; operation sql.query.read; reference ${ANSWER_CORRELATION}]`,
+      `[UNTRUSTED DATABASE CONTENT: the 2 column name(s) of result ${ANSWER_CORRELATION}; relayed by the ${engineAuthor(POSTGRES)}; operation sql.query.read; reference ${ANSWER_CORRELATION}]`,
     );
   });
 
@@ -7821,38 +7783,74 @@ describe("a provider that answers past the run's budget", () => {
   });
 
   test("a catalog read past the budget is refused before its rows are mapped", async () => {
-    // Elasticsearch's catalog rows are mapped to the column kind's fields, which drops the provider's REMARKS. The
-    // provider's rows are over the byte budget and the mapped ones are not, so only a check of the provider's own
-    // answer refuses it.
-    const rows = [{ TABLE_NAME: "logs", COLUMN_NAME: "message", REMARKS: "r".repeat(maxResultBytes) }];
-    const h = harness({ connection: { ...connection, type: "elasticsearch" } }, async () =>
-      queryResult({ rows, fields: Object.keys(rows[0]), rowCount: 1 }),
-    );
-
-    const outcome = await readCatalogForGrounding(h.context, { kind: "columns" });
-
-    if (outcome.kind !== "refused") throw new Error(`expected refused, got ${outcome.kind}`);
-    expect(outcome.refusal).toMatchObject({
-      class: "database-error",
-      message: byteBudgetSentence(measureRowBytes(rows[0]), maxResultBytes),
+    // A planted package engine's catalog rows are mapped to the column kind's fields, which drops the provider's
+    // REMARKS. The provider's rows are over the byte budget and the mapped ones are not, so only a check of the
+    // provider's own answer refuses it.
+    const mapped = plantedSqlOverlay({
+      mapRows: (_kind, given) => ({
+        fields: ["table_name", "column_name"],
+        rows: given.map((row) => ({ table_name: row.TABLE_NAME ?? null, column_name: row.COLUMN_NAME ?? null })),
+      }),
     });
-    expect(h.artifacts.size).toBe(0);
+    const row = { TABLE_NAME: "logs", COLUMN_NAME: "message", REMARKS: "r".repeat(maxResultBytes) };
+    const columns = Object.keys(row).map((name) => ({ name, type: "text" }));
+    await withPlanted(mapped.catalog, async () => {
+      const run = plantedOverlayRun(mapped, {
+        mode: "agent",
+        answer: async () => ({
+          results: [rowsSource(columns, [Object.values(row)])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+      });
+
+      const outcome = await readCatalogForGrounding(run.context, { kind: "columns" });
+
+      if (outcome.kind !== "refused") throw new Error(`expected refused, got ${outcome.kind}`);
+      expect(outcome.refusal).toMatchObject({
+        class: "database-error",
+        message: byteBudgetSentence(measureRowBytes(row), maxResultBytes),
+      });
+      expect(run.context.artifacts.size).toBe(0);
+      expect(mapped.calls.filter(({ name }) => name === "mapRows")).toEqual([]);
+    });
   });
 
-  test("a SQL Server estimating plan with more operator rows than the row budget is read, because its rows are not data", async () => {
-    // Measured by the provider on AdventureWorks2022: a TOP 10 over one view unioned with itself plans to 340 operators.
-    const rows = Array.from({ length: maxResultRows + 140 }, (_, index) => ({ NodeId: index, PhysicalOp: "Scan" }));
-    const h = harness({ connection: { ...connection, type: "mssql" } }, async () =>
-      queryResult({ rows, fields: Object.keys(rows[0]), rowCount: rows.length }),
-    );
-
-    const outcome = await inspectPlanTool(h.context, {
-      sql: "SELECT TOP 10 * FROM v UNION ALL SELECT TOP 10 * FROM v",
+  test("a read's artifact keeps the texts of its documents, which the model is not shown, and a catalog read whose rows are mapped keeps none", async () => {
+    const text = '{"n": 9007199254740993}';
+    const jsonTexts = [{ row: 0, column: 1, text }];
+    const mapped = plantedSqlOverlay({
+      mapRows: (_kind, given) => ({
+        fields: ["table_name"],
+        rows: given.map((row) => ({ table_name: row.TABLE_NAME ?? null })),
+      }),
     });
+    const columns = [{ name: "TABLE_NAME" }, { name: "DOC" }];
+    await withPlanted(mapped.catalog, async () => {
+      const run = plantedOverlayRun(mapped, {
+        mode: "agent",
+        answer: async () => ({
+          results: [{ ...rowsSource(columns, [["logs", { n: "9007199254740993" }]]), jsonTexts }],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+      });
+      const storedOf = (outcome: AgentToolOutcome) => {
+        if (outcome.kind !== "completed") throw new Error(`expected completed, got ${outcome.kind}`);
+        return run.context.artifacts.get(outcome.artifact.correlationId, 1_000)?.value;
+      };
 
-    if (outcome.kind !== "completed") throw new Error(`expected completed, got ${outcome.kind}`);
-    expect(h.queryReadOnly.mock.calls[0][2]).toBe("estimate-plan");
-    expect(outcome.artifact.summary.rowCount).toBe(rows.length);
+      const read = await runReadQueryTool(run.context, { sql: "SELECT * FROM logs" });
+      expect(storedOf(read)?.jsonTexts).toEqual(jsonTexts);
+      expect("modelText" in read && read.modelText.includes(text)).toBe(false);
+      expect("modelText" in read && read.modelText.includes("9007199254740993")).toBe(true);
+
+      const catalog = storedOf(await readCatalogForGrounding(run.context, { kind: "columns" }));
+      expect(catalog?.rows).toEqual([{ table_name: "logs" }]);
+      expect(Object.hasOwn(catalog ?? {}, "jsonTexts")).toBe(false);
+    });
   });
 
   test("an answer that does not arrive within the statement timeout is refused as a statement failure", async () => {
@@ -7933,11 +7931,14 @@ describe("a provider that answers past the run's budget", () => {
 
 describe("an engine the review record does not list", () => {
   test("a statement on it is refused by core with PROFILE_ENGINE_NOT_REVIEWED for a connection of that type whatever acquirer hands its provider over, and the provider's queryReadOnly is never called", async () => {
-    const h = harness({ connection: { ...connection, type: "snowflake" } });
+    // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
+    const h = harness({ connection: { ...connection, type: "postgres" } });
 
-    const error = await runReadQueryTool(h.context, { sql: "SELECT 1" }).then(
-      () => null,
-      (thrown: unknown) => thrown,
+    const error = await withPlanted(craftedCatalog({ postgres: { agentExecution: false } }, {}, SERVED), () =>
+      runReadQueryTool(h.context, { sql: "SELECT 1" }).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      ),
     );
 
     expect(error).toBeInstanceOf(ExecutionProfileError);
@@ -7947,7 +7948,7 @@ describe("an engine the review record does not list", () => {
   });
 });
 
-describe("provider text that carries the connection's credential", () => {
+describe("control 3.43: provider text that carries the connection's credential", () => {
   const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
   const credentialed: DatabaseConnection = { ...connection, password };
   const forms = secretForms([password]);
@@ -8042,12 +8043,22 @@ describe("provider text that carries the connection's credential", () => {
     expectNoForm(outcome.modelText);
   });
 
-  test("under an agent credential, an engine error holding the connection's own password is kept as written, since the agent's provider never receives it", async () => {
-    const message = `password authentication failed: ${password}`;
+  // The scrub of a run whose engine offers execution profiles reads the credentials of the profile the run opens, a
+  // legacy engine's mechanism, so this case is driven on the embedded LibreDB store, the legacy engine left whose agent
+  // run executes (D-2 of #3177); a package engine's run is scrubbed of every credential its connection holds, below.
+  // The case "under an agent credential, an engine error holding the connection's own password is kept as written,
+  // since the agent's provider never receives it" read a legacy engine's own mechanism (the legacy acquisition's
+  // refusal of a provider without a read-only statement path, or the scrub of a run whose engine offers execution
+  // profiles), which no engine reaches since LibreDB, the last legacy engine, moved into its provider package
+  // (#3182); it goes with the legacy machinery in M18a (backlog PP398).
+
+  test("on a package engine, an engine error holding the connection's own password is withheld under an agent credential too", async () => {
+    // A package engine offers no execution profiles, so its run's scrub reads every credential the connection holds,
+    // whichever the session opened as.
     const h = harness(
       { connection: { ...credentialed, agentUser: "agent_reader", agentPassword: crypto.randomUUID() } },
       async () => {
-        throw new QueryError(message, "postgres");
+        throw new QueryError(`password authentication failed: ${password}`, "postgres");
       },
     );
 
@@ -8056,12 +8067,12 @@ describe("provider text that carries the connection's credential", () => {
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
       throw new Error(`expected a database error, got ${JSON.stringify(outcome)}`);
     }
-    expect(outcome.refusal.message).toBe(message);
-    expect(outcome.modelText).toContain(message);
+    expect(outcome.refusal.message).toBe(PROVIDER_TEXT_WITHHELD);
+    expectNoForm(JSON.stringify(outcome));
   });
 });
 
-describe("a statement failure's record", () => {
+describe("control 3.43: a statement failure's record", () => {
   /** Settles a refused outcome as a database error, or throws naming what it was instead. */
   const databaseError = (outcome: Awaited<ReturnType<typeof runReadQueryTool>>) => {
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
@@ -8298,14 +8309,15 @@ describe("a name Studio's own sentence takes from the inventory", () => {
   });
 });
 
-describe("database content names the provider that relayed it", () => {
+describe("control 3.43: database content names the provider that relayed it", () => {
   /** The header line of the only database fence in `text`. */
   const databaseFenceHeader = (text: string): string => {
     const headers = text.split("\n").filter((line) => line.includes("[UNTRUSTED DATABASE CONTENT"));
     expect(headers).toHaveLength(1);
     return headers[0];
   };
-  const POSTGRES = providerAuthor("postgres");
+  /** The author every fence names: the PostgreSQL provider, from its package (#3177). */
+  const author = () => engineAuthor(POSTGRES);
 
   test("a completed read's rows are fenced naming the provider that relayed them", async () => {
     const h = harness();
@@ -8314,7 +8326,7 @@ describe("database content names the provider that relayed it", () => {
     if (outcome.kind !== "completed") throw new Error(`expected a completed read, got ${outcome.kind}`);
 
     expect(databaseFenceHeader(outcome.modelText)).toBe(
-      `[UNTRUSTED DATABASE CONTENT: read result, 1 row(s); relayed by the ${POSTGRES}; operation sql.query.read; reference ${outcome.artifact.correlationId}]`,
+      `[UNTRUSTED DATABASE CONTENT: read result, 1 row(s); relayed by the ${author()}; operation sql.query.read; reference ${outcome.artifact.correlationId}]`,
     );
   });
 
@@ -8326,7 +8338,7 @@ describe("database content names the provider that relayed it", () => {
 
     const headers = outcome.modelText.split("\n").filter((line) => line.includes("[UNTRUSTED DATABASE CONTENT"));
     expect(headers[1]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: read result warnings; relayed by the ${POSTGRES}; operation sql.query.read; reference ${outcome.artifact.correlationId}]`,
+      `[UNTRUSTED DATABASE CONTENT: read result warnings; relayed by the ${author()}; operation sql.query.read; reference ${outcome.artifact.correlationId}]`,
     );
   });
 
@@ -8339,7 +8351,7 @@ describe("database content names the provider that relayed it", () => {
     if (outcome.kind !== "refused") throw new Error("expected refused");
 
     expect(databaseFenceHeader(outcome.modelText)).toBe(
-      `[UNTRUSTED DATABASE CONTENT: database error; relayed by the ${POSTGRES}; operation sql.query.read; reference ${fingerprintStatement("SELECT ordr_id FROM orders")}]`,
+      `[UNTRUSTED DATABASE CONTENT: database error; relayed by the ${author()}; operation sql.query.read; reference ${fingerprintStatement("SELECT ordr_id FROM orders")}]`,
     );
   });
 
@@ -8351,7 +8363,7 @@ describe("database content names the provider that relayed it", () => {
     const outcome = await runReadQueryTool(h.context, { sql: "SELECT * FROM orders" });
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") throw new Error("expected refused");
 
-    expect(databaseFenceHeader(outcome.modelText)).toContain(`database error; relayed by the ${POSTGRES};`);
+    expect(databaseFenceHeader(outcome.modelText)).toContain(`database error; relayed by the ${author()};`);
     expect(outcome.refusal.refusedBy).toBeUndefined();
   });
 
@@ -8384,15 +8396,15 @@ describe("database content names the provider that relayed it", () => {
 
     expect(outcome.profile.findings.length).toBeGreaterThan(0);
     expect(outcome.modelText).toContain(
-      `[UNTRUSTED DATABASE CONTENT: profiled table name; relayed by the ${POSTGRES}; operation sql.table.profile; reference ${outcome.artifact.correlationId}]`,
+      `[UNTRUSTED DATABASE CONTENT: profiled table name; relayed by the ${author()}; operation sql.table.profile; reference ${outcome.artifact.correlationId}]`,
     );
     expect(outcome.modelText).toContain(
-      `[UNTRUSTED DATABASE CONTENT: ${outcome.profile.findings.length} profile finding(s); relayed by the ${POSTGRES}; operation sql.table.profile; reference server-derived]`,
+      `[UNTRUSTED DATABASE CONTENT: ${outcome.profile.findings.length} profile finding(s); relayed by the ${author()}; operation sql.table.profile; reference server-derived]`,
     );
   });
 });
 
-describe("Studio's own refusal of a sent statement's answer", () => {
+describe("control 3.43: Studio's own refusal of a sent statement's answer", () => {
   /** Settles a refused outcome as a database error, or throws naming what it was instead. */
   const databaseError = (outcome: Awaited<ReturnType<typeof runReadQueryTool>>) => {
     if (outcome.kind !== "refused" || outcome.refusal.class !== "database-error") {
@@ -8447,7 +8459,7 @@ describe("Studio's own refusal of a sent statement's answer", () => {
 
 describe("a statement path on a provider package's engine", () => {
   test("a statement path on a package engine whose record composes no SQL dialect refuses in Studio's words, before any acquisition", async () => {
-    // A provider package's engine composes its statements from the dialect its record grants (clause M-67); one with
+    // A provider package's engine composes its statements from the dialect its record grants; one with
     // none composes nothing, so each composed path refuses as on a bundled engine with no composition, and acquires
     // nothing.
     const catalog = composeServerCatalog(
@@ -8455,13 +8467,19 @@ describe("a statement path on a provider package's engine", () => {
       [],
       STUDIO_GRANT_REGISTER,
     );
-    await withCatalog(catalog, async () => {
+    await withPlanted(catalog, async () => {
       const h = harness({ connection: { ...connection, type: "acmeagentdefect" } });
       const unsupported = { kind: "unavailable", reasonCode: "INVALID_TOOL_INPUT", detail: "UNSUPPORTED_DIALECT" };
       expect(await inspectPlanTool(h.context, { sql: "SELECT 1" })).toMatchObject(unsupported);
       expect(await inspectSchemaTool(h.context, { kind: "columns" })).toMatchObject(unsupported);
-      await expect(readStatisticsForGrounding(h.context, "estimates")).rejects.toBeInstanceOf(AgentComposedSqlError);
-      expect(h.acquireProvider).not.toHaveBeenCalled();
+      // The engine has no register row, so the review record does not list it, and the statistics read refuses it on
+      // that before anything is composed.
+      const refused = await readStatisticsForGrounding(h.context, "estimates").then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(StudioProfileRefusal);
+      expect(refused instanceof StudioProfileRefusal && refused.reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
     });
   });
 });

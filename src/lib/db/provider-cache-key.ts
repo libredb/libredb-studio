@@ -1,6 +1,12 @@
 import { connectionFingerprint } from "./connection-fingerprint";
 import { type EngineConnection, servedEngineRecord } from "./server-catalog";
-import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } from "@/lib/types";
+import {
+  LITERAL_SEED_FILE,
+  OPERATOR_SEED,
+  type WithLiteralSeedFile,
+  type WithOperatorSeed,
+  type WithTunnelFarEnd,
+} from "@/lib/types";
 
 /**
  * The key `providerCache` holds a live provider under, and why it is not `connection.id`
@@ -13,9 +19,9 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  * Naming an id another session had open returned THAT session's provider, already authenticated
  * as them, with the sent credentials never compared; a `seed:` id is an operator-chosen slug and
  * is guessable, and the role filter that guards the `connectionId` path is not on the inline one.
- * Reproduced against the real sqlite driver before this existed; the cases now run on the fake
- * legacy provider in `tests/isolated/factory-legacy-provider.test.ts`
- * ("getOrCreateProvider cache isolation").
+ * Reproduced against a real embedded driver before this existed; the cases ran on an engine Studio served itself
+ * until LibreDB's move into its provider package (#3182), and the key is held by
+ * tests/unit/lib/db/provider-cache-key.test.ts.
  *
  * So the key still carries the id, but the id is no longer the WHOLE of it. Four parts, framed
  * together so none can be forged on its own:
@@ -24,7 +30,7 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  *   naming the same server with the same credentials go on having a pool each, `removeProvider`
  *   goes on finding what it deletes, and nothing about reuse changes for honest callers. Keying
  *   it out entirely was tried first and is what a reader will reach for, so the measurement is
- *   recorded: three sqlite records differing only in `id` collapsed onto ONE entry, whose
+ *   recorded: three embedded-engine records differing only in `id` collapsed onto ONE entry, whose
  *   `connectionId` was whichever opened first, so deleting either of the other two left a live
  *   pool behind under a third record's name.
  * - {@link connectionFingerprint}, the server. Taken rather than re-derived, for the reason its
@@ -42,10 +48,10 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  *   refused, and a read-only caller handed a read-write entry would have them sent. It is not in
  *   `credentialDigest` or the fingerprint, whose rules are as whom a connection authenticates and
  *   which server it reaches, and the mode changes neither.
- * - The file-access posture (the non-admin DuckDB file-access change), for an engine that opens its
+ * - The file-access posture (the non-admin file-access change), for an engine that opens its
  *   editor handle under one: the engine record's `readsFileAccessPosture` grant answers which, so this is
- *   not a `connection.type` branch (CLAUDE.md), and today DuckDB and SQLite answer true. A denied
- *   editor handle opens with `enable_external_access: 'false'` and a full-reach one without it, so the
+ *   not a `connection.type` branch (`tests/unit/lib/no-engine-branches.test.ts`), and today two embedded engines answer true. A denied
+ *   editor handle opens with external access turned off and a full-reach one without it, so the
  *   two must never share a cached handle: a caller of one posture would otherwise be handed the
  *   other's handle. (A seed a non-admin role can use gets one posture for every role in
  *   `editorExecutionContext`, so that record still keeps one key.) The deny posture appends a segment;
@@ -67,8 +73,9 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  * honestly anyway. So the forged id buys nothing, which is the whole of the fix.
  *
  * WHY `queryTimeout` IS NOT IN THE KEY, though the report suggests it. `getOrCreateProvider`
- * tears down a cached provider whose timeout differs from the request's, so a saved change
- * reaches the next query. Under the old key that was a denial of service: any caller could evict
+ * tears down a cached provider whose timeout differs from the request's, and the factory's
+ * cached open of a provider package's session (`openPackageEntry`) one whose open was handed
+ * another statement timeout, so a saved change reaches the next query. Under the old key that was a denial of service: any caller could evict
  * a stranger's live connection by naming their id with a different number. It is not one now, and
  * for the reason above - the caller had to prove the credentials to reach the entry at all - so
  * the teardown keeps doing its job and stays where it is. Putting the timeout in the key would
@@ -91,7 +98,7 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
  */
 export async function providerCacheKey(
-  connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile,
+  connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithOperatorSeed,
   allowExternalFileAccess?: boolean,
   owner?: string,
 ): Promise<string> {
@@ -137,7 +144,7 @@ export interface KeyFrame {
  * grant of its claims.
  */
 export async function frameCacheKey(
-  connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile,
+  connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithOperatorSeed,
   frame: KeyFrame,
 ): Promise<string> {
   const { readsPosture, declaredKeyFields, fingerprintFields, allowExternalFileAccess, owner: keyedOwner } = frame;
@@ -150,9 +157,9 @@ export async function frameCacheKey(
   // Only an engine that reads a file-access posture, and only its deny posture, adds bytes: the
   // admin/allow and absent postures leave the key byte-identical to before this field existed, which
   // keeps every other engine's key unchanged. A denied handle must not be shared with a full-reach one
-  // on the same connection, so its key carries this extra segment (the non-admin DuckDB file-access
+  // on the same connection, so its key carries this extra segment (the non-admin file-access
   // change), on the profiled key too, which always passes a definite posture. The
-  // engine is read from its record's `readsFileAccessPosture` grant, not a `connection.type` branch (CLAUDE.md).
+  // engine is read from its record's `readsFileAccessPosture` grant, not a `connection.type` branch (`tests/unit/lib/no-engine-branches.test.ts`).
   if (readsPosture && allowExternalFileAccess === false) {
     parts.push(`${connection.type}-deny-file-access`);
   }
@@ -168,13 +175,14 @@ export async function frameCacheKey(
  * undefined when every caller shares the provider, because none was given or because the engine keeps one handle per
  * file.
  *
- * A provider per user on such an engine would be a second handle on one file, which DuckDB lets checkpoint over
- * the first one's committed rows and LibreDB refuses, so the `singleWriterFile` grant of the connection's engine record
- * decides it before any provider exists, not a `connection.type` branch (CLAUDE.md). Governance admits no engine whose
- * record's `grants.opensLocalFile` is true, so Studio never names an owner here; an embedder of the factory that does
- * gets the one shared handle. The key and the factory both ask this, so the entry the factory records and the key it is cached
- * under always name the same owner. The record is read through `servedEngineRecord`, so a type naming no engine is
- * refused by name rather than read as an engine that keeps the owner, or, for a prototype key, as one that drops it.
+ * A provider per user on such an engine would be a second handle on one file, which one such engine lets checkpoint
+ * over the first one's committed rows and another refuses, so the `singleWriterFile` grant of the connection's engine
+ * record decides it before any provider exists, not a `connection.type` branch (`tests/unit/lib/no-engine-branches.test.ts`). Governance admits no engine
+ * whose record's `grants.opensLocalFile` or `grants.singleWriterFile` is true (src/lib/governance/admission.ts), so
+ * Studio never names an owner here for an engine that drops it; an embedder of the factory that does gets the one
+ * shared handle. The key and the factory both ask this, so the entry the factory records and the key it is cached under
+ * always name the same owner. The record is read through `servedEngineRecord`, so a type naming no engine is refused by
+ * name rather than read as an engine that keeps the owner, or, for a prototype key, as one that drops it.
  *
  * @throws {UnknownProviderError} When the connection's type is absent, not text, or names no engine the server knows.
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
@@ -196,51 +204,33 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *
  * Every field `src/lib/storage/secret-fields.ts` classifies as `secret` has to move this digest
  * or the fingerprint, and `tests/unit/lib/db/provider-cache-key.test.ts` walks those maps to hold it,
- * because this list is hand-kept and the API key pair was once missing from it. The public fields
+ * because this list is hand-kept and a search engine's API key pair was once missing from it. The public fields
  * below (the agent user, what TLS presents and trusts, the auth database, the consent,
- * the warehouse, the region, the sign-in method, the role, the tunnel's auth method
- * and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
+ * the warehouse, the role, the tunnel's auth method and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
  * their own, one row per field.
  *
  * - `password` is the connection's own secret. `connectionString` is NOT here because the
  *   fingerprint already frames it whole, credentials and all.
- * - `apiKeyId` and `apiKeySecret` are who an Elasticsearch connection authenticates as: its
- *   transport sends `Authorization: ApiKey` built from the pair in preference to `user` and
- *   `password` (`src/lib/db/providers/sql/search/http-transport.ts`), so a connection differing
- *   only in either half must not be handed a provider opened with the other.
  * - `agentUser` and `agentPassword` are the least-privilege identity the execution profiles and a
  *   provider package's read-only sessions open as (#328). They are an identity, so a connection differing only in them must not be handed a
  *   pool opened as the privileged user.
  * - `ssl` decides both what the client PRESENTS (`clientCert`, `clientKey`, which are an
- *   authentication method on their own under PostgreSQL's `cert` auth) and what it TRUSTS
+ *   authentication method on their own under a server's certificate authentication) and what it TRUSTS
  *   (`mode`, `caCert`, `rejectUnauthorized`).
- * - `authSource` names the database MongoDB looks the user up in (`buildConnectionString` in
- *   `src/lib/db/providers/document/mongodb/index.ts`), so the same user and password under another auth
- *   database are another principal's record. `connectionIdentity` in
- *   `src/lib/agent/context-snapshot.ts` frames it for the same reason.
- * - `allowInsecureAuth` decides whether a Db2, InfluxDB or Databend provider sends its secret with no TLS (#786,
- *   InfluxDB spec I7), whether an Oxia provider sends its token without TLS, and whether an S3 provider connects over
- *   plain HTTP at all (and whether a RabbitMQ provider sends its password without TLS on both endpoints), so a
- *   connection whose consent was taken back must not be handed a provider opened under it.
- * - `warehouse` decides which Databend compute every statement runs on (`X-DATABEND-WAREHOUSE`), and so which
- *   servers receive the password and which warehouse Cloud resumes and bills, so a connection naming another
- *   warehouse must not be handed a provider whose requests name this one. The fingerprint does not frame it, and
- *   `connectionIdentity` leaves it out on purpose: it picks compute, not the catalog.
- * - `location` decides where a BigQuery job runs, so a connection whose location moved must not be handed a
- *   provider opened with the old one. `connectionIdentity` frames it too: a moved location is another catalog view.
- * - `region` decides the scope every S3 request is signed for, so a connection naming another region must not be
- *   handed a provider whose signer uses this one. The fingerprint does not frame it and `connectionIdentity` leaves it
- *   out: it names a signing scope, not a server or a catalog.
- * - `namespaces` decides which namespaces a Kubernetes provider lists as containers, and a cached provider holds the
- *   list it was opened with, so a connection whose list changed must not be handed one that draws the old list. It
- *   changes no identity: the fingerprint and `connectionIdentity` leave it out.
+ * - `allowInsecureAuth` decides whether a provider that declares it sends its secret with no TLS (#786): its
+ *   password, its token, or, for object storage, the connection over plain HTTP at all, so a connection whose consent
+ *   was taken back must not be handed a provider opened under it.
+ * - `warehouse` decides which compute every statement runs on (a request header of the engine that bills by warehouse),
+ *   and so which servers receive the password and which warehouse the cloud service resumes and bills, so a connection
+ *   naming another warehouse must not be handed a provider whose requests name this one. The fingerprint does not frame
+ *   it, and `connectionIdentity` leaves it out on purpose: it picks compute, not the catalog.
  * - `agentReadRoots` decides which nodes an agent or MCP read proves readable, so a connection whose root list
  *   changed must not be handed a handle opened under the old list, whatever its engine's grant states. Framed as one JSON array, so where one root ends
  *   is part of the key. It changes no identity: the fingerprint and `connectionIdentity` leave it out.
- * - `authMethod`, `privateKey`, `privateKeyPassphrase` and `role` decide who a Snowflake connection signs in as and
- *   which role every statement runs as, so a connection differing in any of them must not be handed a provider opened
- *   with the other; the two secrets are also held by the census through `CONNECTION_FIELDS`, and `role` and
- *   `authMethod` by the public-field table.
+ * - `privateKey`, `privateKeyPassphrase` and `role` decide who a key-pair engine's connection signs in as and which
+ *   role every statement runs as, so a connection differing in any of them must not be handed a provider opened with
+ *   the other; the two secrets are also held by the census through `CONNECTION_FIELDS`, and `role` by the public-field
+ *   table.
  * - The tunnel's SECRETS and `hostKeyFingerprint`. Its ROUTE is deliberately absent: `tunnelRoute`
  *   frames the four route values inside the fingerprint already, and this is the half that file
  *   explicitly leaves out as "a credential, not a route".
@@ -254,28 +244,34 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   engine. Framed as the eleventh part (`declaredKeyPart`), the place a core field once held, empty where the
  *   connection sets none, so every connection that sets none, every connection of an engine that declares none among
  *   them, keeps the key it had byte for byte.
- * - `managed` decides whom an empty credential signs in as: BigQuery and Firestore sign a keyless connection in with
- *   the server's own identity only when `managed` is exactly true, the operator's grant. A seed the operator demotes to
- *   `managed: false` keeps its id, server and empty credential, so without this a provider opened as the server went
- *   on serving it (`tests/api/db/demoted-seed.test.ts`). Framed after the fixed parts, before the literal-mode part,
- *   and only when exactly true, so every connection without the grant keeps the key it had.
+ * - `managed` decides whom an empty credential signs in as: a cloud engine's provider signs a keyless connection in
+ *   with the server's own identity only when `managed` is exactly true, the operator's grant. A seed the operator
+ *   demotes to `managed: false` keeps its id, server and empty credential, so without this a provider opened as the
+ *   server went on serving it (`tests/unit/lib/db/provider-cache-key.test.ts`). Framed after the fixed parts, before
+ *   the literal-mode part, and only when exactly true, so every connection without the grant keeps the key it had.
  * - `LITERAL_SEED_FILE` (`src/lib/types.ts`) marks a seed-file row read in literal mode, which never signs in with the
  *   server's own identity, so it decides whom an empty credential signs in as just as `managed` does. The operator
  *   loader reads the mode on every call (`src/lib/seed/operator-loader.ts`), so the same record can arrive with and
  *   without it, and a provider opened without it must never be handed to the record carrying it
- *   (`tests/api/db/literal-seed-server-identity.test.ts`). Framed after `managed` and only when set, so every other
+ *   (`tests/unit/lib/db/provider-cache-key.test.ts`). Framed after `managed` and only when set, so every other
  *   connection keeps the key it had.
+ * - `OPERATOR_SEED` (`src/lib/types.ts`) marks a connection whose open reaches private hosts while
+ *   `DB_HTTP_BLOCK_PRIVATE_HOSTS` is on. One `seed:` id can pass from the operator's file to a discovered row, or the
+ *   file can turn literal, with every other value the same, and a provider opened under the mark must not serve the
+ *   record without it. Framed last and only when set.
  */
 async function credentialDigest(
-  connection: EngineConnection & WithLiteralSeedFile,
+  connection: EngineConnection & WithLiteralSeedFile & WithOperatorSeed,
   declaredKeyFields: readonly string[],
 ): Promise<string> {
   const ssl = connection.ssl;
   const tunnel = connection.sshTunnel;
   const framed = [
     connection.password ?? "",
-    connection.apiKeyId ?? "",
-    connection.apiKeySecret ?? "",
+    // Two places core fields once held, kept as the empty text so every connection keeps the key it had; an engine that
+    // frames a field of its own, such as a search engine's API key pair, does so in the eleventh part.
+    "",
+    "",
     connection.agentUser ?? "",
     connection.agentPassword ?? "",
     ssl?.mode ?? "",
@@ -284,16 +280,21 @@ async function credentialDigest(
     ssl?.clientKey ?? "",
     ssl === undefined ? "" : String(ssl.rejectUnauthorized ?? ""),
     declaredKeyPart(connection, declaredKeyFields),
-    connection.authSource ?? "",
+    // A place a core field once held, kept as the empty text so every connection keeps the key it had; an engine that
+    // frames a field of its own does so in the eleventh part.
+    "",
     connection.allowInsecureAuth === true ? "insecure-auth" : "",
     // A place a core field once held, kept as the empty text so every connection keeps the key it had; an engine that
     // frames a field of its own does so in the eleventh part.
     "",
     connection.warehouse ?? "",
-    connection.location ?? "",
-    connection.region ?? "",
-    connection.namespaces ?? "",
-    connection.authMethod ?? "",
+    // Two places core fields once held, kept as the empty text so every connection keeps the key it had; an engine
+    // that frames a field of its own does so in the eleventh part.
+    "",
+    "",
+    // Two places core fields once held, kept as the empty text for the same reason.
+    "",
+    "",
     connection.privateKey ?? "",
     connection.privateKeyPassphrase ?? "",
     connection.role ?? "",
@@ -308,6 +309,8 @@ async function credentialDigest(
     ...(connection.managed === true ? ["managed"] : []),
     // Last and only when set, so every connection without the literal-mode marker keeps the key it had.
     ...(connection[LITERAL_SEED_FILE] === true ? ["literalSeedFile"] : []),
+    // Last and only when set, so every connection without the operator's mark keeps the key it had.
+    ...(connection[OPERATOR_SEED] === true ? ["operatorSeed"] : []),
   ]
     .map((value) => `${value.length}:${value}`)
     .join("");

@@ -49,7 +49,7 @@ export const MCP_SERVER_NAME = "libredb-studio-mcp";
 export const MCP_SUPPORTED_PROTOCOL_VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18"];
 
 export const MCP_INSTRUCTIONS =
-  "LibreDB Studio serves the database connections this deployment opted in for MCP, filtered by the role your token carries. Start with list_connections, read a connection's tables with inspect_schema, then run a read with the tool its read_tool names. An empty connection list means no connection is opted in for your role. Every call shares one per-user rate limit with the Studio UI.";
+  "LibreDB Studio serves the database connections this deployment opted in for MCP, filtered by the role your token carries, and, where the operator allows it, the connections you keep in Studio and ticked for MCP. Start with list_connections, read a connection's tables with inspect_schema, then run a read with the tool its read_tool names. An empty connection list means no connection is opted in for your role and none of yours is listed. Every call shares one per-user rate limit with the Studio UI.";
 
 /** The identity, server info and options both factories build a server from. */
 function studioServerParts({ authInfo }: McpRequestContext) {

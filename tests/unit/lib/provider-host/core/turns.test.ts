@@ -1,6 +1,6 @@
 /**
- * A turn of the event loop before every pull (src/lib/provider-host/core/turns.ts; docs/providers/CONTRACT.md, clause
- * C-49): a page pumped over a source already in memory never leaves the microtask queue on its own, so the host awaits
+ * A turn of the event loop before every pull (src/lib/provider-host/core/turns.ts):
+ * a page pumped over a source already in memory never leaves the microtask queue on its own, so the host awaits
  * one `setImmediate` turn before each pull, and refuses the pull when the call's signal aborted or its deadline passed
  * during that turn.
  *

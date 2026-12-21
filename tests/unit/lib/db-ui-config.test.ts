@@ -1,283 +1,63 @@
 import { describe, test, expect } from "bun:test";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
-import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import {
   connectionFieldHint,
   connectionFieldLabel,
   connectionFieldPlaceholder,
   connectionFieldRefusal,
   connectionFieldShown,
-  DATABEND_FIELD_HINTS,
-  DATABEND_FIELD_RULES,
-  DB_UI_CONFIG,
   engineConnectionForm,
-  getDBConfig,
   hostUriSchemes,
   isFileBased,
-  KUBERNETES_FIELD_HINTS,
-  KUBERNETES_FIELD_RULES,
   offersSshTunnel,
-  offersSslPanel,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
-  SNOWFLAKE_FIELD_HINTS,
-  SNOWFLAKE_FIELD_RULES,
-  SPARK_FIELD_HINTS,
-  SPARK_FIELD_RULES,
-  S3_FIELD_HINTS,
-  S3_FIELD_RULES,
-  takesConnectionField,
   type ConnectionField,
-  type DatabaseUIConfig,
 } from "@/lib/db-ui-config";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import type { ConnectionFormSpec } from "@/lib/db/connection-form";
+import { composeFormEntry } from "@/lib/db/connection-compose";
 import { requiredSecretOf } from "@/lib/db/connection-field-rules";
 import { servedEngine } from "@/lib/catalog/client-catalog";
-import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { UnknownProviderError } from "@/lib/db/errors";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import {
-  buildDatabendConnectionOptions,
-  DATABEND_CONNECTION_SENTENCES,
-} from "@/lib/db/providers/sql/databend/connection-options";
-import {
-  buildS3ConnectionOptions,
-  S3_ACCESS_KEY_ID_PATTERN,
-  S3_BUCKET_PATTERN,
-  S3_CONNECTION_SENTENCES,
-  S3_REGION_PATTERN,
-} from "@/lib/db/providers/objectstore/s3/connection-options";
-import {
-  DNS1123_LABEL,
-  KUBERNETES_CONNECTION_SENTENCES,
-  readClusterEndpoint,
-} from "@/lib/db/providers/platform/kubernetes/connection-options";
-import { S3_ACCESS_KEY_ID_MAX_CHARS, S3_ACCESS_KEY_ID_MIN_CHARS } from "@/lib/db/providers/objectstore/s3/constants";
-import {
-  DatabendIcon,
-  FirestoreIcon,
-  InfluxDBIcon,
-  S3Icon,
-  SnowflakeIcon,
-  SparkIcon,
-} from "@/components/icons/db-icons";
-import {
-  snowflakeAccountRefusal,
-  SNOWFLAKE_FIELD_SENTENCES,
-  SNOWFLAKE_SIGN_IN_DEFAULT,
-  snowflakeHostHint,
-} from "@/lib/db/providers/sql/snowflake/account-host";
+import type { DatabaseConnection } from "@/lib/types";
 import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
-import { buildSparkConnectionOptions, SPARK_FIELD_SENTENCES } from "@/lib/db/providers/sql/spark/connection-options";
-import { SPARK_NAMESPACE_PATTERN, SPARK_TOKEN_PATTERN } from "@/lib/db/providers/sql/spark/namespace";
-import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
-import { PROVIDER_DIRECTORY_MAP, providerDirectoryFiles } from "../../helpers/provider-directory-map";
-import {
-  declareCredentialWarnings,
-  SYNTHETIC_NO_SECRET,
-  SYNTHETIC_PAIR,
-} from "../../helpers/synthetic-credential-warnings";
-import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
-import { legacyProviderRows } from "../../helpers/legacy-provider-builds";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
-import { censusOf } from "../../helpers/engine-census";
-import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
-import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { SASL_MECHANISM_GRANTS, SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
-import { plantedClientCatalog, withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
-import { expectNoBundledRows } from "../../helpers/bundled-rows";
-import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
-import { enginePresentation, PACKAGE_ENGINE_COLOR, PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import {
+  plantedClientCatalog,
+  publishedClientCatalog,
+  publishedServerCatalog,
+  withClientConnection,
+  withGrants,
+} from "../../helpers/planted-client-catalog";
 
-const sshTunnel = legacyRegisterTable("sshTunnel");
-/** The browser's copy of the bundled catalog, the one GET /api/engines answers with nothing installed. */
-const CATALOG = bundledClientCatalog();
-const ROOT = path.resolve(import.meta.dir, "../../..");
+/** The browser's copy of the published catalog, the one GET /api/engines answers for the distribution's packages. */
+const CATALOG = publishedClientCatalog();
 
-/** The legacy adapter's record of `type`, whose field rules the open check reads a required secret from. */
-function recordOf(type: DatabaseType): EngineRecord {
-  return LEGACY_ENGINES.get(type) as EngineRecord;
-}
-
-const ALL_TYPES: readonly BundledEngineId[] = legacyEngineIds();
-
-/** The legacy declarations, read from their JSON, for the lists below that each name the engines stating a member. */
-const LEGACY_DECLARATIONS = shippedEngines().filter(({ layout }) => layout === "legacy");
-
-/** The legacy engines whose declaration's connection member satisfies `holds`, in id order, with a vacuity guard. */
-function legacyStating(holds: (connection: EngineDeclaration["connection"]) => boolean): string[] {
-  const stating = LEGACY_DECLARATIONS.filter(({ declaration }) => holds(declaration.connection)).map(({ id }) => id);
-  expect(stating.length).toBeGreaterThan(0);
-  expect(stating.length).toBeLessThan(LEGACY_DECLARATIONS.length);
-  return stating.sort();
-}
+/** LibreDB's published connection form, the entry the synthetic entries below spread. */
+const LIBREDB: ConnectionFormSpec = engineConnectionForm(CATALOG, "libredb");
 
 describe("db-ui-config", () => {
-  describe("getDBConfig", () => {
-    test("returns a full config for every database type", () => {
-      for (const type of ALL_TYPES) {
-        const config = getDBConfig(type);
-        expect(config).toBeDefined();
-        expect(typeof config.label).toBe("string");
-        expect(config.label.length).toBeGreaterThan(0);
-        expect(typeof config.color).toBe("string");
-        expect(typeof config.defaultPort).toBe("string");
-        expect(typeof config.showConnectionStringToggle).toBe("boolean");
-        expect(config.connectionFields.length).toBeGreaterThan(0);
-      }
-    });
-
+  describe("engineConnectionForm", () => {
     test("exposes the expected labels and default ports", () => {
-      expect(getDBConfig("postgres").label).toBe("PostgreSQL");
-      expect(getDBConfig("postgres").defaultPort).toBe("5432");
-      expect(getDBConfig("mysql").defaultPort).toBe("3306");
-      expect(getDBConfig("mssql").label).toBe("SQL Server");
+      // LibreDB's published form, an engine with no port.
+      expect(LIBREDB.label).toBe("LibreDB");
+      expect(LIBREDB.defaultPort).toBe("");
     });
 
-    test("exposes the connection string toggle exactly where the engine's census states it", () => {
-      // Each engine's census module states whether a user routinely has a full URI to paste, with its reason
-      // (`connectionStringToggle`, tests/helpers/engine-census/).
-      const withToggle = ALL_TYPES.filter((type) => censusOf(type).connectionStringToggle);
-      expect(withToggle.length).toBeGreaterThan(0);
-      expect(withToggle.length).toBeLessThan(ALL_TYPES.length);
-      for (const type of ALL_TYPES) {
-        expect([type, getDBConfig(type).showConnectionStringToggle]).toEqual([type, withToggle.includes(type)]);
-      }
-    });
-
-    test("couchbase exposes its label, management port and connection fields", () => {
-      expect(getDBConfig("couchbase").label).toBe("Couchbase");
-      expect(getDBConfig("couchbase").defaultPort).toBe("8091");
-      expect(getDBConfig("couchbase").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "database",
-        "connectionString",
-      ]);
-    });
-
-    test("druid exposes its label, Router port and connection fields", () => {
-      expect(getDBConfig("druid").label).toBe("Apache Druid");
-      expect(getDBConfig("druid").defaultPort).toBe("8888");
-      expect(getDBConfig("druid").connectionFields).toEqual(["host", "port", "user", "password"]);
-    });
-
-    test("druid offers no database field, because Druid has exactly one catalog", () => {
-      // INFORMATION_SCHEMA.SCHEMATA reports exactly one catalog, always named `druid`
-      // (issue #265, live-verified against Druid 37.0.0). A database selector would be
-      // a control with no effect, so the field is absent rather than ignored.
-      expect(getDBConfig("druid").connectionFields).not.toContain("database");
-    });
-
-    test("trino exposes its label, coordinator port and connection fields", () => {
-      expect(getDBConfig("trino").label).toBe("Trino");
-      expect(getDBConfig("trino").defaultPort).toBe("8080");
-      expect(getDBConfig("trino").connectionFields).toEqual(["host", "port", "user", "password", "database", "schema"]);
-    });
-
-    test("trino keeps the database field, because it selects the catalog", () => {
-      // The opposite of Druid, and the reason the two HTTP engines differ here: a Trino
-      // coordinator fronts MANY catalogs (measured on 476: `SHOW CATALOGS` answers
-      // jmx, memory, system, tpcds, tpch), and a connection pins one the way a
-      // PostgreSQL connection pins a database. Without the field every connection would
-      // open on whatever the coordinator defaults to, which is nothing.
-      expect(getDBConfig("trino").connectionFields).toContain("database");
-    });
-
-    test("elasticsearch offers the API key pair, and OpenSearch does not", () => {
-      // #708. Deleting either half from elasticsearch's list (or adding either to
-      // opensearch's) is the silent loss the maintainer measured: every other suite
-      // stayed green. The form reads this list; the transport refuses the pair on
-      // OpenSearch rather than sending it.
-      expect(getDBConfig("elasticsearch").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "apiKeyId",
-        "apiKeySecret",
-      ]);
-      expect(getDBConfig("opensearch").connectionFields).toEqual(["host", "port", "user", "password"]);
-      expect(takesConnectionField("elasticsearch", "apiKeyId")).toBe(true);
-      expect(takesConnectionField("elasticsearch", "apiKeySecret")).toBe(true);
-      expect(takesConnectionField("opensearch", "apiKeyId")).toBe(false);
-      expect(takesConnectionField("opensearch", "apiKeySecret")).toBe(false);
-    });
-
-    test("mongodb asks where the credentials live, alongside the database to open", () => {
-      // Two different questions on MongoDB, and only there: users are created in a
-      // database of their own, and the driver checks them against whichever database
-      // the URI names. Without the field the ordinary deployment - users in `admin`,
-      // data elsewhere - had no form to fill in.
-      expect(getDBConfig("mongodb").label).toBe("MongoDB");
-      expect(getDBConfig("mongodb").defaultPort).toBe("27017");
-      expect(getDBConfig("mongodb").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "database",
-        "connectionString",
-        "authSource",
-      ]);
-    });
-
-    test("cassandra asks for the data centre its driver refuses to start without", () => {
-      expect(getDBConfig("cassandra").label).toBe("Apache Cassandra");
-      expect(getDBConfig("cassandra").defaultPort).toBe("9042");
-      expect(getDBConfig("cassandra").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "database",
-        "localDataCenter",
-      ]);
-    });
-
-    test("cassandra offers no connection-string paste, because there is no URI to paste", () => {
-      // `cassandra-driver` takes contact points plus a REQUIRED localDataCenter, and no
-      // URI convention carries the second. Offering the toggle would promise a paste
-      // the parser refuses (Cassandra's connection string row has no `paste`).
-      expect(getDBConfig("cassandra").showConnectionStringToggle).toBe(false);
-    });
-
-    test("duckdb is file-based, so the modal renders a path input and no host section", () => {
+    test("libredb is file-based, so the modal renders a path input and no host section", () => {
       // The exact triple `isFileBased` tests for. One extra connection field here and
       // the "Database File Path" input silently becomes a host/user/password form for
       // an engine that has no host at all.
-      const config = getDBConfig("duckdb");
+      const config = LIBREDB;
 
       expect(config.connectionFields).toEqual(["database"]);
-      expect(isFileBased(getDBConfig("duckdb"))).toBe(true);
+      expect(isFileBased(LIBREDB)).toBe(true);
       expect(config.defaultPort).toBe("");
     });
 
-    test("duckdb offers no connection-string paste, because a DuckDB connection is a path", () => {
-      // There is no `duckdb://` scheme in any DuckDB tooling, so the toggle would
-      // promise a paste DuckDB's connection string row has no `paste` for.
-      expect(getDBConfig("duckdb").showConnectionStringToggle).toBe(false);
-    });
-
-    test("prometheus exposes its label, the API port and the four fields its HTTP API reads", () => {
-      expect(getDBConfig("prometheus").label).toBe("Prometheus");
-      expect(getDBConfig("prometheus").defaultPort).toBe("9090");
-      expect(getDBConfig("prometheus").connectionFields).toEqual(["host", "port", "user", "password"]);
-    });
-
-    test("prometheus offers no Database box, because the server holds one TSDB and nothing to select", () => {
-      // Every read of the HTTP API is addressed to the one TSDB the server holds (#1085 6.1), the
-      // Druid and OpenSearch shape: a selector would be a control with no effect.
-      expect(getDBConfig("prometheus").connectionFields).not.toContain("database");
-      expect(takesConnectionField("prometheus", "database")).toBe(false);
-      // The control: the same entry takes the credential boxes its transport reads.
-      expect(takesConnectionField("prometheus", "user")).toBe(true);
-      expect(takesConnectionField("prometheus", "password")).toBe(true);
+    test("libredb offers no connection-string paste, because a LibreDB connection is a path", () => {
+      // A LibreDB store is a file and has no URI scheme, so the toggle would promise a paste
+      // LibreDB's connection string row has no `paste` for.
+      expect(LIBREDB.showConnectionStringToggle).toBe(false);
     });
 
     test("an engine that declares the SASL mechanism field draws it as a select of the three mechanisms under its declared label and hint", () => {
@@ -311,263 +91,47 @@ describe("db-ui-config", () => {
       expect(typeof refusal).toBe("string");
       expect(offersSshTunnel(planted, "acmestoreone")).toBe(false);
       expect(offersSshTunnel(withGrants(planted, "acmestoreone", { sshTunnel: null }), "acmestoreone")).toBe(true);
-      // A bundled engine reads its own entry: postgres refused a tunnel in the catalog is offered none.
-      expect(offersSshTunnel(withGrants(CATALOG, "postgres", { sshTunnel: "No tunnel here." }), "postgres")).toBe(
-        false,
-      );
-      expect(offersSshTunnel(withGrants(CATALOG, "cassandra", { sshTunnel: null }), "cassandra")).toBe(true);
+      // A published engine reads its own entry: libredb refused a tunnel in the catalog is offered none.
+      expect(offersSshTunnel(withGrants(CATALOG, "libredb", { sshTunnel: "No tunnel here." }), "libredb")).toBe(false);
+      expect(offersSshTunnel(withGrants(CATALOG, "libredb", { sshTunnel: null }), "libredb")).toBe(true);
       // A value the catalog does not serve is refused by name.
       expect(() => offersSshTunnel(CATALOG, "acmestoreone")).toThrow(UnknownProviderError);
     });
 
     test("offersSshTunnel answers the core row for every engine, so the dialog offers a tunnel exactly where core takes one", () => {
       // One fact, two readers (FND-2 slice 5): core refuses a connection whose tunnel is on for an engine whose
-      // legacy register row of the tunnel claim names a reason, and the dialog offers the panel, and writes
-      // `sshTunnel`, exactly where that row is null. The refused set is each engine's census (`sshTunnelRefusal`,
-      // tests/helpers/engine-census/), so a change to either reader fails here by name.
-      for (const type of ALL_TYPES) {
-        expect({ type, offered: offersSshTunnel(CATALOG, type) }).toEqual({ type, offered: sshTunnel[type] === null });
-      }
-      const refusing = ALL_TYPES.filter((type) => !offersSshTunnel(CATALOG, type));
-      const stated = ALL_TYPES.filter((type) => censusOf(type).sshTunnelRefusal !== null);
-      expect(stated.length).toBeGreaterThan(0);
-      expect(refusing.sort()).toEqual([...stated].sort());
-      expect(offersSshTunnel(CATALOG, "cassandra")).toBe(false);
-      expect(offersSshTunnel(CATALOG, "couchbase")).toBe(false);
-    });
-
-    test("exactly the engines whose census says so withhold the SSL panel, and only because their entries declare it", () => {
-      // Each engine that withholds the panel says why above `sslPanelWithheld` in its census module
-      // (tests/helpers/engine-census/), where an SSL mode would be read by nothing or answered with a word
-      // the engine does not know.
-      for (const type of ALL_TYPES) {
-        expect({ type, offered: offersSslPanel(type) }).toEqual({
-          type,
-          offered: getDBConfig(type).showSslPanel !== false,
+      // record's tunnel grant names a reason, and the dialog offers the panel, and writes `sshTunnel`, exactly where
+      // that grant is null, so a change to either reader fails here by name.
+      const records = publishedServerCatalog().engines;
+      for (const { id } of CATALOG.engines) {
+        expect({ id, offered: offersSshTunnel(CATALOG, id) }).toEqual({
+          id,
+          offered: records.get(id)?.grants.sshTunnel === null,
         });
       }
-      const withheld = ALL_TYPES.filter((type) => censusOf(type).sslPanelWithheld);
-      expect(withheld.length).toBeGreaterThan(0);
-      expect(ALL_TYPES.filter((type) => !offersSslPanel(type)).sort()).toEqual([...withheld].sort());
-    });
-
-    test("a field an engine draws as a select is a field it takes", () => {
-      // The dialog renders a select from `fieldOptions` where the engine takes the field, and
-      // buildConnection writes the field on the same condition, so a declaration that named
-      // options for a field the engine does not take, or took the field with no options to
-      // choose from, would draw a control that writes nothing or a select that offers nothing.
-      for (const type of ALL_TYPES) {
-        const config = getDBConfig(type);
-        for (const field of Object.keys(config.fieldOptions ?? {}) as ConnectionField[]) {
-          expect({ type, field, taken: takesConnectionField(type, field) }).toEqual({ type, field, taken: true });
-        }
-      }
-    });
-
-    test("every engine, a legacy row or an in-repo package's presentation, carries a distinct colour", () => {
-      // A package engine's colour is the identity token its presentation declares, drawn as `text-<token>`
-      // (IDENTITY_COLOR_CLASSES in src/lib/engine-presentation.ts).
-      const declared = shippedEngines().flatMap(({ layout, declaration }) => {
-        const color = declaration.presentation?.color;
-        return layout === "package" && color !== undefined ? [`text-${color}`] : [];
-      });
-      expect(declared.length).toBeGreaterThan(0);
-      const colors = [...ALL_TYPES.map((type) => getDBConfig(type).color), ...declared];
-      expect(colors.filter((color, index) => colors.indexOf(color) !== index)).toEqual([]);
+      expect(offersSshTunnel(CATALOG, "libredb")).toBe(false);
     });
   });
 
   describe("isFileBased", () => {
-    test("every engine whose census says it opens a local file is file-based", () => {
-      const files = ALL_TYPES.filter((type) => censusOf(type).opensLocalFile);
-      expect(files.length).toBeGreaterThan(0);
+    test("every published engine granted a local file is file-based", () => {
+      // No engine is bundled since LibreDB's move, so the census holds no engine; the published records state it.
+      const files = [...publishedServerCatalog().engines.values()]
+        .filter((record) => record.grants.opensLocalFile)
+        .map(({ id }): string => id);
+      expect(files).toContain("libredb");
       for (const type of files)
-        expect({ type, fileBased: isFileBased(getDBConfig(type)) }).toEqual({ type, fileBased: true });
+        expect({ type, fileBased: isFileBased(engineConnectionForm(CATALOG, type)) }).toEqual({
+          type,
+          fileBased: true,
+        });
     });
 
-    test("network databases are not file-based", () => {
-      expect(isFileBased(getDBConfig("postgres"))).toBe(false);
-      expect(isFileBased(getDBConfig("mysql"))).toBe(false);
-      expect(isFileBased(getDBConfig("mongodb"))).toBe(false);
-      expect(isFileBased(getDBConfig("oracle"))).toBe(false);
-      expect(isFileBased(getDBConfig("mssql"))).toBe(false);
-      expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
-      expect(isFileBased(getDBConfig("druid"))).toBe(false);
-      expect(isFileBased(getDBConfig("prometheus"))).toBe(false);
-      expect(isFileBased(getDBConfig("influxdb"))).toBe(false);
-      expect(isFileBased(getDBConfig("influxdb3"))).toBe(false);
-      expect(isFileBased(getDBConfig("databend"))).toBe(false);
-    });
+    // A network engine's entry is not file-based: no bundled network engine is left to read since PostgreSQL's move
+    // into its provider package (#3177), and a package engine's form is its manifest's.
   });
 
-  /*
-    `connectionFields` decides what a save WRITES: `buildConnection` in
-    `src/hooks/use-connection-form.ts` spreads `host`/`port`/`user`/`password`/`database`
-    only when this list names them. So an engine whose provider authenticates with a field
-    the list omits discards the value between the box the user typed it into and the driver
-    that needed it, and nothing fails - the connection simply acts as a principal the user
-    did not choose.
-
-    That is not hypothetical. #502 taught an engine's provider to pass `config.user` to its
-    driver as the user name, measured on both arms against the engine's server (without it
-    the server answered as its default user and a restricted principal reported full
-    health). The repair was correct and unreachable: the list did not name `user`, so the
-    form threw the value away before the provider could ever see it.
-
-    These tests derive the answer rather than restating the table: the factory says which
-    module implements each type-id, and the module (with its directory siblings, for the
-    providers split across files) says whether it ever reads the field. Comments and
-    docblocks are stripped first, so a docblock that merely DISCUSSES `config.user` does not
-    count as a read.
-
-    Two ways the `config.<field>` pattern can be wrong, and they are not symmetric:
-
-    - A FALSE POSITIVE - the token inside a SQL string literal, say - makes this test fail
-      loudly with a name in the message. Someone reads it and adds the exclusion. Safe.
-    - A FALSE NEGATIVE is the dangerous one: a provider reading the field some other way
-      (`const { user } = this.config`, or `this.config` bound to a local first) would be
-      seen as not reading it, and a list that omits the field would pass. Measured
-      2026-08-27 across every provider directory: there are no destructured reads of `user`
-      or `database` and `this.config` is never aliased to a bare variable, so the pattern
-      catches every real read today. If you add one of those shapes, widen this first.
-  */
-  describe("the write list names every addressing field its provider reads", () => {
-    const ROWS = legacyProviderRows();
-
-    /** The entry module the legacy provider index names for `type`, under the provider directory: `sql/postgres`. */
-    const moduleForType = (type: DatabaseType): string => {
-      const row = ROWS.find(({ id }) => id === type);
-      if (row === undefined) throw new Error(`the legacy provider index names no module for ${type}`);
-      return row.specifier.slice("@/lib/db/providers/".length).replace(/\/index$/, "");
-    };
-
-    const providerSource = (type: DatabaseType): string => {
-      const base = path.join(ROOT, "src/lib/db/providers", moduleForType(type));
-      // A directory that serves two type-ids declares which of its files each one reads
-      // (tests/helpers/provider-directory-map.ts); any other directory is read whole.
-      const files = existsSync(`${base}.ts`)
-        ? [`${base}.ts`]
-        : (providerDirectoryFiles(base, type) ??
-          readdirSync(base, { recursive: true, encoding: "utf8" })
-            .map((entry) => path.join(base, entry))
-            .filter((entry) => entry.endsWith(".ts")));
-      // A provider on the shared graph layer reads the connection in the base class it extends
-      // (`src/lib/db/graph/graph-base-provider.ts`), outside its own directory, so every graph-layer
-      // module the provider imports is read with it; without this, Neo4j would be seen reading nothing.
-      const own = files.map((file) => readFileSync(file, "utf8")).join("\n");
-      const shared = [...own.matchAll(/from "@\/lib\/db\/graph\/([^"]+)"/g)].map((match) =>
-        readFileSync(path.join(ROOT, "src/lib/db/graph", `${match[1]}.ts`), "utf8"),
-      );
-      const source = [own, ...shared].join("\n");
-      return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    };
-
-    test("the factory names a readable module for every type", () => {
-      // Every assertion below is vacuously true if the source comes back empty.
-      for (const type of ALL_TYPES) expect(providerSource(type).length).toBeGreaterThan(200);
-    });
-
-    /**
-     * A directory that serves two type-ids (`PROVIDER_DIRECTORY_MAP` in tests/helpers/provider-directory-map.ts) has a
-     * connection layer both read, so a field it reads is offered when either type-id's dialog draws it: the
-     * InfluxDB connection layer reads `config.user` for InfluxDB, which InfluxDB 3 refuses. The type-aware census
-     * (tests/unit/lib/db/provider-field-census.test.ts) holds the same union rule. A field an engine refuses by name
-     * is never read by its own provider: core refuses it before the build (`REFUSED_CONNECTION_FIELDS`).
-     */
-    const offeredByDirectory = (type: DatabaseType, field: "user" | "database"): boolean => {
-      const directory = moduleForType(type);
-      const types = Object.hasOwn(PROVIDER_DIRECTORY_MAP, directory)
-        ? ALL_TYPES.filter((other) => moduleForType(other) === directory)
-        : [type];
-      return types.some((other) => getDBConfig(other).connectionFields.includes(field));
-    };
-
-    test.each(["user", "database"] as const)("a provider that reads config.%s is given it", (field) => {
-      const diverging = ALL_TYPES.filter(
-        (type) => new RegExp(`config\\.${field}\\b`).test(providerSource(type)) !== offeredByDirectory(type, field),
-      );
-      expect(diverging).toEqual([]);
-    });
-
-    /*
-      The predicate the modal reads. It has to be exercised here rather than through
-      `ConnectionModal`, because both component test files mock `@/lib/db-ui-config` - so a
-      test driving the modal never runs this function at all, and the coverage gate is what
-      said so.
-    */
-    describe("takesConnectionField", () => {
-      test("answers for the engines whose field set is not the networked default", () => {
-        // The three HTTP-Basic engines take a credential but name their datasource or
-        // index in the statement.
-        for (const type of ["druid", "elasticsearch", "opensearch"] as const) {
-          expect(takesConnectionField(type, "user")).toBe(true);
-          expect(takesConnectionField(type, "database")).toBe(false);
-        }
-      });
-
-      test("agrees with the list it reads, for every type and every field", () => {
-        // Derived rather than enumerated: the predicate must not develop an opinion of its
-        // own about any engine.
-        const FIELDS = [
-          "host",
-          "port",
-          "user",
-          "password",
-          "database",
-          "connectionString",
-          "apiKeyId",
-          "apiKeySecret",
-          "warehouse",
-          "region",
-        ] as const;
-        for (const type of ALL_TYPES) {
-          for (const field of FIELDS) {
-            expect(takesConnectionField(type, field)).toBe(getDBConfig(type).connectionFields.includes(field));
-          }
-        }
-      });
-    });
-  });
-
-  test("db2 declares its label, DRDA port and fields, the consent box's hint and no password hint (#786)", () => {
-    const db2 = getDBConfig("db2");
-    expect(db2).toMatchObject({
-      label: "Db2 LUW",
-      color: "text-hue-purple",
-      defaultPort: "50000",
-      // A `db2://` paste fills the fields, the Oracle precedent, so no toggle is drawn.
-      showConnectionStringToggle: false,
-      // The last is the consent to a cleartext password the provider refuses a connection with no
-      // TLS without (#786), drawn as a checkbox while SSL Mode is disable.
-      connectionFields: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-    });
-    expect(takesConnectionField("db2", "allowInsecureAuth")).toBe(true);
-    expect(takesConnectionField("postgres", "allowInsecureAuth")).toBe(false);
-    // No password hint: a declared hint is drawn whatever SSL Mode says, so a cleartext warning there
-    // stood under a verify-ca connection on the TLS port too (#1303). The warning is the consent box's,
-    // drawn only while SSL Mode is disable, with the sentence each type declares (InfluxDB spec R4).
-    expect(db2.fieldHints).toEqual({
-      allowInsecureAuth:
-        "With no SSL mode this driver sends the password in cleartext, so the connection is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
-    });
-    expect(db2.fieldLabels).toBeUndefined();
-  });
-
-  test("neo4j declares the fields of its spec 6.1, the Bolt port, no connection string and the read-only hint", () => {
-    const neo4j = getDBConfig("neo4j");
-    expect(neo4j).toMatchObject({
-      label: "Neo4j",
-      color: "text-hue-fuchsia-alt",
-      defaultPort: "7687",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password", "database"],
-    });
-    // The SSL panel and the SSH tunnel are both offered: a bolt:// URI dials the one server it names.
-    expect(offersSshTunnel(CATALOG, "neo4j")).toBe(true);
-    expect(neo4j.fieldHints).toEqual({ database: "Leave empty to use the server's home database." });
-    expect(neo4j.fieldLabels).toBeUndefined();
-    expect(neo4j.fieldOptions).toBeUndefined();
-  });
+  // Db2's label, port, fields and consent hint are its provider package's manifest's (@libredb/provider-db2).
 });
 
 // ============================================================================
@@ -586,20 +150,9 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
   database: true,
   schema: true,
   connectionString: true,
-  serviceName: true,
-  instanceName: true,
-  localDataCenter: true,
-  authSource: true,
-  apiKeyId: true,
-  apiKeySecret: true,
   allowInsecureAuth: true,
   warehouse: true,
-  location: true,
-  region: true,
   apiPath: true,
-  namespaces: true,
-  tlsServerName: true,
-  authMethod: true,
   privateKey: true,
   privateKeyPassphrase: true,
   role: true,
@@ -607,9 +160,9 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
 const EVERY_FIELD = Object.keys(FIELD_CHECKLIST) as ConnectionField[];
 
 describe("declared connection-field copy (#1085)", () => {
-  const plain = getDBConfig("postgres");
+  const plain = LIBREDB;
   /** A synthetic declaration, so the helpers' rule is tested apart from what any shipped entry declares. */
-  const declaring: DatabaseUIConfig = {
+  const declaring: ConnectionFormSpec = {
     ...plain,
     fieldLabels: { password: "Password or token" },
     fieldHints: { password: "Leave User empty to send this as a bearer token." },
@@ -632,462 +185,22 @@ describe("declared connection-field copy (#1085)", () => {
   });
 
   test("an empty declaration declares nothing", () => {
-    const empty: DatabaseUIConfig = { ...plain, fieldLabels: {}, fieldHints: {} };
+    const empty: ConnectionFormSpec = { ...plain, fieldLabels: {}, fieldHints: {} };
     expect(connectionFieldLabel(empty, "password", "Password")).toBe("Password");
     expect(connectionFieldHint(empty, "password")).toBeUndefined();
   });
 
-  test("databend declares its label, port, fields, Warehouse, the placeholders, the exported hints and the Host box addresses (design 6.1)", () => {
-    const databend = getDBConfig("databend");
-    expect(databend).toMatchObject({
-      label: "Databend",
-      color: "text-hue-red-alt",
-      // Self-hosted's HTTP handler port. 443 comes from a DSN or an https:// paste, never the SSL mode or a host heuristic.
-      defaultPort: "8000",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
-    });
-    expect(databend.icon).toBe(DatabendIcon);
-    // The SSL panel and the SSH tunnel are both offered.
-    expect(offersSshTunnel(CATALOG, "databend")).toBe(true);
-    expect(takesConnectionField("databend", "warehouse")).toBe(true);
-    expect(takesConnectionField("postgres", "warehouse")).toBe(false);
-    expect(databend.fieldLabels).toEqual({ warehouse: "Warehouse" });
-    // No User example: the dialog warns against root, so its placeholder may not suggest it (SF-039).
-    expect(databend.fieldPlaceholders).toEqual({ database: "default" });
-    expect(connectionFieldPlaceholder(databend, "user", "user")).toBe("user");
-    expect(connectionFieldPlaceholder(databend, "database", "db")).toBe("default");
-    expect(databend.fieldHints).toBe(DATABEND_FIELD_HINTS);
-    expect(DATABEND_FIELD_HINTS).toEqual({
-      host: "A host name or address, or a pasted https:// address, which is split into Host and Port. Databend Cloud: the host from Connect in the Cloud console, on port 443 with SSL mode verify-system. Self-hosted: the query node, port 8000 unless http_handler_port was changed.",
-      user: "A SQL user. On Databend Cloud: cloudapp, or a user created with CREATE USER; the email you sign in to the Cloud console with is not a SQL user.",
-      database: "The current database for names a statement does not qualify. Empty means default.",
-      warehouse:
-        "Databend Cloud: the warehouse= value of the DSN from Connect. A suspended warehouse resumes on the first statement, opening the connection included, because it reads the object tree, and is billed while it runs; with Warehouse set, Studio sends no background health checks. Self-hosted: leave empty unless your cluster routes requests by warehouse.",
-      allowInsecureAuth:
-        "Ticked, the password crosses the network in cleartext to this host. Databend Cloud never needs this: it serves HTTPS on port 443.",
-    });
-    expect(databend.fieldOptions).toBeUndefined();
-    expect(hostUriSchemes(getDBConfig("databend"))).toEqual(["http", "https"]);
-    expect(databend.credentialWarnings).toBe(CREDENTIAL_WARNINGS.databend);
-  });
-
-  test("s3 declares its label, port, fields, labels, placeholders, the exported hints, the rules, the read-only hint and the Host box addresses", () => {
-    const s3 = getDBConfig("s3");
-    expect(s3).toMatchObject({
-      label: "S3-compatible object storage",
-      color: "text-hue-green-alt",
-      // MinIO and RustFS serve on 9000 by default; Garage's 3900 and an https:// paste's 443 are in the Host hint.
-      defaultPort: "9000",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
-    });
-    expect(s3.icon).toBe(S3Icon);
-    // The SSL panel and the SSH tunnel are both offered: path style addresses one origin, which one forward carries.
-    expect(offersSshTunnel(CATALOG, "s3")).toBe(true);
-    expect(takesConnectionField("s3", "region")).toBe(true);
-    expect(takesConnectionField("databend", "region")).toBe(false);
-    expect(s3.fieldLabels).toEqual({
-      host: "Endpoint host",
-      user: "Access key ID",
-      password: "Secret access key",
-      database: "Bucket",
-      region: "Region",
-      allowInsecureAuth: "Connect without TLS",
-    });
-    expect(s3.fieldPlaceholders).toEqual({ database: "all buckets", region: "us-east-1" });
-    expect(connectionFieldPlaceholder(s3, "region", "the dialog's own example")).toBe("us-east-1");
-    // The User box keeps the dialog's own placeholder.
-    expect(connectionFieldPlaceholder(s3, "user", "user")).toBe("user");
-    expect(s3.fieldHints).toBe(S3_FIELD_HINTS);
-    expect(S3_FIELD_HINTS).toEqual({
-      host: "A host name or address, or a pasted http:// or https:// endpoint such as http://localhost:9000, which is split into Host and Port. The endpoint only: a bucket goes under Bucket, never in the address. MinIO and RustFS serve on port 9000 unless configured otherwise, Garage on 3900. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-      user: "The access key ID. It is stored and shown in the clear, like a user name. Leave both keys empty only for a bucket that allows anonymous reads: Studio then sends unsigned requests, never this server's own cloud credentials.",
-      password:
-        "The secret access key. Studio's server signs every request with it and never sends it to the S3 server. Fill in both keys, or neither.",
-      database:
-        "Optional. With a bucket here, Studio reads only that bucket and never lists the others, which a key limited to one bucket needs. Empty: every bucket this key can list.",
-      region:
-        "The region every request is signed for. Empty means us-east-1, which MinIO accepts unless it was started with a region of its own. Garage: its s3_region setting. AWS: the bucket's region.",
-      allowInsecureAuth:
-        "Ticked, Studio connects to this host over plain HTTP. The secret access key is never sent to this server, but bucket and object names, listings and previewed contents travel in the clear, readable by anyone on the path, and a captured request can be replayed for several minutes. Choose an SSL mode under SSL / TLS, or an SSH tunnel, wherever the server offers one.",
-    });
-    expect(s3.fieldRules).toBe(S3_FIELD_RULES);
-    expect(s3.fieldOptions).toBeUndefined();
-    expect(hostUriSchemes(getDBConfig("s3"))).toEqual(["http", "https"]);
-    expect(s3.credentialWarnings).toBe(CREDENTIAL_WARNINGS.s3);
-  });
-
-  /** The sentences both InfluxDB types share (InfluxDB spec A.3). */
-  const INFLUX_HOST_HINT =
-    "A name or address, or a pasted http:// or https:// address, which is split into Host and Port. InfluxDB Cloud endpoints are https on port 443.";
-  const INFLUX_CONSENT_HINT =
-    "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked.";
-
-  test("influxdb declares its label, port, fields, Password or token, the hints, the consent hint and the Host box addresses (InfluxDB spec A.3)", () => {
-    const influxdb = getDBConfig("influxdb");
-    expect(influxdb).toMatchObject({
-      label: "InfluxDB (InfluxQL)",
-      color: "text-hue-purple-alt",
-      defaultPort: "8086",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-    });
-    expect(influxdb.icon).toBe(InfluxDBIcon);
-    // The SSL panel and the SSH tunnel are both offered.
-    expect(offersSshTunnel(CATALOG, "influxdb")).toBe(true);
-    expect(influxdb.fieldLabels).toEqual({ password: "Password or token" });
-    expect(influxdb.fieldHints).toEqual({
-      host: INFLUX_HOST_HINT,
-      password: "1.x: the user's password. 2.x and InfluxDB 3: an API token, with User empty.",
-      database:
-        'A 1.x database, a 2.x bucket, or an InfluxDB 3 database: the default for a run, not a filter. Empty: the only database the credential can list, or name it in the statement as "db".."measurement".',
-      allowInsecureAuth: INFLUX_CONSENT_HINT,
-    });
-    expect(hostUriSchemes(getDBConfig("influxdb"))).toEqual(["http", "https"]);
-    expect(influxdb.credentialWarnings).toBe(CREDENTIAL_WARNINGS.influxdb);
-  });
-
-  test("influxdb3 declares its label, port, no User field, Token, the hints, the consent hint and the Host box addresses (InfluxDB spec A.3)", () => {
-    const influxdb3 = getDBConfig("influxdb3");
-    expect(influxdb3).toMatchObject({
-      label: "InfluxDB 3 (SQL)",
-      color: "text-hue-violet-alt",
-      defaultPort: "8181",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "password", "database", "allowInsecureAuth"],
-    });
-    // The same generic mark as the InfluxQL type: one product, two query languages.
-    expect(influxdb3.icon).toBe(InfluxDBIcon);
-    expect(offersSshTunnel(CATALOG, "influxdb3")).toBe(true);
-    expect(takesConnectionField("influxdb3", "user")).toBe(false);
-    expect(influxdb3.fieldLabels).toEqual({ password: "Token" });
-    expect(influxdb3.fieldHints).toEqual({
-      host: INFLUX_HOST_HINT,
-      password:
-        "Empty only for a server started with --without-auth. On InfluxDB 3 Core every token is an admin token.",
-      database:
-        "The one InfluxDB 3 database this connection reads. Empty: the only database the token can list; with more than one, set it here.",
-      allowInsecureAuth: INFLUX_CONSENT_HINT,
-    });
-    expect(hostUriSchemes(getDBConfig("influxdb3"))).toEqual(["http", "https"]);
-    expect(influxdb3.credentialWarnings).toBe(CREDENTIAL_WARNINGS.influxdb3);
-  });
-
-  test("every type that takes allowInsecureAuth declares its hint", () => {
-    // The consent box draws the type's own sentence, with no fallback, so a type that takes the field and declares no
-    // hint would draw an empty paragraph under the box (InfluxDB spec R4).
-    const taking = ALL_TYPES.filter((type) => takesConnectionField(type, "allowInsecureAuth"));
-    expect<readonly string[]>([...taking].sort()).toEqual(
-      legacyStating(({ fields }) => fields.includes("allowInsecureAuth")),
-    );
-    for (const type of taking) {
-      const hint = connectionFieldHint(getDBConfig(type), "allowInsecureAuth");
-      expect({ type, hint: typeof hint, empty: hint?.length === 0 }).toEqual({ type, hint: "string", empty: false });
-    }
-  });
-
-  test("only the engines whose declaration states dialog labels or hints declare field copy, so every other engine draws every label and hint it drew before", () => {
-    const declared = Object.entries(DB_UI_CONFIG)
-      .filter(([, config]) => config.fieldLabels !== undefined || config.fieldHints !== undefined)
-      .map(([type]) => type);
-    expect([...declared].sort()).toEqual(
-      legacyStating(({ dialog }) => dialog.labels.length > 0 || dialog.hints.length > 0),
-    );
-    // The control that the walk saw the whole table rather than nothing.
-    expect(Object.keys(DB_UI_CONFIG).sort()).toEqual([...ALL_TYPES].sort());
-    for (const type of ALL_TYPES.filter((candidate) => !declared.includes(candidate))) {
-      for (const field of EVERY_FIELD) {
-        expect(connectionFieldLabel(getDBConfig(type), field, "the dialog's own word")).toBe("the dialog's own word");
-        expect(connectionFieldHint(getDBConfig(type), field)).toBeUndefined();
-      }
-    }
-  });
-
-  test("prometheus declares the password label and hint, because its one password box also carries a bearer token", () => {
-    const config = getDBConfig("prometheus");
-    expect(connectionFieldLabel(config, "password", "Password")).toBe("Password or token");
-    expect(connectionFieldHint(config, "password")).toBe("Leave User empty to send this as a bearer token.");
-    // The hint and the credential refusal both name the field "User", so the label says it too.
-    expect(connectionFieldLabel(config, "user", "Username")).toBe("User");
-    expect(connectionFieldHint(config, "user")).toBeUndefined();
-    // The control: every other field keeps the dialog's own word and draws no hint.
-    for (const field of EVERY_FIELD.filter((candidate) => candidate !== "password" && candidate !== "user")) {
-      expect(connectionFieldLabel(config, field, "the dialog's own word")).toBe("the dialog's own word");
-      expect(connectionFieldHint(config, field)).toBeUndefined();
-    }
-  });
-});
-
-describe("declared field rules (Databend design 6.3)", () => {
-  const databend = (fields: Partial<DatabaseConnection>): DatabaseConnection => ({
-    id: "c1",
-    name: "Databend",
-    type: "databend",
-    host: "localhost",
-    port: 8000,
-    user: "root",
-    createdAt: new Date(),
-    ...fields,
-  });
-  const LONGEST = "w".repeat(63);
-
-  test("databend declares User required and the Warehouse rule, in the provider's own sentences", () => {
-    const config = getDBConfig("databend");
-    expect(config.fieldRules).toBe(DATABEND_FIELD_RULES);
-    expect(DATABEND_FIELD_RULES.user?.required).toBe(DATABEND_CONNECTION_SENTENCES.userRequired);
-    expect(DATABEND_FIELD_RULES.warehouse?.format?.sentence).toBe(DATABEND_CONNECTION_SENTENCES.warehouse);
-    expect(DATABEND_FIELD_RULES.warehouse?.required).toBeUndefined();
-    // Each sentence names its field first and holds no value, so a refusal never repeats what was typed.
-    expect(DATABEND_FIELD_RULES.user?.required).toStartWith("User ");
-    expect(DATABEND_FIELD_RULES.warehouse?.format?.sentence).toStartWith("Warehouse ");
-  });
-
-  test("Kubernetes' form rules are the provider's patterns and sentences, which the dialog cannot import", () => {
-    const rules = getDBConfig("kubernetes").fieldRules;
-    expect(rules).toBe(KUBERNETES_FIELD_RULES);
-    expect(getDBConfig("kubernetes").fieldHints).toBe(KUBERNETES_FIELD_HINTS);
-    expect(KUBERNETES_FIELD_RULES.database?.format?.sentence).toBe(KUBERNETES_CONNECTION_SENTENCES.defaultNamespace);
-    expect(KUBERNETES_FIELD_RULES.namespaces?.format?.sentence).toBe(KUBERNETES_CONNECTION_SENTENCES.namespacesShape);
-    expect(KUBERNETES_FIELD_RULES.database?.format?.pattern.source).toBe(DNS1123_LABEL.source);
-    const kubernetes = (fields: Partial<DatabaseConnection>): DatabaseConnection => ({
-      id: "k",
-      name: "k",
-      type: "kubernetes",
-      host: "api.example",
-      port: 6443,
-      ssl: { mode: "verify-system" },
-      createdAt: new Date(0),
-      ...fields,
-    });
-    const providerSentence = (fields: Partial<DatabaseConnection>): string | undefined => {
-      try {
-        readClusterEndpoint(kubernetes(fields), {
-          queryTimeout: 30_000,
-          appVersion: null,
-          egress: ALLOWS_PRIVATE_HOSTS,
-        });
-        return undefined;
-      } catch (error) {
-        return (error as Error).message;
-      }
-    };
-    // The control that the two copies agree on the values that matter, not only on their spelling.
-    for (const database of ["default", "shop-1", "Shop", "shop_1", "-a", "a".repeat(63), "a".repeat(64)]) {
-      expect(connectionFieldRefusal(getDBConfig("kubernetes"), kubernetes({ database }))).toBe(
-        providerSentence({ database }),
-      );
-    }
-    // Text of only white space or commas is no list on the provider's side, so the rule takes it too.
-    for (const namespaces of [
-      "default",
-      "default, shop",
-      " default ,shop ",
-      "default Shop",
-      "default,shop_1",
-      " ",
-      ",",
-      " , ",
-      "\t",
-    ]) {
-      expect(connectionFieldRefusal(getDBConfig("kubernetes"), kubernetes({ namespaces }))).toBe(
-        providerSentence({ namespaces }),
-      );
-    }
-  });
-
-  test("the form's warehouse pattern is the provider's, which the dialog cannot import because it is server code", () => {
-    const source = readFileSync(path.join(ROOT, "src/lib/db/providers/sql/databend/connection-options.ts"), "utf8");
-    const declared = /const WAREHOUSE_NAME = \/(.+)\/;/.exec(source);
-    expect(declared?.[1]).toBe(DATABEND_FIELD_RULES.warehouse?.format?.pattern.source);
-    expect(DATABEND_FIELD_RULES.warehouse?.format?.pattern.flags).toBe("");
-    // The control that the two copies agree on the values that matter, not only on their spelling.
-    for (const warehouse of ["small-xy2t", "wh_1", LONGEST, `${LONGEST}w`, "small xy", "wh.1", "wh:1", " wh"]) {
-      const form = connectionFieldRefusal(getDBConfig("databend"), databend({ warehouse }));
-      let provider: string | undefined;
-      try {
-        buildDatabendConnectionOptions(databend({ warehouse }), {
-          queryTimeout: 30_000,
-          appVersion: null,
-          egress: ALLOWS_PRIVATE_HOSTS,
-        });
-      } catch (error) {
-        provider = (error as Error).message;
-      }
-      expect({ warehouse, form }).toEqual({ warehouse, form: provider });
-    }
-  });
-
-  test("connectionFieldRefusal requires User and checks Warehouse, naming the field and never the value", () => {
-    const config = getDBConfig("databend");
-    expect(connectionFieldRefusal(config, databend({ user: "" }))).toBe(DATABEND_CONNECTION_SENTENCES.userRequired);
-    expect(connectionFieldRefusal(config, databend({ user: undefined }))).toBe(
-      DATABEND_CONNECTION_SENTENCES.userRequired,
-    );
-    for (const warehouse of ["small xy", `${LONGEST}w`]) {
-      const refusal = connectionFieldRefusal(config, databend({ warehouse }));
-      expect(refusal).toBe(DATABEND_CONNECTION_SENTENCES.warehouse);
-      expect(refusal).not.toContain(warehouse);
-    }
-    // A valid Warehouse and an absent one pass.
-    expect(connectionFieldRefusal(config, databend({ warehouse: "small-xy2t" }))).toBeUndefined();
-    expect(connectionFieldRefusal(config, databend({ warehouse: LONGEST }))).toBeUndefined();
-    expect(connectionFieldRefusal(config, databend({}))).toBeUndefined();
-    expect(connectionFieldRefusal(config, databend({ warehouse: "" }))).toBeUndefined();
-    // Fields are checked in the dialog's order, so User is named before Warehouse.
-    expect(connectionFieldRefusal(config, databend({ user: "", warehouse: "small xy" }))).toBe(
-      DATABEND_CONNECTION_SENTENCES.userRequired,
-    );
-  });
-
-  test("only the engines whose census states field rules declare them, so no other engine's Test Connection or Save is checked", () => {
-    const declaring = Object.entries(DB_UI_CONFIG)
-      .filter(([, config]) => config.fieldRules !== undefined)
-      .map(([type]) => type);
-    expect(declaring).toEqual(
-      Object.keys(DB_UI_CONFIG).filter((type) => censusOf(type).fieldRuleBaseOverrides !== null),
-    );
-    for (const type of ALL_TYPES.filter((candidate) => !declaring.includes(candidate))) {
-      expect(
-        connectionFieldRefusal(
-          getDBConfig(type),
-          databend({ type, user: "", warehouse: "small xy", region: "us/east" }),
-        ),
-      ).toBe(undefined);
-    }
-  });
-});
-
-describe("declared field rules", () => {
-  const s3 = (fields: Partial<DatabaseConnection>): DatabaseConnection => ({
-    id: "c1",
-    name: "Objects",
-    type: "s3",
-    host: "localhost",
-    port: 9000,
-    user: "minio-reader",
-    password: "reader-secret-key",
-    createdAt: new Date(),
-    ...fields,
-  });
-  const providerRefusal = (connection: DatabaseConnection): string | undefined => {
-    try {
-      buildS3ConnectionOptions(connection, {
-        executionReadOnly: false,
-        queryTimeout: 30_000,
-        egress: ALLOWS_PRIVATE_HOSTS,
-      });
-      return undefined;
-    } catch (error) {
-      return (error as Error).message;
-    }
-  };
-  const FORMAT = S3_FIELD_RULES.user?.format?.sentence;
-  const RANGE = S3_FIELD_RULES.user?.charRange?.sentence;
-  const BUCKET = S3_FIELD_RULES.database?.format?.sentence;
-  const REGION = S3_FIELD_RULES.region?.format?.sentence;
-
-  test("the form's S3 patterns and sentences are the provider's, which the dialog cannot import because it is server code", () => {
-    expect(S3_FIELD_RULES.user?.format?.pattern.source).toBe(S3_ACCESS_KEY_ID_PATTERN.source);
-    expect(S3_FIELD_RULES.database?.format?.pattern.source).toBe(S3_BUCKET_PATTERN.source);
-    expect(S3_FIELD_RULES.region?.format?.pattern.source).toBe(S3_REGION_PATTERN.source);
-    for (const rule of [S3_FIELD_RULES.user, S3_FIELD_RULES.database, S3_FIELD_RULES.region]) {
-      expect(rule?.format?.pattern.flags).toBe("");
-      // Blank passes on every field: an empty key pair is unsigned, an empty Bucket pins nothing, an empty Region is
-      // us-east-1.
-      expect(rule?.required).toBeUndefined();
-    }
-    expect(S3_FIELD_RULES.user?.charRange?.min).toBe(S3_ACCESS_KEY_ID_MIN_CHARS);
-    expect(S3_FIELD_RULES.user?.charRange?.max).toBe(S3_ACCESS_KEY_ID_MAX_CHARS);
-    const providerSentences: readonly unknown[] = Object.values(S3_CONNECTION_SENTENCES);
-    for (const sentence of [FORMAT, RANGE, BUCKET, REGION]) expect(providerSentences).toContain(sentence);
-    // Each sentence names its field first and holds no value.
-    expect(FORMAT).toStartWith("Access key ID ");
-    expect(RANGE).toStartWith("Access key ID ");
-    expect(BUCKET).toStartWith("Bucket ");
-    expect(REGION).toStartWith("Region ");
-  });
-
-  test("connectionFieldRefusal checks the access key ID, the bucket and the region, naming the field and never the value", () => {
-    const config = getDBConfig("s3");
-    expect(connectionFieldRefusal(config, s3({ user: "", password: "", database: "", region: "" }))).toBeUndefined();
-    expect(connectionFieldRefusal(config, s3({ user: undefined, password: undefined }))).toBeUndefined();
-    for (const user of ["AKIA EXAMPLE", "a/b", "a,b", "a=b"]) {
-      const refusal = connectionFieldRefusal(config, s3({ user }));
-      expect(refusal).toBe(FORMAT);
-      expect(refusal).not.toContain(user);
-    }
-    expect(connectionFieldRefusal(config, s3({ user: "ab" }))).toBe(RANGE);
-    expect(connectionFieldRefusal(config, s3({ user: "abc" }))).toBeUndefined();
-    expect(connectionFieldRefusal(config, s3({ user: "a".repeat(512) }))).toBeUndefined();
-    expect(connectionFieldRefusal(config, s3({ user: "a".repeat(513) }))).toBe(RANGE);
-    for (const database of [".", "..", "-x", "a/b"]) {
-      expect(connectionFieldRefusal(config, s3({ database }))).toBe(BUCKET);
-    }
-    expect(connectionFieldRefusal(config, s3({ database: "Legacy_Bucket.Name" }))).toBeUndefined();
-    for (const region of [" us-east-1", "us/east"]) {
-      expect(connectionFieldRefusal(config, s3({ region }))).toBe(REGION);
-    }
-    for (const region of ["garage", "auto"]) {
-      expect(connectionFieldRefusal(config, s3({ region }))).toBeUndefined();
-    }
-  });
-
-  // The copies agree on the values a user types or pastes, not only on their spelling.
-  test.each([
-    ["user", "AKIAIOSFODNN7EXAMPLE"],
-    ["user", "abc"],
-    ["user", "a".repeat(512)],
-    ["user", "ab"],
-    ["user", "a".repeat(513)],
-    ["user", "AKIA EXAMPLE"],
-    ["user", "a/b"],
-    ["user", "a,b"],
-    ["user", "a=b"],
-    ["user", "ÅKIA1234"],
-    ["user", "AKIA\u200BEXAMPLE"],
-    ["user", "AKIA1234\n"],
-    ["database", "sales"],
-    ["database", "Legacy_Bucket.Name"],
-    ["database", "b".repeat(255)],
-    ["database", "b".repeat(256)],
-    ["database", "."],
-    ["database", ".."],
-    ["database", "-x"],
-    ["database", "x-"],
-    ["database", "a/b"],
-    ["database", "   "],
-    ["region", "us-east-1"],
-    ["region", "garage"],
-    ["region", "auto"],
-    ["region", "r".repeat(64)],
-    ["region", "r".repeat(65)],
-    ["region", " us-east-1"],
-    ["region", "us/east"],
-    ["region", "us-east-1\n"],
-    ["region", "   "],
-  ] as const)("the form and the provider give one answer for %s %p", (field, value) => {
-    const connection = s3({ [field]: value });
-    expect({ field, value, form: connectionFieldRefusal(getDBConfig("s3"), connection) }).toEqual({
-      field,
-      value,
-      form: providerRefusal(connection),
-    });
-  });
-
-  // With two fields wrong, both name the access key ID first, the dialog's field order and the provider's row order.
-  test("two wrong fields name the access key ID first on both sides", () => {
-    const connection = s3({ user: "a/b", region: "us/east" });
-    expect(connectionFieldRefusal(getDBConfig("s3"), connection)).toBe(FORMAT);
-    expect(providerRefusal(connection)).toBe(FORMAT);
-  });
+  // No legacy declaration states dialog labels or hints since Db2's move into its provider package, so no census of
+  // field copy is held here (backlog PP397).
 });
 
 describe("a declared character range", () => {
   const FORMAT = "Name must be lower-case letters. Nothing was sent.";
   const RANGE = "Name holds 3 to 5 characters. Nothing was sent.";
-  const config: DatabaseUIConfig = {
-    ...getDBConfig("postgres"),
+  // LibreDB's published form with a networked engine's fields.
+  const config: ConnectionFormSpec = {
+    ...LIBREDB,
+    connectionFields: ["host", "port", "user", "password", "database"],
     fieldRules: {
       user: { format: { pattern: /^[a-z]+$/, sentence: FORMAT }, charRange: { min: 3, max: 5, sentence: RANGE } },
     },
@@ -1120,7 +233,7 @@ describe("a declared character range", () => {
   });
 
   test("a range declared without a format is checked on its own", () => {
-    const rangeOnly: DatabaseUIConfig = {
+    const rangeOnly: ConnectionFormSpec = {
       ...config,
       fieldRules: { user: { charRange: { min: 3, max: 5, sentence: RANGE } } },
     };
@@ -1130,112 +243,45 @@ describe("a declared character range", () => {
 });
 
 describe("Host box addresses and credential warnings", () => {
-  /** The first bundled engine other than postgres whose form declares no Host address scheme, read at run time. */
-  const NO_SCHEME_TYPE: DatabaseType = (() => {
+  /** The first published engine other than postgres whose form declares no Host address scheme, read at run time. */
+  const NO_SCHEME_TYPE: string = (() => {
     const engine = CATALOG.engines.find(
-      ({ id, client }) => id !== "postgres" && client.connection.form.hostUriSchemes.length === 0,
+      ({ id, client }) => id !== "postgres" && composeFormEntry(client.connection.form).hostUriSchemes.length === 0,
     );
-    if (engine === undefined) throw new Error("no bundled engine other than postgres declares no Host address scheme");
-    return engine.id as DatabaseType;
+    if (engine === undefined)
+      throw new Error("no published engine other than postgres declares no Host address scheme");
+    return engine.id;
   })();
-
-  /** The first shipped type other than postgres that declares no credential warning of its own, read at run time. */
-  const NO_WARNING_TYPE: DatabaseType = (() => {
-    const type = ALL_TYPES.find(
-      (candidate) => candidate !== "postgres" && CREDENTIAL_WARNINGS[candidate] === undefined,
-    );
-    if (type === undefined) throw new Error("no shipped type other than postgres declares no credential warning");
-    return type;
-  })();
-
-  test("only the engines whose declaration names Host URI schemes declare hostAcceptsUri, so every other Host box takes a host alone", () => {
-    expect<readonly string[]>(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0).sort()).toEqual(
-      legacyStating(({ hostUriSchemes: schemes }) => schemes.length > 0),
-    );
-  });
 
   test("hostUriSchemes reads a form's declaration, and only that form's", () => {
     const declared = withClientConnection(CATALOG, NO_SCHEME_TYPE, { form: { hostUriSchemes: ["http", "https"] } });
     expect(hostUriSchemes(engineConnectionForm(declared, NO_SCHEME_TYPE))).toEqual(["http", "https"]);
-    expect(hostUriSchemes(engineConnectionForm(declared, "postgres"))).toEqual([]);
+    // The control: the published form itself declares none.
     expect(hostUriSchemes(engineConnectionForm(CATALOG, NO_SCHEME_TYPE))).toEqual([]);
   });
 
-  test("every entry's credentialWarnings is the shared record's own array, never a copy", () => {
-    for (const type of ALL_TYPES) {
-      expect({ type, same: getDBConfig(type).credentialWarnings === CREDENTIAL_WARNINGS[type] }).toEqual({
-        type,
-        same: true,
-      });
-    }
-  });
-
-  test("an entry's credentialWarnings is the shared record's array once a type declares one", () => {
-    const declared = [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET];
-    const restore = declareCredentialWarnings(NO_WARNING_TYPE, declared);
-    try {
-      expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBe(declared);
-      expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBe(CREDENTIAL_WARNINGS[NO_WARNING_TYPE]);
-      expect(getDBConfig("postgres").credentialWarnings).toBeUndefined();
-    } finally {
-      restore();
-    }
-    expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBeUndefined();
-  });
+  // "an entry's credentialWarnings is the shared record's array once a type declares one" left with LibreDB's move:
+  // the shared record is keyed by bundled engines, and none is left (backlog PP398).
 });
 
-describe("the Snowflake entry", () => {
-  const snowflake = getDBConfig("snowflake");
-  const connection = (fields: Record<string, unknown>): DatabaseConnection =>
-    ({
-      id: "sf",
-      name: "Snowflake",
-      type: "snowflake",
-      host: "myorg-myaccount",
-      user: "studio_svc",
-      role: "STUDIO_RO",
-      privateKey: "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
-      createdAt: new Date(0),
-      ...fields,
-    }) as DatabaseConnection;
-
-  test("Snowflake's declared rule sentences and Sign-in absent value are the account module's own", () => {
-    // The declaration holds a copy of each sentence and of the absent value, since a declaration is data; each copy
-    // must be the account module's own words, which connect() refuses with.
-    const declaration = JSON.parse(
-      readFileSync(path.join(import.meta.dir, "../../../src/lib/db/engine-declarations/snowflake.json"), "utf8"),
-    ) as EngineDeclaration;
-    const required = Object.fromEntries(
-      declaration.connection.fieldRules.map(({ field, required }) => [field, required]),
-    );
-
-    expect(required).toEqual({
-      host: SNOWFLAKE_FIELD_SENTENCES.accountEmpty,
-      user: SNOWFLAKE_FIELD_SENTENCES.userEmpty,
-      privateKey: SNOWFLAKE_FIELD_SENTENCES.keyEmpty,
-      password: SNOWFLAKE_FIELD_SENTENCES.tokenEmpty,
-      role: SNOWFLAKE_FIELD_SENTENCES.roleEmpty,
-    });
-    expect(declaration.connection.dialog.absentValues).toEqual([
-      { field: "authMethod", value: SNOWFLAKE_SIGN_IN_DEFAULT },
-    ]);
-    expect(snowflake.fieldDefaults).toEqual({ authMethod: SNOWFLAKE_SIGN_IN_DEFAULT });
-    expect(
-      Object.fromEntries(Object.entries(SNOWFLAKE_FIELD_RULES).map(([field, rule]) => [field, rule?.required ?? null])),
-    ).toEqual(required);
-  });
-
-  test("declares its icon, hue, fields, labels, the method select, placeholders and hints, and no panel", () => {
-    expect(snowflake).toMatchObject({
-      icon: SnowflakeIcon,
-      color: "text-hue-mist",
-      label: "Snowflake",
-      defaultPort: "",
-      defaultHost: "",
-      showConnectionStringToggle: false,
-      showSslPanel: false,
-    });
-    expect(snowflake.connectionFields).toEqual([
+describe("control 3.41: an entry whose sign-in select shows one secret at a time", () => {
+  /**
+   * A synthetic entry, built over PostgreSQL's: an account in Host with no port, a Sign-in select whose declared absent
+   * value is the key pair, each method showing its own secret, every field the provider needs required in a sentence
+   * generated at run time and naming its label, and a Host check that refuses a URL with a scheme.
+   */
+  const words = (text: string) => `${text} (${crypto.randomUUID()}). Nothing was sent.`;
+  const SENTENCES = {
+    accountEmpty: words("Enter Account"),
+    accountFormat: words("Account takes no scheme"),
+    userEmpty: words("Enter the user"),
+    roleEmpty: words("Enter the role"),
+    keyEmpty: words("Paste the private key"),
+    tokenEmpty: words("Enter the access token"),
+  };
+  const signin: ConnectionFormSpec = {
+    ...LIBREDB,
+    connectionFields: [
       "host",
       "user",
       "authMethod",
@@ -1246,88 +292,93 @@ describe("the Snowflake entry", () => {
       "database",
       "schema",
       "role",
-    ]);
-    expect(connectionFieldLabel(snowflake, "host", "Host")).toBe("Account");
-    expect(connectionFieldLabel(snowflake, "password", "Password")).toBe("Access token");
-    expect(snowflake.fieldOptions?.authMethod).toEqual([
-      { value: "keypair", label: "Key pair" },
-      { value: "pat", label: "Programmatic access token" },
-    ]);
-    expect(connectionFieldPlaceholder(snowflake, "privateKey", "")).toBe("-----BEGIN PRIVATE KEY-----");
-    for (const field of ["user", "database", "schema"] as const) {
-      expect(connectionFieldPlaceholder(snowflake, field, "fallback")).toBe("");
-    }
-    expect(snowflake.fieldHints).toBe(SNOWFLAKE_FIELD_HINTS);
-    expect(connectionFieldHint(snowflake, "role")).toBe(
-      "Every statement runs as this role; Studio checks it when it connects.",
-    );
-  });
-
-  test("checks the account, the user and the role in the provider's own sentences", () => {
-    expect(snowflake.fieldRules).toBe(SNOWFLAKE_FIELD_RULES);
-    expect(SNOWFLAKE_FIELD_RULES.host?.check).toBe(snowflakeAccountRefusal);
-    // connect()'s reading, so a padded account passes and an account URL with a path is refused (SF-025).
-    expect(connectionFieldRefusal(snowflake, connection({ host: "  myorg-myaccount " }))).toBeUndefined();
-    expect(
-      connectionFieldRefusal(snowflake, connection({ host: "https://myorg-myaccount.snowflakecomputing.com/console" })),
-    ).toBe(SNOWFLAKE_FIELD_SENTENCES.accountFormat);
-    expect(connectionFieldRefusal(snowflake, connection({}))).toBeUndefined();
-    expect(connectionFieldRefusal(snowflake, connection({ host: "" }))).toBe(SNOWFLAKE_FIELD_SENTENCES.accountEmpty);
-    expect(connectionFieldRefusal(snowflake, connection({ host: "jdbc:snowflake://myorg-myaccount" }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.accountFormat,
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ user: "" }))).toBe(SNOWFLAKE_FIELD_SENTENCES.userEmpty);
-    expect(connectionFieldRefusal(snowflake, connection({ role: "" }))).toBe(SNOWFLAKE_FIELD_SENTENCES.roleEmpty);
-  });
-
-  test("refuses each empty required field in the sentence of its own", () => {
-    expect(SNOWFLAKE_FIELD_SENTENCES.accountEmpty).toBe(
-      "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.",
-    );
-    expect(SNOWFLAKE_FIELD_SENTENCES.userEmpty).toBe("Enter the user's login name. Nothing was sent.");
-    expect(SNOWFLAKE_FIELD_SENTENCES.roleEmpty).toBe("Enter the role every statement runs as. Nothing was sent.");
-    expect(SNOWFLAKE_FIELD_SENTENCES.keyEmpty).toBe("Paste the private key for key-pair sign-in. Nothing was sent.");
-    expect(SNOWFLAKE_FIELD_SENTENCES.tokenEmpty).toBe("Enter the programmatic access token. Nothing was sent.");
-    expect(connectionFieldRefusal(snowflake, connection({ host: undefined }))).toBe(
-      "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ user: undefined }))).toBe(
-      "Enter the user's login name. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ role: undefined }))).toBe(
-      "Enter the role every statement runs as. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ privateKey: "" }))).toBe(
-      "Paste the private key for key-pair sign-in. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "pat", privateKey: undefined }))).toBe(
-      "Enter the programmatic access token. Nothing was sent.",
-    );
-  });
-
-  test("shows the key and the passphrase for a key pair and the token for an access token", () => {
-    expect(snowflake.fieldShownWhen).toEqual({
+    ],
+    fieldLabels: { host: "Account", authMethod: "Sign-in", privateKey: "Private key", password: "Access token" },
+    // The sign-in select is a field the engine declares for itself, as Snowflake's package does (#3309).
+    declaredFields: {
+      authMethod: {
+        slot: "body",
+        save: "always",
+        label: "Sign-in",
+        placeholder: "",
+        icon: "key",
+        control: { kind: "select", offerNone: false },
+      },
+    },
+    fieldClasses: { authMethod: "public" },
+    fieldOptions: {
+      authMethod: [
+        { value: "keypair", label: "Key pair" },
+        { value: "pat", label: "Access token" },
+      ],
+    },
+    fieldDefaults: { authMethod: "keypair" },
+    fieldShownWhen: {
       privateKey: { field: "authMethod", equals: "keypair" },
       privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
       password: { field: "authMethod", equals: "pat" },
-    });
+    },
+    fieldRules: {
+      host: {
+        required: SENTENCES.accountEmpty,
+        format: { pattern: /^(?!.*:\/\/)/, sentence: SENTENCES.accountFormat },
+      },
+      user: { required: SENTENCES.userEmpty },
+      privateKey: { required: SENTENCES.keyEmpty },
+      password: { required: SENTENCES.tokenEmpty },
+      role: { required: SENTENCES.roleEmpty },
+    },
+  };
+  const connection = (fields: Record<string, unknown>): DatabaseConnection =>
+    ({
+      id: "signin",
+      name: "Sign-in",
+      type: "postgres",
+      host: "myorg-myaccount",
+      user: "studio_svc",
+      role: "STUDIO_RO",
+      privateKey: crypto.randomUUID(),
+      createdAt: new Date(0),
+      ...fields,
+    }) as DatabaseConnection;
+
+  test("checks the account with its format, and refuses each empty required field in the sentence of its own", () => {
+    expect(connectionFieldRefusal(signin, connection({}))).toBeUndefined();
+    expect(connectionFieldRefusal(signin, connection({ host: "jdbc:acme://myorg-myaccount" }))).toBe(
+      SENTENCES.accountFormat,
+    );
+    for (const [fields, sentence] of [
+      [{ host: "" }, SENTENCES.accountEmpty],
+      [{ host: undefined }, SENTENCES.accountEmpty],
+      [{ user: "" }, SENTENCES.userEmpty],
+      [{ user: undefined }, SENTENCES.userEmpty],
+      [{ role: "" }, SENTENCES.roleEmpty],
+      [{ role: undefined }, SENTENCES.roleEmpty],
+      [{ privateKey: "" }, SENTENCES.keyEmpty],
+      [{ authMethod: "pat", privateKey: undefined }, SENTENCES.tokenEmpty],
+    ] as const) {
+      expect(connectionFieldRefusal(signin, connection(fields))).toBe(sentence);
+    }
+  });
+
+  test("shows the key and the passphrase for a key pair and the token for an access token", () => {
     // A field with no condition is always shown.
-    expect(connectionFieldShown(snowflake, "role", {})).toBe(true);
-    expect(connectionFieldShown(snowflake, "privateKey", { authMethod: "keypair" })).toBe(true);
-    expect(connectionFieldShown(snowflake, "privateKeyPassphrase", { authMethod: "keypair" })).toBe(true);
-    expect(connectionFieldShown(snowflake, "password", { authMethod: "keypair" })).toBe(false);
-    expect(connectionFieldShown(snowflake, "password", { authMethod: "pat" })).toBe(true);
-    expect(connectionFieldShown(snowflake, "privateKey", { authMethod: "pat" })).toBe(false);
-    expect(connectionFieldShown(snowflake, "privateKeyPassphrase", { authMethod: "pat" })).toBe(false);
+    expect(connectionFieldShown(signin, "role", {})).toBe(true);
+    expect(connectionFieldShown(signin, "privateKey", { authMethod: "keypair" })).toBe(true);
+    expect(connectionFieldShown(signin, "privateKeyPassphrase", { authMethod: "keypair" })).toBe(true);
+    expect(connectionFieldShown(signin, "password", { authMethod: "keypair" })).toBe(false);
+    expect(connectionFieldShown(signin, "password", { authMethod: "pat" })).toBe(true);
+    expect(connectionFieldShown(signin, "privateKey", { authMethod: "pat" })).toBe(false);
+    expect(connectionFieldShown(signin, "privateKeyPassphrase", { authMethod: "pat" })).toBe(false);
     // An unset method reads as its declared default, the key pair.
-    expect(connectionFieldShown(snowflake, "privateKey", {})).toBe(true);
-    expect(connectionFieldShown(snowflake, "password", {})).toBe(false);
-    expect(connectionFieldShown(snowflake, "password", { authMethod: undefined })).toBe(false);
+    expect(connectionFieldShown(signin, "privateKey", {})).toBe(true);
+    expect(connectionFieldShown(signin, "password", {})).toBe(false);
+    expect(connectionFieldShown(signin, "password", { authMethod: undefined })).toBe(false);
   });
 
   test("reads a condition on a field with no options as unmet while that field is unset", () => {
-    const config: DatabaseUIConfig = {
-      ...getDBConfig("postgres"),
+    const config: ConnectionFormSpec = {
+      ...LIBREDB,
       fieldShownWhen: { schema: { field: "database", equals: "app" } },
     };
     expect(connectionFieldShown(config, "schema", {})).toBe(false);
@@ -1338,61 +389,52 @@ describe("the Snowflake entry", () => {
 
   test("checks the key only under a key pair and the token only under an access token", () => {
     // The token's rule is skipped under a key pair, and the key's under an access token.
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "keypair", password: "" }))).toBeUndefined();
-    expect(connectionFieldRefusal(snowflake, connection({ password: undefined }))).toBeUndefined();
+    expect(connectionFieldRefusal(signin, connection({ authMethod: "keypair", password: "" }))).toBeUndefined();
+    expect(connectionFieldRefusal(signin, connection({ password: undefined }))).toBeUndefined();
     expect(
-      connectionFieldRefusal(snowflake, connection({ authMethod: "pat", privateKey: "", password: "S-TOKEN" })),
+      connectionFieldRefusal(signin, connection({ authMethod: "pat", privateKey: "", password: crypto.randomUUID() })),
     ).toBeUndefined();
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "keypair", privateKey: "" }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.keyEmpty,
+    expect(connectionFieldRefusal(signin, connection({ authMethod: "keypair", privateKey: "" }))).toBe(
+      SENTENCES.keyEmpty,
     );
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "pat", password: "" }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.tokenEmpty,
-    );
-    expect(SNOWFLAKE_FIELD_RULES.privateKey).toEqual({ required: SNOWFLAKE_FIELD_SENTENCES.keyEmpty });
-    expect(SNOWFLAKE_FIELD_RULES.password).toEqual({ required: SNOWFLAKE_FIELD_SENTENCES.tokenEmpty });
+    expect(connectionFieldRefusal(signin, connection({ authMethod: "pat", password: "" }))).toBe(SENTENCES.tokenEmpty);
   });
 
-  test("refuses a key or a token that is not text or holds only whitespace, as connect() does", () => {
+  test("refuses a key or a token that is not text or holds only whitespace, as core does", () => {
     const blanks: readonly unknown[] = [undefined, "", "   ", "\n\t", null, 42];
     for (const sign of [{ authMethod: "keypair" }, { authMethod: undefined }, { authMethod: null }]) {
       for (const blank of blanks) {
-        expect(connectionFieldRefusal(snowflake, connection({ ...sign, privateKey: blank }))).toBe(
-          SNOWFLAKE_FIELD_SENTENCES.keyEmpty,
-        );
+        expect(connectionFieldRefusal(signin, connection({ ...sign, privateKey: blank }))).toBe(SENTENCES.keyEmpty);
       }
     }
     for (const blank of blanks) {
-      expect(connectionFieldRefusal(snowflake, connection({ authMethod: "pat", password: blank }))).toBe(
-        SNOWFLAKE_FIELD_SENTENCES.tokenEmpty,
+      expect(connectionFieldRefusal(signin, connection({ authMethod: "pat", password: blank }))).toBe(
+        SENTENCES.tokenEmpty,
       );
     }
   });
 
-  test("checks neither secret under a Sign-in that is neither method, which connect() refuses by its own sentence", () => {
+  test("checks neither secret under a Sign-in that is neither method, which the provider refuses by its own sentence", () => {
     for (const authMethod of ["", "oauth"]) {
       expect(
-        connectionFieldRefusal(snowflake, connection({ authMethod, privateKey: "   ", password: undefined })),
+        connectionFieldRefusal(signin, connection({ authMethod, privateKey: "   ", password: undefined })),
       ).toBeUndefined();
     }
     // Under a key pair the token is not read, and under a token the key is not read.
-    expect(connectionFieldRefusal(snowflake, connection({ authMethod: "keypair", password: "  " }))).toBeUndefined();
+    expect(connectionFieldRefusal(signin, connection({ authMethod: "keypair", password: "  " }))).toBeUndefined();
     expect(
       connectionFieldRefusal(
-        snowflake,
+        signin,
         connection({ authMethod: "pat", privateKey: null, password: crypto.randomUUID() }),
       ),
     ).toBeUndefined();
   });
 
   test("reads an absent or null Sign-in as its declared default, not as the select's first option", () => {
-    expect(SNOWFLAKE_SIGN_IN_DEFAULT).toBe("keypair");
-    expect(snowflake.fieldOptions?.authMethod?.map((option) => option.value)).toContain(SNOWFLAKE_SIGN_IN_DEFAULT);
-    expect(snowflake.fieldDefaults).toEqual({ authMethod: SNOWFLAKE_SIGN_IN_DEFAULT });
     // The options reversed: the default still reads as the key pair, so the order of the select decides nothing.
-    const reversed: DatabaseUIConfig = {
-      ...snowflake,
-      fieldOptions: { authMethod: [...(snowflake.fieldOptions?.authMethod ?? [])].reverse() },
+    const reversed: ConnectionFormSpec = {
+      ...signin,
+      fieldOptions: { authMethod: [...(signin.fieldOptions?.authMethod ?? [])].reverse() },
     };
     for (const sign of [{}, { authMethod: undefined }, { authMethod: null }]) {
       expect(connectionFieldShown(reversed, "privateKey", sign)).toBe(true);
@@ -1402,39 +444,33 @@ describe("the Snowflake entry", () => {
   });
 
   test("reads a whitespace value as before where the field is not a required secret", () => {
-    const databend = getDBConfig("databend");
+    // The dialog reads a padded user as filled; the provider trims it and refuses it.
+    expect(connectionFieldRefusal(signin, connection({ user: "  " }))).toBeUndefined();
+    // A secret without `required` still reaches its format rule with a whitespace value: a planted form whose one rule
+    // is the password's format.
+    const sentence = `Token takes no space at either end (${crypto.randomUUID()}).`;
+    const planted = {
+      ...LIBREDB,
+      connectionFields: ["host", "password"],
+      fieldRules: { password: { format: { pattern: /^\S(?:.*\S)?$/, sentence } } },
+    } as ConnectionFormSpec;
     expect(
-      connectionFieldRefusal(databend, {
-        id: "db",
-        name: "Databend",
-        type: "databend",
+      connectionFieldRefusal(planted, {
+        id: "pg",
+        name: "PostgreSQL",
+        type: "postgres",
         host: "localhost",
-        user: "  ",
-        createdAt: new Date(0),
-      } as DatabaseConnection),
-    ).toBeUndefined();
-    // The dialog reads a padded Snowflake user as filled; connect() trims it and refuses it.
-    expect(connectionFieldRefusal(snowflake, connection({ user: "  " }))).toBeUndefined();
-    // A secret without `required` still reaches its format rule with a whitespace value.
-    const spark = getDBConfig("spark");
-    expect(
-      connectionFieldRefusal(spark, {
-        id: "spark",
-        name: "Apache Spark",
-        type: "spark",
-        host: "spark.example.internal",
         password: " ",
         createdAt: new Date(0),
       } as DatabaseConnection),
-    ).toBe(SPARK_FIELD_RULES.password?.format?.sentence);
+    ).toBe(sentence);
   });
 
-  test("declares exactly Snowflake's key and token as required secrets, each sentence naming its field's label, and a default for every controlling select", () => {
+  test("a required secret's sentence names its field's label, and every controlling select has a default, on this entry", () => {
     const declared: string[] = [];
-    for (const [type, config] of Object.entries(DB_UI_CONFIG)) {
+    for (const [type, config] of [["acmesignin", signin]] as const) {
       for (const field of config.connectionFields) {
         const required = config.fieldRules?.[field]?.required;
-        // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.
         if (required === undefined || FIELD_CLASS[field as ConnectionField] !== "secret") continue;
         declared.push(`${type}.${field}`);
         expect(required.toLowerCase()).toContain(connectionFieldLabel(config, field, field).toLowerCase());
@@ -1449,7 +485,7 @@ describe("the Snowflake entry", () => {
         expect(config.connectionFields).toContain(field as ConnectionField);
       }
     }
-    expect(declared).toEqual(["snowflake.privateKey", "snowflake.password"]);
+    expect(declared).toEqual(["acmesignin.privateKey", "acmesignin.password"]);
   });
 
   test("the dialog refuses exactly what core refuses of a required secret", () => {
@@ -1458,235 +494,13 @@ describe("the Snowflake entry", () => {
     for (const authMethod of signIns) {
       for (const secret of secrets) {
         const record = connection({ authMethod, privateKey: secret, password: secret });
-        expect(connectionFieldRefusal(snowflake, record)).toBe(
-          requiredSecretOf(recordOf("snowflake").fieldRules, record),
-        );
+        expect(connectionFieldRefusal(signin, record)).toBe(requiredSecretOf(signin, record));
       }
     }
-    expect(requiredSecretOf(recordOf("snowflake").fieldRules, connection({ privateKey: "  " }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.keyEmpty,
-    );
-    expect(requiredSecretOf(recordOf("snowflake").fieldRules, connection({ authMethod: "pat", password: null }))).toBe(
-      SNOWFLAKE_FIELD_SENTENCES.tokenEmpty,
-    );
+    expect(requiredSecretOf(signin, connection({ privateKey: "  " }))).toBe(SENTENCES.keyEmpty);
+    expect(requiredSecretOf(signin, connection({ authMethod: "pat", password: null }))).toBe(SENTENCES.tokenEmpty);
     // Core reads only the required secrets: a blank user or role is the provider's to refuse at connect.
-    expect(
-      requiredSecretOf(recordOf("snowflake").fieldRules, connection({ user: "", role: undefined })),
-    ).toBeUndefined();
-  });
-
-  test("core's reading answers nothing for an engine that declares no required secret", () => {
-    for (const type of ALL_TYPES.filter((candidate) => candidate !== "snowflake")) {
-      expect(
-        requiredSecretOf(recordOf(type).fieldRules, {
-          id: type,
-          name: type,
-          type,
-          createdAt: new Date(0),
-        } as DatabaseConnection),
-      ).toBeUndefined();
-    }
-  });
-
-  test("derives the host it connects to for the Account hint, and declares the account placeholder", () => {
-    expect(snowflake.hostHint).toBe(snowflakeHostHint);
-    expect(snowflake.hostHint?.("myorg-myacct")).toBe("Studio connects to myorg-myacct.snowflakecomputing.com.");
-    expect(snowflake.hostHint?.("")).toBeUndefined();
-    // The identifier alone, which fits the box; the hint says the URL form (SF-043).
-    expect(connectionFieldPlaceholder(snowflake, "host", "localhost")).toBe("myorg-myaccount");
-  });
-
-  test("only the engines whose declaration takes a host and no port take a host without a port, so every other host row keeps its Port box", () => {
-    // A Snowflake account host has no port to type, and OPC UA's Endpoint URL carries its port inside the address, so
-    // a second box would ask twice: each declaration states it in its fields.
-    expect<readonly string[]>(
-      ALL_TYPES.filter((type) => takesConnectionField(type, "host") && !takesConnectionField(type, "port")).sort(),
-    ).toEqual(legacyStating(({ fields }) => fields.includes("host") && !fields.includes("port")));
-  });
-
-  test("only snowflake declares a derived host hint, so every other Host box keeps its static hint", () => {
-    expect(
-      Object.entries(DB_UI_CONFIG)
-        .filter(([, config]) => config.hostHint !== undefined)
-        .map(([type]) => type),
-    ).toEqual(["snowflake"]);
-  });
-
-  test("only snowflake declares a field shown while another field holds a value, so every other dialog is unchanged", () => {
-    const declaring = Object.entries(DB_UI_CONFIG)
-      .filter(([, config]) => config.fieldShownWhen !== undefined)
-      .map(([type]) => type);
-    expect(declaring).toEqual(["snowflake"]);
-    for (const type of ALL_TYPES.filter((candidate) => candidate !== "snowflake")) {
-      const config = getDBConfig(type);
-      for (const field of config.connectionFields) {
-        expect(connectionFieldShown(config, field, {})).toBe(true);
-      }
-    }
-  });
-});
-
-describe("the Apache Spark entry", () => {
-  const spark = getDBConfig("spark");
-  const connection = (fields: Record<string, unknown>): DatabaseConnection =>
-    ({
-      id: "spark",
-      name: "Apache Spark",
-      type: "spark",
-      host: "spark.example.internal",
-      port: 15002,
-      createdAt: new Date(0),
-      ...fields,
-    }) as DatabaseConnection;
-
-  test("declares its icon, hue, label, port, fields, labels, placeholders and hints, and offers both panels", () => {
-    expect(spark).toMatchObject({
-      icon: SparkIcon,
-      color: "text-hue-taupe",
-      label: "Apache Spark",
-      defaultPort: "15002",
-      showConnectionStringToggle: false,
-    });
-    // No `showSslPanel` key, and a null tunnel row: the SSH tunnel and the SSL / TLS panel are both offered.
-    expect(offersSshTunnel(CATALOG, "spark")).toBe(true);
-    expect(spark.showSslPanel).toBeUndefined();
-    // No User box: every request uses one fixed Spark Connect user id, and Token is the credential.
-    expect(spark.connectionFields).toEqual(["host", "port", "password", "database", "schema"]);
-    expect(connectionFieldLabel(spark, "host", "Host & Instance")).toBe("Host");
-    expect(connectionFieldLabel(spark, "port", "fallback")).toBe("Port");
-    expect(connectionFieldLabel(spark, "password", "Password")).toBe("Token");
-    expect(connectionFieldLabel(spark, "database", "Database Name")).toBe("Catalog");
-    expect(connectionFieldLabel(spark, "schema", "Schema")).toBe("Namespace");
-    expect(connectionFieldPlaceholder(spark, "database", "")).toBe("server default (spark_catalog)");
-    expect(connectionFieldPlaceholder(spark, "schema", "")).toBe("catalog default");
-    expect(spark.fieldHints).toBe(SPARK_FIELD_HINTS);
-    expect(connectionFieldHint(spark, "password")).toBe(
-      "The server's spark.connect.authenticate.token (Spark 4.0 and later), sent on every call. Leave it empty for a server without a token. Studio sends a token only over TLS or an SSH tunnel, unless the host is this machine.",
-    );
-    expect(spark.fieldRules).toBe(SPARK_FIELD_RULES);
-  });
-
-  test("its rules refuse an empty Host, a token with a line break, a dotted Catalog and a malformed Namespace, and pass the rest", () => {
-    expect(connectionFieldRefusal(spark, connection({}))).toBeUndefined();
-    expect(connectionFieldRefusal(spark, connection({ host: "" }))).toBe(SPARK_FIELD_RULES.host?.required);
-    expect(connectionFieldRefusal(spark, connection({ password: "abc\ndef" }))).toBe(
-      SPARK_FIELD_RULES.password?.format?.sentence,
-    );
-    expect(connectionFieldRefusal(spark, connection({ password: "s3cr3t-token" }))).toBeUndefined();
-    expect(connectionFieldRefusal(spark, connection({ password: " abc" }))).toBe(
-      "Token takes printable ASCII with no space at either end: a gRPC header cannot carry other characters, and Spark compares the token exactly. Nothing was sent.",
-    );
-    expect(connectionFieldRefusal(spark, connection({ database: "spark_catalog" }))).toBeUndefined();
-    for (const catalog of ["a.b", "x".repeat(256), "tab\there"]) {
-      expect(connectionFieldRefusal(spark, connection({ database: catalog }))).toBe(
-        SPARK_FIELD_RULES.database?.format?.sentence,
-      );
-    }
-    for (const namespace of ["default", "a.b", "`x.y`", "`a``b`.c", "a.b.c.d.e.f.g.h"]) {
-      expect(connectionFieldRefusal(spark, connection({ schema: namespace }))).toBeUndefined();
-    }
-    for (const namespace of ["1a", "a.", ".a", "a..b", "``", "a.b.c.d.e.f.g.h.i", "a b"]) {
-      expect(connectionFieldRefusal(spark, connection({ schema: namespace }))).toBe(
-        SPARK_FIELD_RULES.schema?.format?.sentence,
-      );
-    }
-  });
-
-  test("SPARK_FIELD_RULES take what the provider takes, in its sentences: Token its pattern, Namespace its pattern or only white space", () => {
-    expect(Object.keys(SPARK_FIELD_RULES)).toStrictEqual(["host", "password", "database", "schema"]);
-    expect(SPARK_FIELD_RULES.host).toStrictEqual({ required: SPARK_FIELD_SENTENCES.hostEmpty });
-    // The provider reads a Namespace of only white space as none, so the rule takes it before the provider's pattern.
-    const copies = [
-      ["password", SPARK_TOKEN_PATTERN.source, SPARK_TOKEN_PATTERN.flags, SPARK_FIELD_SENTENCES.tokenCharacters],
-      [
-        "schema",
-        `^\\s*$|${SPARK_NAMESPACE_PATTERN.source}`,
-        SPARK_NAMESPACE_PATTERN.flags,
-        SPARK_FIELD_SENTENCES.namespaceFormat,
-      ],
-    ] as const;
-    for (const [field, source, flags, sentence] of copies) {
-      // Only a format: a blank Token, Catalog or Namespace is none on the provider's side, so no rule may require it.
-      expect(Object.keys(SPARK_FIELD_RULES[field] ?? {})).toStrictEqual(["format"]);
-      const rule = SPARK_FIELD_RULES[field]?.format;
-      expect({ field, source: rule?.pattern.source, flags: rule?.pattern.flags, sentence: rule?.sentence }).toEqual({
-        field,
-        source,
-        flags,
-        sentence,
-      });
-    }
-    expect(Object.keys(SPARK_FIELD_RULES.database ?? {})).toStrictEqual(["format"]);
-    expect(SPARK_FIELD_RULES.database?.format?.sentence).toBe(SPARK_FIELD_SENTENCES.catalogFormat);
-  });
-
-  test("Spark's Catalog rule takes exactly the texts the provider takes once trimmed", () => {
-    const providerSentence = (database: string): string | undefined => {
-      try {
-        buildSparkConnectionOptions(connection({ database }), { queryTimeout: 30_000 });
-        return undefined;
-      } catch (error) {
-        return (error as Error).message;
-      }
-    };
-    // Every text of up to three characters over an alphabet of the characters the two readings could disagree on,
-    // plus the lengths at the limit with padding at either end.
-    const alphabet = ["a", "_", ".", " ", "\t", "\n", "\u00a0", "\u0001", "\u200b", "\u00e9", "`"];
-    const texts: string[] = [""];
-    for (let length = 1; length <= 3; length++) {
-      for (const text of texts.filter((t) => t.length === length - 1)) {
-        for (const character of alphabet) texts.push(text + character);
-      }
-    }
-    texts.push("x".repeat(255), "x".repeat(256), ` ${"x".repeat(255)} `, `\t${"x".repeat(255)}\n`, "a\t", "\ta");
-    const disagreements = texts.filter(
-      (database) => connectionFieldRefusal(spark, connection({ database })) !== providerSentence(database),
-    );
-    expect(disagreements).toEqual([]);
-  });
-});
-
-describe("the Firestore connection form (Firestore spec 4.1)", () => {
-  const config = getDBConfig("firestore");
-
-  test("asks for the project, the database and one credential, with no host, port, SSL panel, tunnel or URI mode", () => {
-    expect(config.label).toBe("Firestore");
-    expect(config.icon).toBe(FirestoreIcon);
-    expect(config.color).toBe("text-hue-lime");
-    expect(config.connectionFields).toEqual(["database", "schema", "password"]);
-    expect(config.defaultPort).toBe("");
-    expect(config.showConnectionStringToggle).toBe(false);
-    expect(offersSshTunnel(CATALOG, "firestore")).toBe(false);
-    expect(offersSslPanel("firestore")).toBe(false);
-  });
-
-  test("labels the three fields by what they hold", () => {
-    expect(connectionFieldLabel(config, "database", "Database")).toBe("Project ID");
-    expect(connectionFieldLabel(config, "schema", "Schema")).toBe("Database ID");
-    expect(connectionFieldLabel(config, "password", "Password")).toBe("Service-account key, ADC JSON or access token");
-  });
-
-  test("the credential hint says, in this order: identity and rules, the grant, billing, the token's life, when to leave it empty", () => {
-    const hint = connectionFieldHint(config, "password") ?? "";
-    const positions = [
-      "IAM identity",
-      "Firebase Security Rules do not apply",
-      "roles/datastore.viewer",
-      "billed to the project",
-      "about an hour",
-      "emulator server",
-      "operator-seeded",
-    ].map((phrase) => hint.indexOf(phrase));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
-    expect(connectionFieldHint(config, "database")).toContain("6 to 30 lowercase letters");
-    expect(connectionFieldHint(config, "schema")).toContain("(default)");
-  });
-
-  test("declares a placeholder only for the box that draws one", () => {
-    expect(connectionFieldPlaceholder(config, "database", "")).toBe("my-project");
-    // The dialog draws its own `default` and `***` in these two boxes, so a declared value would be drawn nowhere.
-    expect(config.fieldPlaceholders).toEqual({ database: "my-project" });
+    expect(requiredSecretOf(signin, connection({ user: "", role: undefined }))).toBeUndefined();
   });
 });
 
@@ -1699,23 +513,12 @@ describe("the read-only control's two sentences", () => {
       "Studio has no write path on this engine, so every connection to it is read-only.",
     );
   });
-
-  test("no engine declares a sentence of its own: the fixed label's is one for every engine Studio has no write path on", () => {
-    // The removed per-engine field, read by name, so a row that brings it back is caught even though the type no
-    // longer lists it.
-    const declaring = (Object.keys(DB_UI_CONFIG) as BundledEngineId[]).filter(
-      (type) => "readOnlyHint" in DB_UI_CONFIG[type],
-    );
-    expect(declaring).toEqual([]);
-  });
 });
 
 // FND-1: a stored connection may carry any value in `type`, so every lookup reads its entry through one accessor that
 // refuses an id outside the union by name, instead of a TypeError, `undefined`, or the prototype's own member.
 describe("the db-ui-config lookups and an id outside the union", () => {
-  const LOOKUPS: ReadonlyArray<readonly [string, (type: DatabaseType) => unknown]> = [
-    ["getDBConfig", getDBConfig],
-    ["takesConnectionField", (type) => takesConnectionField(type, "host")],
+  const LOOKUPS: ReadonlyArray<readonly [string, (type: string) => unknown]> = [
     ["offersSshTunnel", (type) => offersSshTunnel(CATALOG, type)],
     ["engineConnectionForm", (type) => engineConnectionForm(CATALOG, type)],
   ];
@@ -1726,7 +529,7 @@ describe("the db-ui-config lookups and an id outside the union", () => {
       for (const value of OUTSIDE) {
         let thrown: unknown;
         try {
-          lookup(value as DatabaseType);
+          lookup(value as string);
         } catch (error) {
           thrown = error;
         }
@@ -1736,12 +539,6 @@ describe("the db-ui-config lookups and an id outside the union", () => {
           refused: true,
         });
       }
-    }
-  });
-
-  test("every type id answers as its entry says", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(getDBConfig(type)).toBe(DB_UI_CONFIG[type]);
     }
   });
 
@@ -1767,24 +564,5 @@ describe("the db-ui-config lookups and an id outside the union", () => {
         message: (served as Error).message,
       });
     }
-  });
-});
-
-describe("the UI table and a served engine it does not bundle", () => {
-  test("the UI table loads and answers no row for a served engine it does not bundle", () => {
-    // The table holds exactly the bundled engines' rows.
-    expect(Object.keys(DB_UI_CONFIG).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-    const { client } = plantedClientCatalog(["acmeuirow"]);
-    const engine = client.engines.find(({ id }) => id === "acmeuirow");
-    if (engine === undefined) throw new Error("the planted catalog serves no acmeuirow");
-
-    expectNoBundledRows(engine.id);
-    // A package engine's id, which the lookup refuses by name rather than answering another engine's row.
-    expect(refusalThrownBy(() => getDBConfig(engine.id as DatabaseType))).toEqual(refusalOf(engine.id));
-    expect(enginePresentation(engine)).toEqual({
-      label: engine.client.displayName,
-      icon: PACKAGE_ENGINE_ICON,
-      color: PACKAGE_ENGINE_COLOR,
-    });
   });
 });

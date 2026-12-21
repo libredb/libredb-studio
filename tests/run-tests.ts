@@ -410,7 +410,7 @@ async function main(): Promise<number> {
   const junitDir = mkdtempSync(path.join(tmpdir(), "libredb-test-junit-"));
   runScratch = junitDir;
 
-  const from = options.selectors.length > 0 ? options.selectors.join(" ") : "tests/ and packages/*/tests/";
+  const from = options.selectors.length > 0 ? options.selectors.join(" ") : "tests/";
   const shardNote =
     options.shard === null ? "" : `, shard ${options.shard.index} of ${options.shard.count} of ${selection.length}`;
   const notRunNote =

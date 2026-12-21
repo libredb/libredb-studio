@@ -6,11 +6,19 @@
  * and the two must be equal.
  */
 import { createHash } from "node:crypto";
+import {
+  checkIntRange,
+  ConsoleRefusal as SdkConsoleRefusal,
+  type IntRange,
+  isTaggedInt,
+  parseConsole,
+  type TaggedJson,
+  toJsonText,
+} from "@libredb/provider-sdk/console";
 import type * as Monaco from "monaco-editor";
 import type { ConsoleDialectSpec, RouteSpec } from "@/lib/db/console/dialect";
 import { formatConsole } from "@/lib/db/console/format";
-import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
-import { checkIntRange, type IntRange, isTaggedInt, type TaggedJson, toJsonText } from "@/lib/db/console/tagged-json";
+import { ConsoleRefusal } from "@/lib/db/console/parser";
 import { registerConsoleLanguage } from "@/lib/editor/console-language";
 
 export interface CorpusTable {
@@ -74,8 +82,9 @@ function integerVerdict(body: TaggedJson, place: IntegerPlace): string {
   return "accepted";
 }
 
-function refusalOrThrow(error: unknown): ConsoleRefusal {
-  if (error instanceof ConsoleRefusal) return error;
+/** A refusal of the SDK's parser or of core's readers, which carry the same reason and message. */
+function refusalOrThrow(error: unknown): ConsoleRefusal | SdkConsoleRefusal {
+  if (error instanceof ConsoleRefusal || error instanceof SdkConsoleRefusal) return error;
   throw error;
 }
 

@@ -23,8 +23,9 @@ to set one up):
 1. **Open your Kubero dashboard** → create or pick a pipeline/app, then browse
    **Templates**.
 2. **Search** for **LibreDB Studio**.
-3. **Fill in the variables** — admin/user credentials, a strong `JWT_SECRET`
-   (32+ chars), and any optional AI/storage settings.
+3. **Fill in the variables**, or leave them empty.
+   Left empty, the first start generates `JWT_SECRET` and the admin password and prints the password to the app's log; set your own to choose them, with a `JWT_SECRET` of at least 32 characters.
+   The user account exists only once you set `USER_PASSWORD`.
 4. **Deploy.**
 
 ## What the template does
@@ -34,28 +35,27 @@ to set one up):
 - Persists saved connections & settings with **SQLite** (`STORAGE_PROVIDER=sqlite`)
   on a `5Gi` ReadWriteOnce volume mounted at `/app/data`, surviving restarts and
   redeploys — no external database required.
-- Ships configurable `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `USER_EMAIL` /
-  `USER_PASSWORD`, and `JWT_SECRET` env vars. The catalog defaults are
-  placeholders — set real values before deploying.
+- Ships `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `USER_EMAIL`, `USER_PASSWORD` and `JWT_SECRET` variables.
+  The passwords and `JWT_SECRET` are empty on purpose, so that the first start generates them ([Zero-config first run](../../docs/DISTRIBUTION.md#zero-config-first-run)).
+- Sets `AUTH_COOKIE_SECURE=false`, because the app answers over plain HTTP until you put HTTPS in front of it; the session cookie travels in cleartext until then.
 
 ## First login
 
 After deploy, open the app's public URL and log in:
 
-- **Admin** (full access incl. maintenance tools): `admin@libredb.org` + your
-  `ADMIN_PASSWORD`.
+- **Admin** (full access incl. maintenance tools): `admin@libredb.org` with your `ADMIN_PASSWORD`, or the generated one the first start printed to the app's log.
 - **User** (query execution only): `user@libredb.org` + your `USER_PASSWORD`.
 
 ## Environment variables
 
-See the [main README environment table](../../README.md#environment-variables)
-for the full list. Minimum required for a working Kubero deploy:
+See [`.env.example`](../../.env.example) for the full list.
+The template exposes these:
 
 | Variable | Notes |
 |----------|-------|
-| `JWT_SECRET` | 32+ chars, set your own |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | admin login |
-| `USER_EMAIL` / `USER_PASSWORD` | standard user login |
+| `JWT_SECRET` | generated on first start when empty; your own needs 32+ chars |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | admin login; the password is generated when empty |
+| `USER_EMAIL` / `USER_PASSWORD` | standard user login; no user account until the password is set |
 | `STORAGE_PROVIDER` | `sqlite` (default here); `postgres` for an external backend |
 
 ## Post-install options

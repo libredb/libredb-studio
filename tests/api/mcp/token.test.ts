@@ -7,8 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SignJWT } from "jose";
+import { decodeJwt, SignJWT } from "jose";
 import type { SeedEntry } from "../../helpers/mcp-fixtures";
+import type { UserPayload } from "@/lib/auth";
 
 let cookieStore: Record<string, { value: string } | undefined> = {};
 let requestHeaders = new Headers();
@@ -34,6 +35,9 @@ const { forgetServerCatalog } = await import("@/lib/db/server-catalog");
 const { createHostCore } = await import("@/lib/provider-host/core/host-core");
 const { forgetHostCore, installHostCore } = await import("@/lib/provider-host/instance");
 const { plantMcpSqlSeeds } = await import("../../helpers/mcp-planted-sql-seed");
+const { closeStorageProvider, getStorageProvider } = await import("@/lib/storage/factory");
+const { forgetStorageLocation } = await import("@/lib/data-dir");
+const { resetStorageEncryptionKey } = await import("@/lib/storage/encryption");
 const { removeScratch, scratchDirectory } = await import("../../helpers/provider-artifacts");
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-token-route-"));
@@ -41,12 +45,14 @@ const NOT_ISSUED = "MCP tokens cannot be issued on this server";
 const AUDIT_FAILED = "The token was not issued because its audit record could not be written.";
 const SEED_UNREADABLE =
   "The seed connection file could not be read, so the connections an MCP token reaches are unknown; the server log names the cause";
+const OWN_UNREADABLE =
+  "The connections you keep in Studio's storage could not be read, so the connections an MCP token reaches are unknown; the server log names the cause";
 let restoreChannel: () => void = () => {};
 
-async function signIn(username: string, role: "admin" | "user", claimRoles?: string[]): Promise<void> {
+async function signIn(username: string, role: "admin" | "user", claims: Partial<UserPayload> = {}): Promise<void> {
   cookieStore = {
     "auth-token": {
-      value: await signJWT({ username, role, ...(claimRoles ? { claimRoles } : {}) }),
+      value: await signJWT({ username, role, ...claims }),
     },
   };
 }
@@ -142,6 +148,105 @@ describe("GET /api/mcp/token", () => {
     expect((await (await GET()).json()).visibleConnections).toBe(0);
   });
 
+  describe("with Agent, Plan and MCP on the caller's own stored connections (#3632)", () => {
+    const KEYS = [
+      "LIBREDB_AI_ON_USER_CONNECTIONS",
+      "NEXT_PUBLIC_AUTH_PROVIDER",
+      "STORAGE_PROVIDER",
+      "STORAGE_SQLITE_PATH",
+    ];
+    const saved = new Map<string, string | undefined>();
+    let storeDir = "";
+
+    beforeEach(() => {
+      for (const key of KEYS) saved.set(key, process.env[key]);
+      storeDir = mkdtempSync(join(tmpdir(), "libredb-mcp-token-own-"));
+      process.env.LIBREDB_AI_ON_USER_CONNECTIONS = "true";
+      process.env.NEXT_PUBLIC_AUTH_PROVIDER = "local";
+      process.env.STORAGE_PROVIDER = "sqlite";
+      process.env.STORAGE_SQLITE_PATH = join(storeDir, "store.db");
+      forgetStorageLocation();
+      resetStorageEncryptionKey();
+    });
+
+    afterEach(async () => {
+      await closeStorageProvider();
+      for (const key of KEYS) {
+        const value = saved.get(key);
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      forgetStorageLocation();
+      resetStorageEncryptionKey();
+      rmSync(storeDir, { recursive: true, force: true });
+    });
+
+    /** Bob's stored account, which a local session is read against, and his connections: one ticked, one not. */
+    async function storeBobs(): Promise<void> {
+      const store = (await getStorageProvider())!;
+      const now = new Date().toISOString();
+      await store.insertAccount({
+        email: "bob",
+        passwordHash: "not-a-hash",
+        role: "user",
+        totpSecret: null,
+        totpPending: null,
+        disabled: false,
+        sessionVersion: 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const record = (id: string, mcp?: true) => ({
+        id,
+        name: id,
+        type: sql,
+        host: "bob-db",
+        createdAt: new Date(),
+        mcp,
+      });
+      await store.setCollection("bob", "connections", [record("c1", true), record("c2")]);
+    }
+
+    test("the count includes the caller's own ticked connections", async () => {
+      await storeBobs();
+      await signIn("bob", "user", { sessionVersion: 1 });
+
+      expect((await (await GET()).json()).visibleConnections).toBe(2);
+    });
+
+    test("the count reads the session's identity provider subject, which owns no local account's row", async () => {
+      await storeBobs();
+      await signIn("bob", "user", {
+        sessionVersion: 1,
+        idpSubject: "sub-bob",
+        idpIssuer: "https://issuer.example.test",
+      });
+
+      expect((await (await GET()).json()).visibleConnections).toBe(1);
+    });
+
+    test("a store that cannot be read is named as the read that failed, never the seed file", async () => {
+      await storeBobs();
+      await signIn("bob", "user", { sessionVersion: 1 });
+      const store = (await getStorageProvider())!;
+      const read = spyOn(store, "readConnections").mockRejectedValue(new Error("the disk at /var/data is gone"));
+      const errorLog = spyOn(logger, "error").mockImplementation(() => {});
+      try {
+        const body = await (await GET()).json();
+        expect(body.visibleConnections).toBeNull();
+        expect(body.problems).toContain(OWN_UNREADABLE);
+        expect(body.problems).not.toContain(SEED_UNREADABLE);
+        expect(JSON.stringify(body)).not.toContain("/var/data");
+        expect(errorLog.mock.calls.map(([message]) => message)).toContain(
+          "Could not read the caller's own stored connections for MCP",
+        );
+      } finally {
+        read.mockRestore();
+        errorLog.mockRestore();
+      }
+    });
+  });
+
   test("names everything enabling it needs when it is off", async () => {
     restoreChannel();
     restoreChannel = useMcpChannel({ enabled: null, url: null, label: null });
@@ -170,6 +275,8 @@ describe("GET /api/mcp/token", () => {
       const body = await (await GET()).json();
       expect(body.visibleConnections).toBeNull();
       expect(body.problems).toContain(SEED_UNREADABLE);
+      expect(body.problems).not.toContain(OWN_UNREADABLE);
+      expect(errorLog.mock.calls.map(([message]) => message)).toEqual(["Could not load managed connections for MCP"]);
     } finally {
       errorLog.mockRestore();
     }
@@ -237,7 +344,7 @@ describe("a URL that carries credentials", () => {
   });
 });
 
-describe("POST /api/mcp/token", () => {
+describe("control 1.11: POST /api/mcp/token", () => {
   test("answers guardRoute's 401 without a session", async () => {
     const response = await POST(mintRequest());
     expect(response.status).toBe(401);
@@ -319,8 +426,10 @@ describe("POST /api/mcp/token", () => {
         seed("billing", { roles: ["team-billing"], mcp: true }),
         seed("analytics", { roles: ["team-analytics"], mcp: true }),
       ]);
-      await signIn("carol", "user", ["team-billing"]);
+      const identity = { idpSubject: "subject-carol", idpIssuer: "https://sso.example.com" };
+      await signIn("carol", "user", { claimRoles: ["team-billing"], ...identity });
       const { token } = (await (await POST(mintRequest())).json()) as { token: string };
+      expect(decodeJwt(token)).toMatchObject({ sub: "carol", ...identity });
       const session = await harness.connectClient(harness.routeServe(mcpRoute), { token });
       try {
         const result = await session.client.callTool({ name: "list_connections", arguments: {} });

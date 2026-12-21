@@ -1,6 +1,6 @@
 /**
  * The host's record of the refusals core's socket egress service raised for a provider package's calls
- * (`packageSocketEgress` in ./open-context.ts, docs/providers/CONTRACT.md, clause C-109).
+ * (`packageSocketEgress` in ./open-context.ts).
  *
  * The service hands a package the very refusal object core raised, so the package, or a driver it dials through, holds
  * it and may change its members in place, as a driver that adds its own words to a socket error's message or sets its

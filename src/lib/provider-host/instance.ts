@@ -1,5 +1,5 @@
 /**
- * The process's one host core (docs/providers/CONTRACT.md, clause C-52), in a global under a registered symbol.
+ * The process's one host core, in a global under a registered symbol.
  *
  * A composition root creates the core (`createHostCore`, src/lib/provider-host/core/host-core.ts) and installs it once
  * when its process starts: `register()` in src/instrumentation.ts for the server, the VS Code backend child's entry
@@ -13,7 +13,7 @@
  *
  * Each install names its composition root, one of `HostCoreRoot`. A call made before the install fails with
  * `HostCoreBootOrderError`, by name: a missing core is a deployment defect, and a core created on demand would be a
- * second core beside the installed one, with a page budget of its own (clause C-53). A second install from the same
+ * second core beside the installed one, with a page budget of its own. A second install from the same
  * root keeps the first core and changes nothing: the first core keeps its page budget and every page it holds, and the
  * second core is never used, so it holds no page. That is what lets `register()` run again in one
  * process, as the uncaught-exception exit and the shutdown handler it installs beside the core already allow. A second

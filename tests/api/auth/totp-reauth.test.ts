@@ -26,6 +26,7 @@ mock.module("next/headers", () => ({
 const accountsRoute = await import("@/app/api/admin/accounts/route");
 const totpRoute = await import("@/app/api/auth/totp/route");
 const { POST: login } = await import("@/app/api/auth/login/route");
+const { signJWT } = await import("@/lib/auth");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 const { clearTotpReplayState } = await import("@/lib/totp");
 const { closeStorageProvider, getStorageProvider } = await import("@/lib/storage/factory");
@@ -84,7 +85,7 @@ async function enrol(): Promise<string> {
   return secret;
 }
 
-describe("changing your own second factor needs more than the session", () => {
+describe("control 1.7: changing your own second factor needs more than the session", () => {
   let alice = "";
 
   beforeAll(async () => {
@@ -233,6 +234,8 @@ describe("changing your own second factor needs more than the session", () => {
         reason?: string;
       };
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+    const identity = { idpSubject: "subject-alice", idpIssuer: "https://sso.example.com" };
+    cookieStore["auth-token"] = { value: await signJWT({ role: "user", username: ALICE, ...identity }) };
     try {
       const oidc = await status();
       expect(oidc.available).toBe(false);

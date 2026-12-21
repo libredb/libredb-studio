@@ -1,0 +1,75 @@
+{
+  "schema": "libredb.provider-catalog/1",
+  "sequence": 15,
+  "packages": {
+    "@libredb/provider-db2": {
+      "0.1.4": {
+        "integrity": "sha512-y90Aszogbr1tE+T+gGD2ICx2pdTIPm5UX+pA1Id2M1IWSF46TGemhfX911fDOU3nB30VUBsaMc1t3Vm2yXvcKw==",
+        "contract": "0.1",
+        "engines": [
+          "db2"
+        ],
+        "native": true,
+        "stateDirectory": false,
+        "unpackedSize": 334923,
+        "withdrawn": null,
+        "review": null
+      }
+    },
+    "@libredb/provider-opcua": {
+      "0.1.4": {
+        "integrity": "sha512-FXRPIg8ma0k5LpgbW7hv2SvGPIYmFaxwCSU62d+EuaRb93IEoMJdV32GY6yddr4eqycK9RhRl9mbq5LpKf6ucQ==",
+        "contract": "0.1",
+        "engines": [
+          "opcua"
+        ],
+        "native": false,
+        "stateDirectory": true,
+        "unpackedSize": 3019238,
+        "withdrawn": null,
+        "review": null
+      }
+    },
+    "@libredb/provider-redis": {
+      "0.1.4": {
+        "integrity": "sha512-uAPbAwkaqywIXKRWAt0Sc19uD4XETAhfxUMpvkXb5S20HwW2xguVxXwyp/uFlO68ZxtzA54UFoCe8b7BfSFkpw==",
+        "contract": "0.1",
+        "engines": [
+          "redis"
+        ],
+        "native": false,
+        "stateDirectory": false,
+        "unpackedSize": 477909,
+        "withdrawn": null,
+        "review": null
+      },
+      "0.1.1": {
+        "integrity": "sha512-LophSaU3RAJOJcIvrCB3ZUfOzu2j3GsYdlH5VR2DI0vBof32xrrQ9iSPNFLrBaLldPjpXQOohtvOoNDR7FNSEg==",
+        "contract": "0.1",
+        "engines": [
+          "redis"
+        ],
+        "native": false,
+        "stateDirectory": false,
+        "unpackedSize": 393264,
+        "withdrawn": {
+          "reason": "superseded by 0.1.4",
+          "advisory": "none"
+        },
+        "review": null
+      },
+      "0.1.0": {
+        "integrity": "sha512-NAXYBsL4UApQlODY5KXXzM+tPndYX9SebnRvaJs7LJsR/MOP8+gQUeTUkBMJgYaiKAM2jg6cS5Cfs8G8+xaQgg==",
+        "contract": "0.1",
+        "engines": [
+          "redis"
+        ],
+        "native": false,
+        "stateDirectory": false,
+        "unpackedSize": 392559,
+        "withdrawn": null,
+        "review": null
+      }
+    }
+  }
+}

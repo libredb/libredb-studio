@@ -19,8 +19,8 @@ NestedInstallerFiles:
     PortableCommandAlias: libredb-studio
 Commands:
   - libredb-studio
-# The Db2 driver's win32-x64-msvc addon imports VCRUNTIME140.dll (#786), which
-# a clean Windows install does not carry.
+# A bundled provider package's win32-x64 addon imports VCRUNTIME140.dll (#786),
+# which a clean Windows install does not carry.
 Dependencies:
   PackageDependencies:
     - PackageIdentifier: Microsoft.VCRedist.2015+.x64

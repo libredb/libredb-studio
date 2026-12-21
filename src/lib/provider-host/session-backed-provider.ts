@@ -3,17 +3,18 @@
  * `getOrCreateProvider` (./library-admission, exported by src/exports/providers.ts) answer for an engine a provider
  * package serves. Each is an object of the published `DatabaseProvider` shape (src/lib/db/types.ts) whose members read
  * one session through a hold (`SessionHold`): `createDatabaseProvider`'s holds ONE session of its own, built and not
- * connected, as the factory answers a legacy engine's provider built and not connected, so the caller owns it,
- * connects it and disconnects it; `getOrCreateProvider`'s reads the factory's cached session of the connection,
- * connected, as the factory answers a legacy engine's cached provider connected.
+ * connected, so the caller owns it, connects it and disconnects it; `getOrCreateProvider`'s reads the factory's cached
+ * session of the connection, connected.
  *
  * `sessionBackedProvider(connection, engine, execution)`, under Node:
  * 1. refuses an `execution` of `readOnly` with `sendsStatements` for an engine whose record does not offer
  *    `readOnlyStatements`, `FacetNotOfferedError` naming `console.execute`, not-sent, since its package's execute takes
  *    no read-only request and its `queryReadOnly` would be absent;
  * 2. runs the one ordered open check for the connection and `execution`, purpose connect (`assertOpenable` in
- *    src/lib/db/open-check.ts), every refusal marked not-sent, so a connection that can never open is refused when the
- *    provider is built, as the factory refuses it;
+ *    src/lib/db/open-check.ts), then reads the connection's statement timeout (`connectionStatementTimeout` in
+ *    src/lib/db/statement-timeout.ts), every refusal marked not-sent, so a connection that can never open, or whose
+ *    query timeout is no whole number of milliseconds, is refused when the provider is built, as the factory refuses
+ *    it;
  * 3. installs the host core once from the `library` composition root (`installHostCoreOf` in ./instance), built only
  *    when none is installed and never at import, so a host that builds no such provider builds and installs none. A
  *    core another root installed first, Studio's server or a test's, is refused by name (`HostCoreBootOrderError`) and
@@ -21,7 +22,8 @@
  * 4. answers the provider, frozen.
  *
  * Its `connect()` opens the session through the factory's one-shot open of any record (`openEngineOnce` in
- * src/lib/db/factory.ts), the one open function, under the engine's connect budget (`packageConnectBudget`); the
+ * src/lib/db/factory.ts), the one open function, under the engine's connect budget (`packageConnectBudget`), handed
+ * that statement timeout; the
  * execution context reaches the package's open context (`packageOpenContext` in ./open-context), so `readOnly` with
  * `sendsStatements` opens a read-only statement session, `readOnly` alone a read-only session, and the file-access
  * posture, the owner and its pool share are handed as the open context states them. A second call while connected, or
@@ -31,11 +33,12 @@
  * Connection and the factory's cached opens answer it, and logged as no failure of the package's. `disconnect()`
  * closes the session once under the teardown's deadlines (`teardownContractSession`), which never rejects: a close that
  * failed or was cut is logged by kind and code, as Test Connection logs it, never its text. A `disconnect()` while an
- * open is in flight overtakes it, as a removal overtakes the factory's opens (clause C-44): it stops the open through
+ * open is in flight overtakes it, as a removal overtakes the factory's opens: it stops the open through
  * the open's signal and resolves once the open settled; a session the package answers afterwards is closed (by the host
  * core when the stop reached the open first, by this provider when the answer did), and every waiting `connect()` is
  * refused with a `ConnectionError` naming the disconnect, not-sent. `ProviderOptions` are not read: a provider package's open reads none (the pool
- * is core's, TLS is the connection's `ssl`, the statement timeout the connection's `queryTimeout`).
+ * is core's, TLS is the connection's `ssl`, the statement timeout the connection's `queryTimeout`, which the open is
+ * handed too).
  *
  * Each member reads through the caller facade Studio's route of that call reads through, on a target of the
  * provider's one session (`TargetEntry` in src/lib/api/session-target.ts), so what a facade answers a route it
@@ -44,6 +47,8 @@
  * cancels, so the package's `console.cancel` is sent the run id `query` sent; `queryReadOnly` through `runReadOnlyExecute`; the tree reads through `objectTree`; `readObjectSource`
  * through `objectSource`; `scanKeysPage` through `keyScanPage`; `getHealth`, `getMonitoringData` and each panel
  * member through `providerMonitoring`; `runMaintenance` and `previewMaintenance` through `providerMaintenance`.
+ * `query` and `queryReadOnly` answer no text of a JSON document (`QueryResult.jsonTexts`): a host may mask or drop a cell
+ * of the rows it is answered, and the text is that cell as the engine sent it.
  * `getCapabilities` answers what `POST /api/db/provider-meta` answers: for the record before any open (`recordCapabilities`
  * of its declared model, calls and maintenance), and while a session is held, with that session's own run controls
  * (`sessionRunControls`), since its open may withdraw `console.cancel` or state that it runs on the host's thread; `getLabels` the record's declared labels, `engineUser` the engine user the
@@ -58,7 +63,7 @@
  *
  * An optional member of the published shape is present exactly where the session's declared calls offer its call:
  * `readObjectSource` where they offer `objects.source`, `scanKeysPage` `objects.keyScan`, `previewMaintenance`
- * `maintenance.preview`, `cancelQuery` `console.cancel`, so `supportsQueryCancel` (src/lib/db/query-cancel.ts) answers
+ * `maintenance.preview`, `cancelQuery` `console.cancel`, so a check for `cancelQuery` answers
  * what `getCapabilities` answers before an open (a held session whose open withdrew the cancel keeps the member, which
  * then refuses, while `getCapabilities` answers `supportsQueryCancel` false), `queryReadOnly` where the record offers `readOnlyStatements`, and `testConnectionWarnings`
  * where it offers `testCautions`. A required member whose call the session does not offer is refused before the
@@ -71,7 +76,7 @@
  *
  * Named refusals: a member that reads the session before `connect()` answers the base provider's
  * `DatabaseConfigError` "Provider is not connected. Call connect() first.", not-sent; `queryReadOnly` on a provider
- * not built as a read-only statement session answers the legacy providers' `QueryError` sentence, not-sent;
+ * not built as a read-only statement session answers Studio's `QueryError` sentence (`NOT_READ_ONLY`), not-sent;
  * `getLabels` of an engine that declares no labels answers `PackageEngineUnsupportedError`; `scanKeysPage` with a
  * numbered database answers `FacetNotOfferedError`, not-sent, where the engine's key scan shape states no
  * `database: "numbered"`, and hands the number to the package on its request where it states one;
@@ -87,7 +92,7 @@
  * `describeObjects` limit that is no positive whole
  * number one in the same words, each not-sent, before the facade, so the caller's value is never Studio's defect. A
  * level asked of a shape that states levels is handed to the package.
- * What is not read: `query`'s scope (the host mints and ends each run's scope itself, clause C-60), the tree reads'
+ * What is not read: `query`'s scope (the host mints and ends each run's scope itself), the tree reads'
  * billed-read allowance, which only the agent hands, and `readObjectSource`'s part limit.
  *
  * Failures are answered as the routes answer them: a package's own failure, a host defect among them, by the record's
@@ -106,12 +111,11 @@
  * the route `library/<member>`.
  *
  * `cachedSessionBackedProvider(connection, engine, execution, wait)`, under Node:
- * 1. refuses an `execution` that names `readOnly`, in the factory's words for a legacy engine's cached provider,
- *    `DatabaseConfigError`, not-sent, before anything is opened: the editor cache holds writable sessions only;
+ * 1. refuses an `execution` that names `readOnly` (`CACHED_READ_ONLY`), `DatabaseConfigError`, not-sent, before anything is opened: the editor cache holds writable sessions only;
  * 2. installs the host core from the `library` composition root, as step 3 above, before it acquires the session, so a
  *    core another root installed is refused before any cache entry is read or opened;
  * 3. acquires the editor cache's session of the connection (`getOrCreateEditorSession` in src/lib/db/factory.ts), the
- *    one open per key (clause C-44) under the engine's connect budget, through the tunnel pool where the connection's
+ *    one open per key under the engine's connect budget, through the tunnel pool where the connection's
  *    tunnel is on: the factory's open check of the record and `execution` (`assertOpenableBeforeTunnel`), the key and
  *    the tunnel are its. `wait` ends the caller's wait with its own reason, by reference, and the open goes on and
  *    admits itself. A failed acquisition is answered as the open's failure (`packageFailureAnswer`), not-sent, its
@@ -128,29 +132,24 @@
  * the connection's pooled SSH tunnel once nothing else serves the connection; it runs only while the provider's own
  * entry is the cache's, so a provider whose session already left never closes a session another caller acquired since.
  * A `disconnect()` while the provider's own `connect()` is in flight overtakes it, as a removal overtakes the factory's
- * opens (clause C-44): an open registered under the key of the entry the provider held last is stopped at once, the
+ * opens: an open registered under the key of the entry the provider held last is stopped at once, the
  * entry the acquisition answers afterwards, opened by it or held by another caller, is removed as above, and every
  * waiting `connect()` is refused with a `ConnectionError`, not-sent, so nothing it acquired is left open. `connect()` on
  * a provider whose session left the cache acquires the cache's session again, under the key the caller's connection
  * frames when it is called, so a connection whose framed fields the host changed, a rotated password among them, is
  * read and disconnected by its new key; failures are answered as step 3 answers them, and it does nothing while the
  * session is held; no member acquires by itself. `validate()` runs the cached open's check.
- * `queryReadOnly`, where the record offers `readOnlyStatements`, answers the legacy providers' `QueryError` sentence,
- * not-sent, since the cached session is no read-only statement session. `ProviderOptions` are not read.
+ * `queryReadOnly`, where the record offers `readOnlyStatements`, answers Studio's `QueryError` sentence, not-sent, since the cached session is no read-only statement session. `ProviderOptions` are not read.
  *
- * Where these answers differ from a legacy engine's cached provider: each call answers its own object, where a legacy
- * engine's answers the same object while its entry lives; after `disconnect()` the cache no longer counts the
- * connection and its pooled tunnel closes, where a legacy engine's entry stays cached, disconnected, until the next
- * call replaces it; and an execution context that is not plain data is refused by the factory's open check, where a
- * legacy engine's cached open reads only its fields.
- *
- * Like the factory's entry points, the providers hold no Studio session, listing or review: the embedder's code is the
+ * Like the factory's one-shot tunnel, the providers hold no Studio session, listing or review: the embedder's code is the
  * caller. `createDatabaseProvider`'s is in no cache, so no profile, owner removal or idle sweep applies to it. Nothing
  * in Studio's server imports this module.
  */
-import { deadlineSignal, type KeyScanRequest } from "@libredb/provider-sdk/calls";
+import type { KeyScanRequest } from "@libredb/provider-sdk/calls";
+import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import { callStudioVersion } from "@/lib/app-version";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
+import { withoutJsonTexts } from "@/lib/api/json-texts";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { objectSource } from "@/lib/api/object-source";
 import {
@@ -160,7 +159,13 @@ import {
   keyScanLevelRefusal,
   keyScanPage,
 } from "@/lib/api/key-scan";
-import { isPackageFailure, type PackageCall, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
+import {
+  isPackageFailure,
+  type PackageCall,
+  packageAnswers,
+  packageFailureAnswer,
+  packageOpenFailureAnswer,
+} from "@/lib/api/package-errors";
 import { type ProviderMaintenance, providerMaintenance } from "@/lib/api/provider-maintenance";
 import { type ProviderMonitoring, providerMonitoring } from "@/lib/api/provider-monitoring";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
@@ -177,7 +182,7 @@ import {
   type TargetEntry,
 } from "@/lib/api/session-target";
 import { packageCautions, packageCheckCautions, studioCautionOnce } from "@/lib/api/test-connection";
-import { recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
+import { recordCapabilities, sessionRunControls, withSessionRunControls } from "@/lib/db/client-capabilities";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import {
   buildPhase,
@@ -190,6 +195,7 @@ import {
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { connectionStatementTimeout } from "@/lib/db/statement-timeout";
 import { assertMaintenanceOffered } from "@/lib/db/engine-facets/maintenance";
 import { prepareHostPage } from "@/lib/db/host-paging";
 import {
@@ -201,7 +207,6 @@ import {
 } from "@/lib/db/factory";
 import { assertOpenable, assertOpenableBeforeTunnel } from "@/lib/db/open-check";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
-import { quoteTypeId } from "@/lib/db/type-id";
 import {
   providerSentence,
   type ProviderTextScrub,
@@ -215,9 +220,10 @@ import {
   scrubObjectDetail,
   scrubProviderWarnings,
   scrubSourceDocument,
+  withheldProviderError,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { declaredKeyScan, declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import type {
   DatabaseConnection,
   DatabaseProvider,
@@ -238,18 +244,14 @@ import type { OpenWait } from "./core/open-once";
 import { installHostCoreOf } from "./instance";
 import { packageConnectBudget } from "./open-context";
 import { recordPackageOpenFailure } from "./package-open-failures";
-import { openedSession } from "./open-engine";
 
 /** The base provider's sentence for a member called before `connect()`. */
 const NOT_CONNECTED = "Provider is not connected. Call connect() first.";
 
-/** The legacy providers' sentence for a read-only statement on a provider not opened as a read-only statement session. */
+/** Studio's sentence for a read-only statement on a provider not opened as a read-only statement session. */
 const NOT_READ_ONLY = "Read-only execution requires a provider opened under the agent read-only profile";
 
-/**
- * The factory's sentence for an execution context of `getOrCreateProvider` that names `readOnly` (`openWritable` in
- * src/lib/db/factory.ts), so a package engine's cached provider is refused in the words a legacy engine's is.
- */
+/** Studio's sentence for an execution context of `getOrCreateProvider` that names `readOnly`. */
 const CACHED_READ_ONLY =
   "getOrCreateProvider takes no readOnly in its execution context: it caches writable providers, so a read-only one would be served to every later request. Build a read-only provider with createDatabaseProvider instead.";
 
@@ -316,11 +318,11 @@ type Answered = (call: PackageCall, error: unknown, member: string) => unknown;
  */
 function answeredBy(engine: EngineRecord, scrub: ProviderTextScrub): Answered {
   return (call, error, member) => {
-    const answer = withholdProviderError(scrub, packageFailureAnswer(engine, call, error, scrub, route(member)));
-    if (call !== "open" || !isPackageFailure(engine, error)) return answer;
-    if (!(answer instanceof Error)) {
-      throw new TypeError("The library answered a provider package's failed open with a value that is no Error.");
+    if (call !== "open" || !isPackageFailure(error)) {
+      return withholdProviderError(scrub, packageFailureAnswer(engine, call, error, scrub, route(member)));
     }
+    const opened = packageOpenFailureAnswer(engine, error, scrub, route(member));
+    const answer = withheldProviderError(scrub, opened) ?? opened;
     recordPackageOpenFailure(answer);
     return answer;
   };
@@ -346,7 +348,8 @@ interface SessionHold {
  * see the module's docblock.
  *
  * @throws {FacetNotOfferedError} Not-sent, for a read-only statement session of an engine that offers none.
- * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection.
+ * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection, or its query timeout is no whole
+ *   number of milliseconds from 1 to 2147483647.
  * @throws {HostCoreBootOrderError} When another composition root installed the process's host core.
  */
 export async function sessionBackedProvider(
@@ -355,26 +358,29 @@ export async function sessionBackedProvider(
   execution: ProviderExecutionContext,
 ): Promise<DatabaseProvider> {
   const readOnlyStatementSession = execution.readOnly === true && execution.sendsStatements === true;
-  await buildPhase(async () => {
+  const statementTimeoutMs = await buildPhase(async () => {
     if (readOnlyStatementSession && !engine.offers.readOnlyStatements) {
       throw new FacetNotOfferedError(NO_READ_ONLY_EXECUTE, undefined, "console", "execute");
     }
     assertOpenable(engine, connection, execution, "connect");
+    return connectionStatementTimeout(connection);
   });
   installHostCoreOf(createHostCore, "library");
   const scrub = providerTextScrub(connection, "any");
-  const hold = ownSessionHold(connection, engine, execution, answeredBy(engine, scrub));
+  const hold = ownSessionHold(connection, engine, execution, statementTimeoutMs, answeredBy(engine, scrub));
   return providerOver(connection, engine, scrub, hold, readOnlyStatementSession);
 }
 
 /**
  * The hold of ONE session of the provider's own: `connect()` opens it through `openEngineOnce` under the engine's
- * connect budget and `disconnect()` closes it under the teardown's deadlines; see the module's docblock.
+ * connect budget, handed `statementTimeoutMs`, and `disconnect()` closes it under the teardown's deadlines; see the
+ * module's docblock.
  */
 function ownSessionHold(
   connection: DatabaseConnection,
   engine: EngineRecord,
   execution: ProviderExecutionContext,
+  statementTimeoutMs: number,
   answered: Answered,
 ): SessionHold {
   /** The provider's one session, held while connected. */
@@ -384,7 +390,7 @@ function ownSessionHold(
 
   /** Closes `current`'s session under the teardown's deadlines, logging a close that failed or was cut. */
   const close = async (current: TargetEntry): Promise<void> => {
-    const session = openedSession(current.opened);
+    const session = current.opened;
     const outcome = await teardownContractSession(
       session.session,
       session.env,
@@ -407,16 +413,19 @@ function ownSessionHold(
   const open = async (stop: AbortSignal): Promise<void> => {
     const budget = packageConnectBudget(engine);
     const deadline = Date.now() + budget;
-    const signal = deadlineSignal(deadline, stop);
+    const opening = callDeadline(deadline, stop);
+    const { signal } = opening;
     let current: TargetEntry;
     try {
-      const answer = await openEngineOnce(connection, engine, execution, { deadline, signal }, {});
-      current = { opened: { form: "session", ...openedSession(answer) }, engine, lastUsed: Date.now(), running: 0 };
+      const opened = await openEngineOnce(connection, engine, execution, { deadline, signal }, statementTimeoutMs);
+      current = { opened, engine, lastUsed: Date.now(), running: 0 };
     } catch (error) {
       // A stop the disconnect or the deadline caused is Studio's answer, no failure of the package's.
       if (stop.aborted) throw notSent(new ConnectionError(OVERTAKEN_OPEN));
       if (signal.aborted) throw notSent(new StudioTimeoutRefusal(openDeadlineSentence(budget)));
       throw answered("open", error, "connect");
+    } finally {
+      opening.release();
     }
     if (stop.aborted) {
       await close(current);
@@ -491,7 +500,8 @@ export async function cachedSessionBackedProvider(
  * The hold of the editor cache's session of `connection` under `execution`, acquired once before it is answered (with
  * `wait`) and again by a `connect()` after the session left the cache. The session is held while it is the cache's
  * entry of its key, read before every member (`findCachedEditorEntry` of the connection and the entry's frame), so a
- * session the idle sweep, a removal or a cache close took out reads as not connected. `disconnect()` is the key-scoped
+ * session the idle sweep, a removal, a cache close or a reopen under another statement timeout took out reads as not
+ * connected. `disconnect()` is the key-scoped
  * removal (`removeProvider` with the entry's frame), run only while this hold's entry is the cache's; one that finds
  * its own acquisition in flight marks it overtaken, so it binds nothing and removes the entry it answers, and stops an
  * open in flight under the last entry's key when the cache holds no entry there. So it never closes a session another
@@ -614,8 +624,8 @@ function providerOver(
   /** The held session, or the not-connected refusal. */
   const { entry } = hold;
 
-  /** The session's package form, as the open answered it. */
-  const opened = (current: TargetEntry) => openedSession(current.opened);
+  /** The session as the open answered it. */
+  const opened = (current: TargetEntry) => current.opened;
 
   /**
    * `read` on a target of the held session whose session raises values `recordingRaised` names: a value the session's
@@ -690,6 +700,7 @@ function providerOver(
         const { body } = await runEditorQuery(entryConsoleTarget(entry(), connection), {
           statement: sql,
           options: {},
+          withoutJsonTexts: true,
           ...(params === undefined ? {} : { params }),
           ...(queryId === undefined ? {} : { queryId }),
           signal: NEVER_ABORTED,
@@ -730,7 +741,7 @@ function providerOver(
         const current = entry();
         if (!readOnlyStatementSession) throw notSent(new QueryError(NOT_READ_ONLY, undefined, statement));
         try {
-          return await runReadOnlyExecute(entryReadOnlyTarget(current, connection, scrub), {
+          const answer = await runReadOnlyExecute(entryReadOnlyTarget(current, connection, scrub), {
             type: engine.id,
             statement,
             budget,
@@ -738,6 +749,7 @@ function providerOver(
             caller: NEVER_ABORTED,
             route: route("queryReadOnly"),
           });
+          return withoutJsonTexts(answer);
         } catch (error) {
           throw withholdProviderError(scrub, error);
         }
@@ -789,13 +801,7 @@ function providerOver(
     }),
     ...(calls.objects.keyScan === "offered" && {
       scanKeysPage: async (options: KeyScanOptions): Promise<KeyScanPage> => {
-        // Admission requires a key scan shape of every engine whose package offers the key scan (clause C-117).
-        const shape = declaredSessionModel(engine)?.keyScan ?? null;
-        if (shape === null) {
-          throw new Error(
-            `The engine ${quoteTypeId(engine.id)} offers the key scan and its declaration states no key scan shape, which admission refuses: a host defect.`,
-          );
-        }
+        const shape = declaredKeyScan(engine);
         if (options.database !== undefined && shape.database !== "numbered") {
           throw notSent(new FacetNotOfferedError(KEY_SCAN_DATABASE_NOT_TAKEN, undefined, "objects", "keyScan"));
         }
@@ -805,7 +811,7 @@ function providerOver(
         if (cursorRefusal !== undefined) throw notSent(new QueryError(cursorRefusal));
         const countRefusal = keyScanCountRefusal(options.count, shape.maxCount);
         if (countRefusal !== undefined) throw notSent(new QueryError(countRefusal));
-        const levelRefusal = keyScanLevelRefusal(engine.id, shape.levels === true, options.level);
+        const levelRefusal = keyScanLevelRefusal(engine.id, shape.levels !== undefined, options.level);
         if (levelRefusal !== undefined) throw notSent(new QueryError(levelRefusal));
         const request: KeyScanRequest = {
           cursor: options.cursor,
@@ -902,8 +908,7 @@ function providerOver(
           warnings = packageCautions(opened(current), scrub, route("connect"));
           CAUTIONS.set(current, warnings);
         }
-        // The package's check runs on each call, as a legacy provider's test-only probes run on each test, with no
-        // wait of the caller's: its own bound ends it. Studio's caution that a check did not finish is shown once.
+        // The package's check runs on each call, with no wait of the caller's: its own bound ends it. Studio's caution that a check did not finish is shown once.
         const checked = await packageCheckCautions(opened(current), engine, scrub, route("testConnectionCheck"));
         return scrubProviderWarnings(scrub, studioCautionOnce([...warnings, ...checked]));
       },
@@ -914,7 +919,10 @@ function providerOver(
       // While a session is held, its own run controls answer, as POST /api/db/provider-meta answers them after an open.
       return current === null
         ? capabilities
-        : { ...capabilities, ...sessionRunControls(entryConsoleTarget(current, connection).session) };
+        : withSessionRunControls(
+            capabilities,
+            sessionRunControls(entryConsoleTarget(current, connection).session, engine),
+          );
     },
     getLabels: () => {
       const labels = engine.presentation?.labels;

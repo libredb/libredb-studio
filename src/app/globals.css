@@ -1,3 +1,10 @@
+/*
+ * Cascade layer order, named before Tailwind names its own: layers rank by the order they are first named.
+ * React Flow 13 puts the ER diagram's stylesheet in the `xyflow` layer, which must rank after `base`, so the
+ * preflight does not undo the diagram's base styles, and before `utilities`, so a utility class on the diagram
+ * still wins. scripts/copy-theme.mjs opens the package's dist/styles.css with the same line.
+ */
+@layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
 /*
  * The studio surface/text token layer. Kept in its own file because it is the one

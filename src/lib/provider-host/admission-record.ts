@@ -11,12 +11,11 @@
  *   the schema is applied; the SDK's validator (`PROVIDER_SCHEMA_INVALID`, the first refusal's rule and pointer and the
  *   count of the rest, never a key); then the names only Studio's tables give meaning to (`./held-names`) and each SQL
  *   writing function name held to the SDK's vocabulary of Studio's shared SQL writing functions
- *   (`./sql-writing-names`), and a name stated at a slot of the function table Studio binds no function for
- *   (`./bound-function-slots`), a name none holds and a name at such a slot `value-not-allowed` at its pointer; the
- *   manifest admitted is deep-frozen. It reads only the manifest, so each admission runs it before any package code.
- * - `checkServedNames(pkg, manifest)`: an engine id the legacy adapter serves (`LEGACY_ENGINE_IDS`), the package name
- *   the legacy adapter serves them under (`LEGACY_SOURCE_NAME`, `legacy-package`), and an engine id that is an own key
- *   of `Object.prototype` (`inherited-name`), each `PROVIDER_ID_COLLISION`. The registry's collisions are boot's own
+ *   (`./sql-writing-names`), a name none holds `value-not-allowed` at its pointer; the manifest admitted is
+ *   deep-frozen. It reads only the manifest, so each admission runs it before any package code.
+ * - `checkServedNames(pkg, manifest)`: the package name Studio itself is published under (`STUDIO_PACKAGE_NAME`,
+ *   `legacy-package`), and an engine id that is an own key of `Object.prototype` (`inherited-name`), each
+ *   `PROVIDER_ID_COLLISION`. The registry's collisions are boot's own
  *   (./admission), since only boot registers in the loader's registry.
  * - `admitRecord(pkg, manifest, record)`: the record's manifest equal to `manifest` (`PROVIDER_RECORD_INVALID`,
  *   `manifest-differs`), compared by own data properties of plain objects and arrays without calling a getter or a
@@ -38,20 +37,16 @@ import {
   type ProviderFunction,
   type ProviderFunctions,
   type ProviderImpl,
-  readFunctionSlots,
 } from "@libredb/provider-sdk/calls";
 import {
   compileManifestValidator,
   type ManifestValidator,
   type ProviderManifest,
 } from "@libredb/provider-sdk/manifest";
-import { unboundFunctionPointers } from "./bound-function-slots";
 import { type HeldNames, unheldNamePointers } from "./held-names";
-import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "./legacy-adapter/identity";
 import {
   admissionRefusal,
   admittedCollisionRefusal,
-  bundledEngineRefusal,
   contractRefusal,
   definitionRefusal,
   type PackageName,
@@ -127,8 +122,8 @@ export function ownData(target: object, key: string): { readonly value: unknown 
 }
 
 /**
- * The manifest value `value` of `pkg`, admitted by the validator, by `heldNames`, by the shared SQL writing
- * vocabulary and by the function table slots Studio binds, deep-frozen; see the module's docblock.
+ * The manifest value `value` of `pkg`, admitted by the validator, by `heldNames` and by the shared SQL writing
+ * vocabulary, deep-frozen; see the module's docblock.
  *
  * @throws {Refused} With the package's first refusal.
  */
@@ -151,14 +146,11 @@ export function admitManifestValue(
     if (first.code === "PROVIDER_CONTRACT_UNSUPPORTED") throw new Refused(contractRefusal(pkg, HOST_CONTRACT));
     throw new Refused(schemaRefusal(pkg, first.rule, first.pointer, verdict.refusals.length - 1));
   }
-  // Per engine, its unheld names, its SQL writing names outside Studio's shared functions, then its names at a slot of
-  // the function table Studio binds no function for.
+  // Per engine, its unheld names, then its SQL writing names outside Studio's shared functions.
   const unheld = verdict.manifest.engines.flatMap((engine, index) =>
-    [
-      ...unheldNamePointers(engine, heldNames),
-      ...unsharedSqlWritingPointers(engine),
-      ...unboundFunctionPointers(readFunctionSlots(engine).names),
-    ].map((pointer) => `/engines/${index}${pointer}`),
+    [...unheldNamePointers(engine, heldNames), ...unsharedSqlWritingPointers(engine)].map(
+      (pointer) => `/engines/${index}${pointer}`,
+    ),
   );
   const [pointer] = unheld;
   if (pointer !== undefined) throw new Refused(schemaRefusal(pkg, "value-not-allowed", pointer, unheld.length - 1));
@@ -166,15 +158,20 @@ export function admitManifestValue(
 }
 
 /**
- * Refuses an engine id the legacy adapter serves, the legacy adapter's package name and an inherited engine id.
+ * The npm package name Studio itself is published under. It names Studio, never a provider package, so a package of
+ * this name is refused (`legacy-package`, the published rule its refusal has kept since Studio served its own engines
+ * under this name).
+ */
+export const STUDIO_PACKAGE_NAME = "@libredb/studio";
+
+/**
+ * Refuses Studio's own package name and an inherited engine id.
  *
  * @throws {Refused} With the package's `PROVIDER_ID_COLLISION`.
  */
 export function checkServedNames(pkg: PackageName, manifest: ProviderManifest): void {
   const ids = manifest.engines.map((engine) => engine.id);
-  const legacy: readonly string[] = LEGACY_ENGINE_IDS;
-  if (ids.some((id) => legacy.includes(id))) throw new Refused(bundledEngineRefusal(pkg));
-  if (pkg.name === LEGACY_SOURCE_NAME) throw new Refused(admittedCollisionRefusal(pkg, "legacy-package"));
+  if (pkg.name === STUDIO_PACKAGE_NAME) throw new Refused(admittedCollisionRefusal(pkg, "legacy-package"));
   if (ids.some((id) => Object.hasOwn(Object.prototype, id))) {
     throw new Refused(admittedCollisionRefusal(pkg, "inherited-name"));
   }

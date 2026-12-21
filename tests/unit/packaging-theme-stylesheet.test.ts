@@ -14,7 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
-/** The line copy-theme writes first into `dist/styles.css`. */
+/**
+ * The line copy-theme writes first into `dist/styles.css`, and the first statement of `src/app/globals.css`: the cascade
+ * layer order React Flow 13 asks for, with its `xyflow` layer after Tailwind's `base` and before `components`.
+ */
+const LAYER_ORDER = "@layer theme, base, xyflow, components, utilities;";
+/** The line copy-theme writes after the layer order. */
 const XYFLOW_IMPORT = '@import "@xyflow/react/dist/style.css";';
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
   files: string[];
@@ -115,7 +120,7 @@ function runCopyTheme(root: string) {
  * resolves from the package's own location.
  */
 describe("the ER diagram's stylesheet reaches hosts through styles.css, not the JavaScript", () => {
-  test("copy-theme puts the ER diagram's stylesheet import first and the tokens after it, unchanged", () => {
+  test("copy-theme writes the layer order, then the ER diagram's stylesheet import, then the tokens, unchanged", () => {
     const root = copyThemeRoot(true);
 
     const run = runCopyTheme(root);
@@ -123,7 +128,35 @@ describe("the ER diagram's stylesheet reaches hosts through styles.css, not the 
     expect(run.status).toBe(0);
     const written = readFileSync(join(root, "dist", "styles.css"), "utf8");
     const theme = readFileSync(join(ROOT, "src", "styles", "theme.css"), "utf8");
-    expect(written).toBe(`${XYFLOW_IMPORT}\n${theme}`);
+    expect(written).toBe(`${LAYER_ORDER}\n${XYFLOW_IMPORT}\n${theme}`);
+  });
+
+  /**
+   * React Flow 13 wraps its stylesheet in a cascade layer, and layers rank by the order they are first named. Named
+   * first by its own stylesheet, `xyflow` would rank below Tailwind's `base`, whose preflight would then undo the
+   * diagram's base styles; named after `utilities`, it would outrank every utility class put on the diagram.
+   */
+  test("the layer order names the layer the installed ER diagram stylesheet declares, between base and components", () => {
+    const xyflowCss = readFileSync(join(ROOT, "node_modules", "@xyflow", "react", "dist", "style.css"), "utf8");
+    const declared = new Set([...xyflowCss.matchAll(/@layer\s+([\w-]+)\s*\{/g)].map((match) => match[1]));
+    expect([...declared]).toEqual(["xyflow"]);
+
+    const order = LAYER_ORDER.replace(/^@layer\s+/, "")
+      .replace(/;$/, "")
+      .split(/,\s*/);
+    expect(order.indexOf("xyflow")).toBe(order.indexOf("base") + 1);
+    expect(order.indexOf("xyflow")).toBe(order.indexOf("components") - 1);
+  });
+
+  test("standalone studio names the same layer order before it imports Tailwind", () => {
+    const globals = readFileSync(join(ROOT, "src", "app", "globals.css"), "utf8");
+    const statements = globals
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+    expect(statements[0]).toBe(LAYER_ORDER);
+    expect(statements[1]).toBe('@import "tailwindcss";');
   });
 
   test("copy-theme refuses when the ER diagram's stylesheet does not resolve", () => {

@@ -2,7 +2,7 @@
  * No package code runs in the browser: the modules that write a tree click's and Generate Query's request in the
  * browser (the tab manager, the dispatcher and the query generators' registry) reach, through their VALUE imports (a
  * type-only import is erased), no module of Studio's provider host, which calls a package's functions on the server
- * (src/lib/provider-host/dialect-requests.ts), and no provider package's code: of the workspace packages, only the SDK.
+ * (src/lib/provider-host/dialect-requests.ts), and no provider package's code: of the `@libredb` packages, only the SDK.
  *
  * The published library's browser entries (its workspace and components entries) hold the same line for the request
  * writer of the library's server: the embedded workspace asks its host, so neither entry reaches the module that calls a

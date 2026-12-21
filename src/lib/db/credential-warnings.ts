@@ -1,25 +1,19 @@
 /**
  * Credentials a connection type warns about, declared as data, and the readers of that data.
  *
- * One record, three readers: the connection dialog draws `credentialWarningFor`'s sentence beside the password
- * before Test Connection, through `useConnectionForm`, over the warnings of the chosen engine's entry in the page's
- * engine catalog, which hold this record's row for a bundled engine; the seed schema refuses a `readOnly: true` seed at load
- * with `readOnlySeedRefusal` over the literal credential the file shows; and a provider whose type declares an
- * entry runs `readOnlySeedRefusal` again on a seed connection once its `${ENV}` and `${vault:...}` references
- * have resolved, before it dials. The seed schema also refuses a seed's agent credential that is a declared pair, with
- * `publishedDefaultPairWarningIn` over the warnings of the engine record its type names. A read-only seed of a provider
- * package's engine is refused by `readOnlySeedRefusalIn` over its record's declared warnings.
- * `CONNECTION_FORM` (src/lib/db/connection-form.ts) takes each type's array from here by reference, so the data exists
- * once.
+ * Each engine declares its warnings in its manifest's `connection.credentialWarnings`, which its record and its entry in
+ * the page's engine catalog hold. The connection dialog draws `credentialWarningFor`'s sentence beside the password
+ * before Test Connection, through `useConnectionForm`, over the warnings of the chosen engine's entry; the seed schema
+ * refuses a `readOnly: true` seed at load with `readOnlySeedRefusalIn` over the literal credential the file shows and
+ * the warnings of the engine record its type names; and it refuses a seed's agent credential that is a declared pair
+ * with `publishedDefaultPairWarningIn` over the same warnings.
  *
- * Pure, browser-safe and UI-free: it imports types and the generated record only. It is not in
+ * Pure, browser-safe and UI-free: it imports nothing. It is not in
  * src/lib/db-ui-config.ts because that module imports React icon components, which the seed loader must not load.
  *
  * A JWT is decoded here, locally, with `atob`: its signature is never checked and nothing is sent anywhere. The
  * sentence says what the token declares, never what a server granted, and names no claim value.
  */
-import type { DatabaseType } from "@/lib/types";
-import { BUNDLED_CREDENTIAL_WARNINGS } from "./engine-catalog/connection.generated";
 
 export type CredentialWarning =
   | { readonly kind: "pair"; readonly user: string; readonly password: string; readonly message: string }
@@ -30,20 +24,6 @@ export type CredentialWarning =
       readonly message: string;
     }
   | { readonly kind: "no-secret"; readonly message: string };
-
-/**
- * Each connection type's declared warnings: each engine's `connection.credentialWarnings`, authored in its declaration
- * (src/lib/db/engine-declarations/<type-id>.json) and projected into `./engine-catalog/connection.generated.ts` by
- * scripts/generate-engine-catalog.ts (docs/providers/CONTRACT.md, clause M-71), a row only for an engine that declares
- * at least one warning. Why each engine warns about what it does is in its provider doc.
- *
- * A copy of the generated record, unfrozen as this record has always been, because the synthetic warnings of
- * tests/helpers/synthetic-credential-warnings.ts declare a row on it for a test's duration and remove it after; each
- * row and warning stays frozen.
- */
-export const CREDENTIAL_WARNINGS: Readonly<Partial<Record<DatabaseType, readonly CredentialWarning[]>>> = {
-  ...BUNDLED_CREDENTIAL_WARNINGS,
-};
 
 interface Credential {
   readonly user?: string;
@@ -59,10 +39,6 @@ const SENTENCE_FRAME = "Credential warning: ";
 
 function framed(message: string): string {
   return `${SENTENCE_FRAME}${message}`;
-}
-
-function entriesOf(type: DatabaseType): readonly CredentialWarning[] {
-  return CREDENTIAL_WARNINGS[type] ?? [];
 }
 
 function isPair(entry: CredentialWarning): entry is PairWarning {
@@ -145,18 +121,11 @@ export function credentialWarningFor(
 }
 
 /**
- * The dialog's sentence for this credential when it is a declared `pair`, a published default, or undefined. Pairs
- * only: a `jwt` entry is a caution about a token and a `no-secret` entry a caution about none, and neither is a
- * credential anyone could know. The seed schema reads it over a seed's agent credential, which exists to narrow the
+ * The sentence for a credential that is a declared `pair` of an engine's declared `entries`, a published default, or
+ * undefined. Pairs only: a `jwt` entry is a caution about a token and a `no-secret` entry a caution about none, and
+ * neither is a credential anyone could know. The seed schema reads it over a seed's agent credential and the warnings
+ * its engine's record holds (`connection.credentialWarnings`), since an agent credential exists to narrow the
  * principal, so a published default is refused there.
- */
-export function publishedDefaultPairWarning(type: DatabaseType, credential: Credential): string | undefined {
-  return publishedDefaultPairWarningIn(entriesOf(type), credential);
-}
-
-/**
- * `publishedDefaultPairWarning` over an engine's declared `entries` rather than a bundled type's row: what the seed
- * schema reads for an engine of a provider package, whose warnings its record holds (`connection.credentialWarnings`).
  */
 export function publishedDefaultPairWarningIn(
   entries: readonly CredentialWarning[],
@@ -167,17 +136,10 @@ export function publishedDefaultPairWarningIn(
 }
 
 /**
- * Why a `readOnly: true` seed may not use this credential, or undefined: it is a declared `pair`, or it has no
- * password where the type declares `no-secret`. The sentence is the dialog's for the same pair, so the two
- * readers cannot disagree. A `jwt` entry refuses nothing.
- */
-export function readOnlySeedRefusal(type: DatabaseType, credential: Credential): string | undefined {
-  return readOnlySeedRefusalIn(entriesOf(type), credential);
-}
-
-/**
- * `readOnlySeedRefusal` over an engine's declared `entries` rather than a bundled type's row: what the seed schema reads
- * for an engine of a provider package, whose warnings its record holds (`connection.credentialWarnings`).
+ * Why a `readOnly: true` seed may not use this credential under an engine's declared `entries`, or undefined: it is a
+ * declared `pair`, or it has no password where the engine declares `no-secret`. The sentence is the dialog's for the
+ * same pair, so the two readers cannot disagree. A `jwt` entry refuses nothing. The seed schema reads it over the
+ * warnings the engine's record holds (`connection.credentialWarnings`).
  */
 export function readOnlySeedRefusalIn(
   entries: readonly CredentialWarning[],

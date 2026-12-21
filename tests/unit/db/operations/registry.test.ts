@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { z } from "zod";
 import { OperationRegistry, OperationRegistrationError } from "@/lib/db/operations/registry";
-import type { RegistrableOperationDescriptor, RiskClass, RiskVerification } from "@/lib/db/operations/types";
+import type { RegistrableOperationDescriptor, RiskVerification } from "@/lib/db/operations/types";
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
@@ -64,7 +64,7 @@ describe("OperationRegistry.register", () => {
   });
 
   test("refuses every risk class above 1 and stores nothing", () => {
-    const refusedClasses: RiskClass[] = [2, 3, 4, 5, 6];
+    const refusedClasses = [2, 3, 4, 5, 6];
     for (const riskClass of refusedClasses) {
       const registry = new OperationRegistry();
       const refusal = captureRefusal(() => registry.register(readDescriptor({ riskClass, verification })));

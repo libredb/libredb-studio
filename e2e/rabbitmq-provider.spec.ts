@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { bundledPackage } from "../scripts/bundled-set.mjs";
 import { expect, type Page, test } from "@playwright/test";
 import { type RabbitMQStub, startRabbitMQStub } from "./helpers/rabbitmq-stub";
 import { openConnectionDialog } from "./helpers/connection-dialog";
@@ -19,9 +19,7 @@ interface FieldText {
   readonly field: string;
   readonly text: string;
 }
-const manifest = JSON.parse(
-  readFileSync(path.join(process.cwd(), "packages/provider-rabbitmq/libredb-provider.json"), "utf8"),
-) as {
+const manifest = JSON.parse(readFileSync(bundledPackage(process.cwd(), "provider-rabbitmq").manifestFile, "utf8")) as {
   readonly engines: readonly {
     readonly connection: {
       readonly dialog: { readonly labels: readonly FieldText[]; readonly hints: readonly FieldText[] };

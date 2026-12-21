@@ -274,8 +274,8 @@ test("the desktop shell's environment contract names the payload's providers dir
 
 test("the AppImage smoke boots the bundled payload with its providers directory, as the desktop shell does", () => {
   const script = readFileSync(join(REPO_ROOT, "scripts/build-desktop-appimage.sh"), "utf8");
-  // The smoke's own loop over the bundled payload, the one that requires the seed assets too.
-  const requiredLoop = /\n\s*for required in (server\.js [^;\n]*seed-assets[^;\n]*); do\n/.exec(script)?.[1];
+  // The smoke's own loop over the bundled payload, the one that requires its node_modules too.
+  const requiredLoop = /\n\s*for required in (server\.js [^;\n]*\.next\/node_modules[^;\n]*); do\n/.exec(script)?.[1];
   expect(requiredLoop).toBeDefined();
   expect(requiredLoop!.split(/\s+/)).toContain("providers/providers.lock.json");
   expect(script).toContain('LIBREDB_BUNDLED_PROVIDERS_DIR="$APPDIR_PAYLOAD/providers"');

@@ -45,11 +45,11 @@ function exchanged(claims: Record<string, unknown>, idToken = ID_TOKEN): Exchang
   return { claims, idToken };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockExchangeCode = mock(async (..._args: unknown[]) => exchanged({ ...defaultClaims }));
 
 const mockMapOIDCRole = mock(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   (_claims: Record<string, unknown>, _roleClaim: string, _adminRoles: string[], _userRoles?: string[]) =>
     "user" as "admin" | "user" | null,
 );
@@ -95,11 +95,12 @@ mock.module("@/lib/oidc", () => ({
   mapOIDCClaimRoles: mockMapOIDCClaimRoles,
   readRoleClaimValues: mockReadRoleClaimValues,
   resetDiscoveryCache: mock(() => {}),
+  readOidcPublicOrigin: () => undefined,
   getPublicOrigin: mockGetPublicOrigin,
 }));
 
 const mockCookieGet = mock(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   (_name: string) => ({ value: "encrypted-state-cookie" }) as { value: string } | undefined,
 );
 
@@ -140,7 +141,7 @@ async function mintedSession() {
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-describe("GET /api/auth/oidc/callback", () => {
+describe("control 1.11: GET /api/auth/oidc/callback", () => {
   beforeEach(() => {
     mockDecryptState.mockClear();
     mockGetOIDCConfig.mockClear();
@@ -230,6 +231,17 @@ describe("GET /api/auth/oidc/callback", () => {
 
     expect(res.headers.get("location")).toBe("http://localhost:3000/login?error=oidc_no_claims");
     expect(setCookies.has("auth-token")).toBe(false);
+  });
+
+  // Every request in oidc mode reads a session without a subject as signed out (src/lib/auth.ts), so none is minted.
+  test("an ID token with an empty sub redirects to /login?error=oidc_no_claims and sets no auth-token", async () => {
+    mockExchangeCode.mockImplementationOnce(async () => exchanged({ ...defaultClaims, sub: "" }));
+
+    const res = await GET(new Request("http://localhost:3000/api/auth/oidc/callback?code=auth-code&state=test-state"));
+
+    expect(res.headers.get("location")).toBe("http://localhost:3000/login?error=oidc_no_claims");
+    expect(setCookies.has("auth-token")).toBe(false);
+    expect(mockCookieStore.delete).toHaveBeenCalledWith({ name: "oidc-state", path: "/" });
   });
 
   // The return path from the session-ended redirect (#1420) rode through the provider in the
@@ -549,7 +561,7 @@ describe("GET /api/auth/oidc/callback", () => {
   // Under governance a session counts only with a subject (docs/GOVERNANCE.md#sign-in) and only for the identity
   // provider at OIDC_ISSUER. The callback mints no session that every request would refuse, because OIDC_AUTO_REDIRECT
   // would answer each refusal with the next sign-in, in a loop.
-  describe("under governance", () => {
+  describe("control 1.10: under governance", () => {
     const KEYS = ["GOVERNANCE_SOURCE", "OIDC_ISSUER"] as const;
     const saved: Record<string, string | undefined> = {};
     const callbackUrl = "http://localhost:3000/api/auth/oidc/callback?code=auth-code&state=test-state";

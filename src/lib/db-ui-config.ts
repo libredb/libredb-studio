@@ -1,58 +1,14 @@
 import type { LucideIcon } from "lucide-react";
-import {
-  PostgreSQLIcon,
-  MySQLIcon,
-  MongoDBIcon,
-  RedisIcon,
-  OracleIcon,
-  MSSQLIcon,
-  LibreDBIcon,
-  CouchbaseIcon,
-  DruidIcon,
-  ElasticsearchIcon,
-  OpenSearchIcon,
-  TrinoIcon,
-  CassandraIcon,
-  DuckDBIcon,
-  PrometheusIcon,
-  EtcdIcon,
-  Db2Icon,
-  Neo4jIcon,
-  InfluxDBIcon,
-  DatabendIcon,
-  BigQueryIcon,
-  S3Icon,
-  FirestoreIcon,
-  KubernetesIcon,
-  SnowflakeIcon,
-  SparkIcon,
-} from "@/components/icons/db-icons";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
-import type { ConnectionField } from "@/lib/db/connection-fields";
-import { CONNECTION_FORM, type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
+import { type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
 import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { assertDatabaseType } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
 
 export {
   connectionFieldHint,
   connectionFieldLabel,
   connectionFieldPlaceholder,
-  connectionFieldPlacement,
-  DATABEND_FIELD_HINTS,
-  DATABEND_FIELD_RULES,
-  KUBERNETES_FIELD_HINTS,
-  KUBERNETES_FIELD_RULES,
-  offersSslPanel,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
-  S3_FIELD_HINTS,
-  S3_FIELD_RULES,
-  SNOWFLAKE_FIELD_HINTS,
-  SNOWFLAKE_FIELD_RULES,
-  SPARK_FIELD_HINTS,
-  SPARK_FIELD_RULES,
   sslPanelOffered,
 } from "@/lib/db/connection-form";
 // The dialog's field rule evaluators are the shared core module's own, which the test-connection path reads too.
@@ -61,135 +17,12 @@ export { connectionFieldRefusal, connectionFieldShown } from "@/lib/db/connectio
 // DB brand icons share the same interface as LucideIcon (className + SVG props)
 export type DBIcon = LucideIcon | React.FC<React.SVGAttributes<SVGSVGElement> & { className?: string }>;
 
-/** The connection dialog's entry for one engine: its form data (src/lib/db/connection-form.ts), its icon and its colour. */
-export interface DatabaseUIConfig extends ConnectionFormSpec {
-  icon: DBIcon;
-  color: string;
-}
-
 export type { ConnectionField } from "@/lib/db/connection-fields";
-
-/**
- * One engine's form entry with its icon and colour in front of it. Every property of the form entry is copied by its
- * descriptor, so the `credentialWarnings` getter stays a getter, and the key order is `icon`, `color`, then the form's.
- */
-function branded<F extends object>(form: F, icon: DBIcon, color: string): F & { icon: DBIcon; color: string } {
-  return Object.defineProperties({ icon, color }, Object.getOwnPropertyDescriptors(form)) as F & {
-    icon: DBIcon;
-    color: string;
-  };
-}
-
-export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> = {
-  postgres: branded(CONNECTION_FORM.postgres, PostgreSQLIcon, "text-hue-blue"),
-  mysql: branded(CONNECTION_FORM.mysql, MySQLIcon, "text-hue-amber"),
-  // DuckDB's own mark is a bright yellow (#FFF000), and `hue-yellow` is already
-  // ClickHouse's. `-alt` is the second step of that hue, kept apart from its base
-  // in both palettes; the distinct-colour assertion in
-  // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
-  duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
-  mongodb: branded(CONNECTION_FORM.mongodb, MongoDBIcon, "text-hue-emerald"),
-  redis: branded(CONNECTION_FORM.redis, RedisIcon, "text-hue-rose"),
-  oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),
-  db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
-  mssql: branded(CONNECTION_FORM.mssql, MSSQLIcon, "text-hue-sky"),
-  couchbase: branded(CONNECTION_FORM.couchbase, CouchbaseIcon, "text-hue-orange"),
-  // Issue #265 specified sky, which mssql already owns; the distinct-colour
-  // assertion in tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
-  // `hue-teal` was free and is closer to Druid's own petrol-teal mark anyway.
-  druid: branded(CONNECTION_FORM.druid, DruidIcon, "text-hue-teal"),
-  // The Elastic mark's own hues are teal (#00bfb3) and yellow (#fed10a); teal-400
-  // and yellow-400 are already owned by druid and clickhouse, and the distinct-colour
-  // assertion in tests/unit/lib/db-ui-config.test.ts rules a duplicate out. teal-300
-  // is the nearest free shade to the brand teal.
-  elasticsearch: branded(CONNECTION_FORM.elasticsearch, ElasticsearchIcon, "text-hue-teal-alt"),
-  // OpenSearch's Pacific Blue (#005EB8) is deeper and bluer than postgres' own
-  // blue-400, which already owns "blue" here; indigo-400 is the nearest free shade.
-  opensearch: branded(CONNECTION_FORM.opensearch, OpenSearchIcon, "text-hue-indigo"),
-  // Trino's own mark is a magenta-pink (#DD00A1); pink-400 is the nearest free
-  // shade, and the distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts
-  // rules a duplicate out.
-  trino: branded(CONNECTION_FORM.trino, TrinoIcon, "text-hue-pink"),
-  // Cassandra's own mark is a mid-cyan eye (#1287B1). sky-400 is mssql's and the
-  // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
-  // duplicate out, so sky-300 is the nearest free shade.
-  cassandra: branded(CONNECTION_FORM.cassandra, CassandraIcon, "text-hue-sky-alt"),
-  // Prometheus's own mark is a flame orange (#E6522C), and `hue-orange` is Couchbase's. The
-  // theme has no second orange identity step, and adding one would be a palette change with a
-  // separation test of its own (tests/unit/theme-accent-contrast.test.ts); `hue-fuchsia` is a
-  // declared identity hue no engine here carries, and the distinct-colour assertion in
-  // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
-  prometheus: branded(CONNECTION_FORM.prometheus, PrometheusIcon, "text-hue-fuchsia"),
-  // etcd's own mark is a mid blue (#419EDA). `hue-blue` is PostgreSQL's; its `-alt` step is a
-  // second identity only if it clears the separation test, which is why `blue` joined
-  // IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry (KE9).
-  etcd: branded(CONNECTION_FORM.etcd, EtcdIcon, "text-hue-blue-alt"),
-  // A generic graph glyph, never Neo4j's logo (spec E12).
-  // No identity hue is free. `hue-fuchsia` is Prometheus's; its `-alt` step is a second identity only
-  // because it clears the separation test, which is why `fuchsia` joined IDENTITY_ALTS in
-  // tests/unit/theme-accent-contrast.test.ts with this entry, as `blue` did with etcd's.
-  neo4j: branded(CONNECTION_FORM.neo4j, Neo4jIcon, "text-hue-fuchsia-alt"),
-  // A generic time-series mark drawn for Studio, never InfluxData's logo (InfluxDB spec E19), shared by both types.
-  // `hue-purple` is Db2's; its `-alt` step is a second identity only because it clears the separation test, which
-  // is why `purple` joined IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry.
-  influxdb: branded(CONNECTION_FORM.influxdb, InfluxDBIcon, "text-hue-purple-alt"),
-  // The same mark as the InfluxQL type: one product, two connection types.
-  // The first hue with no identity `-alt` before it whose `-alt` step clears the separation test, which is why
-  // `violet` joined IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry (InfluxDB spec K-D4).
-  influxdb3: branded(CONNECTION_FORM.influxdb3, InfluxDBIcon, "text-hue-violet-alt"),
-  // Databend's published icon in its own colours, at the Databend team's request (databendlabs/databend-docs#3512).
-  // `hue-red` is Oracle's; its `-alt` step joins IDENTITY_ALTS with this entry, the first of the hues with no
-  // identity `-alt` to clear tests/unit/theme-accent-contrast.test.ts. The icon has fixed fills, so this class no
-  // longer paints it; the entry still needs a distinct one.
-  databend: branded(CONNECTION_FORM.databend, DatabendIcon, "text-hue-red-alt"),
-  bigquery: branded(CONNECTION_FORM.bigquery, BigQueryIcon, "text-hue-cyan-alt"),
-  // A six-armed snowflake drawn for Studio, never the company's logo.
-  // Every chromatic hue and every `-alt` step was already an engine's, `lime-alt` RabbitMQ's last, so `mist`, the
-  // blue-tinted neutral, joined the identity palette with this entry: mist-700 in light and mist-400 in dark leave
-  // both closest pairs where they were (tests/unit/theme-accent-contrast.test.ts).
-  snowflake: branded(CONNECTION_FORM.snowflake, SnowflakeIcon, "text-hue-mist"),
-  // A stage DAG drawn for Studio, never the Apache Spark logo.
-  // Every chromatic hue, every `-alt` step, `mist` and `slate` were already an engine's, so `taupe`, the warm neutral
-  // nearest Spark's orange mark, joined the identity palette with this entry: taupe-700 in light and taupe-400 in dark
-  // leave both closest pairs where they were (tests/unit/theme-accent-contrast.test.ts).
-  spark: branded(CONNECTION_FORM.spark, SparkIcon, "text-hue-taupe"),
-  // A generic bucket drawn for Studio, never a vendor's logo.
-  // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
-  // set's minimum where it was within 0.0006 and the dark one unchanged, which is why `green` joined IDENTITY_ALTS in
-  // tests/unit/theme-accent-contrast.test.ts with this entry.
-  s3: branded(CONNECTION_FORM.s3, S3Icon, "text-hue-green-alt"),
-  // A mark drawn for Studio, never the project's own logo.
-  // `hue-amber` is MySQL's; its `-alt` step joins IDENTITY_ALTS with this entry, measured in
-  // tests/unit/theme-accent-contrast.test.ts.
-  kubernetes: branded(CONNECTION_FORM.kubernetes, KubernetesIcon, "text-hue-amber-alt"),
-  // A mark drawn for Studio, never the Firebase or Google Cloud logo: a document with a second one behind it.
-  // Every identity hue and every `-alt` step was an engine's already, so `lime` joined the identity palette with this
-  // entry: lime-800 in light and lime-400 in dark leave both closest pairs where they were (0.0205 in light, 0.0160 in
-  // dark), and the light step clears AA at 4.67 on every ground (tests/unit/theme-accent-contrast.test.ts).
-  firestore: branded(CONNECTION_FORM.firestore, FirestoreIcon, "text-hue-lime"),
-  libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
-};
-
-/**
- * The one read of an entry by the lookups below, which the agent rail's readers reach. A
- * stored or listed connection may carry any value in `type`, so an id outside the bundled ids is refused with
- * `UnknownProviderError` (FND-1) rather than answered with a TypeError, `undefined`, or the prototype's own member for a
- * key such as `"constructor"`. A surface that lists connections reads no lookup here: it decides availability with the
- * catalog's `engineRefusal` and draws the served engine through `enginePresentation` (src/lib/engine-presentation.ts).
- */
-function entryOf(type: DatabaseType): DatabaseUIConfig {
-  assertDatabaseType(type);
-  return DB_UI_CONFIG[type];
-}
-
-export function getDBConfig(type: DatabaseType): DatabaseUIConfig {
-  return entryOf(type);
-}
 
 /**
  * The connection form of the served engine `type` names in `catalog`, composed from its catalog entry
  * (`connectionFormOf` in src/lib/db/connection-form.ts): the one read of an engine's form the connection dialog and its
- * form hook make, for a bundled engine and a provider package's engine alike. A value the catalog does not serve is
+ * form hook make. A value the catalog does not serve is
  * refused as the server refuses it (`servedEngine`).
  *
  * @throws {UnknownProviderError} For an absent, malformed or unknown value, with the FND-1 sentence.
@@ -206,21 +39,6 @@ export function engineConnectionForm(catalog: ClientCatalog, type: string): Conn
 export function isFileBased(config: Pick<ConnectionFormSpec, "connectionFields">): boolean {
   const fields = config.connectionFields;
   return fields.length === 1 && fields[0] === "database";
-}
-
-/**
- * Whether this engine takes a given addressing field at all.
- *
- * One list, two readers: `buildConnection` writes a field only when the engine's list names it, and the
- * connection dialog draws a box only for a field that list names (src/lib/db/connection-field-layout.ts). They used
- * to disagree -
- * the modal drew Username and Database for every networked engine while the write list
- * discarded them - so libSQL asked for a user name it has none of, and Druid and the two
- * search engines asked for a database they do not take. A box whose value is thrown away is
- * the UI equivalent of reporting an absence as a measurement.
- */
-export function takesConnectionField(type: DatabaseType, field: ConnectionField): boolean {
-  return entryOf(type).connectionFields.includes(field);
 }
 
 const NO_HOST_URI_SCHEMES: readonly HostUriScheme[] = Object.freeze([]);

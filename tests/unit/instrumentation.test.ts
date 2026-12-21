@@ -14,16 +14,19 @@ import { cancelCall, endScopeCall, transactionCall } from "@/lib/provider-host/c
 import { forgetHostCore, HostCoreBootOrderError, hostCore } from "@/lib/provider-host/instance";
 import { forgetServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import * as governanceConfig from "@/lib/governance/config";
+import * as governancePreflight from "@/lib/governance/preflight";
 import * as startupBanner from "@/lib/startup-banner";
 import * as boot from "@/lib/provider-host/boot";
 import * as declaredSamples from "@/lib/provider-host/declared-samples";
 import * as providersDir from "@/lib/provider-host/providers-dir";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import * as bootInstall from "@/lib/provider-install/boot-install";
+import * as replicaReport from "@/lib/provider-install/replica-report";
 import * as resealAtBoot from "@/lib/storage/reseal-at-boot";
 import { closeStorageProvider } from "@/lib/storage/factory";
 import { getPendingSeeds, getUnavailableSamples } from "@/lib/seed";
 import * as samples from "@/lib/seed/samples";
-import { getSampleSeedState, resetSampleSeedStates, SAMPLES, unavailableSentence } from "@/lib/seed/samples";
+import { getSampleSeedState, resetSampleSeedStates, unavailableSentence } from "@/lib/seed/samples";
 import * as authBootstrap from "@/lib/auth-bootstrap";
 import * as shutdownHandler from "@/lib/shutdown-handler";
 import { installShutdownHandler, resetShutdownHandler } from "@/lib/shutdown-handler";
@@ -35,7 +38,13 @@ import {
   PLANTED_SAMPLE_SEED_ID,
   PLANTED_SAMPLE_SWITCH,
   plantDeclaredSample,
+  plantSecondDeclaredSample,
   type PlantedDeclaredSample,
+  SECOND_SAMPLE_FILE,
+  SECOND_SAMPLE_NAME,
+  SECOND_SAMPLE_PATH,
+  SECOND_SAMPLE_SEED_ID,
+  SECOND_SAMPLE_SWITCH,
 } from "../helpers/planted-declared-sample";
 import { installUncaughtExceptionExit, resetUncaughtExceptionExit } from "@/lib/uncaught-exception";
 import { writeLock } from "../helpers/provider-artifacts";
@@ -55,11 +64,10 @@ const UNCHECKABLE_PATH =
 
 const ENV_KEYS = [
   "NEXT_RUNTIME",
-  "LIBREDB_EMBEDDED_SAMPLE",
-  "LIBREDB_EMBEDDED_SAMPLE_PATH",
   PLANTED_SAMPLE_SWITCH,
   PLANTED_SAMPLE_PATH,
-  "SEED_ASSETS_DIR",
+  SECOND_SAMPLE_SWITCH,
+  SECOND_SAMPLE_PATH,
   "LIBREDB_ENABLED_PROVIDERS",
   "STORAGE_SQLITE_PATH",
   "LIBREDB_PROVIDERS_DIR",
@@ -77,9 +85,13 @@ const ENV_KEYS = [
   "STORAGE_ENCRYPTION_RESEAL",
   "STORAGE_ENCRYPTION_REQUIRE_V2",
   "STORAGE_PROVIDER",
+  "STORAGE_LEGACY_OWNER_PROOF",
+  "STORAGE_POSTGRES_URL",
+  "LIBREDB_PROVIDER_INSTALL",
+  "LIBREDB_PROVIDER_INSTALL_DIR",
+  "LIBREDB_PROVIDER_GRANTS_FILE",
+  "LIBREDB_PROVIDER_INSTALLER",
 ];
-
-const ROOT = path.resolve(import.meta.dir, "../..");
 
 /** Sets NODE_ENV, or removes it for `undefined`; the env typings declare it read-only. */
 function setNodeEnv(value: string | undefined): void {
@@ -88,11 +100,9 @@ function setNodeEnv(value: string | undefined): void {
   else env.NODE_ENV = value;
 }
 
-/** No sample has a seed state, a row's or the planted declared one's: register() never started seeding. */
+/** The planted declared sample has no seed state: register() never started seeding. */
 function noSampleStarted(): boolean {
-  return [...[...SAMPLES.values()].map((spec) => spec.seedId), PLANTED_SAMPLE_SEED_ID].every(
-    (seedId) => getSampleSeedState(seedId) === undefined,
-  );
+  return getSampleSeedState(PLANTED_SAMPLE_SEED_ID) === undefined;
 }
 
 /** Whether a host core is installed in this process. */
@@ -115,16 +125,19 @@ async function waitFor(cond: () => boolean, timeoutMs = 3000): Promise<void> {
   }
 }
 
-describe("instrumentation register()", () => {
+describe("control 0.6: instrumentation register()", () => {
   let orig: Record<string, string | undefined>;
   let tmpDir: string;
   /**
-   * A sample a bundled package declares, which register() is handed beside the sample table's LibreDB row as it reads
-   * its bundled packages' samples (tests/helpers/planted-declared-sample.ts): no provider package is admitted in this
-   * file, so the read is answered with it. Studio's sample order does not list its engine, so it follows the row.
+   * The two samples bundled packages declare, which register() is handed as it reads its bundled packages' samples
+   * (tests/helpers/planted-declared-sample.ts): no provider package is admitted in this file, so the read is answered
+   * with them.
    */
   let planted: PlantedDeclaredSample;
+  let second: PlantedDeclaredSample;
   let handedPlanted: { mockRestore(): void };
+  /** Studio's bundled providers directory for every boot below: its lock lists no package. */
+  let bundledDir: string;
 
   beforeEach(() => {
     orig = {};
@@ -134,14 +147,21 @@ describe("instrumentation register()", () => {
     }
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "instrumentation-"));
     process.env.STORAGE_SQLITE_PATH = path.join(tmpDir, "libredb-storage.db");
-    // Every launcher sets it; the server never takes the seed assets directory from its working directory.
-    process.env.SEED_ASSETS_DIR = path.join(ROOT, "seed-assets");
+    // A boot with no providers directory set is refused, so each boot below reads a bundled directory whose lock lists
+    // no package; it is a directory of its own, so tmpDir holds only what register() writes.
+    bundledDir = fs.mkdtempSync(path.join(os.tmpdir(), "instrumentation-bundled-"));
+    writeLock(bundledDir, []);
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundledDir;
     // Keep the boot banner out of the test output; the banner tests below opt
     // back in explicitly.
     process.env.LIBREDB_NO_BANNER = "1";
     // Its artifact is a directory of its own: tmpDir holds only what register() writes.
     planted = plantDeclaredSample(fs.mkdtempSync(path.join(os.tmpdir(), "instrumentation-artifact-")));
-    handedPlanted = spyOn(declaredSamples, "bundledPackageSamples").mockImplementation(() => planted.packages);
+    second = plantSecondDeclaredSample(fs.mkdtempSync(path.join(os.tmpdir(), "instrumentation-second-artifact-")));
+    handedPlanted = spyOn(declaredSamples, "bundledPackageSamples").mockImplementation(() => ({
+      declared: [planted.declared, second.declared],
+      refused: new Map(),
+    }));
     resetSampleSeedStates();
     // register() takes the egress decision and Studio's storage location and reads the trust material once per
     // process; forgotten here, each boot below takes them as a new one.
@@ -187,7 +207,9 @@ describe("instrumentation register()", () => {
       }
       handedPlanted.mockRestore();
       fs.rmSync(planted.declared.artifact, { recursive: true, force: true });
+      fs.rmSync(second.declared.artifact, { recursive: true, force: true });
       fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(bundledDir, { recursive: true, force: true });
       resetSampleSeedStates();
       forgetEgressDecision();
       forgetTrustMaterial();
@@ -286,7 +308,7 @@ describe("instrumentation register()", () => {
   test("register() installs the shutdown handler once, and before the auth bootstrap", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     process.env.JWT_SECRET = "x".repeat(32);
     const listenersAtBootstrap: number[] = [];
@@ -326,7 +348,7 @@ describe("instrumentation register()", () => {
     async (value, owner) => {
       process.env.NEXT_RUNTIME = "nodejs";
       process.env.AUTH_BOOTSTRAP = "off";
-      process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+      process.env[SECOND_SAMPLE_SWITCH] = "false";
       process.env[PLANTED_SAMPLE_SWITCH] = "false";
       process.env.JWT_SECRET = "x".repeat(32);
       if (value !== undefined) process.env.NEXT_MANUAL_SIG_HANDLE = value;
@@ -359,7 +381,7 @@ describe("instrumentation register()", () => {
   test("register() takes Studio's storage location after the shutdown handler and before the auth bootstrap", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     process.env.JWT_SECRET = "x".repeat(32);
     const order: string[] = [];
@@ -390,7 +412,7 @@ describe("instrumentation register()", () => {
   test("register() takes the bundled and the operator's providers directories after Studio's storage location and before the auth bootstrap", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     process.env.JWT_SECRET = "x".repeat(32);
     const order: string[] = [];
@@ -453,7 +475,7 @@ describe("instrumentation register()", () => {
     async (nodeEnv) => {
       process.env.NEXT_RUNTIME = "nodejs";
       process.env.AUTH_BOOTSTRAP = "off";
-      process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+      process.env[SECOND_SAMPLE_SWITCH] = "false";
       process.env[PLANTED_SAMPLE_SWITCH] = "false";
       // A secret the auth preflight accepts, so a production boot runs to the end and only the exit is under test.
       process.env.JWT_SECRET = "x".repeat(32);
@@ -490,7 +512,7 @@ describe("instrumentation register()", () => {
   test("register() installs the provider host core once, after the boot checks", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     process.env.JWT_SECRET = randomUUID();
     const installedAtReseal: boolean[] = [];
@@ -508,6 +530,7 @@ describe("instrumentation register()", () => {
     expect(installedAtReseal).toEqual([true]);
     const core = hostCore();
     expect(Object.keys(core).sort()).toEqual([
+      "agentReadingCall",
       "cancelCall",
       "editCall",
       "endScopeCall",
@@ -532,7 +555,7 @@ describe("instrumentation register()", () => {
   test("the credential re-seal runs after provider admission", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     process.env.JWT_SECRET = randomUUID();
     const events: string[] = [];
@@ -557,6 +580,70 @@ describe("instrumentation register()", () => {
     expect(events).toEqual(["admitted", "re-seal, catalog installed"]);
   });
 
+  test("register() runs the governance catalog check after provider admission and before the credential re-seal and governance", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    process.env.JWT_SECRET = randomUUID();
+    const events: string[] = [];
+    const original = boot.admitProvidersAtBoot;
+    const admit = spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools) => {
+      const admitted = await original(moduleMcpTools);
+      events.push("admitted");
+      return admitted;
+    });
+    // The check reads the allow list and the metadata endpoint opt-ins against the installed catalog.
+    const check = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => {
+      events.push(`catalog check, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
+      return true;
+    });
+    const reseal = spyOn(resealAtBoot, "resealStoreAtBoot").mockImplementation(async () => {
+      events.push("re-seal");
+      return true;
+    });
+    const banner = spyOn(startupBanner, "printStartupBanner").mockImplementation(() => {
+      events.push("banner");
+    });
+    try {
+      await register();
+    } finally {
+      admit.mockRestore();
+      check.mockRestore();
+      reseal.mockRestore();
+      banner.mockRestore();
+    }
+
+    expect(events).toEqual(["admitted", "catalog check, catalog installed", "re-seal", "banner"]);
+  });
+
+  test("a governance catalog check that refuses stops register before the re-seal, governance, the banner and the samples", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
+    process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
+    const check = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => false);
+    const reseal = spyOn(resealAtBoot, "resealStoreAtBoot");
+    const governance = spyOn(governanceConfig, "governanceEnabled");
+    const banner = spyOn(startupBanner, "printStartupBanner");
+    try {
+      await register();
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(reseal).not.toHaveBeenCalled();
+      // The env preflight reads it once, before admission; the governance start never reads it again.
+      expect(governance).toHaveBeenCalledTimes(1);
+      expect(banner).not.toHaveBeenCalled();
+    } finally {
+      check.mockRestore();
+      reseal.mockRestore();
+      governance.mockRestore();
+      banner.mockRestore();
+    }
+    expect(serverCatalogInstalled()).toBe(true);
+    expect(noSampleStarted()).toBe(true);
+  });
+
   test("a boot a check refuses installs no host core", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.NEXT_MANUAL_SIG_HANDLE = "1";
@@ -572,10 +659,139 @@ describe("instrumentation register()", () => {
     expect(() => hostCore()).toThrow(HostCoreBootOrderError);
   });
 
+  test("register() refuses an unknown LIBREDB_PROVIDER_INSTALL among the preflights, before the host core", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env.LIBREDB_PROVIDER_INSTALL = "values";
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot");
+    try {
+      const { exits } = await withSignalListeners(() => register());
+      expect(exits).toEqual([1]);
+      expect(errorSpy.mock.calls.flat().join("\n")).toContain("LIBREDB_PROVIDER_INSTALL is invalid");
+      expect(install).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+      install.mockRestore();
+    }
+    expect(hostInstalled()).toBe(false);
+  });
+
+  test("register() refuses a STORAGE_LEGACY_OWNER_PROOF that cannot be used, before the host core", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env.STORAGE_LEGACY_OWNER_PROOF = "username";
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { exits } = await withSignalListeners(() => register());
+      expect(exits).toEqual([1]);
+      expect(errorSpy.mock.calls.flat().join("\n")).toContain("STORAGE_LEGACY_OWNER_PROOF cannot be used");
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(hostInstalled()).toBe(false);
+  });
+
+  test("register() refuses a STORAGE_POSTGRES_URL TLS setting Studio does not take with the auth preflight, before the later checks and the host core", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env.STORAGE_PROVIDER = "postgres";
+    process.env.STORAGE_POSTGRES_URL = "postgresql://studio:s3cr3t-pw@db.example.com:5432/app?sslmode=prefer";
+    // Later checks that would refuse too, so the banner shows which one ran first.
+    process.env.STORAGE_LEGACY_OWNER_PROOF = "username";
+    process.env.LIBREDB_PROVIDER_INSTALL = "values";
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { exits } = await withSignalListeners(() => register());
+      const printed = errorSpy.mock.calls.flat().join("\n");
+      expect(exits).toEqual([1]);
+      expect(printed).toContain("STORAGE_POSTGRES_URL sets sslmode=prefer, which Studio does not take");
+      expect(printed).not.toContain("STORAGE_LEGACY_OWNER_PROOF");
+      expect(printed).not.toContain("LIBREDB_PROVIDER_INSTALL");
+      expect(printed).not.toContain("s3cr3t-pw");
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(hostInstalled()).toBe(false);
+  });
+
+  test("in store mode register() installs the stored set after the host core and before admission, and starts the replica reports after admission", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    process.env.JWT_SECRET = randomUUID();
+    const installDir = path.join(tmpDir, "install");
+    fs.mkdirSync(installDir);
+    const installer = path.join(tmpDir, "providers-install.mjs");
+    fs.writeFileSync(installer, "");
+    fs.writeFileSync(path.join(tmpDir, "providers-admit.mjs"), "");
+    process.env.LIBREDB_PROVIDER_INSTALL = "store";
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env.LIBREDB_PROVIDER_INSTALL_DIR = installDir;
+    process.env.LIBREDB_PROVIDER_INSTALLER = installer;
+    const events: string[] = [];
+    const handed: unknown[] = [];
+    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot").mockImplementation(async (config) => {
+      handed.push(config);
+      events.push(`install, host core ${hostInstalled() ? "installed" : "absent"}`);
+    });
+    const original = boot.admitProvidersAtBoot;
+    const admit = spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools) => {
+      events.push("admit");
+      return await original(moduleMcpTools);
+    });
+    const reports = spyOn(replicaReport, "startProviderReplicaReports").mockImplementation(async () => {
+      events.push(`reports, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
+    });
+    const check = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => {
+      events.push("governance catalog check");
+      return true;
+    });
+    try {
+      await register();
+    } finally {
+      install.mockRestore();
+      admit.mockRestore();
+      reports.mockRestore();
+      check.mockRestore();
+      await closeStorageProvider();
+    }
+    expect(events).toEqual([
+      "install, host core installed",
+      "admit",
+      "reports, catalog installed",
+      "governance catalog check",
+    ]);
+    expect(handed).toEqual([{ directory: installDir, grantsFile: null, installer, bundledDirectory: bundledDir }]);
+  });
+
+  test("with the switch off register() runs neither the boot install nor the replica reports", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    process.env.JWT_SECRET = randomUUID();
+    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot");
+    const reports = spyOn(replicaReport, "startProviderReplicaReports");
+    try {
+      await register();
+      expect(install).not.toHaveBeenCalled();
+      expect(reports).not.toHaveBeenCalled();
+    } finally {
+      install.mockRestore();
+      reports.mockRestore();
+    }
+    expect(serverCatalogInstalled()).toBe(true);
+  });
+
   test("register() admits providers once, after the host core and before governance and the samples", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     process.env.JWT_SECRET = randomUUID();
     const events: string[] = [];
@@ -608,11 +824,17 @@ describe("instrumentation register()", () => {
       seeding.mockRestore();
     }
     // After the host core and the boot checks (the governance preflight reads governanceEnabled first), and right
-    // before the governance start, the banner and the samples.
+    // before the governance catalog check and the governance start, which each read it once, the banner and the
+    // samples.
     const admitted = events.indexOf("admit, host core installed");
     expect(admitted).toBeGreaterThan(0);
-    expect(events.slice(admitted, admitted + 3)).toEqual(["admit, host core installed", "governance", "banner"]);
-    expect(events.indexOf("samples")).toBeGreaterThan(admitted + 2);
+    expect(events.slice(admitted, admitted + 4)).toEqual([
+      "admit, host core installed",
+      "governance",
+      "governance",
+      "banner",
+    ]);
+    expect(events.indexOf("samples")).toBeGreaterThan(admitted + 3);
     // The second register() reaches admission, which reads nothing once a catalog is installed.
     expect(events.filter((event) => event.startsWith("admit")).length).toBe(2);
     expect(serverCatalogInstalled()).toBe(true);
@@ -679,7 +901,7 @@ describe("instrumentation register()", () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env.JWT_SECRET = randomUUID();
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
     process.env.LIBREDB_PROVIDERS_DIR = path.join(tmpDir, "no-providers-here");
     delete process.env.LIBREDB_NO_BANNER;
@@ -714,6 +936,50 @@ describe("instrumentation register()", () => {
     expect(serverCatalogInstalled()).toBe(false);
   });
 
+  test("a boot with no providers directory set stops register before governance, the banner and the samples", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
+    process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
+    delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    delete process.env.LIBREDB_PROVIDERS_DIR;
+    delete process.env.LIBREDB_NO_BANNER;
+
+    const originalExit = process.exit;
+    const exitCalls: Array<number | undefined> = [];
+    process.exit = ((code?: number) => {
+      exitCalls.push(code);
+    }) as unknown as typeof process.exit;
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    const printed = spyOn(startupBanner, "printStartupBanner");
+    const governance = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot");
+    const reseal = spyOn(resealAtBoot, "resealStoreAtBoot");
+    let banner = "";
+    let output = "";
+    try {
+      await register();
+      banner = errorSpy.mock.calls.flat().join("\n");
+      output = log.mock.calls.flat().join("\n");
+      expect([printed, governance, reseal].map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
+    } finally {
+      process.exit = originalExit;
+      errorSpy.mockRestore();
+      log.mockRestore();
+      printed.mockRestore();
+      governance.mockRestore();
+      reseal.mockRestore();
+    }
+
+    expect(exitCalls).toEqual([1]);
+    expect(banner).toContain("LibreDB Studio cannot start: no providers directory is set, so it would serve no engine");
+    expect(banner).toContain("LIBREDB_BUNDLED_PROVIDERS_DIR names the providers/ directory beside server.js");
+    expect(noSampleStarted()).toBe(true);
+    expect(output).not.toContain("Star the project");
+    expect(serverCatalogInstalled()).toBe(false);
+  });
+
   test("attaches the exit before the boot preflights, so a refused boot has it too", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.JWT_SECRET = "x".repeat(24); // Cosmos randomString(24), as in the #227 test above
@@ -731,7 +997,7 @@ describe("instrumentation register()", () => {
 
   test("runs auth bootstrap, then seeds nothing when both samples are disabled", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -743,7 +1009,7 @@ describe("instrumentation register()", () => {
     expect(process.env.JWT_SECRET).toBeDefined();
     expect(process.env.ADMIN_PASSWORD).toBeDefined();
     expect(fs.existsSync(path.join(tmpDir, "auth-bootstrap.json"))).toBe(true);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, PLANTED_SAMPLE_FILE))).toBe(false);
     expect(noSampleStarted()).toBe(true);
   });
@@ -752,7 +1018,7 @@ describe("instrumentation register()", () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.JWT_SECRET = "x".repeat(24); // Cosmos randomString(24)
     process.env.ADMIN_PASSWORD = "set-so-bootstrap-has-nothing-to-do";
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
 
     const originalExit = process.exit;
@@ -776,7 +1042,7 @@ describe("instrumentation register()", () => {
     // register() must abandon the rest of boot: no sample seeding is started,
     // and the short secret is left exactly as the operator set it.
     expect(noSampleStarted()).toBe(true);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, PLANTED_SAMPLE_FILE))).toBe(false);
     expect(process.env.JWT_SECRET).toBe("x".repeat(24));
   });
@@ -785,7 +1051,7 @@ describe("instrumentation register()", () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env.NODE_EXTRA_CA_CERTS = path.join(tmpDir, "absent-ca-bundle.crt");
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
     delete process.env.LIBREDB_NO_BANNER;
 
@@ -813,7 +1079,7 @@ describe("instrumentation register()", () => {
     expect(banner).toContain("NODE_EXTRA_CA_CERTS");
     // register() abandons the rest of boot: no sample is seeded and no welcome is printed.
     expect(noSampleStarted()).toBe(true);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, PLANTED_SAMPLE_FILE))).toBe(false);
     expect(output).not.toContain("Star the project");
   });
@@ -822,7 +1088,7 @@ describe("instrumentation register()", () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS = "yes";
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
     delete process.env.LIBREDB_NO_BANNER;
 
@@ -854,7 +1120,7 @@ describe("instrumentation register()", () => {
     expect(banner).toContain('Got "yes"');
     // register() abandons the rest of boot: no sample is seeded and no welcome is printed.
     expect(noSampleStarted()).toBe(true);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, PLANTED_SAMPLE_FILE))).toBe(false);
     expect(output).not.toContain("Star the project");
   });
@@ -866,7 +1132,7 @@ describe("instrumentation register()", () => {
     process.env.STORAGE_PROVIDER = "sqlite";
     // An in-memory store cannot be backed up, so the re-seal refuses to run.
     process.env.STORAGE_SQLITE_PATH = ":memory:";
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
     delete process.env.LIBREDB_NO_BANNER;
 
@@ -895,7 +1161,7 @@ describe("instrumentation register()", () => {
     expect(exitCalls).toEqual([1]);
     expect(banner).toContain("the credential re-seal did not complete");
     expect(noSampleStarted()).toBe(true);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
     expect(output).not.toContain("Star the project");
   });
 
@@ -905,7 +1171,7 @@ describe("instrumentation register()", () => {
     process.env.STORAGE_ENCRYPTION_RESEAL = "true";
     process.env.STORAGE_PROVIDER = "sqlite";
     process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS = "yes";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
 
     const originalExit = process.exit;
@@ -939,7 +1205,7 @@ describe("instrumentation register()", () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env.LIBREDB_RUN_CONFIRMATION = "strict";
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
     delete process.env.LIBREDB_NO_BANNER;
 
@@ -966,7 +1232,7 @@ describe("instrumentation register()", () => {
     expect(exitCalls).toEqual([1]);
     expect(banner).toContain("LIBREDB_RUN_CONFIRMATION is invalid");
     expect(noSampleStarted()).toBe(true);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
     expect(output).not.toContain("Star the project");
     // Neither the store nor a backup of it was created: the re-seal never ran.
     expect(fs.readdirSync(tmpDir).filter((name) => name.startsWith("libredb-storage.db"))).toEqual([]);
@@ -976,7 +1242,7 @@ describe("instrumentation register()", () => {
   async function bootEgressLines(): Promise<unknown[][]> {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     const info = spyOn(logger, "info").mockImplementation(() => {});
     try {
@@ -1014,7 +1280,7 @@ describe("instrumentation register()", () => {
   test("reports the storage location once at boot", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     const info = spyOn(logger, "info").mockImplementation(() => {});
     try {
@@ -1037,7 +1303,7 @@ describe("instrumentation register()", () => {
   test("reports the providers directory once at boot", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     // A providers directory whose lock names no package: boot admission reads it and admits nothing.
     fs.mkdirSync(path.join(tmpDir, "providers"));
@@ -1062,7 +1328,7 @@ describe("instrumentation register()", () => {
     process.env.AUTH_BOOTSTRAP = "off";
     // Governance on, with none of the settings it requires.
     process.env.GOVERNANCE_SOURCE = "postgres";
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
     delete process.env.LIBREDB_NO_BANNER;
 
@@ -1091,7 +1357,7 @@ describe("instrumentation register()", () => {
     expect(banner).toContain("GOVERNANCE_INSTANCE_ID is not set");
     // register() abandons the rest of boot: no sample is seeded and no welcome is printed.
     expect(noSampleStarted()).toBe(true);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, PLANTED_SAMPLE_FILE))).toBe(false);
     expect(output).not.toContain("Star the project");
   });
@@ -1101,7 +1367,7 @@ describe("instrumentation register()", () => {
     process.env.AUTH_BOOTSTRAP = "off";
     // The review on, with none of the settings it requires.
     process.env.KUBERNETES_ACCESS_REVIEW = "on";
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
     delete process.env.LIBREDB_NO_BANNER;
 
@@ -1129,7 +1395,7 @@ describe("instrumentation register()", () => {
       "KUBERNETES_ACCESS_REVIEW_ADMIN_DEPLOYMENT and KUBERNETES_ACCESS_REVIEW_ADMIN_LIBREDBSTUDIO are both unset",
     );
     expect(noSampleStarted()).toBe(true);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
     expect(output).not.toContain("Star the project");
   });
 
@@ -1137,34 +1403,34 @@ describe("instrumentation register()", () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     const plantedFile = path.join(tmpDir, PLANTED_SAMPLE_FILE);
-    const libredbFile = path.join(tmpDir, "sample.libredb");
+    const secondFile = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = plantedFile;
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbFile;
+    process.env[SECOND_SAMPLE_PATH] = secondFile;
 
     await register(); // must resolve without waiting for either copy
 
     // Non-blocking proof: a copy needs event-loop turns this synchronous check does not grant, so right after
     // register() resolves both copies MUST still be in flight. If boot ever waits for a copy, this fails.
-    expect(getPendingSeeds()).toEqual(["libredb-embedded-sample", PLANTED_SAMPLE_SEED_ID]);
+    expect(getPendingSeeds()).toEqual([PLANTED_SAMPLE_SEED_ID, SECOND_SAMPLE_SEED_ID]);
     expect(fs.existsSync(plantedFile)).toBe(false);
-    expect(fs.existsSync(libredbFile)).toBe(false);
+    expect(fs.existsSync(secondFile)).toBe(false);
 
     await waitFor(() => getPendingSeeds().length === 0);
     expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
-    expect(getSampleSeedState("libredb-embedded-sample")).toEqual({ phase: "done" });
+    expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
     expect(fs.statSync(plantedFile).size).toBe(planted.bytes.length);
-    expect(fs.statSync(libredbFile).size).toBe(SAMPLES.get("libredb")?.bytes ?? -1);
+    expect(fs.statSync(secondFile).size).toBe(second.bytes.length);
   });
 
   test("a fast-path boot stays quiet: one debug line per present sample, no info line", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     const plantedFile = path.join(tmpDir, PLANTED_SAMPLE_FILE);
-    const libredbFile = path.join(tmpDir, "sample.libredb");
+    const secondFile = path.join(tmpDir, SECOND_SAMPLE_FILE);
     process.env[PLANTED_SAMPLE_PATH] = plantedFile;
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbFile;
+    process.env[SECOND_SAMPLE_PATH] = secondFile;
     fs.writeFileSync(plantedFile, "already seeded on a previous boot");
-    fs.writeFileSync(libredbFile, "already seeded on a previous boot");
+    fs.writeFileSync(secondFile, "already seeded on a previous boot");
 
     const info = spyOn(logger, "info").mockImplementation(() => {});
     const debug = spyOn(logger, "debug").mockImplementation(() => {});
@@ -1178,25 +1444,23 @@ describe("instrumentation register()", () => {
           .filter((c) => c[0] === "Embedded sample already present")
           .map((c) => String(c[1]?.seedId))
           .sort(),
-      ).toEqual([PLANTED_SAMPLE_SEED_ID, "libredb-embedded-sample"]);
+      ).toEqual([PLANTED_SAMPLE_SEED_ID, SECOND_SAMPLE_SEED_ID]);
     } finally {
       info.mockRestore();
       debug.mockRestore();
     }
     expect(fs.readFileSync(plantedFile, "utf8")).toBe("already seeded on a previous boot");
-    expect(fs.readFileSync(libredbFile, "utf8")).toBe("already seeded on a previous boot");
+    expect(fs.readFileSync(secondFile, "utf8")).toBe("already seeded on a previous boot");
   });
 
   test("a copy that fails is listed unavailable, logged once, and boot continues", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env[PLANTED_SAMPLE_PATH] = path.join(tmpDir, PLANTED_SAMPLE_FILE);
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(tmpDir, "sample.libredb");
-    const emptyAssets = path.join(tmpDir, "no-assets");
-    fs.mkdirSync(emptyAssets);
-    process.env.SEED_ASSETS_DIR = emptyAssets;
-    // The declared sample's asset is read from its artifact: removed there, its copy fails too.
+    process.env[SECOND_SAMPLE_PATH] = path.join(tmpDir, SECOND_SAMPLE_FILE);
+    // A declared sample's asset is read from its artifact: removed there, its copy fails.
     fs.rmSync(path.join(planted.declared.artifact, "sample", "data.db"));
+    fs.rmSync(path.join(second.declared.artifact, "sample", "data.db"));
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       await register();
@@ -1209,16 +1473,11 @@ describe("instrumentation register()", () => {
             (c) => `${String((c[1] as { seedId?: string })?.seedId)} ${String((c[1] as { reason?: string })?.reason)}`,
           )
           .sort(),
-      ).toEqual([`${PLANTED_SAMPLE_SEED_ID} asset-missing`, "libredb-embedded-sample asset-missing"]);
+      ).toEqual([`${PLANTED_SAMPLE_SEED_ID} asset-missing`, `${SECOND_SAMPLE_SEED_ID} asset-missing`]);
       const sentence = unavailableSentence("asset-missing");
       expect(getUnavailableSamples(["admin"])).toEqual([
-        { seedId: "libredb-embedded-sample", name: "Sample (LibreDB)", reason: "asset-missing", sentence },
-        {
-          seedId: PLANTED_SAMPLE_SEED_ID,
-          name: PLANTED_SAMPLE_NAME,
-          reason: "asset-missing",
-          sentence: unavailableSentence("asset-missing", undefined, "package"),
-        },
+        { seedId: PLANTED_SAMPLE_SEED_ID, name: PLANTED_SAMPLE_NAME, reason: "asset-missing", sentence },
+        { seedId: SECOND_SAMPLE_SEED_ID, name: SECOND_SAMPLE_NAME, reason: "asset-missing", sentence },
       ]);
       // Listing again logs nothing: each failure was logged once, when it happened.
       const logged = warn.mock.calls.length;
@@ -1228,7 +1487,7 @@ describe("instrumentation register()", () => {
       warn.mockRestore();
     }
     expect(fs.existsSync(path.join(tmpDir, PLANTED_SAMPLE_FILE))).toBe(false);
-    expect(fs.existsSync(path.join(tmpDir, "sample.libredb"))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, SECOND_SAMPLE_FILE))).toBe(false);
   });
 
   test("a sample whose path cannot be checked is listed unavailable, logged once, and boot continues with the other", async () => {
@@ -1237,8 +1496,8 @@ describe("instrumentation register()", () => {
     const blocker = path.join(tmpDir, "a-regular-file");
     fs.writeFileSync(blocker, "");
     process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
-    const libredbFile = path.join(tmpDir, "sample.libredb");
-    process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbFile;
+    const secondFile = path.join(tmpDir, SECOND_SAMPLE_FILE);
+    process.env[SECOND_SAMPLE_PATH] = secondFile;
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       await register();
@@ -1257,7 +1516,7 @@ describe("instrumentation register()", () => {
     } finally {
       warn.mockRestore();
     }
-    expect(fs.statSync(libredbFile).size).toBe(SAMPLES.get("libredb")?.bytes ?? -1);
+    expect(fs.statSync(secondFile).size).toBe(second.bytes.length);
   });
 
   test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
@@ -1268,8 +1527,8 @@ describe("instrumentation register()", () => {
       const locked = path.join(tmpDir, "locked");
       fs.mkdirSync(locked);
       process.env[PLANTED_SAMPLE_PATH] = path.join(locked, PLANTED_SAMPLE_FILE);
-      const libredbFile = path.join(tmpDir, "sample.libredb");
-      process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbFile;
+      const secondFile = path.join(tmpDir, SECOND_SAMPLE_FILE);
+      process.env[SECOND_SAMPLE_PATH] = secondFile;
       fs.chmodSync(locked, 0o000);
       const warn = spyOn(logger, "warn").mockImplementation(() => {});
       try {
@@ -1278,7 +1537,7 @@ describe("instrumentation register()", () => {
         expect(getUnavailableSamples(["admin"]).map(({ reason, sentence }) => ({ reason, sentence }))).toEqual([
           { reason: "target-unreadable", sentence: unavailableSentence("target-unreadable", "EACCES") },
         ]);
-        expect(fs.existsSync(libredbFile)).toBe(true);
+        expect(fs.existsSync(secondFile)).toBe(true);
       } finally {
         warn.mockRestore();
         fs.chmodSync(locked, 0o700);
@@ -1286,50 +1545,10 @@ describe("instrumentation register()", () => {
     },
   );
 
-  test.each([
-    ["unset", undefined],
-    ["blank", "   "],
-  ])(
-    "register() with SEED_ASSETS_DIR %s continues boot and lists the table's sample unavailable as asset-directory-unset, logged once, while a package's sample is copied from its artifact",
-    async (_label, value) => {
-      process.env.NEXT_RUNTIME = "nodejs";
-      process.env.AUTH_BOOTSTRAP = "off";
-      if (value === undefined) delete process.env.SEED_ASSETS_DIR;
-      else process.env.SEED_ASSETS_DIR = value;
-      const plantedFile = path.join(tmpDir, PLANTED_SAMPLE_FILE);
-      const libredbFile = path.join(tmpDir, "sample.libredb");
-      process.env[PLANTED_SAMPLE_PATH] = plantedFile;
-      process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbFile;
-      const warn = spyOn(logger, "warn").mockImplementation(() => {});
-      try {
-        await register();
-        await waitFor(() => getPendingSeeds().length === 0);
-        expect(
-          warn.mock.calls
-            .filter((c) => c[0] === "Embedded sample unavailable")
-            .map((c) => [String(c[1]?.seedId), c[1]?.reason, c[1]?.assets]),
-        ).toEqual([["libredb-embedded-sample", "asset-directory-unset", null]]);
-        const sentence = unavailableSentence("asset-directory-unset");
-        expect(getUnavailableSamples(["admin"])).toEqual([
-          { seedId: "libredb-embedded-sample", name: "Sample (LibreDB)", reason: "asset-directory-unset", sentence },
-        ]);
-        expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
-        // Listing again logs nothing: each failure was logged once, when it happened.
-        const logged = warn.mock.calls.length;
-        getUnavailableSamples(["admin"]);
-        expect(warn.mock.calls.length).toBe(logged);
-      } finally {
-        warn.mockRestore();
-      }
-      expect(fs.readFileSync(plantedFile).equals(planted.bytes)).toBe(true);
-      expect(fs.existsSync(libredbFile)).toBe(false);
-    },
-  );
-
   test("prints the boot banner even when both samples are disabled", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     delete process.env.LIBREDB_NO_BANNER;
 
@@ -1351,7 +1570,7 @@ describe("instrumentation register()", () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.JWT_SECRET = "x".repeat(24);
     process.env.ADMIN_PASSWORD = "set-so-bootstrap-has-nothing-to-do";
-    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     delete process.env.LIBREDB_NO_BANNER;
 
@@ -1384,16 +1603,16 @@ describe("instrumentation register()", () => {
       const lockedDir = path.join(tmpDir, "locked");
       fs.mkdirSync(lockedDir);
       fs.chmodSync(lockedDir, 0o500);
-      process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(lockedDir, "sample.libredb");
+      process.env[SECOND_SAMPLE_PATH] = path.join(lockedDir, SECOND_SAMPLE_FILE);
       process.env[PLANTED_SAMPLE_SWITCH] = "false";
       const warn = spyOn(logger, "warn").mockImplementation(() => {});
       try {
         await register();
         await waitFor(() => getPendingSeeds().length === 0);
         expect(warn.mock.calls.map((c) => [c[0], c[1]?.seedId, c[1]?.reason])).toEqual([
-          ["Embedded sample unavailable", "libredb-embedded-sample", "copy-failed"],
+          ["Embedded sample unavailable", SECOND_SAMPLE_SEED_ID, "copy-failed"],
         ]);
-        expect(getSampleSeedState("libredb-embedded-sample")).toEqual({
+        expect(getSampleSeedState(SECOND_SAMPLE_SEED_ID)).toEqual({
           phase: "failed",
           reason: "copy-failed",
           sentence: unavailableSentence("copy-failed", "EACCES"),

@@ -23,6 +23,7 @@
  * is no setting and no checkbox, the same answer OWASP, GitHub and Google Sheets give.
  */
 
+import { exactJson } from "@/lib/results/json-texts";
 import { asBytes, binaryText } from "./binary";
 import { jsonText } from "./json";
 
@@ -53,11 +54,12 @@ export function renderValue(value: unknown): string {
   // the screen says.
   const bytes = asBytes(value);
   if (bytes !== undefined) return binaryText(bytes);
-  // A JSON column, a Postgres array, a Mongo sub-document: `String(...)` answers
+  // A JSON column, an array column, a document's sub-document: `String(...)` answers
   // `[object Object]` for all of them, which loses the cell entirely. Through
   // `jsonText`, because a bare `JSON.stringify` throws on a bigint or a cycle and
-  // would take the whole export with it.
-  if (typeof value === "object") return jsonText(value);
+  // would take the whole export with it. A document whose numbers a parse changed is
+  // written with the numbers the engine sent (`exactJson`), as the grid shows it.
+  if (typeof value === "object") return exactJson(value) ?? jsonText(value);
   return String(value);
 }
 
@@ -77,7 +79,7 @@ const FORMULA_LEAD = /^[=+\-@\t\r]/;
  * exponent carries no operator, no call and no cell reference, so there is nothing
  * for a spreadsheet to evaluate but the number itself. `-1+1` and `-1-2` do not
  * match, and are neutralised. The text is tested rather than the JavaScript type
- * because Postgres hands `numeric` back as a string.
+ * because a driver may hand `numeric` back as a string.
  */
 const PLAIN_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 

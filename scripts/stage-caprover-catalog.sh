@@ -15,7 +15,7 @@ STUDIO="$1"
 CATALOG="$2"
 
 for name in libredb-studio libredb-studio-autoconnect; do
-  cp "$STUDIO/deploy/caprover/$name.yml" "$CATALOG/public/v4/apps/$name.yml"
-  cp "$STUDIO/deploy/caprover/$name.png" "$CATALOG/public/v4/logos/$name.png"
-  printf '%s\n' "public/v4/apps/$name.yml" "public/v4/logos/$name.png"
+  cp "$STUDIO/deploy/caprover/$name.yml" "$CATALOG/public/v5/apps/$name.yml"
+  cp "$STUDIO/deploy/caprover/$name.png" "$CATALOG/public/v5/logos/$name.png"
+  printf '%s\n' "public/v5/apps/$name.yml" "public/v5/logos/$name.png"
 done

@@ -1,6 +1,6 @@
 -- The libSQL object-surface fixture (#789), and the file that closes D53.
 --
--- It lived as a fenced block in `docs/providers/libsql.md` and nowhere else, which is the
+-- It lived as a fenced block in Studio's libSQL provider document and nowhere else, which is the
 -- shape standing ruling 5i forbids: a person could read it and could not apply it, and the
 -- capture in `tests/integration/db/libsql-provider.test.ts` was therefore a measurement
 -- nobody could re-run. Sending this file to a running sqld rebuilds exactly the catalog that

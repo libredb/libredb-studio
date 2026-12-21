@@ -41,7 +41,7 @@ export const dynamic = "force-dynamic";
  *
  * Matching is on `name`, the display label, and not on the path's last segment. Those differ
  * exactly where the segment carries a disambiguated form the user never typed and never sees: an
- * overloaded PostgreSQL routine is named `order_total` and addressed `order_total(integer)`.
+ * overloaded routine is named `order_total` and addressed `order_total(integer)`.
  *
  * Every read of the walk, each container listing and each object listing, is a host core tree call
  * (`objectTree`, src/lib/api/object-tree.ts) under a deadline of its own, and the request's signal
@@ -49,7 +49,7 @@ export const dynamic = "force-dynamic";
  *
  * Every read of the walk runs on the record's metadata session (`{ reads: "tree" }`), a provider package's through its
  * package, beside the editor's, so it never waits for the editor's statements, except on a connection that serves one
- * session (docs/providers/CONTRACT.md, clause C-66).
+ * session.
  */
 export async function POST(req: NextRequest) {
   return handleObjectRequest(

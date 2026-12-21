@@ -5,8 +5,20 @@ import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
+import { useStorageOwners } from "@/components/admin/storage-owners/use-storage-owners";
 import { Button } from "@/components/ui/button";
-import { LogOut, ArrowLeft, LayoutDashboard, Wrench, Activity, Shield, FileText, Users } from "lucide-react";
+import {
+  LogOut,
+  ArrowLeft,
+  LayoutDashboard,
+  Wrench,
+  Activity,
+  Shield,
+  FileText,
+  Users,
+  Package,
+  FolderKey,
+} from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ADMIN_SECTIONS, adminSectionFromPathname, adminSectionPath, type AdminSection } from "@/lib/admin-sections";
@@ -17,7 +29,9 @@ const SECTION_NAV: Record<AdminSection, { label: string; icon: typeof LayoutDash
   monitoring: { label: "Monitoring", icon: Activity },
   security: { label: "Security", icon: Shield },
   accounts: { label: "Accounts", icon: Users },
+  "storage-owners": { label: "Storage owners", icon: FolderKey },
   audit: { label: "Audit", icon: FileText },
+  providers: { label: "Provider packages", icon: Package },
 };
 
 interface AdminDashboardProps {
@@ -28,6 +42,10 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const activeSection = adminSectionFromPathname(pathname);
+  const { view: owners } = useStorageOwners();
+  // Only OIDC sign-in with a server store has earlier keys; a read that failed keeps the link, whose page says why.
+  const ownersKept = owners.kind === "ready" || owners.kind === "failed";
+  const sections = ADMIN_SECTIONS.filter((section) => section !== "storage-owners" || ownersKept);
 
   const handleLogout = async () => {
     // In server storage mode the browser copy belongs to the signed-in account and is cleared once
@@ -94,7 +112,7 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
             aria-label="Admin sections"
             className="h-11 flex items-center gap-0 w-full justify-start overflow-x-auto"
           >
-            {ADMIN_SECTIONS.map((section) => {
+            {sections.map((section) => {
               const { label, icon: Icon } = SECTION_NAV[section];
               const isActive = activeSection === section;
               return (

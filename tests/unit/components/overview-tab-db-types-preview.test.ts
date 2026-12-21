@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { DB_TYPES_PREVIEW } from "@/components/admin/tabs/OverviewTab";
-import type { DatabaseType } from "@/lib/types";
 import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
 
 // Use the real preview and the published catalog (the bundled engines and the provider packages Studio's build bundles,
@@ -18,7 +17,7 @@ describe("OverviewTab DB_TYPES_PREVIEW", () => {
   });
 
   test("spans relational, document, key-value, wide-column, search and analytics, not six flavours of one category", () => {
-    const categories: Record<string, readonly DatabaseType[]> = {
+    const categories: Record<string, readonly string[]> = {
       relational: ["postgres", "mysql", "sqlite", "libsql", "oracle", "db2", "mssql"],
       document: ["mongodb", "couchbase"],
       "key-value": ["redis"],

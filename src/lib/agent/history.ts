@@ -13,12 +13,10 @@
  *
  * Three properties the design rests on:
  *
- *  - **The stream name is a fixed-width hash.** The world selects chunk files by
- *    prefix `<streamName>-`, so a key that is a prefix of another key would read
- *    that key's chunks too (the run-id charset rule in `run-store.ts` exists for
- *    the same reason). `sha256(sessionId)` is 64 hex characters for every input,
- *    so no two keys can be prefixes of one another and a session id of any shape
- *    — an email, an OIDC subject — reaches a safe name without a charset audit.
+ *  - **The stream name is a fixed-width hash.** `sha256(sessionId)` is 64 hex
+ *    characters for every input, so a session id of any shape (an email, an
+ *    OIDC subject at its issuer) reaches a stream name of one charset and one length without
+ *    a charset audit, and two sessions never share a name.
  *  - **Entries are inert and self-contained.** Everything the listing needs is in
  *    the entry: opening one run's ledger is not required to list it, which is
  *    what keeps the listing one stream read instead of N.
@@ -47,9 +45,10 @@ const AGENT_HISTORY_STREAM_PREFIX = "agent-history-";
 /**
  * The stream one actor's finished runs are indexed under.
  *
- * Fixed-width hex on purpose; see the module docblock. A session id is the JWT
- * payload's username — the same value `AgentRunActor.sessionId` carries — so a
- * user's history is keyed by the one identity field that survives a re-login.
+ * Fixed-width hex on purpose; see the module docblock. A session id is the
+ * session's principal (src/lib/session-principal.ts), the same value
+ * `AgentRunActor.sessionId` carries, so a user's history survives a re-login and
+ * is never shared with another user of the same display name.
  */
 export function historyStreamName(sessionId: string): string {
   return `${AGENT_HISTORY_STREAM_PREFIX}${createHash("sha256").update(sessionId).digest("hex")}`;

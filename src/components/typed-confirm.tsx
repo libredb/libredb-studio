@@ -31,7 +31,7 @@ import { useReturnFocus } from "@/hooks/use-return-focus";
 /**
  * How a typed value is compared. Every caller names it and nothing defaults it, so a new caller cannot inherit the
  * weaker rule by leaving it out: an email is compared trimmed and case-folded, and a key or a connection's name
- * exactly, because an etcd key is bytes and `/app/` and `/App/` are two different prefixes.
+ * exactly, because a key may be bytes and `/app/` and `/App/` are two different prefixes.
  */
 export type TypedConfirmMatch = "exact" | "case-insensitive";
 

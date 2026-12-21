@@ -22,7 +22,7 @@
 import { describe, expect, test } from "bun:test";
 import nextConfig from "../../next.config";
 
-describe("next build type checking", () => {
+describe("control 2.3: next build type checking", () => {
   test("declares no typescript configuration at all", () => {
     // Not `ignoreBuildErrors === false` - the absent block IS the default, and
     // asserting absence also catches `tsconfigPath` being pointed somewhere

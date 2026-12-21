@@ -1,7 +1,7 @@
 /**
  * Fixtures for the MCP server's tests (#246).
  *
- * A pinned environment, a real seed file, real DuckDB files, and patches of a real
+ * A pinned environment, a real seed file, and patches of a real
  * provider's prototype methods that count, hold or fail a call. A prototype patch reaches every
  * provider the factory builds, because the legacy provider index's dynamic import and a test's static
  * import load the same module record, and it leaves no process-wide module replacement behind: every
@@ -12,11 +12,9 @@ import { join, resolve } from "node:path";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { clearProviderCache } from "@/lib/db/factory";
-import { providerAuthor, type ProviderTextScrub, providerTextScrub } from "@/lib/db/operations/provider-text";
-import type { McpConnectionContext } from "@/lib/mcp/context";
-import { providerTextNotice, type ToolResult } from "@/lib/mcp/output";
-import type { OpenWait } from "@/lib/provider-host/core/open-once";
-import type { DatabaseType } from "@/lib/types";
+import { type ProviderTextScrub, providerTextScrub } from "@/lib/db/operations/provider-text";
+import { mcpConnectionUnavailable } from "@/lib/mcp/availability";
+import type { McpCaller, McpListedConnection } from "@/lib/mcp/context";
 import type { ManagedConnection } from "@/lib/seed";
 import { resetCache } from "@/lib/seed";
 
@@ -78,29 +76,6 @@ export function writeSeedFile(
   process.env.SEED_CONFIG_PATH = path;
   resetCache();
   return path;
-}
-
-/** A file-backed DuckDB database, checkpointed so a read-only handle sees every statement. */
-export async function createDuckdbFile(path: string, statements: readonly string[]): Promise<void> {
-  const { DuckDBProvider } = await import("@/lib/db/providers/sql/duckdb");
-  const { admittedFileConnection } = await import("@/lib/db/provider-files");
-  // Admitted as Studio's provider factory admits it, so the writer opens the file core decided (FND-2 slice 3).
-  const writer = new DuckDBProvider(
-    admittedFileConnection({
-      id: "fixture-writer",
-      name: "fixture writer",
-      type: "duckdb",
-      database: path,
-      createdAt: new Date(),
-    }),
-  );
-  await writer.connect();
-  try {
-    for (const statement of statements) await writer.query(statement);
-    await writer.query("CHECKPOINT");
-  } finally {
-    await writer.disconnect();
-  }
 }
 
 type AnyMethod = (this: unknown, ...args: unknown[]) => unknown;
@@ -223,59 +198,14 @@ export async function resetMcpTestState(): Promise<void> {
  * A fake MCP context's `textScrub`: the scrub of the listed connection, which is what the real one answers for a
  * connection with no Vault reference.
  */
-export async function fakeTextScrub(listed: ManagedConnection): Promise<ProviderTextScrub> {
+export async function fakeTextScrub(listed: McpListedConnection): Promise<ProviderTextScrub> {
   return providerTextScrub(listed, "profiled");
 }
 
 /**
- * The sentence of a refusal a provider wrote, as MCP answers one (`providerTextError` in src/lib/mcp/output.ts): two
- * blocks, the notice naming `type`'s provider and then the sentence, which this returns. Any other shape answers "",
- * so a check that reads it fails rather than matching a refusal that came without the notice. Studio's own refusals
- * are one block and are read as they are.
+ * A fake MCP context's `unavailable` for `caller`: a seed's sentence, which is what the real one answers for every
+ * connection a fake lists.
  */
-export function providerRefusalText(result: ToolResult, type: DatabaseType): string {
-  const [notice, sentence, ...rest] = result.content;
-  if (rest.length > 0 || notice === undefined || sentence === undefined) return "";
-  if (!("text" in notice) || notice.text !== providerTextNotice(providerAuthor(type))) return "";
-  return "text" in sentence ? sentence.text : "";
-}
-
-/** One acquisition a context made: its profile, the wait it handed the factory, and its answer, held from rejecting. */
-export interface RecordedAcquisition {
-  readonly profile: string;
-  readonly wait: OpenWait;
-  /** The acquisition's failure, or `undefined` once it answered a provider. */
-  readonly failure: Promise<unknown>;
-}
-
-export interface AcquisitionRecord {
-  readonly acquisitions: readonly RecordedAcquisition[];
-  restore(): void;
-}
-
-/**
- * Records every acquisition of every context built from `prototype` (`McpConnectionContext.prototype`, handed in so
- * this module never loads the context's imports), made as the real one is made.
- */
-export function recordAcquisitions(prototype: McpConnectionContext): AcquisitionRecord {
-  const original = methodOf(prototype, "acquire") as McpConnectionContext["acquire"];
-  const acquisitions: RecordedAcquisition[] = [];
-  prototype.acquire = function recorded(this: McpConnectionContext, listed, profile, wait) {
-    const acquired = original.call(this, listed, profile, wait);
-    acquisitions.push({
-      profile,
-      wait,
-      failure: acquired.then(
-        () => undefined,
-        (error: unknown) => error,
-      ),
-    });
-    return acquired;
-  };
-  return {
-    acquisitions,
-    restore: () => {
-      prototype.acquire = original;
-    },
-  };
+export function fakeUnavailable(caller: McpCaller): (connection: ManagedConnection) => string | null {
+  return (connection) => mcpConnectionUnavailable(caller, connection);
 }

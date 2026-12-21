@@ -53,7 +53,8 @@ describe("writeBundledProviders", () => {
     assert.deepEqual(calls, [
       {
         command: "bun",
-        args: [join(extension, "..", "scripts", "bundled-providers.ts"), "--out", out],
+        // The VSIX carries no native addon (scripts/check-vsix.mjs), so the step keeps none.
+        args: [join(extension, "..", "scripts", "bundled-providers.ts"), "--out", out, "--no-native-files"],
         cwd: join(extension, ".."),
       },
     ]);

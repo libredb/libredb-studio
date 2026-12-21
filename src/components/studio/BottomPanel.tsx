@@ -18,7 +18,7 @@ import { describeExportScope } from "@/lib/export/scope";
 import { pageOfferFor } from "@/components/results-grid/page-offer";
 import type { ResultExportFormat } from "@/lib/export/result-export";
 
-import { resolveExplainPlan } from "@/lib/explain";
+import { readPlan } from "@/lib/plan/read-plan";
 import { hasGraphValues } from "@/lib/db/graph/result-graph";
 import { cn } from "@/lib/utils";
 import {
@@ -86,16 +86,7 @@ export const RESULT_FORMATS: readonly ResultFormatEntry[] = [
 const SQL_TABLE_FORMATS: ReadonlySet<ResultExportFormat> = new Set<ResultExportFormat>(["sql-insert", "sql-ddl"]);
 
 export type BottomPanelMode =
-  | "results"
-  | "graph"
-  | "explain"
-  | "history"
-  | "saved"
-  | "charts"
-  | "pivot"
-  | "docs"
-  | "schemadiff"
-  | "dashboard";
+  "results" | "graph" | "explain" | "history" | "saved" | "charts" | "pivot" | "docs" | "schemadiff" | "dashboard";
 
 /*
   The panel's heavy views, split out of the first load.
@@ -290,6 +281,7 @@ interface BottomPanelProps {
    */
   agentArtifact?: AgentArtifactHydration | null;
   onDismissAgentArtifact?: () => void;
+  onOpenMigrationInEditor?: (sql: string) => void;
 }
 
 export const BottomPanel = React.memo(function BottomPanel({
@@ -322,13 +314,15 @@ export const BottomPanel = React.memo(function BottomPanel({
   onCopyResults,
   agentArtifact = null,
   onDismissAgentArtifact,
+  onOpenMigrationInEditor,
 }: BottomPanelProps) {
   const engineCatalog = useEngineCatalog();
   // The active engine's dialect row, as its catalog entry states it: whether the export menus offer the SQL formats.
   // Every connection a shell makes active is one its catalog serves.
   const dialect =
     activeConnection === null ? null : servedEngine(engineCatalog, activeConnection.type).client.editor.dialect;
-  const explainInput = useMemo(() => resolveExplainPlan(explainPlan), [explainPlan]);
+  // The tab stores the plan the query route drew as it arrived; a value that is no plan is drawn as none.
+  const explainInput = useMemo(() => readPlan(explainPlan), [explainPlan]);
   /*
     The Graph tab is offered by the result's shape, not by the engine: only a result
     that holds a node, a relationship or a path at any depth has anything to draw.
@@ -354,10 +348,7 @@ export const BottomPanel = React.memo(function BottomPanel({
     rows on screen into a file named after the run.
   */
   const hydratedResult = agentArtifact?.surface === "results" ? agentArtifact.result : null;
-  const hydratedPlan = useMemo(
-    () => (agentArtifact?.surface === "explain" ? resolveExplainPlan(agentArtifact.explainPlan) : null),
-    [agentArtifact],
-  );
+  const hydratedPlan = agentArtifact?.surface === "explain" ? agentArtifact.explainPlan : null;
   /*
     The run's own rows, drawn as the run said to draw them. `DataCharts` validates the
     specification against the result it was actually given and falls back to its own
@@ -716,7 +707,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingConfig={maskingConfig}
               />
             ) : mode === "schemadiff" ? (
-              <SchemaDiff schema={schema} connection={activeConnection} />
+              <SchemaDiff schema={schema} connection={activeConnection} onOpenInEditor={onOpenMigrationInEditor} />
             ) : mode === "dashboard" ? (
               <ChartDashboard
                 result={result}
@@ -815,8 +806,8 @@ export const BottomPanel = React.memo(function BottomPanel({
                   which is the only thing a reader has when a query is refused, was effectively
                   unreadable. `--studio-danger` is the foreground red the rest of the product uses
                   for the same job (#ff6467 in dark, 6.85:1 here; #9f0712 in light). Measured in a
-                  browser on an OPC UA refusal, which is the engine whose request shape is stated
-                  nowhere else.
+                  browser on a refusal from an engine whose request shape is stated nowhere
+                  else.
                 */}
                 <TriangleAlert aria-hidden="true" strokeWidth={1.5} className="mb-2 h-8 w-8 text-danger opacity-50" />
                 <p className="text-xs font-medium text-danger">The query failed.</p>

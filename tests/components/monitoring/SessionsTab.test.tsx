@@ -7,10 +7,7 @@ import React from "react";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
 import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import { CassandraProvider } from "@/lib/db/providers/sql/cassandra/index";
-import { DruidProvider } from "@/lib/db/providers/sql/druid/index";
-import { SNOWFLAKE_MONITORING_LABELS } from "@/lib/db/providers/sql/snowflake/monitoring";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
 mock.module("@/components/ui/tooltip", () => ({
@@ -20,17 +17,11 @@ mock.module("@/components/ui/tooltip", () => ({
   TooltipContent: ({ children }: { children: React.ReactNode }) => React.createElement("div", {}, children),
 }));
 
-// Each engine's own declaration, read from the provider or, for a planted package engine, composed from its record as
-// provider-meta answers it, rather than written here (#1424).
-const config = { name: "t", host: "localhost", port: 1, database: "app", createdAt: new Date(0) };
-const postgresCaps = new PostgresProvider({ ...config, id: "pg", type: "postgres" }).getCapabilities();
+// Each engine's own declaration, composed from its package's record as provider-meta answers it, rather than written
+// here (#1424): PostgreSQL's served record and a planted package engine's.
+const postgresCaps = publishedEngine("postgres").capabilities;
 const enginesWithoutKill: [string, ProviderCapabilities][] = [
   ["A planted package engine", packageEngineCapabilities(PLANTED_CAPABILITY_ENGINES.plain)],
-  [
-    "Cassandra",
-    new CassandraProvider({ ...config, id: "cassandra", type: "cassandra", localDataCenter: "dc1" }).getCapabilities(),
-  ],
-  ["Druid", new DruidProvider({ ...config, id: "druid", type: "druid" }).getCapabilities()],
 ];
 
 function makeData(): MonitoringData {
@@ -326,10 +317,10 @@ describe("a refused activeSessions read", () => {
 });
 
 // #D48. "No active sessions found." reads as "no session is open right now", which
-// misleads on an engine whose offered list is something else: Snowflake lists running
+// misleads on an engine whose offered list is something else, such as one that lists running
 // statements. Both branches are pinned so the fallback cannot quietly become the only path again.
 describe("an engine whose session list is something else says so in its own words", () => {
-  const SNOWFLAKE = SNOWFLAKE_MONITORING_LABELS.sessionsEmptyState;
+  const DECLARED = `No statement is running (${crypto.randomUUID()}).`;
 
   afterEach(() => {
     cleanup();
@@ -342,11 +333,11 @@ describe("an engine whose session list is something else says so in its own word
         data={data}
         loading={false}
         onKillSession={mock(async () => true)}
-        labels={{ sessionsEmptyState: SNOWFLAKE } as ProviderLabels}
+        labels={{ sessionsEmptyState: DECLARED } as ProviderLabels}
       />,
     );
 
-    expect(queryByText(SNOWFLAKE)).not.toBeNull();
+    expect(queryByText(DECLARED)).not.toBeNull();
     expect(queryByText("No active sessions found.")).toBeNull();
   });
 
@@ -373,12 +364,12 @@ describe("an engine whose session list is something else says so in its own word
         }
         loading={false}
         onKillSession={mock(async () => true)}
-        labels={{ sessionsEmptyState: SNOWFLAKE } as ProviderLabels}
+        labels={{ sessionsEmptyState: DECLARED } as ProviderLabels}
       />,
     );
 
     expect(getByTestId("panel-unavailable-message").textContent).toBe("permission denied");
-    expect(queryByText(SNOWFLAKE)).toBeNull();
+    expect(queryByText(DECLARED)).toBeNull();
   });
 });
 

@@ -67,7 +67,7 @@ describe("parsePositiveInt", () => {
   });
 });
 
-describe("consumeRateLimit", () => {
+describe("control 1.2: consumeRateLimit", () => {
   test("allows exactly the configured budget and rejects the next request", () => {
     process.env.RATE_LIMIT_AI_MAX = "3";
 
@@ -182,7 +182,7 @@ describe("peekRateLimit", () => {
   });
 });
 
-describe("passkey_client", () => {
+describe("control 1.2: passkey_client", () => {
   test("passkey_client is its own budget", () => {
     delete process.env.RATE_LIMIT_PASSKEY_MAX;
     delete process.env.RATE_LIMIT_PASSKEY_WINDOW_SEC;

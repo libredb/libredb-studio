@@ -2,28 +2,19 @@
  * The whole investigation arc of the agent's end-to-end suites (#329 T14): what drives one scripted investigation
  * against an engine that answers, and the assertions every arc is held to.
  *
- * The core suite (tests/isolated/agent-investigation-e2e.test.ts) drives it on PostgreSQL's real provider and on a
- * provider package's SQL engine. Both arcs share this module rather than a copy so that every engine's arc is asserted
- * by the same `expectTheWholeArc`; a test file cannot import another test file, since its top level would run with it.
+ * The core suite (tests/isolated/agent-investigation-e2e.test.ts) drives it on provider packages' SQL engines. Every
+ * arc shares this module rather than a copy so that every engine's arc is asserted by the same `expectTheWholeArc`; a
+ * test file cannot import another test file, since its top level would run with it.
  *
- * A fixture states how its run reaches the database, and there is no default:
+ * A fixture states the engine its run reaches: the run reaches a provider package's engine through its read-only
+ * metadata and statement sessions (`readOnlyMetadataSession`, `readOnlyStatementSession` in
+ * src/lib/api/editor-provider.ts) for the actor's role.
  *
- *  - **legacy**: the provider is acquired through the production seam, `acquireExecutionProfileProvider`
- *    (src/lib/db/factory.ts), under the agent read-only profile, and the run opens no package session
- *    (`LEGACY_RUN_SESSIONS`);
- *  - **package**: the run reaches a provider package's engine through its read-only metadata and statement sessions
- *    (`readOnlyMetadataSession`, `readOnlyStatementSession` in src/lib/api/editor-provider.ts) for the actor's role, and
- *    an acquisition is a test defect, refused by name.
- *
- * Nothing here registers a `mock.module`: the core suite mocks `pg` process-wide, and this module must not add to what
- * a file importing it shares its process with.
+ * Nothing here registers a `mock.module`: a module mock is process-wide, and this module must not add to what a file
+ * importing it shares its process with.
  */
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { expect } from "bun:test";
-import { createLocalWorld } from "@workflow/world-local";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import type { AgentEngineCapabilities, AgentEngineLabels } from "@/lib/agent/engine-view";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -36,21 +27,14 @@ import { AgentRunStore } from "@/lib/agent/run-store";
 import type { AgentEngineSessions } from "@/lib/agent/tools";
 import type { AgentRunActor, AgentRunEvent } from "@/lib/agent/types";
 import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
-import { editorExecutionContext } from "@/lib/api/execution-context";
-import { acquireExecutionProfileProvider, type ExecutionProfile } from "@/lib/db/factory";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import {
-  type EngineConnection,
-  type EngineRecord,
-  legacyConnection,
-  servedEngineRecord,
-} from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { QueryResult } from "@/lib/types";
-import { LEGACY_RUN_SESSIONS } from "../../helpers/agent-engine-sessions";
 import { chatToolCallStream, type FetchDouble } from "./agent-transport";
+import { ledgerFolder, localWorldAt } from "../../helpers/local-world";
 
 // An admin, because an engine that opens a host file opens it only for a trusted requester (#1523), and an arc on such
 // an engine opens on an inline connection; the other arcs read no file-access posture, so the role changes nothing there.
@@ -119,22 +103,8 @@ const REPORT_CLAIM = "Paid is the dominant order status.";
 
 // ─── one process's view of a run ────────────────────────────────────────────
 
-const tempDirs: string[] = [];
-
-/** A fresh temporary directory, removed by `removeTempDirs`. */
-export function freshTempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
-
-/** Removes every directory `freshTempDir` made since the last call; a file calls it after each case. */
-export function removeTempDirs(): void {
-  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
-}
-
 /** How a fixture's run reaches the database; see the module's docblock. */
-type ArcArm = { readonly kind: "legacy" } | { readonly kind: "package"; readonly engine: EngineRecord };
+type ArcArm = { readonly kind: "package"; readonly engine: EngineRecord };
 
 export interface Fixture {
   readonly connection: EngineConnection;
@@ -149,15 +119,11 @@ export interface Fixture {
 
 interface Arc {
   readonly runId: string;
-  /** The arm the fixture stated, which decides how `expectTheWholeArc` reads `profiles`. */
-  readonly arm: ArcArm["kind"];
   readonly status: string;
   readonly stopReason: string;
   readonly turns: number;
   readonly events: readonly AgentRunEvent[];
   readonly transcripts: readonly string[];
-  /** The execution profile every acquisition asked the factory for. */
-  readonly profiles: readonly ExecutionProfile[];
   /** The id the model cited, read out of the transcript as a model would have to. */
   readonly citedCorrelationId: string;
   /**
@@ -184,19 +150,19 @@ function packageSessions(connection: EngineConnection, engine: EngineRecord): Ag
 /**
  * Drives the whole arc once, against whichever engine the fixture opens.
  *
- * The ledger is a real `@workflow/world-local` over a real temporary directory; the
- * budget tracker, artifact store, deadline and repair ledger are this drive's own, as
+ * The ledger is a real `@workflow/world-local` over a real temporary directory from
+ * tests/helpers/local-world.ts, which the caller's `releaseLedgerFolders` closes and
+ * removes; the budget tracker, artifact store, deadline and repair ledger are this drive's own, as
  * they are in production.
  */
 export async function driveArc(fixture: Fixture): Promise<Arc> {
   const store = new AgentRunStore({
-    world: createLocalWorld({ dataDir: freshTempDir("agent-e2e-ledger-"), recoverActiveRuns: false }),
+    world: localWorldAt(ledgerFolder("agent-e2e-ledger-")),
   });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 32 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });
 
-  const profiles: ExecutionProfile[] = [];
   const arm = fixture.arm;
   const resources: AgentToolResources = {
     connection: fixture.connection,
@@ -208,23 +174,7 @@ export async function driveArc(fixture: Fixture): Promise<Arc> {
     artifacts,
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs, Date.now),
     repairs: new AgentRepairLedger(),
-    sessions: arm.kind === "legacy" ? LEGACY_RUN_SESSIONS : packageSessions(fixture.connection, arm.engine),
-    // The production seam, not a stand-in: this is what opens the provider under the
-    // read-only profile, so the run really is bounded by the profile's own controls.
-    acquireProvider: async (connection, profile) => {
-      profiles.push(profile);
-      if (arm.kind === "package") {
-        throw new Error(
-          `a provider package engine's run acquires no provider, yet ${profile} was asked: a test defect`,
-        );
-      }
-      return acquireExecutionProfileProvider(
-        legacyConnection(servedEngineRecord(connection.type), connection),
-        profile,
-        {},
-        editorExecutionContext(ACTOR, connection),
-      );
-    },
+    sessions: packageSessions(fixture.connection, arm.engine),
   };
 
   const run = await service.start({
@@ -275,13 +225,11 @@ export async function driveArc(fixture: Fixture): Promise<Arc> {
 
   return {
     runId: result.runId,
-    arm: arm.kind,
     status: result.status,
     stopReason: result.stopReason,
     turns: result.turns,
     events: view.record.events,
     transcripts: script.turns.map((turn) => turn.transcript),
-    profiles,
     citedCorrelationId,
     storedAtReport,
     stillStoredAfterRun: artifacts.get(citedCorrelationId, Date.now()) !== undefined,
@@ -358,7 +306,9 @@ const asTranscribed = (text: string): string => JSON.stringify(text).slice(1, -1
 
 /** The correlation id a completion recorded, or a sentinel that cannot match one. */
 function referenceOf(event: AgentRunEvent | undefined): string {
-  return event !== undefined && "artifact" in event ? event.artifact.correlationId : "(no artifact)";
+  return event !== undefined && "artifact" in event && event.artifact !== undefined
+    ? event.artifact.correlationId
+    : "(no artifact)";
 }
 
 export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {
@@ -366,17 +316,6 @@ export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {
   expect(arc.stopReason).toBe("report-composed");
   expect(arc.turns).toBe(4);
   expect(kindsOf(arc.events)).toEqual(ARC_LEDGER);
-
-  if (arc.arm === "legacy") {
-    // Every acquisition went through the profile seam, and asked for the read-only
-    // profile: the whole run's database access was under it.
-    expect(arc.profiles.length).toBeGreaterThan(0);
-    expect([...new Set(arc.profiles)]).toEqual(["agent-read-only"]);
-  } else {
-    // A provider package's engine is reached through its read-only sessions alone: the
-    // acquirer was never asked for a provider.
-    expect(arc.profiles).toEqual([]);
-  }
 
   // The grounding capture, and what it says each entry IS. Round 2 took the object read
   // off this path to keep every statement inside the read-only envelope, and the kinds

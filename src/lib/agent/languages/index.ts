@@ -5,13 +5,14 @@
  * `tools.ts`, and only the run loop imports it. `tools.ts` reads the server facet alone, through `languageServerPack`
  * in `server.ts`, which returns the very object a pack here holds.
  *
- * The record holds every module language (`AgentModuleLanguageId`): SQL's pack, and every other module language's
- * composed from the generated indexes of its facets, whose rows `bun run engines:generate` writes from the declarations
- * and each language's own modules, so a module language's move edits nothing here; and then every language the
+ * The record holds every module language (`AgentModuleLanguageId`): SQL's pack; and then every language the
  * installed server catalog grants a served engine as data
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts), whole: the client facet the server reads
  * for it (`serverLanguageClientPack`) and the server facet `server.ts` holds, and an execution facet with no tool arm
- * and no evidence tool, since a declared language's variants offer the read and the report only. The record is
+ * and no evidence tool, since a declared language's variants offer the read, the report and, in a data analysis
+ * variant, present_answer, none of which is executed by a language's arm; a declared language's curated readings are
+ * executed by `./declared-execution.ts` (`declaredReadingTool`, re-exported here, the run loop's one entry to this
+ * tier), dispatched by the run loop from the run's own language, so its execution facet still holds no arm. The record is
  * composed after boot, on its first read, once per installed catalog, and every read refuses a read made while boot
  * has begun and not yet installed the catalog, or after a boot that ended by an error, with the accessor's named
  * errors. A language id the record does not hold can still arrive from a ledger, and reaching one is a named error
@@ -21,47 +22,23 @@ import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
 import { mergeDisjointMembers } from "../disjoint-merge";
 import type { DeclaredAgentLanguage } from "./declared-client";
+export { type DeclaredReadingTool, declaredReadingTool } from "./declared-execution";
 import { composeDeclaredLanguages } from "./declared-registry";
-import { LEGACY_LANGUAGE_CLIENT_PACKS } from "./engines/legacy-language-client-packs.generated";
-import { LEGACY_LANGUAGE_EXECUTIONS } from "./engines/legacy-language-executions.generated";
-import type { LegacyModuleLanguageId } from "./engines/legacy-language-families.generated";
-import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
-import type {
-  AgentEvidenceTool,
-  AgentLanguageExecutionPack,
-  AgentLanguagePack,
-  EvidenceToolName,
-  LanguageToolArms,
-} from "./pack";
-import { languageServerPack, serverLanguageClientPack } from "./server";
+import type { AgentLanguageExecutionPack, AgentLanguagePack, LanguageToolArms } from "./pack";
+import { languageServerPack, MODULE_SERVER_PACKS, serverLanguageClientPack } from "./server";
 import { SQL_PACK } from "./sql/index";
 
-/**
- * Each module language's execution facet: SQL's, and every other module language's from the generated execution facets
- * index, the shared one with no tool where the language has no `execution.ts`.
- */
+/** Each module language's execution facet: SQL's. */
 const MODULE_EXECUTIONS = Object.freeze({
   sql: SQL_PACK.execution,
-  ...LEGACY_LANGUAGE_EXECUTIONS,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageExecutionPack>);
 
 /**
- * Each module language's whole pack: SQL's, and every other module language's composed from the generated indexes of
- * its client, server and execution facets, so each facet is the very object its tier's accessor returns.
+ * Each module language's whole pack: SQL's, each facet the very object its tier's accessor returns, its server facet
+ * the registry's (`MODULE_SERVER_PACKS`), which adds the workflow lists its module leaves to its client variants.
  */
 const MODULE_PACKS: Readonly<Record<AgentModuleLanguageId, AgentLanguagePack>> = Object.freeze({
-  sql: SQL_PACK,
-  ...(Object.fromEntries(
-    (Object.keys(LEGACY_LANGUAGE_EXECUTIONS) as LegacyModuleLanguageId[]).map((id): [string, AgentLanguagePack] => [
-      id,
-      Object.freeze({
-        id,
-        client: LEGACY_LANGUAGE_CLIENT_PACKS[id],
-        server: LEGACY_LANGUAGE_SERVER_PACKS[id],
-        execution: LEGACY_LANGUAGE_EXECUTIONS[id],
-      }),
-    ]),
-  ) as Record<LegacyModuleLanguageId, AgentLanguagePack>),
+  sql: Object.freeze({ ...SQL_PACK, server: MODULE_SERVER_PACKS.sql }),
 });
 
 /** The packs of one installed catalog, and their tool arms by language. */
@@ -93,7 +70,7 @@ function servedPacks(): ServedPacks {
           id,
           client: serverLanguageClientPack(id),
           server: languageServerPack(id),
-          execution: Object.freeze({ arms: Object.freeze({}), evidenceTools: Object.freeze({}) }),
+          execution: Object.freeze({ arms: Object.freeze({}) }),
         }),
       ]),
     );
@@ -137,18 +114,7 @@ export function languageToolArms(): Readonly<Record<AgentStatementLanguageId, La
 
 /** The module languages' tool arms by language, the same objects their packs hold. */
 const MODULE_TOOL_ARMS = Object.freeze(
-  Object.fromEntries(Object.entries(MODULE_EXECUTIONS).map(([id, execution]) => [id, execution.arms])) as Record<
-    AgentModuleLanguageId,
-    LanguageToolArms
-  >,
-);
-
-/**
- * Every pack's evidence tools. Global by tool name, because the run loop dispatches a call by its name before it
- * reads the run's language, and a name two packs both hold fails at load.
- */
-export const AGENT_EVIDENCE_TOOLS: Readonly<Record<EvidenceToolName, AgentEvidenceTool>> = mergeDisjointMembers(
-  MODULE_EXECUTIONS,
-  "evidenceTools",
-  "AGENT_EVIDENCE_TOOLS",
+  Object.fromEntries(
+    Object.entries(MODULE_EXECUTIONS).map(([id, execution]): [string, LanguageToolArms] => [id, execution.arms]),
+  ) as Record<AgentModuleLanguageId, LanguageToolArms>,
 );

@@ -21,7 +21,7 @@ import { mockToastDefault, mockToastError, mockToastSuccess } from "../../../hel
 import { act } from "@testing-library/react";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../../../helpers/engine-catalog";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
-import type { DatabaseConnection, DatabaseType, QueryTab } from "@/lib/types";
+import type { DatabaseConnection, QueryTab } from "@/lib/types";
 
 /** Reaches every arm of the Oracle bound edit and the SQL Server datetime binding. */
 export const INLINE_EDITS: ReadonlyArray<readonly [declared: string | undefined, text: string]> = [
@@ -120,7 +120,7 @@ async function applyOne(
       : {
           id: "conn-1",
           name: "Test DB",
-          type: type as DatabaseType,
+          type: type,
           host: "localhost",
           port: 5432,
           database: "testdb",

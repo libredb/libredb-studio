@@ -17,8 +17,9 @@
  *    nothing else", and it is what makes a recorded inventory reusable. Folding an
  *    estimate into it would change the identity of a schema nobody changed, every
  *    time an `ANALYZE` ran, and a resumed run would re-read a catalog for nothing.
- *  - The snapshot is ALL-OR-NOTHING, because a half inventory that claims to be whole
- *    is worse than none. Statistics are the opposite: absence is the normal case
+ *  - The snapshot never claims to be whole when it is not: a part it could not read is
+ *    recorded as not read, and a reading of nothing loses it, because a half inventory
+ *    that claims to be whole is worse than none. Statistics are the opposite: absence is the normal case
  *    (nobody has analysed that table yet), it is per-table, and it must be REPORTED
  *    rather than allowed to lose the inventory that was read successfully.
  *
@@ -26,7 +27,7 @@
  * standing defect class in this repository is claiming a precision you do not have:
  *
  *  1. Every number that reaches a model is labelled an estimate, and the two ways
- *     PostgreSQL spells "I do not know" — `reltuples` of -1 (never counted, PG14+)
+ *     one engine spells "I do not know" - `reltuples` of -1 (never counted, since its release 14)
  *     and `n_distinct` of 0 — become ABSENCE here rather than a number.
  *  2. A `n_distinct` ratio (negative, a fraction of the row count) is converted only
  *     where there is a row estimate to convert it against, and the result is labelled
@@ -41,7 +42,9 @@
  * where the inventory is a composed catalog read, and the operations profile where it
  * is the provider's own, or a provider package engine's read-only metadata session, so a
  * plan run on such an engine never asks for the read-only profile at all. There is no
- * second path to an engine here.
+ * second path to an engine here. Neither statement is sent on an engine Studio's review
+ * record does not list: the statistics read asks the record first, and the run is
+ * answered `ENGINE_NOT_REVIEWED`.
  */
 
 import type { AgentColumnEstimate, AgentTableEstimate } from "@libredb/provider-sdk/agent";
@@ -49,13 +52,14 @@ import { composeStatisticsAvailabilityProbe } from "./composed-sql";
 import { AgentComposedSqlError } from "./composed-sql-primitives";
 import { type AgentToolContext, readStatisticsForGrounding } from "./tools";
 import { addressableObjects } from "./inventory-objects";
-import { engineServerDialect } from "./languages/engines/server";
+import { engineServerDialect } from "./package-dialect";
 import { fenceUntrustedContent } from "./untrusted-content";
 import type { AgentInventory } from "./types";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
+import { StudioProfileRefusal } from "@/lib/db/errors";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 
-/** Why a run has no statistics. All four are states the run continues from. */
+/** Why a run has no statistics. All five are states the run continues from. */
 export type AgentStatisticsUnavailableCode =
   /**
    * No verified statistics composition for this engine. The run has no size estimates
@@ -65,14 +69,19 @@ export type AgentStatisticsUnavailableCode =
    * is true and `statisticsShown` is false.
    */
   | "DIALECT_HAS_NO_STATISTICS"
-  /** The engine holds no statistics at all yet: SQLite before its first `ANALYZE`. */
+  /** The engine holds no statistics at all yet: an embedded engine before its first `ANALYZE`. */
   | "STATISTICS_NEVER_COLLECTED"
   /** A read did not complete: refused, denied, out of budget, or a database error. */
   | "STATISTICS_READ_REFUSED"
   /** The read completed but its rows are no longer in the run's artifact store. */
-  | "STATISTICS_RESULT_UNAVAILABLE";
+  | "STATISTICS_RESULT_UNAVAILABLE"
+  /**
+   * The engine is not on Studio's review record of the engines agent and MCP statements run on (its record's
+   * `agentExecution` grant), so the statistics read sent nothing (`readStatisticsForGrounding`).
+   */
+  | "ENGINE_NOT_REVIEWED";
 
-export type { AgentColumnEstimate, AgentTableEstimate } from "@libredb/provider-sdk/agent";
+export type { AgentTableEstimate } from "@libredb/provider-sdk/agent";
 
 export type AgentSchemaStatistics =
   | {
@@ -103,16 +112,15 @@ const unavailable = (reasonCode: AgentStatisticsUnavailableCode): AgentSchemaSta
 /**
  * Reads what this engine estimates about its own tables, through the audited path.
  *
- * The SQLite probe is not optional and is not decoration: `sqlite_stat1` does not
- * exist until an explicit `ANALYZE` has run, and SQLite resolves table names when it
+ * An embedded engine's probe is not optional and is not decoration: its statistics table does not
+ * exist until an explicit `ANALYZE` has run, and that engine resolves table names when it
  * PREPARES a statement, so the statistics read fails outright on a database nobody
  * has analysed. That failure is a fact about the database, not about the run, and
  * running the probe first is what lets it be reported as "no statistics" instead of
  * as a database error the model would try to repair.
  *
- * The cost is therefore ONE statement on PostgreSQL and SQL Server and TWO on SQLite
- * and libSQL, which probes the same way, out of the same per-run statement budget
- * every other read is drawn from.
+ * The cost is therefore ONE statement on an engine without the probe and TWO on an engine
+ * that probes, out of the same per-run statement budget every other read is drawn from.
  */
 export async function readSchemaStatistics(context: AgentToolContext): Promise<AgentSchemaStatistics> {
   const dialect = context.connection.type;
@@ -134,20 +142,29 @@ export async function readSchemaStatistics(context: AgentToolContext): Promise<A
 
   const nowMs = context.clock?.() ?? Date.now();
 
-  if (probe !== null) {
-    const outcome = await readStatisticsForGrounding(context, "availability");
+  try {
+    if (probe !== null) {
+      const outcome = await readStatisticsForGrounding(context, "availability");
+      if (outcome.kind !== "completed") return unavailable("STATISTICS_READ_REFUSED");
+      const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
+      if (artifact === undefined) return unavailable("STATISTICS_RESULT_UNAVAILABLE");
+      if (artifact.value.rows.length === 0) return unavailable("STATISTICS_NEVER_COLLECTED");
+    }
+
+    const outcome = await readStatisticsForGrounding(context, "estimates");
     if (outcome.kind !== "completed") return unavailable("STATISTICS_READ_REFUSED");
     const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
     if (artifact === undefined) return unavailable("STATISTICS_RESULT_UNAVAILABLE");
-    if (artifact.value.rows.length === 0) return unavailable("STATISTICS_NEVER_COLLECTED");
+
+    return { kind: "read", dialect, byTable: statistics.build(artifact.value.rows) };
+  } catch (error) {
+    // The review record decides which engines a statement is sent on (`assertStatementsReviewed`), and the statistics
+    // read asks it before either statement is sent. Anything else is not an answer about the engine.
+    if (error instanceof StudioProfileRefusal && error.reasonCode === "PROFILE_ENGINE_NOT_REVIEWED") {
+      return unavailable("ENGINE_NOT_REVIEWED");
+    }
+    throw error;
   }
-
-  const outcome = await readStatisticsForGrounding(context, "estimates");
-  if (outcome.kind !== "completed") return unavailable("STATISTICS_READ_REFUSED");
-  const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
-  if (artifact === undefined) return unavailable("STATISTICS_RESULT_UNAVAILABLE");
-
-  return { kind: "read", dialect, byTable: statistics.build(artifact.value.rows) };
 }
 
 // ============================================================================
@@ -190,6 +207,7 @@ const UNAVAILABLE_REASON: Readonly<Record<AgentStatisticsUnavailableCode, string
   STATISTICS_NEVER_COLLECTED: "this database has never been analysed, so the engine holds no statistics at all",
   STATISTICS_READ_REFUSED: "the statistics read did not complete",
   STATISTICS_RESULT_UNAVAILABLE: "the statistics were read but this run no longer holds their rows",
+  ENGINE_NOT_REVIEWED: "Studio has not reviewed this engine for agent statements, so no statistics read was sent to it",
 });
 
 const percent = (fraction: number): string => `${(fraction * 100).toFixed(1)}%`;
@@ -292,7 +310,7 @@ export function packSchemaStatistics(
     return "Estimated table statistics were read for this run, but its inventory carries no tables, so there is nothing to report them against.";
   }
 
-  // SQLite's per-column gap is not worth stating to a reader that is being shown no
+  // An engine's per-column gap is not worth stating to a reader that is being shown no
   // column either way: it would be the only sentence about columns in a context whose
   // point is that it carries none.
   const reading = engineServerDialect(statistics.dialect).statistics;

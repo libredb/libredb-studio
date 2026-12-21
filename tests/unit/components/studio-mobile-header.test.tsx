@@ -3,11 +3,14 @@ import React from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { EngineCatalogValue } from "@/hooks/use-client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
-import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
 
-/** The static markup of `ui` inside the bundled engine catalog, as Studio renders the header inside its catalog. */
+/**
+ * The static markup of `ui` inside the published engine catalog, which serves LibreDB from its provider package, as
+ * Studio renders the header inside its catalog.
+ */
 function renderToStaticMarkup(ui: React.ReactElement): string {
-  return renderMarkup(<EngineCatalogValue catalog={bundledClientCatalog()}>{ui}</EngineCatalogValue>);
+  return renderMarkup(<EngineCatalogValue catalog={publishedClientCatalog()}>{ui}</EngineCatalogValue>);
 }
 
 // =============================================================================
@@ -17,7 +20,7 @@ function renderToStaticMarkup(ui: React.ReactElement): string {
 const mockConnection: DatabaseConnection = {
   id: "conn-1",
   name: "Test PG",
-  type: "postgres",
+  type: "libredb",
   host: "localhost",
   port: 5432,
   database: "testdb",
@@ -28,8 +31,8 @@ const mockConnection: DatabaseConnection = {
 
 const mockConnection2: DatabaseConnection = {
   id: "conn-2",
-  name: "Test MySQL",
-  type: "mysql",
+  name: "Test Store",
+  type: "libredb",
   host: "localhost",
   port: 3306,
   database: "mydb",
@@ -282,7 +285,7 @@ describe("StudioMobileHeader", () => {
         activeConnection={mockConnection2}
       />,
     );
-    expect(html).toContain("Test MySQL");
+    expect(html).toContain("Test Store");
     expect(html).not.toContain("Select DB");
   });
 

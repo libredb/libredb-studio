@@ -199,8 +199,8 @@ describe("the Claude plugin mirror workflow", () => {
     expect(workflow.on.push?.paths).toEqual(expect.arrayContaining([`${folder}/**`, "LICENSE", WORKFLOW_PATH, called]));
   });
 
-  test("its token is named in docs/DISTRIBUTION.md", () => {
-    const row = readFileSync(join(ROOT, "docs/DISTRIBUTION.md"), "utf8")
+  test("its token is named in distribution/README.md", () => {
+    const row = readFileSync(join(ROOT, "distribution/README.md"), "utf8")
       .split("\n")
       .find((line) => line.startsWith("| `PLUGIN_MIRROR_TOKEN` |"));
     expect(row).toContain("`claude-plugin-mirror.yml`");

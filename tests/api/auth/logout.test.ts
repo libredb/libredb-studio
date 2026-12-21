@@ -28,13 +28,14 @@ mock.module("next/headers", () => ({
   headers: mock(async () => new Headers()),
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// oxlint-disable-next-line no-unused-vars
 const mockBuildLogoutUrl = mock(async (_returnTo: string, _idTokenHint?: string) => null as string | null);
 
 const mockGetPublicOrigin = mock((req: Request) => new URL(req.url).origin);
 
 mock.module("@/lib/oidc", () => ({
   buildLogoutUrl: mockBuildLogoutUrl,
+  readOidcPublicOrigin: () => undefined,
   getPublicOrigin: mockGetPublicOrigin,
   getOIDCConfig: mock(() => ({})),
   discoverProvider: mock(async () => ({})),
@@ -327,7 +328,7 @@ describe("POST /api/auth/logout (OIDC_LOGOUT_HINT)", () => {
 
 // A native client's session stands on the identity provider's access token (src/lib/oidc-bearer.ts). It holds no
 // Studio cookie and ends its provider session itself, so the route answers with neither a cookie nor an end-session URL.
-describe("POST /api/auth/logout (bearer access token)", () => {
+describe("control 1.11: POST /api/auth/logout (bearer access token)", () => {
   beforeEach(() => {
     cookieStore = createMockCookies();
     mockLogout.mockClear();

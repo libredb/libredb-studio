@@ -1,6 +1,6 @@
 /**
- * The packed library check (`bun run lib:load`, scripts/check-lib-load.mjs) and the library build's handling of
- * workspace packages (docs/TOOLCHAIN.md, "The packed library loads (`lib:load`)").
+ * The packed library check (`bun run lib:load`, scripts/check-lib-load.mjs) (docs/TOOLCHAIN.md, "The packed library
+ * loads (`lib:load`)").
  *
  * Every case that spawns a process passes an explicit timeout, and the case that plants a module looping forever
  * runs that module only in the child `node`, which the check bounds by its heap and its timeout.
@@ -20,7 +20,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { transformSync } from "esbuild";
-import ts from "typescript";
 import { parse } from "yaml";
 import {
   admissionFailures,
@@ -32,16 +31,8 @@ import {
   loadFailures,
   moduleSpecifiers,
   packageNameOf,
-  packPackage,
   undeclaredSpecifiers,
-  workspaceDependencyFailures,
 } from "../../scripts/check-lib-load.mjs";
-import {
-  providerPackageDirectories,
-  workspacePackageManifests,
-  workspacePackageNames,
-  workspacePackageSourcePaths,
-} from "../../scripts/workspace-packages.mjs";
 import { missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
@@ -82,7 +73,7 @@ describe("moduleSpecifiers", () => {
 
     expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({
       specifiers: ["static-import", "export-from", "side-effect", "dynamic-import", "require-call", "require-resolve"],
-      computed: 0,
+      computed: [],
     });
   });
 
@@ -105,13 +96,13 @@ describe("moduleSpecifiers", () => {
       "const quoted = \"import x from 'inside-string'\";",
     ].join("\n");
 
-    expect(moduleSpecifiers(text, "chunk.js")).toEqual({ specifiers: [], computed: 0 });
+    expect(moduleSpecifiers(text, "chunk.js")).toEqual({ specifiers: [], computed: [] });
   });
 
-  test("counts an import() and a require() whose argument is computed", () => {
-    const text = "const n = 'x';\nimport(n);\nrequire(n);\nrequire.resolve(`a${n}`);\n";
+  test("reports the text of each import() and require() argument that is computed, in source order", () => {
+    const text = "const n = 'x';\nimport(n);\nrequire(n);\nrequire.resolve(`a${n}`);\nimport();\n";
 
-    expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: 3 });
+    expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: ["n", "n", "`a${n}`", ""] });
   });
 
   test("reports a bare specifier and counts a computed import() in a module minified with names kept", () => {
@@ -127,10 +118,9 @@ describe("moduleSpecifiers", () => {
     const minified = transformSync(text, { format: "esm", minify: true, keepNames: true }).code;
 
     expect(minified.split("\n").filter((line) => line !== "")).toHaveLength(1);
-    expect(moduleSpecifiers(minified, "chunk.mjs")).toEqual({
-      specifiers: ["static-bare", "dynamic-bare"],
-      computed: 1,
-    });
+    const { specifiers, computed } = moduleSpecifiers(minified, "chunk.mjs");
+    expect(specifiers).toEqual(["static-bare", "dynamic-bare"]);
+    expect(computed).toHaveLength(1);
   });
 });
 
@@ -256,6 +246,67 @@ describe("undeclaredSpecifiers", () => {
     ]);
   });
 
+  describe("the provider installer's admission program", () => {
+    // dist/providers-admit.mjs (scripts/build-admit-module.mjs) imports each staged package's entry by its path, the
+    // provider loader's import(pathToFileURL(entry).href), which esbuild may rename with a numeric suffix.
+    const loaderImport = "export const load = (entry) => import(pathToFileURL2(entry).href);\n";
+
+    test("passes with its one computed import, the provider loader's import of an entry's file URL", () => {
+      const dist = distWith({ "providers-admit.mjs": `import "node:url";\n${loaderImport}` });
+
+      expect(undeclaredSpecifiers(dist, manifest)).toEqual({ files: 1, failures: [] });
+      expect(
+        undeclaredSpecifiers(
+          distWith({ "providers-admit.mjs": loaderImport.replace("pathToFileURL2", "pathToFileURL") }),
+          manifest,
+        ),
+      ).toEqual({ files: 1, failures: [] });
+    });
+
+    test("fails by name with any other count of computed imports", () => {
+      const two = distWith({
+        "providers-admit.mjs": `${loaderImport}export const again = (entry) => import(entry);\n`,
+      });
+      const none = distWith({ "providers-admit.mjs": 'export const load = () => import("node:fs");\n' });
+
+      expect(undeclaredSpecifiers(two, manifest).failures).toEqual([
+        "dist/providers-admit.mjs has 2 computed import() or require(), and the provider installer's admission program (scripts/build-admit-module.mjs) holds exactly 1, the provider loader's import(pathToFileURL(entry).href) of a staged package's entry.",
+      ]);
+      expect(undeclaredSpecifiers(none, manifest).failures).toEqual([
+        "dist/providers-admit.mjs has 0 computed import() or require(), and the provider installer's admission program (scripts/build-admit-module.mjs) holds exactly 1, the provider loader's import(pathToFileURL(entry).href) of a staged package's entry.",
+      ]);
+    });
+
+    test("fails by name when its one computed import loads anything but an entry's file URL", () => {
+      const dist = distWith({ "providers-admit.mjs": "export const load = (name) => import(name);\n" });
+
+      expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+        "dist/providers-admit.mjs's computed import() or require() loads name, and the provider installer's admission program (scripts/build-admit-module.mjs) loads only pathToFileURL(entry).href, the provider loader's import of a staged package's entry.",
+      ]);
+    });
+
+    test("the same computed import fails in any other file, the installer's and a nested providers-admit.mjs included", () => {
+      const dist = distWith({
+        "providers-install.mjs": loaderImport,
+        "other.mjs": loaderImport,
+        "bin/providers-admit.mjs": loaderImport,
+        "providers/@acme/provider-listed/1.0.0/providers-admit.mjs": loaderImport,
+      });
+
+      expect(undeclaredSpecifiers(dist, manifest).failures).toEqual(
+        [
+          "bin/providers-admit.mjs",
+          "other.mjs",
+          "providers-install.mjs",
+          "providers/@acme/provider-listed/1.0.0/providers-admit.mjs",
+        ].map(
+          (file) =>
+            `dist/${file} has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.`,
+        ),
+      );
+    });
+  });
+
   test("scans a file in a subdirectory and reads no source map or stylesheet", () => {
     const dist = distWith({
       "deep/chunk.js": 'require("undeclared-deep");\n',
@@ -267,100 +318,6 @@ describe("undeclaredSpecifiers", () => {
       files: 1,
       failures: [expect.stringContaining('dist/deep/chunk.js imports "undeclared-deep"')],
     });
-  });
-});
-
-describe("workspaceDependencyFailures", () => {
-  const planted = { directory: "packages/planted", manifest: { name: "@libredb/planted" } };
-
-  for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
-    test(`fails a packed manifest that names a workspace package under ${field}`, () => {
-      expect(workspaceDependencyFailures({ [field]: { "@libredb/planted": "0.0.0" } }, [planted], [])).toEqual([
-        expect.stringContaining(`the workspace package "@libredb/planted" under ${field}`),
-      ]);
-    });
-  }
-
-  test("passes a workspace package under devDependencies", () => {
-    expect(workspaceDependencyFailures({ devDependencies: { "@libredb/planted": "0.0.0" } }, [planted], [])).toEqual(
-      [],
-    );
-  });
-
-  test("fails a workspace package dependency the root does not declare, naming the package and the dependency", () => {
-    const driver = {
-      directory: "packages/planted",
-      manifest: { name: "@libredb/planted", dependencies: { "planted-driver": "1.0.0" } },
-    };
-
-    expect(workspaceDependencyFailures({ dependencies: {} }, [driver], [])).toEqual([
-      expect.stringMatching(/^packages\/planted depends on "planted-driver"/),
-    ]);
-  });
-
-  test("passes a workspace package dependency the root declares as a dependency or a peer", () => {
-    const driver = {
-      directory: "packages/planted",
-      manifest: {
-        name: "@libredb/planted",
-        dependencies: { "planted-driver": "1.0.0" },
-        peerDependencies: { react: "19.0.0" },
-      },
-    };
-
-    expect(
-      workspaceDependencyFailures(
-        { dependencies: { "planted-driver": "1.0.0" }, peerDependencies: { react: "*" } },
-        [driver],
-        [],
-      ),
-    ).toEqual([]);
-  });
-
-  test("passes a workspace package that depends on another workspace package", () => {
-    const sdk = { directory: "packages/sdk", manifest: { name: "@libredb/sdk" } };
-    const user = {
-      directory: "packages/user",
-      manifest: { name: "@libredb/user", dependencies: { "@libredb/sdk": "workspace:*" } },
-    };
-
-    expect(workspaceDependencyFailures({ dependencies: {} }, [sdk, user], [])).toEqual([]);
-  });
-
-  test("a provider package's dependencies need not be root dependencies, since the library bundles no provider package's source", () => {
-    const provider = {
-      directory: "packages/provider-acmelib",
-      manifest: { name: "@libredb/provider-acmelib", dependencies: { "acmelib-driver": "1.0.0" } },
-    };
-    const library = {
-      directory: "packages/planted",
-      manifest: { name: "@libredb/planted", dependencies: { "planted-driver": "1.0.0" } },
-    };
-
-    // The second rule passes over the provider package and still holds every other workspace package.
-    expect(workspaceDependencyFailures({ dependencies: {} }, [provider, library], [provider.directory])).toEqual([
-      expect.stringMatching(/^packages\/planted depends on "planted-driver"/),
-    ]);
-    // The first rule still holds a provider package: the packed manifest may not name it where a consumer installs.
-    expect(
-      workspaceDependencyFailures(
-        { dependencies: { "@libredb/provider-acmelib": "0.0.0" } },
-        [provider],
-        [provider.directory],
-      ),
-    ).toEqual([expect.stringContaining('the workspace package "@libredb/provider-acmelib" under dependencies')]);
-  });
-
-  test("the repository has no failure today", () => {
-    const manifest = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
-
-    expect(
-      workspaceDependencyFailures(
-        manifest,
-        workspacePackageManifests(REPOSITORY_ROOT),
-        providerPackageDirectories(REPOSITORY_ROOT),
-      ),
-    ).toEqual([]);
   });
 });
 
@@ -595,14 +552,15 @@ describe("the packed library's admission and opens", () => {
   /**
    * A consumer-shaped install of a planted library whose lock names `entries` and whose providers entries are `files`;
    * the listed package's manifest grants its engine a local file exactly when `opensLocalFile` is true, states
-   * `fieldRules` as its engine's connection field rules, and states `hostEndpoint` as its host endpoint where given.
+   * `fieldRules` as its engine's connection field rules and `hostEndpoint` as its host endpoint, each where given and
+   * left out where not, as a manifest leaves out an engine's field rules where it checks no field (#3252).
    */
   function plantedLibrary(
     entries: readonly (typeof LISTED)[],
     files: { esm: string; cjs: string },
     opensLocalFile = false,
-    fieldRules: readonly { field: string; required: string | null }[] = [],
-    hostEndpoint?: { schemes: readonly { scheme: string; defaultPort: number | null }[] },
+    fieldRules?: readonly { field: string; required?: string }[],
+    hostEndpoint?: { schemes: readonly { scheme: string; defaultPort?: number }[] },
   ): { root: string; packageDir: string; env: Record<string, string | undefined> } {
     const root = scratch("lib-load-admission-");
     expect(ancestorNodeModules(root, existsSync)).toBeNull();
@@ -615,7 +573,10 @@ describe("the packed library's admission and opens", () => {
         engines: [
           {
             id: "acmelisted",
-            connection: { fieldRules, ...(hostEndpoint === undefined ? {} : { hostEndpoint }) },
+            connection: {
+              ...(fieldRules === undefined ? {} : { fieldRules }),
+              ...(hostEndpoint === undefined ? {} : { hostEndpoint }),
+            },
             grants: { grants: { opensLocalFile } },
           },
         ],
@@ -712,6 +673,25 @@ describe("the packed library's admission and opens", () => {
     ]);
   });
 
+  test("a bundled host leaves a package's native addon external rather than refusing to bundle it", () => {
+    const planted = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`),
+      cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`),
+    });
+    // The package's loader requires its addon only when its driver is first used, as a napi-rs loader does.
+    write(planted.packageDir, {
+      "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs":
+        'export const loadDriver = () => import("./binding.cjs");\nexport default {};\n',
+      "dist/providers/@acme/provider-listed/1.0.0/dist/binding.cjs":
+        'module.exports = require("./addon.linux-x64-gnu.node");\n',
+      "dist/providers/@acme/provider-listed/1.0.0/dist/addon.linux-x64-gnu.node": "\u0000ELF",
+    });
+    expect(bundledHostFailures(planted.packageDir, planted.root, { env: planted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+  });
+
   /**
    * An engine that states a state directory writes beneath Studio's data directory on its first open, which is the
    * directory of `STORAGE_SQLITE_PATH` or of `./data/libredb-storage.db` under the working directory (src/lib/data-dir.ts).
@@ -797,10 +777,8 @@ describe("the packed library's admission and opens", () => {
       esm: providersEntry("esm", MATCHING, withAUser),
       cjs: providersEntry("cjs", MATCHING, withAUser),
     };
-    const rules = [
-      { field: "user", required: "Username is required. Nothing was sent." },
-      { field: "password", required: null },
-    ];
+    // The password's rule leaves its required sentence out, so a blank password passes it (#3252).
+    const rules = [{ field: "user", required: "Username is required. Nothing was sent." }, { field: "password" }];
     const required = plantedLibrary([LISTED], files, false, rules);
     expect(admissionFailures(required.packageDir, { env: required.env, timeoutMs: 60_000 })).toEqual({
       packages: 1,
@@ -811,14 +789,19 @@ describe("the packed library's admission and opens", () => {
       failures: [],
     });
 
-    // Without the requirement the engine is opened with no user, and the open check's refusal is not the package's.
-    const unrequired = plantedLibrary([LISTED], files, false, [{ field: "user", required: null }]);
-    expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: 60_000 })).toEqual({
-      packages: 0,
-      failures: ["esm", "cjs"].map((format) =>
-        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
-      ),
-    });
+    // Without the requirement the engine is opened with no user, and the open check's refusal is not the package's:
+    // a rule that leaves its required sentence out, and an engine that leaves its field rules out, require nothing.
+    for (const unrequired of [
+      plantedLibrary([LISTED], files, false, [{ field: "user" }]),
+      plantedLibrary([LISTED], files, false),
+    ]) {
+      expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: 60_000 })).toEqual({
+        packages: 0,
+        failures: ["esm", "cjs"].map((format) =>
+          answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+        ),
+      });
+    }
   });
 
   test("an engine whose packed manifest states a host endpoint is opened on an endpoint URL of its first scheme, so its connect reaches the package's own refusal", () => {
@@ -835,11 +818,8 @@ describe("the packed library's admission and opens", () => {
       esm: providersEntry("esm", MATCHING, onAnEndpoint),
       cjs: providersEntry("cjs", MATCHING, onAnEndpoint),
     };
-    const schemes = [
-      { scheme: "acme.tcp", defaultPort: 4840 },
-      { scheme: "acme.ssl", defaultPort: null },
-    ];
-    const stated = plantedLibrary([LISTED], files, false, [], { schemes });
+    const schemes = [{ scheme: "acme.tcp", defaultPort: 4840 }, { scheme: "acme.ssl" }];
+    const stated = plantedLibrary([LISTED], files, false, undefined, { schemes });
     expect(admissionFailures(stated.packageDir, { env: stated.env, timeoutMs: 60_000 })).toEqual({
       packages: 1,
       failures: [],
@@ -960,32 +940,6 @@ describe("the packed library's admission and opens", () => {
   });
 });
 
-describe("packing a planted workspace root", () => {
-  testIf(missingUnixTool("tar"), "names a workspace dependency the packed manifest writes as a plain version", () => {
-    const root = write(scratch("lib-load-pack-root-"), {
-      "package.json": JSON.stringify({
-        name: "planted-library",
-        version: "1.0.0",
-        workspaces: ["packages/*"],
-        files: ["dist"],
-        dependencies: { "@libredb/planted": "workspace:*" },
-      }),
-      "dist/index.mjs": "export {};\n",
-      "packages/planted/package.json": JSON.stringify({ name: "@libredb/planted", version: "0.0.0" }),
-    });
-    const temp = scratch("lib-load-pack-temp-");
-
-    const packed = packPackage(root, temp, resolveUnixTool("tar") as string);
-
-    expect(packed.packageDir).toBe(path.join(temp, "node_modules", "planted-library"));
-    expect(packed.manifest.dependencies).toEqual({ "@libredb/planted": "0.0.0" });
-    expect(existsSync(path.join(packed.packageDir, "dist", "index.mjs"))).toBe(true);
-    expect(workspaceDependencyFailures(packed.manifest, workspacePackageManifests(root), [])).toEqual([
-      expect.stringContaining('the workspace package "@libredb/planted" under dependencies'),
-    ]);
-  });
-});
-
 describe("the repository's lib:load wiring", () => {
   test("package.json runs the check as lib:load", () => {
     const manifest = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
@@ -1035,23 +989,10 @@ describe("the repository's lib:load wiring", () => {
     },
   );
 
-  test("tsup.config.ts bundles every workspace package, code and types", async () => {
-    const config = (await import("../../tsup.config")).default as {
-      noExternal?: (string | RegExp)[];
-      dts?: unknown;
-    };
-    const names = workspacePackageNames(REPOSITORY_ROOT);
+  test("tsup.config.ts bundles every .css import and nothing else by name", async () => {
+    const config = (await import("../../tsup.config")).default as { noExternal?: (string | RegExp)[] };
 
-    expect(config.noExternal?.filter((entry) => typeof entry === "string")).toEqual(names);
-    expect(config.noExternal?.filter((entry) => entry instanceof RegExp).map((entry) => entry.source)).toEqual([
-      "\\.css$",
-    ]);
-    const rootTsconfig = ts.readConfigFile(path.join(REPOSITORY_ROOT, "tsconfig.json"), ts.sys.readFile);
-    expect(config.dts).toEqual({
-      compilerOptions: {
-        paths: { ...rootTsconfig.config.compilerOptions.paths, ...workspacePackageSourcePaths(REPOSITORY_ROOT) },
-      },
-    });
+    expect(config.noExternal?.map((entry) => (entry instanceof RegExp ? entry.source : entry))).toEqual(["\\.css$"]);
   });
 });
 

@@ -65,13 +65,7 @@ import {
 import { DEFAULT_STATEMENT_LANGUAGE, statementFamilyOf } from "./languages/client";
 import { servedClientPacks } from "./languages/server";
 import type { AgentFetch } from "./provider-registry";
-import {
-  type AgentModel,
-  agentProviderOptions,
-  createAgentModel,
-  mapAgentModelError,
-  refusedEffortError,
-} from "./model-adapter";
+import { type AgentModel, agentProviderOptions, createAgentModel, mapAgentModelError } from "./model-adapter";
 
 export type AgentWorkflowClassificationOutcome = "classified" | "unclassified";
 
@@ -162,8 +156,7 @@ const classifySystems = new WeakMap<
  * and written in the union's order. Every fact is read from the server's registry composed from the installed catalog
  * (`servedClientPacks`), so a language only a provider package declares is classified in its own variants.
  *
- * @throws AgentManifestError when nothing is left to offer, before any model is called: every legacy engine opens at
- *         least one workflow in each mode (`tests/unit/lib/agent/agent-manifest.test.ts`), and the classify route asks
+ * @throws AgentManifestError when nothing is left to offer, before any model is called: the classify route asks
  *         only where one opens, so an empty set is a defect in the caller or the manifest rather than an answer.
  */
 function offeredWorkflows(
@@ -292,9 +285,6 @@ export async function classifyAgentWorkflow(
       maxRetries: 0,
       abortSignal: AbortSignal.any(signals),
     });
-    // Answered, but at an effort nobody configured; a failure like any other here, and logged.
-    const refused = refusedEffortError(result.warnings, agentModel);
-    if (refused !== undefined) throw refused;
     reply = result.text;
   } catch (error) {
     // Mapped into this repository's vocabulary for the log line only. Nothing is

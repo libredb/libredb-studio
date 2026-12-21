@@ -12,9 +12,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { engineServerDialect } from "@/lib/agent/languages/engines/server";
+import { engineServerDialect } from "@/lib/agent/package-dialect";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { servedClientPacks } from "@/lib/agent/languages/server";
@@ -28,9 +28,8 @@ import {
   servedClientCatalog,
 } from "@/lib/catalog/served-client-catalog";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { type ReviewedGrammarGrant, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { EXTERNAL_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
@@ -40,13 +39,12 @@ import {
   servedEngines,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   admittedFor,
   admittedManifest,
   type EditableEngine,
+  manifestGrants,
   packageRow,
   plantedPresentation,
   presenting,
@@ -57,10 +55,7 @@ import {
 } from "../../../helpers/package-catalog";
 import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
-import { censusOf } from "../../../helpers/engine-census";
-import { legacyRegisterEngines } from "../../../helpers/legacy-register";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
-import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+import { publishedPackagesAdmitted, publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
 /** The showcase order the distribution states. */
 const SHOWCASE_ORDER = readShowcaseOrder(
@@ -69,12 +64,16 @@ const SHOWCASE_ORDER = readShowcaseOrder(
 
 /** The grants of an engine the browser reads, each Studio's grant from the engine's record. */
 const CLIENT_GRANT_KEYS = [
+  "agentCredential",
+  "agentCredentialRequired",
   "agentExecution",
   "agentReadings",
   "confirmExemptForms",
   "connectionFieldClasses",
   "decidesAlone",
+  "exposable",
   "maskingExemptColumns",
+  "readRootsRequired",
   "readsSqlText",
   "reviewedGrammar",
   "sshTunnel",
@@ -86,15 +85,29 @@ afterEach(() => {
   forgetServerCatalog();
 });
 
+/**
+ * The reviewed grammar grant of `engine` flipped: none where its row reviewed its grammar, and its own statement grammar
+ * granted as reviewed where none did.
+ *
+ * @throws {Error} Naming the engine, for an engine whose grammar no row reviewed that states no grammar to grant.
+ */
+function flippedReview(engine: EngineRecord): ReviewedGrammarGrant {
+  if (engine.grants.reviewedGrammar) return { reviewedGrammar: false, reviewedStatementGrammar: null };
+  if (engine.statementGrammar === null) throw new Error(`${engine.id} states no grammar to grant as reviewed`);
+  return { reviewedGrammar: true, reviewedStatementGrammar: engine.statementGrammar };
+}
+
 describe("served client catalog", () => {
   test("the client catalog of a crafted catalog takes each record's client facts by reference and its grants member by member", () => {
-    const [first] = LEGACY_ENGINES.keys();
-    if (first === undefined) throw new Error("the legacy adapter serves no engine");
+    // The published packages, beside a refused one; the crafted record is the first published engine's.
+    const published = publishedPackagesAdmitted();
     const composed = composeServerCatalog(
-      [],
+      published.admitted,
       [{ name: "acme-gone", version: "1.0.0", engines: ["acmecatgone"], code: "PROVIDER_LOAD_FAILED" }],
-      STUDIO_GRANT_REGISTER,
+      STUDIO_GRANT_REGISTER.withPackageRows(published.rows),
     );
+    const [first] = composed.engines.keys();
+    if (first === undefined) throw new Error("the published catalog serves no engine");
     // A record whose grants differ from its row's: the client catalog reads the record, never Studio's tables.
     const crafted = withEngineRecord(composed, first, (engine) => ({
       ...engine,
@@ -105,7 +118,7 @@ describe("served client catalog", () => {
         agentExecution: !engine.grants.agentExecution,
         decidesAlone: !engine.grants.decidesAlone,
         readsSqlText: !engine.grants.readsSqlText,
-        reviewedGrammar: !engine.grants.reviewedGrammar,
+        ...flippedReview(engine),
         confirmExemptForms: Object.freeze([Object.freeze(["ACMECRAFTED", "FORM"])]),
       }),
     }));
@@ -218,24 +231,29 @@ describe("served client catalog", () => {
     expect(declared.length).toBeGreaterThan(0);
     for (const engine of catalog.engines) {
       const granted = engine.grants.statementLanguage;
-      // The rail carries the plan words too where the language states its own, as MQTT's mqttread does.
+      // The rail carries the plan words too where the language states its own, as MQTT's mqttread does, and the words
+      // of its curated readings where it states one, as Kubernetes' kubectl does.
       const posture = packs[granted as string]?.posture;
       const plan = posture?.plan?.();
+      const readings = packs[granted as string]?.readingWords;
       const expected = declared.includes(engine)
         ? {
             reads: posture?.reads(bounds),
             ...(plan === undefined ? {} : { plan: { qualifier: plan.qualifier, title: plan.title, body: plan.body } }),
+            ...(readings === undefined ? {} : { readings }),
           }
         : null;
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expected as never]);
     }
+    // Vacuity: the published set holds an engine whose language states curated readings.
+    expect(declared.some(({ agentRail }) => agentRail?.readings !== undefined)).toBe(true);
   });
 
   test("the client catalog is composed once per installed catalog, and a read while boot composes it or after a boot that did not finish is refused by name", () => {
-    // Nothing installed: the legacy records alone, composed once.
+    // Nothing installed: no engine, composed once.
     const bundled = servedClientCatalog();
     expect(servedClientCatalog()).toBe(bundled);
-    expect(bundled.catalog.engines.map(({ id }) => id)).toEqual([...LEGACY_ENGINES.keys()]);
+    expect(bundled.catalog.engines.map(({ id }) => id)).toEqual([]);
     expect(bundled.catalog.unavailable).toEqual([]);
     expect(bundled.text).toBe(canonicalJsonText(bundled.catalog, "client catalog"));
     expect(bundled.etag).toBe(`"${createHash("sha256").update(bundled.text).digest("hex")}"`);
@@ -249,7 +267,7 @@ describe("served client catalog", () => {
     const installed = servedClientCatalog();
     expect(installed).not.toBe(bundled);
     expect(servedClientCatalog()).toBe(installed);
-    expect(installed.catalog.engines.map(({ id }) => id)).toEqual([...LEGACY_ENGINES.keys(), "acmecatonce"]);
+    expect(installed.catalog.engines.map(({ id }) => id)).toEqual(["acmecatonce"]);
     expect(installed.etag).not.toBe(bundled.etag);
     const installedFacts = loginCatalogFacts();
     expect(installedFacts).not.toBe(bundledFacts);
@@ -290,9 +308,9 @@ describe("served client catalog", () => {
     const unreviewedManifest = admittedManifest("acmecatformsnorow", withForm);
     const silentManifest = admittedManifest("acmecatnosqltext", (engine) => {
       const members = engine as Record<string, unknown>;
-      members.sqlText = null;
-      members.sqlWriting = null;
-      members.migrationDdl = null;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
     });
     const sqlText = reviewedManifest.engines[0]?.sqlText;
     if (sqlText === null || sqlText === undefined) throw new Error("the fixture manifest states no SQL text");
@@ -306,7 +324,7 @@ describe("served client catalog", () => {
           confirmExemptForms: Object.freeze([form]),
         }),
       ],
-      LEGACY_ENGINE_IDS,
+      [],
     );
     installServerCatalog(composeServerCatalog([reviewed, unreviewed, silent], [], register));
     const { catalog } = servedClientCatalog();
@@ -321,16 +339,6 @@ describe("served client catalog", () => {
       return record;
     };
 
-    // Every bundled engine: its record's SQL text, read under its declared explain value.
-    for (const id of LEGACY_ENGINES.keys()) {
-      const entry = entryOf(id);
-      expect([id, entry.sqlText?.declared === recordOf(id).sqlText, entry.sqlText?.explainReading]).toEqual([
-        id,
-        true,
-        "declared",
-      ]);
-      expect([id, entry.grants.confirmExemptForms]).toEqual([id, recordOf(id).grants.confirmExemptForms]);
-    }
     expect(catalog.engines.some(({ grants }) => grants.confirmExemptForms.length > 0)).toBe(true);
 
     // Reviewed: served with both explain values, its exempt forms as granted, exactly these members.
@@ -362,7 +370,10 @@ describe("served client catalog", () => {
       const { grants } = packageRow({ name: "acme-cat-granted", version: "1.0.0", digest: "" }, "acmecatgranted", {
         agentExecution: true,
       });
-      (engine as Record<string, unknown>).grants = { grants, reasons: { agentExecution: marker } };
+      (engine as Record<string, unknown>).grants = {
+        grants: manifestGrants(grants),
+        reasons: { agentExecution: marker },
+      };
     });
     const pkg = admittedFor("acme-cat-granted", manifest);
     const register = STUDIO_GRANT_REGISTER.withPackageRows(manifestGrantRows(pkg, manifest));
@@ -373,12 +384,9 @@ describe("served client catalog", () => {
     expect(entry?.grants.agentExecution).toBe(true);
     expect(Object.keys(entry?.grants ?? {}).sort()).toEqual(CLIENT_GRANT_KEYS);
     const text = JSON.stringify(catalog);
-    // A migration DDL's reasons are its declared refusal sentences, served with it; no other member is a reasons list.
-    const unserved = structuredClone(catalog);
-    for (const engine of unserved.engines) delete (engine.client as { migrationDdl?: unknown }).migrationDdl;
-    const withoutMigrationDdl = JSON.stringify(unserved);
+    // No member of the served catalog is a reasons list, the migration DDL's included.
     expect(text.includes('"migrationDdl"')).toBe(true);
-    expect([text.includes(marker), withoutMigrationDdl.includes('"reasons"')]).toEqual([false, false]);
+    expect([text.includes(marker), text.includes('"reasons"')]).toEqual([false, false]);
   });
 
   test("the client catalog serves each declared field's granted class beside the engine's other grants", () => {
@@ -412,35 +420,31 @@ describe("served client catalog", () => {
       { field: "ungrantedNote", class: "secret" },
       { field: "tenantPhrase", class: "secret" },
     ]);
-    // Each legacy engine's fields its declaration declares for itself, granted by its register row at the classes its
-    // census states; no other bundled engine declares a field.
-    const legacy = new Set<string>(legacyEngineIds());
+    // No other engine of the catalog declares a field.
     for (const engine of read.engines.filter(({ id }) => id !== "acmecatfields")) {
-      const bundled = legacy.has(engine.id)
-        ? censusOf(engine.id).declaredFields.map(({ field, class: fieldClass }) => ({ field, class: fieldClass }))
-        : [];
-      expect<unknown>([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, bundled]);
+      expect<unknown>([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, []]);
     }
   });
 
   test("the login facts count the served engines agent mode executes on and the external engines, a package's included", () => {
     const bundled = loginCatalogFacts();
-    // The parity oracle while the bundled lists exist: the served records count what the lists count.
     expect(bundled).toEqual({
-      databaseEngines: EXTERNAL_DATABASE_TYPES.length,
-      agentExecutionEngines: legacyRegisterEngines("agentExecution").length,
-      wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+      databaseEngines: 0,
+      agentExecutionEngines: 0,
+      wireCompatibleNames: [],
       showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),
     });
-    expect(bundled.databaseEngines).toBeGreaterThan(0);
-    expect(bundled.agentExecutionEngines).toBeGreaterThan(0);
+    // No bundled engine is left since LibreDB's move into its provider package, the last legacy engine's; the package
+    // engine below is counted on top of none (backlog PP398).
+    expect(bundled.databaseEngines).toBe(0);
+    expect(bundled.agentExecutionEngines).toBe(0);
     expect(Object.isFrozen(bundled)).toBe(true);
     expect(Object.isFrozen(bundled.wireCompatibleNames)).toBe(true);
 
     // A package's external engine whose row grants agent execution counts in both.
     const pkg = admittedFor("acme-cat-login", admittedManifest("acmecatlogin"));
     expect(pkg.manifest.engines[0]?.location).toBe("external");
-    const register = parseGrantRegister([packageRow(pkg, "acmecatlogin", { agentExecution: true })], LEGACY_ENGINE_IDS);
+    const register = parseGrantRegister([packageRow(pkg, "acmecatlogin", { agentExecution: true })], []);
     installServerCatalog(composeServerCatalog([pkg], [], register));
     expect(loginCatalogFacts()).toEqual({
       databaseEngines: bundled.databaseEngines + 1,
@@ -468,11 +472,20 @@ describe("served client catalog", () => {
 
     expect(presentationOf("acmecatpres")).toEqual(presentation);
     expect(presentationOf("acmecatbare")).toBeNull();
-    for (const id of LEGACY_ENGINE_IDS) expect([id, presentationOf(id)]).toEqual([id, null]);
   });
 
-  test("the login facts name the bundled relatives, then each served engine's declared relatives in catalog order", () => {
-    const bundledNames = WIRE_COMPATIBLE_ENGINES.map(({ name }) => name);
+  test("the page's catalog serves the standard word as the engine's SQL writing", () => {
+    const standard = admittedManifest("acmecatstandard", (engine) => {
+      (engine as Record<string, unknown>).sqlWriting = "standard";
+    });
+    installServerCatalog(composeServerCatalog([admittedFor("acme-cat-standard", standard)], [], STUDIO_GRANT_REGISTER));
+    // The body GET /api/engines answers, parsed as the browser parses it.
+    const served = JSON.parse(servedClientCatalog().text) as ReturnType<typeof servedClientCatalog>["catalog"];
+
+    expect(served.engines.find((engine) => engine.id === "acmecatstandard")?.client.sqlWriting).toBe("standard");
+  });
+
+  test("the login facts name each served engine's declared relatives in catalog order", () => {
     const relativeOf = (id: string, product: string) =>
       admittedFor(
         `acme-cat-${id}`,
@@ -492,7 +505,7 @@ describe("served client catalog", () => {
       ),
     );
     const facts = loginCatalogFacts();
-    expect(facts.wireCompatibleNames).toEqual([...bundledNames, "Acme Relative One", "Acme Relative Two"]);
+    expect(facts.wireCompatibleNames).toEqual(["Acme Relative One", "Acme Relative Two"]);
     expect(Object.isFrozen(facts.wireCompatibleNames)).toBe(true);
   });
 });

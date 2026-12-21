@@ -37,8 +37,8 @@ export function generatedFieldNames(fields: readonly string[]): ReadonlySet<stri
  * says that something was reported. `0` is a legal code, so absence is tested as
  * absence rather than as falsiness.
  *
- * A reported severity leads the line the way `psql` prints it (`NOTICE: ...`), because a
- * PostgreSQL-wire server sends notices and warnings through the same channel (#1401).
+ * A reported severity leads the line the way a command-line client prints it (`NOTICE: ...`),
+ * because a server of that wire protocol sends notices and warnings through the same channel (#1401).
  */
 export function describeWarning(warning: QueryWarning): string {
   const text = warning.message

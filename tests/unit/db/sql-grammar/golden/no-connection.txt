@@ -1,6 +1,5 @@
-resolveSqlGrammar(undefined) => {"hash":"comment-unless-operator","bracket":"quoted-identifier","blockComment":"flat","alternateQuoting":false,"doubleSlashComment":false,"backslashAlwaysEscapes":false,"script":{"blocks":"none","separatorLine":null,"unit":"statement"},"trailingLimitClauses":[]}
-readsSqlText(undefined) => true
-hashRunIsAmbiguous(resolveSqlGrammar(undefined)) => true
+resolveSqlGrammar() => {"hash":"comment-unless-operator","bracket":"quoted-identifier","blockComment":"flat","alternateQuoting":false,"doubleSlashComment":false,"backslashAlwaysEscapes":false,"script":{"blocks":"none","separatorLine":null,"unit":"statement"},"trailingLimitClauses":[]}
+hashRunIsAmbiguous(resolveSqlGrammar()) => true
 readSqlSpan walk("SELECT 1 # c\nFROM t") => [["whitespace",6,7],["whitespace",8,9],["line-comment",9,13],["whitespace",17,18]]
 splitStatements("SELECT 1 # c\nFROM t") => [{"sql":"SELECT 1 # c\nFROM t","startLine":0,"start":0,"end":19}]
 readSqlSpan walk("SELECT a[1], [x]]y] FROM t") => [["whitespace",6,7],["quoted-identifier",8,11],["whitespace",12,13],["quoted-identifier",13,19],["whitespace",19,20],["whitespace",24,25]]

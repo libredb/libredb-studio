@@ -103,7 +103,7 @@ import { securityHeaders, type SecurityHeaderOptions } from "./src/lib/security/
  *   that branch returns allowed while the embedding document's COEP is `unsafe-none`, which nothing
  *   here sets. What stays open is the same-SITE, cross-ORIGIN case - a sibling subdomain under the
  *   operator's own registrable domain does get the cookie and can time an authenticated endpoint.
- *   That residual is stated under "Known limits" in docs/SECURITY.md rather than closed with a
+ *   That residual is stated under "Known limits" in docs/SECURITY_CONTROLS.md rather than closed with a
  *   baked constant.
  */
 
@@ -219,46 +219,15 @@ const nextConfig: NextConfig = {
 
   // Externalize native modules to reduce bundle size and memory usage
   // These packages will be loaded from node_modules at runtime
-  // `cassandra-driver` is pure JavaScript, unlike the rest of this list, and it is
-  // here for a different reason: it does `require('kerberos')` inside a try/catch as
-  // an OPTIONAL dependency, so bundling it makes the build try to resolve a module
-  // nobody installed. Externalizing leaves the try/catch to fail at runtime the way
-  // the driver intends.
-  // `@duckdb/node-bindings` is listed next to `@duckdb/node-api` on purpose: it is
-  // the loader that does a bare top-level `require('@duckdb/node-bindings-<platform>-
-  // <arch>/duckdb.node')`, so it is the module that must never be bundled.
-  // `oracledb` is external for a reason that only shows up in Thick mode (#538).
-  // The driver is pure JS in its default Thin mode, so bundling it looked free.
-  // It is not: node-oracledb locates its native addon relative to its own
-  // `__dirname`, and Turbopack rewrites that to the literal string
-  // `/ROOT/node_modules/oracledb/lib`. `initOracleClient()` then looked for
-  // `/ROOT/node_modules/oracledb/build/Release/oracledb-<ver>-<platform>.node`,
-  // found nothing, and threw NJS-045 before the Instant Client was consulted -
-  // measured through /api/db/test-connection on the published 0.13.4 and 0.13.7
-  // images. Externalizing removes every `/ROOT/node_modules/oracledb` reference
-  // from `.next/server/chunks`. The addon itself is still a file-tracing blind
-  // spot; the Dockerfile runner stage and scripts/build-standalone-payload.sh
-  // copy the package for that.
-  // `db2-node` is a napi-rs package: its index.js requires
-  // `./db2-node.<triple>.node` and falls back to `require('db2-node-<triple>')`,
-  // a package that does not exist. Bundled, the first is a non-ecmascript asset
-  // and the second an unresolvable module, the two failures above. External,
-  // file tracing still follows those static literals to all eight addons, and
-  // the Dockerfiles and payload scripts prune them to the platform.
   serverExternalPackages: [
     "pg",
-    "mysql2",
-    "mongodb",
+    // External beside pg, so the parser src/lib/pg-ssl.ts reads a URL with is the one module instance pg runs.
+    "pg-connection-string",
     "better-sqlite3",
     "ssh2",
-    "cassandra-driver",
-    "oracledb",
-    "@duckdb/node-api",
-    "@duckdb/node-bindings",
-    "db2-node",
     // The provider loader stays external so that instrumentation and every route share one module and one registry,
     // and its import() of a package entry runs as Node's own: bundled, Turbopack stubs that import with a throw
-    // (docs/providers/CONTRACT.md, clause C-90; docs/TOOLCHAIN.md, "The provider loader").
+    // (docs/TOOLCHAIN.md, "The provider loader").
     "@libredb/provider-loader",
   ],
 

@@ -15,7 +15,8 @@
  * script creates a throwaway namespace libredb-kd-live-<random> with the exporter's ServiceAccount, the export
  * Secret (with a Helm-style label and annotation) and the Role that may get and update it, and a Role and RoleBinding
  * of the same name in each discovered namespace. It mints a short-lived token with the TokenRequest API, takes the
- * API URL and CA from the kubeconfig, and runs `node docker/discover-kubernetes.mjs` once against the discovered
+ * API URL and CA from the kubeconfig, writes the committed bundled provider packages into a bundled providers
+ * directory as the image holds them, and runs `node docker/discover-kubernetes.mjs` once against the discovered
  * namespaces plus the throwaway one, where the exporter has no list right. It then reads the export back and runs
  * Studio's own parser and mapping on it.
  *
@@ -35,14 +36,22 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { KUBERNETES_CONTRACT, mapKubernetesDatabase } from "../../src/lib/seed/kubernetes-discovery-contract";
+import { installServerCatalog } from "../../src/lib/db/server-catalog";
+import { mapKubernetesDatabase } from "../../src/lib/seed/kubernetes-discovery-contract";
 import { parseKubernetesDiscoveryExport } from "../../src/lib/seed/kubernetes-discovery-export";
+import { writeBundledProviders } from "../helpers/bundled-providers-fixture";
+import { servingBundledCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
+import { declaredResourceKinds } from "../helpers/kubernetes-discovery-fixture";
 
 const kubeconfig = process.env.LIBREDB_LIVE_KUBECONFIG;
 if (!kubeconfig) {
   console.error("Set LIBREDB_LIVE_KUBECONFIG to the kubeconfig of a disposable cluster or a lab.");
   process.exit(2);
 }
+
+// Studio parses and maps the export through the kinds its bundled packages declare, with their functions, as a
+// deployment that bundles them does.
+installServerCatalog(await servingBundledCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres"));
 
 const NAME = `libredb-kd-live-${randomBytes(4).toString("hex")}`;
 const NAMESPACE = NAME;
@@ -58,6 +67,8 @@ const SAMPLES = Number(process.env.LIBREDB_LIVE_KUBELET_DELAY_SAMPLES ?? "0");
 const BUSYBOX = process.env.LIBREDB_LIVE_BUSYBOX_IMAGE ?? "docker.io/rancher/mirrored-library-busybox:1.37.0";
 const EXPORTER = path.join(import.meta.dir, "..", "..", "docker", "discover-kubernetes.mjs");
 const dir = mkdtempSync(path.join(tmpdir(), "libredb-kd-live-"));
+/** The bundled providers directory the exporter reads its resource kinds from, as the image's. */
+const bundled = writeBundledProviders();
 let failures = 0;
 
 function kubectl(args: readonly string[], input?: string): string {
@@ -121,11 +132,13 @@ function setUp(): Record<string, string> {
   // The chart's rules: list on each discovered kind, get on Secrets and on Services, nothing else.
   for (const namespace of DISCOVERED) {
     role(namespace, [
-      ...KUBERNETES_CONTRACT.filter((row) => KINDS.includes(row.slug)).map((row) => ({
-        apiGroups: [row.group],
-        resources: [row.plural],
-        verbs: ["list"],
-      })),
+      ...declaredResourceKinds()
+        .filter((row) => KINDS.includes(row.slug))
+        .map((row) => ({
+          apiGroups: [row.group],
+          resources: [row.plural],
+          verbs: ["list"],
+        })),
       { apiGroups: [""], resources: ["secrets"], verbs: ["get"] },
       { apiGroups: [""], resources: ["services"], verbs: ["get"] },
     ]);
@@ -150,6 +163,7 @@ function setUp(): Record<string, string> {
     KUBERNETES_DISCOVERY_EXPORT_SECRET: `${NAMESPACE}/${EXPORT_SECRET}`,
     KUBERNETES_DISCOVERY_KINDS: KINDS.join(","),
     KUBERNETES_DISCOVERY_ONCE: "1",
+    LIBREDB_BUNDLED_PROVIDERS_DIR: bundled,
   };
 }
 
@@ -306,6 +320,7 @@ function tearDown(): void {
     "--wait=false",
   ]);
   rmSync(dir, { recursive: true, force: true });
+  rmSync(bundled, { recursive: true, force: true });
 }
 
 try {

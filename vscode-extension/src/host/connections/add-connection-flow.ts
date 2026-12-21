@@ -112,32 +112,12 @@ export const BACK_TO_REVIEW = "Back to Review";
 export const TEST_AGAIN = "Test Again";
 
 /**
- * The four paste cautions in this flow's own words (part 2 "Connection strings"), in this order; the web sentences name
- * dialog controls this flow does not have. sslMode is the draft's SSL mode after the paste.
+ * The cautions of a paste: the sentences the engine's package reader wrote about what it did not apply and why, which
+ * Studio's server handed back in its reading, as written and in its order. A reading with none, and a notice, which
+ * says what an applied value means, adds none.
  */
-export function pasteCautions(parsed: ParsedConnection, sslMode: SSLMode): string[] {
-  const cautions: string[] = [];
-  if (parsed.unmappedTLSParam !== undefined) {
-    cautions.push(
-      `TLS setting not applied: ${parsed.unmappedTLSParam} has no equivalent among the SSL modes. SSL mode stays ${sslMode}; change it in SSL mode before testing.`,
-    );
-  }
-  if (parsed.credentialsAmbiguous === true) {
-    cautions.push(
-      "User and password could not be read: the string holds more than one unescaped @. Percent-encode it as %40 and paste it again.",
-    );
-  }
-  if (parsed.tlsFileParam !== undefined) {
-    cautions.push(
-      `${parsed.tlsFileParam} names a file, which is read on the machine running the extension when it connects.`,
-    );
-  }
-  if (parsed.unsupportedServerProtocol !== undefined) {
-    cautions.push(
-      `Server not applied: ${parsed.unsupportedServerProtocol}: is a SQL Server protocol this connection cannot use, because it connects over TCP only.`,
-    );
-  }
-  return cautions;
+export function pasteCautions(parsed: ParsedConnection): string[] {
+  return [...(parsed.cautions ?? [])];
 }
 
 type PickStep = Extract<FlowStep, { kind: "pick" }>;
@@ -457,7 +437,7 @@ export class AddConnectionFlow {
     for (const name of PASTE_CLEARED) if (this.has(name)) this.draft.set(name, reading[name] ?? "");
     if (this.has("database")) this.draft.set("database", parsed.database ?? "");
     if (parsed.sslMode !== undefined) this.sslMode = parsed.sslMode;
-    this.cautions = pasteCautions(parsed, this.sslMode);
+    this.cautions = pasteCautions(parsed);
   }
 
   private has(name: ConnectionField): boolean {

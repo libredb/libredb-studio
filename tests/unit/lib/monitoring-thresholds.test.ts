@@ -3,7 +3,6 @@ import {
   thresholdFor,
   evaluateThreshold,
   getThresholdColor,
-  getThresholdBadgeVariant,
   DEFAULT_THRESHOLDS,
   type ThresholdConfig,
 } from "@/lib/monitoring-thresholds";
@@ -136,24 +135,6 @@ describe("getThresholdColor", () => {
       .map((level) => /border-(hue|brand|warning|success|danger)/.exec(getThresholdColor(level))?.[1])
       .filter((family, index, all) => all.indexOf(family) === index);
     expect(families).toEqual(["hue"]);
-  });
-});
-
-// ============================================================================
-// getThresholdBadgeVariant
-// ============================================================================
-
-describe("getThresholdBadgeVariant", () => {
-  test('healthy returns "secondary"', () => {
-    expect(getThresholdBadgeVariant("healthy")).toBe("secondary");
-  });
-
-  test('warning returns "outline"', () => {
-    expect(getThresholdBadgeVariant("warning")).toBe("outline");
-  });
-
-  test('critical returns "destructive"', () => {
-    expect(getThresholdBadgeVariant("critical")).toBe("destructive");
   });
 });
 

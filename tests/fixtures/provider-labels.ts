@@ -40,7 +40,8 @@ export const TABLE_LABELS: ProviderLabels = {
 /**
  * A search cluster, which is the one family that also declares what its statements are
  * WRITTEN IN — see `ProviderLabels.statementLanguage`. Pinned against the real
- * declaration in `tests/integration/db/elasticsearch-provider.test.ts`.
+ * declaration, which the Elasticsearch provider package's manifest states and its
+ * `tests/unit/manifest.test.ts` holds.
  */
 export const SEARCH_INDEX_LABELS: ProviderLabels = {
   ...UNREAD_BY_THE_AGENT_LAYER,

@@ -1,12 +1,9 @@
 /**
- * A throwaway root that mirrors the repository's gate configuration around one planted
- * workspace package, so a test can prove a gate sees `packages/` by watching it fail on a
- * violation planted there (packages/README.md, "Gates").
+ * A throwaway root that mirrors the repository's configuration around planted files, so a test can run a tool or a
+ * guard over a tree it controls.
  *
- * The root holds copies of the named repository files (biome.json, eslint.config.mjs,
- * tsconfig.json, knip.json, bunfig.toml), a root package.json whose `workspaces` is the
- * repository's own value or absent, the planted files, a `.gitignore` of node_modules and a
- * git repository, because Biome reads the ignore file through git. With `linkNodeModules`,
+ * The root holds copies of the named repository files, a root package.json, the planted files, a `.gitignore` of
+ * node_modules and a git repository, because Biome reads the ignore file through git. With `linkNodeModules`,
  * its node_modules is a link to the repository's (a junction on Windows, which needs no
  * privilege), so each tool runs from the repository's install; without it the root has no
  * node_modules, for a test that runs `bun install` there and must not write into the
@@ -14,22 +11,15 @@
  * shell is involved.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 export const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 
-/** The repository's own root package.json `workspaces` value. */
-export function repositoryWorkspaces(): unknown {
-  return JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8")).workspaces;
-}
-
 export interface PlantedRootOptions {
   /** Repository-root files copied in unchanged. */
   readonly copy: readonly string[];
-  /** Whether the root package.json carries the repository's `workspaces`. */
-  readonly workspaces: boolean;
   /** Files written relative to the root, the planted package among them. */
   readonly files: Readonly<Record<string, string>>;
   /** Whether node_modules links to the repository's install. */
@@ -48,7 +38,6 @@ export function plantedRoot(options: PlantedRootOptions): string {
   const root = mkdtempSync(path.join(tmpdir(), "planted-package-"));
   for (const file of options.copy) copyFileSync(path.join(REPOSITORY_ROOT, file), path.join(root, file));
   const manifest: Record<string, unknown> = { name: "planted-root", private: true };
-  if (options.workspaces) manifest.workspaces = repositoryWorkspaces();
   writeFileSync(path.join(root, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   for (const [file, content] of Object.entries(options.files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });

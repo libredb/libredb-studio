@@ -16,8 +16,6 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { isDatabaseType } from "@/lib/db/type-id";
 import { artifactDigest, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import {
   type PackageRefusal,
@@ -26,8 +24,10 @@ import {
 } from "@/lib/provider-host/provider-refusals";
 import {
   type ProvidersLockRead,
+  type RefusedPackage,
   readBundledProvidersLock,
   readProvidersLock,
+  type VerifiedPackage,
 } from "@/lib/provider-host/providers-lock";
 import {
   DIGEST_FORM,
@@ -65,6 +65,7 @@ import {
 } from "../../../helpers/special-files";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
 import { generatedDigest, packageRow } from "../../../helpers/package-catalog";
+import { sdkSchemaFile } from "../../../helpers/sdk-files";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -84,7 +85,7 @@ const LOCK_READER = "src/lib/provider-host/providers-lock.ts";
 const LOCK_READER_CHECKS: readonly string[] = ["scripts/check-lib-lock.ts", "scripts/library-providers.ts"];
 const ARTIFACT_MODULE = "src/lib/provider-host/provider-artifact.ts";
 const LOCK_READER_PATH = path.join(REPOSITORY_ROOT, LOCK_READER);
-const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
+const SCHEMA_FILE = sdkSchemaFile();
 
 const scratch = scratchDirectory("libredb-providers-lock-");
 let counter = 0;
@@ -118,7 +119,7 @@ function lockedProviders(...packages: FixturePackage[]): string {
 }
 
 /** The read of a lock that must be read as a whole. */
-function readPackages(providers: string): Extract<ProvidersLockRead, { read: true }>["packages"] {
+function readPackages(providers: string): readonly (VerifiedPackage | RefusedPackage)[] {
   const result = readProvidersLock(providers, []);
   if (!result.read) throw new Error(`the lock was refused: ${result.refusal.sentence}`);
   return result.packages;
@@ -166,6 +167,9 @@ function entry(name: string, engines: readonly string[], digest = UNMATCHED_DIGE
 function lockOf(providers: string, value: unknown): string {
   return writeLockText(providers, JSON.stringify(value));
 }
+
+/** A sha512 integrity in npm's form: `sha512-` and the base64 of 64 bytes. */
+const REGISTRY_INTEGRITY = `sha512-${Buffer.alloc(64, 0xab).toString("base64")}`;
 
 /** A valid lock entry as a plain value, for the shape cases to break. */
 const VALID_ENTRY = { ...entry("acme-shape", ["acmeshape"]) };
@@ -524,23 +528,9 @@ describe("a package's identity", () => {
 });
 
 describe("an engine id has one server", () => {
-  test("an entry serving an engine id the bundled catalog serves is refused as PROVIDER_ID_COLLISION", () => {
-    const providers = freshProviders();
-    const bundled = SHIPPED_DATABASE_TYPES.map((id, index) => entry(`acme-bundled-${index}`, [id]));
-    const mixed = entry("acme-mixed", ["acmemixeda", SHIPPED_DATABASE_TYPES[0] as string, "acmemixedb"]);
-    writeLock(providers, [...bundled, mixed]);
-
-    const read = readPackages(providers);
-    expect(read.length).toBe(SHIPPED_DATABASE_TYPES.length + 1);
-    for (const pkg of read) {
-      expect([pkg.name, pkg.verified ? "verified" : `${pkg.refusal.code} ${pkg.refusal.rule}`]).toEqual([
-        pkg.name,
-        "PROVIDER_ID_COLLISION bundled-engine",
-      ]);
-    }
-    expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(0);
-    for (const id of ["acmemixeda", "acmemixedb"]) expect(isDatabaseType(id)).toBe(false);
-  });
+  // "an entry serving an engine id the bundled catalog serves is refused as PROVIDER_ID_COLLISION" read the bundled engine
+  // ids: none is left since LibreDB, the last bundled engine, moved into its provider package (#3182); a collision with a
+  // package of the bundled providers directory is held below (backlog PP398).
 
   test("two entries serving one engine id are both refused as PROVIDER_ID_COLLISION, each naming the other, before any of their files is read", () => {
     const providers = freshProviders();
@@ -601,7 +591,8 @@ describe("an engine id a package of the bundled providers directory serves has t
       entry("acme-taker", ["acmetakerown", "acmekept"]),
       entry("acme-taker-two", ["acmekept"]),
       entry("acme-takes-both", ["acmediffers", "acmekept"]),
-      entry("acme-takes-studio", [SHIPPED_DATABASE_TYPES[0] as string, "acmekept"]),
+      // An entry taking a bundled engine id stood here until LibreDB, the last bundled engine, moved into its provider
+      // package (#3182).
       lockEntryOf(providers, free),
     ]);
     const read = readProvidersLock(providers, bundledRead.packages);
@@ -624,7 +615,6 @@ describe("an engine id a package of the bundled providers directory serves has t
           { name: "acme-bundled-kept", version: "1.0.0" },
         ],
       ],
-      "acme-takes-studio": ["PROVIDER_ID_COLLISION", "bundled-engine", undefined],
     });
     const taker = read.packages.find((pkg) => pkg.name === "acme-taker");
     expect(taker?.verified === false && taker.refusal.sentence).toBe(
@@ -783,7 +773,7 @@ describe("the lock's format", () => {
         { rule: "pattern-mismatch", pointer: "/entries/0/digest" },
       ],
       [
-        "a source other than local",
+        "a source other than local in a version-1 lock",
         JSON.stringify({ lockVersion: 1, entries: [{ ...VALID_ENTRY, source: "registry" }] }),
         { rule: "value-not-allowed", pointer: "/entries/0/source" },
       ],
@@ -859,6 +849,69 @@ describe("the lock's format", () => {
     expect(lockRefusal(providers)).toEqual({ rule: "unknown-key", pointer: "/entries/0", key: "grants" });
     const refused = readProvidersLock(providers, []);
     expect(refused.read === false && refused.refusal.sentence.includes(marker)).toBe(false);
+  });
+
+  test("a registry entry carries its sha512 integrity, and only a version-2 lock holds one", () => {
+    const pkg = fixture("@acme/fetched", ["acmefetched"]);
+    const providers = freshProviders();
+    writeArtifact(providers, pkg);
+    const locked = lockEntryOf(providers, pkg);
+    const integrity = REGISTRY_INTEGRITY;
+    const fetched = { ...locked, source: "registry" as const, integrity };
+
+    // Written after its source, read back as the serializer wrote it; the digest is the artifact's, the integrity no
+    // part of it.
+    writeLock(providers, [fetched]);
+    const written = JSON.parse(fs.readFileSync(path.join(providers, LOCK_FILE_NAME), "utf8"));
+    expect(Object.keys(written.entries[0])).toEqual([
+      "name",
+      "version",
+      "engines",
+      "entry",
+      "digest",
+      "source",
+      "integrity",
+      "imports",
+    ]);
+    const [read] = readPackages(providers);
+    expect(read?.verified && [read.source, read.digest]).toEqual(["registry", locked.digest]);
+    // A local entry is written without one.
+    expect(Object.hasOwn(JSON.parse(serializeProvidersLock([locked])).entries[0], "integrity")).toBe(false);
+
+    const shape = (lockVersion: number, value: Record<string, unknown>) => {
+      lockOf(providers, { lockVersion, entries: [value] });
+      return lockRefusal(providers);
+    };
+    const withoutIntegrity: Record<string, unknown> = { ...fetched };
+    delete withoutIntegrity.integrity;
+    expect(shape(2, withoutIntegrity)).toEqual({ rule: "missing-key", pointer: "/entries/0", key: "integrity" });
+    expect(shape(2, { ...locked, integrity })).toEqual({
+      rule: "unknown-key",
+      pointer: "/entries/0",
+      key: "integrity",
+    });
+    expect(shape(2, { ...fetched, source: "git" })).toEqual({
+      rule: "value-not-allowed",
+      pointer: "/entries/0/source",
+    });
+    expect(shape(2, { ...fetched, integrity: 7 })).toEqual({ rule: "wrong-type", pointer: "/entries/0/integrity" });
+    expect(shape(2, { ...fetched, integrity: `${integrity}=` })).toEqual({
+      rule: "out-of-range",
+      pointer: "/entries/0/integrity",
+    });
+    for (const other of [
+      `sha256-${integrity.slice("sha512-".length)}`,
+      `${integrity.slice(0, -3)}B==`,
+      `${integrity.slice(0, -2)}AA`,
+    ]) {
+      expect([other, shape(2, { ...fetched, integrity: other })]).toEqual([
+        other,
+        { rule: "pattern-mismatch", pointer: "/entries/0/integrity" },
+      ]);
+    }
+    // Version 1 never held a registry entry: its integrity is an unknown key, and without one its source is refused.
+    expect(shape(1, fetched)).toEqual({ rule: "unknown-key", pointer: "/entries/0", key: "integrity" });
+    expect(shape(1, withoutIntegrity)).toEqual({ rule: "value-not-allowed", pointer: "/entries/0/source" });
   });
 
   test("the bundled providers directory's lock is refused by pointer where an entry holds a grant, and an operator's lock with one is read", () => {
@@ -1344,12 +1397,13 @@ describe("what a refusal carries", () => {
     writeLock(providers, [
       lockEntryOf(providers, ok),
       entry("acme-closed-missing", ["acmeclosedmissing"]),
-      entry("acme-closed-bundled", [SHIPPED_DATABASE_TYPES[0] as string]),
       entry("acme-closed-shared-a", ["acmeclosedshared"]),
       entry("acme-closed-shared-b", ["acmeclosedshared"]),
     ]);
     const refusals: PackageRefusal[] = readPackages(providers).flatMap((pkg) => (pkg.verified ? [] : [pkg.refusal]));
-    expect(refusals.length).toBe(4);
+    // An entry serving a bundled engine id was a fifth refusal until LibreDB, the last bundled engine, moved into its
+    // provider package (#3182).
+    expect(refusals.length).toBe(3);
     for (const refusal of refusals) {
       expect(PROVIDER_REFUSAL_CODES).toContain(refusal.code);
       expect(PROVIDER_REFUSAL_RULES[refusal.code] as readonly string[]).toContain(refusal.rule);
@@ -1363,19 +1417,19 @@ describe("what a refusal carries", () => {
     }
   });
 
-  test("a refused package carries its lock entry's engine ids", () => {
+  test("a refused package carries its lock entry's engine ids and source", () => {
     const providers = freshProviders();
     writeLock(providers, [
       entry("acme-engines-missing", ["acmeenginesb", "acmeenginesa"]),
-      entry("acme-engines-bundled", [SHIPPED_DATABASE_TYPES[0] as string, "acmeenginesc"]),
       entry("acme-engines-shared-a", ["acmeenginesshared"]),
       entry("acme-engines-shared-b", ["acmeenginesshared"]),
     ]);
+    // An entry serving a bundled engine id stood beside these until LibreDB, the last bundled engine, moved into its
+    // provider package (#3182).
     const engines = Object.fromEntries(
       readPackages(providers).map((pkg) => [pkg.name, pkg.verified ? "verified" : pkg.engines]),
     );
     expect(engines).toEqual({
-      "acme-engines-bundled": [SHIPPED_DATABASE_TYPES[0], "acmeenginesc"].sort(),
       "acme-engines-missing": ["acmeenginesa", "acmeenginesb"],
       "acme-engines-shared-a": ["acmeenginesshared"],
       "acme-engines-shared-b": ["acmeenginesshared"],
@@ -1383,6 +1437,14 @@ describe("what a refusal carries", () => {
     for (const pkg of readPackages(providers)) {
       if (!pkg.verified) expect(Object.isFrozen(pkg.engines)).toBe(true);
     }
+    writeLock(providers, [
+      { ...entry("acme-source-local", ["acmesourcelocal"]) },
+      { ...entry("acme-source-registry", ["acmesourceregistry"]), source: "registry", integrity: REGISTRY_INTEGRITY },
+    ]);
+    expect(readPackages(providers).map((pkg) => [pkg.name, pkg.verified, pkg.source])).toEqual([
+      ["acme-source-local", false, "local"],
+      ["acme-source-registry", false, "registry"],
+    ]);
   });
 
   test("a verified package answers its real directory, its entry file and its listing, frozen", () => {

@@ -67,7 +67,7 @@ afterEach(() => {
   resetAccessReviewDecisions();
 });
 
-describe("the cache", () => {
+describe("control 0.10: the cache", () => {
   test("keeps an allowed answer for the configured lifetime, then asks again", async () => {
     api.grants = [ORDERS_GRANT];
     expect(await accessReviewAllows(DEV_A, ORDERS)).toBe(true);
@@ -176,7 +176,7 @@ describe("the cache", () => {
   });
 });
 
-describe("failures", () => {
+describe("control 0.10: failures", () => {
   test("deny, and are logged at most once a minute per reason with the count held back", async () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
@@ -243,7 +243,7 @@ describe("the ServiceAccount review on an OpenShift cluster", () => {
   });
 });
 
-describe("self reviews, with the signed-in user's own token", () => {
+describe("control 3.29: self reviews, with the signed-in user's own token", () => {
   const ORDERS_SELF_GRANT = { ...ORDERS_GRANT, user: "dev-a" };
   const H = { sessionHandle: "handle-h-not-a-real-handle-0000000000000000", uid: "uid-dev-a", token: ACCESS_TOKEN };
   const K = {

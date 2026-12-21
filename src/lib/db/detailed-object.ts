@@ -70,7 +70,7 @@ export type StoredObject = Omit<DetailedObject, "kind" | "path"> & {
  * The gate is the declared ROLE and never the kind id, which is the whole of this rule: a
  * consumer that lists rows, diagrams foreign keys or documents columns wants anything the
  * provider declared `role: "relation"`, on every engine, including kinds this repo has
- * never heard of. A routine, a trigger and a ClickHouse dictionary are refused by the same
+ * never heard of. A routine, a trigger and a dictionary are refused by the same
  * one line, so a new engine needs no change here.
  *
  * Capabilities that have not loaded yet is the one absence kept rather than refused: a
@@ -120,7 +120,7 @@ export function relationCountLabel(
  *
  * `kindAcceptsRowWrites` and nothing else, which standing ruling 4 is explicit about: the
  * engine-wide `supportsInlineRowEdit` is a SEPARATE fact about the results grid's inline
- * editor, and MongoDB, Couchbase and Cassandra declare it false while declaring a kind
+ * editor, and three shipped engines declare it false while declaring a kind
  * that genuinely takes row writes. Conjoining the two here would refuse an import all
  * three engines support today. The two row menus ask a different conjunction for
  * Generate Test Data, `offersTestDataGeneration` in `src/lib/db/object-kinds.ts`, which
@@ -210,7 +210,7 @@ export function displayedColumnType(column: Pick<ColumnSchema, "type" | "declare
 
 /**
  * The schema as the AI panels are handed it, which is `schemaContext` on both shells: its JSON,
- * with every `readRanges` left out (etcd spec 3.4, E13).
+ * with every `readRanges` left out (#1089, section 3.4, E13).
  *
  * The ranges are the connection's own grants, and a piece can be a single key, so they are the
  * one part of a schema entry that may name a key. They travel with the entry for the two
@@ -236,7 +236,7 @@ export function schemaContextOf(objects: readonly DetailedObject[]): string {
  * The object at an ADDRESS, out of the list the shell holds (#789, Task 35).
  *
  * This replaces `schema.find((t) => t.name === label)` at every consumer that opens a modal
- * on an object. `name` is a label and is not unique: the live SQL Server holds a `customers`
+ * on an object. `name` is a label and is not unique: one live fixture server holds a `customers`
  * in `libredb_objects.app` and another in `shop.dbo`, so the name lookup profiled the first
  * one whichever the operator clicked - no error, wrong answer. The join key is `pathKey`,
  * the same one `detailedObjects` above joins an inventory to its details on, so the shell and

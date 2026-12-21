@@ -2,8 +2,8 @@
  * The billed-read allowance service a provider package's read-only execute is handed (`CallContext.readAllowance` of
  * `@libredb/provider-sdk/calls`), and the host's record of the refusals it raised.
  *
- * The service stands over the run's or the call's own ledger, `RunReadAllowance` in src/lib/db/read-allowance.ts, the one
- * a legacy provider is handed in its budget: `spent()` answers the ledger's figure, and `charge(units)` charges the
+ * The service stands over the run's or the call's own ledger, `RunReadAllowance` in src/lib/db/read-allowance.ts:
+ * `spent()` answers the ledger's figure, and `charge(units)` charges the
  * ledger under one fixed Studio phrase, `PACKAGE_READ_LABEL`, so the refusal's sentence is wholly core's and no package
  * text reaches it. A refusal the ledger raises is core's `ReadAllowanceExceededError`, which no package may construct
  * or raise as a kind; the service records it here by identity, with the sentence the ledger raised it with, and rethrows

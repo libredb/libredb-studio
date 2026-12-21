@@ -7,9 +7,9 @@
  * (`agentExecutionEngineNames`), and the MCP `run_read_query` description
  * (`src/lib/mcp/tools/statement-arms.ts`), which reads each engine record's `agentExecution` grant. The first two
  * had each written `join(" and ")`, which was indistinguishable from correct while the array held two
- * engines and became "PostgreSQL and SQLite and DuckDB" on the login page the moment it held three.
+ * engines and became "A and B and C" on the login page the moment it held three.
  * Shared rather than fixed twice, so the FOURTH engine could not reopen it, and the
- * fifth did not (MySQL, #1612).
+ * fifth did not (#1612).
  *
  * Hand-rolled rather than `Intl.ListFormat`, deliberately: the formatter's output depends
  * on the ICU locale data the runtime was built with (`en-US` inserts an Oxford comma,

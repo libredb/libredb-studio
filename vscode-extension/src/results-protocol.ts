@@ -224,6 +224,14 @@ function checkPage(raw: unknown, path: string): void {
     for (const key of Object.keys(types)) string(types, key, typesPath);
   });
   optional(page, "vectorColumns", () => object(page.vectorColumns, join(path, "vectorColumns")));
+  optional(page, "jsonTexts", () => {
+    array(page.jsonTexts, join(path, "jsonTexts")).forEach((raw, i) => {
+      const itemPath = join(path, `jsonTexts.${i}`);
+      const entry = object(raw, itemPath);
+      for (const key of ["row", "column"]) integer(entry, key, itemPath);
+      string(entry, "text", itemPath);
+    });
+  });
   optional(page, "rolledBack", () => boolean(page, "rolledBack", path));
   optional(page, "openTransaction", () => {
     if (page.openTransaction !== "rolled-back") {

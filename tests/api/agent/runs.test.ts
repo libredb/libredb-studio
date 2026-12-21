@@ -7,7 +7,7 @@
  * flag is off.
  */
 
-import { describe, test, expect, mock, spyOn, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, mock, spyOn, beforeEach, afterEach, beforeAll, afterAll } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
@@ -19,22 +19,16 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
 import * as realSeed from "@/lib/seed/resolve-connection";
 import * as realGate from "@/lib/agent/capability-gate";
-import * as realDb from "@/lib/db";
 import * as realManifest from "@/lib/agent/agent-manifest";
+import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
-import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import { secretForms } from "@/lib/db/utils/server-text";
 import { LLMConfigError } from "@/lib/llm/types";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { agentPosture, noAdapterSentence } from "@/lib/agent/posture";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentRunWorkflowType } from "@/lib/agent/types";
-import { getDBConfig } from "@/lib/db-ui-config";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import type { DatabaseProvider } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import { craftedCatalog } from "../../helpers/package-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import {
   AGENT_PACKAGE_ENGINES,
@@ -44,7 +38,7 @@ import {
   type AgentPackageLanguageOptions,
   offByOneByte,
 } from "../../helpers/agent-package-catalog";
-import { servedEngineRecord, servedEngines, serverCatalogInstalled } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { BUNDLED_CLIENT_PACKS } from "../../helpers/bundled-agent-registry";
 
 /** The display names of the served engines whose records grant agent execution, in the catalog's order. */
@@ -56,10 +50,19 @@ function servedExecutingNames(): string[] {
 
 const { SeedConnectionError } = realSeed;
 
+// PostgreSQL is served from its provider package (#3177), so every case resolves its record from the committed package's
+// catalog, and a case that crafts a grant crafts it on that catalog.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
+
 // ─── Session ────────────────────────────────────────────────────────────────
 
 const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
+  async (): Promise<{ role: string; username: string; idpSubject?: string; idpIssuer?: string } | null> => ({
+    role: "user",
+    username: "ada",
+  }),
 );
 
 // ─── The connection the run is opened against ───────────────────────────────
@@ -69,30 +72,19 @@ const mockAdmitAgentModel = mock<typeof realGate.admitAgentModel>(async () => ({
   protocol: "native",
 }));
 
-const mockResolveConnection = mock(async (body: { connectionId?: string }) => ({
-  id: body.connectionId ?? "seed:sales",
-  name: "Sales",
-  type: "postgres",
-}));
-
-/**
- * The real connect budgets, with `connectBudgetFor` answering `budgetOverride` while a case sets one, so the case that
- * needs an open's deadline to pass sets it to a few tens of milliseconds for itself. The real functions are taken
- * before the module is replaced, since a replaced module's namespace answers the replacement.
- */
-const realConnectBudget = await import("@/lib/db/connect-budget");
-const realConnectBudgetFor = realConnectBudget.connectBudgetFor;
-const realOpenDeadlineSentence = realConnectBudget.openDeadlineSentence;
-let budgetOverride: number | undefined;
-
-/** The real declaration read, captured before `@/lib/db` is replaced, recorded by the replacement below. */
-const realReadProviderDeclarations = realDb.readProviderDeclarations;
-const mockReadProviderDeclarations = mock((...args: Parameters<typeof realReadProviderDeclarations>) =>
-  realReadProviderDeclarations(...args),
+// A connection that names its own database: PostgreSQL's connection that names none reaches its whole server, where a
+// run names the database it reads in `catalog` (tests/api/agent/runs-server-level.test.ts).
+const mockResolveConnection = mock(
+  async (body: { connectionId?: string }): Promise<{ id: string; name: string; type: string; database?: string }> => ({
+    id: body.connectionId ?? "seed:sales",
+    name: "Sales",
+    type: "postgres",
+    database: "sales",
+  }),
 );
 
 const mockForCatalog = mock(async (_catalog: string) => ({}));
-// The provider stands for the connection it is handed, which `catalogChoice` reads (M-57).
+// The provider stands for the connection it is handed, which `catalogChoice` reads.
 const mockGetOrCreateProvider = mock(async (connection: { type: string }) => ({
   type: connection.type,
   config: connection,
@@ -171,10 +163,11 @@ const mockStart = mock(
   },
 );
 
-const mockStatus = mock(async (runId: string) => {
+const realStatus = async (runId: string) => {
   const record = runs.get(runId);
   return record === undefined ? null : { record, cancellationRequested: false };
-});
+};
+const mockStatus = mock(realStatus);
 
 const mockCancel = mock(async (runId: string) => {
   const record = runs.get(runId);
@@ -213,10 +206,8 @@ const realWorkflowAvailability = realManifest.workflowAvailability;
 const mockWorkflowAvailability = mock(realWorkflowAvailability);
 
 /**
- * Re-applied in `beforeEach` as well as at import time: `mock.module` replaces a
- * module process-wide, and `tests/api/agent/drive.test.ts` mocks the same runtime
- * module in the same process under `bun run test`. Re-registering makes the file
- * that is currently running own the module, whatever order the runner loaded them in.
+ * Re-applied in `beforeEach` as well as at import time, so each test starts from the modules as this file
+ * registers them.
  */
 function installMocks(): void {
   // Spread over the real modules rather than listing their exports: a partial
@@ -237,16 +228,6 @@ function installMocks(): void {
     ...realSeed,
     resolveServedConnection: servedResolveOver(mockResolveConnection),
   }));
-  // Opening a database's session connects; the suite answers it instead (#1530).
-  mock.module("@/lib/db", () => ({
-    ...realDb,
-    getOrCreateProvider: mockGetOrCreateProvider,
-    readProviderDeclarations: mockReadProviderDeclarations,
-  }));
-  mock.module("@/lib/db/connect-budget", () => ({
-    openDeadlineSentence: realOpenDeadlineSentence,
-    connectBudgetFor: (type: DatabaseType) => budgetOverride ?? realConnectBudgetFor(type),
-  }));
   mock.module("@/lib/agent/agent-manifest", () => ({
     ...realManifest,
     workflowAvailability: mockWorkflowAvailability,
@@ -261,8 +242,7 @@ function installMocks(): void {
       unpause: mockUnpause,
     })),
     driveAgentRun: mockDriveAgentRun,
-    // Listed although this file's routes never call it: the replacement is
-    // process-wide, and `tests/api/agent/artifacts.test.ts` imports a route that does.
+    // Listed although this file's routes never call it: the stub stands in for the whole module.
     readAgentArtifact: mock(() => undefined),
   }));
 }
@@ -285,7 +265,6 @@ const VALID_BODY = { mode: "agent", objective: "why is checkout slow", connectio
 
 beforeEach(() => {
   installMocks();
-  budgetOverride = undefined;
   clearRateLimitState();
   runs = new Map([["arun_1", fakeRun()]]);
   mockGetSession.mockResolvedValue({ role: "user", username: "ada" });
@@ -299,7 +278,6 @@ beforeEach(() => {
   mockAdmitAgentModel.mockImplementation(async () => ({ kind: "allowed", protocol: "native" }));
   mockStart.mockClear();
   mockResolveConnection.mockClear();
-  mockReadProviderDeclarations.mockClear();
   mockPause.mockClear();
   mockUnpause.mockClear();
   mockWorkflowAvailability.mockClear();
@@ -311,7 +289,7 @@ afterEach(() => {
   restoreAgentModel();
 });
 
-describe("POST /api/agent/runs", () => {
+describe("control 3.4, 3.42: POST /api/agent/runs", () => {
   /*
     A run may CONTINUE a conversation, and the context is derived SERVER-SIDE from the
     predecessor's own ledger. The request only names the run; the route resolves it,
@@ -412,6 +390,7 @@ describe("POST /api/agent/runs", () => {
       id: body.connectionId ?? "seed:sales",
       name: "Sales",
       type: "postgres",
+      database: "sales",
       role,
     });
     try {
@@ -516,6 +495,41 @@ describe("POST /api/agent/runs", () => {
     });
   });
 
+  // A user's own stored connection (#3632) resolves under its own: id, as the stored resolve answers it, and the run
+  // records that id and the identity of what it reads, which each drive and hand-over hold it to.
+  const OWN_BODY = { ...VALID_BODY, connectionId: "own:c1" };
+
+  test("a start on an own: connection records the own: id and its identity", async () => {
+    const res = await POST(startRequest(OWN_BODY));
+
+    expect(res.status).toBe(202);
+    expect(mockResolveConnection).toHaveBeenCalledWith({ connectionId: "own:c1" }, expect.anything());
+    expect(mockStart.mock.calls.at(-1)?.[0]).toMatchObject({
+      connectionId: "own:c1",
+      connectionIdentity: expect.any(String),
+    });
+  });
+
+  test("a follow-up on the same own: connection is accepted, and one on another connection refused as today", async () => {
+    await POST(startRequest(OWN_BODY));
+    const establishedIdentity = mockStart.mock.calls.at(-1)?.[0].connectionIdentity;
+    runs.set(
+      "arun_1",
+      fakeRun({ status: "succeeded", connectionId: "own:c1", connectionIdentity: establishedIdentity }),
+    );
+
+    await POST(startRequest({ ...OWN_BODY, previousRunId: "arun_1" }));
+    const carried = mockStart.mock.calls.at(-1)?.[0].thread;
+    await POST(startRequest({ ...OWN_BODY, connectionId: "own:c2", previousRunId: "arun_1" }));
+    const elsewhere = mockStart.mock.calls.at(-1)?.[0].thread;
+
+    expect(carried).toMatchObject({
+      threadId: "arun_1",
+      steps: [{ runId: "arun_1", objective: "why is checkout slow" }],
+    });
+    expect(elsewhere).toMatchObject({ steps: [], text: "", declined: "unavailable" });
+  });
+
   test("a run that starts its own conversation writes no thread, so its ledger is the bytes it always was", async () => {
     const res = await POST(startRequest(VALID_BODY));
 
@@ -577,6 +591,20 @@ describe("POST /api/agent/runs", () => {
 
     expect(res.status).toBe(400);
   });
+
+  test.each([[""], ["   "], [7], [null]])(
+    "a catalog of %p is refused before the connection is resolved: one named must be a non-empty string",
+    async (catalog) => {
+      const res = await POST(startRequest({ ...VALID_BODY, catalog }));
+
+      expect(res.status).toBe(400);
+      expect((await parseResponseJSON<{ error: string }>(res)).error).toBe(
+        "catalog must be a non-empty string when provided",
+      );
+      expect(mockResolveConnection).not.toHaveBeenCalled();
+      expect(mockStart).not.toHaveBeenCalled();
+    },
+  );
 
   test("a previousRunId the ledger cannot name opens the run anyway", async () => {
     // The store refuses an id outside AGENT_RUN_ID_PATTERN before touching anything.
@@ -773,61 +801,22 @@ describe("POST /api/agent/runs", () => {
     connection. A blanket refusal would withhold a workflow over a claim that is not
     true of it (#411), which is exactly why the rail's amber card does not gate Start.
   */
-  const UNSUPPORTED_ENGINE = { id: "seed:lake", name: "Lake Spark", type: "spark" };
-
-  /** The sentence the rail's own pre-start card shows, read from the same module. */
-  const unsupportedSentence = agentPosture({
-    catalog: bundledClientCatalog(),
-    mode: "agent",
-    engine: "spark",
-    engineLabel: getDBConfig("spark").label,
-    handover: false,
-  }).body;
-
-  test("a statement-sending workflow is refused on an engine with no read-only statement path", async () => {
-    mockResolveConnection.mockResolvedValueOnce(UNSUPPORTED_ENGINE);
-
-    const res = await POST(startRequest(VALID_BODY));
-    const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
-
-    expect(res.status).toBe(400);
-    // The rail's sentence, not a third phrasing of the same fact.
-    expect(body.error).toBe(unsupportedSentence);
-    // And a marker beside it, because the sentence is not the protocol: the rail is
-    // already showing this paragraph in a standing card and has to be able to tell THIS
-    // refusal from the route's other `400`s in order to say something else (#513). The
-    // string is `AgentRunFailureReason`'s own `engine-unsupported`, so no new wire
-    // vocabulary enters here.
-    expect(body.refused).toBe("engine-unsupported");
-    // No run id and no drive: the point of the entry is that neither is spent.
-    expect(mockStart).not.toHaveBeenCalled();
-    expect(mockDriveAgentRun).not.toHaveBeenCalled();
-    // And no model turn either - not even the capability probe, which is a model call
-    // of its own. The engine fact needs no model to establish, so it is answered first.
-    expect(mockAdmitAgentModel).not.toHaveBeenCalled();
-  });
-
-  test("every workflow is refused there exactly when AGENT_WORKFLOW_SENDS_STATEMENTS says it sends one", async () => {
-    // The route reads the record rather than a list of its own, so this loop is what
-    // keeps the two from drifting: a workflow that gained a statement tool without the
-    // flag would open here and end `engine-unsupported`, and one that gained the flag
-    // without the tools would be withheld from an engine it runs on.
-    for (const workflowType of ["investigation", "query-optimization", "database-assessment", "data-analysis"]) {
-      mockResolveConnection.mockResolvedValueOnce(UNSUPPORTED_ENGINE);
-      const res = await POST(startRequest({ ...VALID_BODY, workflowType }));
-      expect(res.status, workflowType).toBe(400);
-      expect((await parseResponseJSON<{ refused?: string }>(res)).refused, workflowType).toBe("engine-unsupported");
-      expect(AGENT_WORKFLOW_SENDS_STATEMENTS[workflowType as AgentRunWorkflowType], workflowType).toBe(true);
-    }
-    expect(mockStart).not.toHaveBeenCalled();
-  });
+  // No legacy engine lacks a read-only statement path since Snowflake, the last, moved into its provider package, so the
+  // pair below holds on a crafted record only for the operations half (backlog PP392).
 
   test("an operations run on an engine that offers agent mode no reading is refused 400 with the requirement's sentence before a run is opened", async () => {
     // PostgreSQL's record, crafted to offer agent mode no reading.
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type: "postgres" });
+    mockResolveConnection.mockResolvedValueOnce({
+      id: "seed:plant",
+      name: "Plant",
+      type: "postgres",
+      database: "plant",
+    });
 
-    const res = await withCatalog(craftedCatalog({ postgres: { agentReadings: [] } }), () =>
-      POST(startRequest({ ...VALID_BODY, workflowType: "operations" })),
+    const res = await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({ postgres: { agentReadings: [] } }, {}, fileCatalog()),
+      () => POST(startRequest({ ...VALID_BODY, workflowType: "operations" })),
     );
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
 
@@ -840,50 +829,23 @@ describe("POST /api/agent/runs", () => {
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
   });
 
-  test("the operations workflow still opens on the same connection", async () => {
-    // It sends no statement at all: its reads are the curated readings this engine offers
-    // agent mode, under a profile whose gate does not ask for `queryReadOnly`.
-    mockResolveConnection.mockResolvedValueOnce(UNSUPPORTED_ENGINE);
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }));
-
-    expect(res.status).toBe(202);
-    expect(AGENT_WORKFLOW_SENDS_STATEMENTS.operations).toBe(false);
-    expect(mockStart).toHaveBeenCalledTimes(1);
-    expect(mockDriveAgentRun).toHaveBeenCalledTimes(1);
-  });
-
-  test("only this refusal carries the marker, so a client cannot read it off the status", async () => {
-    // `400` is the status of every other cross-field refusal this route makes, and a
-    // client discriminating on the status alone would relabel one of those as the
-    // engine's - which is that defect running in the other direction (#513): an operator
-    // told "the notice above says why" about a connection that no longer resolves.
-    // So the marker is asserted ABSENT on a neighbouring 400 as well as present above.
-    const other = await POST(startRequest({ ...VALID_BODY, previousRunId: "" }));
-
-    expect(other.status).toBe(400);
-    expect((await parseResponseJSON<{ refused?: string }>(other)).refused).toBeUndefined();
-  });
-
-  test("plan mode still opens there, because it executes nothing it drafts", async () => {
-    mockResolveConnection.mockResolvedValueOnce(UNSUPPORTED_ENGINE);
-
-    const res = await POST(startRequest({ ...VALID_BODY, mode: "planning" }));
-
-    expect(res.status).toBe(202);
-    expect(mockStart).toHaveBeenCalledTimes(1);
-  });
-
   /*
     A connection of an engine whose record requires read roots is read by agent mode only beneath read roots its seed
     entry declares, so a run whose workflow sends statements on one that declares none is refused when it is opened,
     before a run exists, rather than after its first read; plan mode reads nothing beneath roots and still opens.
   */
   test("refuses a run that sends statements on a connection without read roots where the engine record requires them", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:sales", name: "Sales", type: "postgres" });
+    mockResolveConnection.mockResolvedValueOnce({
+      id: "seed:sales",
+      name: "Sales",
+      type: "postgres",
+      database: "sales",
+    });
 
-    const res = await withCatalog(craftedCatalog({ postgres: { readRootsRequired: true } }), () =>
-      POST(startRequest({ ...VALID_BODY, workflowType: "investigation" })),
+    const res = await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({ postgres: { readRootsRequired: true } }, {}, fileCatalog()),
+      () => POST(startRequest({ ...VALID_BODY, workflowType: "investigation" })),
     );
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
 
@@ -894,7 +856,6 @@ describe("POST /api/agent/runs", () => {
     expect(body.refused).toBe("read-roots-required");
     expect(mockStart).not.toHaveBeenCalled();
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
-    expect(serverCatalogInstalled()).toBe(false);
   });
 
   test("the refusal is the registry's engine-neutral sentence: the shared route imports nothing of a provider", () => {
@@ -907,54 +868,24 @@ describe("POST /api/agent/runs", () => {
 
   test("plan mode opens on a connection without read roots where the engine record requires them, and roots open the investigation", async () => {
     // PostgreSQL's record, crafted to require read roots and to offer agent mode no reading.
-    const rootless = { id: "seed:sales", name: "Sales", type: "postgres" };
-    await withCatalog(craftedCatalog({ postgres: { readRootsRequired: true, agentReadings: [] } }), async () => {
-      mockResolveConnection.mockResolvedValueOnce(rootless);
-      expect((await POST(startRequest({ ...VALID_BODY, mode: "planning" }))).status).toBe(202);
-      // The operations workflow is not opened here at all: the record offers agent mode no curated reading, roots or not.
-      mockResolveConnection.mockResolvedValueOnce(rootless);
-      expect((await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }))).status).toBe(400);
-      mockResolveConnection.mockResolvedValueOnce({
-        ...rootless,
-        agentReadRoots: [`root-${crypto.randomUUID()}`],
-      } as never);
-      expect((await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }))).status).toBe(202);
-    });
-    expect(mockStart).toHaveBeenCalledTimes(2);
-  });
-
-  test("an Apache Spark investigation is refused with the posture's own paragraph", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "spark" });
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }));
-    const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
-
-    expect(res.status).toBe(400);
-    expect(body.error).toBe(
-      agentPosture({
-        catalog: bundledClientCatalog(),
-        mode: "agent",
-        engine: "spark",
-        engineLabel: getDBConfig("spark").label,
-        handover: false,
-      }).body,
+    const rootless = { id: "seed:sales", name: "Sales", type: "postgres", database: "sales" };
+    await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({ postgres: { readRootsRequired: true, agentReadings: [] } }, {}, fileCatalog()),
+      async () => {
+        mockResolveConnection.mockResolvedValueOnce(rootless);
+        expect((await POST(startRequest({ ...VALID_BODY, mode: "planning" }))).status).toBe(202);
+        // The operations workflow is not opened here at all: the record offers agent mode no curated reading, roots or not.
+        mockResolveConnection.mockResolvedValueOnce(rootless);
+        expect((await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }))).status).toBe(400);
+        mockResolveConnection.mockResolvedValueOnce({
+          ...rootless,
+          agentReadRoots: [`root-${crypto.randomUUID()}`],
+        } as never);
+        expect((await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }))).status).toBe(202);
+      },
     );
-    // The listed engines include a cluster, which no database bounds, so the refusal
-    // promises a declared boundary rather than a database-native one.
-    expect(body.error).toContain("a read-only statement path under a boundary it declares");
-    expect(body.error).not.toContain("database-native");
-    expect(body.refused).toBe("engine-unsupported");
-    expect(mockStart).not.toHaveBeenCalled();
-  });
-
-  test("a MongoDB investigation opens under the mongo language (issue #1614)", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "mongodb" });
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }));
-
-    expect(res.status).toBe(202);
-    expect(mockStart).toHaveBeenCalledTimes(1);
-    expect(mockStart.mock.calls[0]?.[0].statementLanguage).toBe("mongo");
+    expect(mockStart).toHaveBeenCalledTimes(2);
   });
 
   test("a Postgres run is opened with its engine and no statement language or verifier, which absence reads as", async () => {
@@ -974,63 +905,17 @@ describe("POST /api/agent/runs", () => {
       ...realManifest.requiredVariant("sql", "investigation", BUNDLED_CLIENT_PACKS),
       verifier: "agent-database-assessment.1" as const,
     };
-    mockWorkflowAvailability.mockImplementationOnce(() => ({ open: true, statementLanguage: "kubectl", variant }));
+    // The planted declared language's name: a language other than SQL, whatever module or package states it.
+    const statementLanguage = "acmeread" as AgentDeclaredLanguageId;
+    mockWorkflowAvailability.mockImplementationOnce(() => ({ open: true, statementLanguage, variant }));
 
     const res = await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }));
 
     expect(res.status).toBe(202);
     expect(mockStart.mock.calls[0]?.[0]).toMatchObject({
-      statementLanguage: "kubectl",
+      statementLanguage: "acmeread",
       verifier: "agent-database-assessment.1",
     });
-  });
-
-  test("auto-execute is refused on a Kubernetes data-analysis run, whose answer is never run in the editor", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cluster", name: "Cluster", type: "kubernetes" });
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "data-analysis", autoExecute: true }));
-    const body = await parseResponseJSON<{ error: string }>(res);
-
-    expect(res.status).toBe(400);
-    expect(body.error).toBe(
-      "autoExecute is not offered for this workflow on this engine: its answer is never run in the editor.",
-    );
-    expect(mockStart).not.toHaveBeenCalled();
-    expect(mockDriveAgentRun).not.toHaveBeenCalled();
-  });
-
-  test("the same Kubernetes data-analysis run without auto-execute opens under the kubectl variant", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cluster", name: "Cluster", type: "kubernetes" });
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "data-analysis" }));
-
-    expect(res.status).toBe(202);
-    expect(mockStart.mock.calls[0]?.[0]).toMatchObject({ workflowType: "data-analysis", statementLanguage: "kubectl" });
-  });
-
-  // No plan of a MongoDB answer can be weighed, so the gate could only ever decline: the setting is refused at the
-  // door, before a run id or a model call, exactly as on a cluster.
-  test("auto-execute is refused on a MongoDB data-analysis run, whose answer is never run in the editor", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "mongodb" });
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "data-analysis", autoExecute: true }));
-    const body = await parseResponseJSON<{ error: string }>(res);
-
-    expect(res.status).toBe(400);
-    expect(body.error).toBe(
-      "autoExecute is not offered for this workflow on this engine: its answer is never run in the editor.",
-    );
-    expect(mockStart).not.toHaveBeenCalled();
-    expect(mockDriveAgentRun).not.toHaveBeenCalled();
-  });
-
-  test("the same MongoDB data-analysis run without auto-execute opens under the mongo variant", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "mongodb" });
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "data-analysis" }));
-
-    expect(res.status).toBe(202);
-    expect(mockStart.mock.calls[0]?.[0]).toMatchObject({ workflowType: "data-analysis", statementLanguage: "mongo" });
   });
 
   test("a Postgres data-analysis run with auto-execute still opens", async () => {
@@ -1038,6 +923,38 @@ describe("POST /api/agent/runs", () => {
 
     expect(res.status).toBe(202);
     expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+
+  test("auto-execute is refused on a data-analysis run whose engine's variant cannot auto-execute, before a run is opened", async () => {
+    // MongoDB's package states its own statement language with a data-analysis variant, whose answer is never run in
+    // the editor, so the engine's variant refuses the hand-over the workflow itself would allow.
+    const mongodb = () => servingCommittedPackages("provider-mongodb");
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "mongodb", database: "docs" });
+
+    const { status, body, variant } = await withCatalogInPlaceOf(fileCatalog, mongodb(), async () => {
+      const res = await POST(
+        startRequest({ ...VALID_BODY, connectionId: "seed:docs", workflowType: "data-analysis", autoExecute: true }),
+      );
+      const availability = realManifest.workflowAvailability(
+        "agent",
+        "data-analysis",
+        servedEngineRecord("mongodb"),
+        servedAvailabilityTables(),
+      );
+      return {
+        status: res.status,
+        body: await parseResponseJSON<{ error: string }>(res),
+        variant: availability.open ? availability.variant : undefined,
+      };
+    });
+
+    // Vacuity: the workflow opens on the engine, and only its variant refuses the setting.
+    expect(variant?.canAutoExecute).toBe(false);
+    expect(status).toBe(400);
+    expect(body.error).toBe(
+      "autoExecute is not offered for this workflow on this engine: its answer is never run in the editor.",
+    );
+    expect(mockStart).not.toHaveBeenCalled();
   });
 
   test.each(["no-variant", "requirement-unmet"] as const)(
@@ -1069,7 +986,7 @@ describe("POST /api/agent/runs", () => {
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
 
     expect(res.status).toBe(400);
-    expect(body.error).toBe(realManifest.notReviewedSentence(getDBConfig("postgres").label, true));
+    expect(body.error).toBe(realManifest.notReviewedSentence(servedEngineRecord("postgres").displayName, true));
     expect(body.refused).toBe("engine-unsupported");
     expect(mockStart).not.toHaveBeenCalled();
     expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
@@ -1518,6 +1435,74 @@ describe("POST /api/agent/runs", () => {
   });
 });
 
+describe("control 1.14: agent runs of two subjects that share one display name", () => {
+  const FIRST = { role: "user", username: "chef", idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
+  const SECOND = { ...FIRST, idpSubject: "s-2" };
+
+  /** Starts a run as `FIRST` and keeps it, ended, under the actor the route recorded. */
+  async function startedByFirst(): Promise<void> {
+    mockGetSession.mockResolvedValue(FIRST);
+    expect((await POST(startRequest(VALID_BODY))).status).toBe(202);
+    const [{ actor }] = mockStart.mock.calls.at(-1) as unknown as [Pick<FakeRun, "actor">];
+    runs.set("arun_first", fakeRun({ runId: "arun_first", status: "succeeded", actor }));
+  }
+
+  test("a run is its subject's alone, also after the display name changes", async () => {
+    await startedByFirst();
+    const read = () => GET(createMockRequest("/api/agent/runs/arun_first"), params("arun_first"));
+
+    expect((await read()).status).toBe(200);
+    mockGetSession.mockResolvedValue({ ...FIRST, username: "chef.renamed" });
+    expect((await read()).status).toBe(200);
+    mockGetSession.mockResolvedValue(SECOND);
+    expect((await read()).status).toBe(404);
+  });
+
+  test("the run keeps the display name beside the subject, for the log lines of its drive", async () => {
+    await startedByFirst();
+
+    expect(mockStart.mock.calls.at(-1)?.[0]).toMatchObject({ actor: { role: "user", username: "chef" } });
+  });
+
+  test("the other subject's run is no conversation to continue", async () => {
+    await startedByFirst();
+    mockGetSession.mockResolvedValue(SECOND);
+
+    expect((await POST(startRequest({ ...VALID_BODY, previousRunId: "arun_first" }))).status).toBe(202);
+    expect(mockStart.mock.calls.at(-1)?.[0].thread).toMatchObject({ declined: "unavailable" });
+  });
+
+  test("the other subject is not told of a run this build cannot read", async () => {
+    await startedByFirst();
+    const { actor } = runs.get("arun_first") as FakeRun;
+    const refusal = { field: "workflowType", reason: "unknown", sentence: "unreadable" } as never;
+    mockStatus.mockImplementation(async () => {
+      throw new AgentRunUnavailableError("arun_first", actor as never, refusal);
+    });
+    try {
+      mockGetSession.mockResolvedValue(SECOND);
+      expect((await POST(startRequest({ ...VALID_BODY, previousRunId: "arun_first" }))).status).toBe(202);
+      expect(mockStart.mock.calls.at(-1)?.[0].thread).toMatchObject({ declined: "unavailable" });
+      expect((await GET(createMockRequest("/api/agent/runs/arun_first"), params("arun_first"))).status).toBe(404);
+
+      mockGetSession.mockResolvedValue(FIRST);
+      expect((await GET(createMockRequest("/api/agent/runs/arun_first"), params("arun_first"))).status).toBe(409);
+    } finally {
+      mockStatus.mockImplementation(realStatus);
+    }
+  });
+
+  test("a run an earlier release recorded under the display name is served to neither", async () => {
+    runs.set("arun_old", fakeRun({ runId: "arun_old", actor: { sessionId: "chef", role: "user" } }));
+
+    for (const session of [FIRST, SECOND]) {
+      mockGetSession.mockResolvedValue(session);
+      // oxlint-disable-next-line no-await-in-loop -- one session at a time, as the mock holds one.
+      expect((await GET(createMockRequest("/api/agent/runs/arun_old"), params("arun_old"))).status).toBe(404);
+    }
+  });
+});
+
 describe("GET /api/agent/runs/[runId]", () => {
   test("reports the run to the session that opened it", async () => {
     const res = await GET(createMockRequest("/api/agent/runs/arun_1"), params("arun_1"));
@@ -1792,257 +1777,22 @@ describe("GET /api/agent/runs/[runId]/stream", () => {
 });
 
 // ─── Server-level connections (#1530) ───────────────────────────────────────
-describe("POST /api/agent/runs on a server-level connection (#1530)", () => {
-  const SERVER = { id: "seed:sales", name: "Sales", type: "postgres", host: "db.internal", database: "" };
-  const defaultConnection = async (body: { connectionId?: string }) => ({
-    id: body.connectionId ?? "seed:sales",
-    name: "Sales",
-    type: "postgres",
-  });
-
-  beforeEach(() => {
-    mockResolveConnection.mockImplementation(async () => SERVER);
-    mockForCatalog.mockImplementation(async () => ({}));
-    mockForCatalog.mockClear();
-    mockStart.mockClear();
-  });
-
-  afterEach(() => {
-    mockResolveConnection.mockImplementation(defaultConnection);
-  });
-
-  /** A catalog open that never settles: only the request's own wait ends it, as `openOnce` ends a caller's wait. */
-  function catalogOpenNeverSettles(reached: () => void) {
-    mockGetOrCreateProvider.mockImplementationOnce((async (...args: unknown[]) => {
-      const wait = args[3] as { readonly signal: AbortSignal } | undefined;
-      reached();
-      return new Promise((_resolve, reject) => {
-        wait?.signal.addEventListener("abort", () => reject(wait.signal.reason), { once: true });
-      });
-    }) as never);
-  }
-
-  test("a run whose client leaves while its catalog opens answers 499 and opens no run", async () => {
-    const opening = Promise.withResolvers<void>();
-    catalogOpenNeverSettles(opening.resolve);
-    const controller = new AbortController();
-    const answer = POST(
-      new Request("http://localhost:3000/api/agent/runs", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...VALID_BODY, catalog: "shop" }),
-        signal: controller.signal,
-      }),
-    );
-    await opening.promise;
-    controller.abort();
-
-    const res = await answer;
-    const body = await parseResponseJSON<Record<string, unknown>>(res);
-
-    expect(res.status).toBe(499);
-    expect(body).toMatchObject({ code: "QUERY_CANCELLED", kind: "cancelled", outcome: "not-sent" });
-    const opened = mockGetOrCreateProvider.mock.calls.at(-1) as unknown[] | undefined;
-    expect(opened?.[3]).toMatchObject({ signal: expect.any(AbortSignal) });
-    expect(mockForCatalog).not.toHaveBeenCalled();
-    expect(mockStart).not.toHaveBeenCalled();
-  });
-
-  test("a run whose catalog open outlasts its engine's connect budget answers 504 studio-timeout-refusal not-sent", async () => {
-    budgetOverride = 40;
-    catalogOpenNeverSettles(() => {});
-
-    const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-    const body = await parseResponseJSON<Record<string, unknown>>(res);
-
-    expect(res.status).toBe(504);
-    expect(body).toMatchObject({
-      error: "The connection did not open within 0.1 seconds, so Studio stopped waiting for it and sent nothing.",
-      kind: "studio-timeout-refusal",
-      outcome: "not-sent",
-    });
-    expect(mockStart).not.toHaveBeenCalled();
-  });
-
-  test("a run reads the database it names, which is part of its identity and echoed back", async () => {
-    const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-    expect(res.status).toBe(202);
-    expect((await parseResponseJSON<{ catalog?: string }>(res)).catalog).toBe("shop");
-    const shop = mockStart.mock.calls.at(-1)?.[0];
-    expect(shop?.catalog).toBe("shop");
-    await POST(startRequest({ ...VALID_BODY, catalog: "analytics" }));
-    expect(mockStart.mock.calls.at(-1)?.[0].connectionIdentity).not.toBe(shop?.connectionIdentity);
-  });
-
-  test("a tunnelled server-level connection reaches its whole server, read without opening its tunnel (FND-2 slice 5)", async () => {
-    mockResolveConnection.mockImplementation(async () => ({
-      ...SERVER,
-      port: 5432,
-      sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
-    }));
-
-    const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-
-    expect(res.status).toBe(202);
-    expect(mockStart.mock.calls.at(-1)?.[0].catalog).toBe("shop");
-  });
-
-  test("no database, one the role cannot open, a malformed one, or one on a pinned connection is refused", async () => {
-    expect((await POST(startRequest(VALID_BODY))).status).toBe(400);
-    expect((await POST(startRequest({ ...VALID_BODY, catalog: 5 }))).status).toBe(400);
-    mockForCatalog.mockImplementation(async () => {
-      throw new DatabaseConfigError('"payroll" is not a database this PostgreSQL connection can open', "postgres");
-    });
-    expect((await POST(startRequest({ ...VALID_BODY, catalog: "payroll" }))).status).toBe(400);
-    mockResolveConnection.mockImplementation(async () => ({ ...SERVER, database: "sales" }));
-    expect((await POST(startRequest({ ...VALID_BODY, catalog: "shop" }))).status).toBe(400);
-    expect(mockStart).not.toHaveBeenCalled();
-  });
-
-  /** The postgres provider's own `getCapabilities`, spied to declare catalog sessions on every connection. */
-  async function declaringCatalogSessions(connection: DatabaseConnection): Promise<{ mockRestore(): void }> {
-    const prototype = Object.getPrototypeOf(await createDatabaseProvider(connection)) as DatabaseProvider;
-    const original = prototype.getCapabilities;
-    return spyOn(prototype, "getCapabilities").mockImplementation(function (this: DatabaseProvider) {
-      return { ...original.call(this), catalogSessions: true };
-    });
-  }
-
-  test("a provider that declares catalog sessions on a connection naming a database is not read: a catalog is refused by name, and a run without one starts", async () => {
-    const naming = { ...SERVER, database: "sales" } as DatabaseConnection;
-    mockResolveConnection.mockImplementation(async () => naming);
-    const capabilities = await declaringCatalogSessions(naming);
-    try {
-      const refused = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-      expect(refused.status).toBe(400);
-      expect((await parseResponseJSON<{ error: string }>(refused)).error).toBe(
-        "catalog names a database only on a connection that reaches a whole server, and Studio does not read this one as one: it names its own database, so Studio honours no session per database its provider declares",
-      );
-      expect(mockForCatalog).not.toHaveBeenCalled();
-      expect(mockStart).not.toHaveBeenCalled();
-
-      expect((await POST(startRequest(VALID_BODY))).status).toBe(202);
-    } finally {
-      capabilities.mockRestore();
-    }
-  });
-
-  test("a provider that declares catalog sessions on an engine Studio's record does not hold is not read: a catalog is refused by name", async () => {
-    // The route reads a provider's declaration only on a record that offers a catalog, which a package record never
-    // does, so the legacy stand-in carries the case on a crafted record of it that holds no catalog sessions.
-    const server = SERVER as DatabaseConnection;
-    mockResolveConnection.mockImplementation(async () => server);
-    const capabilities = await declaringCatalogSessions(server);
-    try {
-      const refused = await withCatalog(craftedCatalog({ postgres: { serverLevelAtCatalogChoice: false } }), () =>
-        POST(startRequest({ ...VALID_BODY, catalog: "shop" })),
-      );
-      expect(refused.status).toBe(400);
-      expect((await parseResponseJSON<{ error: string }>(refused)).error).toBe(
-        "catalog names a database only on a connection that reaches a whole server, and Studio does not read this one as one: its provider declares a session per database, which Studio grants no postgres connection",
-      );
-      expect(mockForCatalog).not.toHaveBeenCalled();
-      expect(mockStart).not.toHaveBeenCalled();
-    } finally {
-      capabilities.mockRestore();
-    }
-  });
-
-  test("a configuration error of Studio's own keeps its answer when the credential occurs only in a frame line of its stack", async () => {
-    const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
-    mockResolveConnection.mockImplementation(async () => ({ ...SERVER, password }));
-    const message = "No API key is configured for the model";
-    mockAdmitAgentModel.mockImplementation(async () => {
-      const error = new LLMConfigError(message, "openai");
-      error.stack = `LLMConfigError: ${message}\n    at admit (/srv/${password}/.next/server/chunk.js:1:2)`;
-      throw error;
-    });
-    const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-    const body = await parseResponseJSON<{ error: string; code: string }>(res);
-    expect(res.status).toBe(503);
-    expect(body.error).toBe(message);
-  });
-
-  test("a start whose editor provider fails with the connection's credential in its text answers its status, code and kind without it, and logs without it", async () => {
-    const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
-    mockResolveConnection.mockImplementation(async () => ({ ...SERVER, password }));
-    mockForCatalog.mockImplementation(async () => {
-      throw new ConnectionError(`could not open shop as ${password}`, "postgres");
-    });
-    const logged = [spyOn(logger, "error"), spyOn(logger, "warn"), spyOn(logger, "info")].map((spy) =>
-      spy.mockImplementation(() => {}),
-    );
-    try {
-      const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-      const answer = await parseResponseJSON<Record<string, unknown>>(res);
-      const body = JSON.stringify(answer);
-
-      expect(res.status).toBe(503);
-      expect(answer).toMatchObject({ code: "CONNECTION_ERROR", retryable: true, kind: "connection" });
-      expect(answer.error).toBe(withheldErrorMessage("ConnectionError"));
-      const calls = JSON.stringify(
-        logged.flatMap((spy) => spy.mock.calls),
-        (_key, value: unknown) => (value instanceof Error ? { message: value.message, stack: value.stack } : value),
-      );
-      for (const form of secretForms([password])) {
-        expect(body).not.toContain(form);
-        expect(calls).not.toContain(form);
-      }
-      expect(mockStart).not.toHaveBeenCalled();
-    } finally {
-      for (const spy of logged) spy.mockRestore();
-    }
-  });
-
-  test("under an agent credential, a start whose editor provider echoes the connection's own password answers its status, code and kind and logs without it, since that provider is built from it", async () => {
-    const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
-    mockResolveConnection.mockImplementation(async () => ({
-      ...SERVER,
-      password,
-      agentUser: "agent_reader",
-      agentPassword: crypto.randomUUID(),
-    }));
-    mockForCatalog.mockImplementation(async () => {
-      throw new ConnectionError(`could not open shop as ${password}`, "postgres");
-    });
-    const logged = [spyOn(logger, "error"), spyOn(logger, "warn"), spyOn(logger, "info")].map((spy) =>
-      spy.mockImplementation(() => {}),
-    );
-    try {
-      const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-      const answer = await parseResponseJSON<Record<string, unknown>>(res);
-      const body = JSON.stringify(answer);
-
-      expect(res.status).toBe(503);
-      expect(answer).toMatchObject({ code: "CONNECTION_ERROR", retryable: true, kind: "connection" });
-      expect(answer.error).toBe(withheldErrorMessage("ConnectionError"));
-      const calls = JSON.stringify(
-        logged.flatMap((spy) => spy.mock.calls),
-        (_key, value: unknown) => (value instanceof Error ? { message: value.message, stack: value.stack } : value),
-      );
-      for (const form of secretForms([password])) {
-        expect(body).not.toContain(form);
-        expect(calls).not.toContain(form);
-      }
-      expect(mockStart).not.toHaveBeenCalled();
-    } finally {
-      for (const spy of logged) spy.mockRestore();
-    }
-  });
-});
+// A run on a server-level connection of a provider package's engine, which names the database it reads in `catalog`,
+// is held by tests/api/agent/runs-server-level.test.ts over a planted package; a catalog on a connection that serves no
+// catalog session is refused, as the package describe below pins.
 
 /*
   A connection of an engine an admitted provider package serves, resolved through the served resolve and read by its
   record (tests/helpers/agent-package-catalog.ts): plan mode opens on it, and every refusal names the engine by its
   record's display name before the capability gate and before a run is opened.
 */
-describe("POST /api/agent/runs on a provider package's engine", () => {
+describe("control 3.42: POST /api/agent/runs on a provider package's engine", () => {
   const { BARE, REQUESTING, EXECUTING } = AGENT_PACKAGE_ENGINES;
   const STATEMENT_WORKFLOWS = ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const;
 
   /** The status and body of a start on a connection of `type`, and the served executing engines, with the package catalog installed. */
   async function startOn(type: string, body: Record<string, unknown>) {
-    return withCatalog(agentPackageCatalog(), async () => {
+    return withCatalogInPlaceOf(fileCatalog, agentPackageCatalog(), async () => {
       mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type });
       const res = await POST(startRequest({ ...VALID_BODY, connectionId: "seed:acme", ...body }));
       return {
@@ -2083,7 +1833,7 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
   });
 
   test("a package engine granted agent execution is refused by name at start where its package takes no read-only execute, its row reviewing no grammar", async () => {
-    const record = await withCatalog(agentPackageCatalog(), () => servedEngineRecord(EXECUTING));
+    const record = await withCatalogInPlaceOf(fileCatalog, agentPackageCatalog(), () => servedEngineRecord(EXECUTING));
     // Vacuity: the row grants the language and agent execution and reviews no grammar.
     expect(record.grants).toMatchObject({ statementLanguage: "sql", agentExecution: true, reviewedGrammar: false });
     expect(record.offers.readOnlyStatements).toBe(false);
@@ -2108,7 +1858,6 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
     expect(refused.body).toEqual({
       error: "catalog names a database only on a connection that reaches a whole server, and this one names its own",
     });
-    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(mockForCatalog).not.toHaveBeenCalled();
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
     expect(mockStart).not.toHaveBeenCalled();
@@ -2123,8 +1872,8 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
     });
     expect(refused.body.error).toContain(`On ${refused.displayName} a run whose workflow sends a statement is refused`);
     expect(refused.body.error).not.toContain("operations workflow");
-    // A legacy engine with no language opens the operations workflow, and its refusal names it.
-    expect(noAdapterSentence(getDBConfig("spark").label, true, servedExecutingNames())).toContain(
+    // An engine with no language that offers a reading opens the operations workflow, and its refusal names it.
+    expect(noAdapterSentence("Acme Store", true, servedExecutingNames())).toContain(
       "The operations workflow still runs here",
     );
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
@@ -2136,7 +1885,7 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
    * installed, and the availability the start route reads of `body`'s workflow in agent mode under that catalog.
    */
   const startSpoken = (body: Record<string, unknown>, options: AgentPackageLanguageOptions = {}) =>
-    withCatalog(agentPackageLanguageCatalog(options), async () => {
+    withCatalogInPlaceOf(fileCatalog, agentPackageLanguageCatalog(options), async () => {
       mockStart.mockClear();
       mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type: AGENT_PACKAGE_LANGUAGE });
       const res = await POST(startRequest({ ...VALID_BODY, connectionId: "seed:acme", ...body }));

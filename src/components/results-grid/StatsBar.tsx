@@ -92,7 +92,7 @@ const ORDER_NOTICE = "Without an ORDER BY the engine may return rows that repeat
  * The sentence is true of every bound that sets `pagination.wasLimited`, and since #1085
  * (section 5.4) that is not only the limiter's: `POST /api/db/query` also keeps a bound a
  * provider applied to its own result. It used to say "Rows beyond the bound were not
- * fetched.", which is the limiter's bound alone. The Prometheus provider applies its bounds
+ * fetched.", which is the limiter's bound alone. A metrics engine's provider applies its bounds
  * once the answer has arrived: its matrix cell budget leaves out whole series, which are
  * columns of the wide grid, and on an engine that ignores `limit` its series cap leaves out
  * series the server sent. So the sentence names neither rows nor fetching. It points at no
@@ -210,8 +210,8 @@ export function StatsBar({
   /*
    * ONE ROW PER WARNING, KEYED UNIQUELY, which neither of the two obvious keys is. The index alone
    * re-labels a surviving row when an earlier warning is dropped. The sentence alone COLLIDES: a
-   * driver can emit the same notice twice (Postgres keeps every notice verbatim and nothing here
-   * de-duplicates them), and two identical keys make React reuse one row's DOM for the other. So the
+   * driver can emit the same notice twice (an engine may keep every notice verbatim and nothing
+   * here de-duplicates them), and two identical keys make React reuse one row's DOM for the other. So the
    * key is the sentence, and the repeats carry which repeat they are.
    */
   const warningRows = warnings
@@ -373,8 +373,8 @@ export function StatsBar({
           A WARNING NOBODY CAN READ IS NOT A WARNING. This chip said "1 warning" and kept the sentence
           in a `title` and a 1x1 screen-reader span, so a sighted reader had to guess that hovering a
           count would explain it - measured in a browser on a capped history read, where the sentence
-          that says the read stopped short was on screen nowhere. It is the MQTT lesson in a second
-          shape: there the sentence shipped in an invisible colour, here it was never drawn.
+          that says the read stopped short was on screen nowhere. It is the earlier contrast lesson in a
+          second shape: there the sentence shipped in an invisible colour, here it was never drawn.
 
           Open by default, because that is what the no-rows panel below already does with the same
           list, and shut by pressing the chip. The count stays the chip's own text, so nothing that

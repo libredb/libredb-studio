@@ -57,7 +57,7 @@ by hand. URL-encode every special character (`@` → `%40`, `:` → `%3A`,
 
 ## Environment variables
 
-See the [main README environment table](../../README.md#environment-variables)
+See [`.env.example`](../../.env.example)
 for the full list. Minimum required for a working Koyeb deploy:
 
 | Variable | Notes |

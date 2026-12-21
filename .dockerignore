@@ -1,5 +1,9 @@
-# Dependencies
+# Dependencies. A bare `node_modules` matches at the context's root only, so the
+# bundled provider install and each seed image's install are named too: the
+# builder installs its own, and a checkout's would enter its `COPY . .`.
 node_modules
+distribution/bundled/node_modules
+docker/*/node_modules
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -39,17 +43,17 @@ playwright*.config.ts
 # it would fail the image build's type check the same way. It is a developer
 # tool that no image runs.
 scripts/generate-governance-vectors.ts
-# The engine capability reader builds each provider with its census connection
-# under tests/, so it would fail the image build's type check the same way. The
-# declaration generator runs it as a developer tool; no image runs it.
-scripts/read-engine-capabilities.ts
+# The governance manifest generator composes the bundled engines' catalog with
+# the committed package helper under tests/, so it would fail the same way. It
+# is a developer tool that no image runs.
+scripts/generate-governance-manifest.ts
 # The isolation ratchet reads the inward import allowlist under tests/, so it
 # would fail the image build's type check the same way. It is a developer and CI
 # tool that no image runs.
 scripts/isolation-ratchet.ts
-# The switch classifier imports the isolation ratchet, so it would fail the same
-# way. It is a developer tool that no image runs.
-scripts/switch-files.ts
+# The core engine prose guard imports the isolation ratchet, so it would fail the
+# same way. It is a developer and CI tool that no image runs.
+scripts/core-engine-prose.ts
 playwright-report
 test-results
 data-e2e-offline
@@ -128,6 +132,7 @@ tsconfig.tsbuildinfo
 next-env.d.ts
 
 # Other
+AGENTS.md
 CLAUDE.md
 CONTRIBUTING.md
 CODE_OF_CONDUCT.md

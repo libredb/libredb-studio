@@ -52,7 +52,7 @@ import { getSession } from "@/lib/auth";
  *
  * **`ledgerVerified` says which kind of yes this is.** `true` means the ledger's own
  * writable-path check ran and passed. `false` means the durable backend was accepted
- * without being contacted — the documented Postgres carve-out (B31), where the only
+ * without being contacted - the documented carve-out for the durable ledger database (B31), where the only
  * possible check is a connection attempt per page load. Without it, `{"enabled":
  * true}` would read as verified for a deployment whose `WORKFLOW_POSTGRES_URL` points
  * nowhere.

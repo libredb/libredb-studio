@@ -1,7 +1,7 @@
 /**
  * Threat: in openshift sign-in mode, a signed-in person opening a Kubernetes-discovered database whose credential
  * Secret the cluster does not let them read, learning that one exists, keeping Studio admin after the cluster took the
- * right away, or Studio leaking the person's own OpenShift token (docs/SECURITY.md, controls 3.29 and 3.30).
+ * right away, or Studio leaking the person's own OpenShift token (docs/SECURITY_CONTROLS.md, controls 3.29 and 3.30).
  *
  * Every gated request is reviewed with a SelfSubjectAccessReview carrying the session's own token. This file proves it
  * on the routes themselves, with the real session reader, gate, decision cache, review client and token record store
@@ -18,6 +18,13 @@ import path from "node:path";
 import { CookieJar } from "../helpers/openshift-auth/cookie-jar";
 import { type FakeCluster, SELF_REVIEW_PATH, startFakeCluster } from "../helpers/openshift-auth/fake-cluster";
 import { CONNECTION_ROUTES, PROVIDER_ROUTES } from "./helpers/provider-routes";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithCode } from "../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it, with the package's own code: a query opens through its driver, which dials the database.
+beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithCode("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const jar = new CookieJar();
 mock.module("next/headers", () => jar.module());
@@ -84,7 +91,7 @@ let extraRows: ManagedConnection[] = [];
 const ENV: Readonly<Record<string, string>> = {
   SEED_CONFIG_PATH: path.join(FIXTURES, "multi-role-config.yaml"),
   ADMIN_PG_PASS: "admin-secret",
-  USER_MYSQL_PASS: "user-secret",
+  USER_ANALYTICS_PASS: "user-secret",
   SHARED_PG_PASS: "shared-secret",
   BOTH_PG_PASS: "both-secret",
   JWT_SECRET: "a-test-secret-that-is-32-chars!!",
@@ -233,7 +240,7 @@ function providersBuilt(log: { mock: { calls: unknown[][] } }): number {
   return log.mock.calls.filter((call) => typeof call[0] === "string" && call[0].startsWith("[DB] Creating ")).length;
 }
 
-describe("in openshift sign-in mode, the user's own review is the only way to a reviewed connection", () => {
+describe("control 3.29: in openshift sign-in mode, the user's own review is the only way to a reviewed connection", () => {
   test("every connection route answers a denied, failed, expired and unknown id with the same bytes, builds nothing, and never takes the unfiltered lookup", async () => {
     const log = spyOn(console, "log").mockImplementation(() => {});
     const quiet = [spyOn(logger, "warn"), spyOn(logger, "info"), spyOn(logger, "error")];
@@ -380,15 +387,19 @@ describe("in openshift sign-in mode, the user's own review is the only way to a 
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
       await signIn(DEV_A, TOKEN_A);
-      expect((await answer("db/provider-meta", { connectionId: "seed:k8s-cnpg-orders" })).status).toBe(200);
-      expect(providersBuilt(log)).toBe(1);
+      const reached = await answer("db/provider-meta", { connectionId: "seed:k8s-cnpg-orders" });
+      expect(reached.status).toBe(200);
+      // PostgreSQL's provider package (#3177) answers its declarations unbuilt, so the control is its answer, which
+      // only a connection that reached the factory carries.
+      expect(JSON.parse(reached.text)).toMatchObject({ engine: { id: "postgres" } });
+      expect(providersBuilt(log)).toBe(0);
     } finally {
       log.mockRestore();
     }
   });
 });
 
-describe("the user's token stays with the API server", () => {
+describe("control 3.26: the user's token stays with the API server", () => {
   test("it reaches no log line, no response body or header and no cookie, through every outcome", async () => {
     responses.length = 0;
     const logged: unknown[] = [];

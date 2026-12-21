@@ -1,5 +1,6 @@
 "use client";
 
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { appFetch } from "@/lib/config/base-path";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useReadGeneration } from "@/hooks/use-read-generation";
@@ -33,6 +34,13 @@ import { logger } from "@/lib/logger";
 import { useAllConnections } from "@/hooks/use-all-connections";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import {
+  migrationSafety,
+  type MigrationSafetySummary,
+  type MigrationSafetyWarning,
+} from "@/lib/schema-diff/migration-safety";
+import { migrationWrittenOnServer } from "@/lib/db/migration-ddl";
+import { httpSqlWriter } from "@/hooks/server-request";
 import type { SchemaDiff as SchemaDiffType, TableDiff } from "@/lib/schema-diff/types";
 import { SnapshotTimeline } from "@/components/SnapshotTimeline";
 import { UnavailableTypeMarker } from "@/components/connection-type-label";
@@ -42,6 +50,7 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 interface SchemaDiffProps {
   schema: readonly DetailedObject[];
   connection: DatabaseConnection | null;
+  onOpenInEditor?: (sql: string) => void;
 }
 
 /**
@@ -116,8 +125,8 @@ class ScopeRefusal extends Error {}
  * `agentWalkScope` (SF-004): the session's own,
  * found one level at a time from the top, and never every container the account holds.
  *
- * Without a scope the inventory covers every container, and on Snowflake that is every database the role can see,
- * `SNOWFLAKE` and `SNOWFLAKE_SAMPLE_DATA` included: a diff of two connections read the same whole account twice for
+ * Without a scope the inventory covers every container, and on a cloud warehouse that is every database the role
+ * can see, the shared sample databases included: a diff of two connections read the same whole account twice for
  * minutes and answered "No differences found" whatever their Database and Schema said. The rule is the agent
  * grounding walk's own (`scopeGroundingContainers` in `src/lib/db/container-walk.ts`), so the two never disagree about
  * what a connection is: the deepest level's session default plus every path `alsoWalk` names, or, where that level
@@ -133,7 +142,7 @@ async function sessionScopedContainers(
   const walk = capabilities.agentWalkScope;
   const depth = containerDepth(capabilities);
   const levels = capabilities.containerLevels ?? [];
-  const alsoWalk = walk?.alsoWalk ?? [];
+  const alsoWalk = walk?.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk");
   let parentDefault: readonly string[] | undefined;
   let level = await list();
   for (let at = 1; at < depth; at++) {
@@ -173,6 +182,9 @@ async function sessionScopedContainers(
 interface DiffScope {
   readonly container: string | null;
 }
+
+/** The migration view's line while Studio's server writes the migration of an engine whose package writes it. */
+const SERVER_MIGRATION_PENDING = "-- Studio's server is writing this migration.";
 
 /** The picker's values: a database name can be anything, so it is prefixed and the whole connection is not a prefix of one. */
 const WHOLE_CONNECTION = "whole";
@@ -237,7 +249,7 @@ async function readLiveSchema(
     containerDepth(capabilities) > 0
   ) {
     // An engine whose connection names its containers compares those, not the whole account (SF-004). One whose walk
-    // default is only a container the server holds (RabbitMQ's `/`) does not declare it and reads every container.
+    // default is only a container the server holds (a broker's `/`) does not declare it and reads every container.
     const containers = await sessionScopedContainers(conn, capabilities, async (parent) => {
       const res = await post("/api/db/objects/containers", parent === undefined ? payload : { ...payload, parent });
       const listed = await res.json();
@@ -268,7 +280,7 @@ async function readLiveSchema(
   }
 
   // `includeDefaultSql`: the SQL a migration pastes after DEFAULT, captured now, while the table
-  // is still the table this snapshot describes. On MySQL it costs one DDL read per table with a
+  // is still the table this snapshot describes. On some engines it costs one DDL read per table with a
   // default, which a user-initiated read can afford and the agent's inventory does not ask for (#1031).
   const res = await post("/api/db/objects/inventory", {
     ...payload,
@@ -283,7 +295,7 @@ async function readLiveSchema(
   return { objects: [...detailedObjects(data.objects ?? [], data.details ?? [])], scopes };
 }
 
-export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
+export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffProps) {
   const engineCatalog = useEngineCatalog();
   const [snapshots, setSnapshots] = useState<SchemaSnapshot[]>(() => storage.getSchemaSnapshots());
   const [sourceId, setSourceId] = useState<string>("current");
@@ -480,7 +492,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
   const shownScope = pickedContainer === undefined ? (scopes?.selected ?? null) : pickedContainer;
   /**
    * The sentence a refused read gave (SF-004), or null. Current Schema then has no content to compare: the explorer's
-   * copy stood in for it, and on a Snowflake connection with no Database that copy is empty, so a diff listed every
+   * copy stood in for it, and on a cloud warehouse connection with no Database that copy is empty, so a diff listed every
    * object of the other side as added and offered a migration that recreated them there.
    */
   const liveRefusal = readForThisConnection?.refused === true ? liveSchemaError : null;
@@ -727,7 +739,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
    * not again for as long as the panel stays open. The sequence the Diff tab exists for —
    * snapshot, change the database, compare — still answered "No differences found": the
    * snapshot froze that first copy, and so did the other side of the comparison. Measured
-   * against PostgreSQL 16 with the panel left open. Leaving the tab and coming back was
+   * against one shipped engine with the panel left open. Leaving the tab and coming back was
    * the only thing that helped, and it helped because `BottomPanel` mounts one view at a
    * time, so returning is a remount and the effect runs again — not a step anyone would
    * guess, and not one the panel tells you about.
@@ -894,15 +906,61 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
     return diffSchemas(sourceSchema, targetSchema);
   }, [sourceId, targetId, currentSchema, snapshots, missingSnapshotId, liveRefusal]);
 
+  // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's. Every
+  // engine is read from its served entry, and only
+  // once a diff has changes to write: a type no served engine names is refused by `servedEngine` there, as before.
+  const hasChanges = diff?.hasChanges === true;
+  const migrationEngine = useMemo(() => {
+    const type = connection?.type || undefined;
+    return !hasChanges || type === undefined ? undefined : servedEngine(engineCatalog, type);
+  }, [hasChanges, connection, engineCatalog]);
+  // An engine whose provider package names its own migration function has its migration written by Studio's server
+  // (`migrationWrittenOnServer`): the panel posts the diff to POST /api/db/sql-writing (`httpSqlWriter`) and shows the
+  // text it answered for that diff, or its refusal as one comment line, and writes nothing of it in the browser.
+  const serverWritesMigration = migrationWrittenOnServer(migrationEngine);
+  const [serverMigration, setServerMigration] = useState<{ diff: SchemaDiffType; text: string } | null>(null);
+  useEffect(() => {
+    if (!serverWritesMigration || connection === null || !diff || !diff.hasChanges) return;
+    let current = true;
+    httpSqlWriter(connection)
+      .write({ form: "migration", diff })
+      .then(
+        (answer) => {
+          if (current) setServerMigration({ diff, text: answer.text });
+        },
+        (error: unknown) => {
+          const sentence = error instanceof Error ? error.message : String(error);
+          if (current) setServerMigration({ diff, text: `-- ${sentence.replace(/[\r\n\u2028\u2029]+/g, " ")}` });
+        },
+      );
+    return () => {
+      current = false;
+    };
+  }, [serverWritesMigration, connection, diff]);
+
   // Generate migration SQL
   const migrationSQL = useMemo(() => {
     if (!diff || !diff.hasChanges) return "";
-    // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's.
-    const type = connection?.type || undefined;
-    // Every engine, bundled or a provider package's, is written from its served entry (docs/providers/CONTRACT.md,
-    // S-19); a type no served engine names is refused by `servedEngine`.
-    return generateMigrationSQL(diff, type === undefined ? undefined : servedEngine(engineCatalog, type));
-  }, [diff, connection, engineCatalog]);
+    if (serverWritesMigration) {
+      return serverMigration !== null && serverMigration.diff === diff
+        ? serverMigration.text
+        : SERVER_MIGRATION_PENDING;
+    }
+    return generateMigrationSQL(diff, migrationEngine);
+  }, [diff, migrationEngine, serverWritesMigration, serverMigration]);
+
+  // The safety summary above the migration text (#3593). It is read only while the migration view is
+  // shown, from the final text and the diff, through the same statement analysis the editor uses.
+  // Pending and refused migrations are comments-only text, so `migrationSafety` answers "none" for them.
+  const migrationSafetyResult = useMemo(() => {
+    if (!showMigration || !migrationSQL || !diff || !diff.hasChanges) return null;
+    return migrationSafety(diff, migrationSQL, migrationEngine, connection?.name, connection?.environment);
+  }, [showMigration, migrationSQL, diff, migrationEngine, connection]);
+
+  // "none" is a text with no statement in it: a pending or refused migration, or one the engine declined whole.
+  const hasMigrationToOpen = migrationSafetyResult !== null && migrationSafetyResult.status !== "none";
+  // The migration changes the source side, and an editor tab runs on the active connection (#3592).
+  const sourceIsCurrent = sourceId === "current";
 
   // Get all connections for cross-connection comparison
   const { connections: allConnections } = useAllConnections();
@@ -1372,6 +1430,18 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
           </div>
         ) : showMigration && migrationSQL ? (
           <div className="flex-1 overflow-auto p-4">
+            {migrationSafetyResult?.status === "summary" && (
+              <MigrationSafetySummaryView summary={migrationSafetyResult.summary} />
+            )}
+            {migrationSafetyResult?.status === "unavailable" && (
+              <div
+                data-testid="schema-diff-safety-unavailable"
+                className="mb-3 flex items-center gap-2 rounded-lg border border-hairline bg-raised p-3 text-xs text-fg-muted"
+              >
+                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0 text-warning" />
+                <span>{"Migration safety analysis is unavailable for this engine."}</span>
+              </div>
+            )}
             <div className="relative">
               <pre className="text-xs font-mono text-fg-secondary bg-raised border border-hairline-strong rounded-lg p-4 overflow-auto max-h-[50vh] whitespace-pre-wrap">
                 {migrationSQL}
@@ -1382,13 +1452,35 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
                 clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
                 which several distribution channels are.
                 Pinned `absolute top-3 right-3` over a `div.relative` with `max-h-[50vh]` on the
-                scrollable `pre` (#1080) so the button does not scroll away with long migrations.
+                scrollable `pre` (#1080) so the buttons do not scroll away with long migrations.
               */}
-              <CopyButton
-                text={migrationSQL}
-                testId="schema-diff-migration-copy"
-                className="absolute top-3 right-3 gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
-              />
+              <div className="absolute top-3 right-3 flex items-center gap-2">
+                {onOpenInEditor && hasMigrationToOpen && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={!sourceIsCurrent}
+                    title={
+                      sourceIsCurrent
+                        ? "Open migration in a new editor tab"
+                        : "Switch the source to Current Schema to open this migration in the active connection's editor"
+                    }
+                    onClick={() => onOpenInEditor(migrationSQL)}
+                    data-testid="schema-diff-migration-open-editor"
+                    // Pointer events stay on while disabled, or the title that says why would never show.
+                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs disabled:pointer-events-auto"
+                  >
+                    <FileCode strokeWidth={1.5} className="w-3.5 h-3.5" />
+                    Open in Editor
+                  </Button>
+                )}
+                <CopyButton
+                  text={migrationSQL}
+                  testId="schema-diff-migration-copy"
+                  className="gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
+                />
+              </div>
             </div>
           </div>
         ) : diff && diff.hasChanges ? (
@@ -1442,6 +1534,61 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function tableNames(tables: readonly string[]): string {
+  return tables.length === 0 ? "none" : tables.join(", ");
+}
+
+function safetyWarningText(warning: MigrationSafetyWarning): string {
+  switch (warning.kind) {
+    case "dropped-table":
+      return `Dropped table ${warning.table}`;
+    case "dropped-column":
+      return `Dropped column ${warning.table}.${warning.column}`;
+    case "type-change":
+      return `Column ${warning.table}.${warning.column} changes from ${warning.fromType} to ${warning.toType}: this may lose data`;
+  }
+}
+
+/** The safety summary drawn above the generated migration's SQL (#3593). */
+function MigrationSafetySummaryView({ summary }: { summary: MigrationSafetySummary }) {
+  return (
+    <div
+      data-testid="schema-diff-safety-summary"
+      className="mb-3 rounded-lg border border-hairline bg-raised p-3 text-xs"
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <TriangleAlert strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 text-warning" />
+        <span className="font-medium text-fg">{"Migration safety"}</span>
+        <span className="text-fg-muted" data-testid="schema-diff-safety-statement-count">
+          {`${summary.statementCount} ${summary.statementCount === 1 ? "statement" : "statements"}`}
+        </span>
+        <span className="text-fg-subtle">
+          {`Needs confirmation: ${summary.confirmationCount} of ${summary.statementCount}`}
+        </span>
+      </div>
+      <div className="mt-1.5 space-y-0.5 text-fg-muted">
+        <div>{`Creates: ${tableNames(summary.createdTables)}`}</div>
+        <div>{`Alters: ${tableNames(summary.alteredTables)}`}</div>
+        <div>{`Drops: ${tableNames(summary.droppedTables)}`}</div>
+      </div>
+      {summary.warnings.length > 0 && (
+        <ul data-testid="schema-diff-safety-warnings" className="mt-2 space-y-1">
+          {summary.warnings.map((warning, index) => (
+            <li
+              key={`${warning.kind}-${warning.table}-${index}`}
+              data-testid="schema-diff-safety-warning"
+              className="flex items-start gap-1.5 text-warning"
+            >
+              <TriangleAlert strokeWidth={1.5} className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>{safetyWarningText(warning)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

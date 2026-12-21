@@ -10,11 +10,11 @@
  *
  * The queue holds at most 10000 events. One more is dropped and counted, the newest, so the events already queued keep
  * their order, and the first drop of each spell of a full queue is logged. The queue is flushed every second, or at
- * once when it holds 500 events, by `writeQueryEventBatch()` in `postgres-sink.ts`: one insert of at most 500 rows
- * from the head of the queue through the governance pool, which may take 10 s. An event leaves the queue once the
- * governance source holds it or refused it for good. After any other failure the rest of the batch stays at the head
- * with its event ids, so the retry is idempotent, and the sink backs off: the next insert waits 1 s, doubling to 30 s,
- * until one settles its whole batch.
+ * once when it holds 500 events, by `writeQueryEventBatch()`, the governance store's batch insert: one insert of at
+ * most 500 rows from the head of the queue through the governance pool, which may take 10 s. An event leaves the
+ * queue once the governance source holds it or refused it for good. After any other failure the rest of the batch
+ * stays at the head with its event ids, so the retry is idempotent, and the sink backs off: the next insert waits
+ * 1 s, doubling to 30 s, until one settles its whole batch.
  *
  * At shutdown the hook `query-events` (src/lib/shutdown.ts) inserts what is queued at once, batch after batch and
  * without waiting out the backoff, for at most 4 s, under the 5 s the shutdown gives every hook, and logs how many

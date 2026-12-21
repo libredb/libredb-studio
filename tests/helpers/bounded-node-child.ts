@@ -2,7 +2,7 @@
  * A Node child with a bounded heap and a spawn timeout, for a case that must never run in the test process: one whose
  * regression would hang or allocate without bound (the host core's waits and deadlines, src/lib/provider-host/core).
  *
- * The SDK keeps a helper of the same shape for its own tests (packages/provider-sdk/tests/helpers/node-child.ts), and
+ * The SDK keeps a helper of the same shape for its own tests (libredb-studio-plugins/sdk/tests/helpers/node-child.ts), and
  * Studio's tests never reach into a package by path (tests/unit/package-imports.test.ts), so Studio's tests keep this
  * one.
  *
@@ -46,7 +46,7 @@ export interface ChildSpec {
   /** What the child imports; every bound name is a member of the `deps` record the case receives. */
   readonly imports: readonly ChildImport[];
   /** The case, run from its text with the `deps` record and the case name, answering a JSON value. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each file types its own deps; the child passes them by text.
+  // oxlint-disable-next-line typescript/no-explicit-any -- each file types its own deps; the child passes them by text.
   readonly runCase: (deps: any, name: string) => unknown;
   /** The old space the child may use, in MiB. */
   readonly heapLimitMiB: number;

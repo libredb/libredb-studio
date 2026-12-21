@@ -3,10 +3,11 @@ import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { type EditableEngine, withWritingForms } from "../helpers/package-catalog";
-import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
+import { type EditableEngine, withWritingForms, withSqlWritingFacts } from "../helpers/package-catalog";
+import { plantedSqlEngine, withBacktickSqlWriting, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
 import { CELL_BIG_DIGITS, packageBodyRows } from "../helpers/package-cells";
 import {
@@ -557,14 +558,18 @@ describe("useInlineEditing", () => {
   });
 
   test("quotes an ordinary column name that needs quoting to be legal", async () => {
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
-        currentTab: makeTab({
-          result: makeResult({ fields: ["id", "first name"], rows: [{ id: 1, "first name": "Alice" }] }),
+    // A planted package engine that quotes names in backticks and binds `?`.
+    const planted = plantedSqlEngine({ edit: withBacktickSqlWriting });
+    const { result } = renderHook(
+      () =>
+        useInlineEditing({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          currentTab: makeTab({
+            result: makeResult({ fields: ["id", "first name"], rows: [{ id: 1, "first name": "Alice" }] }),
+          }),
+          executeQuery: mockExecuteQuery as (sql: string) => void,
         }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
+      { catalog: planted.catalog },
     );
 
     act(() => {
@@ -673,6 +678,169 @@ describe("useInlineEditing", () => {
       ]);
     });
 
+    test("a package SQL engine whose grammar states a TOP clause applies an edit of its Generate Query rows, and one stating none refuses it", async () => {
+      // #2265: SQL Server's Generate Query writes SELECT TOP 100, and the key check read TOP 100 as the first item.
+      const generated = "SELECT TOP 100\n  id,\n  name\nFROM users\nWHERE 1=1;";
+      // An engine stating no select list head leaves the member out (#3247).
+      const applying = async (heads: readonly string[]) => {
+        const { catalog, engine } = plantedSqlEngine({
+          edit: (planted) => {
+            declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
+            const updateTarget = (planted.sqlText as { updateTarget: { selectListHeads?: readonly string[] } })
+              .updateTarget;
+            if (heads.length > 0) updateTarget.selectListHeads = heads;
+            else delete updateTarget.selectListHeads;
+          },
+        });
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                query: generated,
+                result: makeResult({ columnTypes: { id: "INTEGER", name: "TEXT" } }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "Alice Updated" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await applying(["top"]);
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["Alice Updated", 1]],
+      ]);
+
+      mockExecuteQuery.mockClear();
+      await applying([]);
+      expect(updateCalls()).toEqual([]);
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description:
+          "id is not read straight from the table here, so it cannot identify a row to write to. Edit the SQL manually.",
+      });
+    });
+
+    test("an engine whose package writes its bound edits applies the values and binds Studio's server answered, before its key", async () => {
+      const { catalog, engine } = plantedSqlEngine({
+        functions: { acmeBound: () => null },
+        edit: (planted) => {
+          declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
+          (
+            (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit as Record<string, unknown>
+          ).boundEdit = "acmeBound";
+        },
+      });
+      const marker = randomUUID();
+      const key = globalThis.fetch;
+      const posted: Record<string, unknown>[] = [];
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return key(url, init);
+        posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ values: ["ACME(?)", "?"], binds: [marker, "b@new.test"] }), {
+          status: 200,
+        });
+      }) as unknown as typeof fetch;
+      const { result } = renderHook(
+        () =>
+          useInlineEditing({
+            activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+            currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "DATE" } }) }),
+            executeQuery: mockExecuteQuery as (sql: string) => void,
+          }),
+        { catalog },
+      );
+      act(() => {
+        result.current.handleCellChange(makeChange({ newValue: marker }));
+        result.current.handleCellChange(
+          makeChange({ columnId: "email", originalValue: "alice@test.com", newValue: "b@new.test" }),
+        );
+      });
+      await act(async () => {
+        await result.current.handleApplyChanges();
+      });
+
+      // One ask per row: its edits that are not NULL, in order, each with its declared type or null.
+      expect(posted.map(({ form, edits }) => ({ form, edits }))).toEqual([
+        {
+          form: "bound-edit",
+          edits: [
+            { text: marker, declaredType: "DATE" },
+            { text: "b@new.test", declaredType: null },
+          ],
+        },
+      ]);
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ACME(?), `email` = ? WHERE `id` = ?", [marker, "b@new.test", 1]],
+      ]);
+    });
+
+    /**
+     * Applies an edit of `name` and of `email` on an engine whose package writes its bound edits, with the SQL writing
+     * route answering `status` and `body`.
+     */
+    async function applyingBoundEdits(status: number, body: unknown) {
+      const { catalog, engine } = plantedSqlEngine({
+        functions: { acmeBound: () => null },
+        edit: (planted) => {
+          declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
+          (
+            (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit as Record<string, unknown>
+          ).boundEdit = "acmeBound";
+        },
+      });
+      const key = globalThis.fetch;
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return key(url, init);
+        return new Response(JSON.stringify(body), { status });
+      }) as unknown as typeof fetch;
+      try {
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "DATE" } }) }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "2026-12-12" }));
+          result.current.handleCellChange(
+            makeChange({ columnId: "email", originalValue: "alice@test.com", newValue: "b@new.test" }),
+          );
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      } finally {
+        globalThis.fetch = key;
+      }
+    }
+
+    test("a bound edit Studio's server refuses writes nothing and names the refusal in the Cannot Apply Changes toast", async () => {
+      const sentence = `refused ${randomUUID()}`;
+      await applyingBoundEdits(422, { error: sentence });
+      expect(updateCalls()).toEqual([]);
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description: `${sentence} Edit the SQL manually.`,
+      });
+    });
+
+    test("bound values Studio's server answered for fewer edits than the row holds write nothing and say so", async () => {
+      await applyingBoundEdits(200, { values: ["ACME(?)"], binds: [randomUUID()] });
+      expect(updateCalls()).toEqual([]);
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description: "Studio's server answered values that do not match these edits. Edit the SQL manually.",
+      });
+    });
+
     test("a package SQL engine that declares no placeholder and every key float64 writes its values as its declared literals", async () => {
       const { catalog, engine } = plantedSqlEngine({ edit: declaring(null) });
       const { result } = renderHook(
@@ -748,6 +916,154 @@ describe("useInlineEditing", () => {
       expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
         ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", "2024-01-15"]],
         ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 1234567890123456.8]],
+      ]);
+    });
+
+    test("an edited value is bound where the engine states its placeholder, and quoted into the statement where it states none", async () => {
+      // Both readings of `sqlWriting.placeholder` on one edit: stated, the value travels as a bind its driver carries;
+      // at its none, null, it is written into the statement as the engine's literal, so its safety rests on the
+      // literal writer alone (#290).
+      const applying = async (placeholder: string | null) => {
+        const { catalog, engine } = plantedSqlEngine({ edit: declaring(placeholder) });
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "TEXT" } }) }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await applying("placeholderQuestion");
+      await applying(null);
+
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 1]],
+        ["UPDATE users SET `name` = N'it''s' WHERE `id` = 1", undefined],
+      ]);
+    });
+
+    test("a DATE key and a rounded DECIMAL key are refused where the engine names their types instant and exact decimal, and carried back where it names none", async () => {
+      // Both readings of `inlineEdit.instantTypeNames` and `inlineEdit.exactDecimalTypeNames` on the same two keys, no
+      // type float64: named, the date key the driver rendered from an instant and the decimal key the driver rounded
+      // are refused before the engine is asked; at their none, empty lists, both refusals are skipped and each key is
+      // asked about and written as the driver handed it.
+      const keyed = (named: boolean) =>
+        plantedSqlEngine({
+          edit: (planted) => {
+            declaring("placeholderQuestion")(planted);
+            const inlineEdit = (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit;
+            inlineEdit.instantTypeNames = named ? ["date"] : [];
+            inlineEdit.exactDecimalTypeNames = named ? ["decimal"] : [];
+            inlineEdit.float64TypeNames = [];
+          },
+        });
+      /** The hook over one row keyed by `key` on `planted`, the result declaring the key column `declared`. */
+      const editKeyedBy = async (planted: ReturnType<typeof keyed>, key: unknown, declared: string) => {
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                result: makeResult({
+                  rows: [{ id: key, name: "Alice", email: "alice@test.com" }],
+                  columnTypes: { id: declared, name: "TEXT" },
+                }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog: planted.catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      const naming = keyed(true);
+      await editKeyedBy(naming, "2024-01-15", "DATE");
+      await editKeyedBy(naming, 1234567890123456.8, "DECIMAL(20,4)");
+      expect(checks()).toEqual([]);
+      expect(updateCalls()).toEqual([]);
+      expect(
+        (mockToastError.mock.calls as unknown as [string, { description: string }][]).map(
+          ([, options]) => options.description,
+        ),
+      ).toEqual([
+        expect.stringContaining("a date and time"),
+        expect.stringContaining("a fractional number the driver rounded to fit"),
+      ]);
+
+      mockToastError.mockClear();
+      const none = keyed(false);
+      await editKeyedBy(none, "2024-01-15", "DATE");
+      await editKeyedBy(none, 1234567890123456.8, "DECIMAL(20,4)");
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", "2024-01-15"]],
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 1234567890123456.8]],
+      ]);
+    });
+
+    test("an edited value is written through the package's bound edit where the engine names one, and bound unchanged where it names none", async () => {
+      // Both readings of `inlineEdit.boundEdit` on one DATE edit: named, Studio's server writes the right-hand side and
+      // the binds with the package's function; at its none, null, the text is bound unchanged, which an engine reading
+      // the text through a session setting can store as another value with no error.
+      const marker = randomUUID();
+      const key = globalThis.fetch;
+      const posted: Record<string, unknown>[] = [];
+      globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/sql-writing")) return key(url, init);
+        posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ values: ["ACME(?)"], binds: [marker] }), { status: 200 });
+      }) as unknown as typeof fetch;
+      const applying = async (named: boolean) => {
+        const { catalog, engine } = plantedSqlEngine({
+          ...(named ? { functions: { acmeBound: () => null } } : {}),
+          edit: (planted) => {
+            declaring("placeholderQuestion")(planted as Record<string, Record<string, unknown>>);
+            (
+              (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit as Record<string, unknown>
+            ).boundEdit = named ? "acmeBound" : null;
+          },
+        });
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "DATE" } }) }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: marker }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await applying(true);
+      await applying(false);
+
+      expect(posted.map(({ form, edits }) => ({ form, edits }))).toEqual([
+        { form: "bound-edit", edits: [{ text: marker, declaredType: "DATE" }] },
+      ]);
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ACME(?) WHERE `id` = ?", [marker, 1]],
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", [marker, 1]],
       ]);
     });
 
@@ -876,7 +1192,7 @@ describe("useInlineEditing", () => {
         plantedSqlEngine({
           edit: (engine) => {
             declaring(null)(engine);
-            withWritingForms({ createTable: null, inlineRowEdit, testData: "not-offered" })(engine as EditableEngine);
+            withWritingForms({ inlineRowEdit, testData: "offered" })(engine as EditableEngine);
           },
         });
       // The grid offers the edit exactly where provider-meta's answer says so (`canEditRows` in the shell).
@@ -954,8 +1270,8 @@ describe("useInlineEditing", () => {
     test("an engine whose entry states no SQL writing is refused the apply by name", async () => {
       const { catalog, engine } = plantedSqlEngine({
         edit: (declared) => {
-          (declared as Record<string, unknown>).sqlWriting = null;
-          (declared as Record<string, unknown>).migrationDdl = null;
+          delete (declared as Record<string, unknown>).sqlWriting;
+          delete (declared as Record<string, unknown>).migrationDdl;
         },
       });
       const { result } = renderHook(
@@ -1013,9 +1329,7 @@ describe("useInlineEditing", () => {
   test("binds the edited value in the placeholder form the dialect's driver expects", async () => {
     const cases: Array<{ type: DatabaseConnection["type"]; sql: string }> = [
       { type: "postgres", sql: `UPDATE users SET "name" = $1 WHERE "id" = $2` },
-      { type: "mysql", sql: "UPDATE users SET `name` = ? WHERE `id` = ?" },
-      { type: "oracle", sql: `UPDATE users SET "name" = :1 WHERE "id" = :2` },
-      { type: "mssql", sql: `UPDATE users SET [name] = @p1 WHERE [id] = @p2` },
+      // The `?` form left with DuckDB, the last legacy engine binding it, for its provider package (backlog PP398).
     ];
 
     for (const { type, sql } of cases) {
@@ -1040,71 +1354,26 @@ describe("useInlineEditing", () => {
     }
   });
 
-  test("characterisation: an edit of a MySQL date cell sends the server's own text, digits and all (#1388)", async () => {
-    // Characterisation, not a red-first test: the hook already passed edited text through,
-    // and the defect was the ISO text the grid pre-filled. This pins the half that has to stay.
-    // The MySQL pool reads DATE and DATETIME as the server's text, so the grid pre-fills
-    // `2024-12-31 23:59:59.999999` and the user changes one digit. That text is what the
-    // server accepts back; the ISO form it used to be shown as was refused with
-    // `Incorrect date value`. The hook must hand the edited text over untouched.
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
-        currentTab: makeTab({
-          query: "SELECT * FROM events",
-          result: makeResult({
-            fields: ["id", "d", "dt"],
-            rows: [{ id: 1, d: "2024-02-29", dt: "2024-12-31 23:59:59.999999" }],
-            columnTypes: { id: "int", d: "date", dt: "datetime" },
-          }),
-        }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
-    );
-
-    act(() => {
-      result.current.handleCellChange(
-        makeChange({ columnId: "d", originalValue: "2024-02-29", newValue: "2024-03-01" }),
-      );
-      result.current.handleCellChange(
-        makeChange({
-          columnId: "dt",
-          originalValue: "2024-12-31 23:59:59.999999",
-          newValue: "2024-12-31 23:59:58.999999",
-        }),
-      );
-    });
-    await act(async () => {
-      await result.current.handleApplyChanges();
-    });
-
-    expect(updateCalls()).toHaveLength(1);
-    expect(updateCalls()[0][0]).toBe("UPDATE events SET `d` = ?, `dt` = ? WHERE `id` = ?");
-    expect(updateCalls()[0][3]).toEqual({ skipSafety: true, params: ["2024-03-01", "2024-12-31 23:59:58.999999", 1] });
-  });
-
-  // ── SQL Server datetime and smalldatetime text (#1452) ──────────────────
+  // ── A DATE or TIMESTAMP column's text ───────────────────────────────────
   //
-  // The provider reads both types as the engine's `yyyy-mm-dd hh:mi:ss[.mmm]` text, and SQL
-  // Server reads that text into them through the session's DATEFORMAT: under `british` the
-  // hook's own `UPDATE ... SET [dt] = @p1` stored `2026-10-04 12:34:57.123` as April 10th
-  // (measured on SQL Server 2022 CU27). The same text with a `T` is read the same under every
-  // DATEFORMAT, and `datetime2` reads either form the same, so its text is left as typed.
+  // An edit of a temporal cell binds its text as a plain parameter. Oracle's bound form (TO_DATE, TO_TIMESTAMP and
+  // FROM_TZ around `:n`, #1131 and #1224) left with Oracle's move into its provider package, whose SQL writing states no
+  // bound edit; no engine Studio bundles states one.
 
-  /** Edits one row of a SQL Server result and returns the one UPDATE and its parameters. */
-  async function applyMssqlEdits(
+  /** Edits one row of a result whose columns are declared `columnTypes`, and returns the one UPDATE and its parameters. */
+  async function applyTemporalEdits(
     columnTypes: Record<string, string> | undefined,
     edits: Array<{ columnId: string; newValue: string }>,
-    type: DatabaseConnection["type"] = "mssql",
+    type: DatabaseConnection["type"],
   ) {
-    const row = { id: 1, dt: "2026-10-04 12:00:00.000", sdt: "2026-10-04 12:00:00", dt2: "2026-10-04 12:00:00.000" };
+    const row = { ID: 1, D: "2026-09-01 00:00:00" };
     const { result } = renderHook(() =>
       useInlineEditing({
         activeConnection: makeConnection({ type }),
         currentTab: makeTab({
           query: "SELECT * FROM events",
           result: makeResult({
-            fields: ["id", "dt", "sdt", "dt2"],
+            fields: ["ID", "D"],
             rows: [row],
             rowCount: 1,
             ...(columnTypes !== undefined && { columnTypes }),
@@ -1128,250 +1397,11 @@ describe("useInlineEditing", () => {
     return { sql: String(sql), params: (options as { params: unknown[] }).params };
   }
 
-  const MSSQL_TYPES = { id: "int", dt: "datetime", sdt: "smalldatetime", dt2: "datetime2" };
+  const TEMPORAL_TYPES = { ID: "NUMBER", D: "DATE" };
 
-  test("an edit of a SQL Server datetime or smalldatetime cell binds the engine's text with a T (#1452)", async () => {
-    const { sql, params } = await applyMssqlEdits(MSSQL_TYPES, [
-      { columnId: "dt", newValue: "2026-10-04 12:34:56.123" },
-      { columnId: "sdt", newValue: "2026-10-04 12:34:56.123" },
-      { columnId: "dt2", newValue: "2026-10-04 12:34:56.123" },
-    ]);
-
-    expect(sql).toBe("UPDATE events SET [dt] = @p1, [sdt] = @p2, [dt2] = @p3 WHERE [id] = @p4");
-    expect(params).toEqual(["2026-10-04T12:34:56.123", "2026-10-04T12:34:56.123", "2026-10-04 12:34:56.123", 1]);
-  });
-
-  test.each([
-    ["a smalldatetime's own text, no fraction", "sdt", "2026-10-25 08:16:00", "2026-10-25T08:16:00"],
-    ["a fraction typed one digit long", "dt", "2026-10-04 12:34:56.5", "2026-10-04T12:34:56.5"],
-    ["no fraction typed", "dt", "2026-10-04 12:34:56", "2026-10-04T12:34:56"],
-  ])("a datetime edit in the engine's text form is bound with a T: %s", async (_name, columnId, newValue, bound) => {
-    const { params } = await applyMssqlEdits(MSSQL_TYPES, [{ columnId, newValue }]);
-
-    expect(params).toEqual([bound, 1]);
-  });
-
-  test("the declared type is read the way the key check reads it, so its case does not matter", async () => {
-    const { params } = await applyMssqlEdits({ ...MSSQL_TYPES, dt: "DATETIME" }, [
-      { columnId: "dt", newValue: "2026-10-04 12:34:56.123" },
-    ]);
-
-    expect(params).toEqual(["2026-10-04T12:34:56.123", 1]);
-  });
-
-  test.each([
-    ["a bare date", MSSQL_TYPES, "dt", "2026-10-04"],
-    ["text that already has the T", MSSQL_TYPES, "dt", "2026-10-04T12:34:56.123"],
-    ["four fraction digits, more than a datetime prints", MSSQL_TYPES, "dt", "2026-10-04 12:34:56.1234"],
-    ["a day-first spelling", MSSQL_TYPES, "dt", "04/10/2026 12:34:56"],
-    ["a space before the date", MSSQL_TYPES, "dt", " 2026-10-04 12:34:56.123"],
-    ["a datetimeoffset column", { ...MSSQL_TYPES, dt: "datetimeoffset" }, "dt", "2026-10-04 12:34:56.123"],
-    ["a date column", { ...MSSQL_TYPES, dt: "date" }, "dt", "2026-10-04 12:34:56.123"],
-    ["a text column holding that text", { ...MSSQL_TYPES, dt: "nvarchar" }, "dt", "2026-10-04 12:34:56.123"],
-    ["a column the result declared nothing for", { id: "int" }, "dt", "2026-10-04 12:34:56.123"],
-  ])("a SQL Server edit is bound as typed: %s", async (_name, columnTypes, columnId, newValue) => {
-    const { params } = await applyMssqlEdits(columnTypes, [{ columnId, newValue }]);
-
-    expect(params).toEqual([newValue, 1]);
-  });
-
-  test("a SQL Server edit is bound as typed where the result carries no column types", async () => {
-    const { params } = await applyMssqlEdits(undefined, [{ columnId: "dt", newValue: "2026-10-04 12:34:56.123" }]);
-
-    expect(params).toEqual(["2026-10-04 12:34:56.123", 1]);
-  });
-
-  test("a datetime column on another dialect keeps the text as typed", async () => {
-    // MySQL reads `yyyy-mm-dd hh:mi:ss` the same whatever the session, and its pool hands the
-    // grid that text (#1388), so only SQL Server's two types are rewritten.
-    const { params } = await applyMssqlEdits(
-      MSSQL_TYPES,
-      [{ columnId: "dt", newValue: "2026-10-04 12:34:56.123" }],
-      "mysql",
-    );
-
-    expect(params).toEqual(["2026-10-04 12:34:56.123", 1]);
-  });
-
-  test("a SQL Server datetime set to NULL stays the keyword and takes no parameter", async () => {
-    const { sql, params } = await applyMssqlEdits(MSSQL_TYPES, [{ columnId: "dt", newValue: "NULL" }]);
-
-    expect(sql).toBe("UPDATE events SET [dt] = NULL WHERE [id] = @p1");
-    expect(params).toEqual([1]);
-  });
-
-  // ── Oracle DATE and TIMESTAMP text ──────────────────────────────────────
-  //
-  // The provider reads DATE and TIMESTAMP as their wall clock (#1131), and TIMESTAMP WITH
-  // [LOCAL] TIME ZONE arrives over HTTP as its Date#toISOString text (#1224). Bound as a bare
-  // VARCHAR2 parameter, Oracle reads each through the session's NLS format and refuses all
-  // three (ORA-01861, ORA-01843), so an edit still in the column's form binds `:n` through
-  // TO_DATE, TO_TIMESTAMP, or FROM_TZ(TO_TIMESTAMP(:n, ...), 'UTC').
-
-  /** Edits one row of an Oracle result and returns the one UPDATE and its parameters. */
-  async function applyOracleEdits(
-    columnTypes: Record<string, string> | undefined,
-    edits: Array<{ columnId: string; newValue: string }>,
-    type: DatabaseConnection["type"] = "oracle",
-  ) {
-    const row = {
-      ID: 1,
-      D: "2026-09-01 00:00:00",
-      TS: "2026-09-01 10:30:00.345",
-      TTZ: "2026-08-24T07:11:12.345Z",
-      TLTZ: "2026-08-24T07:11:12.345Z",
-    };
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type }),
-        currentTab: makeTab({
-          query: "SELECT * FROM events",
-          result: makeResult({
-            fields: ["ID", "D", "TS", "TTZ", "TLTZ"],
-            rows: [row],
-            rowCount: 1,
-            ...(columnTypes !== undefined && { columnTypes }),
-          }),
-        }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
-    );
-    act(() => {
-      for (const { columnId, newValue } of edits) {
-        result.current.handleCellChange(
-          makeChange({ columnId, originalValue: row[columnId as keyof typeof row], newValue }),
-        );
-      }
-    });
-    await act(async () => {
-      await result.current.handleApplyChanges();
-    });
-    expect(updateCalls()).toHaveLength(1);
-    const [sql, , , options] = updateCalls()[0];
-    return { sql: String(sql), params: (options as { params: unknown[] }).params };
-  }
-
-  const ORACLE_TYPES = {
-    ID: "NUMBER",
-    D: "DATE",
-    TS: "TIMESTAMP",
-    TTZ: "TIMESTAMP WITH TIME ZONE",
-    TLTZ: "TIMESTAMP WITH LOCAL TIME ZONE",
-  };
-
-  test("an edit of an Oracle DATE or TIMESTAMP cell binds through TO_DATE, TO_TIMESTAMP, or FROM_TZ", async () => {
-    const { sql, params } = await applyOracleEdits(ORACLE_TYPES, [
-      { columnId: "D", newValue: "2026-09-02 00:00:00" },
-      { columnId: "TS", newValue: "2026-09-02 10:30:00.345" },
-      { columnId: "TTZ", newValue: "2026-08-24T17:11:12.345Z" },
-      { columnId: "TLTZ", newValue: "1999-01-01T18:04:05.006Z" },
-    ]);
-
-    expect(sql).toBe(
-      "UPDATE events SET \"D\" = TO_DATE(:1, 'YYYY-MM-DD HH24:MI:SS'), " +
-        "\"TS\" = TO_TIMESTAMP(:2, 'YYYY-MM-DD HH24:MI:SS.FF'), " +
-        "\"TTZ\" = FROM_TZ(TO_TIMESTAMP(:3, 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC'), " +
-        "\"TLTZ\" = FROM_TZ(TO_TIMESTAMP(:4, 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC') " +
-        'WHERE "ID" = :5',
-    );
-    expect(params).toEqual([
-      "2026-09-02 00:00:00",
-      "2026-09-02 10:30:00.345",
-      "2026-08-24 17:11:12.345",
-      "1999-01-01 18:04:05.006",
-      1,
-    ]);
-  });
-
-  test.each([
-    [
-      "a BC DATE takes SYYYY",
-      ORACLE_TYPES,
-      "D",
-      "-0044-03-15 00:00:00",
-      'UPDATE events SET "D" = TO_DATE(:1, \'SYYYY-MM-DD HH24:MI:SS\') WHERE "ID" = :2',
-      "-0044-03-15 00:00:00",
-    ],
-    [
-      "a TIMESTAMP with no fraction omits .FF",
-      ORACLE_TYPES,
-      "TS",
-      "2026-09-02 10:30:00",
-      'UPDATE events SET "TS" = TO_TIMESTAMP(:1, \'YYYY-MM-DD HH24:MI:SS\') WHERE "ID" = :2',
-      "2026-09-02 10:30:00",
-    ],
-    [
-      "a BC TIMESTAMP with nanosecond fraction takes SYYYY and .FF",
-      ORACLE_TYPES,
-      "TS",
-      "-0044-03-15 10:30:00.123456789",
-      'UPDATE events SET "TS" = TO_TIMESTAMP(:1, \'SYYYY-MM-DD HH24:MI:SS.FF\') WHERE "ID" = :2',
-      "-0044-03-15 10:30:00.123456789",
-    ],
-    [
-      "a parameterized TIMESTAMP(6) declaration",
-      { ...ORACLE_TYPES, TS: "TIMESTAMP(6)" },
-      "TS",
-      "2026-09-02 10:30:00.5",
-      'UPDATE events SET "TS" = TO_TIMESTAMP(:1, \'YYYY-MM-DD HH24:MI:SS.FF\') WHERE "ID" = :2',
-      "2026-09-02 10:30:00.5",
-    ],
-    [
-      "a parameterized TIMESTAMP(3) WITH TIME ZONE declaration",
-      { ...ORACLE_TYPES, TTZ: "TIMESTAMP(3) WITH TIME ZONE" },
-      "TTZ",
-      "2026-08-24T17:11:12.345Z",
-      "UPDATE events SET \"TTZ\" = FROM_TZ(TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI:SS.FF3'), 'UTC') WHERE \"ID\" = :2",
-      "2026-08-24 17:11:12.345",
-    ],
-    [
-      "a lowercase padded declaration",
-      { ...ORACLE_TYPES, D: " date " },
-      "D",
-      "2026-09-02 00:00:00",
-      'UPDATE events SET "D" = TO_DATE(:1, \'YYYY-MM-DD HH24:MI:SS\') WHERE "ID" = :2',
-      "2026-09-02 00:00:00",
-    ],
-  ])(
-    "an Oracle temporal edit matches the column and value shape: %s",
-    async (_name, columnTypes, columnId, newValue, expectedSql, bound) => {
-      const { sql, params } = await applyOracleEdits(columnTypes, [{ columnId, newValue }]);
-
-      expect(sql).toBe(expectedSql);
-      expect(params).toEqual([bound, 1]);
-    },
-  );
-
-  test.each([
-    ["a DATE with a fractional second", ORACLE_TYPES, "D", "2026-09-02 00:00:00.123"],
-    ["a bare date without time", ORACLE_TYPES, "D", "2026-09-02"],
-    ["a session NLS date spelling", ORACLE_TYPES, "D", "02-SEP-26"],
-    ["a zoned column with a numeric offset", ORACLE_TYPES, "TTZ", "2026-08-24 07:11:12.345 +00:00"],
-    ["a zoned column with an impossible calendar date", ORACLE_TYPES, "TTZ", "2026-02-30T00:00:00.000Z"],
-    ["a zoned column with an out-of-range month", ORACLE_TYPES, "TTZ", "2026-13-01T00:00:00.000Z"],
-    ["a zoned column with a signed six-digit year", ORACLE_TYPES, "TTZ", "-000044-03-15T10:30:00.000Z"],
-    ["a VARCHAR2 column holding date text", { ...ORACLE_TYPES, D: "VARCHAR2" }, "D", "2026-09-02 00:00:00"],
-    ["a column the result declared nothing for", { ID: "NUMBER" }, "D", "2026-09-02 00:00:00"],
-  ])(
-    "an Oracle edit outside those forms binds as a plain parameter: %s",
-    async (_name, columnTypes, columnId, newValue) => {
-      const { sql, params } = await applyOracleEdits(columnTypes, [{ columnId, newValue }]);
-
-      expect(sql).toBe(`UPDATE events SET "${columnId}" = :1 WHERE "ID" = :2`);
-      expect(params).toEqual([newValue, 1]);
-    },
-  );
-
-  test("an Oracle edit binds as a plain parameter where the result carries no column types", async () => {
-    const { sql, params } = await applyOracleEdits(undefined, [{ columnId: "D", newValue: "2026-09-02 00:00:00" }]);
-
-    expect(sql).toBe('UPDATE events SET "D" = :1 WHERE "ID" = :2');
-    expect(params).toEqual(["2026-09-02 00:00:00", 1]);
-  });
-
-  test("an Oracle DATE column on another dialect binds the text untouched", async () => {
-    const { sql, params } = await applyOracleEdits(
-      ORACLE_TYPES,
+  test("a DATE column binds the text untouched", async () => {
+    const { sql, params } = await applyTemporalEdits(
+      TEMPORAL_TYPES,
       [{ columnId: "D", newValue: "2026-09-02 00:00:00" }],
       "postgres",
     );
@@ -1380,24 +1410,28 @@ describe("useInlineEditing", () => {
     expect(params).toEqual(["2026-09-02 00:00:00", 1]);
   });
 
-  test("an Oracle DATE set to NULL stays the keyword and takes no parameter", async () => {
-    const { sql, params } = await applyOracleEdits(ORACLE_TYPES, [{ columnId: "D", newValue: "NULL" }]);
+  test("a DATE set to NULL stays the keyword and takes no parameter", async () => {
+    const { sql, params } = await applyTemporalEdits(TEMPORAL_TYPES, [{ columnId: "D", newValue: "NULL" }], "postgres");
 
-    expect(sql).toBe('UPDATE events SET "D" = NULL WHERE "ID" = :1');
+    expect(sql).toBe('UPDATE events SET "D" = NULL WHERE "ID" = $1');
     expect(params).toEqual([1]);
   });
 
   test("a backslash-escaping dialect cannot read the edited value as SQL", async () => {
     // The issue #290 payload: interpolated into a MySQL statement it closed the
     // literal early and `WHERE 1=1` became the real predicate, so every row in the
-    // table was updated instead of the edited one.
+    // table was updated instead of the edited one. A planted package engine that escapes
+    // a literal's backslash and binds `?` reads it here.
     const payload = "\\' WHERE 1=1 -- ";
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
-        currentTab: makeTab(),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
+    const planted = plantedSqlEngine({ edit: withBacktickSqlWriting });
+    const { result } = renderHook(
+      () =>
+        useInlineEditing({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          currentTab: makeTab(),
+          executeQuery: mockExecuteQuery as (sql: string) => void,
+        }),
+      { catalog: planted.catalog },
     );
 
     act(() => {
@@ -1476,7 +1510,7 @@ describe("useInlineEditing", () => {
     // #290 when a dialect like it gains row editing.
     const { catalog, engine } = plantedSqlEngine({
       edit: (planted) => {
-        const writing = planted.sqlWriting as Record<string, unknown>;
+        const writing = withSqlWritingFacts(planted);
         writing.escapeLiteral = "literalDoubleAndBackslash";
         writing.unescapeLiteral = "unquoteDoubleAndBackslash";
         writing.quoteIdentifier = "identifierDoubleQuoted";
@@ -1846,46 +1880,6 @@ describe("useInlineEditing", () => {
     });
   });
 
-  test("reads the query under the connection's own dialect", async () => {
-    // `#` opens a comment on MySQL and is an OPERATOR on PostgreSQL, so the same text is a
-    // single-table read on one and a join on the other. PostgreSQL is the half that proves
-    // the connection's type reached the reader: `#` opens a comment under the dialect-less
-    // default too, so a MySQL fixture alone would still pass with the type dropped.
-    const query = "SELECT * FROM users # JOIN orders\nWHERE id = 1";
-
-    const mysql = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
-        currentTab: makeTab({ query, resultQuery: query }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
-    );
-    act(() => {
-      mysql.result.current.handleCellChange(makeChange());
-    });
-    await act(async () => {
-      await mysql.result.current.handleApplyChanges();
-    });
-    expect(updateCalls()[0][0]).toBe("UPDATE users SET `name` = ? WHERE `id` = ?");
-
-    const postgres = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "postgres" }),
-        currentTab: makeTab({ id: "tab-2", query, resultQuery: query }),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
-    );
-    act(() => {
-      postgres.result.current.handleCellChange(makeChange());
-    });
-    await act(async () => {
-      await postgres.result.current.handleApplyChanges();
-    });
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("reads to this editor as a second table"),
-    });
-  });
-
   // ── The rows decide, not the buffer and not the tab (#881) ────────────────
 
   test("writes to the table the ROWS came from, not the text now in the editor", async () => {
@@ -2212,7 +2206,8 @@ describe("useInlineEditing", () => {
     // ...992. One key would reach the engine, it would answer one group of one row, and two
     // UPDATEs would then go out with the same WHERE - one row taking the other's value and
     // the other never written, reported as two statements accepted. Two rows on screen
-    // carrying one key between them is the answer on its own, before anything is asked.
+    // carrying one key between them is the answer on its own, before anything is asked,
+    // on any engine: a PostgreSQL connection reads it here.
     const seen: unknown[] = [];
     globalThis.fetch = mock((_url: string, init?: RequestInit) => {
       seen.push(init);
@@ -2224,7 +2219,7 @@ describe("useInlineEditing", () => {
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: makeTab({
           result: makeResult({
             rows: [
@@ -2397,12 +2392,7 @@ describe("useInlineEditing", () => {
     // A bare `COUNT(*)` is named by the engine: `count` on PostgreSQL, `COUNT(*)` on MySQL
     // and SQLite, `2` on Db2. The statement names it instead, quoted so an engine that folds
     // an unquoted name (Oracle, Db2) keeps its case, and the answer is read by that name.
-    const cases: Array<[DatabaseConnection["type"], string]> = [
-      ["postgres", '"key_rows"'],
-      ["mysql", "`key_rows`"],
-      ["oracle", '"key_rows"'],
-      ["mssql", "[key_rows]"],
-    ];
+    const cases: Array<[DatabaseConnection["type"], string]> = [["postgres", '"key_rows"']];
     for (const [type, quoted] of cases) {
       const seen: string[] = [];
       globalThis.fetch = mock((_url: string, init?: RequestInit) => {
@@ -2444,6 +2434,8 @@ describe("useInlineEditing", () => {
    * `[{"2":1,"ID":1}]`, because Db2 names an unnamed result column by its position. A
    * JavaScript object lists an integer-like key before every other key, so the count comes
    * FIRST in `Object.values`. A count given a name of its own is answered under that name.
+   * Db2 is served by its provider package, so the edits below run on PostgreSQL's dialect, the answer still shaped as
+   * Db2 shapes it.
    */
   function answerLikeDb2(countsByKey: Record<string, number>) {
     const seen: string[] = [];
@@ -2472,12 +2464,12 @@ describe("useInlineEditing", () => {
       }),
     });
 
-  test("saves a Db2 edit of the row keyed 2, whose count column the engine names `2`", async () => {
+  test("saves an edit of the row keyed 2 where the engine names the count column `2`, as Db2 does", async () => {
     answerLikeDb2({ "2": 1 });
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "db2" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: db2Tab(),
         executeQuery: mockExecuteQuery,
       }),
@@ -2498,12 +2490,12 @@ describe("useInlineEditing", () => {
     expect(updateCalls()).toHaveLength(1);
   });
 
-  test("refuses a Db2 edit of the row keyed 1 when two rows carry that key", async () => {
+  test("refuses an edit of the row keyed 1 when two rows carry that key, answered as Db2 answers", async () => {
     answerLikeDb2({ "1": 2 });
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "db2" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: db2Tab(),
         executeQuery: mockExecuteQuery,
       }),
@@ -2531,7 +2523,8 @@ describe("useInlineEditing", () => {
     // collation is case-insensitive: `abc` and `ABC` are two distinct keys here and one
     // key there. Measured on MySQL 8.4 - `IN ("abc", "ABC")` counts two rows, a plain
     // total would read that as two keys matching two rows, and `WHERE k = "abc"` then
-    // writes to BOTH. Asked grouped, the engine answers ONE group holding two rows.
+    // writes to BOTH. Asked grouped, the engine answers ONE group holding two rows, which
+    // the hook reads the same on any engine: a PostgreSQL connection reads it here.
     globalThis.fetch = mock(() =>
       Promise.resolve({
         ok: true,
@@ -2542,7 +2535,7 @@ describe("useInlineEditing", () => {
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: makeTab({
           result: makeResult({
             rows: [
@@ -2904,17 +2897,6 @@ describe("useInlineEditing", () => {
     });
   });
 
-  test("refuses a MySQL BINARY key the same way, whatever the dialect binds", async () => {
-    const seen = watchFetch();
-    await applyKeyedBy(Buffer.from([0xff, 0xee, 0xdd, 0xcc]), "mysql");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("in 1 row you edited it is binary data"),
-    });
-  });
-
   test("refuses a date key, whose sub-second precision is gone before it gets here", async () => {
     // Measured against PostgreSQL 16: the table holds 2026-09-17 10:00:00.123456, `pg` hands
     // the grid a Date, which carries milliseconds at best, and `String(date)` is
@@ -2954,7 +2936,7 @@ describe("useInlineEditing", () => {
     // 2 ** 53 is what 9007199254740993 becomes, and writing the value that way rather than
     // as the literal is the defect spelled by the language itself: the literal will not
     // survive being typed either.
-    await applyKeyedBy(2 ** 53, "mysql");
+    await applyKeyedBy(2 ** 53, "postgres");
 
     expect(seen).toHaveLength(0);
     expect(updateCalls()).toHaveLength(0);
@@ -3222,20 +3204,6 @@ describe("useInlineEditing", () => {
     expect(seen).toHaveLength(0);
   });
 
-  test("a MySQL DATETIME(6) key over the wire is called a missing row too", async () => {
-    // MEASURED, MySQL 8.4.11, `zz_v8_dt(d_id DATETIME(6) PRIMARY KEY)`. `mysql2` hands the
-    // library path a Date — refused correctly — and the HTTP path the same ISO string,
-    // which is asked about and matches nothing. Both rows were still in the table.
-    const seen = answerNothing();
-    await applyKeyedBy("2026-01-01T10:00:00.123Z", "mysql");
-
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).not.toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("no longer in the table"),
-    });
-    expect(seen).toHaveLength(0);
-  });
-
   test("a double precision key is refused with a reason that is not true of it", async () => {
     // MEASURED, PostgreSQL 16.15, `zz_v8_flt(f_id double precision PRIMARY KEY)` holding
     // 0.30000000000000004. The editor refuses before the engine with
@@ -3268,46 +3236,9 @@ describe("useInlineEditing", () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  test("a MySQL FLOAT key in the shape its text protocol hands over is refused, and truthfully", async () => {
-    // MEASURED, MySQL 8.4.11, `zz40_f(k FLOAT)` holding 0.1. mysql2's text protocol hands the
-    // grid the double 0.1, the row holds the 32-bit 0.100000001490116..., and
-    // `SELECT k FROM zz40_f WHERE k IN (0.1)` matched NOTHING - over `query()` and over
-    // `execute()` alike. This one really cannot be addressed by the decimal in front of the
-    // user, and `float` means 32 bits here and 64 in T-SQL, so the word settles nothing.
-    const seen = countAsks();
-    await applyKeyedBy(0.1, "mysql", "float");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number"),
-    });
-    // The half that has to be true of it: nothing here states the width, which is the fact.
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("nothing here says the column holds it as a 64-bit float"),
-    });
-  });
-
-  test("the same FLOAT column over the binary protocol carries its own value back", async () => {
-    // MEASURED, same table, same session: `execute()` hands that FLOAT over as the 17-digit
-    // 0.10000000149011612 - the 32-bit value written out in full - and sending THAT back
-    // matched the row. Nine significant digits is the most any 32-bit float needs, so a
-    // longer decimal cannot be one, and this value can only have come from a 64-bit read.
-    const seen = countAsks();
-    await applyKeyedBy(0.10000000149011612, "mysql", "float");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
   test.each([
     ["postgres", "real"],
     ["postgres", "float4"],
-    ["mysql", "float"],
-    ["duckdb", "REAL"],
-    ["duckdb", "FLOAT"],
-    ["trino", "real"],
   ] as const)("a %s %s key is still refused, because that word is 32 bits there", async (type, declared) => {
     // The other side, and why the dialect has to be read rather than the word. MEASURED
     // 2026-09-18 on the live engines:
@@ -3320,11 +3251,12 @@ describe("useInlineEditing", () => {
     //   DuckDB            `zz_flt(r REAL, f FLOAT, d DOUBLE)` holding 0.1: the driver
     //                     hands the two 32-bit columns over as 0.10000000149011612 and
     //                     the DOUBLE as 0.1, and `r::DOUBLE = 0.1` answered false.
-    //   Trino             not measured here - no engine was reachable - so it keeps the
-    //                     refusal, which is the closed side of the same rule.
     //
     // 1.5 is exact at both widths, which is the point: what is refused is the WIDTH the
     // decimal will be read back at, and on these dialects nothing in front of us states it.
+    // DuckDB's rows left with its move into its provider package: its type words are that package's declared inline
+    // edit facts (`sqlWriting.inlineEdit` of its libredb-provider.json), and the rule that reads declared words is held
+    // over a planted package engine above.
     const seen = countAsks();
     await applyKeyedBy(1.5, type, declared);
 
@@ -3337,115 +3269,31 @@ describe("useInlineEditing", () => {
 
   // ── An exact decimal reaches the grid as a value the driver ROUNDED ──────
   //
-  // MEASURED 2026-09-19 through this hook, on Oracle AI Database 26ai Free 23.26.3.0.0 and
-  // SQL Server 2022 CU27 (16.0.4295.3):
-  //
-  //   oracle  zz969_frac(id NUMBER(20,4) PRIMARY KEY, note VARCHAR2(30)) holding
-  //           1234567890123456.7891 and 1234567890123456.8. oracledb hands BOTH rows over
-  //           as 1234567890123456.8, and `columnTypes` carries `NUMBER` for the key. With
-  //           only the first row's note edited, the check asked `SELECT "ID", COUNT(*) ...
-  //           WHERE "ID" IN (:1) GROUP BY "ID"`, Oracle answered ONE group holding ONE row,
-  //           and `UPDATE ZZ969_FRAC SET "NOTE" = :1 WHERE "ID" = :2` wrote to
-  //           `the-neighbour` - the row nobody edited - reported as "1 UPDATE statement
-  //           accepted. The results are up to date."
-  //   oracle  the same table declared NUMBER, holding .10000000000000000001 and .1: both
-  //           rows arrive as the ONE-digit 0.1 and the UPDATE lands on the .1 row. One
-  //           printed digit, the same wrong row - so the LENGTH of the decimal proves
-  //           nothing here, and the declaration is what decides.
-  //   mssql   zz969_num(id decimal(20,4) PRIMARY KEY, cash money) over the same pair: both
-  //           rows arrive as 1234567890123456.8 and money's 922337203685477.5807 arrives as
-  //           922337203685477.6. Sending that key back UPDATEd BOTH rows at once, because
-  //           T-SQL widens the column to compare it with the float parameter.
-  //
-  // The rounding is the DRIVER's arithmetic and not one column's width: tedious computes
-  // every decimal as `value / 10^scale` and every money as an int64 over 10000, and oracledb
-  // reads NUMBER into a double.
-  test.each([
-    ["oracle", "NUMBER", 1234567890123456.8],
-    ["oracle", "NUMBER", 0.1],
-    ["oracle", "NUMBER", 1234.56],
-    ["mssql", "decimal", 1234567890123456.8],
-    ["mssql", "numeric", 1234.56],
-    ["mssql", "money", 922337203685477.6],
-  ] as const)("a %s %s key the driver rounded is refused before the engine is asked", async (type, declared, key) => {
-    const seen = countAsks();
-    await applyKeyedBy(key, type, declared);
+  // MEASURED 2026-09-19 through this hook on Oracle AI Database 26ai Free 23.26.3.0.0 and SQL Server 2022 CU27: oracledb
+  // and tedious hand a NUMBER(20,4) or decimal(20,4) key over as a double that rounded it, and sending it back wrote to
+  // the neighbouring row. Both engines left for their provider packages; the rule that refuses such a key is held over a
+  // planted package engine in "a package SQL engine's exact decimal key that declares its width" above.
+  test.each([["postgres", "numeric"]] as const)(
+    "a %s %s key arrives as its own digits and is written",
+    async (type, declared) => {
+      // What those three drivers really hand over, measured 2026-09-19 on PostgreSQL 16.15
+      // (`pg`), MySQL 8.4.11 (mysql2, over the text AND the binary protocol) and DuckDB 1.5.5
+      // (`getRowObjectsJson()`, the call this provider reads): the STRING
+      // "1234567890123456.7891", exact to the last digit, for a column declared
+      // `numeric(20,4)` / `DECIMAL(20,4)`. Nothing rounded it, so the text is the row's own
+      // identity and the rule above has nothing to say about it.
+      const seen = countAsks();
+      await applyKeyedBy("1234567890123456.7891", type, declared);
 
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number the driver rounded to fit"),
-    });
-    // The fact that is true of THIS value, and is not the 64-bit-float one: the column says
-    // what it is, and what it is holds digits the number in front of the user cannot carry.
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("holds more digits than a 64-bit float carries"),
-    });
-  });
-
-  test("a decimal that declares no width is still refused, which is the Oracle case", async () => {
-    // A declaration with no parameters answers nothing, so it stays on the closed side. This
-    // is what keeps Oracle NUMBER refused now that a parameterised declaration can pass.
-    const seen = countAsks();
-    await applyKeyedBy(1234567890123456.8, "oracle", "NUMBER");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number the driver rounded to fit"),
-    });
-  });
-
-  test("an Oracle BINARY_DOUBLE key still carries its own fraction back", async () => {
-    // The other half of the same Oracle session. `zz969_bd(id BINARY_DOUBLE PRIMARY KEY)`
-    // holding 3.0000000000000004E-001 and 1.5E+000: oracledb hands the first over as
-    // 0.30000000000000004, the check answered one group of one row, and the UPDATE changed
-    // that row and no other. BINARY_DOUBLE is the one Oracle type that IS the width of a
-    // JavaScript number, so the refusal above would be false about it.
-    const seen = countAsks();
-    await applyKeyedBy(0.30000000000000004, "oracle", "BINARY_DOUBLE");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  test("an Oracle NUMBER key that is a whole number is written, which is what an Oracle key is", async () => {
-    // Oracle's ordinary primary key is a NUMBER, and a whole one is not a rounding of
-    // anything a double cannot hold. Measured on `zz969_int(id NUMBER(10) PRIMARY KEY)`
-    // holding 42 and 43: the check answered one group of one row and the UPDATE changed the
-    // 42 row alone. A rule that refused every NUMBER would take away every Oracle edit.
-    const seen = countAsks();
-    await applyKeyedBy(42, "oracle", "NUMBER");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    ["postgres", "numeric"],
-    ["mysql", "decimal"],
-    ["duckdb", "DECIMAL(20,4)"],
-  ] as const)("a %s %s key arrives as its own digits and is written", async (type, declared) => {
-    // What those three drivers really hand over, measured 2026-09-19 on PostgreSQL 16.15
-    // (`pg`), MySQL 8.4.11 (mysql2, over the text AND the binary protocol) and DuckDB 1.5.5
-    // (`getRowObjectsJson()`, the call this provider reads): the STRING
-    // "1234567890123456.7891", exact to the last digit, for a column declared
-    // `numeric(20,4)` / `DECIMAL(20,4)`. Nothing rounded it, so the text is the row's own
-    // identity and the rule above has nothing to say about it.
-    const seen = countAsks();
-    await applyKeyedBy("1234567890123456.7891", type, declared);
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
+      expect(seen).toHaveLength(1);
+      expect(updateCalls()).toHaveLength(1);
+      expect(mockToastError).not.toHaveBeenCalled();
+    },
+  );
 
   test.each([
     ["postgres", "double precision", 1e21],
     ["postgres", "double precision", 1e300],
-    ["mysql", "double", 1e21],
   ] as const)("a %s %s key carries its own value back however large it is", async (type, declared, key) => {
     // MEASURED 2026-09-18, and the defect this closes. `zz43_dbl(f_id double precision
     // PRIMARY KEY)` on PostgreSQL 16.15 and `zz43_dbl(f_id DOUBLE PRIMARY KEY)` on MySQL
@@ -3475,7 +3323,7 @@ describe("useInlineEditing", () => {
     // `SELECT ... WHERE b_id = 9007199254740992` answered that neighbouring row, so an
     // apply let through here would have rewritten a row nobody edited and reported success.
     const seen = countAsks();
-    await applyKeyedBy(2 ** 53, "mysql", "bigint");
+    await applyKeyedBy(2 ** 53, "postgres", "bigint");
 
     expect(seen).toHaveLength(0);
     expect(updateCalls()).toHaveLength(0);
@@ -3520,7 +3368,8 @@ describe("useInlineEditing", () => {
     //    of two. Nothing was deleted.
     //  - PostgreSQL 16.15, `zz_v8_dup` read with k_id 1 twice and k_id 2 once, k_id 2
     //    deleted afterwards. One group of two, and a row really has gone.
-    // Both produced the same sentence, which is the only honest one: it names both.
+    // Both produced the same sentence, which is the only honest one: it names both. A
+    // PostgreSQL connection reads the collation case's answer here.
     globalThis.fetch = mock((_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       const bound = (body.params ?? []) as unknown[];
@@ -3533,7 +3382,7 @@ describe("useInlineEditing", () => {
 
     const { result } = renderHook(() =>
       useInlineEditing({
-        activeConnection: makeConnection({ type: "mysql" }),
+        activeConnection: makeConnection({ type: "postgres" }),
         currentTab: makeTab({
           result: makeResult({
             rows: [
@@ -3580,7 +3429,6 @@ describe("useInlineEditing", () => {
   test.each([
     ["postgres", "timestamp without time zone", "2026-01-01T10:00:00.123Z"],
     ["postgres", "timestamp with time zone", "2026-01-01T10:00:00.123Z"],
-    ["mysql", "datetime", "2026-01-01T10:00:00.123Z"],
   ] as const)("a %s %s key is refused over the wire, before the engine", async (type, declared, key) => {
     // The defect this closes. All three columns really answered that ISO string over HTTP,
     // the string was waved through as its own text, the engine WAS asked, it matched
@@ -3600,11 +3448,12 @@ describe("useInlineEditing", () => {
     });
   });
   test("a date key declared by the engine is refused whatever shape the driver chose", async () => {
-    // The declaration is the fact; the value's shape is only ever evidence. `mysql2` run
-    // with `dateStrings` hands a DATETIME back as the engine's own spelling, which no ISO
-    // test would ever match - and the column is still a column this editor cannot key on.
+    // The declaration is the fact; the value's shape is only ever evidence. A driver can hand
+    // a timestamp back as the engine's own spelling (`mysql2` run with `dateStrings` does),
+    // which no ISO test would ever match - and the column is still a column this editor
+    // cannot key on.
     const seen = countAsks();
-    await applyKeyedBy("2026-01-01 10:00:00.123456", "mysql", "datetime");
+    await applyKeyedBy("2026-01-01 10:00:00.123456", "postgres", "timestamp without time zone");
 
     expect(seen).toHaveLength(0);
     expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {

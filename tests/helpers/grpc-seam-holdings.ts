@@ -1,73 +1,28 @@
 /**
  * Which files each gRPC seam guard holds, in one place.
  *
- * tests/unit/db/etcd/seam-guard.test.ts is the repository-wide default: its import lists (who imports @grpc/grpc-js,
- * @grpc/proto-loader, a descriptor and its generator) hold over every file except the ones another guard holds, which
- * it skips through `heldByAnotherGuard`. Every other gRPC seam guard reads its own row's `held` from here, so the files one guard
- * holds and the files the etcd guard skips are the same list by construction. A new gRPC provider adds its row here
- * and edits no other provider's guard.
+ * The seam guard's G14 (tests/unit/db/grpc/seam-guard.test.ts) is Studio's repository-wide default: no file of Studio's
+ * that no row here holds, read through `heldByARow`, imports @grpc/grpc-js, @grpc/proto-loader, a provider's
+ * descriptor or its generator. A row's files are the guard's own to read, so the files a guard holds and the files G14
+ * reads are two halves of one list by construction.
  *
- * The transport row holds the transport's code, packages/provider-sdk/src/grpc/ (the SDK's gRPC entry), its binding
- * for the legacy gRPC engines, src/lib/db/grpc/, and the tests and helpers of both.
+ * The SDK's gRPC entry and the gRPC provider packages are the plugins repository's, whose own seam guard holds them;
+ * Studio keeps one row, the seam guard's own tests and helpers.
  */
 
 /** One gRPC seam guard's share of the repository. */
 export interface GrpcSeamHolding {
-  /** Files this row's own guard holds, which tests/unit/db/etcd/seam-guard.test.ts skips; empty for etcd, whose guard is the repository-wide default. */
+  /** Files this row's own guard holds, which the seam guard's repository-wide default (G14) skips. */
   readonly held: readonly RegExp[];
-  /** The source files of this row that import the binding src/lib/db/grpc/, held exactly by tests/unit/db/grpc/seam-guard.test.ts (G5). */
-  readonly transportImporters: readonly string[];
-  /** The provider directory the "no third copy" TLS check reads (G10); absent for the transport row. */
-  readonly providerDirectory?: string;
 }
 
 export const GRPC_SEAM_HOLDINGS: Readonly<Record<string, GrpcSeamHolding>> = {
-  transport: {
-    held: [
-      /^packages\/provider-sdk\/src\/grpc\//,
-      /^packages\/provider-sdk\/tests\/grpc\//,
-      /^packages\/provider-sdk\/tests\/helpers\/grpc-/,
-      /^src\/lib\/db\/grpc\//,
-      /^tests\/unit\/db\/grpc\//,
-      /^tests\/helpers\/grpc-/,
-    ],
-    transportImporters: [],
-  },
-  etcd: {
-    held: [],
-    transportImporters: [
-      "src/lib/db/providers/keyvalue/etcd/grpc-client.ts",
-      "src/lib/db/providers/keyvalue/etcd/connection-options.ts",
-    ],
-    providerDirectory: "src/lib/db/providers/keyvalue/etcd",
-  },
-  milvus: {
-    held: [/^packages\/provider-milvus\//],
-    transportImporters: [],
-    providerDirectory: "packages/provider-milvus/src",
-  },
-  oxia: {
-    held: [/^packages\/provider-oxia\//],
-    transportImporters: [],
-    providerDirectory: "packages/provider-oxia/src",
-  },
-  spark: {
-    held: [
-      /^src\/lib\/db\/providers\/sql\/spark\//,
-      /^scripts\/generate-spark-descriptor\.mjs$/,
-      /^tests\/unit\/db\/spark\//,
-      /^tests\/helpers\/spark-/,
-      /^tests\/live\/spark-/,
-    ],
-    transportImporters: [
-      "src/lib/db/providers/sql/spark/connection-options.ts",
-      "src/lib/db/providers/sql/spark/grpc-client.ts",
-    ],
-    providerDirectory: "src/lib/db/providers/sql/spark",
+  guards: {
+    held: [/^tests\/unit\/db\/grpc\//, /^tests\/helpers\/grpc-/],
   },
 };
 
-/** Whether a repository path is held by a guard other than etcd's: any row's `held` pattern matches it. */
-export function heldByAnotherGuard(path: string): boolean {
+/** Whether a repository path is held by a row's own guard: any row's `held` pattern matches it. */
+export function heldByARow(path: string): boolean {
   return Object.values(GRPC_SEAM_HOLDINGS).some((holding) => holding.held.some((pattern) => pattern.test(path)));
 }

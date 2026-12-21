@@ -16,7 +16,8 @@ import {
 } from "@/lib/sql/confirm-forms";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
-import { type SqlGrammar } from "@libredb/provider-sdk/sql";
+import { type LeadingKeyword, readExecutedStatement, type SqlGrammar } from "@libredb/provider-sdk/sql";
+import { hasExecutableComment } from "@/lib/sql/executable-comment";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
 import {
   type CteListRuns,
@@ -47,7 +48,7 @@ const DANGEROUS_KEYWORDS = new Set(["DELETE", "DROP", "TRUNCATE", "ALTER", "GRAN
 
 /**
  * The words that open a procedural block or a branch of one rather than a statement of
- * their own, in PL/SQL, T-SQL and SQLite trigger bodies. A statement read with one of
+ * their own, in the procedural units, batches and trigger bodies of the SQL dialects. A statement read with one of
  * these as its keyword is the block, and what it does is written after it.
  */
 const CONTROL_FLOW_KEYWORDS = new Set([
@@ -67,17 +68,17 @@ const CONTROL_FLOW_KEYWORDS = new Set([
 /**
  * The data-modifying words a CTE body can open with, besides `UPDATE`.
  *
- * The same set `DATA_MODIFYING` names in `src/lib/explain/select-prefix.ts`
+ * The same set `DATA_MODIFYING` names in the SDK's query prefix reader (`select-prefix.ts`)
  * (`INSERT`, `UPDATE`, `DELETE`, `MERGE`), minus `UPDATE`: that one stays the
  * `UPDATE … SET` pair below, because a bare `UPDATE` is a cursor lock as often
  * as it is a write. These three need no following word. Each is non-reserved in
- * PostgreSQL, so they count only as the first word of a CTE body.
+ * at least one shipped dialect, so they count only as the first word of a CTE body.
  */
 const CTE_DATA_MODIFYING = new Set(["INSERT", "DELETE", "MERGE"]);
 
 /**
  * The words the legacy `EXPLAIN [ANALYZE | ANALYSE] [VERBOSE]` spelling takes, in either order.
- * `ANALYSE` is PostgreSQL's British spelling of the option that executes.
+ * `ANALYSE` is the British spelling one shipped dialect accepts for the option that executes.
  */
 const EXPLAIN_KEYWORD_OPTIONS = new Set(["ANALYZE", "ANALYSE", "VERBOSE"]);
 
@@ -85,13 +86,14 @@ const EXPLAIN_KEYWORD_OPTIONS = new Set(["ANALYZE", "ANALYSE", "VERBOSE"]);
 const ANALYZE_OPTIONS = new Set(["ANALYZE", "ANALYSE"]);
 
 /**
- * Whether `value` is a boolean false, by PostgreSQL's `parse_bool` (`src/backend/utils/adt/bool.c`).
+ * Whether `value` is a boolean false, by the `parse_bool` rule a server reads an EXPLAIN option's value with
+ * (`src/backend/utils/adt/bool.c` in that server's source).
  *
  * The whole string must be a spelling of `false`, `off`, `no` or `0`. Unique prefixes count (`f`, `fa`, `of`, `n`),
  * which is that function's rule, and the case does not. A longer word does not: `falsehood` and `note` are not
  * booleans, and neither is a bare `o`, which is not a unique prefix of `on` or `off`.
  */
-function postgresBooleanIsFalse(value: string): boolean {
+function settingBooleanIsFalse(value: string): boolean {
   const lower = value.toLowerCase();
   const head = lower[0];
   if (head === "f") return "false".startsWith(lower);
@@ -101,7 +103,7 @@ function postgresBooleanIsFalse(value: string): boolean {
   return false;
 }
 
-/** A decimal digit run with a single underscore allowed between digits: PostgreSQL's `{decdigit}(_?{decdigit})*`. */
+/** A decimal digit run with a single underscore allowed between digits: scanner rule `{decdigit}(_?{decdigit})*`. */
 function scanDecInteger(text: string, start: number, limit: number): number {
   if (start >= limit || text[start] < "0" || text[start] > "9") return start;
   let end = start + 1;
@@ -137,8 +139,8 @@ function isHexDigit(ch: string): boolean {
 }
 
 /**
- * A `0x` / `0o` / `0b` integer, PostgreSQL's `{prefix}(_?{digit})+`. Returns `start` when the prefix is absent or no
- * digit follows it, so `0x` is not read as the integer 0.
+ * A `0x` / `0o` / `0b` integer, the scanner rule `{prefix}(_?{digit})+`. Returns `start` when the prefix is absent
+ * or no digit follows it, so `0x` is not read as the integer 0.
  */
 function scanRadixInteger(
   text: string,
@@ -186,7 +188,7 @@ function scanRealLiteral(text: string, start: number, limit: number): number {
 }
 
 /**
- * The token PostgreSQL rejects as trailing junk after an exponent sign (`0e+`, `1e-`), consumed whole so the leading
+ * The token the scanner rejects as trailing junk after an exponent sign (`0e+`, `1e-`), consumed whole so the leading
  * digits are not left behind as the integer 0.
  */
 function scanRealFail(text: string, start: number, limit: number): number {
@@ -210,11 +212,11 @@ function identifierEnd(text: string, from: number, limit: number): number {
 /**
  * The numeric literal at `start`, and whether it is an integer whose value is 0.
  *
- * PostgreSQL's scanner takes the longest of the integer, hex, octal, binary, numeric and real forms, and an
- * identifier glued on is trailing junk rather than a second token (`scan.l`). Ties keep the earlier form, so `0x1`
- * is the integer 1 and not the decimal 0 followed by a name. Only an integer of value 0 is off: `0`, `00`, `0x0`,
- * `0b0`, `0o0` and `0_0`. `0x1`, `0b1`, `0o1` and `0_1` are 1. A float, an exponent and a rejected literal are not
- * the integer 0, so they are not off.
+ * The scanner these rules come from takes the longest of the integer, hex, octal, binary, numeric and real forms,
+ * and an identifier glued on is trailing junk rather than a second token (`scan.l`). Ties keep the earlier form, so
+ * `0x1` is the integer 1 and not the decimal 0 followed by a name. Only an integer of value 0 is off: `0`, `00`,
+ * `0x0`, `0b0`, `0o0` and `0_0`. `0x1`, `0b1`, `0o1` and `0_1` are 1. A float, an exponent and a rejected literal are
+ * not the integer 0, so they are not off.
  */
 function readNumericLiteral(text: string, start: number, limit: number): { end: number; zero: boolean } {
   let bestEnd = start;
@@ -258,6 +260,27 @@ function exemptFormAt(text: string, keyword: string, end: number, grammar: SqlGr
 }
 
 /**
+ * Whether the statement an executing keyword of `grammar` runs asks, where `reading` is the operative keyword of
+ * `text`: `ANALYZE DELETE FROM t` on a dialect whose `ANALYZE` takes a statement deletes the rows
+ * (`executingKeywords`, read by `readExecutedStatement`, settings such as `FORMAT=JSON` passed).
+ *
+ * The executed statement asks where its keyword is a data-modifying word (`CTE_DATA_MODIFYING`), for the reason a
+ * data-modifying CTE body asks: the statement does not lead with the write it runs, so `INSERT` asks here although a
+ * plain `INSERT` does not; where it is a shared dangerous keyword that no granted exempt form covers there; and where a
+ * form of the grammar operates it, as at the head of a statement. Any other keyword, `SELECT` or `TABLE` among them,
+ * does not ask. Where the grammar states no executing keyword, or `reading` is none of them, it answers false.
+ */
+function executedStatementAsks(text: string, reading: LeadingKeyword, grammar: SqlGrammar): boolean {
+  const executed = readExecutedStatement(text, grammar, reading);
+  if (executed === null) return false;
+  if (CTE_DATA_MODIFYING.has(executed.keyword)) return true;
+  if (DANGEROUS_KEYWORDS.has(executed.keyword) && !exemptFormAt(text, executed.keyword, executed.end, grammar)) {
+    return true;
+  }
+  return formOperates(operatingForms(grammar), executed.keyword, text, executed.end, grammar);
+}
+
+/**
  * The words the gate looks for in a statement's code besides its dialect's forms: the shared vocabulary, the dynamic
  * SQL a block can run, `AS` before a CTE body, and the `UPDATE … SET` pair.
  */
@@ -298,9 +321,9 @@ function lockClauseFrom(text: string, start: number): number {
  * Whether a procedural block's code writes, as far as its words can say.
  *
  * Any dangerous keyword in the block's code counts, except two shapes that only look like
- * one: a T-SQL variable (`@alter`, `@delete`) and a cursor's `FOR UPDATE` lock clause.
+ * one: an `@` variable (`@alter`, `@delete`) and a cursor's `FOR UPDATE` lock clause.
  * Dynamic SQL counts whatever its text says, because the text is a literal the reader
- * cannot see into: `EXECUTE IMMEDIATE 'DROP TABLE t PURGE'` drops a table, and Oracle
+ * cannot see into: `EXECUTE IMMEDIATE 'DROP TABLE t PURGE'` drops a table, and the engine
  * used to refuse the block it sits in when the runner cut it at its first `;` (#1312).
  * A dialect's own `confirmForms` count the same way, anywhere in the block's code.
  */
@@ -323,9 +346,10 @@ function blockWrites(text: string, grammar: SqlGrammar, code: CodeWordIndex): bo
 }
 
 /**
- * The first index at or after `from` past white space and comments, the text Spark's lexer hides from its parser.
- * White space is every character JavaScript's `\s` matches, which holds every one Spark's lexer counts (U+00A0 and
- * U+3000 among them), and every character at or below U+0020, which Spark's `String.trim` of an unquoted key removes.
+ * The first index at or after `from` past white space and comments, the text the lexer of a dialect that names session
+ * keys hides from its parser. White space is every character JavaScript's `\s` matches, which holds every one that
+ * lexer counts (U+00A0 and U+3000 among them), and every character at or below U+0020, which that engine's
+ * `String.trim` of an unquoted key removes.
  */
 function pastHiddenText(text: string, from: number, grammar: SqlGrammar): number {
   let i = from;
@@ -347,11 +371,11 @@ function pastHiddenText(text: string, from: number, grammar: SqlGrammar): number
 
 /**
  * The session key a SET or RESET names, read past white space and comments (`pastHiddenText`), and the index after
- * it; the key is `""` where none follows. A key in backticks, or in double quotes where Spark reads double quotes as
- * identifier quotes (`spark.sql.ansi.enabled` and `spark.sql.ansi.doubleQuotedIdentifiers` both on), is one token, as
- * Spark's `configKey` rule reads it: the inner text of the closed run, a doubled quote collapsed to one, and nothing
- * after the closing quote. Studio reads double quotes that way under every setting, so such a key asks whether or not
- * the session reads it as a key. Any other key is the code text up to `=`, white space, `;` or the end: Spark reads it
+ * it; the key is `""` where none follows. A key in backticks, or in double quotes where the engine reads double quotes
+ * as identifier quotes (under two of its ANSI settings), is one token, as the engine's `configKey` rule reads it: the
+ * inner text of the closed run, a doubled quote collapsed to one, and nothing after the closing quote. Studio reads
+ * double quotes that way under every setting, so such a key asks whether or not the session reads it as a key. Any
+ * other key is the code text up to `=`, white space, `;` or the end: the engine reads it
  * as the raw text up to `=`, trimmed by `String.trim`, which removes every character at or below U+0020, so each of
  * those ends the key here.
  */
@@ -460,7 +484,7 @@ function endOfParenthesised(text: string, open: number, grammar: SqlGrammar): nu
  * Reading the leading `0` of `0x1` as the whole value is how that `DELETE` used to run with no dialog (#1863).
  */
 function analyzeValueIsOff(text: string, value: ExplainOptionToken, limit: number, grammar: SqlGrammar): boolean {
-  if (value.kind === "word" || value.kind === "string") return postgresBooleanIsFalse(value.text);
+  if (value.kind === "word" || value.kind === "string") return settingBooleanIsFalse(value.text);
   if (value.kind === "number") return value.zero === true;
   if (value.text !== "+" && value.text !== "-") return false;
   const number = readExplainOptionToken(text, value.end, limit, grammar);
@@ -575,17 +599,36 @@ function cteBodyOpensWithWrite(text: string, afterAs: number, grammar: SqlGramma
  * the ones the engine's register row grants (`gateGrammar`).
  */
 export function writesUnderGrammar(statement: string, grammar: SqlGrammar): boolean {
+  return writesUnderExplainReading(statement, grammar, "declared");
+}
+
+/**
+ * `writesUnderGrammar` with the grammar's `explainExecutesWithAnalyze` read as `explainReading` says
+ * (`StatementReading`). Only the EXPLAIN chain below reads that value, so a statement whose operative keyword is not
+ * EXPLAIN reads the same under both values: under `"either"` it is read once, as the declared reading reads it, and
+ * only a statement whose operative keyword is EXPLAIN is read under each value, asking where either asks.
+ */
+function writesUnderExplainReading(
+  statement: string,
+  grammar: SqlGrammar,
+  explainReading: StatementReading["explainReading"],
+): boolean {
   let text = statement;
   let reading = readOperativeKeyword(text, grammar);
+  if (explainReading === "either" && reading?.keyword === "EXPLAIN") {
+    return [false, true].some((explainExecutesWithAnalyze) =>
+      writesUnderGrammar(statement, { ...grammar, explainExecutesWithAnalyze }),
+    );
+  }
 
-  // PostgreSQL's EXPLAIN executes the explained statement only when ANALYZE is on
-  // (`EXPLAIN ANALYZE DELETE`, `EXPLAIN (ANALYZE, BUFFERS) UPDATE`). The operative
+  // Under a grammar that declares `explainExecutesWithAnalyze`, EXPLAIN executes the explained statement only when
+  // ANALYZE is on (`EXPLAIN ANALYZE DELETE`, `EXPLAIN (ANALYZE, BUFFERS) UPDATE`). The operative
   // keyword is EXPLAIN, which is not itself dangerous, so without this the DELETE
   // runs unconfirmed (#1863). A plain EXPLAIN, or ANALYZE set to a boolean false
   // or the integer 0, only plans: returning here, instead of falling through, is what keeps an
   // `UPDATE … SET` inside a plan from asking. The remaining text is read as its own
-  // statement, so a data-modifying CTE under the EXPLAIN asks too. CockroachDB
-  // shares this grammar. An explained statement can be an EXPLAIN in turn, so the chain is
+  // statement, so a data-modifying CTE under the EXPLAIN asks too. A wire-compatible
+  // server shares this grammar. An explained statement can be an EXPLAIN in turn, so the chain is
   // followed in a loop: read one call deeper per EXPLAIN, a chain as long as the analyze
   // route accepts ran Node out of stack.
   while (reading !== null && reading.keyword === "EXPLAIN" && grammar.explainExecutesWithAnalyze === true) {
@@ -604,6 +647,11 @@ export function writesUnderGrammar(statement: string, grammar: SqlGrammar): bool
     return true;
   }
 
+  // A keyword the dialect states executes the statement written after it (`ANALYZE DELETE FROM t`), so the write that
+  // statement runs asks as it would at the head of the text. Read one level deep and only to ask: a chain of such
+  // keywords is not followed, and a statement this reading leaves silent is read on by the checks below.
+  if (reading !== null && executedStatementAsks(text, reading, grammar)) return true;
+
   // The dialect's own forms: a keyword sequence that operates the statement (`confirmForms`, and `confirmFormsWhen`
   // with its word after it), and a form found anywhere in its code. All are absent on every row that does not declare
   // them, so no other dialect's verdict moves.
@@ -617,11 +665,11 @@ export function writesUnderGrammar(statement: string, grammar: SqlGrammar): bool
   if (hasConfirmCodeForm(text, grammar, code)) return true;
 
   // A statement led by a control-flow word, or by a `<<label>>` no keyword reading
-  // passes, does what the words AFTER it say: `BEGIN DELETE FROM emp; END;` is a PL/SQL
-  // block that deletes, and `IF @@ROWCOUNT > 0 DELETE FROM t` a T-SQL statement that
+  // passes, does what the words AFTER it say: `BEGIN DELETE FROM emp; END;` is a procedural
+  // block that deletes, and `IF @@ROWCOUNT > 0 DELETE FROM t` a batch statement that
   // does. Its own keyword is `BEGIN` or `IF`, so for these the dangerous words are looked
   // for anywhere in the statement's CODE (#1312). Before procedural bodies were a grammar
-  // fact the runner cut such a block at its first `;` and Oracle refused the fragment, so
+  // fact the runner cut such a block at its first `;` and the engine refused the fragment, so
   // nothing ran unasked; now the whole block runs, and the gate has to read into it.
   const labelled = keyword === undefined && text.trimStart().startsWith("<<");
   if ((labelled || (keyword !== undefined && CONTROL_FLOW_KEYWORDS.has(keyword))) && blockWrites(text, grammar, code)) {
@@ -630,14 +678,14 @@ export function writesUnderGrammar(statement: string, grammar: SqlGrammar): bool
 
   // A data-modifying CTE is operated by the statement after its list, so the keyword
   // test above answers for the SELECT. INSERT, DELETE and MERGE are non-reserved in
-  // PostgreSQL, so they count only as the first word of a CTE body — right after
+  // at least one shipped dialect, so they count only as the first word of a CTE body - right after
   // `AS (` or `AS [NOT] MATERIALIZED (` — or as the keyword that operates a body
   // which itself opens with WITH. A column or CTE of those names does not ask, nor
   // does a word in a string or a comment. The statement need not lead with WITH:
   // a parenthesised query and `CREATE TABLE … AS WITH …` carry the same body.
   // An unclosed list that leads with WITH (`WITH t AS (DELETE FROM x`) stays silent.
-  // UPDATE stays the pair below. CockroachDB connections are the postgres type-id
-  // and share this grammar (#1862). Whether it leads with WITH matters only where no keyword operates it.
+  // UPDATE stays the pair below. A wire-compatible server connects through the same type id
+  // and shares this grammar (#1862). Whether it leads with WITH matters only where no keyword operates it.
   const unclosedWith = reading === null && readLeadingKeyword(text, grammar)?.keyword === "WITH";
   if (!unclosedWith && cteBodyWrites(text, grammar, code)) {
     return true;
@@ -659,10 +707,12 @@ export function writesUnderGrammar(statement: string, grammar: SqlGrammar): bool
  * - `grammar`: the SQL grammar the engine's declaration states, or null where it states no SQL text.
  * - `grants`: the grants of the engine's record the gate reads, `GateGrants`.
  * - `explainReading`: how the grammar's `explainExecutesWithAnalyze` is read. `"declared"` reads the value the grammar
- *   declares, as the gate reads every engine Studio ships. `"either"` reads the statement under both values and asks
- *   where either asks, as it reads an engine a provider package serves (docs/providers/CONTRACT.md, S-8): neither value
- *   is the restrictive one, since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`,
- *   which false reads as a plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
+ *   declares, as the gate reads the reading of no connection and an engine whose register row reviewed a grammar
+ *   declaring true. `"either"` reads an EXPLAIN under both values and asks where either asks, the only statement whose
+ *   reading the value moves (`writesUnderExplainReading`), as it reads every other engine: neither value is the
+ *   restrictive one,
+ *   since each asks about a statement the other runs. True asks about `EXPLAIN ANALYZE DELETE`, which false reads as a
+ *   plan, and false asks about `EXPLAIN UPDATE t SET x = 1`, which true reads as a plan.
  */
 export interface StatementReading {
   readonly engine: string;
@@ -701,7 +751,7 @@ const NO_CONNECTION_READING: StatementReading = Object.freeze({
  * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row, a
  *   row that asks about every statement where the part names its package's own reader, which runs on the server only;
  * - `grammar`: the grammar of the row the entry's served SQL text composes (`sqlTextOf`), which it serves only where a
- *   register row reviewed the grammar its engine declares (docs/providers/CONTRACT.md, clause C-116), and null where it
+ *   register row reviewed the grammar its engine declares, and null where it
  *   serves none;
  * - `grants`: the entry's four gate grants as served, Studio's grants from the engine's register row, the exempt forms
  *   among them empty wherever no row reviewed the grammar;
@@ -711,8 +761,7 @@ const NO_CONNECTION_READING: StatementReading = Object.freeze({
  * too, since the server reads no grammar a row did not review. An entry whose grants say a row reviewed its grammar
  * while it serves none is refused by `grantsWithoutGrammarDefect` when a statement is read.
  *
- * @throws {Error} `engineStatementLanguageRow`'s host defect, and `sqlTextOf`'s for a completion reader Studio holds
- * no function for.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
 export function readingOfEngine(engine?: ClientEngine): StatementReading {
   if (engine === undefined) return NO_CONNECTION_READING;
@@ -752,7 +801,7 @@ export function readingOfRecord(
 /**
  * The host defect a reader of engine `id`'s record raises where the record's grants say a register row reviewed its
  * grammar while it holds none: an engine that states no SQL text requests no grammar digest, so no row can review one
- * for it, and such a record cannot be composed (docs/providers/CONTRACT.md, clause S-3). The confirmation gate, the
+ * for it, and such a record cannot be composed. The confirmation gate, the
  * query event builder and the redactor each raise it.
  */
 export function grantsWithoutGrammarDefect(id: string): string {
@@ -790,15 +839,6 @@ function gateGrammar(reading: StatementReading): SqlGrammar {
   const granted = reading.grants.confirmExemptForms;
   if (granted.length === declared.length) return grammar;
   return { ...grammar, confirmExemptForms: granted };
-}
-
-/**
- * The grammars a statement is read under for `explainReading`: the gate grammar alone where the declared explain value
- * is read, and the gate grammar under each value where either is.
- */
-function explainGrammars(grammar: SqlGrammar, explainReading: StatementReading["explainReading"]): SqlGrammar[] {
-  if (explainReading === "declared") return [grammar];
-  return [false, true].map((explainExecutesWithAnalyze) => ({ ...grammar, explainExecutesWithAnalyze }));
 }
 
 /**
@@ -869,26 +909,26 @@ export function hasUnreadableRun(text: string, engine?: ClientEngine): boolean {
  *
  * The accepted cost, pinned by tests rather than left to be discovered: `spans.ts`
  * reports an undeterminable literal for any closing quote behind an ODD backslash
- * run, so a legitimate PostgreSQL literal ending in a backslash prompts every time.
+ * run, so a legitimate standard-conforming literal ending in a backslash prompts every time.
  * A statement whose runs all resolve does NOT prompt merely for carrying a
  * backslash. Naming the dialect narrows this further where a dialect resolves the
- * text (#292, #295): Oracle's `q'{it's}'` and ClickHouse's `[[1,2],[3,4]]` are
+ * text (#292, #295): an alternative-quote literal `q'{it's}'` and an array literal `[[1,2],[3,4]]` are
  * closed runs under their own grammars and unresolvable under a reader without them.
  *
- * For MongoDB and Redis, whose text is not SQL, there is nothing here to read, and
- * this predicate answered false for them outright - so a Redis `FLUSHALL` or `DEL`
- * and a MongoDB `deleteMany` ran with no confirmation at all, on both execution
+ * For a document engine and a key-value engine, whose text is not SQL, there is nothing here to read, and
+ * this predicate answered false for them outright - so a key-value `FLUSHALL` or `DEL`
+ * and a document `deleteMany` ran with no confirmation at all, on both execution
  * paths, while the same intent on every SQL engine asked (S8). Their vocabulary now
  * comes from `@/lib/db/destructive-commands`, one table per type read by one
- * function, and it names only what each provider can actually dispatch. PromQL's and
- * Kafka's rows in the same table name nothing and are the whole answer: neither has a
- * write path (#1085 and #1088, section 2), and read as SQL a metric named `update` or
- * `delete` was a write.
+ * function, and it names only what each provider can actually dispatch. The confirmations of a metrics query language
+ * and of a stream read language, each stated by its provider package's language data, name nothing
+ * and are the whole answer: neither has a write path (#1085 and #1088, section 2), and read
+ * as SQL a metric named `update` or `delete` was a write.
  *
  * `engine` is the served engine of the connection the statement is about to run on,
  * and both call sites hold one (#292). It decides the characters the engines read
- * differently: a write written after a `#` is commented out in MySQL and the
- * statement's own code in PostgreSQL, and a `#` comment inside a CTE list used to
+ * differently: a write written after a `#` is commented out in one dialect and the
+ * statement's own code in another, and a `#` comment inside a CTE list used to
  * hide the `)` that closes it - so a `DELETE` after the list ran with no
  * confirmation at all. Omitting it reads the statement as no connection does, under
  * Studio's no-connection grammar.
@@ -922,11 +962,12 @@ export function isDangerousQuery(query: string, engine?: ClientEngine): boolean 
  *    answer is then the whole answer (`rowNamesAsked`), and no later step is reached.
  * 2. The statement is read under the gate grammar, the reading's grammar with only the exempt forms its grants grant.
  * 3. Part of the text that could not be read asks (`unreadableRun`).
- * 4. Where the row decides alone as the grants grant it (`rowDecidesAlone`), the row's answer is the whole answer.
- * 5. A write under the gate grammar asks, under the explain value the reading says.
- * 6. An operation the row names asks (`rowNamesAsked`).
- * 7. Where the grants grant the claim that the text is not SQL, it runs.
- * 8. A write in a later statement of the split asks, under the same explain reading.
+ * 4. Where the text is read as SQL, an executable comment asks (`hasExecutableComment`).
+ * 5. Where the row decides alone as the grants grant it (`rowDecidesAlone`), the row's answer is the whole answer.
+ * 6. A write under the gate grammar asks, under the explain value the reading says.
+ * 7. An operation the row names asks (`rowNamesAsked`).
+ * 8. Where the grants grant the claim that the text is not SQL, it runs.
+ * 9. A write in a later statement of the split asks, under the same explain reading.
  *
  * Each claim that would loosen the gate counts only as the grants grant it, and every other claim is read at its
  * restrictive value.
@@ -942,31 +983,36 @@ export function statementAsks(statement: string, reading: StatementReading): boo
     if (!grants.readsSqlText && rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
     return true;
   }
-  const grammars = explainGrammars(gateGrammar(reading), reading.explainReading);
+  const grammar = gateGrammar(reading);
 
   // Asked FIRST because it is the only question here whose answer does not depend
   // on reading the statement: where a run never closes, every keyword test below
   // is reading text that stops early, so their `false` is "not found" rather than
   // "not there". The same holds for a line comment with a lone carriage return.
   //
-  // Only where the text IS SQL, though (see `unreadableRun`). For MongoDB and
-  // Redis the keyword tests below still run: narrowing this rule is not switching the
+  // Only where the text IS SQL, though (see `unreadableRun`). For a document or a
+  // command language the keyword tests below still run: narrowing this rule is not switching the
   // gate off.
   if (unreadableRun(statement, reading)) return true;
 
+  // An executable comment is code to the server that runs it and a comment to every keyword test below, so what it
+  // holds, a write or a second statement, is read by none of them. Every dialect, as the module says. Only where the
+  // text IS SQL, as for the step above: a `/*!` in a document is not a comment of any kind.
+  if (grants.readsSqlText && hasExecutableComment(statement, grammar)) return true;
+
   // A row that is the whole answer is not read as SQL at all, and
-  // PromQL's, Kafka's and etcd's are those rows. A PromQL expression can start with a metric name the
-  // server's data chooses, `update`, `delete` and `drop` are legal names, and the keyword
+  // the metrics query, stream read and key-value command languages' are those rows. A metrics expression can start
+  // with a metric name the server's data chooses, `update`, `delete` and `drop` are legal names, and the keyword
   // test below read the tree's own selector for such a metric as a write, about text that
-  // only ever reaches a query endpoint that cannot write (#1085, section 2); a Kafka read
+  // only ever reaches a query endpoint that cannot write (#1085, section 2); a stream read
   // request names a topic, which can carry those names too, and can only read it (#1088,
-  // section 2); an etcd command names keys, which can be spelled like any SQL keyword, and the
-  // etcd provider's guard.ts reads it with the parser the provider runs (#1089, section 5.5).
+  // section 2); a key-value command names keys, which can be spelled like any SQL keyword, and is
+  // read by its package's confirmation reader with the parser its console runs (#1089, section 5.5).
   // Which rows decide alone is a fact of the row, not a type test here, and the row decides
   // alone only where the engine's register row grants that claim.
   if (rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
 
-  if (grammars.some((grammar) => writesUnderGrammar(statement, grammar))) return true;
+  if (writesUnderExplainReading(statement, grammar, reading.explainReading)) return true;
 
   // A row that does not decide alone is read beside the SQL reading: a document or command language's row,
   // and a row whose decides-alone claim the register row does not grant. False for no row, so
@@ -980,32 +1026,37 @@ export function statementAsks(statement: string, reading: StatementReading): boo
     fragment but the first was invisible to it: the operative keyword of
     `SELECT 1; DROP TABLE users` is SELECT.
 
-    Measured on MySQL, where the entry's shape is not even hypothetical:
+    Measured on one shipped engine, where the entry's shape is not even hypothetical:
     `/* a /* b *\/ ; DROP TABLE s1.users; -- *\/ SELECT 1` really does drop the
-    table there (MySQL reads block comments flat), and the whole-text reading found
+    table there (that engine reads block comments flat), and the whole-text reading found
     no operative keyword at all because the first code character is the `;`.
 
     So the gate asks about exactly what the runner will run: the same splitter,
     under the same grammar. Only for SQL text - the multi-statement route is a SQL
-    route and a `;` in a Mongo document or a Redis command separates nothing, so
+    route and a `;` in a document or a key-value command separates nothing, so
     splitting there could only invent fragments to prompt about (#427).
   */
   // Where the text is not SQL, its own vocabulary decides. This used to be a bare
-  // `return false`, which is why a Redis `FLUSHALL` and a Mongo `deleteMany` ran with
+  // `return false`, which is why a key-value `FLUSHALL` and a document `deleteMany` ran with
   // no confirmation at all while a `DELETE FROM` on every SQL engine asked (S8). The
   // facts are the reading's row, not a type test written here: this file already
   // learned that lesson for the span rule above, and the row was read just above. A
   // text-not-SQL claim the register row does not grant is read as SQL, so its
   // statements are split and read below.
   if (!grants.readsSqlText) return false;
-  return grammars.some((grammar) => writesInLaterStatements(statement, grammar));
+  return writesInLaterStatements(statement, grammar, reading.explainReading);
 }
 
 /**
- * Whether a statement of `query` other than the whole text writes under `grammar`, as the splitter the multi-statement
- * route runs reads it: the last step of `statementAsks`.
+ * Whether a statement of `query` other than the whole text writes under `grammar` and `explainReading`, as the
+ * splitter the multi-statement route runs reads it: the last step of `statementAsks`. The text is split once, since
+ * the splitter does not read the explain value.
  */
-function writesInLaterStatements(query: string, grammar: SqlGrammar): boolean {
+function writesInLaterStatements(
+  query: string,
+  grammar: SqlGrammar,
+  explainReading: StatementReading["explainReading"],
+): boolean {
   // One exception to "exactly what the runner will run": a procedural body is ONE
   // statement to the runner (#1312), and its operative keyword is `BEGIN`, `DECLARE` or
   // `CREATE`, none of which asks. The writes inside it are still writes, so the gate keeps
@@ -1014,6 +1065,6 @@ function writesInLaterStatements(query: string, grammar: SqlGrammar): boolean {
   const statementsInsideBodies = { ...grammar, script: { ...grammar.script, blocks: "none" as const } };
   // A statement that is the whole text, as a statement under the caret is, was read above.
   return splitStatements(query, statementsInsideBodies).some(
-    (statement) => statement.sql !== query && writesUnderGrammar(statement.sql, grammar),
+    (statement) => statement.sql !== query && writesUnderExplainReading(statement.sql, grammar, explainReading),
   );
 }

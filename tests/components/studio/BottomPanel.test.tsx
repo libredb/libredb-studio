@@ -16,7 +16,7 @@ let capturedResultsGridProps: Record<string, unknown> = {};
 
 mock.module("@/components/results-grid/ResultsGridView", () => ({
   ResultsGridView: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedResultsGridProps = props;
     // The grid throwing while it builds its columns, the way TanStack Table's production
@@ -30,7 +30,7 @@ let capturedVisualExplainProps: Record<string, unknown> = {};
 
 mock.module("@/components/VisualExplain", () => ({
   VisualExplain: ({ onLoadQuery, ...rest }: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedVisualExplainProps = { onLoadQuery, ...rest };
     return React.createElement(
@@ -51,7 +51,7 @@ mock.module("@/components/VisualExplain", () => ({
 
 mock.module("@/components/QueryHistory", () => ({
   QueryHistory: ({ onSelectQuery }: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement(
       "div",
@@ -71,7 +71,7 @@ mock.module("@/components/QueryHistory", () => ({
 
 mock.module("@/components/SavedQueries", () => ({
   SavedQueries: ({ onSelectQuery }: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     return React.createElement(
       "div",
@@ -99,7 +99,7 @@ const dataChartsRenders: Record<string, unknown>[] = [];
 
 mock.module("@/components/DataCharts", () => ({
   DataCharts: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedDataChartsProps = props;
     dataChartsRenders.push(props);
@@ -111,7 +111,7 @@ let capturedPivotTableProps: Record<string, unknown> = {};
 
 mock.module("@/components/PivotTable", () => ({
   PivotTable: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedPivotTableProps = props;
     const onLoadQuery = props.onLoadQuery as ((query: string) => void) | undefined;
@@ -139,16 +139,19 @@ const TYPE_THROWS = "__type_throws__";
 
 mock.module("@/components/DatabaseDocs", () => ({
   DatabaseDocs: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     if (throwsOnSchema(props.schema) || props.databaseType === TYPE_THROWS) throw new Error("");
     return React.createElement("div", { "data-testid": "databasedocs" }, "DatabaseDocs");
   },
 }));
 
+let capturedSchemaDiffProps: Record<string, unknown> = {};
+
 mock.module("@/components/SchemaDiff", () => ({
   SchemaDiff: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    capturedSchemaDiffProps = props;
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     if (throwsOnSchema(props.schema) || (props.connection as { type?: string } | null)?.type === TYPE_THROWS) {
       throw new Error("");
@@ -167,7 +170,7 @@ let capturedGraphViewProps: Record<string, unknown> = {};
 
 mock.module("@/components/results-graph/GraphView", () => ({
   GraphView: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedGraphViewProps = props;
     return React.createElement("div", { "data-testid": "graphview" }, "GraphView");
@@ -188,7 +191,7 @@ mock.module("@/lib/storage", () => ({
 
 import { describe, test, expect, afterEach, beforeAll, spyOn } from "bun:test";
 import { fireEvent, cleanup, act, within } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { craftedCatalog } from "../../helpers/planted-editor-engine";
 import userEvent from "@testing-library/user-event";
 import React from "react";
@@ -586,8 +589,8 @@ describe("BottomPanel", () => {
         const broken = { id: "c1", name: "broken", type: TYPE_THROWS, createdAt: new Date(0) };
         const props = createDefaultProps({ mode, schema, activeConnection: broken });
         // The panel reads the active engine's catalog entry, so the catalog serves the broken type: a copy of a bundled
-        // engine's entry under it.
-        const catalog = craftedCatalog(bundledClientCatalog(), (copy) => {
+        // engine's entry under it, in the published catalog, which serves the other connection's PostgreSQL.
+        const catalog = craftedCatalog(defaultClientCatalog(), (copy) => {
           const [first] = copy.engines;
           if (first === undefined) throw new Error("the bundled catalog serves no engine");
           copy.engines.push({ ...structuredClone(first), id: TYPE_THROWS });
@@ -682,7 +685,7 @@ describe("BottomPanel", () => {
       // `resultQuery` and not `query`: the editor buffer is rewritten on every keystroke,
       // and the condition being stated is about the rows on screen (#881's rule).
       const props = pagedProps({ supportsResultPagination: true });
-      const catalog = bundledClientCatalog();
+      const catalog = defaultClientCatalog();
       render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
 
       expect(capturedResultsGridProps.resultQuery).toBe("SELECT * FROM orders");
@@ -865,11 +868,12 @@ describe("BottomPanel", () => {
   });
 
   test("the pivot is handed the active engine's SQL writing from its catalog entry", () => {
-    const catalog = bundledClientCatalog();
-    const activeConnection = { id: "pivot-c", name: "pivot", type: "mysql", createdAt: new Date(0) };
+    // The published catalog, where PostgreSQL is served from its provider package (#3177).
+    const catalog = defaultClientCatalog();
+    const activeConnection = { id: "pivot-c", name: "pivot", type: "postgres", createdAt: new Date(0) };
     const props = createDefaultProps({ mode: "pivot", activeConnection });
     render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
-    expect(capturedPivotTableProps.sqlWriting).toBe(sqlWritingOf(servedEngine(catalog, "mysql")));
+    expect(capturedPivotTableProps.sqlWriting).toBe(sqlWritingOf(servedEngine(catalog, "postgres")));
     expect(capturedPivotTableProps.sqlWriting).not.toBeNull();
     cleanup();
     // No connection: no writing is handed, so the pivot writes Studio's no-connection writing.
@@ -890,6 +894,13 @@ describe("BottomPanel", () => {
     expect(queryByTestId("schemadiff")).not.toBeNull();
   });
 
+  test("Diff tab forwards onOpenMigrationInEditor to SchemaDiff as onOpenInEditor", () => {
+    const onOpenMigrationInEditor = mock(() => {});
+    const props = createDefaultProps({ mode: "schemadiff", onOpenMigrationInEditor });
+    render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+    expect(capturedSchemaDiffProps.onOpenInEditor).toBe(onOpenMigrationInEditor);
+  });
+
   test('Explain tab renders VisualExplain when mode="explain" even with result=null (real explain-run shape)', () => {
     const props = createDefaultProps({
       mode: "explain",
@@ -900,11 +911,40 @@ describe("BottomPanel", () => {
         result: null, // executeQuery(isExplain=true) always nulls result (bug B1 regression guard)
         isExecuting: false,
         type: "sql" as const,
-        explainPlan: [{ Plan: { "Node Type": "Seq Scan" } }],
+        explainPlan: { root: { label: "Seq Scan", children: [] }, raw: "Seq Scan" },
       },
     });
     const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
     expect(queryByTestId("visualexplain")).not.toBeNull();
+    expect(capturedVisualExplainProps.plan).toEqual({ root: { label: "Seq Scan", children: [] }, raw: "Seq Scan" });
+  });
+
+  // The tab stores the plan the query route answered, and the view is handed it as stored. A value that is no plan,
+  // such as the format and raw rows a tab held before the server drew its plans, is handed as none.
+  test("the tab's plan is handed to the view as the server drew it, and a value that is no plan as none", () => {
+    const explainOf = (explainPlan: unknown) => {
+      cleanup();
+      capturedVisualExplainProps = {};
+      const props = createDefaultProps({
+        mode: "explain",
+        currentTab: {
+          id: "tab-1",
+          name: "Q",
+          query: "SELECT 1",
+          result: null,
+          isExecuting: false,
+          type: "sql",
+          explainPlan,
+        },
+      });
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      return capturedVisualExplainProps.plan;
+    };
+    const plan = { root: { label: "Scan", detail: "t", children: [{ label: "Filter", children: [] }] }, raw: ["Scan"] };
+    expect(explainOf(plan)).toEqual(plan);
+    expect(explainOf({ format: "postgres-json", raw: [{ Plan: { "Node Type": "Seq Scan" } }] })).toBeNull();
+    expect(explainOf([{ Plan: { "Node Type": "Seq Scan" } }])).toBeNull();
+    expect(explainOf(undefined)).toBeNull();
   });
 
   test("Export dropdown shows when results exist and mode is results", () => {
@@ -1435,6 +1475,21 @@ describe("BottomPanel", () => {
       expect(capturedResultsGridProps.result).toEqual(TAB_RESULT);
     });
 
+    /** The plan the server drew for a plan artifact: one costed step. */
+    const HYDRATED_PLAN = {
+      root: { label: "Seq Scan", role: "full-scan", children: [] },
+      raw: [{ step: "Seq Scan" }],
+      costing: {
+        executed: false,
+        plannedRows: 0,
+        executionTimeMs: 0,
+        totalRows: 0,
+        totalCost: 0,
+        findings: [],
+        insights: [],
+      },
+    };
+
     test("a plan artifact hydrates the explain view rather than the grid", () => {
       const props = hydratedProps({
         mode: "explain",
@@ -1445,16 +1500,14 @@ describe("BottomPanel", () => {
           operationId: "sql.explain.estimate",
           surface: "explain",
           result: ARTIFACT_RESULT,
-          explainPlan: { format: "postgres-json", raw: [{ Plan: { "Node Type": "Seq Scan" } }] },
+          explainPlan: HYDRATED_PLAN,
         },
       });
       const { getByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
 
       expect(getByTestId("agent-provenance").textContent).toContain("sql.explain.estimate");
-      expect(capturedVisualExplainProps.plan).toEqual({
-        kind: "postgres-json",
-        plan: [{ Plan: { "Node Type": "Seq Scan" } }],
-      });
+      // The view is handed the plan the server drew for the artifact, as the hydration carries it.
+      expect(capturedVisualExplainProps.plan).toEqual(HYDRATED_PLAN);
       // The plan came from the run, so the editor's statement is NOT sent with it:
       // the explain view's AI analysis posts query + plan together, and pairing them
       // would attribute a run's plan to a statement that never produced it.

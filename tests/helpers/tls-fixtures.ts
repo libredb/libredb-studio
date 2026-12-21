@@ -2,7 +2,7 @@
  * The throwaway TLS material of tests/fixtures/tls/ (#1085)
  *
  * The certificates are committed as PEM, in files named .crt because .gitignore ignores *.pem.
- * The two private keys are committed as JWK: the required Secret Scan's default `private-key`
+ * The private keys are committed as JWK: the required Secret Scan's default `private-key`
  * rule matches a PEM key wherever it is committed, and a .gitleaksignore fingerprint covers one
  * commit only, so the same key squashed onto main would be a finding again (3023c7e0). Each key
  * is turned back into PEM here, with node:crypto, when a test file loads the set.
@@ -31,6 +31,8 @@ export interface TlsFixtures {
   readonly clientCa: string;
   /** For localhost, 127.0.0.1 and ::1. */
   readonly server: TlsKeyPair;
+  /** Signed by `ca` for wrong-host.invalid only: the host name mismatch. */
+  readonly wrongHost: TlsKeyPair;
   readonly client: TlsKeyPair;
 }
 
@@ -49,6 +51,7 @@ export function loadTlsFixtures(): TlsFixtures {
     otherCa: certificate("other-ca"),
     clientCa: certificate("client-ca"),
     server: { cert: certificate("server"), key: privateKey("server") },
+    wrongHost: { cert: certificate("wrong-host"), key: privateKey("wrong-host") },
     client: { cert: certificate("client"), key: privateKey("client") },
   };
 }

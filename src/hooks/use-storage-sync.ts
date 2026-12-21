@@ -11,20 +11,74 @@ import {
 } from "@/lib/storage";
 import {
   claimAccountWorkspace,
+  dropCollections,
+  isPulledAfter,
   keepUnsavedCollections,
+  type OwnerMove,
+  type OwnerRefusalReason,
+  recordOwnerRefusal,
+  recordPulledMove,
   SERVER_MIGRATED_KEY as MIGRATION_FLAG,
   takeUnsavedCollections,
+  takeUnshownRefusals,
   WORKSPACE_OWNER_KEY,
 } from "@/lib/storage/local-storage";
 import { registerWorkspaceSync } from "@/lib/storage/sign-out";
-import { readSignedInUsername } from "@/lib/storage/workspace-owner";
+import type { SessionOwnerState } from "@/lib/storage/session-owner";
+import { readSignedInOwner, readStorageOwnerState } from "@/lib/storage/workspace-owner";
 import { logger } from "@/lib/logger";
+import { storageHoldSentence } from "@/lib/storage/hold-sentences";
 
 const DEBOUNCE_MS = 500;
-/** First retry delay after a failed push; doubles per consecutive failure. */
+/** First retry delay after a failed push or owner read; doubles per consecutive failure. */
 const RETRY_BASE_MS = 1000;
 /** Ceiling for the backoff, so a long outage settles into a slow poll. */
 const RETRY_MAX_MS = 30_000;
+/** Longest refusal message shown; a longer one is cut and ends with "...". */
+const MAX_MESSAGE_LENGTH = 300;
+/**
+ * Shown for a failure of the store (5xx) instead of the server's text, which can name the store's
+ * host, port or role.
+ */
+const STORE_FAILURE_MESSAGE = "The storage server could not save the change. It is retried.";
+/** Shown for a push that got no answer. */
+const UNREACHABLE_MESSAGE = "The storage server could not be reached. The change is retried.";
+/**
+ * What a flush answers while the storage mode was never read: the server may store connections, and none of this page's
+ * changes were sent to it.
+ */
+const MODE_UNREAD_MESSAGE =
+  "This browser's changes were not sent: the server's storage was not read when the page loaded. Reload the page to read it again.";
+
+/** What a storage route answers instead of a write while it keeps nothing for the caller (src/lib/storage/owner-refusal.ts). */
+const OWNER_REFUSALS: Readonly<Record<string, OwnerRefusalReason>> = {
+  STORAGE_OWNER_PENDING: "pending",
+  STORAGE_OWNER_ISSUER: "issuer",
+};
+
+interface PushResult {
+  ok: boolean;
+  retry: boolean;
+  message: string;
+  /** Set when the server keeps nothing for this account yet. */
+  hold?: OwnerRefusalReason;
+}
+
+/**
+ * Why the browser copy is held: nothing is migrated, pushed or pulled. `unread` is the one that ends by itself: the
+ * server did not say whose the user's earlier rows are, and is asked again.
+ */
+export interface StorageHold {
+  reason: OwnerRefusalReason | "unread";
+  /** The earlier keys the user waits for; empty when the server has not named them. */
+  legacyKeys: string[];
+}
+
+/** Whether the server took every change this browser holds for it (`flush`), or the error that kept one back. */
+export type StorageFlushResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+/** How the copy is held before the first owner read answers: as an unread one is, since nothing was read yet. */
+const UNREAD_HOLD: StorageHold = { reason: "unread", legacyKeys: [] };
 
 export interface StorageSyncState {
   isServerMode: boolean;
@@ -32,6 +86,17 @@ export interface StorageSyncState {
   isReady: boolean;
   lastSyncedAt: Date | null;
   syncError: string | null;
+  hold: StorageHold | null;
+  /** The earlier keys that belong to another account, on the one load that tells the user. */
+  refusedKeys: string[];
+  /** Asks the server again whether the copy is still held, and reloads the page when only a load can end the hold. */
+  checkHold: () => Promise<void>;
+  /**
+   * Pushes every pending change now, after the push in flight, and answers once the server took each one or with the
+   * error of the push that failed. Outside server mode it sends nothing; while the copy is held it sends nothing and
+   * answers the hold. A start on a user's own connection awaits it, so the server opens the copy the browser shows.
+   */
+  flush: () => Promise<StorageFlushResult>;
 }
 
 /**
@@ -43,7 +108,15 @@ export interface StorageSyncState {
  * - Handles first-login migration from localStorage to server
  * - Binds the browser copy to the signed-in account (server mode): a copy another account
  *   left behind is cleared before anything is migrated, pulled or pushed
+ * - Asks whose the user's earlier rows are before any of that, and holds the copy while they wait
+ *   for a decision; once they moved, a copy that was not pulled after the move is replaced by them
  * - Graceful degradation: if server unreachable, localStorage continues
+ *
+ * In server mode a load runs in this order: read the signed-in account and claim the copy for it
+ * (src/lib/storage/workspace-owner.ts), ask GET /api/storage/owner whether the copy is held, migrate the copy once
+ * (POST /api/storage/migrate, then the `libredb_server_migrated` flag), push what an earlier sign-out kept, pull
+ * GET /api/storage into the copy, then push each collection the facade reports changed, DEBOUNCE_MS after the last
+ * change, with PUT /api/storage/[collection]. localStorage stays the only source the components read.
  */
 export function useStorageSync(): StorageSyncState {
   const [isServerMode, setIsServerMode] = useState(false);
@@ -51,6 +124,8 @@ export function useStorageSync(): StorageSyncState {
   const [isReady, setIsReady] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [hold, setHold] = useState<StorageHold | null>(null);
+  const [refusedKeys, setRefusedKeys] = useState<string[]>([]);
 
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /**
@@ -65,8 +140,17 @@ export function useStorageSync(): StorageSyncState {
    */
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingCollectionsRef = useRef<Set<string>>(new Set());
+  const blockedCollectionsRef = useRef<Map<string, string>>(new Map());
+  /**
+   * The collections whose local copy the server has not taken yet and that must survive a reload:
+   * each one a push refused, and each one a sign-in found kept. Recorded in the browser copy
+   * (`keepUnsavedCollections`) so the next mount pushes them before it pulls, and so a pull never
+   * replaces their local copy; a collection leaves the record only when its push lands.
+   */
+  const keptCollectionsRef = useRef<Set<string>>(new Set());
   const retryDelayRef = useRef(RETRY_BASE_MS);
-  const serverModeRef = useRef(false);
+  /** Whether the server stores this browser's changes, as its storage config answered; null until it answered. */
+  const serverModeRef = useRef<boolean | null>(null);
   /** The push in flight, so a sign-out can wait for it while the session cookie is still valid. */
   const inFlightRef = useRef<Promise<unknown> | null>(null);
   /**
@@ -75,6 +159,13 @@ export function useStorageSync(): StorageSyncState {
    * resets it (`resume`).
    */
   const signingOutRef = useRef(false);
+  /**
+   * Why nothing may be sent, or null once the server said the account's storage is ready. It starts
+   * as `asking`, since until that answer a push could replace rows that are about to come back.
+   */
+  const holdRef = useRef<StorageHold["reason"] | "asking" | null>("asking");
+  /** The hold the notice shows, for the answer of a flush while `holdRef` is set. */
+  const shownHoldRef = useRef<StorageHold>(UNREAD_HOLD);
   /**
    * Whether this hook is still mounted. A push that is in flight when the user
    * navigates away resolves AFTER teardown, and the failure branch would arm a
@@ -86,72 +177,143 @@ export function useStorageSync(): StorageSyncState {
   // Self-reference so a failed flush can schedule the next one without
   // `flushPending` and `schedulePush` depending on each other.
   const flushPendingRef = useRef<() => void>(() => {});
+  // The same for an owner read that fails again.
+  const askAgainRef = useRef<() => void>(() => {});
+
+  const clearTimers = useCallback(() => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+  }, []);
+
+  // ── Retry: one timer for both, since nothing is pushed while the owner is unread ──
+  const armRetry = useCallback((retry: () => void) => {
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    // Not after teardown and not during a sign-out, when nothing is left to clear the timer.
+    if (!mountedRef.current || signingOutRef.current) return;
+    const delay = retryDelayRef.current;
+    retryDelayRef.current = Math.min(delay * 2, RETRY_MAX_MS);
+    retryTimerRef.current = setTimeout(retry, delay);
+  }, []);
+
+  // ── Hold the copy: nothing is sent until the hold ends, in place for `unread` and by a load for the others ──
+  const holdCopy = useCallback(
+    (next: StorageHold) => {
+      holdRef.current = next.reason;
+      shownHoldRef.current = next;
+      clearTimers();
+      recordOwnerRefusal(next.reason === "unread" ? null : next.reason);
+      // Named in the copy, so a reload that does not replace the copy pushes them.
+      for (const collection of takeUnsavedCollections()) pendingCollectionsRef.current.add(collection);
+      for (const collection of pendingCollectionsRef.current) keptCollectionsRef.current.add(collection);
+      recordKeptCollections(keptCollectionsRef.current);
+      blockedCollectionsRef.current.clear();
+      setSyncError(null);
+      setHold(next);
+      if (next.reason === "unread") armRetry(() => askAgainRef.current());
+    },
+    [armRetry, clearTimers],
+  );
 
   // ── Push pending collections ──
-  const pushPending = useCallback(async () => {
-    // Declared inside the flush rather than as its own `useCallback`: it has
-    // exactly one caller, and hoisting it only bought this memo a dependency
-    // that could never change. It closes over nothing but refs, module-level
-    // helpers and stable setters, so a fresh closure per flush costs one
-    // allocation per debounce window and can hold nothing stale.
-    /** Resolves to whether the collection actually reached the server. */
-    const pushToServer = async (collection: string, data: unknown): Promise<boolean> => {
+  const pushPending = useCallback(
+    /** Answers the message of the first push that failed, or null when the server took every one. */
+    async (includeBlocked = false): Promise<string | null> => {
+      // Declared inside the flush rather than as its own `useCallback`: it has
+      // exactly one caller, and hoisting it only bought this memo a dependency
+      // that could never change. It closes over nothing but refs, module-level
+      // helpers and stable setters, so a fresh closure per flush costs one
+      // allocation per debounce window and can hold nothing stale.
+      const pushToServer = async (collection: string, data: unknown): Promise<PushResult> => {
+        try {
+          const res = await appFetch(`/api/storage/${collection}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ data }),
+          });
+          if (!res.ok) {
+            const body = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown };
+            const serverMessage =
+              typeof body.error === "string" && body.error.length > 0 ? body.error : `HTTP ${res.status}`;
+            logger.warn("StorageSync push failed", { collection, error: serverMessage, status: res.status });
+            const message = res.status >= 500 ? STORE_FAILURE_MESSAGE : boundMessage(serverMessage);
+            return {
+              ok: false,
+              retry: isRetryableStatus(res.status),
+              message,
+              hold: OWNER_REFUSALS[String(body.code)],
+            };
+          }
+          setLastSyncedAt(new Date());
+          return { ok: true, retry: false, message: "" };
+        } catch (err) {
+          logger.warn("StorageSync push failed", {
+            collection,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          return { ok: false, retry: true, message: UNREACHABLE_MESSAGE };
+        }
+      };
+
+      const queued = Array.from(pendingCollectionsRef.current);
+      const collections = queued.filter((col) => includeBlocked || !blockedCollectionsRef.current.has(col));
+      if (collections.length === 0) return null;
+      for (const col of collections) pendingCollectionsRef.current.delete(col);
+
+      setIsSyncing(true);
       try {
-        const res = await appFetch(`/api/storage/${collection}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || `HTTP ${res.status}`);
+        const pushes = Promise.all(
+          collections.map(async (col) => [col, await pushToServer(col, getCollectionData(col))] as const),
+        );
+        inFlightRef.current = pushes;
+        const outcomes = await pushes;
+
+        const keptBefore = keptCollectionsRef.current.size;
+        for (const [col, outcome] of outcomes) {
+          if (!outcome.ok) continue;
+          blockedCollectionsRef.current.delete(col);
+          keptCollectionsRef.current.delete(col);
         }
-        setLastSyncedAt(new Date());
-        setSyncError(null);
-        return true;
-      } catch (err) {
-        logger.warn("StorageSync push failed", { collection, error: err instanceof Error ? err.message : String(err) });
-        setSyncError(err instanceof Error ? err.message : "Sync failed");
-        return false;
-      }
-    };
+        let keptChanged = keptCollectionsRef.current.size !== keptBefore;
 
-    const collections = Array.from(pendingCollectionsRef.current);
-    pendingCollectionsRef.current.clear();
-    if (collections.length === 0) return;
+        const failed = outcomes.filter(([, outcome]) => !outcome.ok);
+        const refusal = failed.find(([, outcome]) => outcome.hold !== undefined)?.[1].hold;
+        if (refusal !== undefined) {
+          // A sign-in in another tab made the offer after this page was ready.
+          for (const [col] of failed) pendingCollectionsRef.current.add(col);
+          holdCopy({ reason: refusal, legacyKeys: [] });
+          return failed[0][1].message;
+        }
+        const retryFailures = failed.filter(([, outcome]) => outcome.retry);
+        const blockedFailures = failed.filter(([, outcome]) => !outcome.retry);
 
-    setIsSyncing(true);
-    try {
-      const pushes = Promise.all(
-        collections.map(async (col) => [col, await pushToServer(col, getCollectionData(col))] as const),
-      );
-      inFlightRef.current = pushes;
-      const outcomes = await pushes;
-
-      // A collection that failed to push is still only in localStorage. Putting
-      // it back in the queue is what keeps the write recoverable — without this
-      // it stays local until the user happens to mutate that same collection
-      // again, which for a one-off edit is never.
-      const failed = outcomes.filter(([, ok]) => !ok).map(([col]) => col);
-      if (failed.length > 0) {
-        for (const col of failed) {
+        for (const [col] of retryFailures) pendingCollectionsRef.current.add(col);
+        for (const [col, outcome] of blockedFailures) {
           pendingCollectionsRef.current.add(col);
+          blockedCollectionsRef.current.set(col, outcome.message);
+          keptCollectionsRef.current.add(col);
+          keptChanged = true;
         }
-        // Requeued above regardless, so the write is still recoverable if this
-        // hook mounts again; what must not happen is arming a timer after
-        // teardown, when nothing is left to clear it.
-        if (!mountedRef.current) return;
-        if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-        const delay = retryDelayRef.current;
-        retryDelayRef.current = Math.min(delay * 2, RETRY_MAX_MS);
-        retryTimerRef.current = setTimeout(() => flushPendingRef.current(), delay);
-      } else {
-        retryDelayRef.current = RETRY_BASE_MS;
+        // Written only when this push changed it, so a tab that keeps nothing never touches the
+        // record another tab of the same account keeps.
+        if (keptChanged) recordKeptCollections(keptCollectionsRef.current);
+
+        const shownFailure = blockedFailures[0] ?? retryFailures[0];
+        setSyncError(shownFailure ? shownFailure[1].message : firstBlockedMessage(blockedCollectionsRef.current));
+
+        if (retryFailures.length > 0) {
+          // Requeued above regardless, so the write is still recoverable if this
+          // hook mounts again.
+          armRetry(() => flushPendingRef.current());
+        } else {
+          retryDelayRef.current = RETRY_BASE_MS;
+        }
+        return shownFailure === undefined ? null : shownFailure[1].message;
+      } finally {
+        setIsSyncing(false);
       }
-    } finally {
-      setIsSyncing(false);
-    }
-  }, []);
+    },
+    [armRetry, holdCopy],
+  );
 
   // ── Flush pending collections, unless a sign-out is under way ──
   // Every timer goes through here, so a debounce or retry that fires during or after a sign-out
@@ -173,8 +335,15 @@ export function useStorageSync(): StorageSyncState {
   // ── Schedule debounced push ──
   const schedulePush = useCallback(
     (collection: string) => {
+      blockedCollectionsRef.current.delete(collection);
       pendingCollectionsRef.current.add(collection);
       if (signingOutRef.current) return;
+      if (holdRef.current !== null) {
+        // Recorded at once, so a page closed under the hold does not lose the change.
+        keptCollectionsRef.current.add(collection);
+        recordKeptCollections(keptCollectionsRef.current);
+        return;
+      }
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
@@ -185,6 +354,20 @@ export function useStorageSync(): StorageSyncState {
     [flushPending],
   );
 
+  // ── Flush now: a start on a user's own connection waits for the server to take the copy ──
+  const flush = useCallback(async (): Promise<StorageFlushResult> => {
+    // An unread mode is not the local one: the server may store connections that this page never pushed to.
+    if (serverModeRef.current === null) return { ok: false, error: MODE_UNREAD_MESSAGE };
+    if (!serverModeRef.current) return { ok: true };
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    await inFlightRef.current;
+    // Read after the push in flight, which can be refused into a hold.
+    if (holdRef.current !== null) return { ok: false, error: storageHoldSentence(shownHoldRef.current) };
+    // Refused collections included: a start may not run on a copy the server refused.
+    const failure = await pushPending(true);
+    return failure === null ? { ok: true } : { ok: false, error: failure };
+  }, [pushPending]);
+
   // ── Pull all data from server → localStorage ──
   /**
    * `owner` is the account the copy was claimed for. Each collection of the answer is written
@@ -192,27 +375,45 @@ export function useStorageSync(): StorageSyncState {
    * another tab claiming the copy for a different account, while the pull was out or between two
    * of its writes, keeps the copy as that left it. A collection still waiting to be pushed keeps
    * its local value.
+   *
+   * With `move` the user's earlier rows have come back and the copy was not pulled after that: the
+   * answer replaces the copy, changes waiting to be pushed included. The copy names the move once
+   * every row is written, and only then may anything be sent. Answers whether the rows were written.
    */
-  const pullFromServer = useCallback(async (owner: string) => {
+  const pullFromServer = useCallback(async (owner: string, move: OwnerMove | null): Promise<boolean> => {
     setIsSyncing(true);
     try {
       const res = await appFetch("/api/storage");
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const data = (await res.json()) as Partial<StorageData>;
+      if (move !== null) {
+        if (localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return false;
+        pendingCollectionsRef.current.clear();
+        keptCollectionsRef.current.clear();
+        dropCollections();
+      }
 
       // Write server data to localStorage (overwrite)
       for (const collection of STORAGE_COLLECTIONS) {
         const value = data[collection];
         if (!isPulled(collection, value) || pendingCollectionsRef.current.has(collection)) continue;
-        if (localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return;
+        if (localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return false;
         writeCollectionToLocal(collection, value);
+      }
+      if (move !== null) {
+        recordPulledMove(move);
+        recordOwnerRefusal(null);
+        holdRef.current = null;
       }
 
       setLastSyncedAt(new Date());
-      setSyncError(null);
+      // A refusal of a push before this pull (a sign-in pushes kept collections first) stays shown.
+      setSyncError(firstBlockedMessage(blockedCollectionsRef.current));
+      return true;
     } catch (err) {
       logger.warn("StorageSync pull failed", { error: err instanceof Error ? err.message : String(err) });
-      setSyncError(err instanceof Error ? err.message : "Pull failed");
+      setSyncError(UNREACHABLE_MESSAGE);
+      return false;
     } finally {
       setIsSyncing(false);
     }
@@ -268,6 +469,25 @@ export function useStorageSync(): StorageSyncState {
     }
   }, []);
 
+  // ── Open the copy: migration first, then the changes the server has not taken ──
+  const openCopy = useCallback(async () => {
+    holdRef.current = null;
+    recordOwnerRefusal(null);
+    setHold(null);
+    retryDelayRef.current = RETRY_BASE_MS;
+    await migrateToServer();
+    const unsaved = takeUnsavedCollections();
+    for (const collection of unsaved) {
+      pendingCollectionsRef.current.add(collection);
+      keptCollectionsRef.current.add(collection);
+    }
+    if (unsaved.length > 0) {
+      // Recorded again until each push lands, so a reload before then still keeps them.
+      recordKeptCollections(keptCollectionsRef.current);
+      await pushPending(true);
+    }
+  }, [migrateToServer, pushPending]);
+
   // ── Lifecycle: one place that owns the timers ──
   // Assigning `true` rather than relying on the ref's initial value is what makes
   // a remount (StrictMode's double-invoke, or a real one) work: the ref survives
@@ -276,10 +496,9 @@ export function useStorageSync(): StorageSyncState {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      clearTimers();
     };
-  }, []);
+  }, [clearTimers]);
 
   // ── Initialize: discover storage mode ──
   useEffect(() => {
@@ -291,13 +510,14 @@ export function useStorageSync(): StorageSyncState {
         const res = await appFetch("/api/storage/config");
         if (!res.ok || cancelled) return;
         const config = (await res.json()) as StorageConfigResponse;
+        if (!config.serverMode) serverModeRef.current = false;
 
         if (config.serverMode && !cancelled) {
           // The browser copy belongs to the signed-in account. Without the account's name the
           // copy cannot be matched to it, so it is neither used nor pushed: isReady stays false.
-          let username: string;
+          let owner: string;
           try {
-            username = await readSignedInUsername();
+            owner = await readSignedInOwner();
           } catch (err) {
             ready = false;
             const message = err instanceof Error ? err.message : String(err);
@@ -309,7 +529,7 @@ export function useStorageSync(): StorageSyncState {
           // The page's owner check claimed the copy for another account than the one signed in
           // now: the page reloads, so the check runs again for this one.
           const held = heldWorkspaceOwner();
-          if (held !== null && held !== username) {
+          if (held !== null && held !== owner) {
             ready = false;
             window.location.reload();
             return;
@@ -318,15 +538,25 @@ export function useStorageSync(): StorageSyncState {
           setIsServerMode(true);
           serverModeRef.current = true;
 
-          // Records `username` as the owner of the copy it keeps or clears.
-          claimAccountWorkspace(username);
-          // Migration first, then the changes a sign-out of this account could not push, then pull
-          await migrateToServer();
-          const unsaved = takeUnsavedCollections();
-          for (const collection of unsaved) pendingCollectionsRef.current.add(collection);
-          if (unsaved.length > 0) await pushPending();
+          // Records the account as the owner of the copy it keeps or clears.
+          claimAccountWorkspace(owner);
+          const { hold: ownerHold, claims } = await readHold();
+          if (cancelled) return;
+          if (ownerHold !== null) {
+            holdCopy(ownerHold);
+            return;
+          }
+          setRefusedKeys(newlyRefusedKeys(claims));
+          const move = moveToPull(claims);
+          if (move !== null) {
+            const replaced = await pullFromServer(owner, move);
+            // The rows are there but were not read: pushing the copy now would replace them.
+            if (!replaced && !cancelled) holdCopy({ reason: "unread", legacyKeys: [] });
+            return;
+          }
+          await openCopy();
           if (!cancelled) {
-            await pullFromServer(username);
+            await pullFromServer(owner, null);
           }
         }
       } catch {
@@ -339,11 +569,39 @@ export function useStorageSync(): StorageSyncState {
       }
     }
 
-    init();
+    void init();
     return () => {
       cancelled = true;
     };
-  }, [migrateToServer, pullFromServer, pushPending]);
+  }, [holdCopy, openCopy, pullFromServer]);
+
+  // ── Ask again ──
+  // A hold ends in place only from `unread`, with a copy that is not to be replaced: nothing is written under the open
+  // page then. Every other way out is a reload, so each component reads the copy as that load left it.
+  const askAgain = useCallback(async () => {
+    const { hold: next, claims } = await readHold();
+    // A page that is gone, a sign-out under way (`resume` asks again) or an answer to another ask that came first.
+    if (!mountedRef.current || signingOutRef.current || holdRef.current === null) return;
+    if (next !== null) {
+      holdCopy(next);
+    } else if (holdRef.current !== "unread") {
+      window.location.reload();
+    } else if (moveToPull(claims) !== null) {
+      holdCopy({ reason: "moved", legacyKeys: [] });
+    } else {
+      setRefusedKeys(newlyRefusedKeys(claims));
+      await openCopy();
+    }
+  }, [holdCopy, openCopy]);
+
+  useEffect(() => {
+    askAgainRef.current = () => void askAgain();
+  }, [askAgain]);
+
+  const checkHold = useCallback(async () => {
+    if (holdRef.current === "moved") window.location.reload();
+    else await askAgain();
+  }, [askAgain]);
 
   // ── Sign-out: push what is pending while the session cookie is still valid ──
   useEffect(() => {
@@ -351,17 +609,16 @@ export function useStorageSync(): StorageSyncState {
     return registerWorkspaceSync({
       flush: async () => {
         signingOutRef.current = true;
-        const clearTimers = () => {
-          if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-          if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-        };
         clearTimers();
         await inFlightRef.current;
         // The push awaited above arms a retry when it failed: cleared again, and after this
         // flush's own push for the same reason.
         clearTimers();
-        await pushPending();
+        if (holdRef.current === null) await pushPending(true);
         clearTimers();
+        // The server never takes these changes, so they end with the copy, as the notice says.
+        const held = holdRef.current;
+        if (held === "pending" || held === "issuer" || held === "moved") return;
         if (pendingCollectionsRef.current.size > 0) {
           // Kept in the copy for this account's next sign-in here, which pushes them first.
           keepUnsavedCollections(Array.from(pendingCollectionsRef.current));
@@ -370,13 +627,15 @@ export function useStorageSync(): StorageSyncState {
       },
       resume: () => {
         signingOutRef.current = false;
-        // Held here again, so nothing is left for a later sign-in to push.
+        // Held here again, so a later sign-in pushes only what still has to survive a reload.
         takeUnsavedCollections();
+        recordKeptCollections(keptCollectionsRef.current);
         const held = Array.from(pendingCollectionsRef.current);
         for (const collection of held) schedulePush(collection);
+        if (holdRef.current === "unread") armRetry(() => askAgainRef.current());
       },
     });
-  }, [isServerMode, pushPending, schedulePush]);
+  }, [armRetry, clearTimers, isServerMode, pushPending, schedulePush]);
 
   // ── Listen for storage mutations ──
   useEffect(() => {
@@ -395,10 +654,63 @@ export function useStorageSync(): StorageSyncState {
     return () => window.removeEventListener("libredb-storage-change", handleStorageChange);
   }, [isServerMode, schedulePush]);
 
-  return { isServerMode, isSyncing, isReady, lastSyncedAt, syncError };
+  return { isServerMode, isSyncing, isReady, lastSyncedAt, syncError, hold, refusedKeys, checkHold, flush };
 }
 
 // ── Helpers ──
+
+/**
+ * Whether the copy is held, and the user's claims. A read that fails holds it as well: without the answer nothing says
+ * that a push would not replace rows that are about to come back.
+ */
+async function readHold(): Promise<{ hold: StorageHold | null; claims: SessionOwnerState["claims"] }> {
+  try {
+    const { state, claims } = await readStorageOwnerState();
+    if (state === "ready") return { hold: null, claims };
+    const waiting = claims.filter((claim) => claim.state === "pending");
+    return { hold: { reason: state, legacyKeys: waiting.map(({ legacyKey }) => legacyKey) }, claims };
+  } catch (err) {
+    logger.warn("StorageSync could not read the storage owner", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { hold: { reason: "unread", legacyKeys: [] }, claims: [] };
+  }
+}
+
+/** The user's move when this browser's copy was not pulled after it, so the rows that came back replace the copy. */
+function moveToPull(claims: SessionOwnerState["claims"]): OwnerMove | null {
+  const move = claims.find(({ state }) => state === "moved");
+  return move === undefined || isPulledAfter(move) ? null : move;
+}
+
+/** The earlier keys found to belong to another account that this browser has not told its user about yet. */
+function newlyRefusedKeys(claims: SessionOwnerState["claims"]): string[] {
+  return takeUnshownRefusals(claims.filter(({ state }) => state === "refused")).map(({ legacyKey }) => legacyKey);
+}
+
+/**
+ * A failure of the store (5xx), a timeout and a rate limit are retried, and so is a 401: the session can come back
+ * without the collection changing. Every other refusal is final until the collection changes again, a 409 for stored
+ * connections that do not parse among them (`StoredConnectionsUnreadable`): its sentence is shown and nothing is resent.
+ */
+function isRetryableStatus(status: number): boolean {
+  return status >= 500 || status === 401 || status === 408 || status === 429;
+}
+
+function boundMessage(message: string): string {
+  return message.length <= MAX_MESSAGE_LENGTH ? message : `${message.slice(0, MAX_MESSAGE_LENGTH - 3)}...`;
+}
+
+/** The message of a refused collection, or null when none is refused. */
+function firstBlockedMessage(blocked: ReadonlyMap<string, string>): string | null {
+  return blocked.values().next().value ?? null;
+}
+
+/** Write the kept collections to the browser copy, or remove the record when none is left. */
+function recordKeptCollections(kept: ReadonlySet<string>): void {
+  if (kept.size > 0) keepUnsavedCollections(Array.from(kept));
+  else takeUnsavedCollections();
+}
 
 /** Read a collection's current data from the storage facade */
 function getCollectionData(collection: string): unknown {

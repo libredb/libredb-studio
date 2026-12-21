@@ -106,7 +106,8 @@ async function kubernetesLogin(addr: string, role: string, deps: Required<VaultD
 
   let jwt: string;
   try {
-    jwt = (await readFile(tokenPath, "utf-8")).trim();
+    // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+    jwt = (await readFile(/* turbopackIgnore: true */ tokenPath, "utf-8")).trim();
   } catch {
     throw new VaultError(
       `Vault Kubernetes auth is enabled (VAULT_ROLE) but the service account token at "${tokenPath}" could not be read`,

@@ -69,7 +69,7 @@ CREATE INDEX app.app_orders_total_ix ON app.app_orders (total);
 -- The #1139 measurement, as a table a live check can read back. `ALL_TAB_COLUMNS.DATA_TYPE`
 -- has no length, precision or scale, so the provider builds a column's declaration from
 -- DATA_LENGTH, DATA_PRECISION, DATA_SCALE, CHAR_LENGTH and CHAR_USED. One column per row of
--- that rule (docs/providers/oracle.md, section 7). The TIMESTAMP, INTERVAL, DATE, CLOB, BLOB
+-- that rule. The TIMESTAMP, INTERVAL, DATE, CLOB, BLOB
 -- and BINARY_DOUBLE columns are the controls: DATA_TYPE already is their declaration.
 -- tests/live/oracle-column-type.ts replays the generated CREATE TABLE and compares the new
 -- table's ALL_TAB_COLUMNS rows with these.
@@ -162,7 +162,7 @@ CREATE OR REPLACE TRIGGER app.app_orders_trg BEFORE INSERT ON app.app_orders
 
 -- A trigger APP owns whose base table belongs to REPORTING. ALL_TRIGGERS separates OWNER
 -- from TABLE_OWNER for exactly this case, and the provider has to decide which one the
--- path hangs off; see docs/providers/oracle.md.
+-- path hangs off.
 GRANT CREATE ANY TRIGGER TO app;
 
 CREATE OR REPLACE TRIGGER app.report_daily_trg BEFORE INSERT ON reporting.report_daily

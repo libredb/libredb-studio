@@ -29,7 +29,7 @@
  * lands leaves the next test a known definition. Without a Docker daemon the spec SKIPS, annotated,
  * on the precedent of e2e/functional-smoke.spec.ts. MEASURED against postgres:16-alpine on
  * 2026-09-14; the day-one provider measurements behind the feature were taken on PostgreSQL 18.4 and
- * are recorded in docs/providers/postgres.md, not here.
+ * are not restated here.
  *
  * THE DESCRIBE TITLE BELOW IS LOAD-BEARING FOR CI SELECTION, so do not rename it for readability.
  * This spec needs a Docker daemon, and .github/workflows/ci.yml has exactly one job that has one:

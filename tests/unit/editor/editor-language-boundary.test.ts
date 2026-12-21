@@ -94,12 +94,12 @@ describe("the helpers read what they claim", () => {
     const text = [
       'import { a } from "@/lib/db/providers/keyvalue/acmekv/lexer";',
       'import type * as Monaco from "monaco-editor";',
-      'import { b } from "../db/providers/objectstore/s3/names";',
+      'import { b } from "../db/providers/objectstore/acmeobject/names";',
       'const c = await import("./sql-completions");',
     ].join("\n");
     expect(importedPaths("src/lib/editor/x.ts", text)).toEqual([
       "src/lib/db/providers/keyvalue/acmekv/lexer",
-      "src/lib/db/providers/objectstore/s3/names",
+      "src/lib/db/providers/objectstore/acmeobject/names",
       "src/lib/editor/sql-completions",
     ]);
   });
@@ -117,9 +117,12 @@ describe("the helpers read what they claim", () => {
     const text = [
       "export function registerSQLCompletionProvider(monaco, cache) {}",
       "const disposable = registerSQLCompletionProvider(monaco, cache);",
-      "registerS3CompletionProvider (monaco, buckets);",
+      "registerAcmekvCompletionProvider (monaco, buckets);",
     ].join("\n");
-    expect(registerCompletionCalls(text)).toEqual(["registerSQLCompletionProvider", "registerS3CompletionProvider"]);
+    expect(registerCompletionCalls(text)).toEqual([
+      "registerSQLCompletionProvider",
+      "registerAcmekvCompletionProvider",
+    ]);
   });
 
   test("literalUnionsOver finds a run that spells the ids and ignores one that spells too few", () => {

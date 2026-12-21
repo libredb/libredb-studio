@@ -23,7 +23,7 @@ import {
   type ComposedPackage,
   composedAdmission,
 } from "@/lib/provider-host/composed-admission";
-import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "@/lib/provider-host/legacy-adapter/identity";
+import { STUDIO_PACKAGE_NAME } from "@/lib/provider-host/admission-record";
 import type { PackageName } from "@/lib/provider-host/provider-refusals";
 import { type EditableEngine, rawManifest, VALIDATOR, withStateDirectory } from "../../../helpers/package-catalog";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
@@ -159,21 +159,28 @@ describe("the composed admission refuses before the load", () => {
   test("a composed manifest naming a language Studio does not hold is refused as value-not-allowed at its pointer", async () => {
     const unheld = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const { row, loads } = plain(names(), (manifest) => {
-      ((manifest.engines[0] as EditableEngine).editor as Record<string, unknown>).explainFormat = unheld;
+      const { language } = (manifest.engines[0] as EditableEngine).editor as { language: Record<string, unknown> };
+      language.queryLanguage = unheld;
     });
     const refused = await refusalOf([row]);
     expect([refused.code, refused.refusal.rule]).toEqual(["PROVIDER_SCHEMA_INVALID", "value-not-allowed"]);
-    expect(refused.refusal.sentence).toContain("/engines/0/editor/explainFormat");
+    expect(refused.refusal.sentence).toContain("/engines/0/editor/language/queryLanguage");
     expect(refused.refusal.sentence).not.toContain(unheld);
     expect(loads()).toBe(0);
   });
 
-  test("a composed package serving an engine id the legacy adapter serves, under the legacy source name, or an inherited name is refused as PROVIDER_ID_COLLISION", async () => {
-    const legacy = plain({ ...names(), engine: LEGACY_ENGINE_IDS[0] as string });
-    expect((await refusalOf([legacy.row])).refusal.rule).toBe("bundled-engine");
-    expect(legacy.loads()).toBe(0);
+  test("an explain format is admitted by its form: a composed manifest stating a format Studio holds nothing for is admitted", async () => {
+    const format = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const { row } = plain(names(), (manifest) => {
+      ((manifest.engines[0] as EditableEngine).editor as Record<string, unknown>).explainFormat = format;
+    });
+    const answer = await composedAdmission([row], options());
+    expect(answer.refused).toEqual([]);
+    expect(answer.admitted.map(({ manifest }) => manifest.engines[0]?.editor.explainFormat)).toEqual([format]);
+  });
 
-    const source = plain({ ...names(), name: LEGACY_SOURCE_NAME });
+  test("a composed package under Studio's own package name, or serving an inherited name, is refused as PROVIDER_ID_COLLISION", async () => {
+    const source = plain({ ...names(), name: STUDIO_PACKAGE_NAME });
     expect((await refusalOf([source.row])).refusal.rule).toBe("legacy-package");
     expect(source.loads()).toBe(0);
 
@@ -369,7 +376,7 @@ const BOUND_NAMES = [
 ] as const;
 
 /**
- * `manifest`'s one engine as an SQL engine naming eight of the nine overlay functions Studio binds, its column and
+ * `manifest`'s one engine as an SQL engine naming eight of the ten overlay functions Studio binds, its column and
  * relation composers one function under one name, changed by `change` on the dialect.
  */
 function withSqlOverlay(
@@ -385,23 +392,19 @@ function withSqlOverlay(
         statistics: "catalogStatistics",
       },
       declaredSchema: "declaredSchema",
-      retry: null,
-      commandShaped: false,
-      mapRows: null,
     },
     planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
     profileComposition: {
       shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
       incomparableType: { source: "\\bjson\\b", flags: "i" },
-      uncountableType: null,
     },
-    statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+    statistics: { build: "statisticsBuild" },
   };
   (dialect as Record<string, unknown>).catalogCapture = null;
   change(dialect);
   (manifest.engines[0] as Record<string, unknown>).agent = {
     statementLanguage: "sql",
-    overlay: { dialect, grounding: null },
+    overlay: { dialect },
   };
   return manifest;
 }
@@ -555,58 +558,5 @@ describe("the composed admission's function table", () => {
       );
     }
     expect(ran).toEqual([]);
-  });
-
-  test("a composed manifest naming a function at an overlay slot Studio binds no function for is refused as value-not-allowed, and nothing is loaded", async () => {
-    const DIALECT_AT = "/engines/0/agent/overlay/dialect";
-    const cases: [string, (manifest: ReturnType<typeof rawManifest>) => void, string, number][] = [
-      [
-        "retry",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            (dialect.catalogRead as Record<string, unknown>).retry = {
-              matches: "retryMatches",
-              rewrite: "retryRewrite",
-            };
-          }),
-        `${DIALECT_AT}/catalogRead/retry/matches`,
-        1,
-      ],
-      [
-        "mapRows",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            (dialect.catalogRead as Record<string, unknown>).mapRows = "mapRows";
-          }),
-        `${DIALECT_AT}/catalogRead/mapRows`,
-        0,
-      ],
-      [
-        "grounding",
-        (manifest) => {
-          withSqlOverlay(manifest);
-          (manifest.engines[0] as unknown as { agent: { overlay: Record<string, unknown> } }).agent.overlay.grounding =
-            "groundingOverride";
-        },
-        "/engines/0/agent/overlay/grounding",
-        0,
-      ],
-    ];
-    for (const [slot, state, pointer, more] of cases) {
-      const own = names();
-      const manifest = rawManifest(own.engine);
-      state(manifest);
-      const { row, loads } = withFunctions(own, manifest, { [own.engine]: engineTable() });
-      // oxlint-disable-next-line no-await-in-loop -- one slot at a time.
-      const refused = await refusalOf([row]);
-      expect({
-        slot,
-        code: refused.code,
-        rule: refused.refusal.rule,
-        pointer: refused.refusal.pointer,
-        more: refused.refusal.more,
-        loads: loads(),
-      }).toEqual({ slot, code: "PROVIDER_SCHEMA_INVALID", rule: "value-not-allowed", pointer, more, loads: 0 });
-    }
   });
 });

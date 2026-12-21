@@ -14,15 +14,17 @@
  *    input, exactly like a row value (`untrusted-content.ts`). So the summary is
  *    structural, and the statement the model wrote is what names the objects. It
  *    already knows what it asked about.
- *  - **Nothing is invented for an engine that does not report it.** SQLite's
- *    `EXPLAIN QUERY PLAN` carries no cost and no row estimate at all, so both are
- *    absent here. A zero would read as "free"; a guess would read as a measurement.
+ *  - **Nothing is invented for an engine that does not report it.** An uncosted
+ *    plan carries no cost and no row estimate at all, so both are absent here. A zero would read as "free"; a guess
+ *    would read as a measurement.
  *  - **An unverified dialect is `unknown`, not read by another engine's rule.**
- *    A format is read only by its own explain strategy's `agentReading`
- *    (`src/lib/explain/<format>.ts`), which it carries once its reader has been
- *    verified against that engine's grammar. Applying one format's rule to another
- *    engine's grammar would be a claim about a plan nobody has looked at, and the
- *    same fail-closed argument `composed-sql.ts` makes for refusing to compose one.
+ *    A plan is read only by the reading `agentPlanReading` resolves: the plan reading
+ *    the engine's agent overlay declares (`planReading`), which its package states once
+ *    its reader has been verified against that engine's grammar, on a connection that
+ *    states the engine's declared explain format only. Applying one engine's rule to
+ *    another engine's grammar, or an overlay's to a format its engine does not declare,
+ *    would be a claim about a plan nobody has looked at, and the same fail-closed
+ *    argument `composed-sql.ts` makes for refusing to compose one.
  *
  * These are ESTIMATES throughout, and that is not a limitation to be worked around:
  * the executing form of EXPLAIN runs the statement, so it is default-denied
@@ -30,26 +32,53 @@
  * comparison owes the reader that sentence.
  */
 
-import type { ExplainFormat } from "@/lib/db/types";
-import { getExplainStrategy } from "@/lib/explain";
-import type { AgentPlanSummary } from "@/lib/explain/plan-access";
+import { recordExplainSupport } from "@/lib/db/client-capabilities";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
+import type { AgentPlanSummary } from "@libredb/provider-sdk/agent";
+import type { AgentPlanReading } from "./languages/pack";
+import { engineServerDialect } from "./package-dialect";
 
-export type { AgentPlanAccess, AgentPlanSummary } from "@/lib/explain/plan-access";
+export type { AgentPlanAccess, AgentPlanSummary } from "@libredb/provider-sdk/agent";
+
+/**
+ * The reading a run on engine `engineId`, whose connection states the explain format `format`, weighs its estimating
+ * plans by. Server only.
+ *
+ * - `"unverified"` where the connection states no explain format, whatever the engine's overlay declares: a record that
+ *   withholds the plan has no plan to read.
+ * - `"unverified"` where the format is not the explain format the engine's record supports (`recordExplainSupport`):
+ *   an alternative of the declared format a session measured, and any format of a record that withholds its plan. The
+ *   overlay's plan estimate is written in the declared format's grammar, and a session states an alternative only where
+ *   its server refused that grammar, so the overlay's reading was never verified against the alternative's plan.
+ * - On the format the engine's record supports, the plan reading the engine's agent overlay declares, composed in its
+ *   dialect (`engineServerDialect`), which is `"unverified"` where it declares none. The engine's declared plan
+ *   functions build and draw a plan, and never read one for the agent.
+ *
+ * So this seam names no format and no engine.
+ *
+ * @throws {UnknownProviderError | ProviderUnavailableError} For a stated format, on an id the server's engine catalog
+ *   serves no record of, as `servedEngineRecord` refuses it.
+ */
+export function agentPlanReading(engineId: string, format: string | undefined): AgentPlanReading | "unverified" {
+  if (format === undefined) return "unverified";
+  if (format !== recordExplainSupport(servedEngineRecord(engineId)).explainFormat) return "unverified";
+  return engineServerDialect(engineId).planReading;
+}
 
 /**
  * Reads an estimating plan into the small structural summary a before/after
- * comparison is made of. Never throws: the upstream extractor is an unchecked cast,
- * so anything an engine or a driver produced has to arrive somewhere.
+ * comparison is made of, by `reading`, the one `agentPlanReading` resolved. The rows
+ * are an unchecked cast upstream, so anything an engine or a driver produced has to
+ * arrive somewhere: a package's summary that fails answers `unknown`
+ * (`readPackagePlanSummary`).
  *
- * The reading is the format's own (`ExplainStrategy.agentReading`), so this seam names
- * no format and no engine. A format whose strategy carries none, a text plan among
- * them, is `{ access: "unknown" }`: a text plan carries no field this layer can read,
- * and the fail-closed answer is the honest one rather than a guess.
+ * An unverified reading is `{ access: "unknown" }`: a plan nobody verified a reader
+ * for carries no field this layer can read, and the fail-closed answer is the honest
+ * one rather than a guess.
  */
 export function summarisePlan(
-  format: ExplainFormat | undefined,
+  reading: AgentPlanReading | "unverified",
   rows: readonly Record<string, unknown>[],
 ): AgentPlanSummary {
-  const reading = getExplainStrategy(format)?.agentReading;
-  return reading === undefined ? { access: "unknown" } : reading.summarise(rows);
+  return reading === "unverified" ? { access: "unknown" } : reading.summarise(rows);
 }

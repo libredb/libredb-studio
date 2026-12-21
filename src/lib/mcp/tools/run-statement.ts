@@ -1,10 +1,10 @@
 import type { PageBound } from "@libredb/provider-sdk/calls";
-import { encodeValue, ValueCodecError, type WireValue } from "@libredb/provider-sdk/values";
+import { encodeValue, type WireValue } from "@libredb/provider-sdk/values";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { isPackageFailure, packageFailureAnswer, studioFailureAnswer } from "@/lib/api/package-errors";
 import { type ReadOnlyPageAnswer, runReadOnlyPage } from "@/lib/api/read-only-execute";
-import { providerReadOnlyTarget, type ReadOnlyStatementTarget } from "@/lib/api/session-target";
+import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import {
   ExecutionProfileError,
   OffsetUnsupportedError,
@@ -22,11 +22,8 @@ import {
 } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseProvider } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { hostCore } from "@/lib/provider-host/instance";
-import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import {
   newMcpCorrelationId,
   recordMcpDecision,
@@ -34,21 +31,19 @@ import {
   type McpCallRecord,
   type McpToolAuditReason,
 } from "../audit";
-import { mcpConnectionUnavailable } from "../availability";
 import {
   MCP_CONNECTIONS_UNREADABLE,
   MCP_CONNECTIONS_UNREADABLE_TEXT,
   type McpConnectionContext,
+  type McpListedConnection,
   type McpReach,
   type McpToolCall,
+  mcpConnectionName,
 } from "../context";
 import {
-  engineError,
   MCP_CALL_READ_ALLOWANCE,
   MCP_CANCELLED_TEXT,
   MCP_CELL_FORM,
-  MCP_CELL_REFUSED_PREFIX,
-  MCP_ENGINE_ERROR_PREFIX,
   MCP_NOT_VISIBLE_TEXT,
   MCP_PROVIDER_BYTE_CAP,
   MCP_PROVIDER_ROW_CAP,
@@ -65,14 +60,8 @@ import {
   type ToolResult,
 } from "../output";
 import { redactErrorMessage } from "../serializer";
+import { packageDatabaseRefusal } from "./database-choice";
 import {
-  databaseRequiredAnswer,
-  McpDatabaseChoiceError,
-  packageDatabaseChoice,
-  providerInDatabase,
-} from "./database-choice";
-import {
-  acquireWithinCall,
   classifyReadQueryFailure,
   nextPageHint,
   offsetRefusalText,
@@ -83,38 +72,36 @@ import {
   statementTargetWithinCall,
   timeoutText,
 } from "./read-query-limits";
+import type { AgentStatementArgument } from "@/lib/agent/agent-manifest";
 import {
   listedStatementArms,
   mcpStatementSurface,
   mcpStatementToolFor,
   servingStatementArms,
+  type McpStatementArgs,
   type McpStatementArm,
+  type McpStatementArmsByArgument,
+  type McpStatementInput,
 } from "./statement-arms";
 
 /**
  * The one core every MCP statement tool runs (#246): one read-only statement, on an engine that
  * can bound it itself, in the arm's language.
  *
- * The order is run_read_query's: the host core, signal, resolve, availability, the served-engine gate, canonicalize,
- * fence, the decision record, the open's `textScrub`, the target within the call: on an engine whose record offers
- * execution profiles, the acquisition under "agent-read-only" (`acquireWithinCall`) then `providerInDatabase`, whose
- * database listing is a host core tree call under the call's deadline and the request's signal (clause C-82) while its
- * catalog session open is not yet bounded, and on a provider package's engine its read-only statement session
- * (`statementTargetWithinCall`), which takes no database and refuses one named before it opens
- * (`packageDatabaseChoice`); then the page, the
+ * The order is run_read_query's: the host core, signal, resolve, availability, the served-engine gate, the statement
+ * the arm's input schema parsed as a string under its argument, fence, the decision record, the open's `textScrub`, the target within the call: the provider package's read-only
+ * statement session (`statementTargetWithinCall`), which takes no database and refuses one named before it opens
+ * (`packageDatabaseRefusal`); then the page, the
  * statement through the host core's read-only execute with that page (`runReadOnlyPage`) under the provider budgets,
- * which refuses an answer past either budget again in core, the cut to max_rows and the result cap, the outcome record
- * (docs/providers/CONTRACT.md, clauses C-81 and C-85). An arm that pages asks for one row past max_rows from the
+ * which refuses an answer past either budget again in core, the cut to max_rows and the result cap, the outcome record.
+ * An arm that pages asks for one row past max_rows from the
  * offset, and the read-only statement session applies it through the provider's own paging; no module of MCP calls a
  * provider's `prepareQuery`. The host core
  * is read before anything else, so a call made before its install throws `HostCoreBootOrderError` by name, with no
  * record written and nothing opened.
  *
- * The boundary is the agent-read-only acquisition, which the factory refuses to hand out for an engine without a
- * read-only statement path, and the read-only statement session the legacy bridge opens over the provider, which
- * refuses one without `queryReadOnly` by name (clause C-39), or, on a provider package's engine, the read-only statement
- * session the factory opens through the package under the read-only statement policy (`statementTarget` in
- * ../context), which takes read-only executes only (clause C-78); this module never calls query(), and that is what
+ * The boundary is the read-only statement session the factory opens through the package under the read-only statement policy (`statementTarget` in
+ * ../context), which takes read-only executes only; this module never calls query(), and that is what
  * makes every statement tool's readOnlyHint true. A profile refusal, from the acquisition or from a provider that proves its principal before every
  * statement, is answered in the tool's own sentence: Studio's own refusal in Studio's words, and a provider's behind a
  * notice naming the provider that wrote it, since it may quote database names. Every provider text an answer or a log
@@ -141,13 +128,12 @@ import {
  * statement as written, and the row budget, the provider's and core's, bounds it; it names no next offset and reports
  * no page limit, since it asked for none, whatever the provider says it applied.
  *
- * Every name an answer gives the provider that relayed a text is its engine record's (`engineAuthor`): a legacy
- * engine's connection form label, and a provider package's engine's display name with its package. A provider
+ * Every name an answer gives the provider that relayed a text is its engine record's (`engineAuthor`): a provider
+ * package's engine's display name with its package. A provider
  * package's failure, already answered and logged once by its record (`packageFailureAnswer` for its open,
  * `packageStatementFailure` for its execute, in src/lib/api/package-errors.ts), reaches the client by its register
- * row's grant of its own words (`packageWordsAnswer`, clause C-112), read by identity from the read-only execute's
- * `packageAnswered`; its execution profile refusal at the open reads in the tool's sentence as a legacy provider's
- * does, its words behind the notice only where that grant gives them (`sessionOpenFailure`). Studio's own failures on
+ * row's grant of its own words (`packageWordsAnswer`), read by identity from the read-only execute's
+ * `packageAnswered`; its execution profile refusal at the open reads in the tool's sentence, its words behind the notice only where that grant gives them (`sessionOpenFailure`). Studio's own failures on
  * a package's record, a defect of Studio's among them, are answered in Studio's words through the scrub, with no
  * notice naming the package (`studioFailure`). A failure that settled at or after the call's deadline is the timeout,
  * a package's open failure among them.
@@ -156,16 +142,6 @@ import {
  * its `notes`, in the order the result holds them, which on a package's engine are its own words through core's scrub
  * only where its row grants them, and otherwise Studio's one sentence naming their count.
  */
-
-/** What the core reads from a call's parsed arguments; the statement itself is under the arm's own key. */
-export interface McpStatementInput {
-  readonly connection_id: string;
-  readonly database?: string;
-  readonly max_rows: number;
-  readonly offset?: number;
-  readonly timeout_ms: number;
-  readonly [argument: string]: unknown;
-}
 
 const StatementOutputSchema = z.object({
   connection_id: z.string(),
@@ -203,8 +179,7 @@ interface FailedStep {
 
 /** The statement's end on the host core: a raced step's, its failure a `FailedStep`. */
 type StatementRaced =
-  | Exclude<Raced<ReadOnlyPageAnswer>, { kind: "failed" }>
-  | ({ readonly kind: "failed" } & FailedStep);
+  Exclude<Raced<ReadOnlyPageAnswer>, { kind: "failed" }> | ({ readonly kind: "failed" } & FailedStep);
 
 /**
  * One call: its arm, its connection's engine record and the name of the provider that relays its texts, its arguments,
@@ -212,7 +187,7 @@ type StatementRaced =
  */
 interface StatementCall {
   readonly arm: McpStatementArm;
-  readonly type: DatabaseType;
+  readonly type: string;
   readonly engine: EngineRecord;
   readonly author: string;
   readonly args: McpStatementInput;
@@ -224,9 +199,8 @@ interface StatementCall {
  * The answer to a step that failed, with the failure's error record. A failure that settled at or after the deadline is
  * answered as the deadline itself is, Studio's own answer with no record; it can be a real engine or connection error,
  * so the provider's own message, redacted, goes to the server log with the call's correlation id, and never to the
- * client. A time budget refusal before the deadline is answered with the same text and its record. An engine error is
- * a legacy provider's behind the notice naming it; on a provider package's record, the package's failure its record
- * answered (`packageAnswered`) by the notice its row grants (`packageWordsAnswer`), and any other failure as Studio's
+ * client. A time budget refusal before the deadline is answered with the same text and its record. The package's
+ * failure its record answered (`packageAnswered`) by the notice its row grants (`packageWordsAnswer`), and any other failure as Studio's
  * own (`studioFailure`).
  */
 function failureAnswer(
@@ -254,8 +228,6 @@ function failureAnswer(
   if (failure.kind === "not-sent") {
     return [providerTextError(NOT_SENT_LEAD, failure.error, scrub, call.author), "mcp_statement_refused"];
   }
-  if (call.engine.offers.legacyProvider)
-    return [engineError(MCP_ENGINE_ERROR_PREFIX, failure.error, scrub, call.author), "mcp_execution_failed"];
   // A provider package's failure was answered and logged once by its record; it is only given the notice its row grants.
   return [
     failed.packageAnswered
@@ -268,7 +240,6 @@ function failureAnswer(
 /** The route every log line and every read-only execute of this module names. */
 const MCP_ROUTE = "/api/mcp";
 const NOT_SENT_LEAD = "The statement was refused before it reached the database: ";
-const DATABASE_REFUSED_LEAD = "The database could not be opened: ";
 const OFFSET_REFUSED_LEAD = "The offset was refused before the statement was sent: ";
 
 /**
@@ -301,23 +272,16 @@ function profileRefusal(
   ];
 }
 
-function resultOf(
-  call: StatementCall,
-  type: DatabaseType,
-  answer: ReadOnlyPageAnswer,
-  scrub: ProviderTextScrub,
-): Answer {
+function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer): Answer {
   const { args, arm, offset } = call;
   const { result: raw, pageApplied } = answer;
   // A non-paging arm asked for no page, so it reports none, whatever the provider says it applied.
   const pages = arm.paging === "offset";
   // Only the rows an answer can carry: a value in the row past the page, which proves more exist, never refuses it.
-  let page: { [column: string]: WireValue }[];
-  try {
-    page = encodeValue(raw.rows.slice(0, args.max_rows)) as { [column: string]: WireValue }[];
-  } catch (error) {
-    return [engineError(MCP_CELL_REFUSED_PREFIX, error, scrub, call.author), "mcp_execution_failed"];
-  }
+  // Each row is encoded on its own, as the host's pump measured it, so the list around the rows adds no level to a
+  // cell's nesting: every cell is one the pump admitted to the value codec's domain and Studio's row form kept there
+  // (`packageRows` in src/lib/api/package-rows.ts), so the codec refuses none of them here.
+  const page = raw.rows.slice(0, args.max_rows).map((row) => encodeValue(row)) as { [column: string]: WireValue }[];
   const columns = raw.fields.map((name) => {
     const type = raw.columnTypes?.[name];
     return type === undefined ? { name } : { name, type };
@@ -366,12 +330,12 @@ function resultOf(
 }
 
 /**
- * The page the statement asks the host core's read-only execute for (clause C-85): every row where the arm does not
+ * The page the statement asks the host core's read-only execute for: every row where the arm does not
  * page, and otherwise one row past max_rows from the offset, which the read-only statement session applies through the
  * provider's own paging. An offset on an engine whose SQL has none is refused before anything is acquired for the
  * statement, in the words that say how to page there instead.
  */
-function pageOf(call: StatementCall, type: DatabaseType): { readonly page: PageBound } | { readonly refused: Answer } {
+function pageOf(call: StatementCall, type: string): { readonly page: PageBound } | { readonly refused: Answer } {
   const { args, offset, statement } = call;
   if (call.arm.paging === "none") return { page: { unlimited: true } };
   if (offset > 0 && !pagesWithOffset(type)) {
@@ -381,8 +345,7 @@ function pageOf(call: StatementCall, type: DatabaseType): { readonly page: PageB
 }
 
 /**
- * A statement that failed on the host core's read-only execute, answered in this order: a value the host's page cannot
- * carry by the codec's sentence behind the notice; Studio's refusal of an offset the provider did not apply in Studio's
+ * A statement that failed on the host core's read-only execute, answered in this order: Studio's refusal of an offset the provider did not apply in Studio's
  * words, which say which case kept the provider from paging; a provider's refusal of a non-zero offset, from its
  * prepare or its read path, in its own words behind the notice; anything else as a failed acquisition is. Both offset
  * refusals are answered by class before the settle-time rule, as the refusals of a synchronous prepare always were.
@@ -395,9 +358,6 @@ function statementFailure(
   scrub: ProviderTextScrub,
 ): Answer {
   const { error } = failed;
-  if (error instanceof ValueCodecError) {
-    return [engineError(MCP_CELL_REFUSED_PREFIX, error, scrub, call.author), "mcp_execution_failed"];
-  }
   if (error instanceof StudioOffsetRefusal) {
     return [ownWordsError(offsetRefusalText(call.statement, call.type)), "mcp_offset_unsupported"];
   }
@@ -412,7 +372,7 @@ function statementFailure(
 async function execute(
   call: StatementCall,
   tool: McpToolCall,
-  connection: ManagedConnection,
+  connection: McpListedConnection,
   record: McpCallRecord,
   deadline: number,
 ): Promise<Answer> {
@@ -432,14 +392,8 @@ async function execute(
     return await executeOpened(call, tool, connection, record, deadline, scrub);
   } catch (error) {
     // Every step of a provider package's record answers its own failures, so a throw past them is Studio's defect,
-    // answered as Studio's own; on a legacy record it can be the provider's, a database listing's failure among them
-    // (`callDatabase`), behind the notice naming it.
-    return [
-      call.engine.offers.legacyProvider
-        ? engineError(MCP_ENGINE_ERROR_PREFIX, error, scrub, call.author)
-        : studioFailure(error, scrub),
-      "mcp_execution_failed",
-    ];
+    // answered as Studio's own.
+    return [studioFailure(error, scrub), "mcp_execution_failed"];
   }
 }
 
@@ -457,48 +411,11 @@ function acquisitionFailure(
 }
 
 /**
- * The provider in the database the call names, on a connection that reaches a whole server (#1530), or the answer that
- * ends the call there: the listing's cancel or timeout, the provider's refusal, the databases the call could name, or
- * Studio's own choice refusal. Any other failure is thrown, the engine's.
- */
-async function callDatabase(
-  call: StatementCall,
-  tool: McpToolCall,
-  acquired: DatabaseProvider,
-  deadline: number,
-  scrub: ProviderTextScrub,
-): Promise<{ readonly provider: DatabaseProvider } | { readonly answer: Answer }> {
-  try {
-    const choice = await providerInDatabase(acquired, call.args.database, tool.signal, deadline);
-    switch (choice.kind) {
-      case "chosen":
-        return { provider: choice.provider };
-      case "cancelled":
-        return { answer: [ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled"] };
-      case "timeout":
-        return { answer: [ownWordsError(timeoutText(call.args.timeout_ms)), "mcp_timeout"] };
-      case "provider-refused":
-        return {
-          answer: [providerTextError(DATABASE_REFUSED_LEAD, choice.error, scrub, call.author), "mcp_execution_failed"],
-        };
-      // The databases the call could name are database content: behind the notice naming the provider, never spliced
-      // into Studio's sentence.
-      case "database-required":
-        return { answer: [databaseRequiredAnswer(choice, call.author), "mcp_execution_failed"] };
-    }
-  } catch (error) {
-    if (error instanceof McpDatabaseChoiceError)
-      return { answer: [ownWordsError(error.message), "mcp_execution_failed"] };
-    throw error;
-  }
-}
-
-/**
  * A failed open of a provider package's read-only statement session: one that settled at or after the deadline, and
  * any failure that is not the package's, the opener's refusals among them, as a failed acquisition is, so the first is
  * the timeout and the second Studio's own, as `studioFailureAnswer` answers it; a failure the package's open raised
  * before the deadline answered by its record (`packageFailureAnswer`, which logs it once). A refused execution profile
- * is then answered in the tool's sentence, as a legacy provider's refusal at its open is (`profileRefusal`): the
+ * is then answered in the tool's sentence (`profileRefusal`): the
  * package's words behind the notice naming it where its row grants them, and Studio's sentence naming the deny code
  * where it does not. Any other failure is given the notice its row grants (`packageWordsAnswer`).
  */
@@ -509,7 +426,7 @@ function sessionOpenFailure(
   record: McpCallRecord,
   scrub: ProviderTextScrub,
 ): Answer {
-  if (failed.settledAt >= deadline || !isPackageFailure(call.engine, failed.error))
+  if (failed.settledAt >= deadline || !isPackageFailure(failed.error))
     return acquisitionFailure(
       call,
       { ...failed, error: studioFailureAnswer(failed.error), packageAnswered: false },
@@ -526,39 +443,22 @@ function sessionOpenFailure(
 async function executeOpened(
   call: StatementCall,
   tool: McpToolCall,
-  connection: ManagedConnection,
+  connection: McpListedConnection,
   record: McpCallRecord,
   deadline: number,
   scrub: ProviderTextScrub,
 ): Promise<Answer> {
   const { args } = call;
-  // The target by what the record offers: a provider package's read-only statement session, which takes no database
-  // (a declared arm's strict schema refuses one, and the SQL arm's call that names one is refused here, before the
-  // open, as inspect_schema refuses it), or the provider acquired under the agent-read-only profile in the database the
-  // call names.
-  let target: ReadOnlyStatementTarget;
-  if (!call.engine.offers.executionProfiles) {
-    try {
-      packageDatabaseChoice(args.database);
-    } catch (error) {
-      if (error instanceof McpDatabaseChoiceError) return [ownWordsError(error.message), "mcp_execution_failed"];
-      throw error;
-    }
-    const opened = await statementTargetWithinCall(tool, connection, deadline);
-    if (opened.kind === "cancelled") return [ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled"];
-    if (opened.kind === "timeout") return [ownWordsError(timeoutText(args.timeout_ms)), "mcp_timeout"];
-    if (opened.kind === "failed") return sessionOpenFailure(call, opened, deadline, record, scrub);
-    target = opened.value;
-  } else {
-    const acquired = await acquireWithinCall(tool, connection, "agent-read-only", deadline);
-    if (acquired.kind === "cancelled") return [ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled"];
-    if (acquired.kind === "timeout") return [ownWordsError(timeoutText(args.timeout_ms)), "mcp_timeout"];
-    if (acquired.kind === "failed")
-      return acquisitionFailure(call, { ...acquired, packageAnswered: false }, deadline, record, scrub);
-    const chosen = await callDatabase(call, tool, acquired.value, deadline, scrub);
-    if ("answer" in chosen) return chosen.answer;
-    target = providerReadOnlyTarget(chosen.provider);
-  }
+  // The target: the provider package's read-only statement session, which takes no database (a declared arm's strict
+  // schema refuses one, and the SQL arm's call that names one is refused here, before the open, as inspect_schema
+  // refuses it).
+  const databaseRefusal = packageDatabaseRefusal(args.database);
+  if (databaseRefusal !== null) return [ownWordsError(databaseRefusal), "mcp_execution_failed"];
+  const opened = await statementTargetWithinCall(tool, connection, deadline);
+  if (opened.kind === "cancelled") return [ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled"];
+  if (opened.kind === "timeout") return [ownWordsError(timeoutText(args.timeout_ms)), "mcp_timeout"];
+  if (opened.kind === "failed") return sessionOpenFailure(call, opened, deadline, record, scrub);
+  const target: ReadOnlyStatementTarget = opened.value;
   const paged = pageOf(call, connection.type);
   if ("refused" in paged) return paged.refused;
   const executed = await statementOnHost(tool, target, connection.type, call.statement, paged.page, deadline);
@@ -567,19 +467,17 @@ async function executeOpened(
   // A provider whose principal check runs before every statement, rather than at the open, refuses there, in the
   // tool's sentence. That refusal quotes names any user of the database may have chosen (a function, a view, a role),
   // so it goes behind a notice naming the provider, scrubbed, redacted and cut as an engine message is. A value the
-  // host core's page cannot carry, refused by the value codec as the host measures the rows, is refused as the answer's
-  // own cut refuses one, by the codec's sentence behind the notice.
+  // host core's pump refuses by the value codec as it measures the rows is the package's statement failure, answered by
+  // the record's grant (`packageStatementFailure` in src/lib/api/package-errors.ts).
   if (executed.kind === "failed") return statementFailure(call, executed, deadline, record, scrub);
   const { result, pageApplied } = executed.value;
   // The notes an arm answers are the provider's text too, scrubbed before the answer is built.
-  return resultOf(call, connection.type, { result: withScrubbedWarnings(scrub, result), pageApplied }, scrub);
+  return resultOf(call, connection.type, { result: withScrubbedWarnings(scrub, result), pageApplied });
 }
 
 /**
- * The statement through the host core's read-only execute with its page (`runReadOnlyPage`, docs/providers/CONTRACT.md,
- * clauses C-79, C-81 and C-85) on `target`: a legacy provider's, where it opens the legacy bridge's read-only statement
- * session over the provider, refusing one without `queryReadOnly` by name, or a provider package's read-only statement
- * session. It applies a bounded page through the provider's own paging or refuses an offset it did not apply, and
+ * The statement through the host core's read-only execute with its page (`runReadOnlyPage`)
+ * on `target`, a provider package's read-only statement session. It applies a bounded page through the provider's own paging or refuses an offset it did not apply, and
  * holds the answer to the read budget before it is cut to max_rows and the answer cap. Its
  * deadline is the call's, as the time left, and its caller is the request's signal, so the host core ends the wait and
  * no race of this module's runs beside it. A call whose request left, or whose deadline passed while the connection
@@ -591,7 +489,7 @@ async function executeOpened(
 async function statementOnHost(
   tool: McpToolCall,
   target: ReadOnlyStatementTarget,
-  type: DatabaseType,
+  type: string,
   statement: string,
   page: PageBound,
   deadline: number,
@@ -625,11 +523,10 @@ async function statementOnHost(
 }
 
 /**
- * The sentence an engine this arm does not serve is refused with, naming it by its record's display name, a legacy
- * engine's connection form label, and the tool that does serve it, or `inspect_schema` where none does, as for a
+ * The sentence an engine this arm does not serve is refused with, naming it by its record's display name, and the tool that does serve it, or `inspect_schema` where none does, as for a
  * provider package's engine no arm serves.
  */
-function notServedText(arm: McpStatementArm, type: DatabaseType): string {
+function notServedText(arm: McpStatementArm, type: string): string {
   const elsewhere = mcpStatementToolFor(type) ?? "inspect_schema";
   return profileRefusalText(
     `this tool does not serve ${servedEngineRecord(type).displayName}; use ${elsewhere} there`,
@@ -638,9 +535,9 @@ function notServedText(arm: McpStatementArm, type: DatabaseType): string {
   );
 }
 
-export async function runStatement(
-  arm: McpStatementArm,
-  args: McpStatementInput,
+export async function runStatement<A extends AgentStatementArgument>(
+  arm: McpStatementArmsByArgument[A],
+  args: McpStatementArgs<A>,
   tool: McpToolCall,
 ): Promise<ToolResult> {
   // First: a call made before the host core is installed throws by name, with no record written and nothing opened, so
@@ -661,20 +558,18 @@ export async function runStatement(
   if (connection === MCP_CONNECTIONS_UNREADABLE)
     return refuse(record, "mcp_connections_unreadable", MCP_CONNECTIONS_UNREADABLE_TEXT);
   if (connection === null) return refuse(record, "mcp_connection_not_visible", MCP_NOT_VISIBLE_TEXT);
-  const resolved: McpCallRecord = { ...record, connectionName: connection.seedId };
+  const resolved: McpCallRecord = { ...record, connectionName: mcpConnectionName(connection) };
   // Ahead of the served-engine gate and of any acquisition: a connection no MCP open can serve for this caller is
   // refused with the sentence list_connections lists it with, whichever tool is called, and no provider is built.
-  const unavailable = mcpConnectionUnavailable(tool.context.caller, connection);
+  const unavailable = tool.context.unavailable(connection);
   if (unavailable !== null) return refuse(resolved, "mcp_execution_failed", unavailable);
   // Ahead of the fence, so the answer names the engine rather than the statement, and of any
   // acquisition, so no provider is built or dialled for an engine this tool does not serve.
   if (!arm.types.some((id) => id === connection.type)) {
     return refuse(resolved, "mcp_execution_failed", notServedText(arm, connection.type));
   }
-  const statement = arm.canonicalize(args[arm.argument]);
-  if (statement === null) {
-    return refuse(resolved, "mcp_statement_refused", `The ${arm.argument} carries no statement, and nothing was sent.`);
-  }
+  // The arm's input schema parsed the statement under the arm's own argument as a string, before this call.
+  const statement = args[arm.argument];
   const fenced = arm.fence(statement, connection.type);
   if (fenced !== null) return refuse(resolved, "mcp_statement_refused", fenced);
   const unrecorded = recordOrRefuse(() => recordMcpDecision(resolved));
@@ -712,16 +607,25 @@ export function registerStatementTools(
   arms: Parameters<typeof servingStatementArms>[0] = mcpStatementSurface().arms,
 ): void {
   for (const arm of reach === undefined ? servingStatementArms(arms) : listedStatementArms(reach, arms)) {
-    server.registerTool(
-      arm.tool,
-      {
-        title: arm.title,
-        description: arm.description,
-        inputSchema: arm.inputSchema,
-        outputSchema: StatementOutputSchema,
-        annotations: MCP_READ_ONLY_ANNOTATIONS,
-      },
-      (args, ctx) => runStatement(arm, args as McpStatementInput, { context, signal: ctx.mcpReq.signal }),
-    );
+    registerStatementTool(server, context, arm);
   }
+}
+
+/** `arm`'s tool, its handler handed the arguments its own input schema parsed, the statement among them a string. */
+function registerStatementTool<A extends AgentStatementArgument>(
+  server: McpServer,
+  context: McpConnectionContext,
+  arm: McpStatementArmsByArgument[A],
+): void {
+  server.registerTool(
+    arm.tool,
+    {
+      title: arm.title,
+      description: arm.description,
+      inputSchema: arm.inputSchema,
+      outputSchema: StatementOutputSchema,
+      annotations: MCP_READ_ONLY_ANNOTATIONS,
+    },
+    (args, ctx) => runStatement(arm, args, { context, signal: ctx.mcpReq.signal }),
+  );
 }

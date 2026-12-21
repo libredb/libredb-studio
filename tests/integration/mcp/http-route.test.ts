@@ -3,10 +3,12 @@
  * client in process.
  *
  * Every request carries a scoped bearer token minted at run time; the Studio session opens nothing here. The `shop`
- * seed's provider is the fake legacy provider (tests/helpers/fake-legacy-provider.ts), mounted on its engine's provider
- * module at the file's top, so a case counts the providers the factory builds by its connect.
+ * seed's session is the fake package session (tests/helpers/fake-package-provider.ts), LibreDB's package served with
+ * the fake's implementation, so a case counts the sessions the factory opens by their connect. Its engine is LibreDB's,
+ * read by run_libredb_read, the statement tool its package declares.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +17,6 @@ import { signJWT } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import {
   countMethod,
-  createDuckdbFile,
   gateMethod,
   pinMcpTestEnvironment,
   resetMcpTestState,
@@ -33,16 +34,17 @@ import {
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { listedMcpToolNames } from "../../helpers/mcp-tool-names";
 import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../../helpers/fake-legacy-provider";
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../../helpers/fake-package-provider";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -50,7 +52,6 @@ afterAll(forgetHostCore);
 pinMcpTestEnvironment();
 
 const route = await import("@/app/api/mcp/route");
-const { DuckDBProvider } = await import("@/lib/db/providers/sql/duckdb");
 const { getServerAuditBuffer } = await import("@/lib/audit");
 const serve = routeServe(route);
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-route-"));
@@ -58,25 +59,15 @@ const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-route-"));
 let restoreChannel: () => void = () => {};
 let token = "";
 
-beforeAll(async () => {
-  await createDuckdbFile(join(dir, "slow.duckdb"), [
-    "CREATE TABLE answers (answer INTEGER)",
-    "INSERT INTO answers VALUES (42)",
-  ]);
-});
-
 beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken();
-  writeSeedFile(dir, [
-    { id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
-    { id: "slow", type: "duckdb", database: join(dir, "slow.duckdb") },
-  ]);
-  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }, { id: 2 }], fields: ["id"], rowCount: 2, executionTime: 1 });
+  writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }, { id: 2 }], fields: ["id"], rowCount: 2, executionTime: 1 });
 });
 
 afterEach(async () => {
-  resetFakeLegacy();
+  resetFakePackage();
   restoreChannel();
   await resetMcpTestState();
 });
@@ -86,12 +77,13 @@ afterAll(() => {
 });
 
 test("the provider the factory built is the fake", async () => {
-  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
 });
 
 describe("a cancel sent in its own POST", () => {
   test("does not stop the call it names, because the SDK serves every POST on a server of its own", async () => {
-    const gate = gateMethod(DuckDBProvider.prototype, "queryReadOnly");
+    FakePackageProvider.answer = () => ({ rows: [{ answer: 42 }], fields: ["answer"], rowCount: 1, executionTime: 1 });
+    const gate = gateMethod(FakePackageProvider.prototype, "queryReadOnly");
     try {
       const call = serve(
         legacyPost(
@@ -100,8 +92,8 @@ describe("a cancel sent in its own POST", () => {
             id: 7,
             method: "tools/call",
             params: {
-              name: "run_read_query",
-              arguments: { connection_id: "seed:slow", sql: "SELECT answer FROM answers" },
+              name: "run_libredb_read",
+              arguments: { connection_id: "seed:shop", statement: "get answer" },
             },
           },
           { token },
@@ -151,7 +143,7 @@ describe("the route in front of the SDK", () => {
     const session = await connectClient(serve, { token });
     try {
       expect((await session.client.listTools()).tools.map((tool) => tool.name)).toEqual(
-        listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])),
+        listedMcpToolNames(new Set([PACKAGE_STAND_IN.type])),
       );
     } finally {
       await session.close();
@@ -192,12 +184,12 @@ describe("the route in front of the SDK", () => {
     const session = await connectClient(serve, { token });
     try {
       await session.client.callTool({
-        name: "run_read_query",
-        arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" },
+        name: "run_libredb_read",
+        arguments: { connection_id: "seed:shop", statement: "get users" },
       });
       const users = getServerAuditBuffer()
         .getAll()
-        .filter((event) => event.action === "run_read_query")
+        .filter((event) => event.action === "run_libredb_read")
         .map((event) => event.user);
       // At least one event, and every one names the caller, however many events the tool writes
       // for one call.
@@ -213,11 +205,11 @@ describe("the session cookie opens nothing on /api/mcp", () => {
     jsonrpc: "2.0",
     id: 1,
     method: "tools/call",
-    params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" } },
+    params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get users" } },
   };
 
   test("a valid session cookie without a bearer gets 401 and constructs no provider", async () => {
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       const cookie = await signJWT({ username: "alice", role: "admin" });
       const response = await serve(legacyPost(runQuery, { headers: { cookie: `auth-token=${cookie}` } }));
@@ -237,7 +229,7 @@ describe("the session cookie opens nothing on /api/mcp", () => {
     );
     const users = getServerAuditBuffer()
       .getAll()
-      .filter((event) => event.action === "run_read_query")
+      .filter((event) => event.action === "run_libredb_read")
       .map((event) => event.user);
     expect([...new Set(users)]).toEqual(["bob"]);
   });
@@ -331,7 +323,7 @@ describe("pre-processing at the route", () => {
       expect(posts[0].headers.get("mcp-protocol-version")).toBeNull();
       for (const later of posts.slice(1)) expect(later.headers.get("mcp-protocol-version")).toBe("2025-11-25");
       expect((await session.client.listTools()).tools).toHaveLength(
-        listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])).length,
+        listedMcpToolNames(new Set([PACKAGE_STAND_IN.type])).length,
       );
     } finally {
       await session.close();
@@ -371,7 +363,7 @@ describe("pre-processing at the route", () => {
   });
 
   test("a batch of any size, one holding a modern claim included, gets the route's 400 -32600 with id null and builds no provider", async () => {
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       for (const batch of [
         [],
@@ -436,7 +428,7 @@ describe("pre-processing at the route", () => {
       expect(registrations.calls).toBe(0);
       // The control: a modern tools/list builds one server, which registers the token's tools.
       await readJsonRpc(await serve(modernPost("tools/list", {}, { token })));
-      expect(registrations.calls).toBe(listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])).length);
+      expect(registrations.calls).toBe(listedMcpToolNames(new Set([PACKAGE_STAND_IN.type])).length);
     } finally {
       registrations.restore();
     }
@@ -536,7 +528,7 @@ describe("an argument refusal the SDK answers is recorded by the route", () => {
       .filter((event) => event.type === "mcp_operation");
 
   test.each([
-    ["run_read_query", { connection_id: "seed:shop", sql: "SELECT 1", max_rows: 999 }],
+    ["run_libredb_read", { connection_id: "seed:shop", statement: "get k", max_rows: 999 }],
     ["inspect_schema", {}],
   ])(
     "%s with invalid arguments writes one decision event, and the client still gets the SDK's Input validation error",
@@ -563,7 +555,7 @@ describe("an argument refusal the SDK answers is recorded by the route", () => {
     });
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
-      const invalid = call("run_read_query", { connection_id: "seed:shop", sql: "SELECT 1", max_rows: 999 });
+      const invalid = call("run_libredb_read", { connection_id: "seed:shop", statement: "get k", max_rows: 999 });
       const reply = await readJsonRpc(await serve(legacyPost(invalid, { token })));
       expect(JSON.stringify(reply.result?.content)).toContain("Input validation error");
       expect(errorLog).toHaveBeenCalledTimes(1);

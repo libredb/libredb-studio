@@ -1,6 +1,5 @@
 /**
- * A provider package's error kind carries none of the connection's credential to a client (docs/providers/CONTRACT.md,
- * clauses E-9 and C-112).
+ * A provider package's error kind carries none of the connection's credential to a client.
  *
  * A package raises a kind by throwing the value `providerError` of `@libredb/provider-sdk/errors` returns, and core
  * answers it as the Studio class of that kind (`packageFailureAnswer` in src/lib/api/package-errors.ts). Every string
@@ -150,7 +149,7 @@ async function post(
 const sentence = (call: string, code: string) =>
   `The provider package's ${call} failed (${code}); the server's log holds its words.`;
 
-describe("every word a package's error kind carries to a client passes core's scrub", () => {
+describe("control 3.43: every word a package's error kind carries to a client passes core's scrub", () => {
   test("every word a package's error kind carries to a client, a key or name it chose included, passes core's scrub on route answers, refusals and warnings", async () => {
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     const warn = spyOn(logger, "warn").mockImplementation(() => undefined);

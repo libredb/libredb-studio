@@ -60,7 +60,10 @@ function outcome<T>(promise: Promise<T>): Promise<{ value: T } | { error: unknow
   );
 }
 
-function harness(prepare: (child: FakeChild, generation: number) => void = (child) => (child.serve = healthy)) {
+function harness(
+  prepare: (child: FakeChild, generation: number) => void = (child) => (child.serve = healthy),
+  dataDirectory: () => string = () => "/data",
+) {
   const children: FakeChild[] = [];
   const forks: [string, readonly string[], ForkOptions][] = [];
   const log = window.createOutputChannel("LibreDB", { log: true });
@@ -74,6 +77,7 @@ function harness(prepare: (child: FakeChild, generation: number) => void = (chil
       return child as unknown as ChildProcess;
     },
     extensionPath: "/ext",
+    dataDirectory,
     log,
     window,
     showLog: async () => {
@@ -135,7 +139,7 @@ describe("BackendSupervisor", () => {
       supervisor.connection(),
       supervisor.connection(),
     ]);
-    assert.deepEqual(forks, [[join("/ext", "dist", "backend.js"), [], backendForkOptions("/ext")]]);
+    assert.deepEqual(forks, [[join("/ext", "dist", "backend.js"), [], backendForkOptions("/ext", "/data")]]);
     assert.equal(first.connection, second.connection);
     assert.equal(second.connection, third.connection);
     assert.equal(first.generation, 1);
@@ -240,6 +244,25 @@ describe("BackendSupervisor", () => {
       assert.equal(warnings().length, 1);
       await advance(1_000);
       assert.equal(forks.length, 2);
+    });
+
+    it("takes the same path for a data directory that cannot be prepared, and forks nothing until it can", async () => {
+      let starts = 0;
+      const { supervisor, forks, log } = harness(undefined, () => {
+        starts += 1;
+        if (starts === 1) throw new Error("LibreDB could not copy the previous version's data");
+        return "/data";
+      });
+      const result = await outcome(Promise.resolve().then(() => supervisor.connection()));
+      assert.ok("error" in result && result.error instanceof BackendUnavailableError);
+      const sentence = "The LibreDB backend could not start: LibreDB could not copy the previous version's data";
+      assert.equal(result.error.message, sentence);
+      assert.deepEqual(log.lines.at(-1), ["error", sentence]);
+      assert.equal(forks.length, 0);
+      await advance(1_000);
+      assert.equal(forks.length, 1);
+      assert.equal(forks[0][2].env?.STORAGE_SQLITE_PATH, join("/data", "libredb-storage.db"));
+      assert.equal(supervisor.state, "ready");
     });
 
     // Node's spawn throws, rather than emitting error, for any errno but EACCES, EAGAIN, EMFILE, ENFILE and ENOENT.

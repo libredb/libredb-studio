@@ -24,7 +24,7 @@ mock.module("next/link", () => ({
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { render, fireEvent, waitFor, act, cleanup } from "@testing-library/react";
 
-import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
+import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../../helpers/mock-fetch";
 import { mockRouterPush, mockRouterRefresh, setMockPathname, resetMockPathname } from "../../helpers/mock-navigation";
 import { mockToastError, mockToastSuccess } from "../../helpers/mock-sonner";
 
@@ -76,7 +76,24 @@ describe("AdminDashboard", () => {
     expect(getByText("Security").closest("a")?.getAttribute("href")).toBe("/admin/security");
     expect(getByText("Accounts").closest("a")?.getAttribute("href")).toBe("/admin/accounts");
     expect(getByText("Audit").closest("a")?.getAttribute("href")).toBe("/admin/audit");
+    expect(getByText("Provider packages").closest("a")?.getAttribute("href")).toBe("/admin/providers");
     expect(getByRole("navigation", { name: "Admin sections" })).not.toBeNull();
+  });
+
+  test("links to Storage owners only where the server decides earlier keys", async () => {
+    const linked = async (answer: MockFetchResponse | (() => MockFetchResponse)) => {
+      cleanup();
+      mockGlobalFetch({ "/api/admin/storage-owners": answer });
+      let view!: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(<AdminDashboard>content</AdminDashboard>);
+      });
+      return view.queryByText("Storage owners")?.closest("a")?.getAttribute("href") ?? null;
+    };
+    expect(await linked({ json: { keys: null } })).toBeNull();
+    expect(await linked({ json: { keys: [], waiting: 0 } })).toBe("/admin/storage-owners");
+    // The page behind the link says why the list could not be read.
+    expect(await linked({ status: 500, json: { error: "down" } })).toBe("/admin/storage-owners");
   });
 
   test("marks active section from pathname", async () => {

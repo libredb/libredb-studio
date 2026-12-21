@@ -1,11 +1,10 @@
 /**
- * An answer's `retryable` is advice to a person, and nothing resends a request because of it
- * (docs/providers/CONTRACT.md, clause E-8).
+ * An answer's `retryable` is advice to a person, and nothing resends a request because of it.
  *
  * The routes, the proxy and the LLM errors write `retryable` on an error body. A component that resent on it would
  * run a write twice, or bill a read twice, on the strength of a flag that says only that trying again may help. So
- * every read of a property named `retryable` in Studio's source (`src/`, `bin/`, `vscode-extension/src/` and every
- * `packages/*\/src/`) is one of the recorded copies below, each of which carries the flag to the next hop and decides
+ * every read of a property named `retryable` in Studio's source (`src/`, `bin/` and `vscode-extension/src/`) is one
+ * of the recorded copies below, each of which carries the flag to the next hop and decides
  * nothing; a new read anywhere else fails here, naming its file and enclosing declaration.
  *
  * A read is a property access or an element access by that name that is not the target of an assignment, or a
@@ -16,7 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 
@@ -58,10 +57,7 @@ function sourceFiles(directory: string): string[] {
 
 /** Studio's source files whose text holds `retryable`. */
 function sourcesNamingRetryable(): SourceText[] {
-  const packages = readdirSync(path.join(ROOT, "packages"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => `packages/${entry.name}/src`);
-  return ["src", "bin", "vscode-extension/src", ...packages]
+  return ["src", "bin", "vscode-extension/src"]
     .flatMap(sourceFiles)
     .map((file) => ({ path: file, text: readFileSync(path.join(ROOT, file), "utf8") }))
     .filter((file) => file.text.includes("retryable"));

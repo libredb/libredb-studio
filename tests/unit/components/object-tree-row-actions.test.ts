@@ -2,14 +2,18 @@ import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
 import { rowActions, type TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { TreeRowModel } from "@/components/object-tree/flatten";
-import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { graphObjectSegment } from "@/lib/db/graph/objects";
-import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
 import type { DatabaseObject, DialectOffers, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { Wrench } from "lucide-react";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { servedPackage } from "@/lib/db/server-catalog";
+import { composeObjectModel, type ObjectKind, type ObjectModel } from "@libredb/provider-sdk/manifest";
+import {
+  PLANTED_CAPABILITY_ENGINES,
+  plantedCapabilitiesCatalog,
+  plantedRecord,
+} from "../../helpers/package-engine-capabilities";
 
 /**
  * What one object row may be offered, and why (U22, #789).
@@ -17,7 +21,7 @@ import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
  * Every gate here is a DECLARATION: the kind's `role`, the kind's `acceptsRowWrites`, the
  * engine-wide `supportsTestDataGeneration`, and what `maintenanceControl` answers for a single
  * entity. None of them is the kind id and none is the database type id, which is what the
- * old flat menu could not avoid and what `CLAUDE.md` forbids one level up.
+ * old flat menu could not avoid and what `tests/unit/lib/no-engine-branches.test.ts` forbids one level up.
  */
 
 // The declaration fields these gates read, `Pick`-bound so renaming a field in
@@ -45,17 +49,15 @@ function capabilitiesOf(model: Model): ProviderCapabilities {
 }
 
 /**
- * The dialect row the engine these capabilities describe states in its catalog entry: Studio's bundled row of the
- * dialect they name, or none. Every fixture handed here describes a bundled engine, whose entry states exactly that row;
- * the planted dialect engine's cases hand `rowActions` its own row.
+ * The dialect row the engine these capabilities describe states in its catalog entry: `GENERATING_ROW` for
+ * `GENERATING_DIALECT`, or none where they name no dialect. Studio bundles no dialect row, so any other dialect is a
+ * fixture defect, refused by name; the planted dialect engine's cases hand `rowActions` its own row.
  */
 function rowOf(capabilities: ProviderCapabilities): DialectOffers | null {
   const dialect = capabilities.queryDialect;
   if (dialect === undefined) return null;
-  if (!Object.hasOwn(QUERY_DIALECTS, dialect)) {
-    throw new Error(`the fixture names the dialect ${dialect}, which no bundled engine's row states`);
-  }
-  return QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS];
+  if (dialect === GENERATING_DIALECT) return GENERATING_ROW;
+  throw new Error(`the fixture names the dialect ${dialect}, which no fixture row states`);
 }
 
 const table = { id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true } as const;
@@ -113,6 +115,22 @@ const PLANTED_TEMPLATED_ROW: DialectOffers = {
     table: { objectMember: "acmename", members: [{ name: "acmefrom", value: "latest" }] },
     select: { objectMember: "acmename", members: [{ name: "acmefrom", value: "earliest" }] },
   },
+};
+
+/**
+ * A dialect of a planted JSON engine's own whose row offers the code generator and SQL export and withholds profiling
+ * and the count, with no request templates: LibreDB's row, the last bundled one, until its move into its provider
+ * package (#3182).
+ */
+const GENERATING_DIALECT = `x${randomUUID().replaceAll("-", "").slice(0, 24)}` as never;
+
+/** `GENERATING_DIALECT`'s row. */
+const GENERATING_ROW: DialectOffers = {
+  offersColumnProfiling: false,
+  offersCodeGeneration: true,
+  offersCountQuery: false,
+  offersSqlExport: true,
+  generators: null,
 };
 
 /** Everything the shell can offer, so a missing action is the DECLARATION and not the shell. */
@@ -221,7 +239,7 @@ describe("rowActions on an object row", () => {
     expect(idsFor(folderRow("table"), postgres, handlers)).not.toContain("generate-count");
     for (const capabilities of [
       { ...postgres, tablesAreDerivedGroupings: true },
-      { ...postgres, queryDialect: "libredb" as const },
+      { ...postgres, queryDialect: GENERATING_DIALECT },
       { ...postgres, queryLanguage: "promql" as const },
       { ...postgres, queryLanguage: "influxql" as const },
     ]) {
@@ -282,15 +300,15 @@ describe("rowActions on an object row", () => {
   });
 
   test("the results grid's row-edit flag no longer decides Generate Test Data, in either direction", () => {
-    // MongoDB-shaped: a collection takes the generator's `insertMany`, and the grid has no
+    // A document engine's shape: it declares the generator, and the grid has no
     // `UPDATE ... SET` to emit (#1468).
-    const mongodb = capabilitiesOf({
+    const documentCaps = capabilitiesOf({
       queryLanguage: "json",
       objectKinds: [table],
       supportsInlineRowEdit: false,
       supportsTestDataGeneration: true,
     });
-    expect(idsFor(objectRow("table"), mongodb)).toContain("generate-test-data");
+    expect(idsFor(objectRow("table"), documentCaps)).toContain("generate-test-data");
 
     // A writer whose grid edits rows but which does not declare the generator is not offered it.
     const gridOnly = capabilitiesOf({ objectKinds: [table], supportsInlineRowEdit: true });
@@ -509,12 +527,6 @@ describe("rowActions on a folder row", () => {
     // offered a modal that wrote PostgreSQL DDL.
     const noCreate = capabilitiesOf({ objectKinds: [table], supportsInlineRowEdit: true });
     expect(idsFor(folderRow("table"), noCreate)).toEqual([]);
-  });
-
-  test("the real Db2 declarations offer no create on the Tables folder", () => {
-    const db2 = db2Capabilities({} as ProviderCapabilities);
-    expect(db2.objectKinds?.find((kind) => kind.id === "table")?.acceptsRowWrites).toBe(true);
-    expect(idsFor(folderRow("table"), db2)).toEqual([]);
   });
 });
 
@@ -793,6 +805,57 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
     expect(idsFor(walking).filter((id) => id === "browse-keys")).toHaveLength(1);
   });
 
+  test("a package engine's root kind rows offer Browse Keys", () => {
+    /** A kind of the planted package model, stating the members a kind must, then `members`. */
+    const kindOf = (id: string, members: Partial<ObjectKind> = {}): ObjectKind => ({
+      id,
+      role: "config",
+      label: id,
+      labelPlural: `${id}s`,
+      enumeratedBy: null,
+      machineNames: null,
+      ...members,
+    });
+    /**
+     * The capabilities provider-meta answers a planted package engine whose model states no container level, a kind
+     * `shelf` the object tree lists, a kind `crate` only the key browser enumerates, and a prefix level walk under `/`
+     * whose levels are `levels`, composed from the planted record and read after the JSON round trip.
+     */
+    const packaged = (levels: NonNullable<ObjectModel["keyScan"]>["levels"]): ProviderCapabilities => {
+      const record = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.plain);
+      const model: ObjectModel = {
+        containerLevels: [],
+        containerPathShapes: "exact",
+        containerNameSpelling: null,
+        objectKinds: [kindOf("shelf"), kindOf("crate", { enumeratedBy: "key-browser" })],
+        containersNameKinds: false,
+        tablesAreDerivedGroupings: false,
+        agentWalkScope: null,
+        schemaDiffScope: null,
+        keyScan: {
+          defaultCount: 500,
+          maxCount: 1000,
+          separator: "/",
+          cursor: "opaque",
+          pattern: "prefix",
+          totalScope: "none",
+          levels,
+        },
+      };
+      const composed = recordCapabilities(record, composeObjectModel(model), servedPackage(record).session);
+      return JSON.parse(JSON.stringify(composed)) as ProviderCapabilities;
+    };
+    const name = randomUUID();
+    const shelf: DatabaseObject = { path: [name], name, kind: "shelf" };
+    const crate: DatabaseObject = { path: [name], name, kind: "crate" };
+
+    const rooted = packaged({ rootKind: "shelf" });
+    expect(idsFor(rooted, shelf, allHandlers(), objectRow("shelf"))).toEqual(["browse-keys"]);
+    expect(idsFor(rooted, crate, allHandlers(), objectRow("crate"))).toEqual([]);
+    // A walk that states levels as true names no root kind, so its rows are offered nothing, as today.
+    expect(idsFor(packaged(true), shelf, allHandlers(), objectRow("shelf"))).toEqual([]);
+  });
+
   test("is offered once when a relation kind of a grouping engine is also named as the root kind", () => {
     const planted = capabilitiesOf({
       objectKinds: [keyspace],
@@ -913,9 +976,8 @@ describe("View Source is gated on the kind's declared source, and on nothing els
 /**
  * The two actions whose DESTINATION speaks only some query languages (#1085).
  *
- * `POST /api/db/profile` writes SQL aggregates or a MongoDB `aggregate` document and nothing
- * else, and the code generator maps columns onto table and document models. A PromQL metric
- * is a relation, and a click on it selects its series, while neither destination has anything
+ * `POST /api/db/profile` writes SQL aggregates and nothing else, and the code generator maps
+ * columns onto table and document models. A PromQL metric is a relation, and a click on it selects its series, while neither destination has anything
  * to say about it, so both items also ask the language gates in `src/lib/db/types.ts`, the
  * two the mobile menu asks too. Every negative below is paired with the same declaration in a
  * language the destination does speak, so an empty answer cannot come from a fixture that
@@ -950,13 +1012,18 @@ describe("the actions whose destination speaks only some query languages", () =>
   test("JSON in a dialect of its own is not profiled, and still generates code", () => {
     // A JSON dialect of its own WITHOUT `tablesAreDerivedGroupings`, so the language gate is the only one
     // here that can withhold Profile.
-    const ownDialect = capabilitiesOf({ queryLanguage: "json", queryDialect: "libredb", objectKinds: [table] });
+    const ownDialect = capabilitiesOf({
+      queryLanguage: "json",
+      queryDialect: GENERATING_DIALECT,
+      objectKinds: [table],
+    });
     expect(idsFor(objectRow("table"), ownDialect)).toEqual(["generate-select", "generate-code"]);
   });
 
-  test("the control: MongoDB's JSON, with no dialect, is profiled and generates code", () => {
-    const mongodb = capabilitiesOf({ queryLanguage: "json", objectKinds: [table] });
-    expect(idsFor(objectRow("table"), mongodb)).toEqual(["generate-select", "profile", "generate-code"]);
+  test("the control: JSON with no dialect generates code, and is not profiled, since the route writes SQL alone", () => {
+    const documentCaps = capabilitiesOf({ queryLanguage: "json", objectKinds: [table] });
+    expect(idsFor(objectRow("table"), documentCaps)).toEqual(["generate-select", "generate-code"]);
+    expect(idsFor(objectRow("table"), capabilitiesOf({ objectKinds: [table] }))).toContain("profile");
   });
 
   test("an object of a JSON engine whose dialect row withholds profiling, code and count is offered Generate Query and View Source, and nothing that profiles, models, counts or writes its rows", () => {
@@ -970,38 +1037,15 @@ describe("the actions whose destination speaks only some query languages", () =>
 
     expect(idsOf(plantedDialect, PLANTED_TEMPLATED_ROW)).toEqual(["generate-select", "view-source"]);
     // The control, in the one field under test: the same declaration with the dialect removed is
-    // MongoDB's JSON, which is profiled, counted and generates code, so the refusals above are the
-    // dialect row's. Generate Test Data stays withheld there too: the object kind declares no row writes.
+    // JSON with no dialect, which is counted and generates code, so those refusals above are the
+    // dialect row's. Profile and Generate Test Data stay withheld there: the route writes SQL alone, and the object
+    // kind declares no row writes.
     expect(idsOf({ ...plantedDialect, queryDialect: undefined }, null)).toEqual([
       "generate-select",
       "generate-count",
-      "profile",
       "generate-code",
       "view-source",
     ]);
-  });
-
-  test("a graph label or relationship type is offered Generate Query only: nothing profiles, models, counts or writes its rows (Neo4j spec 6.5)", () => {
-    // The provider's own declaration: Cypher is a language the profile route, the code generator and the
-    // count write nothing in, and no graph kind takes row writes, so Generate Test Data, the one caller of
-    // TestDataGenerator, whose fall-through would write SQL INSERTs, is never offered.
-    const neo4j = new Neo4jProvider({
-      id: "neo4j-row-actions",
-      name: "Neo4j",
-      type: "neo4j",
-      host: "127.0.0.1",
-      port: 7687,
-      createdAt: new Date(0),
-    }).getCapabilities();
-    const handlers: TreeRowActionHandlers = { ...allHandlers(), onGenerateCount: () => {} };
-    for (const kind of ["label", "relationship_type"] as const) {
-      const path = ["neo4j", graphObjectSegment(kind, "Person")];
-      const object: DatabaseObject = { path, name: "Person", kind };
-      expect({ kind, ids: idsFor({ ...objectRow(kind), path }, neo4j, handlers, object) }).toEqual({
-        kind,
-        ids: ["generate-select"],
-      });
-    }
   });
 
   test("a key-prefix group of a derived grouping in a dialect of its own is offered Generate Query and Browse Keys, and nothing that profiles, models, counts or writes its rows", () => {
@@ -1045,8 +1089,8 @@ describe("the actions whose destination speaks only some query languages", () =>
       rowActions({ row: groupRow, object: group, capabilities, dialect, handlers }).map((action) => action.id);
 
     expect(idsOf(prefixGroup, prefixGroupRow)).toEqual(["generate-select", "browse-keys"]);
-    // The control, in the one field under test: with the dialect and its row removed, the declaration is MongoDB's
-    // JSON, which generates code, so that refusal is the row's. Profile and the count stay withheld there, by the
+    // The control, in the one field under test: with the dialect and its row removed, the declaration is JSON with no
+    // dialect, which generates code, so that refusal is the row's. Profile and the count stay withheld there, by the
     // derived grouping alone.
     expect(idsOf({ ...prefixGroup, queryDialect: undefined }, null)).toEqual([
       "generate-select",

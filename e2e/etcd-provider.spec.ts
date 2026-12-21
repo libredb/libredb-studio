@@ -113,9 +113,13 @@ test.describe("etcd in the connection dialog", () => {
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
 
     const result = dialog.getByTestId("connection-test-result");
+    // Studio's open check refuses it before the provider package is reached, in Studio's words, which say where a
+    // scheme and a port go, as 1.3.0 said them.
     await expect(result).toContainText(
       "Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
-      { timeout: 15000 },
+      {
+        timeout: 15000,
+      },
     );
   });
 

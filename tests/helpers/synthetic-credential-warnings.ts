@@ -1,11 +1,8 @@
-import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
-import type { DatabaseType } from "@/lib/types";
+import type { CredentialWarning } from "@/lib/db/credential-warnings";
 
 /**
- * Synthetic declarations: Milvus and Qdrant declare the shipped records (src/lib/db/credential-warnings.ts), and
- * each test here declares a synthetic one on another real type for its own duration, so the mechanism is exercised
- * apart from any provider's data. Each test declares on a type it reads at run time; a test of a read-only seed picks
- * one whose granted write reach is not open, so the seed reaches the credential check at all.
+ * Synthetic credential warnings, handed to the readers of src/lib/db/credential-warnings.ts or declared by a planted
+ * package engine, so the mechanism is exercised apart from any provider's data.
  */
 /**
  * The synthetic pair's password: a named stand-in, as every new test fixture in this repository uses, and never a
@@ -33,14 +30,3 @@ export const SYNTHETIC_JWT = {
   access: ["m", "absent"],
   message: "This token declares no expiry, or manage access over everything.",
 } as const satisfies CredentialWarning;
-
-/** Declares `entries` for `type` in the shared record and returns the undo, which a test runs in `afterEach`. */
-export function declareCredentialWarnings(type: DatabaseType, entries: readonly CredentialWarning[]): () => void {
-  const record = CREDENTIAL_WARNINGS as Partial<Record<DatabaseType, readonly CredentialWarning[]>>;
-  const before = record[type];
-  record[type] = entries;
-  return () => {
-    if (before === undefined) delete record[type];
-    else record[type] = before;
-  };
-}

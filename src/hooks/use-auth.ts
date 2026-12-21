@@ -39,7 +39,7 @@ export function useAuth() {
         });
       }
     };
-    fetchUser();
+    void fetchUser();
   }, []);
 
   // The server ended this session (for example the account was disabled) and cleared the cookie.

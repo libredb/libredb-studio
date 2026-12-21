@@ -77,7 +77,7 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * into or out of `identity`, or removing an identity field from the type, changes the digest of
  * every record that carries it, and every sealed value of those records then reads as
  * undecryptable. That is a new envelope version with its own re-seal, never an edit here;
- * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-one identity paths. The one exception is a field
+ * tests/unit/lib/storage/connection-secrets.test.ts pins the seventeen identity paths. The one exception is a field
  * that leaves these maps for the declaration of the one engine that takes it, granted the class it had here: that
  * engine's records keep their digest, and a record of another engine that carries the field reads it as a stray text
  * key, sealed (tests/unit/lib/storage/stored-record-corpus.test.ts holds both).
@@ -105,16 +105,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   group: "public",
   ssl: "nested",
   sshTunnel: "nested",
-  serviceName: "identity",
-  instanceName: "identity",
-  // A data-centre NAME (`datacenter1`), which the server publishes itself in
-  // `system.local.data_center` and prints in the driver's own error message when it
-  // is wrong. Nothing about it is a credential.
-  localDataCenter: "public",
-  // A DATABASE NAME (`admin`), not a credential. The password that authenticates
-  // against it is the secret, and it is classified above. Identity: it is the database the
-  // principal lives in, so another value names another principal.
-  authSource: "identity",
   schema: "public",
   queryTimeout: "public",
   // A display preference: whether this browser reads the catalog when the connection
@@ -123,43 +113,30 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // Whether the provider refuses writes on this connection (#1089). A mode, not a credential: it
   // grants nothing, and the browser reads it to draw the Read-only marker.
   readOnly: "public",
-  // Db2's acceptance of a cleartext password (#786). A choice about the transport, not a credential.
+  // An engine's acceptance of a cleartext password (#786). A choice about the transport, not a credential.
   // Identity: it is the consent to send the credential without TLS.
   allowInsecureAuth: "identity",
-  // The warehouse: a compute name, from Databend Cloud's DSN or a Snowflake account. It picks where a statement
+  // The warehouse: a compute name, from a cloud warehouse's DSN or account. It picks where a statement
   // runs and grants nothing; the password, token or key sent with it is the secret, classified above.
   warehouse: "public",
-  location: "public",
-  // Snowflake's sign-in method, `keypair` or `pat`: it says which credential is sent, not the credential itself.
-  authMethod: "public",
   // A PEM key's contents, the key-pair credential itself.
   privateKey: "secret",
   // What decrypts that key: a secret for the reason the key is.
   privateKeyPassphrase: "secret",
-  // Snowflake's role, a name Snowflake itself prints in its errors and its query history. It decides what the
+  // A role, a name the server itself prints in its errors and its query history. It decides what the
   // statements may do once signed in and grants nothing on its own; the key or token that signs in is the secret.
   role: "public",
-  // The S3 signing region: a region name such as us-east-1, which the server publishes in its own errors. It decides
-  // how a request is signed and grants nothing; the secret access key that signs is classified above.
-  region: "public",
-  // Kubernetes: a server path prefix (also RabbitMQ's Path prefix), a list of namespace names and a certificate host
-  // name. Each says where requests go or what the tree shows; the credential that authenticates them is classified
-  // above or under ssl. The path and the certificate host name are identity: the path picks the cluster or broker
-  // behind one host, and the name is what the server certificate is checked against.
+  // A cluster's or a broker's server path prefix. It says where requests go; the credential that authenticates them is
+  // classified above or under ssl. Identity: the path picks the cluster or broker behind one host.
   apiPath: "identity",
-  namespaces: "public",
-  tlsServerName: "identity",
   managed: "public",
   seedId: "public",
   agentUser: "identity",
   agentPassword: "secret",
   // Node ids an operator declared readable, not a credential and not an address.
   agentReadRoots: "public",
-  // Not `user`'s twin. `user` is a name an operator chose and can re-type; this is one
-  // generated, opaque half of a credential pair, so leaving it readable narrows what a
-  // leak has to guess from two values to one. See the field's own doc in types.ts.
-  apiKeyId: "secret",
-  apiKeySecret: "secret",
+  // Whether MCP clients may list the connection: who may read it, not where it goes or as whom.
+  mcp: "public",
 };
 
 export const SSL_FIELDS: Record<keyof SSLConfig, FieldClass> = {
@@ -298,15 +275,15 @@ function setOwn(target: Record<string, unknown>, key: string, value: unknown): v
 }
 
 /**
- * The members an editable seed copy is stored with beyond `DatabaseConnection`: the managed payload's `roles` list and
- * `mcp` flag (`ManagedConnection` in src/lib/seed/types.ts). Core reads them itself, no engine declares a field under
- * either name (the SDK's `connectionRecordMember`), and neither is ever bound into a sealed value.
+ * The member an editable seed copy is stored with beyond `DatabaseConnection`: the managed payload's `roles` list
+ * (`ManagedConnection` in src/lib/seed/types.ts). Core reads it itself, no engine declares a field under its name (the
+ * SDK's `connectionRecordMember`), and it is never bound into a sealed value.
  */
-const STORED_RECORD_MEMBERS: ReadonlySet<string> = new Set(["roles", "mcp"]);
+const STORED_RECORD_MEMBERS: ReadonlySet<string> = new Set(["roles"]);
 
 /**
  * The root keys of `connection` no walk can classify under `classes`: with null, every key core's map does not name
- * except the stored record members core reads itself (`roles`, `mcp`), whatever its value's type, since only the
+ * except the stored record member core reads itself (`roles`), whatever its value's type, since only the
  * record's engine could classify it (a field it declares, a number or a flag a typed save stored as such, or a stray
  * value); none with classes. The store keeps a record that holds one exactly as stored (./connection-secrets.ts), since
  * its sealed values are bound to an identity projection that may include it.
@@ -515,6 +492,18 @@ export function nonTextSecretPaths<T extends SecretFieldRecord>(
 /** Where `path` is written: a path of core's maps, or a root key of the record, named by the path itself. */
 function pathTarget(path: string): { container?: "ssl" | "sshTunnel"; key: string } {
   return SECRET_PATHS.get(path) ?? { key: path };
+}
+
+/**
+ * The value `connection` holds at the secret path `path` (`password`, `ssl.clientKey`, `sshTunnel.passphrase`, a root
+ * key its engine declares), as `walkSecretFields` names it: undefined when the record holds no own key there, or when
+ * the path's container is not an object. The input is not changed.
+ */
+export function secretPathValue<T extends SecretFieldRecord>(connection: T, path: string): unknown {
+  const { container, key } = pathTarget(path);
+  const record = connection as unknown as Record<string, unknown>;
+  const holder = container ? record[container] : record;
+  return isPlainObject(holder) && Object.hasOwn(holder, key) ? holder[key] : undefined;
 }
 
 /**

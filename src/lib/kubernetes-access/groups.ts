@@ -39,8 +39,7 @@ const TOO_LARGE = `the ID token's groups claim holds more than ${MAX_NAMES_KIB} 
 const RESERVED = `the ID token's groups claim lists a group that starts with ${RESERVED_PREFIX}, which only Kubernetes assigns`;
 
 export type GroupsClaimReading =
-  | { readonly ok: true; readonly groups: readonly string[] }
-  | { readonly ok: false; readonly problem: string };
+  { readonly ok: true; readonly groups: readonly string[] } | { readonly ok: false; readonly problem: string };
 
 interface GroupsRecord {
   readonly groups: readonly string[];

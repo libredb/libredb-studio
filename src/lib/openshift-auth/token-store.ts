@@ -1,3 +1,5 @@
+import { createBoundedSessionRecordStore } from "@/lib/session-record-store";
+
 /**
  * The user's OpenShift access token, kept in server memory only, in a record keyed by the random session handle the
  * signed session cookie carries (`UserPayload.sessionHandle`) and bound to the session's uid, name and issuer. A token
@@ -20,23 +22,18 @@ interface TokenRecord {
   readonly uid: string;
   readonly name: string;
   readonly issuer: string;
-  readonly createdAtMs: number;
   readonly expiresAtMs: number;
 }
 
-interface TokenStore {
-  total: number;
-  perUid: number;
-  readonly records: Map<string, TokenRecord>;
-}
-
-type StoreHolder = { [STORE_KEY]?: TokenStore };
-
-function store(): TokenStore {
-  const holder = globalThis as StoreHolder;
-  holder[STORE_KEY] ??= { total: MAX_RECORDS, perUid: MAX_RECORDS_PER_UID, records: new Map() };
-  return holder[STORE_KEY];
-}
+const tokenRecords = createBoundedSessionRecordStore<TokenRecord, OpenShiftSessionKey>({
+  key: STORE_KEY,
+  maxRecords: MAX_RECORDS,
+  maxRecordsPerUser: MAX_RECORDS_PER_UID,
+  userId: (record) => record.uid,
+  expiresAtMs: (record) => record.expiresAtMs,
+  isBound: (record, session) =>
+    record.uid === session.uid && record.name === session.name && record.issuer === session.issuer,
+});
 
 /** What a session's cookie binds its record to. */
 export interface OpenShiftSessionKey {
@@ -52,16 +49,7 @@ export function storeOpenShiftSession(
   record: { token: string; uid: string; name: string; issuer: string; expiresAtMs: number },
   nowMs = Date.now(),
 ): void {
-  const { records, total, perUid } = store();
-  records.delete(handle);
-  if (records.size >= total) {
-    for (const [stored, { expiresAtMs }] of records) if (expiresAtMs <= nowMs) records.delete(stored);
-  }
-  // Map order is insertion order, so the first entries are the oldest.
-  const ofUid = [...records].filter(([, stored]) => stored.uid === record.uid);
-  for (const [stored] of ofUid.slice(0, Math.max(0, ofUid.length - perUid + 1))) records.delete(stored);
-  while (records.size >= total) records.delete(records.keys().next().value as string);
-  records.set(handle, { ...record, createdAtMs: nowMs });
+  tokenRecords.store(handle, record, nowMs);
 }
 
 /** The key of a verified session, or null unless its handle, subject, issuer and user name are all non-empty strings. */
@@ -87,26 +75,18 @@ export function openShiftSessionKey(session: {
  * the key's. An expired record is deleted; a mismatching one is left alone. Never throws.
  */
 export function openShiftBearerToken(key: OpenShiftSessionKey, nowMs = Date.now()): string | null {
-  const { records } = store();
-  const record = records.get(key.sessionHandle);
-  if (record === undefined) return null;
-  if (record.expiresAtMs <= nowMs) {
-    records.delete(key.sessionHandle);
-    return null;
-  }
-  const bound = record.uid === key.uid && record.name === key.name && record.issuer === key.issuer;
-  return bound ? record.token : null;
+  return tokenRecords.get(key.sessionHandle, key, nowMs)?.token ?? null;
 }
 
 /** Ends a session's record: true when one existed. */
 export function endOpenShiftSession(sessionHandle: string): boolean {
-  return store().records.delete(sessionHandle);
+  return tokenRecords.delete(sessionHandle);
 }
 
 /** Test seam: forgets every record, as a restart does, and sets the bounds. */
 export function resetOpenShiftSessions(limits?: { total?: number; perUid?: number }): void {
-  const current = store();
-  current.records.clear();
-  current.total = limits?.total ?? MAX_RECORDS;
-  current.perUid = limits?.perUid ?? MAX_RECORDS_PER_UID;
+  tokenRecords.reset({
+    maxRecords: limits?.total ?? MAX_RECORDS,
+    maxRecordsPerUser: limits?.perUid ?? MAX_RECORDS_PER_UID,
+  });
 }

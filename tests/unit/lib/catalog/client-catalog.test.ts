@@ -30,11 +30,15 @@ import {
   unknownTypeSentence,
 } from "@/lib/db/type-id-sentences";
 import { EngineCatalogOutsideProviderError, EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
-import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import {
+  PLANTED_REFUSAL_CODE,
+  plantedClientCatalog,
+  publishedClientCatalog,
+  publishedPlantedClientCatalog,
+} from "../../../helpers/planted-client-catalog";
 
 afterEach(() => {
   forgetServerCatalog();
@@ -63,7 +67,7 @@ describe("client catalog store", () => {
   test("a served id is accepted, an unknown id is refused with the FND-1 sentence, an unavailable id with a sentence naming no package", () => {
     const planted = plantedClientCatalog(["acmestoreone", "acmestoretwo"], ["acmestoregone"]);
     const catalog = planted.client;
-    expect(catalog.engines.map(({ id }) => id)).toEqual([...SHIPPED_DATABASE_TYPES, "acmestoreone", "acmestoretwo"]);
+    expect(catalog.engines.map(({ id }) => id)).toEqual(["acmestoreone", "acmestoretwo"]);
 
     for (const engine of catalog.engines) {
       expect([engine.id, engineRefusal(catalog, engine.id)]).toEqual([engine.id, null]);
@@ -157,7 +161,7 @@ describe("client catalog store", () => {
     // without: no type is no connection, or the untyped refusal beside capabilities, and any other value is
     // `typeIdRefusal`'s answer.
     const bundled = bundledClientCatalog();
-    for (const value of [...refusedValues(), ...SHIPPED_DATABASE_TYPES]) {
+    for (const value of refusedValues()) {
       for (const handed of [undefined, capabilities]) {
         const closed =
           value !== undefined
@@ -171,12 +175,12 @@ describe("client catalog store", () => {
   });
 
   test("servedEngine refuses each value outside the union with the FND-1 refusal servedEngineRecord raises for it, and names no refused package version", () => {
-    const planted = plantedClientCatalog(["acmestoreone"], ["acmestoregone"]);
+    const planted = publishedPlantedClientCatalog(["acmestoreone"], ["acmestoregone"]);
     const catalog = planted.client;
     installServerCatalog(planted.server);
 
-    // A served bundled engine and a served planted one answer their entry, by identity.
-    for (const id of [SHIPPED_DATABASE_TYPES[0] as string, "acmestoreone"]) {
+    // A served published engine and a served planted one answer their entry, by identity.
+    for (const id of [publishedClientCatalog().engines[0].id, "acmestoreone"]) {
       expect(servedEngine(catalog, id)).toBe(engineOf(catalog, id) as NonNullable<ReturnType<typeof engineOf>>);
     }
 
@@ -214,8 +218,8 @@ describe("client catalog store", () => {
   });
 
   test("an id the catalog names twice, or both served and unavailable, is refused by name as a host defect", () => {
-    const engines = bundledClientCatalog().engines;
-    const first = SHIPPED_DATABASE_TYPES[0] as string;
+    const engines = publishedClientCatalog().engines;
+    const first = engines[0].id;
     const defects: ClientCatalog[] = [
       { engines, unavailable: [{ id: first, codes: [PLANTED_REFUSAL_CODE] }] },
       { engines: [...engines, ...engines.slice(0, 1)], unavailable: [] },

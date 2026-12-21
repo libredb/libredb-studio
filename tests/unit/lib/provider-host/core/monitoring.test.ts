@@ -1,9 +1,8 @@
 /**
- * The host core's monitoring calls (src/lib/provider-host/core/monitoring.ts; docs/providers/CONTRACT.md, clause
- * C-73): a panel read or a pool statistics read is checked before it is made, its facet and, for a panel, its request
- * against the session's panels included, and refused as a record; it runs on a context and request frozen in place, is
- * waited for until the call's signal, and answers the session's own answer by reference, as the tree call answers its
- * own.
+ * The host core's monitoring calls (src/lib/provider-host/core/monitoring.ts): a panel read or a pool statistics read
+ * is checked before it is made, its facet and, for a panel, its request against the session's panels included, and
+ * refused as a record; it runs on a context and request frozen in place, is waited for until the call's signal, and
+ * answers the session's own answer by reference, as the tree call answers its own.
  *
  * Every session here is a fake whose `panel` and `poolStats` the test drives through promises it settles itself; no
  * assertion follows a timer. `monitoring-bounds.test.ts` holds a call that never settles, with a real deadline, in a
@@ -20,7 +19,7 @@ import {
   type MonitoringPanelRequest,
   type PoolStats,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MonitoringPanels } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls, MonitoringPanels } from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import {
   type HealthSession,
@@ -31,7 +30,6 @@ import {
   panelCall,
   poolStatsCall,
 } from "@/lib/provider-host/core/monitoring";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;
@@ -48,7 +46,7 @@ const OVERVIEW = {
 } as const;
 
 /** A session's calls, with both monitoring facets offered unless told otherwise. */
-function callsOf(panel = true, poolStats = true): Calls {
+function callsOf(panel = true, poolStats = true): ComposedCalls {
   return {
     console: {
       execute: { honours: [] },
@@ -441,7 +439,7 @@ function healthOf(): HealthInfo {
 }
 
 describe("the answer of a panel, pool statistics or health call", () => {
-  test("a malformed panel, pool statistics or health answer is refused at the core after the call, for a package's session and a bridged one alike", async () => {
+  test("a malformed panel, pool statistics or health answer is refused at the core after the call, for a package's session", async () => {
     const { ports, late } = portsOf();
     const key = marker();
     const value = marker();
@@ -491,31 +489,8 @@ describe("the answer of a panel, pool statistics or health call", () => {
     });
     expect(JSON.stringify([panel, limited, pooled, health])).not.toContain(value);
 
-    // A legacy provider's own answers through the bridge, held to the same forms.
-    const provider = createMockProvider({
-      overview: { ...OVERVIEW, maxConnections: undefined } as never,
-      health: { ...healthOf(), uptime: value } as never,
-    });
-    Object.assign(provider, { getPoolStats: mock(async () => ({ total: -1, idle: 0, active: 0, waiting: 0 })) });
-    const { session } = bridgedConsole(provider, {});
-    const bridged = [
-      await panelCall(session, { panel: "overview" }, contextOf(), ports),
-      await poolStatsCall(session, contextOf(), ports),
-      await healthCall(session, contextOf(), ports),
-    ];
-    expect(bridged).toEqual([
-      {
-        kind: "refused",
-        called: true,
-        refusals: [{ rule: "panel-answer-unreadable", pointer: "/overview/maxConnections" }],
-      },
-      { kind: "refused", called: true, refusals: [{ rule: "pool-stats-answer-unreadable", pointer: "/total" }] },
-      {
-        kind: "refused",
-        called: true,
-        refusals: [{ rule: "health-answer-unreadable", pointer: "/uptime", name: "uptime" }],
-      },
-    ]);
+    // A legacy provider's answer through the bridge was held to the same form until LibreDB, the last engine the bridge
+    // served, moved into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
     expect(late).toEqual([]);
   });
 });

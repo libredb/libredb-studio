@@ -7,11 +7,12 @@ import {
   UndefinedSeedVariableError,
 } from "@/lib/seed/credential-resolver";
 import type { SeedConnection } from "@/lib/seed/types";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 const baseConn: SeedConnection = {
   id: "test",
   name: "Test",
-  type: "postgres",
+  type: "libredb" as SeedConnection["type"],
   host: "localhost",
   roles: ["*"],
 };
@@ -37,9 +38,9 @@ describe("credential-resolver", () => {
     delete process.env.MY_USER;
     delete process.env.MY_DB;
     delete process.env.MY_CONN_STR;
-    delete process.env.ELASTIC_API_KEY_ID;
-    delete process.env.ELASTIC_API_KEY_SECRET;
-    delete process.env.DATABEND_WAREHOUSE;
+    delete process.env.SEED_API_KEY_ID;
+    delete process.env.SEED_API_KEY_SECRET;
+    delete process.env.SNOWFLAKE_WAREHOUSE;
     delete process.env.S3_REGION;
     delete process.env.AGENT_USER;
     delete process.env.AGENT_PASSWORD;
@@ -91,36 +92,38 @@ describe("credential-resolver", () => {
     expect(resolved.database).toBe("mydb");
   });
 
-  it("resolves ${VAR} in both halves of an Elasticsearch API key pair", () => {
-    process.env.ELASTIC_API_KEY_ID = "seed-key-id";
-    process.env.ELASTIC_API_KEY_SECRET = "seed-key-secret";
-    const conn: SeedConnection = {
+  it("resolves ${VAR} in both halves of Elasticsearch's API key pair, fields its package declares resolvable (#3309)", () => {
+    process.env.SEED_API_KEY_ID = "seed-key-id";
+    process.env.SEED_API_KEY_SECRET = "seed-key-secret";
+    const declared = publishedServerCatalog().engines.get("elasticsearch")?.connection.resolvableFields ?? [];
+    expect(declared).toEqual(["apiKeyId", "apiKeySecret"]);
+    const conn = {
       ...baseConn,
       type: "elasticsearch",
-      apiKeyId: "${ELASTIC_API_KEY_ID}",
-      apiKeySecret: "${ELASTIC_API_KEY_SECRET}",
-    };
-    const resolved = resolveConnectionCredentials(conn, []);
-    expect(resolved.apiKeyId).toBe("seed-key-id");
-    expect(resolved.apiKeySecret).toBe("seed-key-secret");
+      apiKeyId: "${SEED_API_KEY_ID}",
+      apiKeySecret: "${SEED_API_KEY_SECRET}",
+    } as unknown as SeedConnection;
+    const resolved = resolveConnectionCredentials(conn, declared) as unknown as Record<string, unknown>;
+    expect([resolved.apiKeyId, resolved.apiKeySecret]).toEqual(["seed-key-id", "seed-key-secret"]);
   });
 
-  it("resolves ${VAR} in warehouse", () => {
-    process.env.DATABEND_WAREHOUSE = "analytics";
-    const conn: SeedConnection = { ...baseConn, type: "databend", warehouse: "${DATABEND_WAREHOUSE}" };
-    const resolved = resolveConnectionCredentials(conn, []);
-    expect(resolved.warehouse).toBe("analytics");
-  });
+  // The region is a field S3's package declares for itself, resolvable, since #3309: core resolves it as one of the
+  // engine record's resolvable fields, no longer as one of its own.
+  const s3Resolvable = () => publishedServerCatalog().engines.get("s3")?.connection.resolvableFields ?? [];
 
-  it("resolves ${VAR} in region", () => {
+  it("resolves ${VAR} in S3's region, a field its package declares resolvable", () => {
     process.env.S3_REGION = "eu-central-1";
-    const conn: SeedConnection = { ...baseConn, region: "${S3_REGION}" };
-    const resolved = resolveConnectionCredentials(conn, []);
+    expect(s3Resolvable()).toContain("region");
+    const conn = { ...baseConn, type: "s3", region: "${S3_REGION}" } as unknown as SeedConnection;
+    const resolved = resolveConnectionCredentials(conn, s3Resolvable()) as Record<string, unknown>;
     expect(resolved.region).toBe("eu-central-1");
+    // Core resolves no region of its own, so an engine that declares none keeps the reference as written.
+    expect((resolveConnectionCredentials(conn, []) as Record<string, unknown>).region).toBe("${S3_REGION}");
   });
 
   it("names the region field when its variable is not defined, so a literal reference is never signed for", () => {
-    const error = thrownBy(() => resolveConnectionCredentials({ ...baseConn, region: "${S3_REGION}" }, []));
+    const conn = { ...baseConn, type: "s3", region: "${S3_REGION}" } as unknown as SeedConnection;
+    const error = thrownBy(() => resolveConnectionCredentials(conn, s3Resolvable()));
 
     expect(error).toBeInstanceOf(UndefinedSeedVariableError);
     expect(error).toMatchObject({ variable: "S3_REGION", connectionId: "test", field: "region" });

@@ -84,7 +84,8 @@ near-white text on a white page.
 - **Identity** — the colour is a fixed label for a thing. Which engine, which bottom panel,
   added versus removed, primary key versus foreign key, number versus boolean. `hue-<name>`, and
   `hue-<name>-alt` where two identities share a hue: there are more engines than there are hues,
-  and `db-ui-config`'s own test asserts every engine colour differs.
+  and an engine's colour is the identity token its provider package's manifest declares
+  (`presentation.color`), which two engines may share.
 
 Folding an identity into a state role repaints every engine in four colours. Folding a state
 into an identity hue means the next person to change what "error" looks like has to find every
@@ -114,7 +115,8 @@ itself or every `var(--studio-*)` resolves to nothing:
 import "@libredb/studio/styles.css";
 ```
 
-The same import also brings the ER diagram's base styles: `dist/styles.css` starts with `@import "@xyflow/react/dist/style.css";`, which the host's bundler resolves from the package's own location.
+The same import also brings the ER diagram's base styles: `dist/styles.css` starts with the layer order `@layer theme, base, xyflow, components, utilities;` and then `@import "@xyflow/react/dist/style.css";`, which the host's bundler resolves from the package's own location.
+React Flow 13 puts those styles in the `xyflow` cascade layer, and layers rank by the order they are first named, so a host that imports Tailwind first writes the same `@layer` line before its own `@import "tailwindcss";`; without it `xyflow` ranks after `utilities`.
 The published JavaScript imports no stylesheet, because Node cannot load a `.css` import.
 
 ## CSS Variables

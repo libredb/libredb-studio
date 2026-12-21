@@ -1,6 +1,9 @@
 /**
- * `DatabaseProvider.testConnectionWarnings()` has exactly one caller: `testConnection` (`src/lib/api/test-connection.ts`),
- * which `POST /api/db/test-connection` and the VS Code extension's `connection/test` share.
+ * `DatabaseProvider.testConnectionWarnings()` has no caller in Studio's source: the published library's session-backed
+ * provider defines it for an embedder, and Studio's own Test Connection core (`testConnection` in
+ * `src/lib/api/test-connection.ts`, which `POST /api/db/test-connection` and the VS Code extension's `connection/test`
+ * share) reads a package's check cautions instead, held below. Its last caller, that core's legacy provider arm, left
+ * with the legacy path in M18a (#3204).
  *
  * The method exists so a provider can run probes that cost requests of their own, and only a
  * user who asked pays for them, through Test Connection or the connection dialog's Save.
@@ -121,7 +124,7 @@ describe("the scan tells a use from a definition", () => {
   });
 });
 
-describe(`${METHOD}() is called from ${THE_CALLER} alone`, () => {
+describe(`${METHOD}() is called nowhere in Studio's source`, () => {
   const files = [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync(ROOT)].map((hit) => hit.replaceAll("\\", "/"));
 
   test("the scan found source files (an empty scan would pass for the wrong reason)", () => {
@@ -134,9 +137,9 @@ describe(`${METHOD}() is called from ${THE_CALLER} alone`, () => {
     expect(declarations).toMatch(/^\s*testConnectionWarnings\?\(\): Promise<QueryWarning\[\]>;$/m);
   });
 
-  test("every file that uses it is the Test Connection core", () => {
+  test("no file uses it", () => {
     const users = files.filter((file) => usesOf(readFileSync(path.join(ROOT, file), "utf8")).length > 0);
-    expect(users).toEqual([THE_CALLER]);
+    expect(users).toEqual([]);
   });
 });
 

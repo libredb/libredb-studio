@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { CONTRACT_MANIFEST_FILE } from "../../scripts/generate-governance-manifest";
 import { buildLsb1Vectors, LSB1_VECTORS_FILE, renderLsb1Vectors } from "../../scripts/generate-governance-vectors";
 import { CONFORMANCE_FILES, ENVELOPE_CODES, PLAINTEXT_KEYS } from "@/lib/governance/contract";
 import { openBase, x25519PrivateKey, x25519RawPublicKey } from "@/lib/governance/hpke";
@@ -57,6 +58,20 @@ interface VectorFile {
   vectors: Vector[];
 }
 const FILE = JSON.parse(CHECKED_IN) as VectorFile;
+
+/**
+ * The credential keys of each engine as the published manifest lists them, which a control plane's opener reads from
+ * the manifest it vendors beside the vectors.
+ */
+const MANIFEST_ENGINES = (
+  JSON.parse(readFileSync(path.join(ROOT, CONTRACT_MANIFEST_FILE), "utf8")) as {
+    engines: { id: string; credentials: { key: string }[] }[];
+  }
+).engines;
+
+/** The credential keys the manifest lists for `engine`, and none for an engine it does not list, such as the canary's. */
+const credentialKeysOf = (engine: string): string[] =>
+  MANIFEST_ENGINES.find((entry) => entry.id === engine)?.credentials.map(({ key }) => key) ?? [];
 const positives = FILE.vectors.filter((vector) => vector.expected === "ok");
 const negatives = FILE.vectors.filter((vector) => vector.expected !== "ok");
 
@@ -121,7 +136,8 @@ describe("lsb1-vectors.json", () => {
   test("every positive vector opens to its plaintext and every negative vector fails with its exact code", () => {
     const outcome = ({ opening }: Vector): Record<string, unknown> => {
       try {
-        return { expected: "ok", opened: openSealedSecret(keyring, opening.envelope, opening.binding) };
+        const keys = credentialKeysOf(opening.binding.engine);
+        return { expected: "ok", opened: openSealedSecret(keyring, opening.envelope, opening.binding, keys) };
       } catch (error) {
         if (!(error instanceof SealedSecretError)) throw error;
         return { expected: error.code };
@@ -226,7 +242,7 @@ describe("lsb1-vectors.json", () => {
     expect(ids.filter((id) => !uuid.test(id))).toEqual(["canary", "canary"]);
   });
 
-  test("the positive vectors cover the canary, unicode, a nested ssl object with a PEM caCert, numbers, key order, the write level and every plaintext key", () => {
+  test("the positive vectors cover the canary, unicode, a nested ssl object with a PEM caCert, numbers, key order, the write level, every plaintext key and an engine's own credential key", () => {
     const canary: VectorBinding = { connectionId: "canary", level: "read", engine: "canary", definition: {} };
     expect(
       positives
@@ -269,6 +285,13 @@ describe("lsb1-vectors.json", () => {
       ),
       writeLevel: covered((v) => v.binding.level === "write"),
       everyPlaintextKey: covered((v) => Object.keys(v.plaintext).sort().join() === [...PLAINTEXT_KEYS].sort().join()),
+      // A credential key outside the plaintext keys that the binding's engine lists in the manifest.
+      engineCredentialKey: covered((v) =>
+        Object.keys(v.plaintext).some(
+          (key) =>
+            !(PLAINTEXT_KEYS as readonly string[]).includes(key) && credentialKeysOf(v.binding.engine).includes(key),
+        ),
+      ),
     };
     expect(Object.entries(cases).filter(([, ids]) => ids.length === 0)).toEqual([]);
   });
@@ -284,6 +307,19 @@ describe("lsb1-vectors.json", () => {
     const altered = authFailed.filter((vector) => departures(vector).includes("envelope"));
     expect(altered.every((vector) => flipsOneCiphertextBit(vector.envelope, vector.opening.envelope))).toBe(true);
     expect(altered.length).toBeGreaterThan(0);
+
+    // One is refused for a credential key that another engine lists, and the binding's engine does not.
+    const ofAnotherEngine = negatives.filter(
+      (vector) =>
+        vector.expected === "PLAINTEXT_INVALID" &&
+        Object.keys(vector.plaintext).some(
+          (key) =>
+            !credentialKeysOf(vector.binding.engine).includes(key) &&
+            !(PLAINTEXT_KEYS as readonly string[]).includes(key) &&
+            MANIFEST_ENGINES.some((entry) => entry.credentials.some((credential) => credential.key === key)),
+        ),
+    );
+    expect(ofAnotherEngine.length).toBeGreaterThan(0);
 
     // One refused for its format matches the envelope pattern, but its base64url is not the canonical encoding.
     const format = negatives.filter((vector) => vector.expected === "FORMAT");

@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import type { StoredObject } from "@/lib/db/detailed-object";
-import type { ColumnSchema } from "@/lib/types";
+import type { ColumnSchema, ForeignKeySchema } from "@/lib/types";
 
 // ============================================================================
 // Helpers
@@ -473,6 +473,79 @@ describe("diffSchemas: foreign keys", () => {
     const result = diffSchemas(source, target);
     expect(result.tables[0].foreignKeys[0].action).toBe("removed");
   });
+
+  const pathed = (path: string[], foreignKeys: ForeignKeySchema[] = []): StoredObject =>
+    makeTable({ name: path[path.length - 1], path, kind: "table", foreignKeys });
+  const toCustomers = (referencedTable: string, referencedPath?: string[]): ForeignKeySchema => ({
+    columnName: "customer_id",
+    referencedTable,
+    referencedColumn: "id",
+    ...(referencedPath === undefined ? {} : { referencedPath }),
+  });
+
+  // A snapshot of `app.orders` stored its key into `public.customers` bare; today's reading spells it qualified and
+  // carries its path. Compared by spelling, the key was dropped by a constraint name that names nothing and added
+  // again, which left the table with two foreign keys.
+  test("two spellings of one referenced table are the same foreign key", () => {
+    const customers = pathed(["public", "customers"]);
+    const stored = [customers, pathed(["app", "orders"], [toCustomers("customers")])];
+    const qualified = [customers, pathed(["app", "orders"], [toCustomers("public.customers")])];
+    const withPath = [customers, pathed(["app", "orders"], [toCustomers("public.customers", ["public", "customers"])])];
+
+    expect(diffSchemas(stored, qualified).hasChanges).toBe(false);
+    expect(diffSchemas(stored, withPath).hasChanges).toBe(false);
+    expect(diffSchemas(withPath, stored).hasChanges).toBe(false);
+  });
+
+  // A table neither reading holds, such as one an extension owns that the listing leaves out, is compared by the path
+  // its package gave, below each reading's root where it is under it, as an object's key is.
+  test("a key into a table neither reading holds is compared by its path", () => {
+    const outside = (schema: string) =>
+      pathed([schema, "orders"], [toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"])]);
+    const below = (schema: string, table: string) =>
+      pathed([schema, "orders"], [toCustomers(`${schema}.${table}`, [schema, table])]);
+
+    expect(diffSchemas([outside("prod")], [outside("staging")]).hasChanges).toBe(false);
+    expect(diffSchemas([below("prod", "ghost")], [below("staging", "ghost")]).hasChanges).toBe(false);
+    expect(diffSchemas([below("prod", "ghost")], [below("staging", "other")]).hasChanges).toBe(true);
+  });
+
+  // A snapshot stored before keys carried a path spelled a reference into `public` bare whatever the referencing
+  // schema; today's reading spells it qualified with its path. Neither reading holds the table (an extension's, left
+  // out of the listing), so the key pairs with the other side's on the same columns, and the migration no longer drops
+  // a constraint by a name of its own making and adds a second foreign key.
+  test("a key into a table neither reading holds pairs with the other side's where its spelling is the path's name", () => {
+    const anchor = pathed(["app", "anchor"]);
+    const changes = (before: ForeignKeySchema[], after: ForeignKeySchema[]) =>
+      diffSchemas([anchor, pathed(["app", "places"], before)], [anchor, pathed(["app", "places"], after)]).hasChanges;
+    const bare = toCustomers("spatial_ref_sys");
+    const pathedKey = toCustomers("public.spatial_ref_sys", ["public", "spatial_ref_sys"]);
+
+    expect(changes([bare], [pathedKey])).toBe(false);
+    expect(changes([pathedKey], [bare])).toBe(false);
+
+    // A key that moves to another table on the same column is a change: a bare spelling to another table's path, two
+    // bare spellings, a path to another bare spelling, and a dropped key beside an added one in another schema.
+    expect(changes([bare], [toCustomers("public.other_sys", ["public", "other_sys"])])).toBe(true);
+    expect(changes([bare], [toCustomers("other_sys")])).toBe(true);
+    expect(changes([pathedKey], [toCustomers("geo_sys")])).toBe(true);
+    expect(changes([toCustomers("ext1")], [toCustomers("x.ext2", ["x", "ext2"])])).toBe(true);
+
+    // Two paths that end in the spelling's name: nothing says which was meant, so both keys are reported.
+    const geo = toCustomers("geo.spatial_ref_sys", ["geo", "spatial_ref_sys"]);
+    expect(changes([bare], [pathedKey, geo])).toBe(true);
+  });
+
+  test("a key that now references another table is still a change", () => {
+    const here = pathed(["app", "customers"]);
+    const there = pathed(["public", "customers"]);
+    const before = [here, there, pathed(["app", "orders"], [toCustomers("customers")])];
+    const after = [here, there, pathed(["app", "orders"], [toCustomers("public.customers", ["public", "customers"])])];
+
+    const keys = diffSchemas(before, after).tables[0].foreignKeys;
+
+    expect(keys.map((key) => key.action).sort()).toEqual(["added", "removed"]);
+  });
 });
 
 // ============================================================================
@@ -606,6 +679,165 @@ describe("diffSchemas: a column's default carries both readings", () => {
 
     expect(diff.tables[0].columns[0].targetDefaultSql).toBeUndefined();
     expect(diff.tables[0].columns[0].targetDefault).toBe("abc");
+  });
+});
+
+// ============================================================================
+// A column's declared type
+// ============================================================================
+
+describe("diffSchemas: a column's type is its declaration where the provider read one", () => {
+  // A provider that records the base name and the declaration apart answers `type: "character varying"` beside
+  // `declaredType: "character varying(50)"`. A migration written from the base name alone drops every length and
+  // precision, so the diff carries the declaration as the column's type wherever the reading holds one.
+  const declared = (name: string, type: string, declaredType?: string): ColumnSchema => ({
+    name,
+    type,
+    ...(declaredType === undefined ? {} : { declaredType }),
+    nullable: true,
+    isPrimary: false,
+  });
+  const name50 = declared("name", "character varying", "character varying(50)");
+  const name30 = declared("name", "character varying", "character varying(30)");
+  const nameBare = declared("name", "character varying");
+
+  test.each([
+    ["enum", "'open','closed'", "'OPEN','closed'"],
+    ["set", "'can''t edit','read'", "'can''t EDIT','read'"],
+    ["enum", "'can\\'t edit','read'", "'can\\'t EDIT','read'"],
+    ["set", "'path\\\\','read'", "'path\\\\','READ'"],
+    ["enum", '"open","closed"', '"OPEN","closed"'],
+  ])("%s preserves case inside %s", (keyword, members, changedMembers) => {
+    const sourceType = `${keyword}(${members})`;
+    const targetType = `${keyword.toUpperCase()}(${changedMembers})`;
+    for (const field of ["declaredType", "type"] as const) {
+      const jobs = (value: string) => [
+        makeTable({ name: "jobs", columns: [{ ...declared("state", keyword), [field]: value }] }),
+      ];
+      const source = jobs(sourceType);
+      expect(diffSchemas(source, jobs(`${keyword.toUpperCase()}(${members})`)).hasChanges).toBe(false);
+      expect(diffSchemas(source, jobs(targetType)).tables[0]?.columns[0]).toMatchObject({
+        action: "modified",
+        columnName: "state",
+        sourceType,
+        targetType,
+      });
+    }
+  });
+
+  test("an added table's columns carry the declaration, and a column with none its type", () => {
+    const diff = diffSchemas(
+      [],
+      [
+        makeTable({
+          name: "customers",
+          columns: [name50, declared("balance", "numeric", "numeric(12,2)"), declared("note", "text")],
+        }),
+      ],
+    );
+
+    expect(diff.tables[0].columns.map((column) => [column.columnName, column.targetType, column.changes])).toEqual([
+      ["name", "character varying(50)", ['Added column "name" (character varying(50))']],
+      ["balance", "numeric(12,2)", ['Added column "balance" (numeric(12,2))']],
+      ["note", "text", ['Added column "note" (text)']],
+    ]);
+  });
+
+  test("a column added to an existing table carries the declaration", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [] })],
+      [makeTable({ name: "customers", columns: [name50] })],
+    );
+
+    expect(diff.tables[0].columns[0]).toMatchObject({
+      action: "added",
+      targetType: "character varying(50)",
+      changes: ['Added column "name" (character varying(50))'],
+    });
+  });
+
+  test("a removed column and a removed table's columns carry the declaration", () => {
+    const removedColumn = diffSchemas(
+      [makeTable({ name: "customers", columns: [name50] })],
+      [makeTable({ name: "customers", columns: [] })],
+    );
+    expect(removedColumn.tables[0].columns[0]).toMatchObject({
+      action: "removed",
+      sourceType: "character varying(50)",
+      changes: ['Removed column "name" (character varying(50))'],
+    });
+
+    const removedTable = diffSchemas([makeTable({ name: "customers", columns: [name50] })], []);
+    expect(removedTable.tables[0].columns[0]).toMatchObject({ action: "removed", sourceType: "character varying(50)" });
+  });
+
+  test("a changed modifier is a type change, though the base name is the same", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [name30] })],
+      [makeTable({ name: "customers", columns: [name50] })],
+    );
+
+    expect(diff.tables[0].columns[0]).toMatchObject({
+      action: "modified",
+      sourceType: "character varying(30)",
+      targetType: "character varying(50)",
+      changes: ["Type changed: character varying(30) \u2192 character varying(50)"],
+    });
+  });
+
+  test("the same declaration on both sides is no change", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [name50] })],
+      [makeTable({ name: "customers", columns: [{ ...name50 }] })],
+    );
+
+    expect(diff.hasChanges).toBe(false);
+  });
+
+  // A snapshot taken before a provider read declarations holds the base name alone, and cannot say its modifier.
+  // Compared with today's declaration it would report every column with a modifier as changed, so such a pair is
+  // compared by base name, as it always was.
+  test("a snapshot without declarations compares by base name, in either direction", () => {
+    expect(
+      diffSchemas(
+        [makeTable({ name: "customers", columns: [nameBare] })],
+        [makeTable({ name: "customers", columns: [name50] })],
+      ).hasChanges,
+    ).toBe(false);
+    expect(
+      diffSchemas(
+        [makeTable({ name: "customers", columns: [name50] })],
+        [makeTable({ name: "customers", columns: [nameBare] })],
+      ).hasChanges,
+    ).toBe(false);
+  });
+
+  test("such a pair modified for another reason carries one type on both sides, so no type statement is written", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [nameBare] })],
+      [makeTable({ name: "customers", columns: [{ ...name50, nullable: false }] })],
+    );
+
+    expect(diff.tables[0].columns[0]).toMatchObject({
+      action: "modified",
+      sourceType: "character varying(50)",
+      targetType: "character varying(50)",
+      changes: ["Nullable changed: true \u2192 false"],
+    });
+  });
+
+  test("such a pair whose base name changed carries each side's own type, the target's with its modifier", () => {
+    const diff = diffSchemas(
+      [makeTable({ name: "customers", columns: [declared("name", "text")] })],
+      [makeTable({ name: "customers", columns: [name50] })],
+    );
+
+    expect(diff.tables[0].columns[0]).toMatchObject({
+      action: "modified",
+      sourceType: "text",
+      targetType: "character varying(50)",
+      changes: ["Type changed: text \u2192 character varying(50)"],
+    });
   });
 });
 

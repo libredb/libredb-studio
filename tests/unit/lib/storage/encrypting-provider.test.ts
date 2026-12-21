@@ -16,7 +16,9 @@ import {
   PasskeySignInConflict,
   type SealableStorageProvider,
   type ServerStorageProvider,
+  STORED_CONNECTIONS_UNREADABLE_SENTENCE,
   type StoredAccount,
+  StoredConnectionsUnreadable,
 } from "@/lib/storage/types";
 import { verifyTotp } from "@/lib/totp";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -69,12 +71,8 @@ const connection: DatabaseConnection = {
 };
 
 /**
- * `bun run test` runs this file in the same process as every route test under tests/api (see
- * package.json's "test" script), several of which fire an audit/log call that outlives the
- * request and only actually reaches `logger.warn` on a later microtask tick - one that can land
- * inside this file's `spyOn` window regardless of which test happens to be running at the time.
- * Filtering by the module's own message keeps these assertions about OUR warning, not about
- * however much unrelated logging the rest of the suite happens to have in flight.
+ * Filtering by the module's own message keeps these assertions about this module's warning, not
+ * about any other `logger.warn` call that lands inside the `spyOn` window.
  */
 function ownWarnings(warn: ReturnType<typeof spyOn<typeof logger, "warn">>): string[] {
   return warn.mock.calls.map((call) => call[0]).filter((message) => message.startsWith(UNDECRYPTABLE_WARNING_PREFIX));
@@ -174,13 +172,13 @@ describe("delegation", () => {
 
 // FND-1: a stored connection may carry a type no provider has, or none. Sealing and opening never read the type, so
 // such a record round-trips like any other: its type unchanged, an absent type still absent.
-describe("a connection whose type names no provider", () => {
+describe("control 3.1: a connection whose type names no provider", () => {
   test("a connection whose type names no provider is sealed and opened like any other", async () => {
     const unknown = { ...connection, id: "u1", type: "acmefoo" } as unknown as DatabaseConnection;
     const untyped: Record<string, unknown> = { ...connection, id: "n1" };
     delete untyped.type;
     const inner = stubProvider();
-    const provider = withCredentialEncryption(inner);
+    const provider = await ready(inner);
 
     await provider.setCollection("u", "connections", [unknown, untyped as unknown as DatabaseConnection]);
     const written = inner.writtenConnections[0] as unknown as Record<string, unknown>[];
@@ -194,7 +192,7 @@ describe("a connection whose type names no provider", () => {
   });
 });
 
-describe("the classes of each connection's engine", () => {
+describe("control 3.1: the classes of each connection's engine", () => {
   afterEach(() => forgetServerCatalog());
 
   test("the store reads each record's classes from its engine and names a record of an unserved engine once", async () => {
@@ -292,9 +290,58 @@ describe("the classes of each connection's engine", () => {
       warn.mockRestore();
     }
   });
+
+  test("the write opens a held version 1 value only while the store accepts version 1", async () => {
+    const pkg = admittedFor(
+      "acme-storeclasses",
+      admittedManifest(
+        "acmestoreclasses",
+        withDeclaredFields([{ name: "plannedRoute", class: "identity", cacheKey: false }]),
+      ),
+    );
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmestoreclasses", { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
+    ]);
+    const secret = randomUUID();
+    // A record as the release before envelope v2 stored it, read while its engine is away and written back once it
+    // is served.
+    const record = {
+      ...connection,
+      id: "d3",
+      type: "acmestoreclasses",
+      plannedRoute: `route-${randomUUID()}`,
+      password: sealVersionOne(secret),
+    };
+    const echo = async (marker: string | undefined) => {
+      forgetServerCatalog();
+      const store = new MemoryStorageProvider();
+      store.marker = marker;
+      store.putRow("u", "connections", JSON.stringify([record]));
+      const provider = await ready(store);
+      const stale = (await provider.getCollection("u", "connections")) ?? [];
+      installServerCatalog(composeServerCatalog([pkg], [], register));
+      const before = store.row("u", "connections");
+      await provider.setCollection("u", "connections", stale);
+      return { store, provider, before };
+    };
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      // Retired: the held value is not opened, and the row is written byte for byte.
+      const retired = await echo("v2");
+      expect(retired.store.row("u", "connections")).toBe(retired.before);
+
+      // Accepted: the held value is opened as a read opens it and sealed for the record as written.
+      const accepted = await echo(undefined);
+      const [stored] = JSON.parse(accepted.store.row("u", "connections") ?? "[]") as Record<string, string>[];
+      expect(stored?.password).toStartWith("v2:");
+      expect(((await accepted.provider.getCollection("u", "connections")) ?? [])[0]?.password).toBe(secret);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
-describe("passkeys", () => {
+describe("control 3.1: passkeys", () => {
   test("passes a sign-in conflict through unchanged", async () => {
     const conflict = new PasskeySignInConflict("account_changed");
     const recordPasskeySignIn = mock(async () => {
@@ -365,7 +412,7 @@ describe("passkeys", () => {
   });
 });
 
-describe("the envelope state", () => {
+describe("control 3.1: the envelope state", () => {
   test("initialize reads the store's envelope state once, and a store that still accepts v1 says so once", async () => {
     const inner = stubProvider({
       readEnvelopeState: mock(async () => "v1-accepted"),
@@ -397,7 +444,7 @@ describe("the envelope state", () => {
     expect(V1_ACCEPTED_WARNING).not.toContain("STORAGE_ENCRYPTION_RESEAL=true and STORAGE_ENCRYPTION_REQUIRE_V2=true");
   });
 
-  test("a store that retired v1 says once, at initialize, that the retirement is recorded only in the store", async () => {
+  test("a store that retired v1 says once, at initialize, that only its row holds the retirement and how to require version 2", async () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       const provider = await ready(stubProvider({ getAccount: mock(async () => null) } as never));
@@ -407,10 +454,14 @@ describe("the envelope state", () => {
       const calls = warn.mock.calls.map((call) => call[0]);
       expect(calls.filter((line) => line === V1_ACCEPTED_WARNING)).toHaveLength(0);
       expect(calls.filter((line) => line === RETIRED_IN_STORE_WARNING)).toHaveLength(1);
-      expect(RETIRED_IN_STORE_WARNING).toContain("recorded only in the store");
-      expect(RETIRED_IN_STORE_WARNING).toContain(
-        "remove STORAGE_ENCRYPTION_RESEAL if it is set, set STORAGE_ENCRYPTION_REQUIRE_V2=true and start again",
-      );
+      expect(RETIRED_IN_STORE_WARNING).toContain("credential_envelope");
+      expect(RETIRED_IN_STORE_WARNING).toContain("set STORAGE_ENCRYPTION_REQUIRE_V2=true and start again");
+      expect(RETIRED_IN_STORE_WARNING).toContain("(docs/STORAGE.md, Requiring version 2)");
+      // A store created from nothing records the same row a re-seal writes, so the line holds for an operator who never
+      // ran a re-seal: it names no re-seal step. With STORAGE_ENCRYPTION_RESEAL set, the boot step logs its own removal
+      // line (src/lib/storage/reseal-at-boot.ts).
+      expect(RETIRED_IN_STORE_WARNING).not.toContain("STORAGE_ENCRYPTION_RESEAL");
+      expect(RETIRED_IN_STORE_WARNING).not.toContain("Re-sealing the store");
     } finally {
       warn.mockRestore();
     }
@@ -482,6 +533,19 @@ describe("the envelope state", () => {
     await expect(provider.listAccounts()).rejects.toThrow("before initialize");
   });
 
+  test("a connection list written before initialize is refused", async () => {
+    const inner = stubProvider();
+    const provider = withCredentialEncryption(inner);
+
+    await expect(provider.setCollection("u", "connections", [connection])).rejects.toThrow(
+      "Stored credentials were read or written before initialize",
+    );
+    await expect(provider.mergeData("u", { connections: [connection], history: [] })).rejects.toThrow(
+      "Stored credentials were read or written before initialize",
+    );
+    expect(inner.mergeOverStoredConnections).not.toHaveBeenCalled();
+  });
+
   test("an initialize whose state read fails fails by name", async () => {
     const refusal = new Error("Unknown credential envelope marker v9");
     const inner = stubProvider({
@@ -524,7 +588,7 @@ describe("the envelope state", () => {
   });
 });
 
-describe("the binding through the decorator", () => {
+describe("control 3.1: the binding through the decorator", () => {
   test("an identity field edited through setCollection re-seals the value, which opens for the new record", async () => {
     const store = new MemoryStorageProvider();
     store.marker = "v2";
@@ -609,7 +673,39 @@ describe("the binding through the decorator", () => {
   });
 });
 
-describe("the warning", () => {
+describe("a stored connections row whose text does not parse", () => {
+  test("refuses the write that would replace it, through setCollection and mergeData, and leaves the row as it is", async () => {
+    const store = new MemoryStorageProvider();
+    const provider = await ready(store);
+    // A row cut short, as a torn write or an edit by hand leaves it, still holding a value nobody may read back.
+    const held = randomUUID();
+    const unparsed = `[{"id":"c1","type":"postgres","password":"${held}`;
+    store.putRow("u", "connections", unparsed);
+    const writes = [
+      () => provider.setCollection("u", "connections", [{ ...connection, password: randomUUID() }]),
+      () => provider.mergeData("u", { connections: [{ ...connection, password: randomUUID() }], history: [] }),
+    ];
+    for (const write of writes) {
+      const raised = await write().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(raised).toBeInstanceOf(StoredConnectionsUnreadable);
+      expect((raised as StoredConnectionsUnreadable).message).toBe(STORED_CONNECTIONS_UNREADABLE_SENTENCE);
+      expect((raised as StoredConnectionsUnreadable).userId).toBe("u");
+      // The sentence names the row and never what it holds.
+      expect(STORED_CONNECTIONS_UNREADABLE_SENTENCE).not.toContain(held);
+      expect(store.row("u", "connections")).toBe(unparsed);
+    }
+    // Nothing of the refused merge was written beside it.
+    expect(store.row("u", "history")).toBeUndefined();
+    // Another user's list, with no stored row of its own, is written as before.
+    await provider.setCollection("v", "connections", [{ ...connection, password: randomUUID() }]);
+    expect(store.row("v", "connections")).toStartWith("[");
+  });
+});
+
+describe("control 3.1: the warning", () => {
   test("gives the cause and the remedy of each reason present: retired, mixed, not-text and unbindable", async () => {
     const store = new MemoryStorageProvider();
     store.marker = "v2";
@@ -621,7 +717,12 @@ describe("the warning", () => {
       "connections",
       JSON.stringify([
         null,
-        { ...connection, password: envelope, connectionString: randomUUID(), apiKeyId: 7 },
+        {
+          ...connection,
+          password: envelope,
+          connectionString: randomUUID(),
+          privateKeyPassphrase: Number.parseInt("7", 10),
+        },
         { ...connection, id: "c2", host: deep, password: randomUUID() },
         { ...connection, id: "c3", password: sealVersionOne(randomUUID()) },
       ]),
@@ -635,7 +736,7 @@ describe("the warning", () => {
       const calls = ownWarnings(warn);
       expect(calls).toHaveLength(1);
       expect(calls[0]).toContain(
-        "c1 apiKeyId (not-text), c1 connectionString (mixed), c2 password (unbindable), c3 password (retired)",
+        "c1 privateKeyPassphrase (not-text), c1 connectionString (mixed), c2 password (unbindable), c3 password (retired)",
       );
       expect(calls[0]).toContain(
         "deleting the store's storage_meta row credential_envelope with every server stopped and re-sealing under the key that sealed it in one start with STORAGE_ENCRYPTION_RESEAL set and STORAGE_ENCRYPTION_REQUIRE_V2 not set, then setting STORAGE_ENCRYPTION_REQUIRE_V2 again",
@@ -715,7 +816,61 @@ describe("the warning", () => {
   });
 });
 
-describe("account factors", () => {
+describe("control 3.1: readConnections", () => {
+  test("returns the opened connections and every omitted value, and reports them to the log once", async () => {
+    const opens = { ...connection, id: "c2", password: sealedFor("u", { ...connection, id: "c2" }, "kept") };
+    const rotated = sealedFor("u", connection, randomUUID());
+    const store = new MemoryStorageProvider();
+    store.marker = "v2";
+    const provider = withCredentialEncryption(store);
+    await provider.initialize();
+    process.env.JWT_SECRET = randomBytes(32).toString("base64url");
+    resetStorageEncryptionKey();
+    store.putRow(
+      "u",
+      "connections",
+      JSON.stringify([
+        { ...connection, password: rotated },
+        { ...opens, password: sealedFor("u", opens, "kept") },
+      ]),
+    );
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const read = await provider.readConnections("u");
+
+      expect(read.connections.map((record) => [record.id, record.password])).toEqual([
+        ["c1", undefined],
+        ["c2", "kept"],
+      ]);
+      expect(read.omitted).toEqual([{ id: "c1", path: "password", reason: "unopenable" }]);
+      const calls = ownWarnings(warn);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain("c1 password (unopenable)");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("an owner with no row reads no connection and omits nothing", async () => {
+    const provider = withCredentialEncryption(new MemoryStorageProvider());
+    await provider.initialize();
+
+    expect(await provider.readConnections("nobody")).toEqual({ connections: [], omitted: [] });
+  });
+
+  test("getCollection of connections still returns the connections alone", async () => {
+    const store = new MemoryStorageProvider();
+    const provider = withCredentialEncryption(store);
+    await provider.initialize();
+    await provider.setCollection("u", "connections", [{ ...connection, password: "kept" }]);
+
+    const read = await provider.getCollection("u", "connections");
+
+    expect(read?.map((record) => record.password)).toEqual(["kept"]);
+  });
+});
+
+describe("control 3.1: account factors", () => {
   const account = (overrides: Partial<StoredAccount> = {}): StoredAccount => ({
     email: "ada@example.com",
     passwordHash: "scrypt$hash",
@@ -846,5 +1001,30 @@ describe("account factors", () => {
       readEnvelopeState: mock(async () => "v1-accepted"),
     } as never);
     expect((await (await ready(inner)).getAccount(row.email))?.totpSecret).toBe(TOTP_SECRET);
+  });
+});
+
+describe("a move between owners", () => {
+  const MOVE = {
+    legacyKey: "chef@example.test",
+    subject: "s1",
+    decidedAt: "2026-12-16T00:00:00.000Z",
+    decidedBy: null,
+    onlyUncontested: true,
+    omitUnreadable: false,
+  };
+
+  // tests/unit/lib/storage/providers/sqlite-owner-claims.test.ts runs the move itself over a real store.
+  test("is refused before initialize, and without usable key material, before the store is asked", async () => {
+    const moveResealedOwnerRows = mock(async () => ({}));
+    const inner = stubProvider({ moveResealedOwnerRows } as never);
+    await expect(withCredentialEncryption(inner).moveOwnerRows(MOVE)).rejects.toThrow("before initialize");
+
+    const provider = withCredentialEncryption(inner);
+    await provider.initialize();
+    process.env.STORAGE_ENCRYPTION_KEY = "short";
+    resetStorageEncryptionKey();
+    await expect(provider.moveOwnerRows(MOVE)).rejects.toThrow("STORAGE_ENCRYPTION_KEY is too short");
+    expect(moveResealedOwnerRows).not.toHaveBeenCalled();
   });
 });

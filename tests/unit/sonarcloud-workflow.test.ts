@@ -23,6 +23,8 @@ describe("SonarCloud workflow", () => {
     ["Dependabot pull request", canonical, "pull_request", canonical, "dependabot[bot]", false],
   ])("%s", (_name, repository, eventName, headRepository, actor, expected) => {
     // The guard uses string comparisons and boolean operators shared by Actions and JavaScript.
+    // The bound only stops a loop in the expression. It is wall clock, and a loaded windows-latest runner once
+    // stalled a trivial expression past 100 ms, so it is sized for a loaded runner rather than for the expression.
     const actual = runInNewContext(
       workflow.jobs.sonarcloud.if,
       {
@@ -34,7 +36,7 @@ describe("SonarCloud workflow", () => {
           event: { pull_request: { head: { repo: { full_name: headRepository } } } },
         },
       },
-      { timeout: 100 },
+      { timeout: 10_000 },
     );
     expect(actual).toBe(expected);
   });

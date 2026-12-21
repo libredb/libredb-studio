@@ -18,7 +18,7 @@ import type {
  * route narrows a provider's answer with, and a predicate that lived beside the plan token would
  * drag `jose` and `node:crypto` into the client bundle. The two VALUE imports above are within
  * that rule and are checked rather than assumed: `object-edit.ts` and the provider SDK's calls
- * entry reach the SDK's own source in packages/provider-sdk and nothing else, and both are already
+ * entry reach the SDK's own source in libredb-studio-plugins/sdk and nothing else, and both are already
  * imported by the client components in `src/components/object-source/`. The rule used to hold BY CONSTRUCTION,
  * when every import here was type-only, and now holds by a property of files that grow, so
  * `tests/unit/lib/api/object-edit-wire.test.ts` walks the closure and fails on the first bare
@@ -167,11 +167,12 @@ function isDuration(value: unknown): boolean {
  * The three accepted-value lists, each derived from a FULL keyed record of its union.
  *
  * `Object.keys(... satisfies Record<Union, true>)` and not `[...] satisfies readonly Union[]`, and
- * the difference is the whole point. MEASURED with this repository's tsc 6.0.3 on a standalone
- * probe: `const L: readonly string[] = ["a", "b"] satisfies readonly ("a" | "b" | "c")[]` compiles
- * SILENTLY, so the array form catches a misspelling (TS2322) and NOT a union that grew a member
- * the list does not carry. The same probe in the keyed form fails the build both ways: a missing
- * member is TS1360 ("Property 'c' is missing") and an extra one is TS2353.
+ * the difference is the whole point. MEASURED on a standalone probe with tsc 6.0.3, and again
+ * with 7.1.2: `const L: readonly string[] = ["a", "b"] satisfies readonly ("a" | "b" | "c")[]`
+ * compiles SILENTLY, so the array form catches a misspelling (TS2322) and NOT a union that grew a
+ * member the list does not carry. The same probe in the keyed form fails the build both ways: a
+ * missing member is TS1360 under 6.0.3 and TS2741 under 7.1.2 ("Property 'c' is missing"), and an
+ * extra one is TS2353.
  *
  * What that buys, in the failure it prevents: a later phase adds a seventh `ObjectEditStrategy`,
  * nobody updates this file, and typecheck, lint and the 100 percent line gate all stay green while
@@ -230,7 +231,7 @@ function isSegment(value: unknown): boolean {
  * The map is checked AGAINST the bytes, which is ruling 1a at the only boundary this seam has.
  *
  * `ObjectEditStep.text` is authoritative: it is what the engine receives. `segments` is what the
- * dialog renders and what `userPositionOf` converts a coordinate through. A step whose map does
+ * dialog renders. A step whose map does
  * not correspond to its own text is a preview that shows one thing while the engine gets another,
  * and it is checkable FROM THE STEP ALONE, with no input this predicate does not already hold:
  *
@@ -244,10 +245,9 @@ function isSegment(value: unknown): boolean {
  *
  * MEASURED against the first draft, which checked neither: a step
  * `{ text: "DROP DATABASE prod", segments: [{ from: "provider", text: "SELECT 1" }] }` was accepted,
- * and `renderSegments("", segments)` answered "SELECT 1" while the engine would have received
- * "DROP DATABASE prod". A second, `{ text: <34 chars>, segments: [{ from: "user", start: 0,
- * end: 999999 }] }`, was accepted, and `userPositionOf(step, 5)` then answered a line and column
- * computed off a map overrunning its own text by 999,965 units.
+ * and its map rendered "SELECT 1" while the engine would have received "DROP DATABASE prod". A
+ * second, `{ text: <34 chars>, segments: [{ from: "user", start: 0, end: 999999 }] }`, was
+ * accepted with a map overrunning its own text by 999,965 units.
  */
 function spansTheText(text: string, segments: readonly unknown[]): boolean {
   let cursor = 0;
@@ -356,7 +356,7 @@ export function isObjectEditUnitShape(value: unknown): boolean {
     if (!isBoundedString(value.name)) return false;
     if (!isStringArray(value.arguments)) return false;
     if (!isStep(value.payload)) return false;
-    // The two optional fields etcd's value edit sets (etcd spec 3.4, 4.5), each held to the rule of
+    // The two optional fields a key-value engine's value edit sets, each held to the rule of
     // the field it sits beside: the tokens after the payload to the tokens before it, and the label
     // that names the payload in the preview to the verb. A key present with no value is refused,
     // as every optional field in this module is, because the key is the claim.
@@ -501,7 +501,7 @@ const PLAN_KEYS: readonly string[] = [
  * forbids and is refused at this boundary, not tolerated one level in.
  *
  * WHAT THIS PREDICATE DOES NOT CHECK, stated so a consumer does not read the narrowing as more
- * than it is. `ObjectEditPlan.type` is `DatabaseType`, and the check here is the brief's, a filled
+ * than it is. `ObjectEditPlan.type` is an engine id as text, and the check here is the brief's, a filled
  * string: MEASURED, `isObjectEditPlanShape({ ...plan, type: "not-an-engine-at-all" })` returns
  * true. Same class and lower stakes: `path: ["", ""]` and `issuedAt: "yesterday"` both pass. So a
  * route or a dialog that takes `plan.type` to the provider factory or to a capability table is

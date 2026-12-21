@@ -1,5 +1,5 @@
 /**
- * Threat: a signed-in account widening its own Kubernetes access review with groups it chose (docs/SECURITY.md,
+ * Threat: a signed-in account widening its own Kubernetes access review with groups it chose (docs/SECURITY_CONTROLS.md,
  * control 0.10).
  *
  * A review asserts the session's identity provider subject and the groups the OIDC callback recorded for that subject,
@@ -17,6 +17,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { KUBERNETES_REVIEWED_ROLE } from "@/lib/seed/roles";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { type FakeKubernetesApi, startFakeKubernetesApi } from "../helpers/kubernetes-access/fake-api";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const ISSUER = "https://rancher.example.com/oidc";
 const RECORDED = ["okta_group://team-a-devs"];
@@ -150,7 +158,7 @@ function post(route: string, body: unknown): Request {
 /** The user and groups of every review the fake API server was sent. */
 const asserted = () => api.seen.map((seen) => ({ user: seen.body.spec?.user, groups: seen.body.spec?.groups }));
 
-describe("a session cookie field, a cookie and impersonation headers never reach a review", () => {
+describe("control 0.10: a session cookie field, a cookie and impersonation headers never reach a review", () => {
   test("opening the Secret only the forged group may read answers the uniform 404, asked as the recorded groups", async () => {
     const response = await (query as unknown as Handler)(
       post("db/query", { sql: "SELECT 1", connectionId: "seed:k8s-cnpg-analytics" }),

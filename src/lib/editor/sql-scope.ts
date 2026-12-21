@@ -44,7 +44,7 @@ function unquote(segment: string): string {
   return segment.startsWith("[") ? segment.slice(1, -1) : segment;
 }
 
-/** A dotted name's segments. A backticked segment is split at its dots, the BigQuery reading of `` `p.d.t` ``. */
+/** A dotted name's segments. A backticked segment is split at its dots, one dialect's reading of `` `p.d.t` ``. */
 function segments(raw: string): string[] {
   return [...raw.matchAll(new RegExp(SEG, "g"))].flatMap(([s]) =>
     s.startsWith("`") ? s.slice(1, -1).split(".") : [unquote(s)],
@@ -74,7 +74,7 @@ function flat(sql: string, start: number, end: number): string {
   return out;
 }
 
-/** A PostgreSQL cast that ends an item: `::text`, `::varchar(10)`, `::double precision`, `::int[]`. */
+/** A `::` cast that ends an item: `::text`, `::varchar(10)`, `::double precision`, `::int[]`. */
 const CAST = /::[\w$]+(?:\s+(?:precision|varying|(?:with|without)\s+time\s+zone))?(?:\s*\([\d\s,]*\))?(?:\[\])*$/i;
 
 /** The names of the column list whose `(` is at `open`; an empty entry (`s(a, `, `c ()`) names nothing. */

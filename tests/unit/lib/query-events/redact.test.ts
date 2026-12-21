@@ -1,33 +1,38 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { redactUriCredentials } from "@/lib/audit";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import type { EngineRecord } from "@/lib/db/server-catalog";
+import {
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   maskCredentials,
   maskRecordCredentials,
   redactRecordStatement,
   redactStatement,
 } from "@/lib/query-events/redact";
-import type { DatabaseType } from "@/lib/types";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import {
   admittedFor,
   admittedManifest,
-  craftedCatalog,
   generatedDigest,
   packageRow,
-  withCatalog,
+  withEngineRecord,
 } from "../../../helpers/package-catalog";
+import type { GrantChange } from "../../../helpers/grant-change";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
 import { commandRedactionRecord, echoing, type PlantedRedactionRow } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
+import { withBatchScript, withHashComment, withProceduralScript } from "../../../helpers/planted-sql-grammar";
 
 /**
  * What a query event keeps of a statement (docs/GOVERNANCE.md#query-events): `redacted` capture stores
@@ -40,7 +45,7 @@ import { counting } from "../../../helpers/planted-request-readers";
 
 interface RedactionVector {
   readonly name: string;
-  readonly engine: DatabaseType;
+  readonly engine: string;
   readonly form: string;
   readonly input: string;
   readonly statement: string;
@@ -68,7 +73,101 @@ const LITERAL_FORMS = [
   "block-comment",
   "hash-comment",
 ];
-const SQL_ENGINES: readonly DatabaseType[] = ["postgres", "mysql", "mssql", "oracle"];
+const SQL_ENGINES: readonly string[] = ["postgres"];
+
+/**
+ * The catalog serving PostgreSQL from its provider package's committed manifest, as boot admits it since its move
+ * (#3177), installed for every case: its grammar and its granted redaction are the record's. LibreDB's package is served
+ * beside it (#3182), the control engine whose grant keeps none of its text.
+ */
+const servingPostgres = () => servingCommittedPackages("provider-postgres", "provider-libredb");
+beforeAll(() => installServerCatalog(servingPostgres()));
+afterAll(forgetServerCatalog);
+
+/** {@link servingPostgres} with PostgreSQL's grants changed by `changes`, and its grammar replaced where one is given. */
+function craftedPostgres(changes: GrantChange, grammar?: EngineRecord["statementGrammar"]) {
+  return withEngineRecord(servingPostgres(), "postgres", (engine) => ({
+    ...engine,
+    grants: Object.freeze({ ...engine.grants, ...changes }),
+    ...(grammar === undefined ? {} : { statementGrammar: grammar }),
+  }));
+}
+
+/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(servingPostgres, catalog, read);
+
+/**
+ * The record of a planted SQL package engine whose grammar runs a script in batches and quotes a name in brackets, and
+ * whose register row grants the SQL redaction that keeps a bracketed name: the grammar and redaction SQL Server's
+ * package states, which no engine Studio bundles states since it moved into its provider package.
+ */
+function bracketBatchRecord(): EngineRecord {
+  const id = plantedEngineId();
+  const redaction: RegisterGrants["redaction"] = { kind: "sql", nameQuote: "[" };
+  const manifest = admittedManifest(id, (engine) => {
+    withBatchScript(engine.sqlText.grammar as Record<string, unknown>);
+    (engine.sqlText as Record<string, unknown>).redaction = redaction;
+  });
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], [])).engines.get(id);
+  if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return record;
+}
+
+/**
+ * The record of a planted SQL package engine whose grammar reads `#` as a line comment and ends a block comment at its
+ * first closer, and whose register row grants the SQL redaction that keeps a backticked name: the grammar and redaction
+ * MySQL's package states, which no engine Studio bundles states since it moved into its provider package.
+ */
+function hashCommentRecord(): EngineRecord {
+  const id = plantedEngineId();
+  const redaction: RegisterGrants["redaction"] = { kind: "sql", nameQuote: "`" };
+  const manifest = admittedManifest(id, (engine) => {
+    withHashComment(engine.sqlText.grammar as Record<string, unknown>);
+    (engine.sqlText as Record<string, unknown>).redaction = redaction;
+  });
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], [])).engines.get(id);
+  if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return record;
+}
+
+/**
+ * The record of a planted SQL package engine whose grammar runs a procedural script, reads `q'[...]'` as a literal and
+ * `#` as code, and whose register row grants the SQL redaction that keeps a double-quoted name: the grammar and
+ * redaction Oracle's package states, which no engine Studio bundles states since it moved into its provider package.
+ */
+function proceduralRecord(): EngineRecord {
+  const id = plantedEngineId();
+  const redaction: RegisterGrants["redaction"] = { kind: "sql", nameQuote: '"' };
+  const manifest = admittedManifest(id, (engine) => {
+    withProceduralScript(engine.sqlText.grammar as Record<string, unknown>);
+    (engine.sqlText as Record<string, unknown>).redaction = redaction;
+  });
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], [])).engines.get(id);
+  if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return record;
+}
 
 /**
  * The record of a planted SQL package engine whose grammar reads `//` as a line comment, as the server composes it: its
@@ -87,7 +186,7 @@ function slashCommentRecord(redaction: RegisterGrants["redaction"] = { kind: "no
   const sqlText = manifest.engines[0]?.sqlText;
   if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
   const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
-  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)).engines.get(id);
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], [])).engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
   return record;
 }
@@ -103,7 +202,7 @@ function cheapestOfThree(probe: () => void): number {
   return elapsed;
 }
 
-describe("redactStatement", () => {
+describe("control 3.24: redactStatement", () => {
   test("every redaction vector produces its redacted text and fingerprint", () => {
     const produced = VECTORS.map((vector) => ({ name: vector.name, ...redactStatement(vector.input, vector.engine) }));
     const pinned = VECTORS.map((vector) => ({
@@ -121,12 +220,92 @@ describe("redactStatement", () => {
     }
   });
 
-  test("the vectors hold every literal form for postgres, mysql, mssql and oracle, and MongoDB commands", () => {
+  test.each([
+    [
+      "SELECT * FROM [dbo].[Users] WHERE [Name] = 'Ann' AND \"Status\" = 'active'",
+      "SELECT * FROM [dbo].[Users] WHERE [Name] = ? AND ? = ?",
+    ],
+    ["/* outer /* inner */ still comment */ SELECT 1", "? SELECT ?"],
+    [
+      "SELECT * INTO #recent FROM Orders; DROP TABLE ##shared",
+      "SELECT * INTO #recent FROM Orders; DROP TABLE ##shared",
+    ],
+    [
+      "CREATE LOGIN ann WITH PASSWORD = N'S3cret!' MUST_CHANGE, CHECK_POLICY = ON; DECLARE @n INT = 10",
+      "CREATE LOGIN ann WITH PASSWORD = ? MUST_CHANGE, CHECK_POLICY = ON; DECLARE @n INT = ?",
+    ],
+  ])(
+    "a bracket-quoting batch grammar keeps a bracketed name and a # name, and nested comments are one run: %s",
+    (input, statement) => {
+      // SQL Server's vectors, which left the fixture with its move into its provider package.
+      expect(redactRecordStatement(input, bracketBatchRecord()).statement).toBe(statement);
+    },
+  );
+
+  test.each([
+    [
+      "SELECT * FROM users WHERE name = 'O''Brien' AND city = \"Berlin\"",
+      "SELECT * FROM users WHERE name = ? AND city = ?",
+    ],
+    ["SELECT * FROM users WHERE name = 'O\\'Brien' AND pin = '1234'", "SELECT * FROM users WHERE name = ?"],
+    ["SELECT E'abc' AS v", "SELECT ? AS v"],
+    ["SELECT N'Zoë', _utf8mb4'Köln', X'4D7953514C', b'1010'", "SELECT ?, ?, ?, ?"],
+    ["SELECT $$secret$$ AS v", "SELECT ? AS v"],
+    ["SELECT q'[secret]' AS v", "SELECT q? AS v"],
+    [
+      "UPDATE accounts SET balance = balance - 250.75 WHERE id = 17 LIMIT 1",
+      "UPDATE accounts SET balance = balance - ? WHERE id = ? LIMIT ?",
+    ],
+    ["DELETE FROM sessions -- expired for ann@example.com\nWHERE id = 3", "DELETE FROM sessions ? WHERE id = ?"],
+    ["SELECT /* a /* b */ id, /*!40101 SQL_NO_CACHE */ name FROM t", "SELECT ? id, ? name FROM t"],
+    ["SELECT id FROM users # owner: ann@example.com\nWHERE id = 1", "SELECT id FROM users ? WHERE id = ?"],
+    [
+      "SELECT `order`, `user id` FROM `my db`.`orders` WHERE `status` = 'paid'",
+      "SELECT `order`, `user id` FROM `my db`.`orders` WHERE `status` = ?",
+    ],
+    [
+      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY 'S3cret!' REQUIRE SSL",
+      "CREATE USER ?@? IDENTIFIED WITH caching_sha2_password BY ? REQUIRE SSL",
+    ],
+  ])("a `#` comment grammar keeping backticked names reads %s as %s", (input, statement) => {
+    // MySQL's vectors, which left the fixture with its move into its provider package.
+    expect(redactRecordStatement(input, hashCommentRecord()).statement).toBe(statement);
+  });
+
+  test.each([
+    [
+      "SELECT ename FROM emp WHERE job = 'CLERK' AND \"Dept Name\" = 'it''s'",
+      'SELECT ename FROM emp WHERE job = ? AND "Dept Name" = ?',
+    ],
+    ["SELECT E'x' FROM dual", "SELECT ? FROM dual"],
+    ["SELECT N'Zoë' FROM dual", "SELECT ? FROM dual"],
+    ["SELECT $$x$$ FROM dual", "SELECT ? FROM dual"],
+    ["SELECT q'[it's]', Q'{a}b}', nq'!x!' FROM dual", "SELECT ?, ?, ? FROM dual"],
+    ["SELECT 1.5e3, 42, .5, 7D FROM dual", "SELECT ?, ?, ?, ? FROM dual"],
+    ["SELECT 1 FROM dual -- ann's row", "SELECT ? FROM dual ?"],
+    ["SELECT /*+ INDEX(e emp_idx) */ * FROM emp e", "SELECT ? * FROM emp e"],
+    ['SELECT emp#, "SAL#" FROM emp', 'SELECT emp#, "SAL#" FROM emp'],
+    [
+      "ALTER USER scott IDENTIFIED BY tiger REPLACE lion ACCOUNT UNLOCK",
+      "ALTER USER scott IDENTIFIED BY ? REPLACE ? ACCOUNT UNLOCK",
+    ],
+    [
+      "BEGIN UPDATE emp SET sal = 5000 WHERE empno = :id AND ename = 'KING'; END;",
+      "BEGIN UPDATE emp SET sal = ? WHERE empno = :id AND ename = ?; END;",
+    ],
+  ])(
+    "a procedural grammar that reads alternate quoting masks every literal and keeps its names: %s",
+    (input, statement) => {
+      // Oracle's vectors, which left the fixture with its move into its provider package.
+      expect(redactRecordStatement(input, proceduralRecord()).statement).toBe(statement);
+    },
+  );
+
+  test("the vectors hold every literal form for postgres", () => {
     for (const engine of SQL_ENGINES) {
       const forms = new Set(VECTORS.filter((vector) => vector.engine === engine).map((vector) => vector.form));
       expect(LITERAL_FORMS.filter((form) => !forms.has(form))).toEqual([]);
     }
-    expect(VECTORS.some((vector) => vector.engine === "mongodb")).toBe(true);
   });
 
   // Server side the statement is redacted only after `resolveServedConnection` admitted the
@@ -134,7 +313,7 @@ describe("redactStatement", () => {
   // refused by name (FND-1).
   test("an engine id Studio does not know is refused by name, and the refusal repeats none of the statement", () => {
     const literal = crypto.randomUUID();
-    const refusal = refusalThrownBy(() => redactStatement(`SELECT '${literal}'`, "constructor" as DatabaseType));
+    const refusal = refusalThrownBy(() => redactStatement(`SELECT '${literal}'`, "constructor"));
     expect(refusal).toEqual(refusalOf("constructor"));
     expect(JSON.stringify(refusal)).not.toContain(literal);
   });
@@ -146,11 +325,12 @@ describe("redactStatement", () => {
     const text = `SELECT '${literal}'`;
     const refusal =
       'The engine "postgres" holds no register row\'s review of its grammar, so the query event log keeps none of its text, and a caller handed its text to the redactor: a host defect.';
-    await withCatalog(craftedCatalog({ postgres: { reviewedGrammar: false } }), () => {
+    await inPlaceOfFileCatalog(craftedPostgres({ reviewedGrammar: false, reviewedStatementGrammar: null }), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
-      // The control: an engine whose grammar its row reviewed is read.
-      expect(redactStatement(text, "mysql").statement).toBe("SELECT ?");
+      // The control: an engine whose grammar its row reviewed is read, not refused; LibreDB's grant keeps none of its
+      // text, so the statement is answered as one mark.
+      expect(redactStatement(text, "libredb").statement).toBe("?");
     });
   });
 
@@ -164,16 +344,19 @@ describe("redactStatement", () => {
       'The engine "postgres"\'s record grants a grammar its register row reviewed but holds no grammar: a host defect, since an engine that states no SQL text requests no grammar digest for a row to review.';
     const unreviewed =
       'The engine "postgres" holds no register row\'s review of its grammar, so the query event log keeps none of its text, and a caller handed its text to the redactor: a host defect.';
-    await withCatalog(craftedCatalog({}, { postgres: null }), () => {
+    await inPlaceOfFileCatalog(craftedPostgres({}, null), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
-      // The control: an engine whose record holds its grammar is read.
-      expect(redactStatement(text, "mysql").statement).toBe("SELECT ?");
+      // The control: an engine whose record holds its grammar is read, LibreDB's as one mark.
+      expect(redactStatement(text, "libredb").statement).toBe("?");
     });
-    await withCatalog(craftedCatalog({ postgres: { reviewedGrammar: false } }, { postgres: null }), () => {
-      expect(() => redactStatement(text, "postgres")).toThrow(unreviewed);
-      expect(() => maskCredentials(text, "postgres")).toThrow(unreviewed);
-    });
+    await inPlaceOfFileCatalog(
+      craftedPostgres({ reviewedGrammar: false, reviewedStatementGrammar: null }, null),
+      () => {
+        expect(() => redactStatement(text, "postgres")).toThrow(unreviewed);
+        expect(() => maskCredentials(text, "postgres")).toThrow(unreviewed);
+      },
+    );
   });
 
   // A SQL redaction granted with no name quote keeps no quoted run, so a quoted name is masked as a literal is, and the
@@ -189,8 +372,27 @@ describe("redactStatement", () => {
     ).toEqual({ statement, statement_fingerprint: createHash("sha256").update(statement, "utf8").digest("hex") });
   });
 
+  test("a SQL redaction keeps a name in the name quote its engine states, and masks it as a literal under a name quote of null", () => {
+    // Both readings of `sqlText.redaction.nameQuote` on one statement, each granted by a row that states the same
+    // redaction: stated, the quoted name is kept and the literal masked; at its none, null, the value the grant's own
+    // redaction record spells, every quoted run is masked, so the event log keeps less of the text.
+    const text = 'SELECT "Order Id" FROM "T" WHERE a = \'x\'';
+    const fingerprinted = (statement: string) => ({
+      statement,
+      statement_fingerprint: createHash("sha256").update(statement, "utf8").digest("hex"),
+    });
+    expect(redactRecordStatement(text, slashCommentRecord({ kind: "sql", nameQuote: '"' }))).toEqual(
+      fingerprinted('SELECT "Order Id" FROM "T" WHERE a = ?'),
+    );
+    expect(redactRecordStatement(text, slashCommentRecord({ kind: "sql", nameQuote: null }))).toEqual(
+      fingerprinted("SELECT ? FROM ? WHERE a = ?"),
+    );
+  });
+
   test("a number ends where the span reader opens a literal, so no text of the literal is kept", () => {
-    expect(redactStatement("SELECT 1.q'[it's]' FROM dual", "oracle").statement).toBe("SELECT ?? FROM dual");
+    expect(redactRecordStatement("SELECT 1.q'[it's]' FROM dual", proceduralRecord()).statement).toBe(
+      "SELECT ?? FROM dual",
+    );
   });
 
   test("statements that differ only in whitespace and literal values share a fingerprint", () => {
@@ -199,38 +401,34 @@ describe("redactStatement", () => {
     expect(one).toEqual(other);
   });
 
-  test("a MongoDB command nested 100000 levels deep is read without overflowing the stack", () => {
-    const depth = 100_000;
-    const input = `{"collection":"c","operation":"find","filter":${'{"a":'.repeat(depth)}1${"}".repeat(depth)}}`;
-    const { statement } = redactStatement(input, "mongodb");
-    expect(statement).toBe(
-      `{"collection":"c","operation":"find","filter":${'{"a":'.repeat(depth)}?${"}".repeat(depth)}}`,
-    );
-  });
-
   test("reading stays linear on unclosed brackets, comments and quotes, and on password words", () => {
-    const inputs: readonly [string, DatabaseType][] = [
+    const inputs: readonly [string, string][] = [
       [`SELECT ${"[".repeat(100_000)}`, "postgres"],
       [`SELECT ${"/*".repeat(50_000)}`, "postgres"],
-      [`SELECT ${"'".repeat(100_001)}`, "mysql"],
-      [`SELECT ${"[a".repeat(50_000)}`, "mssql"],
-      [`SELECT ${"q'[".repeat(30_000)}`, "oracle"],
-      [`SET ${"PASSWORD FOR ".repeat(8_000)}`, "mysql"],
-      [`ALTER USER x ${"IDENTIFIED WITH p BY ".repeat(5_000)}`, "mysql"],
+      [`SELECT ${"'".repeat(100_001)}`, "postgres"],
+      [`SET ${"PASSWORD FOR ".repeat(8_000)}`, "postgres"],
+      [`ALTER USER x ${"IDENTIFIED WITH p BY ".repeat(5_000)}`, "postgres"],
     ];
     for (const [input, engine] of inputs) {
       expect(cheapestOfThree(() => redactStatement(input, engine))).toBeLessThan(500);
       expect(cheapestOfThree(() => maskCredentials(input, engine))).toBeLessThan(500);
     }
+    // Alternate-quote openers under the planted procedural grammar that reads them.
+    const procedural = proceduralRecord();
+    const openers = `SELECT ${"q'[".repeat(30_000)}`;
+    expect(cheapestOfThree(() => redactRecordStatement(openers, procedural))).toBeLessThan(500);
+    expect(cheapestOfThree(() => maskRecordCredentials(openers, procedural))).toBeLessThan(500);
   });
 });
 
-describe("maskCredentials", () => {
+describe("control 3.24: maskCredentials", () => {
   test("CREATE USER x PASSWORD 'p' and ALTER ROLE r IDENTIFIED BY p keep no secret under maskCredentials", () => {
     expect(maskCredentials("CREATE USER x PASSWORD 'p'", "postgres")).toBe("CREATE USER x PASSWORD [REDACTED]");
-    expect(maskCredentials("ALTER ROLE r IDENTIFIED BY p", "oracle")).toBe("ALTER ROLE r IDENTIFIED BY [REDACTED]");
+    expect(maskRecordCredentials("ALTER ROLE r IDENTIFIED BY p", proceduralRecord())).toBe(
+      "ALTER ROLE r IDENTIFIED BY [REDACTED]",
+    );
     expect(maskCredentials("CREATE USER x PASSWORD 'hunter2'", "postgres")).not.toContain("hunter2");
-    expect(maskCredentials("ALTER ROLE r IDENTIFIED BY hunter2", "oracle")).not.toContain("hunter2");
+    expect(maskRecordCredentials("ALTER ROLE r IDENTIFIED BY hunter2", proceduralRecord())).not.toContain("hunter2");
   });
 
   test("postgres://u:p@h/db keeps no userinfo", () => {
@@ -253,81 +451,16 @@ describe("maskCredentials", () => {
   });
 
   test("the userinfo of a URI in a comment, a quoted run or a code run is masked", () => {
-    expect(maskCredentials("SELECT 1 -- via mysql://root:pw@db\n", "mysql")).toBe(
+    expect(maskCredentials("SELECT 1 -- via mysql://root:pw@db\n", "postgres")).toBe(
       "SELECT 1 -- via mysql://[REDACTED]@db\n",
     );
-    expect(maskCredentials('{"uri": "mongodb://u:p@h/db"}', "mongodb")).toBe('{"uri": "mongodb://[REDACTED]@h/db"}');
     // An engine that reads the `//` as a line comment must not cut the URI in two.
     expect(maskRecordCredentials("\\connect postgres://u:p@h/db", slashCommentRecord())).toBe(
       "\\connect postgres://[REDACTED]@h/db",
     );
   });
 
-  test.each<[DatabaseType, string, string]>([
-    [
-      "mysql",
-      "ALTER USER 'ann'@'%' IDENTIFIED BY 'new' REPLACE 'old'",
-      "ALTER USER 'ann'@'%' IDENTIFIED BY [REDACTED] REPLACE [REDACTED]",
-    ],
-    [
-      "mysql",
-      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY 'S3cret!'",
-      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY [REDACTED]",
-    ],
-    [
-      "mysql",
-      "ALTER USER 'ann'@'%' IDENTIFIED WITH mysql_native_password AS '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
-      "ALTER USER 'ann'@'%' IDENTIFIED WITH mysql_native_password AS [REDACTED]",
-    ],
-    [
-      "mysql",
-      "GRANT ALL ON *.* TO 'ann'@'%' IDENTIFIED BY PASSWORD '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
-      "GRANT ALL ON *.* TO 'ann'@'%' IDENTIFIED BY PASSWORD [REDACTED]",
-    ],
-    ["mysql", "SET PASSWORD = PASSWORD('x')", "SET PASSWORD = PASSWORD([REDACTED])"],
-    [
-      "mysql",
-      "SET PASSWORD FOR 'ann'@'%' = 'new' REPLACE 'old'",
-      "SET PASSWORD FOR 'ann'@'%' = [REDACTED] REPLACE [REDACTED]",
-    ],
-    [
-      "mysql",
-      "ALTER USER ann IDENTIFIED VIA mysql_native_password USING '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
-      "ALTER USER ann IDENTIFIED VIA mysql_native_password USING [REDACTED]",
-    ],
-    [
-      "mysql",
-      "SELECT 'O\\'Brien'; ALTER USER ann IDENTIFIED BY 'S3cret!'",
-      // The quote behind the backslash ends the literal in a session with NO_BACKSLASH_ESCAPES, where the ALTER USER
-      // after it is code, so the run that cannot be closed is masked whole.
-      "SELECT [REDACTED]",
-    ],
-    [
-      "mssql",
-      "ALTER LOGIN ann WITH PASSWORD = N'new' OLD_PASSWORD = 'old'",
-      "ALTER LOGIN ann WITH PASSWORD = [REDACTED] OLD_PASSWORD = [REDACTED]",
-    ],
-    ["mssql", "CREATE LOGIN a WITH PASSWORD = 0x0200AB HASHED", "CREATE LOGIN a WITH PASSWORD = [REDACTED] HASHED"],
-    [
-      "mssql",
-      "CREATE MASTER KEY ENCRYPTION BY PASSWORD = 'p@ss'",
-      "CREATE MASTER KEY ENCRYPTION BY PASSWORD = [REDACTED]",
-    ],
-    [
-      "mssql",
-      "SELECT * INTO #recent FROM Orders; ALTER LOGIN sa WITH PASSWORD = 'x'",
-      "SELECT * INTO #recent FROM Orders; ALTER LOGIN sa WITH PASSWORD = [REDACTED]",
-    ],
-    [
-      "oracle",
-      'CREATE USER app IDENTIFIED BY "p@ss word" DEFAULT TABLESPACE users',
-      "CREATE USER app IDENTIFIED BY [REDACTED] DEFAULT TABLESPACE users",
-    ],
-    [
-      "oracle",
-      "ALTER USER scott IDENTIFIED BY VALUES 'S:8F2D65FB5547B71C8DA3760F10960428CD307B1C6271691FC55C1F56554A'",
-      "ALTER USER scott IDENTIFIED BY VALUES [REDACTED]",
-    ],
+  test.each<[string, string, string]>([
     ["postgres", "ALTER ROLE r PASSWORD /* new */ 'x'", "ALTER ROLE r PASSWORD /* new */ [REDACTED]"],
     ["postgres", "SELECT 5 # 3; ALTER ROLE r PASSWORD 'x'", "SELECT 5 # 3; ALTER ROLE r PASSWORD [REDACTED]"],
     [
@@ -339,22 +472,90 @@ describe("maskCredentials", () => {
     expect(maskCredentials(statement, engine)).toBe(masked);
   });
 
-  test.each<[DatabaseType, string]>([
-    ["mysql", "CREATE USER 'ann'@'%' IDENTIFIED BY RANDOM PASSWORD"],
+  test.each<[string, string]>([
+    [
+      "ALTER USER 'ann'@'%' IDENTIFIED BY 'new' REPLACE 'old'",
+      "ALTER USER 'ann'@'%' IDENTIFIED BY [REDACTED] REPLACE [REDACTED]",
+    ],
+    [
+      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY 'S3cret!'",
+      "CREATE USER 'ann'@'%' IDENTIFIED WITH caching_sha2_password BY [REDACTED]",
+    ],
+    [
+      "ALTER USER 'ann'@'%' IDENTIFIED WITH mysql_native_password AS '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
+      "ALTER USER 'ann'@'%' IDENTIFIED WITH mysql_native_password AS [REDACTED]",
+    ],
+    [
+      "GRANT ALL ON *.* TO 'ann'@'%' IDENTIFIED BY PASSWORD '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
+      "GRANT ALL ON *.* TO 'ann'@'%' IDENTIFIED BY PASSWORD [REDACTED]",
+    ],
+    ["SET PASSWORD = PASSWORD('x')", "SET PASSWORD = PASSWORD([REDACTED])"],
+    ["SET PASSWORD FOR 'ann'@'%' = 'new' REPLACE 'old'", "SET PASSWORD FOR 'ann'@'%' = [REDACTED] REPLACE [REDACTED]"],
+    [
+      "ALTER USER ann IDENTIFIED VIA mysql_native_password USING '*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29'",
+      "ALTER USER ann IDENTIFIED VIA mysql_native_password USING [REDACTED]",
+    ],
+    [
+      "SELECT 'O\\'Brien'; ALTER USER ann IDENTIFIED BY 'S3cret!'",
+      // The quote behind the backslash ends the literal in a session with NO_BACKSLASH_ESCAPES, where the ALTER USER
+      // after it is code, so the run that cannot be closed is masked whole.
+      "SELECT [REDACTED]",
+    ],
+  ])("under a `#` comment grammar keeping backticked names: %s keeps no secret", (statement, masked) => {
+    expect(maskRecordCredentials(statement, hashCommentRecord())).toBe(masked);
+  });
+
+  test.each<[string, string]>([
+    [
+      'CREATE USER app IDENTIFIED BY "p@ss word" DEFAULT TABLESPACE users',
+      "CREATE USER app IDENTIFIED BY [REDACTED] DEFAULT TABLESPACE users",
+    ],
+    [
+      "ALTER USER scott IDENTIFIED BY VALUES 'S:8F2D65FB5547B71C8DA3760F10960428CD307B1C6271691FC55C1F56554A'",
+      "ALTER USER scott IDENTIFIED BY VALUES [REDACTED]",
+    ],
+  ])("under a procedural grammar: %s keeps no secret", (statement, masked) => {
+    expect(maskRecordCredentials(statement, proceduralRecord())).toBe(masked);
+  });
+
+  test.each<[string, string]>([
+    [
+      "ALTER LOGIN ann WITH PASSWORD = N'new' OLD_PASSWORD = 'old'",
+      "ALTER LOGIN ann WITH PASSWORD = [REDACTED] OLD_PASSWORD = [REDACTED]",
+    ],
+    ["CREATE LOGIN a WITH PASSWORD = 0x0200AB HASHED", "CREATE LOGIN a WITH PASSWORD = [REDACTED] HASHED"],
+    ["CREATE MASTER KEY ENCRYPTION BY PASSWORD = 'p@ss'", "CREATE MASTER KEY ENCRYPTION BY PASSWORD = [REDACTED]"],
+    [
+      "SELECT * INTO #recent FROM Orders; ALTER LOGIN sa WITH PASSWORD = 'x'",
+      "SELECT * INTO #recent FROM Orders; ALTER LOGIN sa WITH PASSWORD = [REDACTED]",
+    ],
+  ])("under a bracket-quoting batch grammar: %s keeps no secret", (statement, masked) => {
+    expect(maskRecordCredentials(statement, bracketBatchRecord())).toBe(masked);
+  });
+
+  test.each<[string, string]>([
     ["postgres", "CREATE ROLE r PASSWORD NULL"],
     ["postgres", "SELECT password FROM users"],
-    ["oracle", "ALTER USER x IDENTIFIED BY"],
-    ["oracle", "ALTER USER x IDENTIFIED BY ;"],
-    ["mysql", "CREATE USER x IDENTIFIED WITH auth_socket"],
-    ["oracle", "CREATE USER x IDENTIFIED EXTERNALLY"],
-    ["mysql", "SET PASSWORD FOR 'ann'@'%'"],
-    // MySQL's own escape for an apostrophe: the run cannot be closed, and it names no password, so it is kept.
-    ["mysql", "SELECT * FROM users WHERE name = 'O\\'Brien' AND age > 30"],
-    // Password words are SQL syntax: a MongoDB statement is read for its URIs alone.
-    ["mongodb", '{"collection": "users", "operation": "updateOne", "update": {"$set": {"password": "hunter2"}}}'],
   ])("%s: %s names no secret and stays as written", (engine, statement) => {
     expect(maskCredentials(statement, engine)).toBe(statement);
   });
+
+  test.each([
+    "CREATE USER 'ann'@'%' IDENTIFIED BY RANDOM PASSWORD",
+    "CREATE USER x IDENTIFIED WITH auth_socket",
+    "SET PASSWORD FOR 'ann'@'%'",
+    // MySQL's own escape for an apostrophe: the run cannot be closed, and it names no password, so it is kept.
+    "SELECT * FROM users WHERE name = 'O\\'Brien' AND age > 30",
+  ])("under a `#` comment grammar keeping backticked names: %s names no secret and stays as written", (statement) => {
+    expect(maskRecordCredentials(statement, hashCommentRecord())).toBe(statement);
+  });
+
+  test.each(["ALTER USER x IDENTIFIED BY", "ALTER USER x IDENTIFIED BY ;", "CREATE USER x IDENTIFIED EXTERNALLY"])(
+    "under a procedural grammar: %s names no secret and stays as written",
+    (statement) => {
+      expect(maskRecordCredentials(statement, proceduralRecord())).toBe(statement);
+    },
+  );
 });
 
 describe("a package engine's command redaction", () => {

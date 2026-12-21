@@ -1,9 +1,9 @@
 /**
  * A large page waiting for the one large-page slot, with a real deadline, in a bounded Node child
- * (src/lib/provider-host/core/page-budget.ts and console.ts; docs/providers/CONTRACT.md, clause C-53): page A takes the
- * slot and its next batch never answers, page B needs a second batch under a deadline 50 ms ahead, and B's call answers
- * a stop at that deadline, marked as waiting for the slot, its wait gone from the budget's queue. The child holds a referenced interval, so a wait
- * nothing ends keeps it alive until the spawn timeout kills it and the case fails within seconds
+ * (src/lib/provider-host/core/page-budget.ts and console.ts): page A takes the slot and its next batch never answers,
+ * page B needs a second batch under a deadline 50 ms ahead, and B's call answers a stop at that deadline, marked as
+ * waiting for the slot, its wait gone from the budget's queue. The child holds a referenced interval, so a wait nothing
+ * ends keeps it alive until the spawn timeout kills it and the case fails within seconds
  * (tests/helpers/bounded-node-child.ts).
  *
  * `console-pages.test.ts` holds the same waits with caller-driven aborts in the test process.

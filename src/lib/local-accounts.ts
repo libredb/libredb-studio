@@ -20,7 +20,7 @@ import { governanceServable } from "@/lib/governance/freshness";
 import { governanceState, sessionRevoked } from "@/lib/governance/state";
 import { getAuthUsers, type AuthUser } from "@/lib/local-auth";
 import { logger } from "@/lib/logger";
-import { comparableIssuer } from "@/lib/oidc-identity";
+import { governedIdentityAccepted } from "@/lib/oidc-identity";
 import { hashPassword, needsRehash, passwordMatchesHash } from "@/lib/password-hash";
 import { getStorageProvider } from "@/lib/storage/factory";
 import {
@@ -401,7 +401,8 @@ function reconcileOnce(provider: ServerStorageProvider): Promise<void> {
 
 /**
  * Who local login may compare against.
- * OIDC and `STORAGE_PROVIDER=local` stay on the env accounts. A server store is the registry.
+ * `STORAGE_PROVIDER=local` stays on the env accounts. A server store is the registry. In the other sign-in modes the
+ * login route refuses before it asks, and this answers the env accounts without opening the store.
  */
 export async function resolveLocalAuthUsers(): Promise<AuthUser[]> {
   // OIDC returns before the store is opened, so a stored role cannot affect an issuer session.
@@ -412,22 +413,6 @@ export async function resolveLocalAuthUsers(): Promise<AuthUser[]> {
   await reconcileOnce(provider);
   await seedAccountsIfEmpty(provider);
   return (await provider.listAccounts()).map(toAuthUser);
-}
-
-/**
- * The governed sign-in rule (docs/GOVERNANCE.md#sign-in): whether an identity provider's subject and issuer may
- * speak for someone under governance. The subject must be a non-empty string, because openid-client accepts
- * `sub: ""`, and the issuer must be the identity provider at `OIDC_ISSUER`, because openid-client accepts another
- * `iss` for Microsoft Entra ID and Azure AD B2C. With `OIDC_ISSUER` unset or not a URL no issuer matches it.
- *
- * `storedAccountAllows()` applies it to a session's `idpSubject` and `idpIssuer`, which only the OIDC callback and a
- * native client's access token (src/lib/oidc-bearer.ts) write, and the callback applies it to the ID token, with `governedSignInRevoked()` below, before it mints a session, so it
- * never mints one that is refused.
- */
-export function governedIdentityAccepted(subject: unknown, issuer: unknown): boolean {
-  if (typeof subject !== "string" || subject === "" || typeof issuer !== "string") return false;
-  const comparable = comparableIssuer(issuer);
-  return comparable !== null && comparable === comparableIssuer(process.env.OIDC_ISSUER ?? "");
 }
 
 /**
@@ -465,17 +450,17 @@ export function governedSignInRevoked(subject: string): boolean {
  * Whether a verified session still speaks for its stored account. src/lib/auth.ts getSession()
  * calls this on every request, because the token itself stays valid for 24 hours.
  *
- * Under governance the governed sign-in rule above decides, before any store is opened and
+ * Under governance the governed sign-in rule (src/lib/oidc-identity.ts) decides, before any store is opened and
  * whatever NEXT_PUBLIC_AUTH_PROVIDER says, together with the session revocations of the governance
  * source. Only the OIDC callback and a native client's access token write `idpSubject` and `idpIssuer`, so an env
  * password, passkey or
  * launch session never reaches a route, even when the boot check was bypassed, and neither does a
  * session minted for another issuer or one issued at or before its subject's `revoked_before`.
  *
- * Otherwise, OIDC and `STORAGE_PROVIDER=local` sessions have no row to consult and pass. In store mode the
- * account must exist, be enabled, hold the role the token names, and carry the token's session
- * version. A token with no version predates the registry and matches nothing: its holder signs in
- * once more.
+ * Otherwise, OIDC and `STORAGE_PROVIDER=local` sessions have no row to consult and pass; src/lib/auth.ts refuses
+ * an oidc-mode cookie session that carries no subject, or none of the callback's `ownerRule`. In store mode the
+ * account must exist, be enabled, hold the role the token names, and carry the token's session version. A token
+ * with no version predates the registry and matches nothing: its holder signs in once more.
  */
 export async function storedAccountAllows(session: VerifiedSession): Promise<boolean> {
   if (governanceEnabled()) {
@@ -494,6 +479,25 @@ export async function storedAccountAllows(session: VerifiedSession): Promise<boo
     account.role === session.role &&
     account.sessionVersion === session.sessionVersion
   );
+}
+
+/**
+ * Whether the account a run acts as may still read: it exists and is not disabled. Local sign-in with a store only.
+ *
+ * A run outlives the session that started it, so each drive of a run on a user's own connection asks the store again
+ * (src/lib/agent/runtime.ts). Unlike storedAccountAllows it holds the account to neither the role nor the session
+ * version the run started under: a run records its role, and a new session of its account does not end it. Outside
+ * local sign-in, and with no store, there is no account to read.
+ *
+ * @throws what the store throws when it cannot be read.
+ */
+export async function accountAllowsRun(username: string): Promise<boolean> {
+  if (authProvider() !== "local") return true;
+  const provider = await getStorageProvider();
+  if (!provider) return true;
+  await reconcileOnce(provider);
+  const account = await provider.getAccount(username);
+  return account !== null && !account.disabled;
 }
 
 /** After a successful store-mode login, bring an older scrypt parameter set up to the current one. */

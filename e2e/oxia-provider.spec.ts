@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { bundledPackage } from "../scripts/bundled-set.mjs";
 import { expect, test } from "@playwright/test";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
 import { openConnectionDialog } from "./helpers/connection-dialog";
@@ -23,9 +23,7 @@ interface DialogText {
   readonly field: string;
   readonly text: string;
 }
-const manifest = JSON.parse(
-  readFileSync(path.join(process.cwd(), "packages/provider-oxia/libredb-provider.json"), "utf8"),
-) as {
+const manifest = JSON.parse(readFileSync(bundledPackage(process.cwd(), "provider-oxia").manifestFile, "utf8")) as {
   readonly engines: readonly {
     readonly displayName: string;
     readonly connection: {

@@ -1,6 +1,6 @@
 /**
  * The mobile schema explorer's row menu offers Profile, Generate Code and Generate Count Query as the engine's own dialect
- * row states it, read from the engine's catalog entry (docs/providers/CONTRACT.md, clause M-50).
+ * row states it, read from the engine's catalog entry.
  *
  * The real `SchemaExplorer` and `TableItem` render a planted package engine inside the catalog that serves it: its
  * dialect is its own, named at run time, so no dialect row of Studio's holds it. Kept apart from SchemaExplorer.test.tsx,

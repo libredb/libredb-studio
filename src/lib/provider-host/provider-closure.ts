@@ -1,5 +1,5 @@
 /**
- * The import closure of a provider package (docs/providers/CONTRACT.md, clause C-102): whether any import its lock
+ * The import closure of a provider package: whether any import its lock
  * entry records leaves the package's directory. Admission (`./admission`) asks it before it imports the package; the
  * lock command records the imports and never judges them, so there is one judge, Studio's read.
  *
@@ -17,7 +17,7 @@
  * Anything else is outside: an absolute path, a URL or another scheme, a subpath import (`#...`), and every bare
  * specifier, whether an `import` or a `require` names it and whatever `node_modules` folder the package holds. A
  * package of this contract is a bundle whose static imports are relative paths inside it or Node.js built-ins, so it
- * carries its drivers bundled into its own modules (C-114). A vendored `node_modules` folder does not keep a bare name
+ * carries its drivers bundled into its own modules. A vendored `node_modules` folder does not keep a bare name
  * inside: when the folder found first lacks the file, Node.js's CommonJS resolver, Bun's, and Bun's ES module resolver
  * move on to the next `node_modules` directory up, outside the package, so bare specifiers are refused and Studio keeps
  * no resolver of its own for packages. The kind of each import stays in the record, as what the scanner saw, and no
@@ -29,8 +29,8 @@
  * not serve, such as `node:sea`, passes this check and fails at the package's import under Bun as
  * `PROVIDER_LOAD_FAILED` with the loader's reason; Bun is not a runtime Studio's images or CLI run providers on.
  *
- * The limits: a computed `import()` or `require()` is not recorded, so not checked here (the lock command refuses
- * one, C-114); the `main` of a package.json, which a `require` of a directory reads, is not read. The check keeps a package from depending on modules outside its
+ * The limits: a computed `import()` or `require()` is not recorded, so not checked here (the lock command refuses one);
+ * the `main` of a package.json, which a `require` of a directory reads, is not read. The check keeps a package from depending on modules outside its
  * directory, Studio's own `node_modules` among them; it is not a sandbox, since an admitted package runs in Studio's
  * process.
  */

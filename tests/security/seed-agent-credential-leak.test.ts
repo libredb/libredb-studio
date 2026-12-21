@@ -5,9 +5,9 @@
  * The agent password is a marker the test looks for everywhere it could land. Each path is driven as a caller drives
  * it: the managed connection list a browser reads, `list_connections`, `inspect_schema` and `run_read_query` through
  * /api/mcp with a token minted at run time, the load's refusals of a seed file, the MCP open's refusal of an engine
- * read only under an agent credential, and the factory's refusal of an agent credential its engine does not take. The
- * Postgres open is stopped after it read its login, and the provider's own copy of the marker is the proof that it was
- * in play.
+ * read only under an agent credential. PostgreSQL is served from its provider package (#3177), over an implementation
+ * whose open is stopped after it read its login (`stoppedOpenImpl`), and the package's own copy of the marker is the
+ * proof that it was in play.
  *
  * The same holds for an engine a provider package serves: a planted package (tests/helpers/package-session-fixture.ts)
  * whose grant takes an agent user and password, read through the same paths, its two read-only sessions' opens the
@@ -36,36 +36,34 @@ const { GET: listManaged } = await import("@/app/api/connections/managed/route")
 const route = await import("@/app/api/mcp/route");
 const { getServerAuditBuffer } = await import("@/lib/audit");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
-const { acquireExecutionProfileProvider } = await import("@/lib/db/factory");
-const { PostgresProvider } = await import("@/lib/db/providers/sql/postgres");
 const { logger } = await import("@/lib/logger");
 const { assertAgentCredentialWhereRequired } = await import("@/lib/mcp/context");
 const { getManagedConnections, resetCache } = await import("@/lib/seed");
-const { projectSeedConnection } = await import("@/lib/seed/connection-filter");
+const { projectSeedFileConnection } = await import("@/lib/seed/connection-filter");
 const { resetPlaintextWarnings } = await import("@/lib/seed/credential-resolver");
 const { SeedConfigSchema } = await import("@/lib/seed/types");
 const { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } = await import("../helpers/mcp-fixtures");
 const { connectClient, routeServe } = await import("../helpers/mcp-harness");
 const { mintTestToken, useMcpChannel } = await import("../helpers/mcp-token");
-const { legacyRegisterTable } = await import("../helpers/legacy-register");
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
-const { admittedFor, admittedManifest, packageRow, plantedAgentCredential } = await import(
+const { admittedFor, admittedManifest, packageRow, plantedAgentCredential, withApiKeyPair } = await import(
   "../helpers/package-catalog"
 );
 const { admitSessionPackages, setHooks } = await import("../helpers/package-session-fixture");
 const { removeScratch, scratchDirectory } = await import("../helpers/provider-artifacts");
+const { servingCommittedPackageOver, servingCommittedPackagesBeside, stoppedOpenImpl } = await import(
+  "../helpers/committed-package-catalog"
+);
 const { mcpPackageLanguageRow, withMcpPackageLanguage } = await import("../helpers/agent-package-catalog");
 const { acmereadData } = await import("../helpers/declared-agent-language");
 const { PLANTED_TREE_MODEL } = await import("../helpers/package-engine-capabilities");
-const { languageDataSha256 } = await import("@/lib/db/language-digest");
+const { languageDataSha256 } = await import("@libredb/provider-sdk/digests");
 const { getOrCreateReadOnlyMetadataSession, getOrCreateReadOnlyStatementSession, clearProviderCache } = await import(
   "@/lib/db/factory"
 );
 const { servedEngineRecord } = await import("@/lib/db/server-catalog");
-
-const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 
 /** A planted package engine whose agent credential is a secret and whose fields take a user. */
 const PLANTED_FORM_ENGINE = "acmesecretuser";
@@ -76,6 +74,12 @@ const PLANTED_PAIR_ENGINE = "acmedefaultpair";
 /** A planted package engine that takes no agent credential: its manifest declares none and its row requires none. */
 const PLANTED_NO_AGENT_ENGINE = "acmenoagent";
 
+/**
+ * A planted package engine that takes the API key pair (`withApiKeyPair`) and signs in with it in preference to a user
+ * and password, so its agent credential is a pair the API key pair supersedes.
+ */
+const PLANTED_KEY_PAIR_ENGINE = "acmekeypairagent";
+
 /** The published default pair {@link PLANTED_PAIR_ENGINE} warns about, its password generated at run time. */
 const PLANTED_DEFAULT_PAIR = {
   kind: "pair",
@@ -85,9 +89,11 @@ const PLANTED_DEFAULT_PAIR = {
 } as const;
 
 /**
- * Installs Studio's catalog with {@link PLANTED_FORM_ENGINE} served, its register row granting the secret form, and
- * {@link PLANTED_PAIR_ENGINE} beside it, its register row granting the pair form, and {@link PLANTED_NO_AGENT_ENGINE},
- * whose manifest declares no agent credential and whose register row requires none.
+ * Installs Studio's catalog with PostgreSQL's committed provider package served, {@link PLANTED_FORM_ENGINE} beside it,
+ * its register row granting the secret form, and
+ * {@link PLANTED_PAIR_ENGINE} beside it, its register row granting the pair form, {@link PLANTED_NO_AGENT_ENGINE},
+ * whose manifest declares no agent credential and whose register row requires none, and
+ * {@link PLANTED_KEY_PAIR_ENGINE}, whose register row grants the pair form the API key pair supersedes.
  */
 function installSecretBesideUser(): void {
   const secret = { form: "secret", supersededBy: [] } as const;
@@ -95,7 +101,7 @@ function installSecretBesideUser(): void {
     `acme-${PLANTED_FORM_ENGINE}`,
     admittedManifest(PLANTED_FORM_ENGINE, (engine) => {
       engine.policy = { ...engine.policy, agentCredentialForm: "token" };
-      engine.connection.agentCredential = { ...secret };
+      engine.connection.agentCredential = { supersededBy: [...secret.supersededBy] };
     }),
   );
   const row = packageRow(pkg, PLANTED_FORM_ENGINE, { agentCredentialForm: "token", agentCredential: secret });
@@ -110,11 +116,33 @@ function installSecretBesideUser(): void {
   const pairRow = packageRow(pairPkg, PLANTED_PAIR_ENGINE, pair.row);
   const noAgentPkg = admittedFor(`acme-${PLANTED_NO_AGENT_ENGINE}`, admittedManifest(PLANTED_NO_AGENT_ENGINE));
   const noAgentRow = packageRow(noAgentPkg, PLANTED_NO_AGENT_ENGINE, { agentCredentialRequired: false });
+  const superseded = { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] } as const;
+  const keyPairPkg = admittedFor(
+    `acme-${PLANTED_KEY_PAIR_ENGINE}`,
+    admittedManifest(PLANTED_KEY_PAIR_ENGINE, (engine) => {
+      withApiKeyPair(engine);
+      engine.connection.agentCredential = { supersededBy: [...superseded.supersededBy] };
+    }),
+  );
+  const keyPairRow = packageRow(keyPairPkg, PLANTED_KEY_PAIR_ENGINE, { agentCredential: superseded });
   installServerCatalog(
-    composeServerCatalog(
-      [pkg, pairPkg, noAgentPkg],
-      [],
-      STUDIO_GRANT_REGISTER.withPackageRows([row, pairRow, noAgentRow]),
+    servingCommittedPackagesBeside(
+      [pkg, pairPkg, noAgentPkg, keyPairPkg],
+      [row, pairRow, noAgentRow, keyPairRow],
+      "provider-postgres",
+    ),
+  );
+}
+
+/** Installs the catalog serving PostgreSQL's package over an open that records its login and stops there. */
+async function installStoppedPostgres(): Promise<void> {
+  installServerCatalog(
+    await servingCommittedPackageOver(
+      "provider-postgres",
+      stoppedOpenImpl((ctx) => {
+        opened.push([ctx.connection.user, ctx.connection.password]);
+        return new Error("the test stopped the open here");
+      }),
     ),
   );
 }
@@ -187,14 +215,6 @@ beforeEach(() => {
   opened = [];
   sent = [];
   captureOutput();
-  spies.push(
-    spyOn(PostgresProvider.prototype, "connect").mockImplementation(async function (
-      this: InstanceType<typeof PostgresProvider>,
-    ) {
-      opened.push([this.config.user, this.config.password]);
-      throw new Error("the test stopped the open here");
-    }),
-  );
 });
 
 afterEach(async () => {
@@ -209,8 +229,9 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("a seed's agent secret", () => {
+describe("control 3.38: a seed's agent secret", () => {
   test("reaches the provider, and no managed list, MCP answer, log line or audit event", async () => {
+    await installStoppedPostgres();
     writeSeedFile(dir, [AGENT_SEED]);
 
     const listed = await getManagedConnections(["admin"]);
@@ -258,7 +279,7 @@ describe("a seed's agent secret", () => {
         user: MARKER,
       },
       { ...AGENT_SEED, managed: false },
-      { ...AGENT_SEED, type: "elasticsearch", apiKeyId: "${LEAK_TEST_KEY_ID}" },
+      { ...AGENT_SEED, type: PLANTED_KEY_PAIR_ENGINE, apiKeyId: "${LEAK_TEST_KEY_ID}" },
       { ...AGENT_SEED, type: PLANTED_FORM_ENGINE, agentUser: undefined, user: "owner" },
     ];
     for (const entry of refused) {
@@ -289,22 +310,24 @@ describe("a seed's agent secret", () => {
     expect(written.join("\n")).not.toContain(MARKER);
   });
 
-  test("is in no open refusal, of MCP or of the factory", async () => {
-    const projected = projectSeedConnection({ name: "warehouse", roles: ["admin"], ...AGENT_SEED, type: "postgres" }, [
-      "admin",
-    ]);
+  test("is in no open refusal of MCP", async () => {
+    await installStoppedPostgres();
+    // A provider package engine's entry: its type is not one of Studio's own type ids.
+    const projected = projectSeedFileConnection(
+      { name: "warehouse", roles: ["admin"], ...AGENT_SEED } as Parameters<typeof projectSeedFileConnection>[0],
+      ["admin"],
+    );
     await refusalOf(() =>
       assertAgentCredentialWhereRequired(
         { ...projected, agentUser: undefined, agentPassword: undefined, password: MARKER },
-        (type) => ({ agentCredentialRequired: type === "postgres" || agentCredentialRequired[type] }),
+        (type) => ({ agentCredentialRequired: type === "postgres" }),
       ),
     );
-    await refusalOf(() => acquireExecutionProfileProvider({ ...projected, agentUser: undefined }, "agent-read-only"));
-    await refusalOf(() =>
-      acquireExecutionProfileProvider({ ...projected, connectionString: "postgres://127.0.0.1/x" }, "agent-read-only"),
-    );
+    // The factory's refusals of an agent credential its engine does not take were legacy acquisitions, and left with
+    // PostgreSQL's legacy provider (#3177); a package engine's are its read-only sessions', held below ("is in no
+    // refusal of a package engine's read-only sessions").
 
-    expect(sent.filter((text) => text.startsWith("ExecutionProfileError"))).toHaveLength(3);
+    expect(sent.filter((text) => text.startsWith("ExecutionProfileError"))).toHaveLength(1);
     expect(opened).toEqual([]);
     expect(everythingSent()).not.toContain(MARKER);
     expect(written.join("\n")).not.toContain(MARKER);
@@ -325,7 +348,7 @@ const REFUSED_ENGINE = "acmeleakrefused";
 const UNFIELDED_ENGINE = "acmeleaknofield";
 const PAIR_FORM = plantedAgentCredential("pair");
 
-describe("a provider package engine's seed agent secret", () => {
+describe("control 3.38: a provider package engine's seed agent secret", () => {
   /** The scratch providers directories the cases admitted their packages from. */
   const directories: string[] = [];
   let marker = "";

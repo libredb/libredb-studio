@@ -1,7 +1,7 @@
 /**
  * The button a user presses: Test Connection on a connection the browser supplies inline that sets a field only the
  * operator's seed file may set (the read roots, `refuseReadRoots` in src/lib/seed/resolve-connection.ts, or a field
- * its engine declares with no dialog, docs/SECURITY.md control 3.48). The route resolves the connection with the real
+ * its engine declares with no dialog, docs/SECURITY_CONTROLS.md control 3.48). The route resolves the connection with the real
  * `resolveServedConnection`, which refuses it by name with 400, so nothing is opened. The session is mocked to an
  * administrator, and the factory is replaced so an open would show here.
  */
@@ -11,13 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as actualFactory from "@/lib/db/factory";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { createMockProvider } from "../../helpers/mock-provider";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { PACKAGE_STAND_IN } from "../../helpers/fake-package-provider";
 import {
   admittedFor,
   admittedManifest,
@@ -29,10 +27,10 @@ import {
   withHostPathFields,
 } from "../../helpers/package-catalog";
 
-/** Test Connection's one-shot open, answering a legacy record's provider built and not connected. */
+/** Test Connection's one-shot open, counting its calls and refusing by name, so nothing is dialled. */
 const mockOpenEngineOnce = mock(async (...args: unknown[]) => {
   void args;
-  return { form: "provider", provider: createMockProvider() };
+  throw new Error("Test Connection's open is stood in for here, so nothing is dialled.");
 });
 
 const realAuth = await import("@/lib/auth");
@@ -59,14 +57,14 @@ afterAll(() => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-describe("Test Connection refuses an inline connection that sets a seed-only field, before any provider is built", () => {
+describe("control 3.48: Test Connection refuses an inline connection that sets a seed-only field, before any provider is built", () => {
   /**
    * The stand-in's record, crafted to declare three fields for itself with no dialog, which only an operator's seed file
    * sets (`connection.operatorOnlyFields`, the list the resolve reads).
    */
   const OPERATOR_ONLY_FIELDS = ["acmePolicyNote", "acmeCertificatePath", "acmeKeyPath"] as const;
   const crafted = () =>
-    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), LEGACY_STAND_IN.type, (engine) => ({
+    withEngineRecord(servingCommittedPackages(PACKAGE_STAND_IN.directory), PACKAGE_STAND_IN.type, (engine) => ({
       ...engine,
       connection: Object.freeze({ ...engine.connection, operatorOnlyFields: Object.freeze([...OPERATOR_ONLY_FIELDS]) }),
     }));
@@ -76,8 +74,8 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
       const connection = {
         id: "inline-planted",
         name: "Planted",
-        type: LEGACY_STAND_IN.type,
-        host: "127.0.0.1",
+        type: PACKAGE_STAND_IN.type,
+        database: "/data/app.libredb",
         [field]: join(workDir, "c.pem"),
       };
       const response = await withCatalog(crafted(), () =>
@@ -95,7 +93,12 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
   }
 
   test("the same inline connection without the seed-only fields reaches the factory", async () => {
-    const connection = { id: "inline-planted", name: "Planted", type: LEGACY_STAND_IN.type, host: "127.0.0.1" };
+    const connection = {
+      id: "inline-planted",
+      name: "Planted",
+      type: PACKAGE_STAND_IN.type,
+      database: "/data/app.libredb",
+    };
     await withCatalog(crafted(), () =>
       testConnectionPost(
         createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,
@@ -105,14 +108,14 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
   });
 });
 
-describe("Test Connection refuses a provider package's engine's host path field on an inline connection", () => {
+describe("control 3.48: Test Connection refuses a provider package's engine's host path field on an inline connection", () => {
   test("an inline connection of a provider package's engine that sets a host path field is refused before any open", async () => {
     const pkg = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
     const other = admittedFor("acme-hostfiles-other", admittedManifest("acmehostother"));
     const catalog = composeServerCatalog(
       [pkg, other],
       [],
-      parseGrantRegister([packageRow(pkg, "acmehostgranted", hostPathGrants())], LEGACY_ENGINE_IDS),
+      parseGrantRegister([packageRow(pkg, "acmehostgranted", hostPathGrants())], []),
     );
     for (const field of PLANTED_HOST_PATH_FIELDS) {
       const connection = {

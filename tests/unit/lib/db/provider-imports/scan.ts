@@ -1,6 +1,6 @@
 /**
  * Reads the imports that cross the provider boundary, for the guard in `tests/unit/lib/db/provider-imports.test.ts`
- * and the census in `docs/PROVIDER_IMPORTS.md` (provider plugins program, FND-8).
+ * (provider plugins program, FND-8).
  *
  * Every function is pure over `{ path, text }` records and a set of listed paths, so a test can plant a tree.
  * Paths are repository-relative and joined with `/`, as `git ls-files` prints them, so every platform compares the
@@ -10,7 +10,7 @@
  * - The provider directory is `src/lib/db/providers/`, compared as a whole path segment, so
  *   `src/lib/db/providers-x/` and `src/lib/db/provider-files.ts` lie outside it.
  * - A core file is a source file under `src/`, `bin/`, `scripts/` or `vscode-extension/src/` outside the provider
- *   directory. Tests, e2e and workspace packages are not core.
+ *   directory. Tests and e2e are not core.
  *
  * Specifiers come from `ts.preProcessFile(text, true, true)`, the TypeScript compiler's public API for the imports of
  * a file: static imports, `import type` and inline `type` imports, `export ... from` and `export * from`, side-effect
@@ -34,15 +34,14 @@
  * module. A relative or `@/` specifier in a provider file that resolves to no listed file throws, naming it, because a
  * census that skipped it would be short by a module nobody could see.
  *
- * Between provider units, every provider file is parsed too. A unit is one provider's code, as the census of
- * `docs/PROVIDER_IMPORTS.md` defines it: a file two or more levels under the provider directory belongs to the unit
- * `<family>/<directory>`, and a flat file `<family>/<stem>.<ext>` to the unit named by the shortest directory name or
- * flat stem of its family that its stem equals or extends with `-`, so `sql/acme-rows.ts` belongs to `sql/acme`
- * beside `sql/acme.ts` or `sql/acme/`. A shared flat module no other name prefixes is a unit of its own. The rule
- * tells a companion from a unit by the name alone, so a flat `sql/acme-plus.ts` beside `sql/acme.ts` reads as the
- * companion of `sql/acme` even where it is an engine of its own; the tree holds no such pair, and a directory
- * `sql/acme-plus/` is always a unit of its own. A specifier of a provider file that resolves to no listed file throws,
- * naming it, as it does outward.
+ * Between provider units, every provider file is parsed too. A unit is one provider's code: a file two or more levels
+ * under the provider directory belongs to the unit `<family>/<directory>`, and a flat file `<family>/<stem>.<ext>` to
+ * the unit named by the shortest directory name or flat stem of its family that its stem equals or extends with `-`, so
+ * `sql/acme-rows.ts` belongs to `sql/acme` beside `sql/acme.ts` or `sql/acme/`. A shared flat module no other name
+ * prefixes is a unit of its own. The rule tells a companion from a unit by the name alone, so a flat `sql/acme-plus.ts`
+ * beside `sql/acme.ts` reads as the companion of `sql/acme` even where it is an engine of its own; the tree holds no
+ * such pair, and a directory `sql/acme-plus/` is always a unit of its own. A specifier of a provider file that resolves
+ * to no listed file throws, naming it, as it does outward.
  *
  * The value-import closure of a module is what loading it loads: its value specifiers, read from the syntax tree, and
  * theirs in turn. An `import type` or `export type` declaration, and one whose every named binding is a `type` binding,
@@ -51,7 +50,7 @@
  * is not source, such as a JSON module. A specifier that resolves to no listed file throws, naming the importer.
  */
 import { posix } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 export interface SourceText {
   readonly path: string;

@@ -12,10 +12,10 @@
  * - `planNote`: a free text box, identity, not granted, so Studio stores it, and the dialog masks it, as secret, and
  *   the provider cache key frames it as secret although its declaration states the key does not.
  */
-import type { RegisterGrants } from "@libredb/grant-register";
+import type { RegisterGrants } from "@/lib/grant-register";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { type EditableEngine, withDeclaredFields } from "./package-catalog";
-import { plantedClientCatalog } from "./planted-client-catalog";
+import { plantedClientCatalog, publishedPlantedClientCatalog } from "./planted-client-catalog";
 
 /** The planted engine's id. */
 export const DECLARING_ENGINE = "acmedeclared";
@@ -46,7 +46,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       cacheKey: true,
       label: "Tenant phrase",
       dialog: {
-        control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
+        control: { kind: "text", typing: "verbatim", monospace: true },
         save: "nonEmpty",
         icon: "key",
       },
@@ -56,7 +56,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       class: "public",
       cacheKey: false,
       label: "Route map",
-      dialog: { control: { kind: "textarea", rows: 7 }, save: "nonEmpty", icon: null },
+      dialog: { control: { kind: "textarea", rows: 7 }, save: "nonEmpty" },
     },
     {
       name: "viewNote",
@@ -64,9 +64,8 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       cacheKey: false,
       label: "View note",
       dialog: {
-        control: { kind: "text", typing: "free", monospace: false, numeric: false },
+        control: { kind: "text", typing: "free" },
         save: "trimmed",
-        icon: null,
       },
     },
     {
@@ -75,19 +74,18 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       cacheKey: false,
       label: "Plan note",
       dialog: {
-        control: { kind: "text", typing: "free", monospace: false, numeric: false },
+        control: { kind: "text", typing: "free" },
         save: "typed",
-        icon: null,
       },
     },
   ])(engine);
-  const dialog = engine.connection.dialog as Record<string, unknown[]>;
+  const dialog = engine.connection.dialog as Partial<Record<string, unknown[]>> | undefined;
   engine.connection.dialog = {
     ...dialog,
-    hints: [...dialog.hints, { field: "routeMap", text: "One route per line." }],
-    placeholders: [...dialog.placeholders, { field: "viewNote", text: "a note for this view" }],
+    hints: [...(dialog?.hints ?? []), { field: "routeMap", text: "One route per line." }],
+    placeholders: [...(dialog?.placeholders ?? []), { field: "viewNote", text: "a note for this view" }],
     options: [
-      ...dialog.options,
+      ...(dialog?.options ?? []),
       {
         field: "tenantRegion",
         choices: [
@@ -96,12 +94,12 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
         ],
       },
     ],
-    shownWhen: [...dialog.shownWhen, { field: "routeMap", when: { field: "tenantRegion", equals: "eu" } }],
-    absentValues: [...dialog.absentValues, { field: "tenantRegion", value: "eu" }],
+    shownWhen: [...(dialog?.shownWhen ?? []), { field: "routeMap", when: { field: "tenantRegion", equals: "eu" } }],
+    absentValues: [...(dialog?.absentValues ?? []), { field: "tenantRegion", value: "eu" }],
   };
   engine.connection.fieldRules = [
-    ...(engine.connection.fieldRules as unknown[]),
-    { field: "tenantPhrase", required: PHRASE_REQUIRED, format: null, charRange: null, check: null },
+    ...((engine.connection.fieldRules ?? []) as unknown[]),
+    { field: "tenantPhrase", required: PHRASE_REQUIRED },
   ];
 }
 
@@ -117,6 +115,20 @@ export const DECLARED_FIELD_GRANTS: Partial<RegisterGrants> = {
 /** The browser's copy of a client catalog serving the bundled engines and the planted engine, its row granted. */
 export function declaredFieldsCatalog(): ClientCatalog {
   return plantedClientCatalog(
+    [DECLARING_ENGINE],
+    [],
+    { [DECLARING_ENGINE]: withPlantedDeclaredFields },
+    {},
+    { [DECLARING_ENGINE]: DECLARED_FIELD_GRANTS },
+  ).client;
+}
+
+/**
+ * {@link declaredFieldsCatalog} over the published catalog: the planted engine beside the bundled engines and every
+ * package the distribution lists, such as PostgreSQL's, for a case that switches the form to a package's engine.
+ */
+export function publishedDeclaredFieldsCatalog(): ClientCatalog {
+  return publishedPlantedClientCatalog(
     [DECLARING_ENGINE],
     [],
     { [DECLARING_ENGINE]: withPlantedDeclaredFields },

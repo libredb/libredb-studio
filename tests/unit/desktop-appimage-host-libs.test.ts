@@ -12,7 +12,7 @@
  * there with "libwayland-server.so.0: cannot open shared object file", because only WebKitGTK pulls
  * libwayland-server onto a host, while Mesa's EGL package depends on libwayland-client.
  *
- * Asserted as text, as `tests/unit/packaging-duckdb-native.test.ts` does, because a real
+ * Asserted as text, as `tests/unit/packaging-native-addons.test.ts` does, because a real
  * AppImage build is out of reach in a unit test; the runtime proof is the smoke step itself, which
  * the Flatpak Smoke workflow runs on every change to the script.
  */

@@ -96,12 +96,12 @@ let capturedSourceViewProps: Record<string, unknown> = {};
 /** The ACTIVE Source tab's source state, once per viewer render, keyed by its address. */
 const sourceViewStates: Array<{ path: unknown; document: unknown; failure: unknown; readAtToken: unknown }> = [];
 mock.module("@/components/object-source", () => {
-  /* eslint-disable @typescript-eslint/no-require-imports */
+  /* oxlint-disable typescript/no-require-imports */
   const React = require("react");
   const { ObjectSourceView } = require("@/components/object-source/ObjectSourceView");
   const applier = require("@/components/object-source/source-applier");
   const reader = require("@/components/object-source/source-reader");
-  /* eslint-enable @typescript-eslint/no-require-imports */
+  /* oxlint-enable typescript/no-require-imports */
   return {
     ...applier,
     ...reader,
@@ -176,6 +176,7 @@ const pgConn = { id: "c1", type: "postgres" as const, name: "TestPG", host: "loc
 const connectionManagerAnswer = {
   connections: [pgConn],
   servedSeeds: { loaded: true, seeds: [] },
+  ownConnections: { state: "pending" },
   /*
    * Typed nullable and RESET in `beforeEach`, because one test deletes the active connection
    * out from under an open Source tab. The object identity has to stay the same across renders
@@ -215,12 +216,10 @@ const queryExecutionAnswer = {
   executeQuery: mockExecuteQuery,
   cancelQuery: () => {},
   forceExecuteQuery: () => {},
+  proceedSafetyCheck: () => {},
   executeHandedOverStatement: mockExecuteHandedOverStatement,
   safetyCheckQuery: null,
   setSafetyCheckQuery: () => {},
-  unlimitedWarningOpen: false,
-  setUnlimitedWarningOpen: () => {},
-  handleUnlimitedQuery: () => {},
   handleLoadMore: () => {},
 };
 
@@ -257,6 +256,10 @@ const storageSyncAnswer = {
   isReady: true,
   lastSyncedAt: null,
   syncError: null,
+  hold: null,
+  refusedKeys: [],
+  checkHold: async () => {},
+  flush: async () => ({ ok: true }),
 };
 mock.module("@/hooks/use-storage-sync", () => ({ useStorageSync: () => storageSyncAnswer }));
 
@@ -347,7 +350,7 @@ mock.module("@/components/QueryEditor", () => {
 // ladder is one of the four things this file exists to check, and a stubbed tab bar draws no
 // icon at all: the mutation that removes the Source arm would then kill nothing.
 mock.module("@/components/studio/index", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const { StudioTabBar } = require("@/components/studio/StudioTabBar");
   return {
     StudioMobileHeader: (props: Record<string, unknown>) => {
@@ -382,7 +385,7 @@ const { SOURCE_BILLED_COMPUTE_HOLD } = await import("@/components/object-source/
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 import { mockToastError } from "../../helpers/mock-sonner";
 import type { DatabaseObject } from "@/lib/db/types";
@@ -937,6 +940,19 @@ describe("no statement runs while the tab on screen is a definition", () => {
     expect(screen.queryByTestId("query-editor")).toBeNull();
   });
 
+  test("a migration opened from Schema Diff adds one active query tab and runs nothing (#3592)", async () => {
+    // From a Source tab too: the migration gets a tab of its own, so the definition on screen is not written over.
+    render(<Studio />);
+    await openSourceTab();
+    fire(capturedBottomPanelProps, "onOpenMigrationInEditor", "DROP TABLE app.orders;");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("DROP TABLE app.orders;"),
+    );
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+  });
+
   test("the agent rail's Apply and Run write into a query tab and never into a Source tab", async () => {
     /*
      * The rail is the one entry point in this class that both WRITES and EXECUTES: `onRunStatement`
@@ -1183,7 +1199,7 @@ describe("a key activated in the key browser on an engine whose package writes i
   test("asks the shell's route for the key's text and the tree's, the first saying the path names one key", async () => {
     const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
       .dialect;
-    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
       engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
     });
     capabilitiesOverride = { objectKinds: KINDS, keyScan: ETCD_SCAN };
@@ -1197,6 +1213,84 @@ describe("a key activated in the key browser on an engine whose package writes i
       { form: "table", path: ["cache:*"], namesKey: undefined },
     ]);
     expect(Object.hasOwn(requestBodies[1] ?? {}, "namesKey")).toBe(false);
+  });
+});
+
+describe("a row action on an engine whose package writes its requests", () => {
+  test("a package engine's row action from the tree posts its request and opens the text the server wrote", async () => {
+    /*
+     * The connection's engine is given the dialect row of a planted package engine that names request functions, so
+     * the tab manager asks this shell's route for the row action's request; the route's answer is held until handed.
+     */
+    const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
+      .dialect;
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
+    });
+    capabilitiesOverride = {
+      objectKinds: KINDS,
+      rowActions: [{ id: "inspect", label: "Inspect", kinds: ["sequence"] }],
+    };
+    buildMetadata();
+    mockToastError.mockClear();
+    render(<Studio />, { catalog });
+    const sequence: DatabaseObject = { path: ["app", "order_seq"], name: "order_seq", kind: "sequence" };
+    const text = `inspect ${crypto.randomUUID()}`;
+
+    act(() => sidebarActions().onRowAction?.(sequence, "inspect"));
+    await waitFor(() => expect(requestBodies).toHaveLength(1));
+    const [body] = requestBodies;
+    expect({ form: body?.form, path: body?.path, action: body?.action, kind: body?.kind }).toEqual({
+      form: "rowAction",
+      path: ["app", "order_seq"],
+      action: "inspect",
+      kind: "sequence",
+    });
+    expect(["columns", "namesKey", "readRanges", "readOnly"].filter((key) => Object.hasOwn(body ?? {}, key))).toEqual(
+      [],
+    );
+    expect(tabNames()).toEqual(["Query 1"]);
+
+    await act(async () => {
+      releaseRequest?.(text);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(tabNames()).toEqual(["Query 1", "Inspect: order_seq"]));
+    await waitFor(() => expect(mockExecuteQuery).toHaveBeenCalled());
+    expect((mockExecuteQuery.mock.calls[0] as unknown[])[0]).toBe(text);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+});
+
+describe("a tree click on an engine whose package writes its requests", () => {
+  test("posts the click's request to the shell's route and runs the text the server wrote in a new tab", async () => {
+    const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
+      .dialect;
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
+    });
+    capabilitiesOverride = { objectKinds: KINDS };
+    buildMetadata();
+    mockToastError.mockClear();
+    render(<Studio />, { catalog });
+    const text = `walk ${crypto.randomUUID()}`;
+
+    act(() => activate(TABLE));
+    await waitFor(() => expect(requestBodies).toHaveLength(1));
+    expect({ form: requestBodies[0]?.form, path: requestBodies[0]?.path }).toEqual({
+      form: "table",
+      path: ["app", "orders"],
+    });
+    expect(tabNames()).toEqual(["Query 1"]);
+
+    await act(async () => {
+      releaseRequest?.(text);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(tabNames()).toHaveLength(2));
+    await waitFor(() => expect(mockExecuteQuery).toHaveBeenCalled());
+    expect((mockExecuteQuery.mock.calls[0] as unknown[])[0]).toBe(text);
+    expect(mockToastError).not.toHaveBeenCalled();
   });
 });
 
@@ -1818,6 +1912,34 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
     await waitFor(() => expect(tabNames()).toEqual(["Query 1", "Source: app.order_total(integer)", "Query 3"]));
   });
 
+  test("opening a migration from Schema Diff is refused in the same window, and opens once the answer is on screen", async () => {
+    applyAnswer = { status: 200, body: CONFLICT };
+    await confirmAndHold();
+    const openMigration = () =>
+      act(() => {
+        (capturedBottomPanelProps.onOpenMigrationInEditor as (sql: string) => void)("DROP TABLE app.orders;");
+      });
+
+    openMigration();
+
+    expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)"]);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+    expect(mockToast).toHaveBeenCalledWith({
+      title: "Waiting for the apply to answer",
+      description:
+        "Opening a tab would close this dialog before the apply reports. Try again once you have read the answer.",
+    });
+
+    await act(async () => {
+      releaseApply?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-conflict")).toBeTruthy());
+
+    openMigration();
+    await waitFor(() => expect(tabNames()).toEqual(["Query 1", "Source: app.order_total(integer)", "Query 3"]));
+  });
+
   /** A table opened from the palette, addressed the way the palette addresses it (#789). */
   function openTableFromPalette(): void {
     act(() => {
@@ -1940,7 +2062,7 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
      */
     const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
       .dialect;
-    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
       engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
     });
     sourceAnswer = { status: 200, body: EDITABLE_DOCUMENT };
@@ -1964,6 +2086,56 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
 
     await act(async () => {
       releaseRequest?.("walk orders");
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "The request was answered while an object apply was in flight, so no tab was opened.",
+      ),
+    );
+    expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)"]);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+  });
+
+  test("a row action's request answered after the apply began opens no tab, and says why", async () => {
+    /*
+     * The deferred door of a row action: on an engine whose provider package writes its requests, the row menu's
+     * action asks this shell's route for the text, and its answer can land after an apply began.
+     */
+    const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
+      .dialect;
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
+    });
+    capabilitiesOverride = {
+      objectKinds: KINDS,
+      rowActions: [{ id: "inspect", label: "Inspect", kinds: ["sequence"] }],
+    };
+    buildMetadata();
+    sourceAnswer = { status: 200, body: EDITABLE_DOCUMENT };
+    applyAnswer = { status: 200, body: CONFLICT };
+    applyHangs = true;
+    mockToastError.mockClear();
+    render(<Studio />, { catalog });
+
+    act(() =>
+      sidebarActions().onRowAction?.({ path: ["app", "order_seq"], name: "order_seq", kind: "sequence" }, "inspect"),
+    );
+    await waitFor(() => expect(releaseRequest).toBeDefined());
+
+    await openFunctionTab();
+    await click("object-source-edit");
+    await waitFor(() => expect(screen.getByTestId("object-source-preview")).toBeTruthy());
+    await click("object-source-preview");
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-confirm")).toBeTruthy());
+    await click("object-source-apply-confirm");
+    await waitFor(() =>
+      expect(screen.getByTestId("object-source-apply-dialog").textContent).toContain("Applying this definition"),
+    );
+
+    await act(async () => {
+      releaseRequest?.("inspect order_seq");
       await Promise.resolve();
     });
     await waitFor(() =>

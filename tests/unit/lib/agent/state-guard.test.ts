@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { AgentStateError, assertPersistableState } from "@/lib/agent/state-guard";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
-import * as connectionSecrets from "@/lib/storage/connection-secrets";
+import * as secretFields from "@/lib/storage/secret-fields";
 import { type FieldClass, SECRET_FIELD_MAPS } from "@/lib/storage/connection-secrets";
 
 function captureRefusal(value: unknown, label?: string): AgentStateError {
@@ -198,11 +199,9 @@ describe("assertPersistableState — CLASS_INSTANCE", () => {
    * platform classes with the two in-repo run-state classes a run loop could
    * plausibly be tempted to persist.
    *
-   * The real `pg` Pool and PostgreSQLProvider are deliberately NOT imported
-   * here: `mock.module` is process-wide and two unit suites already mock `pg`
-   * (the coverage-isolation rule in CLAUDE.md), so importing the driver into
-   * this file would make it load-order dependent. Locally declared classes
-   * carrying those names are the same input to a prototype check.
+   * Locally declared classes carrying the names of the `pg` Pool and a
+   * provider class stand in for the real ones: a prototype check reads only
+   * the prototype, so loading a driver would add nothing.
    */
   class Pool {
     readonly totalCount = 0;
@@ -350,8 +349,6 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
         "privateKey",
         "privateKeyPassphrase",
         "passphrase",
-        "apiKeyId",
-        "apiKeySecret",
       ]),
     );
   });
@@ -359,7 +356,7 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
   test("every classification map the storage module exports is registered in SECRET_FIELD_MAPS", () => {
     // The pin above fails when a map is REMOVED from the aggregate. This is the
     // other direction, which is the one that actually loses coverage silently: a
-    // FOURTH classification map added to connection-secrets.ts and wired into the
+    // FOURTH classification map added to secret-fields.ts and wired into the
     // encrypt/decrypt walk, but never registered in `SECRET_FIELD_MAPS`, leaves
     // the storage layer encrypting a field this guard would happily persist. The
     // aggregate is a hand-maintained array with no type-level guarantee (the
@@ -376,7 +373,7 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
       );
     };
 
-    const exported = Object.entries(connectionSecrets).filter(([, value]) => isClassificationMap(value));
+    const exported = Object.entries(secretFields).filter(([, value]) => isClassificationMap(value));
     expect(exported.length).toBeGreaterThan(0);
 
     const registered = new Set<unknown>(SECRET_FIELD_MAPS);
@@ -393,6 +390,16 @@ describe("assertPersistableState — CREDENTIAL_KEY", () => {
       expect(error.path).toBe(`run.connection.${field}`);
     }
   });
+
+  // Elasticsearch's API key pair (#3309): refused by the credential stems its names spell, whichever classification
+  // map, core's or its engine's declared fields, stores the pair as secret.
+  test.each(["apiKeyId", "apiKeySecret"])(
+    "refuses a run state holding %p by its name, whatever classifies it",
+    (key) => {
+      const error = captureRefusal({ connection: { [key]: randomUUID() } }, "run");
+      expect([error.reasonCode, error.path]).toEqual(["CREDENTIAL_KEY", `run.connection.${key}`]);
+    },
+  );
 
   test("refuses the LLM provider key, the credential the agent path itself holds", () => {
     expect(captureRefusal({ apiKey: "sk-live-000" }).reasonCode).toBe("CREDENTIAL_KEY");
@@ -476,7 +483,7 @@ describe("assertPersistableState — RAW_RESULT_SET", () => {
     expect(error.path).toBe("run.artifact.rows");
   });
 
-  test.each(["rows", "explainPlan", "allRows", "Rows"])("refuses the result-payload field %p", (key) => {
+  test.each(["rows", "explainPlan", "jsonTexts", "allRows", "Rows"])("refuses the result-payload field %p", (key) => {
     expect(captureRefusal({ [key]: [] }).reasonCode).toBe("RAW_RESULT_SET");
   });
 

@@ -4,6 +4,7 @@ import { sessionRequiredBody } from "@/lib/api/session-ended";
 import { customConnectionsAllowed } from "@/lib/config/custom-connections";
 import { governanceEnabled } from "@/lib/governance/config";
 import { runtimeSetting } from "@/lib/governance/settings";
+import { ownConnectionsAvailability } from "@/lib/own-connections/availability";
 
 /**
  * What Studio captures when the control plane set no valid `queryLog.statementCapture`: the default
@@ -31,6 +32,10 @@ export const dynamic = "force-dynamic";
  * the editor can tell a user that statements are recorded in full. Without governance both fields are absent and the
  * answer is the one it always was.
  *
+ * Both answers carry `ownConnections`, whether Agent, Plan and MCP may use a connection the user keeps in
+ * Studio's server storage and every condition that keeps them off (`ownConnectionsAvailability`, #3632), so
+ * the connection dialog, the agent rail and the MCP settings page can name what the operator would change.
+ *
  * The answer only decides what the editor offers. The rule itself is enforced in
  * `resolveServedConnection`, on every route that builds a provider, whatever a client believes.
  */
@@ -40,7 +45,8 @@ export async function GET() {
     return NextResponse.json(sessionRequiredBody("Authentication required"), { status: 401 });
   }
   const customConnections = customConnectionsAllowed();
-  if (!governanceEnabled()) return NextResponse.json({ customConnections });
+  const ownConnections = ownConnectionsAvailability();
+  if (!governanceEnabled()) return NextResponse.json({ customConnections, ownConnections });
   const statementCapture = runtimeSetting("queryLog.statementCapture") ?? DEFAULT_STATEMENT_CAPTURE;
-  return NextResponse.json({ customConnections, governance: true, statementCapture });
+  return NextResponse.json({ customConnections, governance: true, statementCapture, ownConnections });
 }

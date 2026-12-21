@@ -1,7 +1,7 @@
 /**
  * Threat: a provider package's engine whose grant opens a local file is handed a connection that names one of Studio's
- * own storage files or a path in a providers directory, and opens it as a database (docs/providers/CONTRACT.md,
- * clauses C-109 and M-53). Core admits the file before the package's `open` is called, exactly as it admits a legacy
+ * own storage files or a path in a providers directory, and opens it as a database.
+ * Core admits the file before the package's `open` is called, exactly as it admits a legacy
  * engine's, in `packageOpenContext` (src/lib/provider-host/open-context.ts), and hands the package only the admitted
  * file as `admittedFile`.
  *
@@ -28,7 +28,7 @@ import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:te
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import type { ProviderImpl } from "@libredb/provider-sdk/calls";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -194,7 +194,7 @@ function doorCalls(files: readonly string[]): Record<string, string[]> {
   return calls;
 }
 
-describe("the local file of a provider package's engine", () => {
+describe("control 3.45: the local file of a provider package's engine", () => {
   // The census parses every source file under src and vscode-extension/src: about 1.2 s idle, and it timed out at
   // 5,128 ms on CI beside a 4-job shard (run 46575612213), so it states 60 s, about twelve times that.
   test("only the one open function's package arm builds a package's open context, and only the contract session calls a package's open", () => {

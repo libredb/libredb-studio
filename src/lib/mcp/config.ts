@@ -36,9 +36,7 @@ const SIGN_IN_MODE_HOLD_PROBLEM = `NEXT_PUBLIC_AUTH_PROVIDER is not local or oid
 const URL_FIX = "set it to the address clients use, such as https://studio.example.com/api/mcp";
 
 export type McpSwitchReading =
-  | { readonly state: "on" }
-  | { readonly state: "off" }
-  | { readonly state: "invalid"; readonly raw: string };
+  { readonly state: "on" } | { readonly state: "off" } | { readonly state: "invalid"; readonly raw: string };
 
 export type McpSetting<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problem: string };
 
@@ -58,7 +56,7 @@ export class McpConfigError extends Error {
 
 /**
  * Whether governance mode holds MCP off (docs/GOVERNANCE.md). This version does not run MCP under
- * governance: a token carries no identity provider subject to resolve its owner's grants by. So with
+ * governance: nothing resolves a token owner's grants yet. So with
  * GOVERNANCE_SOURCE set the switch answers off, the endpoint answers 404 and no token is minted,
  * also where the boot preflight that refuses LIBREDB_MCP_ENABLED was bypassed. The switch and the
  * governance status both ask this one predicate, so the release that runs MCP under governance

@@ -2,13 +2,11 @@
 
 A Tauri v2 window around the standalone LibreDB Studio server. The shell adds no
 features: it starts the same `node server.js` payload every other channel ships,
-waits for it to become healthy, logs the local user in and shows the app. Issue
-[#232](https://github.com/libredb/libredb-studio/issues/232); the design it
-implements is [`docs/DESKTOP_WRAPPER_SPIKE.md`](../docs/DESKTOP_WRAPPER_SPIKE.md)
-(issue #115).
+waits for it to become healthy, logs the local user in and shows the app.
+Installing it is [docs/DISTRIBUTION.md, "Desktop app (AppImage, Debian package, FlatPark)"](../docs/DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark).
 
-The desktop build is what makes the AppImage and the Flathub listing possible -
-Flathub rejects headless server applications.
+It ships for Linux only.
+A macOS `.dmg` with a brew cask, Windows code signing, a Microsoft Store MSIX and the Tauri updater all need paid signing identities and are not built.
 
 ## Layout
 
@@ -36,9 +34,7 @@ desktop/
    `node server.js` from the bundled payload with `STORAGE_PROVIDER=sqlite` and
    `STORAGE_SQLITE_PATH` inside the per-user data directory
    (`$XDG_DATA_HOME/org.libredb.Studio` on Linux, `~/.var/app/org.libredb.Studio/data/...`
-   inside Flatpak), `SEED_ASSETS_DIR` at the payload's `seed-assets` directory, which holds
-   the built-in samples' assets ([DISTRIBUTION.md](../docs/DISTRIBUTION.md#built-in-sample-assets)),
-   and `LIBREDB_BUNDLED_PROVIDERS_DIR` at the payload's `providers` directory
+   inside Flatpak), and `LIBREDB_BUNDLED_PROVIDERS_DIR` at the payload's `providers` directory
    ([DISTRIBUTION.md](../docs/DISTRIBUTION.md#bundled-providers-directory)).
    A `LIBREDB_BUNDLED_PROVIDERS_DIR` the shell inherits, the empty one included, is refused
    before any of this: the splash shows the one sentence naming it and no server starts.
@@ -148,7 +144,8 @@ cd desktop/src-tauri && cargo test
   `tauri.conf.json`, `NODE_BIN` in the build script and `NODE_BIN` in
   `src/layout.rs` all have to agree; `layout.rs` still probes the old name so an
   AppDir built before the rename keeps working.
-- **Flatpak / Flathub:** [`packaging/flatpak/`](../packaging/flatpak/) repacks
-  that AppImage. See its README for the local build and the submission steps.
+- **Flatpak:** [`packaging/flatpak/`](../packaging/flatpak/) repacks
+  that AppImage; Flathub declined the submission, so the manifest is dormant.
+  See its README for the local build.
 - **FlatPark:** [`packaging/flatpark/`](../packaging/flatpark/) pins the GUI .deb
   as Flatpak extra-data instead, because FlatPark does not accept AppImages.

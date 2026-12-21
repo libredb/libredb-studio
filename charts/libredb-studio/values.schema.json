@@ -42,6 +42,11 @@
       "minimum": 1,
       "description": "Number of replicas"
     },
+    "maxOldSpaceSizeMiB": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "V8's old-space limit in MiB (--max-old-space-size), set with resources.limits.memory from docs/HELM_CHART.md, \"15. Heap limit\""
+    },
     "image": {
       "type": "object",
       "properties": {
@@ -211,6 +216,10 @@
           "type": "string",
           "description": "OIDC issuer URL"
         },
+        "oidcPublicUrl": {
+          "type": "string",
+          "description": "OIDC_PUBLIC_URL: the browser-facing http(s) URL with config.basePath as its path and no credentials, query or fragment; empty writes nothing and the origin comes from the request"
+        },
         "oidcScope": {
           "type": "string",
           "description": "OIDC scopes"
@@ -252,6 +261,11 @@
           "type": ["boolean", "null"],
           "description": "ALLOW_CUSTOM_CONNECTIONS: null (default) writes nothing and the app keeps custom connections on, false switches them off so only seed connections open, true writes true; governance refuses true"
         },
+        "aiOnUserConnections": {
+          "type": "boolean",
+          "default": false,
+          "description": "LIBREDB_AI_ON_USER_CONNECTIONS: false (default) writes nothing and the app keeps it off, true lets Agent, Plan and MCP use a connection a user keeps in server storage, each user reaching only their own"
+        },
         "seedLiteralValues": {
           "type": "boolean",
           "default": false,
@@ -291,7 +305,7 @@
         },
         "allowedEngines": {
           "type": "string",
-          "description": "GOVERNANCE_ALLOWED_ENGINES (comma-separated engine type ids): empty (default) writes nothing and the app keeps its default list"
+          "description": "GOVERNANCE_ALLOWED_ENGINES (comma-separated engine type ids): the engines Studio admits from the governance source; required when governance.enabled=true"
         }
       }
     },
@@ -328,6 +342,66 @@
           "minimum": 1,
           "maximum": 365,
           "description": "Days a minted MCP token stays valid"
+        }
+      }
+    },
+    "providers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Install the provider set into an emptyDir from an init container before the server starts; false (default) renders nothing of this block"
+            },
+            "set": {
+              "type": "object",
+              "description": "The provider set, a libredb.provider-set/1 document; the render fails when enabled and it names no package"
+            },
+            "grants": {
+              "type": "array",
+              "items": { "type": "object" },
+              "description": "The operator's grant rows, passed to the installer as --grants; empty grants nothing"
+            },
+            "sizeLimit": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Size limit of the emptyDir the set is installed into"
+            },
+            "resources": {
+              "type": "object",
+              "description": "The install-providers init container's resources"
+            }
+          }
+        },
+        "screen": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Install provider packages from the admin screen: LIBREDB_PROVIDER_INSTALL=store, the set kept in the server store and installed into an emptyDir at every boot; false (default) renders nothing of this block"
+            },
+            "directory": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sizeLimit": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(Ki|Mi|Gi|Ti)$",
+                  "description": "Size limit of the emptyDir the boot installs the provider set into, such as 256Mi"
+                }
+              }
+            },
+            "grants": {
+              "type": "array",
+              "items": { "type": "object" },
+              "description": "The operator's grant rows, mounted as LIBREDB_PROVIDER_GRANTS_FILE; empty grants nothing"
+            }
+          }
         }
       }
     },

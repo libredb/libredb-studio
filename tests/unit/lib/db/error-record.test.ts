@@ -3,7 +3,7 @@
  * may have reached the database. Held by seeded property tests where a property is over generated values.
  *
  * The generator is mulberry32 with fixed seeds, written here rather than taken from a property-testing library, as in
- * packages/provider-sdk/tests/values/codec.test.ts. Every assertion message names the seed and the case, so a failure
+ * libredb-studio-plugins/sdk/tests/values/codec.test.ts. Every assertion message names the seed and the case, so a failure
  * can be replayed by running that seed alone. Every marker and credential is generated at run time, so no source line
  * holds one.
  */
@@ -12,22 +12,21 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import {
   ERROR_KINDS,
   type ErrorKind,
-  EXECUTE_OUTCOMES,
+  isStatementPosition,
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
+  PROVIDER_ERROR_POSITION_KEY,
   PROVIDER_PROFILE_DENY_CODES,
   providerError,
-  SESSION_STATES,
 } from "@libredb/provider-sdk/errors";
 import {
   EXECUTION_PROFILE_DENY_CODES,
-  ErrorRecordError,
   type ErrorRecord,
   errorCode,
   errorKind,
   errorOutcome,
   packageErrorKind,
-  readErrorRecord,
+  packageErrorPosition,
 } from "@/lib/db/error-record";
 import * as errorsModule from "@/lib/db/errors";
 import {
@@ -64,7 +63,6 @@ import {
   TransactionLostError,
   UnknownProviderError,
 } from "@/lib/db/errors";
-import { TransportError } from "@/lib/db/http/node-transport";
 import { errorRecord, isStudioRefusal, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 
@@ -86,17 +84,12 @@ const int = (random: () => number, below: number) => Math.floor(random() * below
 const pick = <T>(random: () => number, values: readonly T[]): T => values[int(random, values.length)];
 
 const UPPER_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const ENGINE_CODE_CHARS = `${UPPER_DIGITS}abcdefghijklmnopqrstuvwxyz_.:-`;
 
-/** A SQLSTATE as `mapDatabaseError` keeps one: five digits or upper-case letters, with a digit. */
+/** A SQLSTATE: five digits or upper-case letters, with a digit. */
 function generatedSqlState(random: () => number): string {
   const chars = Array.from({ length: 5 }, () => pick(random, [...UPPER_DIGITS]));
   chars[int(random, 5)] = String(int(random, 10));
   return chars.join("");
-}
-
-function generatedEngineCode(random: () => number): string {
-  return Array.from({ length: 1 + int(random, 64) }, () => pick(random, [...ENGINE_CODE_CHARS])).join("");
 }
 
 /** A text of the error, generated, with no form of the scrub's credential. */
@@ -186,16 +179,6 @@ async function throughConnect(error: unknown): Promise<unknown> {
   return connectPhase(() => Promise.reject(error)).catch((raised: unknown) => raised);
 }
 
-function refusal(value: unknown): ErrorRecordError {
-  try {
-    readErrorRecord(value);
-  } catch (error) {
-    if (error instanceof ErrorRecordError) return error;
-    throw error;
-  }
-  throw new Error("readErrorRecord accepted the value");
-}
-
 describe("kinds", () => {
   test.each(CLASSES.map(([Class, kind, make]) => [Class.name, kind, make] as const))(
     "each error class answers its own kind: %s is %s",
@@ -211,7 +194,7 @@ describe("kinds", () => {
     },
   );
 
-  test("a TransportError answers connection, whatever its own kind field says", () => {
+  test("a connection error answers connection, whatever its own kind field says", () => {
     for (const own of [
       "timeout",
       "unreachable",
@@ -222,7 +205,7 @@ describe("kinds", () => {
       "tls",
       "network",
     ] as const) {
-      const error = new TransportError(own, marker());
+      const error = Object.assign(new ConnectionError(marker()), { kind: own });
       expect(error.kind).toBe(own);
       expect(errorKind(error)).toBe("connection");
     }
@@ -283,7 +266,7 @@ describe("outcome", () => {
 
   test("a connection error raised by a statement answers unknown", () => {
     expect(errorOutcome(new ConnectionError(marker(), "postgres"))).toBe("unknown");
-    expect(errorOutcome(new TransportError("network", marker(), { truncated: true }))).toBe("unknown");
+    expect(errorOutcome(Object.assign(new ConnectionError(marker()), { truncated: true }))).toBe("unknown");
   });
 
   test("every other class answers unknown", () => {
@@ -302,9 +285,9 @@ describe("outcome", () => {
 });
 
 describe("round trip", () => {
-  const roundTrip = (record: ErrorRecord) => readErrorRecord(JSON.parse(JSON.stringify(record)));
+  const roundTrip = (record: ErrorRecord): unknown => JSON.parse(JSON.stringify(record));
 
-  test("every record built from a generated instance of every class crosses JSON and the reader unchanged", async () => {
+  test("every record built from a generated instance of every class crosses JSON unchanged", async () => {
     const cases: Promise<{ readonly label: string; readonly error: unknown }>[] = [];
     for (const seed of SEEDS) {
       const random = mulberry32(seed);
@@ -322,90 +305,6 @@ describe("round trip", () => {
       const record = errorRecord(scrub, error);
       expect(roundTrip(record), label).toEqual(record);
     }
-  });
-
-  test("every generated record over the whole shape crosses JSON and the reader unchanged", () => {
-    const apiCodes = Object.values(ApiErrorCode);
-    for (const seed of SEEDS) {
-      const random = mulberry32(seed);
-      for (let n = 0; n < CASES_PER_SEED; n++) {
-        const kind = pick(random, ERROR_KINDS);
-        const profile = kind === "execution-profile" || kind === "studio-profile-refusal";
-        const record: Record<string, unknown> = {
-          kind,
-          code: profile ? pick(random, EXECUTION_PROFILE_DENY_CODES) : pick(random, apiCodes),
-        };
-        if (random() < 0.5) record.sqlState = generatedSqlState(random);
-        if (random() < 0.5) record.engineCode = generatedEngineCode(random);
-        if (random() < 0.5) record.outcome = pick(random, EXECUTE_OUTCOMES);
-        if (random() < 0.5) record.sessionState = pick(random, SESSION_STATES);
-        expect(roundTrip(record as unknown as ErrorRecord), `seed ${seed}, case ${n}`).toEqual(
-          record as unknown as ErrorRecord,
-        );
-      }
-    }
-  });
-});
-
-describe("reader refuses", () => {
-  const valid = { kind: "query", code: "QUERY_ERROR", outcome: "unknown" };
-
-  test("a value that is not a record object is refused", () => {
-    for (const value of [null, undefined, "query", 7, [], [valid]]) expect(refusal(value).field).toBe("record");
-  });
-
-  test("a missing or unknown kind or code is refused, naming the field", () => {
-    expect(refusal({ code: "QUERY_ERROR" }).field).toBe("kind");
-    expect(refusal({ kind: "query" }).field).toBe("code");
-    const kind = marker();
-    const unknownKind = refusal({ ...valid, kind });
-    expect(unknownKind.field).toBe("kind");
-    expect(unknownKind.message).not.toContain(kind);
-    const code = marker();
-    const unknownCode = refusal({ ...valid, code });
-    expect(unknownCode.field).toBe("code");
-    expect(unknownCode.message).not.toContain(code);
-    expect(refusal({ ...valid, kind: 7 }).field).toBe("kind");
-    expect(refusal({ ...valid, code: null }).field).toBe("code");
-  });
-
-  test("a profile kind with an API code, and an API kind with a deny code, are refused", () => {
-    expect(refusal({ kind: "execution-profile", code: "QUERY_ERROR" }).field).toBe("code");
-    expect(refusal({ kind: "studio-profile-refusal", code: "INTERNAL_ERROR" }).field).toBe("code");
-    expect(refusal({ kind: "query", code: "UNSUPPORTED_PROFILE" }).field).toBe("code");
-    expect(refusal({ kind: "internal", code: "READ_ROOTS_REQUIRED" }).field).toBe("code");
-  });
-
-  test("a malformed sqlState or engineCode is refused, naming the field and not the value", () => {
-    for (const sqlState of ["42p01", "4201", "EPIPE", "ABCDE", "42P011", 42601]) {
-      const error = refusal({ ...valid, sqlState });
-      expect(error.field).toBe("sqlState");
-      expect(error.message).not.toContain(String(sqlState));
-    }
-    for (const engineCode of ["ORA 00942", "x".repeat(65), "", 1146]) {
-      const error = refusal({ ...valid, engineCode });
-      expect(error.field).toBe("engineCode");
-      if (engineCode !== "") expect(error.message).not.toContain(String(engineCode));
-    }
-    expect(readErrorRecord({ ...valid, engineCode: "x".repeat(64) }).engineCode).toBe("x".repeat(64));
-    for (const engineCode of ["1146", "ORA-00942", "-204", "SQLITE_ERROR", "NamespaceNotFound"]) {
-      expect(readErrorRecord({ ...valid, engineCode }).engineCode).toBe(engineCode);
-    }
-  });
-
-  test("an unknown outcome or session state is refused", () => {
-    expect(refusal({ ...valid, outcome: "sent" }).field).toBe("outcome");
-    expect(refusal({ ...valid, outcome: null }).field).toBe("outcome");
-    expect(refusal({ ...valid, sessionState: "aborted" }).field).toBe("sessionState");
-  });
-
-  test("an extra key is refused", () => {
-    const key = `extra${crypto.randomUUID().slice(0, 8)}`;
-    const error = refusal({ ...valid, [key]: 1 });
-    expect(error.field).toBe(key);
-    expect(refusal({ ...valid, message: "the error's words" }).field).toBe("message");
-    expect(error).toBeInstanceOf(Error);
-    expect(error.name).toBe("ErrorRecordError");
   });
 });
 
@@ -566,6 +465,35 @@ describe("a provider package's record", () => {
     expect(reads).toBe(0);
   });
 
+  test("the position a package's query error states is read beside its kind, and one that is no whole number from 1 is left out with the kind kept", () => {
+    const stated = providerError("query", { message: randomMarker(), sqlState: "42703", position: 8 });
+    expect([packageErrorKind(stated), packageErrorPosition(stated)]).toEqual([{ kind: "query", sqlState: "42703" }, 8]);
+    expect(packageErrorPosition(providerError("query", { message: randomMarker(), position: 1 }))).toBe(1);
+    expect(packageErrorPosition(providerError("query", { message: randomMarker() }))).toBeUndefined();
+
+    // A position no package states through the SDK, a getter's never run.
+    let reads = 0;
+    const refused: [string, PropertyDescriptor][] = [
+      ["zero", { value: 0 }],
+      ["a fraction", { value: 1.5 }],
+      ["a number past the safe ones", { value: 2 ** 53 }],
+      ["text", { value: "8" }],
+      ["an accessor", { get: () => (reads += 1) }],
+    ];
+    for (const [name, place] of refused) {
+      // The SDK's own rule refuses each value, so Studio reads none of them.
+      if ("value" in place) expect([name, isStatementPosition(place.value)]).toEqual([name, false]);
+      const raised = branded({ kind: "query" }) as Error;
+      Object.defineProperty(raised, PROVIDER_ERROR_POSITION_KEY, place);
+      expect([name, packageErrorKind(raised), packageErrorPosition(raised)]).toEqual([
+        name,
+        { kind: "query" },
+        undefined,
+      ]);
+    }
+    expect(reads).toBe(0);
+  });
+
   test("a package's stated deny code is read from an execution-profile record, and a code outside the set, on another kind, of another type or behind an accessor is internal", () => {
     // Every code the SDK lets a package state is one of Studio's deny codes, and is read back as stated.
     for (const reasonCode of PROVIDER_PROFILE_DENY_CODES) {
@@ -599,6 +527,32 @@ describe("a provider package's record", () => {
       [
         "a code that is an accessor",
         branded(Object.defineProperty({ kind: "execution-profile" }, "reasonCode", { get: spy, enumerable: true })),
+      ],
+    ];
+    for (const [name, value] of internal)
+      expect({ name, read: packageErrorKind(value) }).toEqual({ name, read: { kind: "internal" } });
+    expect(reads).toBe(0);
+  });
+
+  test("a package's fix statement is read from an authentication record, and one the SDK would refuse, on another kind or behind an accessor is internal", () => {
+    const fixStatement = `ALTER USER <name> ADD KEY PAIR k PUBLIC_KEY = '${randomMarker()}'`;
+    expect(packageErrorKind(providerError("authentication", { message: randomMarker(), fixStatement }))).toEqual({
+      kind: "authentication",
+      fixStatement,
+    });
+    let reads = 0;
+    const spy = () => {
+      reads += 1;
+      return fixStatement;
+    };
+    const internal: [string, unknown][] = [
+      ["a statement on another kind", branded({ kind: "connection", fixStatement })],
+      ["an empty statement", branded({ kind: "authentication", fixStatement: "" })],
+      ["a statement holding a bidirectional override", branded({ kind: "authentication", fixStatement: "a\u202eb" })],
+      ["a statement that is no string", branded({ kind: "authentication", fixStatement: 7 })],
+      [
+        "a statement that is an accessor",
+        branded(Object.defineProperty({ kind: "authentication" }, "fixStatement", { get: spy, enumerable: true })),
       ],
     ];
     for (const [name, value] of internal)

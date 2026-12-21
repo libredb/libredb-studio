@@ -8,6 +8,7 @@ import {
   createAgentModel,
   mapAgentModelError,
   refusedEffortError,
+  untakenEffortError,
 } from "@/lib/agent/model-adapter";
 import type { AgentFetch } from "@/lib/agent/provider-registry";
 import * as providerRegistry from "@/lib/agent/provider-registry";
@@ -451,7 +452,8 @@ describe("createAgentModel refuses a configuration the chat surface would also r
 
   test("a failure while the SDK prepares the effort check is a configuration error, not a raw SDK error", async () => {
     // Unreachable with the options built here today; stubbed so the @throws contract covers the
-    // effort check as it covers the provider's construction.
+    // effort check as it covers the provider's construction. The check raises it itself, so a
+    // turn and the probe, which run the same check, raise the same sentence.
     const prepare = spyOn(providerRegistry, "openAIResponsesRequestWarnings").mockRejectedValue(
       new TypeError("prepareRequest broke"),
     );
@@ -459,7 +461,9 @@ describe("createAgentModel refuses a configuration the chat surface would also r
       const failure = createAgentModel({ config: { ...OPENAI_CONFIG, model: "gpt-6-luna", modelEffort: "low" } });
 
       await expect(failure).rejects.toBeInstanceOf(LLMConfigError);
-      await expect(failure).rejects.toThrow("Cannot build the openai model: prepareRequest broke");
+      await expect(failure).rejects.toThrow(
+        'Cannot check the reasoning effort for the model "gpt-6-luna" (openai): prepareRequest broke',
+      );
     } finally {
       prepare.mockRestore();
     }
@@ -846,7 +850,7 @@ describe("ollama and custom stay on Chat Completions, with the options they had"
   });
 });
 
-describe("a reasoning effort the SDK drops is raised, not sent at another effort", () => {
+describe("a reasoning effort the model does not take is raised, never sent", () => {
   const SOL: Partial<LLMConfig> = { provider: "openai", apiKey: "sk", model: "gpt-6.1-sol" };
 
   /**
@@ -862,23 +866,49 @@ describe("a reasoning effort the SDK drops is raised, not sent at another effort
     return { ...(await createAgentModel({ config, fetch: fetchImpl })), effort };
   }
 
-  test("the SDK's own refusal names the effort, the model and the efforts it takes", async () => {
+  test("the SDK sends an effort the model does not take as it is, so Studio refuses it before the call", async () => {
     const recording = recordingFetch(responsesCompletion("pong"));
     const agentModel = await builtPastTheCheck(SOL, "none", recording.fetch);
-    const result = await generateText({
-      model: agentModel.model,
-      prompt: "ping",
-      maxRetries: 0,
-      providerOptions: agentProviderOptions(agentModel),
-    });
+    const providerOptions = agentProviderOptions(agentModel);
+    const result = await generateText({ model: agentModel.model, prompt: "ping", maxRetries: 0, providerOptions });
 
-    // The request went out without the effort, which is exactly what must not pass in silence.
-    expect(Object.keys(recording.requests[0]?.body ?? {})).not.toContain("reasoning");
-    const error = refusedEffortError(result.warnings, agentModel);
+    // Why the check exists: since @ai-sdk/openai 4.0.105 the effort reaches the wire unchanged and
+    // the call warns about nothing, so only OpenAI's own 400 would have said no.
+    expect(recording.requests[0]?.body.reasoning).toEqual({ effort: "none" });
+    expect(refusedEffortError(result.warnings, agentModel)).toBeUndefined();
+    const error = await untakenEffortError(agentModel);
     expect(error).toBeInstanceOf(LLMConfigError);
     expect(error?.provider).toBe("openai");
+    expect(error?.reason).toBe("effort_refused");
     expect(error?.message).toBe(
-      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): gpt-6.1-sol only supports the following reasoning efforts: low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.',
+      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): the model takes the reasoning efforts low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.',
+    );
+  });
+
+  test("an effort the model takes, or no effort, is not refused", async () => {
+    const taken = { provider: "openai", modelId: "gpt-6.1-sol", effort: "low" } as const;
+    const unset = { provider: "openai", modelId: "gpt-6.1-sol" } as const;
+
+    expect(await untakenEffortError(taken)).toBeUndefined();
+    expect(await untakenEffortError(unset)).toBeUndefined();
+  });
+
+  test("only the openai kind is asked: the other kinds' endpoints answer for themselves", async () => {
+    const prepare = spyOn(providerRegistry, "openAIResponsesRequestWarnings");
+    try {
+      const ollama = { provider: "ollama", modelId: "qwen3:8b" } as const;
+      expect(await untakenEffortError(ollama, true)).toBeUndefined();
+      expect(prepare).not.toHaveBeenCalled();
+    } finally {
+      prepare.mockRestore();
+    }
+  });
+
+  test("a profile's quiet switch the model does not take is named as the profile's, with its effort", async () => {
+    const model = { provider: "openai", modelId: "gpt-5.2-pro" } as const;
+
+    expect((await untakenEffortError(model, true))?.message).toBe(
+      'The reasoning effort "none" this model\'s profile asks for was refused for the model "gpt-5.2-pro" (openai): the model takes the reasoning efforts medium, high, xhigh.',
     );
   });
 
@@ -902,7 +932,7 @@ describe("a reasoning effort the SDK drops is raised, not sent at another effort
     const error = refusedEffortError([{ type: "unsupported", feature: "reasoningEffort" }], agentModel);
 
     expect(error?.message).toBe(
-      'The reasoning effort this model\'s profile asks for was refused for the model "gpt-4o" (openai).',
+      'The reasoning effort "none" this model\'s profile asks for was refused for the model "gpt-4o" (openai).',
     );
   });
 
@@ -937,28 +967,17 @@ describe("an effort the model refuses is refused when the model is built, before
     expect((error as LLMConfigError).provider).toBe("openai");
     expect((error as LLMConfigError).reason).toBe("effort_refused");
     expect((error as LLMConfigError).message).toBe(
-      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): gpt-6.1-sol only supports the following reasoning efforts: low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.',
+      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): the model takes the reasoning efforts low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.',
     );
     // The point of refusing here: no paid request at an effort nobody configured.
     expect(requests).toHaveLength(0);
   });
 
-  test("the build check and a real request read the SDK's one table, so they say the same sentence", async () => {
-    // The check prepares the request the SDK would send and reads its warnings; a turn reads the
-    // warnings of the request it did send. Two readings of one table, pinned to agree.
-    const recording = recordingFetch(responsesCompletion("pong"));
-    const built = await createAgentModel({ config: SOL_MODEL, fetch: recording.fetch });
+  test("the build check and a turn's check are one question to the SDK, so they say the same sentence", async () => {
+    const built = await createAgentModel({ config: SOL_MODEL, fetch: recordingFetch().fetch });
     const agentModel: AgentModel = { ...built, effort: "none" };
-    const result = await generateText({
-      model: agentModel.model,
-      prompt: "ping",
-      maxRetries: 0,
-      providerOptions: agentProviderOptions(agentModel),
-    });
 
-    expect(refusedEffortError(result.warnings, agentModel)?.message).toBe(
-      ((await buildFailure(SOL)).error as Error).message,
-    );
+    expect((await untakenEffortError(agentModel))?.message).toBe(((await buildFailure(SOL)).error as Error).message);
   });
 
   test("a non-reasoning model is refused any effort at build time too", async () => {
@@ -972,8 +991,8 @@ describe("an effort the model refuses is refused when the model is built, before
   test.each([
     ["gpt-6-luna", "none"],
     ["gpt-6.1-sol", "low"],
-    // The SDK has no effort table for GPT-5.x and passes any effort through; measured on
-    // 2026-10-19, gpt-5.4-mini takes "none" on the Responses API.
+    // Measured on 2026-10-19, gpt-5.4-mini takes "none" on the Responses API; the SDK's table
+    // agrees, as measured on @ai-sdk/openai 4.0.134.
     ["gpt-5.4-mini", "none"],
   ] as const)("%s takes %s, and building it sends nothing", async (model, modelEffort) => {
     const recording = recordingFetch();
@@ -987,18 +1006,21 @@ describe("an effort the model refuses is refused when the model is built, before
     expect(recording.requests).toHaveLength(0);
   });
 
-  test("a model outside the SDK's table is built at an effort OpenAI refuses, so the refusal is OpenAI's", async () => {
-    // The limit docs/llms/setup.md and .env.example state. Measured on 2026-10-19: gpt-5.4-mini
-    // answers "minimal" with a 400 naming the efforts it takes, which the build cannot know.
-    const recording = recordingFetch();
-
-    const agentModel = await createAgentModel({
-      config: { provider: "openai", apiKey: "sk", model: "gpt-5.4-mini", modelEffort: "minimal" },
-      fetch: recording.fetch,
+  test("a GPT-5.x model is refused an effort OpenAI refuses, now that the SDK's table holds it", async () => {
+    // Measured on 2026-10-19: gpt-5.4-mini answers "minimal" with a 400 naming the efforts it
+    // takes. On @ai-sdk/openai 4.0.96 the SDK had no row for it and the 400 was the refusal.
+    const { error, requests } = await buildFailure({
+      provider: "openai",
+      apiKey: "sk",
+      model: "gpt-5.4-mini",
+      modelEffort: "minimal",
     });
 
-    expect(agentModel.effort).toBe("minimal");
-    expect(recording.requests).toHaveLength(0);
+    expect((error as LLMConfigError).reason).toBe("effort_refused");
+    expect((error as Error).message).toBe(
+      'LLM_MODEL_EFFORT "minimal" was refused for the model "gpt-5.4-mini" (openai): the model takes the reasoning efforts none, low, medium, high, xhigh. Change LLM_MODEL_EFFORT or unset it.',
+    );
+    expect(requests).toHaveLength(0);
   });
 });
 
@@ -1091,8 +1113,9 @@ describe("agentSamplingFor keeps only the sampling the openai kind's SDK would s
   });
 
   // Future gpt-5.x names are not copied into any table here: the SDK is asked, so each keeps
-  // sampling at `none` (minor >= 1) and drops it at the model's default effort.
-  for (const modelId of ["gpt-5.1", "gpt-5.2-pro", "gpt-5.4-nano", "gpt-5.6-luna"] as const) {
+  // sampling at `none` (minor >= 1) and drops it at the model's default effort. gpt-5.2-pro is
+  // not among them: the SDK's table gives it no `none`, so that effort is refused before a call.
+  for (const modelId of ["gpt-5.1", "gpt-5.4-nano", "gpt-5.6-luna"] as const) {
     test(`${modelId} drops both without effort and keeps both at none`, async () => {
       const noEffort = { provider: "openai", modelId } as const;
       const atNone = { provider: "openai", modelId, effort: "none" } as const;

@@ -20,7 +20,8 @@ import {
 import { RateLimitError } from "@/lib/api/rate-limit";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
-import { ConnectionWriteRefused } from "@/lib/storage/types";
+import { StorageOwnerRefused } from "@/lib/storage/owner-refusal";
+import { ConnectionWriteRefused, StoredConnectionsUnreadable } from "@/lib/storage/types";
 
 // ============================================================================
 // Types
@@ -91,11 +92,37 @@ export function createErrorResponse(
   }
 
   // --- Storage: a connections list a write refused ---
-  // The client sent a connection that cannot be sealed for its place (a secret that is not text, or a record with no
-  // binding). The message names the list index and the field path, never a value, and nothing was written.
+  // The client sent a connection that cannot be sealed for its place (a secret that is not text, a record with no
+  // binding, or a sealed value the store does not hold at that connection and field). The message names the list index
+  // and the field path, never a value, and nothing was written. The log line carries it too: no client renders the
+  // refusal of a background save, so the operator reads it here.
   if (error instanceof ConnectionWriteRefused) {
-    if (logs) logger.warn("Connection write refused", { route });
-    return NextResponse.json({ error: answered(error.message), statusCode: 400 }, { status: 400 });
+    const message = answered(error.message);
+    if (logs) logger.warn("Connection write refused", { route, message });
+    return NextResponse.json({ error: message, statusCode: 400 }, { status: 400 });
+  }
+
+  // --- Storage: a write over stored connections that do not parse ---
+  // The user's stored `connections` row holds text that is not JSON, and the store refused to write over it. 409 and
+  // not a 5xx: the stored row refuses the save until an operator repairs it, so sending it again changes nothing, and
+  // the browser's sync retries a 5xx (src/hooks/use-storage-sync.ts) while it shows a 4xx's sentence once and keeps the
+  // user's copy. The sentence names no user and nothing of the row, so it is answered as it is; the log line carries
+  // whose row it is, for the operator who repairs it.
+  if (error instanceof StoredConnectionsUnreadable) {
+    if (logs) logger.error(error.message, undefined, { route, userId: error.userId });
+    return NextResponse.json({ error: error.message, statusCode: 409 }, { status: 409 });
+  }
+
+  // --- Storage: a user who gets no server storage yet ---
+  // Their earlier rows wait for an administrator, or they were signed in by another issuer. 409 and not a 5xx: no retry
+  // settles either. The sentence names no user and no key, and a pending user's every sync meets it, so it is logged at
+  // debug only: the administrator reads who waits under Storage owners.
+  if (error instanceof StorageOwnerRefused) {
+    if (logs) logger.debug("Storage owner refused", { route, code: error.code });
+    return NextResponse.json(
+      { error: error.message, code: ApiErrorCode[error.code], statusCode: 409 },
+      { status: 409 },
+    );
   }
 
   // --- DB: every DatabaseError class, answered by the Next-free error body ---

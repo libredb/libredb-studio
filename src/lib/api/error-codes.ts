@@ -23,11 +23,11 @@ export const ApiErrorCode = {
    */
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   /**
-   * The connection's type is an engine an admitted provider package serves, and the caller needs a legacy provider for
-   * it (501, `PackageEngineUnsupportedError`): the provider factory's legacy entry points, its open of a session among
-   * them, and a member of the published library's session-backed provider the package's declaration does not back.
-   * Every request of this Studio serves such an engine or refuses it by its record's offer
-   * (docs/providers/CONTRACT.md, clause C-107), so no request answers it. No setting is at fault and no retry succeeds.
+   * The connection's type is an engine an admitted provider package serves, and the caller asked a member of the
+   * published library's session-backed provider the package's declaration does not back (501,
+   * `PackageEngineUnsupportedError`).
+   * Every request of this Studio serves such an engine or refuses it by its record's offer,
+   * so no request answers it. No setting is at fault and no retry succeeds.
    */
   PACKAGE_ENGINE_UNSUPPORTED: "PACKAGE_ENGINE_UNSUPPORTED",
   /**
@@ -40,7 +40,7 @@ export const ApiErrorCode = {
   AUTH_ERROR: "AUTH_ERROR",
   /**
    * A database accepted the credential and refused the statement for a privilege that credential lacks (403), such as
-   * PostgreSQL's `permission denied for table orders`. Distinct from AUTH_ERROR, which is a database refusing the
+   * a server's `permission denied for table orders`. Distinct from AUTH_ERROR, which is a database refusing the
    * credential itself: answering a missing grant with that code told the user to re-enter a password that was right.
    */
   PERMISSION_DENIED: "PERMISSION_DENIED",
@@ -74,8 +74,9 @@ export const ApiErrorCode = {
 
   /**
    * The statement needs a confirmation before it runs (428, `src/lib/api/run-confirmation.ts`): the request asked
-   * (`"confirmation": "ask"`), or the server requires one (LIBREDB_RUN_CONFIRMATION=required). Nothing was built,
-   * opened or run. The body's `confirmation` carries the token to send back and what the confirmation asks.
+   * (`"confirmation": "ask"`), or the server requires one (LIBREDB_RUN_CONFIRMATION=required). A request that asked
+   * with `"ask-as-result"`, as Studio's editor does, gets the same offer as a 200 result with no code instead
+   * (`src/lib/api/run-confirmation-result.ts`). Nothing was built, opened or run. The body's `confirmation` carries the token to send back and what the confirmation asks.
    */
   CONFIRMATION_REQUIRED: "CONFIRMATION_REQUIRED",
 
@@ -92,6 +93,14 @@ export const ApiErrorCode = {
    * every mode and whatever confirmation the request carried, so sending the same statement again is refused again.
    */
   STATEMENT_REFUSED: "STATEMENT_REFUSED",
+
+  /**
+   * The engine does not explain the statement an explain request named (400, src/app/api/db/query/route.ts): it leads
+   * with neither SELECT nor WITH where the plan is a statement Studio builds, or the engine's plan builder declines it.
+   * Nothing was sent. The body's `reason` is the builder's sentence, or null where it has none and `error` says only
+   * that a SELECT is explained; the editor shows it as a declined Explain rather than as a failed run.
+   */
+  PLAN_DECLINED: "PLAN_DECLINED",
 
   // LLM errors
   LLM_SAFETY: "LLM_SAFETY",
@@ -129,6 +138,13 @@ export const ApiErrorCode = {
    * filter refuses a seed: this refusal is the server's policy and no role or credential changes it.
    */
   CUSTOM_CONNECTIONS_DISABLED: "CUSTOM_CONNECTIONS_DISABLED",
+
+  /**
+   * A request named a user's own stored connection (`own:<id>`, #3632) while Agent, Plan and MCP may not use one on this
+   * server (403): the message names every unmet condition, each with the setting that meets it and who sets it
+   * (`ownConnectionsAvailability` in src/lib/own-connections/availability.ts). No store was read.
+   */
+  OWN_CONNECTIONS_UNAVAILABLE: "OWN_CONNECTIONS_UNAVAILABLE",
 
   /**
    * Under governance, the snapshot of the governance source cannot be served (503): it is still loading, older
@@ -222,13 +238,25 @@ export const ApiErrorCode = {
 
   /**
    * An agent run whose ledger header names a statement language, workflow or goal rule this Studio does not have, or has
-   * retired (409). Answered by the agent run routes and the drive route rather than `createErrorResponse`
-   * (`agentRunUnavailableResponse` in src/lib/api/agent-run-access.ts). The session routes answer it to the run's owner
-   * alone, and anyone else gets the 404 a missing run gets; the drive route answers it to the holder of the drive
-   * credential that names the run. 409 because the run's own record is what is in the way, and no retry on this build
+   * retired (409). Answered by the agent run routes rather than `createErrorResponse`
+   * (`agentRunUnavailableResponse` in src/lib/api/agent-run-access.ts), to the run's owner alone; anyone else gets the
+   * 404 a missing run gets. 409 because the run's own record is what is in the way, and no retry on this build
    * succeeds.
    */
   AGENT_RUN_UNAVAILABLE: "AGENT_RUN_UNAVAILABLE",
+
+  /**
+   * In oidc mode, rows an earlier release filed under a claim of the caller's ID token wait for a decision (409,
+   * `StorageOwnerRefused`): the storage routes read and write nothing for the caller until an administrator decides,
+   * so a move never meets rows to merge. `GET /api/storage/owner` names the caller's own keys.
+   */
+  STORAGE_OWNER_PENDING: "STORAGE_OWNER_PENDING",
+
+  /**
+   * In oidc mode, the session was signed in by another issuer than `OIDC_ISSUER` (409, `StorageOwnerRefused`), as a
+   * multi-tenant provider endpoint allows, and a subject is unique only within its issuer, so no row is filed for it.
+   */
+  STORAGE_OWNER_ISSUER: "STORAGE_OWNER_ISSUER",
 
   // Application rate limiting (distinct from LLM_RATE_LIMIT, which is the provider's limit)
   RATE_LIMITED: "RATE_LIMITED",

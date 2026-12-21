@@ -1,0 +1,90 @@
+/**
+ * How the provider install screen reads an answer of its routes: the one place a status, a reason code and a sentence
+ * are read. Studio's refusals carry an `error` sentence and, from the screen's routes, a `reason` code
+ * (src/lib/provider-install/screen.ts); the screen shows that sentence as written and adds only what to do next.
+ *
+ * An answer that is not Studio's JSON, such as a proxy's timeout page, is said to come from in front of Studio: a plan
+ * request waits up to four minutes (docs/API_DOCS.md), longer than many proxies wait.
+ */
+import type { CatalogRowReason } from "@/lib/provider-install/report";
+
+/** One refusal a failure carries: a rule, the subject when the installer named one, and its sentence. */
+export interface ScreenRefusal {
+  readonly rule: string;
+  readonly subject?: string;
+  readonly sentence: string;
+}
+
+/** A request the screen made that did not succeed, as shown. */
+export interface ScreenFailure {
+  /** Null when the request never reached Studio. */
+  readonly status: number | null;
+  /** The screen route's reason code, null where the answer has none. */
+  readonly reason: string | null;
+  readonly sentence: string;
+  readonly refusals: readonly ScreenRefusal[];
+  /** Why a catalog row is not installable here, on a `not-installable` refusal. */
+  readonly reasons: readonly CatalogRowReason[];
+  /** The packages a `downgrade-unconfirmed` refusal names. */
+  readonly packages: readonly string[];
+  /** The installer's last stderr lines, server paths named, on a `trial-no-report` refusal. */
+  readonly installerOutput: readonly string[];
+}
+
+export type ScreenRead<T> =
+  | { readonly ok: true; readonly status: number; readonly body: T }
+  | { readonly ok: false; readonly failure: ScreenFailure };
+
+function failure(status: number | null, sentence: string, extra: Partial<ScreenFailure> = {}): ScreenFailure {
+  return { status, reason: null, sentence, refusals: [], reasons: [], packages: [], installerOutput: [], ...extra };
+}
+
+function notStudios(status: number): ScreenFailure {
+  return failure(
+    status,
+    `HTTP ${status} came from something in front of Studio, not from Studio: a proxy that stops waiting before Studio answers ends the request while Studio goes on.`,
+  );
+}
+
+/** The JSON body of `response`, or undefined when it holds none. */
+async function jsonBody(response: Response): Promise<unknown> {
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads one answer; see the module's docblock. */
+export async function readScreenAnswer<T>(response: Response): Promise<ScreenRead<T>> {
+  const body = await jsonBody(response);
+  if (typeof body !== "object" || body === null) return { ok: false, failure: notStudios(response.status) };
+  if (response.ok) return { ok: true, status: response.status, body: body as T };
+  const answer = body as {
+    error?: unknown;
+    reason?: unknown;
+    refusals?: ScreenRefusal[];
+    reasons?: CatalogRowReason[];
+    packages?: string[];
+    installerOutput?: string[];
+  };
+  if (typeof answer.error !== "string") return { ok: false, failure: notStudios(response.status) };
+  const retryAfter = response.status === 429 ? response.headers.get("retry-after") : null;
+  const sentence = retryAfter === null ? answer.error : `${answer.error} Try again in ${retryAfter} seconds.`;
+  return {
+    ok: false,
+    failure: failure(response.status, sentence, {
+      reason: typeof answer.reason === "string" ? answer.reason : null,
+      refusals: answer.refusals ?? [],
+      reasons: answer.reasons ?? [],
+      packages: answer.packages ?? [],
+      installerOutput: answer.installerOutput ?? [],
+    }),
+  };
+}
+
+/** The failure of a request that never reached Studio. */
+export function unreachable(error: unknown): ScreenFailure {
+  return failure(null, `Studio could not be reached (${error instanceof Error ? error.message : String(error)}).`);
+}

@@ -55,7 +55,7 @@ async function expectRevoked(response: Response) {
   });
 }
 
-describe("an MCP token for a stored account", () => {
+describe("control 1.7: an MCP token for a stored account", () => {
   beforeAll(async () => {
     for (const key of KEYS) savedEnv[key] = process.env[key];
     process.env.STORAGE_PROVIDER = "sqlite";
@@ -160,5 +160,31 @@ describe("an MCP token for a stored account", () => {
       failure.mockRestore();
       errors.mockRestore();
     }
+  });
+});
+
+describe("control 1.14: an MCP token in oidc mode", () => {
+  const savedMode = process.env.NEXT_PUBLIC_AUTH_PROVIDER;
+
+  beforeEach(() => {
+    clearRateLimitState();
+    restoreChannel();
+    restoreChannel = useMcpChannel();
+    process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
+  });
+
+  afterAll(() => {
+    restoreChannel();
+    if (savedMode === undefined) delete process.env.NEXT_PUBLIC_AUTH_PROVIDER;
+    else process.env.NEXT_PUBLIC_AUTH_PROVIDER = savedMode;
+  });
+
+  test("works while it names its owner's provider subject", async () => {
+    const owner = { username: "chef", role: "user", idpSubject: "s-1", idpIssuer: "https://idp.example.test" } as const;
+    expect((await listTools((await mintMcpToken(owner)).token)).status).toBe(200);
+  });
+
+  test("is refused when it names only a display name, as one an earlier release minted does", async () => {
+    await expectRevoked(await listTools((await mintMcpToken({ username: "chef", role: "user" })).token));
   });
 });

@@ -15,16 +15,30 @@
  * built from, which holds only when a snapshot is built from the tag that matches its pinned
  * version.
  *
+ * The schema reads a connection's type against the server catalog, so the file installs the published one (the
+ * bundled engines plus the packages the distribution bundles, `publishedServerCatalog`), as a served Studio boot
+ * holds it: the keystore's type is an engine a provider package serves.
+ *
  * Windows has no bash on PATH and no mode bits, so the suite says why it is skipped there
  * instead of failing as if the helper were broken.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { parse as parseYAML } from "yaml";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { SeedConfigSchema } from "@/lib/seed/types";
+import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
+
+beforeAll(() => {
+  installServerCatalog(publishedServerCatalog());
+});
+
+afterAll(() => {
+  forgetServerCatalog();
+});
 
 const HELPER = path.join(__dirname, "../../deploy/digitalocean/droplet/files/usr/local/sbin/libredb-do-dbaas-seed");
 const BASH = posixShell("bash");

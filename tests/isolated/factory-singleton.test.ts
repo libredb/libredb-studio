@@ -49,7 +49,7 @@ import { getStorageProviderType } from "@/lib/storage/provider-type";
 
 // ── Tests ───────────────────────────────────────────────────────────────────
 
-describe("factory: getStorageProvider", () => {
+describe("control 3.1: factory: getStorageProvider", () => {
   beforeEach(async () => {
     // Reset singleton state between tests
     await closeStorageProvider();

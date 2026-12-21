@@ -7,7 +7,8 @@
  * composed list and imports no package. A legacy engine's `createDatabaseProvider` and `getOrCreateProvider` answer the
  * factory's own providers, and a package engine's the session-backed ones
  * (src/lib/provider-host/session-backed-provider.ts): a provider over a session of its own, and a provider over the
- * factory's cached session of the connection.
+ * factory's cached session of the connection. `readStatementVerdict` answers, after the same admission, the verdict
+ * Studio's run gate reads from a package engine's own confirmation reader, read against `gateRun` itself.
  *
  * This file runs under Bun, in one process: the server catalog's slot is the process's, so each case reads the state
  * the case before it left, in order. Each package is the session fixture's (tests/helpers/package-session-fixture.ts),
@@ -16,16 +17,20 @@
  * both formats and by a bundling host, is scripts/check-lib-load.mjs's admission step.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
+import { CONFIRMATION_TEXT_MAX_BYTES, DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
+import { ApiErrorCode } from "@/lib/api/error-codes";
+import { gateRun, type RunGateDecision } from "@/lib/api/run-confirmation";
+import { forgetUsedRunConfirmations, runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import { DatabaseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
-import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { UNGRANTED_DENIED_FILE_ACCESS_SENTENCE } from "@/lib/db/claim-grants";
 import { clearProviderCache, getProviderCacheStats, removeProvider } from "@/lib/db/factory";
 import {
+  type EngineConnection,
+  type EngineRecord,
   forgetServerCatalog,
   serverCatalogBooting,
   serverCatalogBootUnfinished,
@@ -33,20 +38,44 @@ import {
   serverEngine,
 } from "@/lib/db/server-catalog";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
+import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import type { ObjectRequestInput } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import {
   NAMES_KEY_SENTENCE,
-  NOT_WRITTEN_ON_SERVER_SENTENCE,
+  REQUEST_FORM_UNNAMED_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
+  UNDECLARED_ROW_ACTION_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
-import { libraryAdmission } from "@/lib/provider-host/library-admission";
+import { TYPED_NAME_MISSING_REFUSAL } from "@/lib/editor/statement-analysis";
+import { libraryAdmission, VERDICT_READ_IN_BROWSER_SENTENCE } from "@/lib/provider-host/library-admission";
+import { SQL_WRITTEN_IN_BROWSER_SENTENCE } from "@/lib/provider-host/server-sql-writing";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { DatabaseConnection } from "@/lib/types";
-import { type EditableEngine, packageRow } from "../../../helpers/package-catalog";
-import { composedSessionPackage, type SessionPackage, setHooks } from "../../../helpers/package-session-fixture";
+import {
+  admittedManifest,
+  declaredLanguageSha256,
+  type EditableEngine,
+  manifestGrants,
+  packageRow,
+  withSqlWritingFacts,
+} from "../../../helpers/package-catalog";
+import {
+  composedSessionPackage,
+  declaredGrammarSha256,
+  type SessionPackage,
+  setHooks,
+} from "../../../helpers/package-session-fixture";
+import {
+  DROP_CONFIRMATION,
+  namingConfirmationReader,
+  PLANTED_CONFIRMATION_FUNCTION,
+  PLANTED_CONFIRMATION_LANGUAGE,
+  type PlantedConfirmation,
+} from "../../../helpers/planted-confirmation-readers";
+import { PLANTED_ROW_ACTION_MODEL } from "../../../helpers/planted-editor-engine";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 
@@ -62,18 +91,6 @@ afterAll(async () => {
 /** A connection of type `type`; the planted engine's and an unknown type's are typed as a host's store gives them. */
 function connection(type: string, extra: Partial<DatabaseConnection> = {}): DatabaseConnection {
   return { id: `library-${type}`, name: type, type, createdAt: new Date(0), ...extra } as DatabaseConnection;
-}
-
-/** Runs `run` with LIBREDB_ENABLED_PROVIDERS set to `value`, and restores the variable as it was once `run` settles. */
-async function withEnabledProviders<T>(value: string, run: () => Promise<T>): Promise<T> {
-  const before = process.env.LIBREDB_ENABLED_PROVIDERS;
-  process.env.LIBREDB_ENABLED_PROVIDERS = value;
-  try {
-    return await run();
-  } finally {
-    if (before === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;
-    else process.env.LIBREDB_ENABLED_PROVIDERS = before;
-  }
 }
 
 /** What `run` rejected with; fails when it resolves. */
@@ -109,12 +126,8 @@ describe("the published library's admission", () => {
     const list = composedList([composed.row]);
     const library = libraryAdmission(list.read);
 
-    // A bundled engine opens through the factory and admits nothing: no list is read, no package is imported.
-    const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
-    expect(duckdb.getCapabilities()).toBeDefined();
-    expect(await library.withOneShotTunnel(connection("duckdb", { database: ":memory:" }), async () => "ran")).toBe(
-      "ran",
-    );
+    // Nothing is read or imported before an open. A bundled engine's open admitted nothing; no engine is bundled since
+    // LibreDB's move, the last legacy engine's, so that case left with it (backlog PP398).
     expect([list.reads(), composed.loads()]).toEqual([0, 0]);
     expect(serverCatalogInstalled()).toBe(false);
     expect(serverEngine("acmeopened").kind).toBe("refused");
@@ -155,68 +168,22 @@ describe("the published library's admission", () => {
     expect(serverCatalogInstalled()).toBe(false);
     expect(serverCatalogBooting()).toBe(false);
     expect(serverCatalogBootUnfinished()).toBe(false);
-    // Every later call answers the same error, an explicit one included; a bundled engine still opens, with the enabled
-    // set read from LIBREDB_ENABLED_PROVIDERS as in a process that never admitted.
+    // Every later call answers the same error, an explicit one included. A bundled engine still opened; no engine is
+    // bundled since LibreDB's move, so that half left with it (backlog PP398).
     expect(await rejection(() => library.admitBundledProviders())).toBe(error);
     expect(await rejection(() => library.getOrCreateProvider(connection("acmeabsent")))).toBe(error);
-    const duckdb = await withEnabledProviders("duckdb", () =>
-      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
-    );
-    expect(duckdb.getCapabilities()).toBeDefined();
   });
 
-  test("a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending boot", async () => {
-    forgetServerCatalog();
-    const pkg: SessionPackage = { name: "@acme/provider-raced", engine: "acmeraced" };
-    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
-    // The enabled set names the package's engine, which only the admission's catalog knows: the bundled open waits for
-    // the admission it races, and the package's open answers its session-backed provider.
-    const [raced, duckdb] = await withEnabledProviders("duckdb,acmeraced", () =>
-      Promise.allSettled([
-        library.createDatabaseProvider(connection("acmeraced")),
-        library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
-      ]),
-    );
-    expect(raced.status === "fulfilled" && raced.value.type).toBe("acmeraced" as never);
-    expect(duckdb.status === "rejected" ? duckdb.reason : undefined).toBeUndefined();
-    expect(serverCatalogInstalled()).toBe(true);
-    expect(serverEngine("acmeraced").kind).toBe("served");
-  });
+  // "a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending
+  // boot" and "a bundled engine's first open admits the library's packages when the enabled set names an engine only
+  // they serve" left with LibreDB's move: no engine is bundled, so every open admits first (backlog PP398).
 
-  test("a bundled engine's first open admits the library's packages when the enabled set names an engine only they serve", async () => {
+  test("a package engine's getOrCreateProvider answers a cached session-backed provider", async () => {
+    // A legacy engine's createDatabaseProvider and getOrCreateProvider answered the factory's own providers; no engine
+    // is served by one since LibreDB's move (backlog PP398). The admission below serves the package's engine.
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-listed", engine: "acmelisted" };
-    const composed = composedSessionPackage(scratch, pkg);
-    const library = libraryAdmission(composedList([composed.row]).read);
-
-    // The enabled set naming only bundled engines admits nothing on a bundled open.
-    await withEnabledProviders("duckdb", () =>
-      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
-    );
-    expect(composed.loads()).toBe(0);
-    expect(serverCatalogInstalled()).toBe(false);
-
-    // Naming the package's engine, the bundled open admits first, so the set is read against the catalog that knows it.
-    const duckdb = await withEnabledProviders("duckdb,acmelisted", () =>
-      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
-    );
-    expect(duckdb.getCapabilities()).toBeDefined();
-    expect(composed.loads()).toBe(1);
-    expect(serverCatalogInstalled()).toBe(true);
-    const listed = await withEnabledProviders("duckdb,acmelisted", () =>
-      library.createDatabaseProvider(connection("acmelisted")),
-    );
-    expect(listed.type).toBe("acmelisted" as never);
-  });
-
-  test("a legacy engine's createDatabaseProvider and getOrCreateProvider answer the factory's own providers, and a package engine's getOrCreateProvider answers a cached session-backed provider", async () => {
-    // The catalog the case before installed serves the package's engine beside every legacy engine.
-    const library = libraryAdmission(composedList([]).read);
-    const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
-    expect(duckdb).toBeInstanceOf(BaseDatabaseProvider);
-    const cachedDuckdb = await library.getOrCreateProvider(connection("duckdb", { database: ":memory:" }));
-    expect(cachedDuckdb).toBeInstanceOf(BaseDatabaseProvider);
-    await removeProvider("library-duckdb");
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
 
     const calls: string[] = [];
     setHooks("acmelisted", {
@@ -230,7 +197,6 @@ describe("the published library's admission", () => {
       },
     });
     const cached = await library.getOrCreateProvider(connection("acmelisted"), {}, { allowExternalFileAccess: true });
-    expect(cached).not.toBeInstanceOf(BaseDatabaseProvider);
     expect(cached.type).toBe("acmelisted" as never);
     expect(cached.isConnected()).toBe(true);
     expect(getProviderCacheStats().connections).toEqual(["library-acmelisted"]);
@@ -280,7 +246,7 @@ describe("the published library's admission", () => {
         const { grants } = packageRow({ name: "@acme/provider-granted", version: "1.0.0", digest: "" }, "acmegranted", {
           agentExecution: true,
         });
-        (engine as Record<string, unknown>).grants = { grants };
+        (engine as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
       },
     };
     const composed = composedSessionPackage(scratch, pkg);
@@ -303,7 +269,7 @@ describe("the published library's admission", () => {
           "acmeovergranted",
           { statementLanguage: "acmeql" },
         );
-        (engine as Record<string, unknown>).grants = { grants };
+        (engine as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
       },
     };
     const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
@@ -369,16 +335,78 @@ function writesRequests(engine: EditableEngine): void {
     ...engine.editor,
     dialect: {
       name: `x${randomUUID().replaceAll("-", "").slice(0, 24)}`,
-      offersColumnProfiling: false,
-      offersCodeGeneration: false,
-      offersCountQuery: false,
-      offersSqlExport: false,
-      historyMask: null,
-      generators: null,
+      withholdsSqlExport: true,
       requestFunctions: { ...REQUEST_FUNCTIONS },
     },
   };
 }
+
+/** The name a test data writing fixture's row states for its Generate Test Data function. */
+const TEST_DATA_FUNCTION = "testDataRequest";
+
+/** As `writesRequests`, its row naming a Generate Test Data function too. */
+function writesTestData(engine: EditableEngine): void {
+  writesRequests(engine);
+  const dialect = (engine.editor as { dialect: { requestFunctions: Record<string, string> } }).dialect;
+  dialect.requestFunctions = { ...dialect.requestFunctions, insert: TEST_DATA_FUNCTION };
+}
+
+/** Names the package's own typed literal and bound edit, written on Studio's server. */
+function writesSql(engine: EditableEngine): void {
+  const writing = withSqlWritingFacts(engine);
+  writing.placeholder = "placeholderQuestion";
+  writing.export.typedLiteral = "acmeTyped";
+  writing.inlineEdit.boundEdit = "acmeBound";
+}
+
+describe("the library's SQL writing", () => {
+  test("writeEngineSql writes a package engine's export and bound edits as Studio's server does, admitting its packages first", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-writing", engine: "acmewriting", edit: writesSql };
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
+    const marker = randomUUID();
+    setHooks(pkg.engine, {
+      acmeTyped: (value) => (typeof value === "string" ? `ACME '${value}'` : null),
+      acmeBound: (text, _declared, bind) => `ACME(${(bind as (value: string) => string)(text as string)})`,
+    });
+
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    expect(
+      await library.writeEngineSql(connection(pkg.engine), {
+        form: "export",
+        format: "sql-insert",
+        fields: ["id", "tag"],
+        rows: [{ id: 7, tag: marker }],
+        firstRow: 0,
+        tabName: "acme_rows",
+      }),
+    ).toEqual({ text: `INSERT INTO acme_rows ("id", "tag") VALUES (7, ACME '${marker}');` });
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+    expect(
+      await library.writeEngineSql(connection(pkg.engine), {
+        form: "bound-edit",
+        edits: [{ text: marker, declaredType: null }],
+      }),
+    ).toEqual({ values: ["ACME(?)"], binds: [marker] });
+
+    // A malformed input is refused by name before anything is called, and a form the package names no function for
+    // in Studio's sentence.
+    expect(
+      await rejection(() =>
+        library.writeEngineSql(connection(pkg.engine), { form: "bound-edit", edits: [{ text: 1 }] } as never),
+      ),
+    ).toBeInstanceOf(TypeError);
+    const browserWritten = await rejection(() =>
+      library.writeEngineSql(connection(pkg.engine), {
+        form: "migration",
+        diff: { tables: [], summary: { added: 0, removed: 0, modified: 0 }, hasChanges: false },
+      }),
+    );
+    expect((browserWritten as Error).message).toBe(SQL_WRITTEN_IN_BROWSER_SENTENCE);
+  });
+});
 
 describe("the library's object requests", () => {
   test("the library writes the request a package's function wrote for an object, admitting its packages first", async () => {
@@ -594,6 +622,75 @@ describe("the library's object requests", () => {
     }
   });
 
+  test("writeObjectRequest hands Generate Test Data's function the path, the columns, the scope and Studio's value writer, which answers only during the call", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-testdata", engine: "acmetestdata", edit: writesTestData };
+    const composed = composedSessionPackage(scratch, pkg);
+    const library = libraryAdmission(composedList([composed.row]).read);
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    let kept: ((...args: unknown[]) => unknown) | undefined;
+    const counted = () => "walk";
+    setHooks(pkg.engine, {
+      [REQUEST_FUNCTIONS.table]: counted,
+      [REQUEST_FUNCTIONS.select]: counted,
+      [TEST_DATA_FUNCTION]: (...args: unknown[]) => {
+        handed.push(args);
+        const value = args[3] as (column: string, name: string, type: string, row: number) => string;
+        kept = value as (...args: unknown[]) => unknown;
+        return `insert ${(args[0] as string[]).at(-1)} ${value("email", "email", "string", 0)}`;
+      },
+    });
+    const columns = [{ name: "email", type: "string" }];
+    const asked = { form: "insert", path: ["u1", marker], columns, rows: 3, unique: ["email"] } as const;
+    const written = await library.writeObjectRequest(connection(pkg.engine), asked);
+    expect(written).toMatch(new RegExp(`^insert ${marker} user1\\.[0-9a-f]{6}@example\\.com$`));
+    expect(handed).toHaveLength(1);
+    expect(handed[0]?.slice(0, 3)).toEqual([["u1", marker], columns, { rows: 3, unique: ["email"], readOnly: false }]);
+    expect(typeof handed[0]?.[3]).toBe("function");
+    // The writer answers only during the call it was handed to.
+    expect(() => kept?.("email", "email", "string", 1)).toThrow(TypeError);
+    // The read-only mode is the connection's.
+    await library.writeObjectRequest({ ...connection(pkg.engine), readOnly: true }, asked);
+    expect(handed[1]?.[2]).toEqual({ rows: 3, unique: ["email"], readOnly: true });
+  });
+
+  test("writeObjectRequest refuses Generate Test Data's input by the member it holds wrong, and an engine whose row names no such function", async () => {
+    // The catalog the case before installed serves the test data writing package's engine.
+    const library = libraryAdmission(composedList([]).read);
+    let calls = 0;
+    const counted = () => {
+      calls += 1;
+      return "walk";
+    };
+    setHooks("acmetestdata", {
+      [REQUEST_FUNCTIONS.table]: counted,
+      [REQUEST_FUNCTIONS.select]: counted,
+      [TEST_DATA_FUNCTION]: counted,
+    });
+    const asked = { form: "insert", path: ["u1", "c"], columns: [{ name: "a", type: "string" }], rows: 2, unique: [] };
+    const malformed: [unknown, string][] = [
+      [{ ...asked, rows: 0 }, '"rows"'],
+      [{ ...asked, rows: 101 }, '"rows"'],
+      [{ ...asked, rows: 2.5 }, '"rows"'],
+      [{ ...asked, rows: "2" }, '"rows"'],
+      [{ ...asked, rows: undefined }, '"rows"'],
+      [{ ...asked, unique: ["b"] }, '"unique"'],
+      [{ ...asked, unique: "a" }, '"unique"'],
+      [{ ...asked, unique: [1] }, '"unique"'],
+      [{ ...asked, namesKey: true }, '"namesKey"'],
+    ];
+    for (const [input, member] of malformed) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each refusal is its own input's.
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection("acmetestdata"), input as ObjectRequestInput),
+      );
+      expect({ input, type: error instanceof TypeError }).toEqual({ input, type: true });
+      expect((error as Error).message).toContain(member);
+    }
+    expect(calls).toBe(0);
+  });
+
   test("the library refuses a request for an engine whose package writes none, a malformed input and an unknown type, each by name", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-unasked", engine: "acmeunasked", edit: writesRequests };
@@ -609,7 +706,7 @@ describe("the library's object requests", () => {
 
     // A malformed input is refused by the member it holds wrong, before anything is admitted or called.
     const malformed: [unknown, string][] = [
-      [{ form: "count", path: ["a"], columns: [] }, '"form"'],
+      [{ form: "total", path: ["a"], columns: [] }, '"form"'],
       [{ form: "table", path: [], columns: [] }, '"path"'],
       [{ form: "table", path: ["a", 1], columns: [] }, '"path"'],
       [{ form: "table", columns: [] }, '"path"'],
@@ -628,17 +725,27 @@ describe("the library's object requests", () => {
     }
     expect([list.reads(), composed.loads(), calls]).toEqual([0, 0, 0]);
 
-    // A bundled engine writes its requests in the browser: refused in the route's sentence, admitting nothing.
-    const bundled = await rejection(() =>
-      library.writeObjectRequest(connection("duckdb", { database: ":memory:" }), {
-        form: "table",
+    // A bundled engine's request was refused in the route's sentence, admitting nothing; no engine is bundled since
+    // LibreDB's move (backlog PP398).
+
+    // A count of an engine whose package names no count function is refused in the route's sentence, calling nothing.
+    const uncounted = await rejection(() =>
+      library.writeObjectRequest(connection(pkg.engine), { form: "count", path: ["main", "t"], columns: [] }),
+    );
+    expect((uncounted as Error).message).toBe(REQUEST_FORM_UNNAMED_SENTENCE);
+    expect([list.reads(), composed.loads(), calls]).toEqual([1, 1, 0]);
+    // So is Generate Test Data's request of an engine whose row names no such function.
+    const unwritten = await rejection(() =>
+      library.writeObjectRequest(connection(pkg.engine), {
+        form: "insert",
         path: ["main", "t"],
         columns: [],
+        rows: 1,
+        unique: [],
       }),
     );
-    expect(bundled).toBeInstanceOf(Error);
-    expect((bundled as Error).message).toBe(NOT_WRITTEN_ON_SERVER_SENTENCE);
-    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    expect((unwritten as Error).message).toBe(REQUEST_FORM_UNNAMED_SENTENCE);
+    expect(calls).toBe(0);
 
     // A type that names no engine admits first, then is refused by name and not-sent, as the factory refuses it.
     const unknown = await rejection(() =>
@@ -647,6 +754,435 @@ describe("the library's object requests", () => {
     expect(unknown).toBeInstanceOf(UnknownProviderError);
     expect((unknown as DatabaseError).outcome).toBe("not-sent");
     expect([list.reads(), composed.loads(), calls]).toEqual([1, 1, 0]);
+  });
+
+  test("the library writes the request a package's row action function wrote, handed the action, the kind and its own connection's read-only mode", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = {
+      name: "@acme/provider-rowacts",
+      engine: "acmerowacts",
+      offered: ["objects.tree"],
+      edit: writesRowActions,
+    };
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    setHooks(pkg.engine, {
+      [ROW_ACTION_FUNCTION]: (...args) => {
+        handed.push(args);
+        const [objectPath, actionId, scope] = args as [readonly string[], string, { kind: string; readOnly: boolean }];
+        return `${actionId} ${objectPath.at(-1)} ${scope.kind} ${scope.readOnly}`;
+      },
+    });
+    const path = ["u1", marker];
+    const asked = { form: "rowAction", path, action: "inspect", kind: "widgets" } as const;
+
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    expect(await library.writeObjectRequest(connection(pkg.engine), asked)).toBe(`inspect ${marker} widgets false`);
+    // The first request for the package's type admitted the composed list, once.
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+    expect(
+      await library.writeObjectRequest(connection(pkg.engine, { readOnly: true }), { ...asked, action: "trace" }),
+    ).toBe(`trace ${marker} widgets true`);
+    expect(handed).toEqual([
+      [path, "inspect", { kind: "widgets", readOnly: false }],
+      [path, "trace", { kind: "widgets", readOnly: true }],
+    ]);
+    const [first] = handed as [readonly string[], string, object][];
+    expect(first?.[0]).not.toBe(path);
+    expect([first?.[0], first?.[2]].every((value) => Object.isFrozen(value))).toBe(true);
+
+    // A declined row action rejects in Studio's sentence; a throw quotes nothing the function wrote.
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      setHooks(pkg.engine, { [ROW_ACTION_FUNCTION]: () => null });
+      const declined = await rejection(() => library.writeObjectRequest(connection(pkg.engine), asked));
+      expect(declined).toBeInstanceOf(GeneratorRefusedError);
+      expect((declined as Error).message).toBe(PACKAGE_REQUEST_DECLINED_SENTENCE);
+      setHooks(pkg.engine, {
+        [ROW_ACTION_FUNCTION]: () => {
+          throw new Error(`no such widget ${marker}`);
+        },
+      });
+      const thrown = await rejection(() => library.writeObjectRequest(connection(pkg.engine), asked));
+      expect(thrown).toBeInstanceOf(PackageFunctionError);
+      expect((thrown as Error).message).not.toContain(marker);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the library refuses a row action its engine does not declare for the kind, and a row action input holding any member of another form, before any call", async () => {
+    // The catalog the case before installed serves the row action package's engine.
+    const library = libraryAdmission(composedList([]).read);
+    const engine = "acmerowacts";
+    let calls = 0;
+    setHooks(engine, {
+      [ROW_ACTION_FUNCTION]: () => {
+        calls += 1;
+        return "inspect";
+      },
+    });
+    const asked = { form: "rowAction", path: ["u1", "w1"], action: "inspect", kind: "widgets" } as const;
+
+    // An action the model does not declare, a kind that declares it not, and a kind of no action: refused in the
+    // route's sentence, the package never called.
+    for (const [action, kind] of [
+      ["undeclared", "widgets"],
+      ["inspect", "gadgets"],
+      ["inspect", "nowhere"],
+    ]) {
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection(engine), { ...asked, action: action as string, kind: kind as string }),
+      );
+      expect({ action, kind, type: error instanceof Error && !(error instanceof TypeError) }).toEqual({
+        action,
+        kind,
+        type: true,
+      });
+      expect((error as Error).message).toBe(UNDECLARED_ROW_ACTION_SENTENCE);
+    }
+
+    // A malformed row action input is refused by the member it holds wrong; a member of the other form, or the
+    // read-only mode, is not one Studio reads for a row action.
+    const malformed: [unknown, string][] = [
+      [{ form: "rowAction", path: ["u1", "w1"], kind: "widgets" }, '"action"'],
+      [{ ...asked, action: "" }, '"action"'],
+      [{ ...asked, action: 7 }, '"action"'],
+      [{ form: "rowAction", path: ["u1", "w1"], action: "inspect" }, '"kind"'],
+      [{ ...asked, kind: ["widgets"] }, '"kind"'],
+      [{ ...asked, path: [] }, '"path"'],
+      [{ ...asked, columns: [] }, '"columns"'],
+      [{ ...asked, namesKey: true }, '"namesKey"'],
+      [{ ...asked, readRanges: [] }, '"readRanges"'],
+      [{ ...asked, readOnly: false }, '"readOnly"'],
+      // And a request of the two other forms holds no row action member.
+      [{ form: "table", path: ["u1", "w1"], columns: [], action: "inspect" }, '"action"'],
+      [{ form: "select", path: ["u1", "w1"], columns: [], kind: "widgets" }, '"kind"'],
+    ];
+    for (const [input, member] of malformed) {
+      const error = await rejection(() => library.writeObjectRequest(connection(engine), input as ObjectRequestInput));
+      expect({ input, type: error instanceof TypeError }).toEqual({ input, type: true });
+      expect((error as Error).message).toContain(member);
+    }
+    const form = await rejection(() =>
+      library.writeObjectRequest(connection(engine), { ...asked, form: "total" } as unknown as ObjectRequestInput),
+    );
+    expect((form as Error).message).toBe(
+      'The object request input\'s "form" must be "table", "select", "count", "insert" or "rowAction".',
+    );
+    expect(calls).toBe(0);
+
+    // A bundled engine's row action was refused in the route's sentence; none is bundled since LibreDB's move (PP398).
+  });
+});
+
+/** The name the row action fixture's dialect row states for its row action function. */
+const ROW_ACTION_FUNCTION = "rowActionRequest";
+
+/**
+ * Gives a session fixture engine `PLANTED_ROW_ACTION_MODEL`, whose kind `widgets` declares the row actions `inspect`
+ * and `trace` and whose kind `gadgets` declares none, and a query dialect of its own whose row names the two request
+ * functions and the row action function, so the package's entry exports the three, each calling the hook of its name.
+ */
+function writesRowActions(engine: EditableEngine): void {
+  writesRequests(engine);
+  (engine as Record<string, unknown>).objects = structuredClone(PLANTED_ROW_ACTION_MODEL);
+  const dialect = engine.editor?.dialect as Record<string, unknown>;
+  dialect.requestFunctions = { ...REQUEST_FUNCTIONS, rowAction: ROW_ACTION_FUNCTION };
+}
+
+/**
+ * A package whose statement language names the planted confirmation reader (`namingConfirmationReader`) with
+ * `confirmation`, its manifest stating the grants a register row reviewing its grammar and its language data grants,
+ * as the library's build composes a package's own grants; `reviewed` false states none, so no row reviewed its language.
+ */
+function readsConfirmation(
+  name: string,
+  engine: string,
+  confirmation: PlantedConfirmation = DROP_CONFIRMATION,
+  reviewed = true,
+): SessionPackage {
+  const naming = (declared: EditableEngine) => namingConfirmationReader(declared, confirmation);
+  if (!reviewed) return { name, engine, edit: naming };
+  const { grants } = packageRow({ name, version: "1.0.0", digest: "" }, engine, {
+    grammarSha256: declaredGrammarSha256({ name, engine, edit: naming }),
+    statementLanguage: PLANTED_CONFIRMATION_LANGUAGE,
+    languageSha256: declaredLanguageSha256(admittedManifest(engine, naming)),
+    decidesAlone: confirmation.decidesAlone,
+    readsSqlText: false,
+  });
+  return {
+    name,
+    engine,
+    edit: (declared) => {
+      naming(declared);
+      (declared as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
+    },
+  };
+}
+
+/**
+ * Sets `engine`'s hooks: its confirmation reader is `reader`, and its open, close and execute only record their call,
+ * since no verdict opens a session; answers every call the package received, by name.
+ */
+function plantedReader(engine: string, reader: (text: string) => unknown): string[] {
+  const called: string[] = [];
+  const record = (name: string) => () => {
+    called.push(name);
+    return Promise.reject(new Error(`the verdict called ${name}`));
+  };
+  setHooks(engine, {
+    open: record("open"),
+    close: record("close"),
+    execute: record("execute"),
+    [PLANTED_CONFIRMATION_FUNCTION]: (...args: unknown[]) => {
+      called.push("reader");
+      return reader(args[0] as string);
+    },
+  });
+  return called;
+}
+
+/**
+ * The planted reader: a text of more than one line is refused with `sentence`, one starting with `drop` names `drop`
+ * and asks `typed` of it where it is given, and any other names no operation.
+ */
+function refusingOrNamingDrop(sentence: string, typed?: (text: string) => unknown): (text: string) => unknown {
+  return (text) => {
+    if (text.includes("\n")) return { kind: "refusal", sentence };
+    if (!text.startsWith("drop")) return { kind: "operations", operations: [] };
+    return typed === undefined
+      ? { kind: "operations", operations: ["drop"] }
+      : { kind: "operations", operations: ["drop"], typed: typed(text) };
+  };
+}
+
+/** The record the server's catalog serves for `engine`, which the run gate reads. */
+function servedRecord(engine: string): EngineRecord {
+  const answer = serverEngine(engine);
+  if (answer.kind !== "served") throw new Error(`${engine} answered ${answer.kind}`);
+  return answer.engine;
+}
+
+/** The run gate's answer to `sql` sent with `confirmation: "ask"` on `on`, a connection of `record`'s engine. */
+function gated(record: EngineRecord, on: DatabaseConnection, sql: string): Promise<RunGateDecision> {
+  return gateRun(
+    {
+      route: "query",
+      issuer: runConfirmationIssuerForSession({ username: "alice", role: "user", iat: 1_700_000_000 }),
+      connection: on as EngineConnection,
+      engine: record,
+      catalog: undefined,
+      sql,
+      params: undefined,
+      confirmation: "ask",
+      explain: false,
+    },
+    () => Date.UTC(2026, 11, 7, 12, 0, 0),
+  );
+}
+
+describe("the library's statement verdict", () => {
+  test("readStatementVerdict answers a planted package's reader's verdict as Studio's run gate answers it, admitting its packages first", async () => {
+    forgetServerCatalog();
+    forgetUsedRunConfirmations();
+    const pkg = readsConfirmation("@acme/provider-verdict", "acmeverdict");
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
+    const sentence = `Send one statement per run (${randomUUID()}).`;
+    const called = plantedReader(
+      pkg.engine,
+      refusingOrNamingDrop(sentence, (text) => ({ type: "text", text: text.slice("drop ".length) })),
+    );
+    const on = connection(pkg.engine);
+    const marker = randomUUID();
+
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    const refused = await library.readStatementVerdict(on, "get a\nget b");
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+    expect(refused).toEqual({ decision: "refuse", refusal: sentence });
+    const record = servedRecord(pkg.engine);
+    const gateRefused = await gated(record, on, "get a\nget b");
+    if (gateRefused.kind !== "answer") throw new Error("the gate ran the refused text");
+    expect([gateRefused.status, gateRefused.body.code, gateRefused.body.error]).toEqual([
+      400,
+      ApiErrorCode.STATEMENT_REFUSED,
+      sentence,
+    ]);
+
+    const asked = await library.readStatementVerdict(on, `drop ${marker}`);
+    expect(asked).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: { type: "text", expected: marker },
+    });
+    const gateAsked = await gated(record, on, `drop ${marker}`);
+    if (gateAsked.kind !== "answer") throw new Error("the gate ran the asked text");
+    expect(gateAsked.status).toBe(428);
+    expect(gateAsked.body.confirmation?.typedConfirmation).toEqual(
+      asked.decision === "confirm" ? asked.typedConfirmation : null,
+    );
+
+    expect(await library.readStatementVerdict(on, `get ${marker}`)).toEqual({ decision: "run" });
+    expect(await gated(record, on, `get ${marker}`)).toEqual({ kind: "run", unconfirmed: false });
+
+    // The verdict reads the package's reader alone: no session is opened and nothing is executed.
+    expect(called.filter((name) => name !== "reader")).toEqual([]);
+    expect(called.length).toBeGreaterThan(0);
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+  });
+
+  test("readStatementVerdict hands the reader no text past the language's bound or the SDK's ceiling", async () => {
+    forgetServerCatalog();
+    const bounded = readsConfirmation("@acme/provider-verdict-bounded", "acmeverdictbounded", {
+      ...DROP_CONFIRMATION,
+      maxTextBytes: 32,
+    });
+    const unbounded = readsConfirmation("@acme/provider-verdict-unbounded", "acmeverdictunbounded");
+    const library = libraryAdmission(
+      composedList([composedSessionPackage(scratch, bounded).row, composedSessionPackage(scratch, unbounded).row]).read,
+    );
+    const boundedCalls = plantedReader(bounded.engine, refusingOrNamingDrop(randomUUID()));
+    const unboundedCalls = plantedReader(unbounded.engine, refusingOrNamingDrop(randomUUID()));
+
+    // Over the declared bound: refused with the bound's own sentence, the reader never handed it.
+    const over = `get ${"x".repeat(36)}`;
+    expect(new TextEncoder().encode(over).length).toBe(40);
+    expect(await library.readStatementVerdict(connection(bounded.engine), over)).toEqual({
+      decision: "refuse",
+      refusal: consoleTextOverLimit(over, 32) as string,
+    });
+    expect(boundedCalls).toEqual([]);
+    // At the bound: the reader is handed it once.
+    const at = `get ${"x".repeat(28)}`;
+    expect(await library.readStatementVerdict(connection(bounded.engine), at)).toEqual({ decision: "run" });
+    expect(boundedCalls).toEqual(["reader"]);
+
+    // No declared bound: a text past the SDK's ceiling is asked about, unread, as the run gate asks.
+    const past = `get ${"x".repeat(CONFIRMATION_TEXT_MAX_BYTES - 3)}`;
+    expect(await library.readStatementVerdict(connection(unbounded.engine), past)).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: null,
+    });
+    expect(unboundedCalls).toEqual([]);
+  });
+
+  test("readStatementVerdict refuses a statement that is no text before anything is admitted, an engine whose statements the browser reads in Studio's sentence, and a type that names no engine by name", async () => {
+    forgetServerCatalog();
+    const reading = readsConfirmation("@acme/provider-verdict-checked", "acmeverdictchecked");
+    const browser: SessionPackage = { name: "@acme/provider-verdict-browser", engine: "acmeverdictbrowser" };
+    const first = composedSessionPackage(scratch, reading);
+    const second = composedSessionPackage(scratch, browser);
+    const list = composedList([first.row, second.row]);
+    const library = libraryAdmission(list.read);
+    const readingCalls = plantedReader(reading.engine, refusingOrNamingDrop(randomUUID()));
+    const browserCalls = plantedReader(browser.engine, refusingOrNamingDrop(randomUUID()));
+
+    for (const statement of [1, undefined, { text: "get items" }]) {
+      const error = await rejection(() => library.readStatementVerdict(connection(reading.engine), statement as never));
+      expect({ statement, type: error instanceof TypeError }).toEqual({ statement, type: true });
+      expect((error as Error).message).toBe("The statement must be a text.");
+    }
+    expect([list.reads(), first.loads(), second.loads()]).toEqual([0, 0, 0]);
+    expect(readingCalls).toEqual([]);
+
+    const inBrowser = await rejection(() => library.readStatementVerdict(connection(browser.engine), "drop items"));
+    expect(inBrowser).toBeInstanceOf(Error);
+    expect((inBrowser as Error).message).toBe(VERDICT_READ_IN_BROWSER_SENTENCE);
+    expect(browserCalls).toEqual([]);
+
+    const unknown = await rejection(() => library.readStatementVerdict(connection("acmenamesnone"), "drop items"));
+    expect(unknown).toBeInstanceOf(UnknownProviderError);
+    expect((unknown as DatabaseError).outcome).toBe("not-sent");
+    expect([list.reads(), first.loads(), second.loads()]).toEqual([1, 1, 1]);
+  });
+
+  test("a typed ask of the connection's name expects the name of the connection the host passes, and a connection with no name is refused", async () => {
+    forgetServerCatalog();
+    const pkg = readsConfirmation("@acme/provider-verdict-named", "acmeverdictnamed");
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const target = randomUUID();
+    plantedReader(
+      pkg.engine,
+      refusingOrNamingDrop(randomUUID(), () => ({ type: "connection-name", targets: [target] })),
+    );
+    const name = `Keys ${randomUUID()}`;
+
+    expect(await library.readStatementVerdict(connection(pkg.engine, { name }), `drop ${target}`)).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: { type: "connection-name", expected: name, targets: [target] },
+    });
+    expect(await library.readStatementVerdict(connection(pkg.engine, { name: "" }), `drop ${target}`)).toEqual({
+      decision: "refuse",
+      refusal: TYPED_NAME_MISSING_REFUSAL,
+    });
+  });
+
+  test("readStatementVerdict reads no environment: a production connection is asked what any other is", async () => {
+    forgetServerCatalog();
+    const pkg = readsConfirmation("@acme/provider-verdict-production", "acmeverdictproduction");
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    plantedReader(pkg.engine, refusingOrNamingDrop(randomUUID()));
+    const marker = randomUUID();
+
+    for (const text of [`drop ${marker}`, `get ${marker}`]) {
+      const plain = await library.readStatementVerdict(connection(pkg.engine), text);
+      const production = await library.readStatementVerdict(
+        connection(pkg.engine, { environment: "production" }),
+        text,
+      );
+      expect({ text, production }).toEqual({ text, production: plain });
+    }
+    expect(
+      await library.readStatementVerdict(connection(pkg.engine, { environment: "production" }), `drop ${marker}`),
+    ).toEqual({ decision: "confirm", unreadable: false, typedConfirmation: null });
+  });
+
+  test("an engine whose register row did not review its language data is asked about every statement, and its reader is never called", async () => {
+    forgetServerCatalog();
+    const pkg = readsConfirmation(
+      "@acme/provider-verdict-unreviewed",
+      "acmeverdictunreviewed",
+      DROP_CONFIRMATION,
+      false,
+    );
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const called = plantedReader(pkg.engine, refusingOrNamingDrop(randomUUID()));
+
+    for (const text of ["get a\nget b", "drop items", "get items"]) {
+      const verdict = await library.readStatementVerdict(connection(pkg.engine), text);
+      expect({ text, decision: verdict.decision }).toEqual({ text, decision: "confirm" });
+      expect(verdict.decision === "confirm" ? verdict.typedConfirmation : undefined).toBeNull();
+    }
+    expect(called).toEqual([]);
+  });
+
+  test("a reader that throws is read as unreadable, so the verdict asks", async () => {
+    forgetServerCatalog();
+    const pkg = readsConfirmation("@acme/provider-verdict-throwing", "acmeverdictthrowing");
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const called = plantedReader(pkg.engine, () => {
+      throw new Error(randomUUID());
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      expect(await library.readStatementVerdict(connection(pkg.engine), "get items")).toEqual({
+        decision: "confirm",
+        unreadable: false,
+        typedConfirmation: null,
+      });
+      expect(called).toEqual(["reader"]);
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
   });
 });
 
@@ -694,7 +1230,9 @@ describe("the providers entry's reach", () => {
         "getOrCreateProvider",
         "isProviderPackageOpenFailure",
         "LibraryAdmissionSummary",
+        "readStatementVerdict",
         "withOneShotTunnel",
+        "writeEngineSql",
         "writeObjectRequest",
         "removeProvider",
         "clearProviderCache",

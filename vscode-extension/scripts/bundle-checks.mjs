@@ -6,7 +6,7 @@ import { builtinModules } from "node:module";
 import { posix } from "node:path";
 
 /** The imports the child leaves to a runtime require (part 5, "The child's externals"). */
-export const CHILD_EXTERNALS = ["@duckdb/*", "db2-node", "oracledb", "cpu-features", "*.node"];
+export const CHILD_EXTERNALS = ["cpu-features", "*.node"];
 
 /**
  * The child is CJS, where esbuild leaves import.meta empty, so a bundled module that reads it, such as a
@@ -18,23 +18,6 @@ export const CHILD_IMPORT_META = {
   inject: ["scripts/child-import-meta.mjs"],
   define: { "import.meta.url": "libredbImportMetaUrl", "import.meta.filename": "__filename" },
   logOverride: { "empty-import-meta": "error" },
-};
-
-/**
- * Optional packages the bundled drivers require inside their own try, none installed: import -> packages allowed to require it.
- * esbuild leaves such a require() for the runtime, where it throws MODULE_NOT_FOUND into the driver's own catch,
- * so the driver runs without that feature; the child accepts one only as a require() call from a package named here.
- */
-export const OPTIONAL_REQUIRES = {
-  "pg-native": ["pg"],
-  cardinal: ["mysql2"],
-  kerberos: ["mongodb", "cassandra-driver"],
-  "@mongodb-js/zstd": ["mongodb"],
-  "@aws-sdk/credential-providers": ["mongodb"],
-  "gcp-metadata": ["mongodb"],
-  snappy: ["mongodb"],
-  socks: ["mongodb"],
-  "mongodb-client-encryption": ["mongodb"],
 };
 
 /** "vscode-extension/src/host/extension.ts", "src/lib/types.ts" or "node_modules/pg/lib/index.js": the input's path from the repository root. */
@@ -64,23 +47,21 @@ export function hostViolations(metafile, workingDir) {
 }
 
 /**
- * The outputs say which imports stay external, and the inputs say who makes each one and how: an input also lists
- * as external an import TypeScript elides and esbuild's own <runtime>, though neither reaches the bundle.
+ * The outputs say which imports stay external, never the inputs: an input also lists as external an import TypeScript
+ * elides and esbuild's own <runtime>, though neither reaches the bundle. A driver reaches no bundle, since the engines'
+ * code lives in provider packages the child does not bundle, so an optional package a driver requires inside its own
+ * try is refused like any other external not on CHILD_EXTERNALS.
  */
 export function childViolations(metafile, workingDir) {
   const violations = inputViolations(metafile, workingDir, CHILD_INPUT_RULES);
-  const importers = externalImporters(metafile);
   for (const path of externalImports(metafile)) {
     if (path === "vscode") violations.push("vscode: the child never imports vscode");
-    else if (isChildExternal(path)) continue;
-    else if (Object.hasOwn(OPTIONAL_REQUIRES, path)) {
-      violations.push(...optionalRequireViolations(path, importers.get(path) ?? [], workingDir));
-    } else violations.push(`${path}: an external import that is not on CHILD_EXTERNALS or OPTIONAL_REQUIRES`);
+    else if (!isChildExternal(path)) violations.push(`${path}: an external import that is not on CHILD_EXTERNALS`);
   }
   return violations;
 }
 
-/** Packages the webview must never carry: next, Monaco, the replaced sonner, and the v0 drivers. */
+/** Packages the webview must never carry: next, Monaco, the replaced sonner, and pg, the storage layer's driver. */
 export const WEBVIEW_FORBIDDEN_PACKAGES = [
   "next",
   "monaco-editor",
@@ -88,10 +69,6 @@ export const WEBVIEW_FORBIDDEN_PACKAGES = [
   "@monaco-editor/loader",
   "sonner",
   "pg",
-  "mysql2",
-  "mssql",
-  "tedious",
-  "mongodb",
 ];
 
 /** Packages the webview must carry from exactly one directory: two Reacts break hooks, two get-nonce copies lose the nonce. */
@@ -99,44 +76,65 @@ export const WEBVIEW_SINGLE_COPY = ["react", "react-dom", "get-nonce"];
 
 const ENGINE_CATALOG_DIR = "src/lib/db/engine-catalog/";
 const PROVIDERS_DIR = "src/lib/db/providers/";
-/** The root's workspace packages (packages/README.md): provider code staged out of src/lib/db, held to the same rules. */
-const PACKAGES_DIR = "packages/";
+/** The grant register (src/lib/grant-register/), which only the server and the lock command read: no bundle carries it. */
+const GRANT_REGISTER_DIR = "src/lib/grant-register/";
+/** The provider SDK, which the root installs from the registry and the webview reaches through its entries alone. */
+const SDK_PACKAGE = "@libredb/provider-sdk";
 /**
- * The SDK's SQL entry, `@libredb/provider-sdk/sql`: the contract's own grammar type and compatibility default, which
- * Studio's SQL readers import (src/lib/sql/spans.ts and words.ts), so the webview reaches it through them. Through the
- * same entry the webview also carries its sql-writing.ts, the module of the shared SQL writing functions the entry
- * re-exports. One of the package entries the webview carries.
+ * The SDK entries the webview may import, by specifier: the SQL entry, whose grammar type and compatibility default
+ * Studio's SQL readers import (src/lib/sql/spans.ts and words.ts); the row helpers entry, whose column naming
+ * src/lib/db/utils/result-fields.ts re-exports for the grid; and the vector entry, whose sparse cell reader the grid's
+ * vector renderer imports through src/lib/db/vector/sparse.ts. Each is one of Studio's browser entries
+ * (tests/helpers/sdk-browser-entries.ts); what each reaches inside the package is the SDK's own guard to hold. The host
+ * carries none of the SDK, which its package rule refuses.
  */
-const SDK_SQL_DIR = "packages/provider-sdk/src/sql/";
+export const WEBVIEW_SDK_ENTRIES = [`${SDK_PACKAGE}/rows`, `${SDK_PACKAGE}/sql`, `${SDK_PACKAGE}/vector`];
+
+/** Whether `specifier` names the SDK: its root entry or a subpath of it. */
+function isSdkSpecifier(specifier) {
+  return specifier === SDK_PACKAGE || specifier.startsWith(`${SDK_PACKAGE}/`);
+}
+
 /**
- * The SDK's row helpers entry, `@libredb/provider-sdk/rows`: the column naming the grid reads (`UNNAMED_FIELD` and
- * `numberedRepeatBase`), which Studio's src/lib/db/utils/result-fields.ts re-exports, so the webview reaches it through
- * the grid. A package entry the webview carries; it imports nothing outside its own directory. The host carries
- * none of the SDK's entries: src/lib/db/object-path.ts, which the host's tree reads, re-exports nothing of the SDK.
+ * The webview's SDK rules: an import of the SDK from outside the package names one of WEBVIEW_SDK_ENTRIES, and every
+ * SDK module the webview carries is reached through the imports of such an entry, so a chunk an entry the webview may
+ * not import brought in is refused even when it imports nothing else.
  */
-const SDK_ROWS_DIR = "packages/provider-sdk/src/rows/";
-/**
- * The SDK's vector entry, `@libredb/provider-sdk/vector`: the vector family's pure layer, whose sparse cell reader the
- * grid's vector renderer imports through Studio's src/lib/db/vector/sparse.ts. A package entry the webview carries; it
- * imports nothing outside its own directory but the tagged JSON values below and the calls' types.
- */
-const SDK_VECTOR_DIR = "packages/provider-sdk/src/vector/";
-/**
- * The SDK's tagged JSON values, `@libredb/provider-sdk/console`, which Studio's src/lib/db/console/tagged-json.ts
- * re-exports, so the webview reaches them through the vector entry's readers. The entry file and the one module it
- * re-exports, by name, never the console directory: a module the entry gains later enters the webview only by an edit
- * of this list. Neither file imports anything outside the two.
- */
-const SDK_TAGGED_JSON_FILES = [
-  "packages/provider-sdk/src/console/index.ts",
-  "packages/provider-sdk/src/console/tagged-json.ts",
-];
+function webviewSdkViolations(metafile, workingDir) {
+  const violations = [];
+  const reached = new Set();
+  const pending = [];
+  for (const [input, { imports }] of Object.entries(metafile.inputs)) {
+    if (inputPackage(input) === SDK_PACKAGE) continue;
+    for (const imported of imports) {
+      const specifier = imported.original ?? imported.path;
+      if (!isSdkSpecifier(specifier)) continue;
+      if (WEBVIEW_SDK_ENTRIES.includes(specifier)) pending.push(imported.path);
+      else {
+        violations.push(
+          `${repoPath(input, workingDir)}: imports ${specifier}, an SDK entry the webview may not import`,
+        );
+      }
+    }
+  }
+  while (pending.length > 0) {
+    const input = pending.pop();
+    if (reached.has(input) || metafile.inputs[input] === undefined) continue;
+    reached.add(input);
+    for (const imported of metafile.inputs[input].imports) pending.push(imported.path);
+  }
+  for (const input of Object.keys(metafile.inputs)) {
+    if (inputPackage(input) === SDK_PACKAGE && !reached.has(input)) {
+      violations.push(`${repoPath(input, workingDir)}: an SDK module no entry the webview may import reaches`);
+    }
+  }
+  return violations;
+}
 
 /**
  * The webview's input rules (part 4 criterion 3). The grid reads every engine fact from its grid context, so the
- * webview bundles no engine catalog module, no provider file and no workspace package code but the SDK's SQL grammar,
- * row helper, vector and tagged JSON entries. Drivers reach a bundle only through a provider module, which the provider rule refuses; the
- * driver names are kept beside it because pg is also imported outside the providers.
+ * webview bundles no engine catalog module, no provider file and no grant register module, and of the SDK only what
+ * WEBVIEW_SDK_ENTRIES reach. pg is named in WEBVIEW_FORBIDDEN_PACKAGES because Studio's own storage layer imports it.
  */
 export function webviewViolations(metafile, workingDir) {
   const violations = externalImports(metafile).map((path) => `${path}: the webview leaves nothing external`);
@@ -149,20 +147,13 @@ export function webviewViolations(metafile, workingDir) {
     else if (path.startsWith(ENGINE_CATALOG_DIR))
       violations.push(`${path}: the webview never bundles the engine catalog`);
     else if (path.startsWith(PROVIDERS_DIR)) violations.push(`${path}: the webview never bundles a provider`);
-    else if (
-      path.startsWith(PACKAGES_DIR) &&
-      !path.startsWith(SDK_SQL_DIR) &&
-      !path.startsWith(SDK_ROWS_DIR) &&
-      !path.startsWith(SDK_VECTOR_DIR) &&
-      !SDK_TAGGED_JSON_FILES.includes(path)
-    ) {
-      violations.push(
-        `${path}: the webview never bundles workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries`,
-      );
+    else if (path.startsWith(GRANT_REGISTER_DIR)) {
+      violations.push(`${path}: the webview never bundles the grant register`);
     } else if (path.startsWith("vscode-extension/src/host/") || path.startsWith("vscode-extension/src/backend/")) {
       violations.push(`${path}: the webview never bundles host or backend code`);
     }
   }
+  violations.push(...webviewSdkViolations(metafile, workingDir));
   for (const [name, found] of directories) {
     if (found.size !== 1) violations.push(`${name}: ${name} is bundled from ${found.size} directories`);
   }
@@ -203,7 +194,7 @@ const MONACO_PACKAGES = new Set(["monaco-editor", "@monaco-editor/react", "@mona
 const HOST_INPUT_RULES = [
   [(path) => path.startsWith(PROVIDERS_DIR), "the host never bundles a provider"],
   [(path) => path.startsWith(ENGINE_CATALOG_DIR), "the host never bundles the engine catalog"],
-  [(path) => path.startsWith(PACKAGES_DIR), "the host never bundles workspace package code"],
+  [(path) => path.startsWith(GRANT_REGISTER_DIR), "the host never bundles the grant register"],
   [(path) => path === "src/lib/db/factory.ts", "the host never bundles the provider factory"],
   [(_path, pkg) => pkg !== null && !HOST_PACKAGES.has(pkg), "the host's only package is vscode-jsonrpc"],
   [(path) => path.startsWith("src/components/"), "the host never bundles a component"],
@@ -241,37 +232,6 @@ function inputViolations(metafile, workingDir, rules) {
     if (broken) violations.push(`${path}: ${broken[1]}`);
   }
   return violations;
-}
-
-/** Each import an input lists as external, by path: the inputs that make it and esbuild's kind for each. */
-function externalImporters(metafile) {
-  const importers = new Map();
-  for (const [importer, input] of Object.entries(metafile.inputs)) {
-    for (const imported of input.imports) {
-      if (!imported.external) continue;
-      if (!importers.has(imported.path)) importers.set(imported.path, []);
-      importers.get(imported.path).push({ importer, kind: imported.kind });
-    }
-  }
-  return importers;
-}
-
-/** One violation per input that makes this optional import other than as a require() call or from outside its packages. */
-function optionalRequireViolations(path, records, workingDir) {
-  if (records.length === 0) return [`${path}: an output leaves it external, but no input imports it`];
-  const requirers = OPTIONAL_REQUIRES[path];
-  const violations = new Set();
-  for (const { importer, kind } of records) {
-    const from = repoPath(importer, workingDir);
-    if (kind !== "require-call") {
-      violations.add(`${path}: imported by ${kind} from ${from}; an optional require must be a require() call`);
-    } else if (!requirers.includes(inputPackage(importer))) {
-      violations.add(
-        `${path}: required from ${from}, but OPTIONAL_REQUIRES lets only ${requirers.join(", ")} require it`,
-      );
-    }
-  }
-  return [...violations];
 }
 
 /** Every import an output leaves external, once. */

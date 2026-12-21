@@ -1,19 +1,14 @@
 /**
- * The console grammar's reader (vector-family spec 3.4): every code of ConsoleRefusalCode refused by name at its
- * line and column, the order in which rules are checked, and what an accepted request holds.
+ * The console grammar's readers (vector-family spec 3.4), core's `consoleTokens` and `readConsoleBody`: every code of
+ * ConsoleRefusalCode they raise refused by name at its line and column, the order in which rules are checked, and what
+ * an accepted body holds.
  */
 import { describe, expect, test } from "bun:test";
 import type { ConsoleDialectSpec, RouteSpec } from "@/lib/db/console/dialect";
 import { RequestRefusal } from "@/lib/db/console/dialect";
 import { QueryError } from "@/lib/db/errors";
-import {
-  ConsoleRefusal,
-  type ConsoleRefusalCode,
-  consoleTokens,
-  parseConsole,
-  readConsoleBody,
-} from "@/lib/db/console/parser";
-import { isTaggedFloat, isTaggedInt, toJsonText } from "@/lib/db/console/tagged-json";
+import { ConsoleRefusal, type ConsoleRefusalCode, consoleTokens, readConsoleBody } from "@/lib/db/console/parser";
+import { isTaggedFloat, isTaggedInt, toJsonText } from "@libredb/provider-sdk/console";
 import {
   GET_POST_STAND_IN,
   GET_POST_STAND_IN_ROUTES,
@@ -21,9 +16,16 @@ import {
   POST_STAND_IN_ROUTES,
 } from "../../../helpers/console-stand-ins";
 
+/** The body core's two readers read from `text`; the route table is not read. */
+function bodyOf(spec: ConsoleDialectSpec, _routes: readonly RouteSpec[], text: string) {
+  const body = readConsoleBody(spec, consoleTokens(spec, text));
+  if (body === null) throw new Error(`expected ${JSON.stringify(text)} to hold a body`);
+  return body;
+}
+
 function refusalOf(spec: ConsoleDialectSpec, routes: readonly RouteSpec[], text: string): ConsoleRefusal {
   try {
-    parseConsole(spec, routes, text);
+    bodyOf(spec, routes, text);
   } catch (error) {
     if (error instanceof ConsoleRefusal) return error;
     throw error;
@@ -116,126 +118,10 @@ describe("every refusal code, by name, at its line and column", () => {
     ],
     [
       M,
-      "GET entities/search",
-      "unknown-method",
-      "GET is not a method this console takes: it takes POST. (line 1, column 1)",
-    ],
-    [
-      Q,
-      "  DELETE collections/docs",
-      "unknown-method",
-      "DELETE is not a method this console takes: it takes GET and POST. (line 1, column 3)",
-    ],
-    [
-      M,
-      "POST entities/delete\n{}",
-      "unknown-route",
-      "POST entities/delete is not a route this console runs. (line 1, column 6)",
-    ],
-    [
-      M,
-      "POST /entities/search\n{}",
-      "unknown-route",
-      "POST /entities/search is not a route this console runs. (line 1, column 6)",
-    ],
-    [Q, "POST collections", "unknown-route", "POST collections is not a route this console runs. (line 1, column 6)"],
-    [M, "POST", "unknown-route", "POST needs a route after it. (line 1, column 5)"],
-    [
-      M,
-      "POST http://localhost:19530/v2/vectordb/entities/search\n{}",
-      "absolute-url",
-      "A request names a route only, never a scheme or a host: the connection supplies both. (line 1, column 6)",
-    ],
-    [
-      Q,
-      "GET //evil.example/collections",
-      "absolute-url",
-      "A request names a route only, never a scheme or a host: the connection supplies both. (line 1, column 5)",
-    ],
-    [
-      M,
       "POST entities/search\nAuthorization: Bearer x\n{}",
       "header-line",
       "A header line is not accepted: the connection supplies every header. (line 2, column 1)",
     ],
-    [Q, "GET collections#top", "fragment", "A route takes no # fragment. (line 1, column 16)"],
-    [
-      M,
-      "POST entities/search?limit=5\n{}",
-      "query-key",
-      "POST entities/search takes no query string. (line 1, column 22)",
-    ],
-    [
-      Q,
-      "GET collections/docs/points/42?wait=true",
-      "query-key",
-      "GET collections/{collection_name}/points/{id} takes no query key wait. (line 1, column 32)",
-    ],
-    [
-      Q,
-      "GET collections/docs/points/42?timeout=5&timeout=6",
-      "query-key",
-      "The query key timeout is given twice. (line 1, column 32)",
-    ],
-    [
-      Q,
-      "GET collections/docs/points/42?timeout=0",
-      "query-value",
-      "The query key timeout takes a positive integer, not 0. (line 1, column 32)",
-    ],
-    [
-      Q,
-      "GET collections/docs/points/42?consistency=most",
-      "query-value",
-      "The query key consistency takes a positive integer or one of majority, quorum, all, not most. (line 1, column 32)",
-    ],
-    [
-      Q,
-      "GET collections/docs/optimizations?with=queued,running",
-      "query-value",
-      "The query key with takes a comma-separated list of queued, completed, idle_segments, not queued,running. (line 1, column 36)",
-    ],
-    [
-      Q,
-      "GET collections/docs/points/42?timeout",
-      "query-value",
-      "The query key timeout takes a positive integer, not nothing. (line 1, column 32)",
-    ],
-    [
-      Q,
-      "GET collections/{collection_name}",
-      "path-template",
-      "Replace {collection_name} with a collection name. (line 1, column 5)",
-    ],
-    [Q, "GET collections/docs/points/{id}", "path-template", "Replace {id} with an id. (line 1, column 5)"],
-    [M, "POST entities/{x\n{}", "path-template", "Replace {x} with a x. (line 1, column 6)"],
-    [
-      Q,
-      "GET collections/docs/points/18446744073709551616",
-      "path-param",
-      "The point id 18446744073709551616 is neither an unsigned 64-bit integer nor a UUID. (line 1, column 5)",
-    ],
-    [
-      Q,
-      "GET collections/docs/points/-1",
-      "path-param",
-      "The point id -1 is neither an unsigned 64-bit integer nor a UUID. (line 1, column 5)",
-    ],
-    [
-      Q,
-      "GET collections/docs/points/8d8f53130a2e-4c3b-9f1e-2b7c1d0e5a44",
-      "path-param",
-      "The point id 8d8f53130a2e-4c3b-9f1e-2b7c1d0e5a44 is neither an unsigned 64-bit integer nor a UUID. (line 1, column 5)",
-    ],
-    [Q, "GET collections//points/1", "path-param", "The path parameter collection_name is empty. (line 1, column 5)"],
-    [
-      Q,
-      "GET collections/do%zz",
-      "path-param",
-      "The path segment do%zz is not valid percent-encoding. (line 1, column 5)",
-    ],
-    [Q, "GET collections\n{}", "body-not-allowed", "GET collections takes no body. (line 1, column 16)"],
-    [M, "POST entities/search", "body-required", "POST entities/search needs a JSON body. (line 1, column 21)"],
     [
       M,
       'POST entities/search\n{"a": 1',
@@ -356,12 +242,6 @@ describe("every refusal code, by name, at its line and column", () => {
 
 describe("a refusal shows what it found", () => {
   test("a character that draws nothing, or draws as a space, is written as its code point", () => {
-    expect(refusalOf(...Q, "\uFEFFGET collections").message).toBe(
-      "<U+FEFF>GET is not a method this console takes: it takes GET and POST. (line 1, column 1)",
-    );
-    expect(refusalOf(...Q, "GET\u00A0collections").message).toBe(
-      "GET<U+00A0>collections is not a method this console takes: it takes GET and POST. (line 1, column 1)",
-    );
     expect(refusalOf(...Q, 'POST collections/docs/points/query\n{\n\u00A0\u00A0"limit": 3\n}').message).toBe(
       "Expected a key in double quotes, found <U+00A0><U+00A0>. (line 3, column 1)",
     );
@@ -371,30 +251,6 @@ describe("a refusal shows what it found", () => {
     expect(refusalOf(...Q, 'POST collections/docs/points/query\n{"a": \u200B1}').message).toBe(
       "Expected a value, found <U+200B>1. (line 2, column 7)",
     );
-    expect(refusalOf(...Q, "GET collections/do\u0000cs/nowhere").message).toBe(
-      "GET collections/do<U+0000>cs/nowhere is not a route this console runs. (line 1, column 5)",
-    );
-  });
-
-  test("an empty query key and a lone closing brace are named, never quoted as nothing", () => {
-    for (const target of [
-      "collections/c/points/1?",
-      "collections/c/points/1?timeout=5&",
-      "collections/c/points/1?=5",
-    ]) {
-      const refusal = refusalOf(...Q, `GET ${target}`);
-      expect({ target, reason: refusal.reason, message: refusal.message }).toEqual({
-        target,
-        reason: "query-key",
-        message: "The query string holds an empty key: write key=value pairs joined by &. (line 1, column 28)",
-      });
-    }
-    const brace = refusalOf(...Q, "GET collections/a}");
-    expect({ reason: brace.reason, message: brace.message }).toEqual({
-      reason: "path-template",
-      message: "The route holds a } with no { before it: write the value alone. (line 1, column 5)",
-    });
-    expect(refusalOf(...Q, "GET collections/{}").message).toBe("Replace {} with a value. (line 1, column 5)");
   });
 });
 
@@ -405,10 +261,6 @@ describe("the order of the rules", () => {
 
   test("the body bounds come before the request line", () => {
     expect(refusalOf(...M, `GET nowhere\n{"a": ${"[".repeat(40)}`).reason).toBe("too-deep");
-  });
-
-  test("the route comes before the body's grammar", () => {
-    expect(refusalOf(...M, 'POST entities/delete\n{"a": ...}').reason).toBe("unknown-route");
   });
 
   test("a body's grammar comes before whether the route takes a body", () => {
@@ -422,9 +274,7 @@ describe("what the bounds charge, and where the read stops", () => {
     expect(inList.reason).toBe("too-many-nodes");
     const members = Array.from({ length: 4_097 }, (_, index) => `"k${index}":[]`).join(",");
     expect(refusalOf(...M, `POST entities/search {${members}}`).reason).toBe("too-many-nodes");
-    expect(toJsonText(parseConsole(...M, 'POST entities/search {"a":[[],[]],"b":[]}').body)).toBe(
-      '{"a":[[],[]],"b":[]}',
-    );
+    expect(toJsonText(bodyOf(...M, 'POST entities/search {"a":[[],[]],"b":[]}'))).toBe('{"a":[[],[]],"b":[]}');
   });
 
   test("the read stops at the first token the body's grammar cannot take, so the rest of the text is never tokenised", () => {
@@ -463,9 +313,9 @@ describe("what the bounds charge, and where the read stops", () => {
     ]);
     const flood = consoleTokens(GET_POST_STAND_IN, `POST collections {${"\n//".repeat(100_000)}\n}`);
     expect(flood.tokens.flat().length).toBe(4);
-    expect(
-      toJsonText(parseConsole(...Q, `POST collections/docs/points/scroll {${"\n// note".repeat(10_000)}\n}`).body),
-    ).toBe("{}");
+    expect(toJsonText(bodyOf(...Q, `POST collections/docs/points/scroll {${"\n// note".repeat(10_000)}\n}`))).toBe(
+      "{}",
+    );
   });
 
   test("a text read short is refused with the sentence the whole text would get", () => {
@@ -506,82 +356,48 @@ describe("what the bounds charge, and where the read stops", () => {
   });
 });
 
-describe("an accepted request", () => {
+describe("an accepted body", () => {
   test("with the prefix and in the short form, a comment before it, and a body on the request line", () => {
     for (const text of [
       '# find\nPOST /v2/vectordb/entities/search\n{"collectionName": "docs", "limit": 5}',
       'POST entities/search {"collectionName": "docs", "limit": 5}',
       '\n\nPOST entities/search\n\n{"collectionName": "docs",\n "limit": 5}\n\n',
     ]) {
-      const request = parseConsole(...M, text);
-      expect(request.route.op).toBe("entities.search");
-      expect(toJsonText(request.body)).toBe('{"collectionName":"docs","limit":5}');
+      expect(toJsonText(bodyOf(...M, text))).toBe('{"collectionName":"docs","limit":5}');
     }
   });
 
   test("integers keep their digits whatever their size, floats their text", () => {
-    const request = parseConsole(...M, 'POST entities/query\n{"id": 18446744073709551615, "f": 1.50, "e": -1e-7}');
-    expect(isTaggedInt(request.body.id)).toBe(true);
-    expect(isTaggedFloat(request.body.f)).toBe(true);
-    expect(toJsonText(request.body)).toBe('{"id":18446744073709551615,"f":1.50,"e":-1e-7}');
+    const body = bodyOf(...M, 'POST entities/query\n{"id": 18446744073709551615, "f": 1.50, "e": -1e-7}');
+    expect(isTaggedInt(body.id)).toBe(true);
+    expect(isTaggedFloat(body.f)).toBe(true);
+    expect(toJsonText(body)).toBe('{"id":18446744073709551615,"f":1.50,"e":-1e-7}');
   });
 
   test("an object is built on no prototype, so no key reaches Object.prototype, and the body is frozen", () => {
-    const request = parseConsole(...M, 'POST entities/query\n{"constructor": {"prototype": 1}, "toString": 2}');
-    expect(Object.getPrototypeOf(request.body)).toBeNull();
-    expect(Object.getPrototypeOf(request.body.constructor)).toBeNull();
-    expect(Object.isFrozen(request.body)).toBe(true);
+    const body = bodyOf(...M, 'POST entities/query\n{"constructor": {"prototype": 1}, "toString": 2}');
+    expect(Object.getPrototypeOf(body)).toBeNull();
+    expect(Object.getPrototypeOf(body.constructor)).toBeNull();
+    expect(Object.isFrozen(body)).toBe(true);
     expect(({} as Record<string, unknown>).prototype).toBeUndefined();
   });
 
   test("a tag-shaped object is an object", () => {
-    const request = parseConsole(...M, 'POST entities/query\n{"limit": {"kind": "int", "digits": "42"}}');
-    expect(isTaggedInt(request.body.limit)).toBe(false);
-    expect(toJsonText(request.body)).toBe('{"limit":{"kind":"int","digits":"42"}}');
+    const body = bodyOf(...M, 'POST entities/query\n{"limit": {"kind": "int", "digits": "42"}}');
+    expect(isTaggedInt(body.limit)).toBe(false);
+    expect(toJsonText(body)).toBe('{"limit":{"kind":"int","digits":"42"}}');
   });
 
-  test("path parameters percent-decoded, a UUID point id, query keys the route declares", () => {
-    const request = parseConsole(
-      ...Q,
-      "GET /collections/my%20docs/points/550e8400-e29b-41d4-a716-446655440000?consistency=2&timeout=30",
-    );
-    expect(request.params).toEqual({ collection_name: "my docs", id: "550e8400-e29b-41d4-a716-446655440000" });
-    expect(request.query).toEqual({ consistency: "2", timeout: "30" });
-  });
-
-  test("a UUID point id is taken hyphenated or as its 32 hex digits, in either case", () => {
-    for (const id of [
-      "8d8f53130a2e4c3b9f1e2b7c1d0e5a44",
-      "8D8F53130A2E4C3B9F1E2B7C1D0E5A44",
-      "8D8F5313-0A2E-4C3B-9F1E-2B7C1D0E5A44",
-    ]) {
-      expect(parseConsole(...Q, `GET collections/docs/points/${id}`).params.id).toBe(id);
-    }
-  });
-
-  test("a literal segment wins over a parameter", () => {
-    expect(parseConsole(...Q, "GET collections/aliases").route.op).toBe("get_collections_aliases");
-    expect(parseConsole(...Q, "GET collections/docs").route.op).toBe("get_collection");
-  });
-
-  test("the root route, an optional body absent, a // comment in the body and after it", () => {
-    expect(parseConsole(...Q, "GET /").route.op).toBe("root");
-    expect(toJsonText(parseConsole(...Q, "POST collections/docs/points/scroll").body)).toBe("{}");
-    const commented = parseConsole(
-      ...Q,
-      '// note\nPOST collections/docs/points/query\n{\n  "limit": 3 // three\n} // done',
-    );
-    expect(toJsonText(commented.body)).toBe('{"limit":3}');
-    expect(toJsonText(parseConsole(...M, "POST collections/list").body)).toBe("{}");
+  test("a // comment in the body and after it", () => {
+    const commented = bodyOf(...Q, '// note\nPOST collections/docs/points/query\n{\n  "limit": 3 // three\n} // done');
+    expect(toJsonText(commented)).toBe('{"limit":3}');
   });
 });
 
 describe("line endings", () => {
   test("a text with CRLF line endings reads as the same text with LF", () => {
     const crlf = '# find\r\nPOST entities/search\r\n{\r\n  "limit": 5,\r\n  "data": [[0.1]]\r\n}\r\n';
-    expect(toJsonText(parseConsole(...M, crlf).body)).toBe(
-      toJsonText(parseConsole(...M, crlf.replace(/\r/g, "")).body),
-    );
+    expect(toJsonText(bodyOf(...M, crlf))).toBe(toJsonText(bodyOf(...M, crlf.replace(/\r/g, ""))));
   });
 });
 

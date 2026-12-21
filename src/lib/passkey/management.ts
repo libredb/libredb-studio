@@ -54,7 +54,7 @@ const NAME_INVALID = `Name a passkey with 1 to ${PASSKEY_NAME_MAX_LENGTH} charac
 const NOT_FOUND = "No passkey with that id on your account.";
 const ID_INVALID = "id must be a string.";
 
-// oxlint-disable-next-line no-control-regex -- control characters are exactly what a name may not hold
+// Control characters are exactly what a name may not hold.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
 interface Refusal {

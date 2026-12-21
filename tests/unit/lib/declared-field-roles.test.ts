@@ -16,12 +16,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { connectionResolutionKey } from "@/hooks/use-connection-payload";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import type { ComposedDeclaredFieldDialog } from "@/lib/db/connection-compose";
 import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { servingCommittedPackagesBeside } from "../../helpers/committed-package-catalog";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import {
@@ -33,7 +33,6 @@ import { type SeedFileConnection, SeedConfigSchema } from "@/lib/seed/types";
 import { resetVaultCache } from "@/lib/seed/vault-client";
 import { identityFields } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
-import type { DeclaredFieldDialog } from "@libredb/provider-sdk/manifest";
 import {
   admittedFor,
   admittedManifest,
@@ -72,9 +71,8 @@ beforeEach(() => {
       { field: "routeNote", class: "public" },
     ],
   } as const;
-  installServerCatalog(
-    composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, ENGINE, granted)])),
-  );
+  // Beside LibreDB's package, the other engine a case's connection names (served from its package since #3182).
+  installServerCatalog(servingCommittedPackagesBeside([pkg], [packageRow(pkg, ENGINE, granted)], "provider-libredb"));
 });
 
 afterEach(() => {
@@ -233,15 +231,28 @@ describe("class and frames of a declared field", () => {
     // Framed by name, so one value in either field answers two digests.
     expect(await connectionFingerprint(withFields({ brokerLane: "5672" }), fields)).not.toBe(one);
     // Tagged frames: a value whose text is another field's frame is still another server.
-    expect(await connectionFingerprint(withFields({ brokerPort: "tlsServerName=a" }), fields)).not.toBe(
-      await connectionFingerprint(withFields({ tlsServerName: "a" }), fields),
+    expect(await connectionFingerprint(withFields({ brokerPort: "apiPath=a" }), fields)).not.toBe(
+      await connectionFingerprint(withFields({ apiPath: "a" }), fields),
     );
     // In declaration order, after core's tagged parts, each tagged `name=value` and length-framed, as the base framed
     // its AMQP port: the digest a reader computes by that rule.
-    const connection = withFields({ apiPath: "/k8s", tlsServerName: "tls", brokerPort: "5672", brokerLane: "b" });
-    const parts = [ENGINE, "mq.example", "15672", "", "", "", "", "", "", "", "apiPath=/k8s", "tlsServerName=tls"];
+    const connection = withFields({ apiPath: "/k8s", brokerPort: "5672", brokerLane: "b" });
+    const parts = [ENGINE, "mq.example", "15672", "", "", "", "", "", "", "", "apiPath=/k8s"];
     const framed = [...parts, "brokerPort=5672", "brokerLane=b"].map((value) => `${value.length}:${value}`).join("");
     expect(await connectionFingerprint(connection, fields)).toBe(createHash("sha256").update(framed).digest("hex"));
+  });
+
+  // The probe of `engines[].connection.declaredFields[].fingerprint` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): at its
+  // none, false, a field is not framed, so an edit plan sealed for one server would verify on another.
+  test("a declared field marked as fingerprint frames the fingerprint, so two servers differing only in it digest differently, and an unmarked one does not", async () => {
+    const fields = roles().fingerprintFields;
+    expect(await connectionFingerprint(withFields({ brokerLane: "a" }), fields)).not.toBe(
+      await connectionFingerprint(withFields({ brokerLane: "b" }), fields),
+    );
+    // routeNote is granted public, so only its unmarked declaration keeps it out of the frame.
+    expect(await connectionFingerprint(withFields({ routeNote: "a" }), fields)).toBe(
+      await connectionFingerprint(withFields({ routeNote: "b" }), fields),
+    );
   });
 
   test("two connections differing only in a fingerprint field get different provider cache keys", async () => {
@@ -262,8 +273,9 @@ describe("class and frames of a declared field", () => {
     expect(connectionIdentity(withFields({ brokerPort: "5672" }), fields)).not.toBe(
       connectionIdentity(withFields({ brokerPort: "5671" }), fields),
     );
-    // The part sits where the base framed its AMQP port: after the tunnel, before the role, the sign-in method and
-    // the location, each tagged.
+    // The part sits where the base framed its AMQP port: after the tunnel, before the role, each tagged. No core field
+    // is framed after the role since the sign-in method and the location moved into their engines' declarations
+    // (#3309), so a name this engine does not declare frames nothing.
     const connection = withFields({ brokerPort: "5672", role: "r", authMethod: "m", location: "l" });
     const expected = createHash("sha256")
       .update(
@@ -275,12 +287,23 @@ describe("class and frames of a declared field", () => {
           ...Array.from({ length: 13 }, () => ""),
           "brokerPort=5672",
           "role=r",
-          "authMethod=m",
-          "location=l",
         ]),
       )
       .digest("hex");
     expect(connectionIdentity(connection, fields)).toBe(expected);
+  });
+
+  // The probe of `engines[].connection.declaredFields[].agentIdentity` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): at its
+  // none, false, a field is not framed, so two connections differing only in it share one agent identity.
+  test("a declared field marked as agent identity moves the agent's connection identity, so two connections differing only in it are told apart, and an unmarked one does not", () => {
+    const fields = roles().agentIdentityFields;
+    expect(connectionIdentity(withFields({ brokerPort: "a" }), fields)).not.toBe(
+      connectionIdentity(withFields({ brokerPort: "b" }), fields),
+    );
+    // brokerLane is granted identity and in the fingerprint, so only its unmarked declaration keeps it out of the frame.
+    expect(connectionIdentity(withFields({ brokerLane: "a" }), fields)).toBe(
+      connectionIdentity(withFields({ brokerLane: "b" }), fields),
+    );
   });
 
   test("a field Studio stores as secret is framed in neither", async () => {
@@ -297,8 +320,8 @@ describe("class and frames of a declared field", () => {
   });
 
   test("a connection of another engine holding the name is framed by none of them", async () => {
-    const other = { id: "pg", name: "PG", type: "postgres", host: "db", port: 5432, createdAt: new Date(0) };
-    const declared = servedEngineRecord("postgres").connection;
+    const other = { id: "pg", name: "PG", type: "libredb", host: "db", port: 5432, createdAt: new Date(0) };
+    const declared = servedEngineRecord("libredb").connection;
     const holding = { ...other, brokerPort: "5672" } as unknown as DatabaseConnection;
     const plain = other as DatabaseConnection;
     expect(await connectionFingerprint(holding, declared.fingerprintFields)).toBe(
@@ -316,13 +339,14 @@ describe("a field declared with no dialog", () => {
   const declaredField = (
     name: string,
     fieldClass: "secret" | "public" | "identity",
-    dialog: DeclaredFieldDialog | null,
+    dialog: ComposedDeclaredFieldDialog | null,
     roles: Partial<Record<"cacheKey" | "resolvable" | "fingerprint" | "agentIdentity", boolean>> = {},
   ) => ({
     name,
     class: fieldClass,
     cacheKey: roles.cacheKey ?? false,
     resolvable: roles.resolvable ?? false,
+    cosmetic: false,
     fingerprint: roles.fingerprint ?? false,
     agentIdentity: roles.agentIdentity ?? false,
     dialog,
@@ -331,7 +355,12 @@ describe("a field declared with no dialog", () => {
   test("a field declared with no dialog is operator-only, in declaration order, whatever its class and its other roles", () => {
     const declared = [
       declaredField("acmeKeyPath", "identity", null, { cacheKey: true }),
-      declaredField("acmeLane", "public", PLANTED_TEXT_DIALOG, { fingerprint: true }),
+      declaredField(
+        "acmeLane",
+        "public",
+        { ...PLANTED_TEXT_DIALOG, icon: null, advanced: false },
+        { fingerprint: true },
+      ),
       declaredField("acmeToken", "secret", null, { cacheKey: true, resolvable: true }),
       declaredField("acmePolicy", "public", null, { agentIdentity: true }),
     ];

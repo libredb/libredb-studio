@@ -1,6 +1,6 @@
 /**
  * Threat: a signed-in account opening a Kubernetes-discovered database whose credential Secret its Kubernetes roles do
- * not let it read, or learning that such a database exists (docs/SECURITY.md, control 0.10).
+ * not let it read, or learning that such a database exists (docs/SECURITY_CONTROLS.md, control 0.10).
  *
  * With `KUBERNETES_ACCESS_REVIEW` on, a connection that names its Kubernetes Secret carries the reserved role the role
  * filter never selects, so the review is its only gate. This file proves the gate on the routes themselves: every route that turns a request body into a
@@ -24,6 +24,14 @@ import { KUBERNETES_REVIEWED_ROLE } from "@/lib/seed/roles";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { type FakeKubernetesApi, startFakeKubernetesApi } from "../helpers/kubernetes-access/fake-api";
 import { CONNECTION_ROUTES, PROVIDER_ROUTES } from "./helpers/provider-routes";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(import.meta.dir, "../fixtures/seed-connections");
 const ISSUER = "https://rancher.example.com/oidc";
@@ -57,7 +65,7 @@ const REVIEWED: Readonly<Record<string, ManagedConnection>> = {
 const ENV: Readonly<Record<string, string>> = {
   SEED_CONFIG_PATH: path.join(FIXTURES, "multi-role-config.yaml"),
   ADMIN_PG_PASS: "admin-secret",
-  USER_MYSQL_PASS: "user-secret",
+  USER_ANALYTICS_PASS: "user-secret",
   SHARED_PG_PASS: "shared-secret",
   BOTH_PG_PASS: "both-secret",
   KUBERNETES_ACCESS_REVIEW: "on",
@@ -172,7 +180,7 @@ async function listedFor(session: auth.UserPayload): Promise<string[]> {
   return ((await response.json()) as { connections: { id: string }[] }).connections.map((connection) => connection.id);
 }
 
-describe("with the Kubernetes access review on, the review is the only way to a reviewed connection", () => {
+describe("control 0.10: with the Kubernetes access review on, the review is the only way to a reviewed connection", () => {
   test("every connection route answers a denied reviewed id, an unknown id and a seed the role may not see with the same 404, and builds no provider, for an admin", async () => {
     // An admin, so the admin-only routes reach their connection handling too; the review allows it no Secret, and its
     // role may not see the user-only seed.
@@ -270,7 +278,10 @@ describe("with the Kubernetes access review on, the review is the only way to a 
       const handler = await postHandler("db/provider-meta");
       const response = await handler(post("db/provider-meta", { connectionId: "seed:k8s-cnpg-orders" }));
       expect(response.status).toBe(200);
-      expect(providersBuilt(log)).toBe(1);
+      // PostgreSQL's provider package (#3177) answers its declarations unbuilt, so the control is its answer, which
+      // only a connection that reached the factory carries.
+      expect(((await response.json()) as { engine: { id: string } }).engine.id).toBe("postgres");
+      expect(providersBuilt(log)).toBe(0);
     } finally {
       log.mockRestore();
     }

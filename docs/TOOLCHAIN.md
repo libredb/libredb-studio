@@ -1,0 +1,234 @@
+# Toolchain
+
+Why each tool in this repository is configured the way it is.
+The configuration files are the authority; this page says what they hold and why, so a change to one starts from the reason.
+The required CI checks are in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+
+## Formatting (Biome)
+
+`bun run format` checks and `bun run format:fix` writes, with Biome ([`biome.json`](../biome.json)).
+Biome is the formatter only: its linter and its assist are off, so it never disagrees with oxlint about a rule.
+It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a line width of 120.
+CSS, JSON, Markdown and YAML are not formatted by it.
+It reads `.gitignore`, and its `files.includes` names the directories it formats, the VS Code extension among them, and leaves out generated and built files.
+
+## Linting (oxlint)
+
+`bun run lint` runs three steps in order: oxlint, oxlint's type-aware run, then the focused-test guard (`scripts/only-check.mjs`).
+oxlint is the only linter: ESLint, typescript-eslint and eslint-config-next are not installed.
+[`.oxlintrc.json`](../.oxlintrc.json) holds its correctness and suspicious categories at error and its perf category at warning, over the typescript, oxc, react, react-hooks, jsx-a11y, nextjs and import plugins.
+It also names each rule eslint-config-next held under ESLint that those categories leave off, at the severity it had there, and the accessibility rules the project holds at error.
+The React Compiler rules are oxlint's own ports of eslint-plugin-react-hooks' rules.
+`react/no-danger` is named because `dangerouslySetInnerHTML` is an XSS sink, and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) fails when oxlint stops refusing it.
+A disable comment is written `oxlint-disable`, with its reason, and one that suppresses nothing is reported.
+
+The type-aware run ([`.oxlintrc.type-aware.json`](../.oxlintrc.type-aware.json)) holds `no-floating-promises`, `no-misused-promises` and `await-thenable` with the type checker, through `oxlint-tsgolint`, over the API routes, the database layer, the statement languages, the storage layer and the grant register.
+It is narrow because those are the asynchronous paths where an unhandled promise does harm.
+It is a configuration of its own because type-aware linting in `.oxlintrc.json` would also turn on every other type-aware rule of the categories that file enables, over the whole tree.
+`bun run lint:oxc` runs the first step alone.
+
+Two rules ESLint held have no oxlint rule and are not held any more; neither reported anything when ESLint was removed.
+`react/no-deprecated` refused the React APIs an earlier React deprecated, such as the `componentWillMount` class lifecycle method.
+`@next/next/no-location-assign-relative-destination` warned on a relative path given to `location.assign`.
+One rule both tools hold reads differently: eslint-plugin-jsx-a11y's `role-has-required-aria-props` asked a `treeitem` for `aria-selected`, and oxlint's does not, so the key browser's rows, a tree with no selection, are no longer warned about.
+
+The focused-test guard refuses a committed `.only(` in any tracked test file.
+Bun honours `.only` and then reports the file as passing with only the focused test counted, so the run's own report cannot show the tests it skipped.
+The guard reads the source before the run instead, and reports a file and a line rather than a rule id.
+
+## Type checking
+
+`bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree, with TypeScript 7, whose `tsc` is a native program.
+`next build` runs the same `tsc` for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
+TypeScript 7.1 ships an API of its own under `typescript/sync`, `typescript/async` and other subpaths, not the compiler API of TypeScript 6, and its synchronous client fails to start under Bun 1.4.5.
+So the scripts and tests that read source through a compiler API import `@typescript/typescript6`, TypeScript 6 under its own package name, and the `typescript` package at the top of `node_modules` is TypeScript 7.
+A Node.js heap option bounds no native program, so the type check runs without one.
+`next build` runs on Node.js's default heap too: its own processes completed from a cold `.next` under a 768 MiB heap, and the 8 GB raise it carried was needed only while TypeScript 6 checked the tree inside Node.js.
+[`tests/unit/ci-node-heap.test.ts`](../tests/unit/ci-node-heap.test.ts) holds every workflow step that builds the app or runs the type check, and both scripts, to no heap.
+
+## Unused code (knip)
+
+`bun run knip` ([`knip.json`](../knip.json)) fails on an unused file, an unused export and an unused or unlisted dependency.
+
+## Dependencies
+
+A dependency pinned to an exact version moves only in a change of its own, checked again against the code that uses it.
+These need a check by hand before a bump:
+
+- `cytoscape` and `cytoscape-fcose` draw the Graph tab, and `src/components/results-graph/cytoscape-host.ts` is the only module that loads them.
+  A bump is checked in a browser on a live graph result: drawing, selection, wheel zoom and PNG export, with no console error.
+  fcose takes `cytoscape` as a peer and has had no release since 2023, so a Cytoscape bump is checked against it too.
+- `@zumer/snapdom` captures the schema diagram and chart image exports (`src/components/schema-diagram/export.ts` and `src/components/DataCharts.tsx`).
+  A bump is checked by exporting twice in a row, after the content changes and after a theme switch.
+
+The agent's `ai`, `@ai-sdk/*` and `workflow` pins are held by `tests/unit/agent-dependency-boundary.test.ts`.
+
+`trustedDependencies` lists the only packages allowed to run install scripts, `esbuild` and `ssh2`.
+Without it, bun applies a default list that rebuilds any package shipping a `binding.gyp`, `better-sqlite3` included, although `better-sqlite3` ships prebuilt binaries and its `gypfile: false` asks for no build.
+
+`overrides` raises two transitive packages above what their parents allow, each for a published advisory:
+
+- `source-map-js` (GHSA-68fv-2mgg-jv7q), which `@tailwindcss/node` and Next.js's own `postcss` copy still allow below 1.2.2, both in the CSS build only: drop it once both require 1.2.2 or later.
+- `dompurify` (CVE-2026-140391 and CVE-2026-144292), which `monaco-editor` pins to 3.4.17: drop it once a `monaco-editor` release pins 3.5.0 or later.
+  Monaco's served bundle inlines its own copy, so the entry fixes the lock and any other consumer of the npm package, not that copy.
+
+## Tests
+
+`bun run test` runs [`tests/run-tests.ts`](../tests/run-tests.ts), and every other `test:*` script is that runner with a narrower selection.
+It runs every `*.test.ts` and `*.test.tsx` file under `tests/`, except a `live/` directory directly under it, whose files drive real engines and are run by hand.
+Each file runs in its own Bun process, several at a time (`--jobs=N`).
+The default of one job per available CPU follows CPU affinity and a cgroup CPU limit but not a memory limit; in a memory-limited container, or when a file is killed by SIGKILL from outside the runner, lower it with `--jobs=N`.
+A process per file is the isolation the suite needs: Bun's `mock.module()` is process-wide with no undo, so a file that mocks a module would change it for every file in the same process.
+So one file is run by naming it, `bun tests/run-tests.ts tests/unit/x.test.ts`, never with bare `bun test` over a directory.
+The runner is TypeScript rather than shell so that the one command behaves the same on Linux, macOS and Windows.
+A pull request runs the suite on Linux; CI also runs it on Windows on each push to `main`, and on macOS once a day ([`macos-daily.yml`](../.github/workflows/macos-daily.yml)), since a hosted macOS runner can wait for over an hour before it starts.
+`--list` prints what would run.
+
+### Tools a test needs
+
+A test file that runs `helm` opens with `// @requires helm`, and [`tests/unit/test-runner-requirements.test.ts`](../tests/unit/test-runner-requirements.test.ts) fails a file that runs it without the marker.
+Where `helm` is not on `PATH` or the chart's PostgreSQL dependency is not built, the runner does not start those files and lists them under "Files not run on this machine" with the command that fixes it; selecting only such files is an error.
+CI sets `LIBREDB_REQUIRE_HELM=1`, which stops the run instead, so the chart tests are never left out of a gate.
+The dependency tarball is gitignored, so a fresh clone builds it with `helm repo add bitnami https://charts.bitnami.com/bitnami` and `helm dependency build charts/libredb-studio --skip-refresh`.
+
+The packaging tests run the `packaging/` shell scripts and unpack what they produce, with a POSIX shell, `tar`, `zip`, `unzip` and `7z`.
+A missing tool turns the tests that need it into skips whose titles give the reason, the summary lists them, and the run still ends green.
+On Windows [`tests/helpers/posix-tools.ts`](../tests/helpers/posix-tools.ts) takes a tool from `PATH`, except WSL's `bash` and `sh` in System32, and otherwise from the Git for Windows installation it finds through `git --exec-path`, and spawns each by absolute path, since PowerShell's `PATH` lacks them.
+Git for Windows has no `zip`, so the Azure package tests skip there, and no `7z`, which the standalone zip tests look for at `C:\Program Files\7-Zip\7z.exe` and then on `PATH`.
+Assertions about file modes skip on Windows.
+On macOS the tests look for `7z` by that name, so an installation that provides only `7zz` skips the standalone zip tests.
+
+No `.env` file or `data/` directory is needed: `tests/setup.ts`, which `bunfig.toml` preloads into every test process, pins the credentials the suite runs under.
+Bun still loads a `.env` at the repository root into each test process, so a variable `tests/setup.ts` does not pin, such as `LLM_API_KEY` or `SEED_CONFIG_PATH`, can fail a file; move the `.env` aside when a local run fails and CI passes.
+
+### What a file's verdict is read from, and how a run ends
+
+A file's verdict is read from the JUnit report its process writes, not from its console output or its exit code alone.
+A file fails when its process exits other than 0, when it writes no report or one the runner cannot read (a test that calls `process.exit(0)` leaves early without one), when its report counts no test at all, and when its report records a failure.
+A file that runs past its budget is killed and reported as timed out: 300 seconds a file by default, changed with `--file-timeout=<seconds>`.
+On Windows each test also gets a 60-second budget, since Bun's default of 5 seconds is not enough for the temporary files and processes some tests make there; `--test-timeout=<seconds>` sets one budget for every platform, and the main-only cross-platform CI legs pass it, while the Linux suite passes nothing, so a test that becomes slow still fails there.
+The runner exits 0 when every file passed, 1 when a file failed, and 2 when it could not do its job (a usage error, a selector that names nothing, a scratch directory it could not remove).
+Stopped by a signal, it kills the files still running, removes its scratch directory and exits 128 plus the signal's number.
+
+### Golden files
+
+A golden test compares the current tree with files checked into the repository.
+`UPDATE_GOLDEN=1` makes such a test write its files from the current tree and then throw, so a rewrite is never a silent pass, and a CI run with the variable set fails.
+[`tests/unit/golden-update-guard.test.ts`](../tests/unit/golden-update-guard.test.ts) holds both halves: every read of the variable is the condition of an `if` that always ends in a throw, and no workflow and no root `package.json` script names it.
+The plan view's goldens are rewritten with `PLAN_GOLDENS=write` ([`tests/helpers/plan-goldens.ts`](../tests/helpers/plan-goldens.ts)).
+
+### End-to-end tests
+
+`bun run test:e2e` runs the Playwright suite under [`e2e/`](../e2e/) against a production build: [`playwright.config.ts`](../playwright.config.ts) builds the app and starts its servers itself, so there is no separate build step.
+It needs the browsers once: `bunx playwright install chromium webkit`.
+The suite runs in desktop Chromium; several specs run under projects of their own, some against further server processes on other ports, and the config says why for each.
+The `security-headers` spec also runs in WebKit (`webkit-security`).
+In CI the suite runs on push to `main`, not on a pull request, inside Playwright's container image; the functional smoke spec needs a Docker daemon, so it runs in a job of its own.
+Subpath deployment has its own run, `bun run test:e2e:base-path` ([REVERSE_PROXY.md](REVERSE_PROXY.md#serving-under-a-path)).
+
+The product is a browser application, so a browser bug is a product bug.
+Beyond the one WebKit spec, Safari and older WebKit regressions, mobile layout, and the WebKitGTK engine behind the Linux desktop build need real devices; the project is tested with BrowserStack.
+
+## Coverage measurement
+
+`bun run test:coverage` is the runner with `--coverage --merge-into=coverage/lcov.info`: each test file writes its own lcov report, and [`scripts/merge-lcov.mjs`](../scripts/merge-lcov.mjs) merges them, keeping only records under `src/`.
+Bun's lcov is per function: a process that only loads a module reports the functions it never ran as whole-span blocks, type annotations and other lines that are not executable included.
+So the merge takes the record with the most executed lines as the authority for which lines are coverable, and takes each line's hit count as the highest across all records.
+Two files run without coverage, `COVERAGE_EXEMPT_FILES` in [`tests/runner/discover.ts`](../tests/runner/discover.ts): each imports a whole module chain without exercising it, and could otherwise become that authority for a file no other process loads.
+
+`bun run coverage:check` ([`scripts/check-coverage.mjs`](../scripts/check-coverage.mjs)) requires every line of `src/` in the merged report to run, except the blocks [`scripts/coverage-accepted-lines.json`](../scripts/coverage-accepted-lines.json) names.
+Each entry there is a block of source no test can run, a raise for a state an earlier check already refuses, named by its file and its lines' text, with its reason and the issue that removes it.
+The list only shrinks: an entry whose block runs, is gone or is found more than once fails the check, as does any other line that does not run, and the check prints each.
+The VS Code extension runs the same script on its own report without `--every-line`, under a floor of 99% of its lines.
+
+In CI the suite runs as four shards, each `bun run test --coverage --shard=I/4`, and one job merges them with `--merge-shards=4`.
+The split is round-robin over the sorted file list: deterministic, balanced by count, and needing no weights file; a split weighted by duration was measured no faster at four shards, because the slowest file alone sets the floor.
+Each shard ships its raw per-file reports and one merge reads all of them, because the merge is not associative: a merge of per-shard merges could elect a different authority than one merge of every report.
+The merge refuses to start unless the shards' records account for every selected file exactly once.
+
+## Provider packages
+
+Studio holds no provider package and no workspace package: the grant register is a module of its source, [`src/lib/grant-register/`](../src/lib/grant-register/).
+
+### The provider SDK and the bundled set
+
+The SDK and every provider package are built, tested and published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), and Studio installs them from npm.
+Studio installs `@libredb/provider-sdk` at an exact version in the root `package.json`, locked by the root `bun.lock`; the library imports it at run time and declares it as a dependency.
+The bundled set is [`distribution/bundled/package.json`](../distribution/bundled/package.json), each package at an exact version, locked by `distribution/bundled/bun.lock`.
+`bun run bundled:install` installs that set into `distribution/bundled/node_modules/` with a frozen lockfile, and Studio's tests and guards read the bundled packages from there ([`scripts/bundled-set.mjs`](../scripts/bundled-set.mjs)), so it runs after `bun install` in a fresh checkout, as [`scripts/ci-install.sh`](../scripts/ci-install.sh) does in CI.
+The payload, image and library builds and `bun dev` install the same lockfile afresh in a directory of their own ([`scripts/bundled-providers.ts`](../scripts/bundled-providers.ts)).
+
+A change to the SDK or to a provider reaches Studio as a release there and then a bump here:
+
+1. Set the new exact version in `package.json` for the SDK, or in `distribution/bundled/package.json` for a provider package; a package that needs a newer SDK moves with it, since admission validates each manifest with Studio's SDK.
+2. Rewrite the lockfile of what moved: `bun install` at the root for the SDK, and `bun install --ignore-scripts --linker=hoisted` inside `distribution/bundled/` for the set, since `bundled:install` refuses a list its lockfile does not match.
+3. Run `bun run bundled:install`, then `bun run bundled:review`, `bun run providers:docs` and `bun scripts/generate-governance-manifest.ts --write`, and commit what they rewrite: `distribution/bundled-review.json`, the generated provider list and the governance contract manifest, whose engine catalog is read from the bundled packages ([GOVERNANCE.md](GOVERNANCE.md#engine-catalog)).
+
+[`tests/unit/write-confirmation-set.test.ts`](../tests/unit/write-confirmation-set.test.ts) fails until the review matches the installed set, so a bump that changes a grant or a confirmation record shows it as a diff of the review.
+[`tests/unit/shipped-engines.test.ts`](../tests/unit/shipped-engines.test.ts) holds the shipped engine ids to the installed manifests, `bun run providers:docs:check` holds the provider list, [`tests/unit/governance-contract-manifest.test.ts`](../tests/unit/governance-contract-manifest.test.ts) holds the governance manifest, and CI's `Engine Smoke - Build Payload` job checks each package's registry signature and provenance ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
+
+### The provider pack step (`providers:pack`)
+
+`bun run providers:pack` ([`scripts/providers-pack.ts`](../scripts/providers-pack.ts)) packs the provider package directories it is given into the artifacts a providers directory holds, each placed as `<out>/<name>/<version>/`.
+For each package it runs the package's own `build` script with a minimal environment and an empty home directory, then judges what the build wrote with the lock command's own walk and admission's own checks: the import closure, no TypeScript file, a native addon only where the manifest declares it, and no runtime load the lock cannot record.
+It writes no lock; the lock command locks what it placed.
+Studio holds no bundler configuration of any package and names no engine here: what a build needs stays in that package's `build` script.
+A build has no deadline, since ending a process tree differs on every platform; a CI job's timeout bounds a run.
+
+## The library build (`build:lib`)
+
+`bun run build:lib` builds the npm package `@libredb/studio` with tsup ([`tsup.config.ts`](../tsup.config.ts)) as both ES modules and CommonJS.
+tsup's own declaration step is off, since it calls TypeScript 6's compiler API from the `typescript` package, which is TypeScript 7 here.
+[`scripts/build-lib-declarations.ts`](../scripts/build-lib-declarations.ts) then bundles the declarations with rolldown and rolldown-plugin-dts, with tsup's entries and externals.
+The plugin's `tsgo` generator emits each module's declaration through TypeScript 7's asynchronous API over `tsconfig.lib.json`, and the step writes the `.d.mts` and `.d.ts` files the `package.json` exports map names.
+Around tsup, [`scripts/library-providers.ts`](../scripts/library-providers.ts) stages the bundled provider packages, admits them through the server's own boot admission, and places them in `dist/providers/`; the library's providers entry imports each one by a literal path, so a host that bundles the library carries the packages with it.
+`bun run build` (Next.js) does not update the package's `dist`, so a change reachable from `src/exports/` is followed by `build:lib`.
+`bun run attw` checks type resolution on the packed tarball, and `bun run lib:closure` checks what each entry's closure of chunks holds.
+
+### The packed library loads (`lib:load`)
+
+`attw` resolves types and `lib:closure` reads the built text, and both pass a `dist` that cannot load.
+`bun run lib:load` ([`scripts/check-lib-load.mjs`](../scripts/check-lib-load.mjs)) packs the package as it is published, extracts it where a consumer's install puts it, and fails by name on each of these: a bare specifier in `dist` that is not a declared dependency, a Node.js builtin or a `bun:` module, a computed `import()` or `require()`, and a module of the entry closures that does not load under Node.js.
+It also loads the providers entry, admits the packages the build composed, and opens each admitted engine against a closed local port, so a composed package that cannot reach its own open fails here.
+One program is named as the exception to the computed-import rule: `dist/providers-admit.mjs`, the file [`scripts/build-admit-module.mjs`](../scripts/build-admit-module.mjs) writes, which `npx @libredb/studio providers install` runs as a throwaway child to import each staged provider package's entry by its path.
+That import is the provider loader's `import(pathToFileURL(entry).href)`, which cannot be a literal, since the entry is a package the operator installs; the installer has verified those bytes before the child runs and checks the tree again after it.
+The file must hold exactly one computed import with that argument, so any other count or argument fails by name, and the same import in any other file fails as every computed import does.
+Neither the admission program nor the installer is reached from the library's entries, so the closure load never loads them.
+
+### The lock command module (`lib:lock`)
+
+The lock command ships to operators as one ES module, `dist/providers-lock.mjs`, built by [`scripts/build-lock-module.mjs`](../scripts/build-lock-module.mjs) after tsup and in each Dockerfile's builder stage.
+It bundles everything the command reaches into one file for Node.js, with no minification, and carries acorn's licence notice, since acorn is the only third-party package it holds; the build fails on any other package input and on any import that is not a `node:` builtin.
+`bun run lib:lock` ([`scripts/check-lib-lock.ts`](../scripts/check-lib-lock.ts)) runs it the way an operator does, `npx @libredb/studio providers lock --dir <directory>`, from the packed package with an empty home directory, and fails unless Studio's own lock reader admits the lock it writes and that lock is byte for byte the one `bun run providers:lock` writes.
+
+## The provider loader
+
+`@libredb/provider-loader` ([`src/lib/provider-loader/`](../src/lib/provider-loader/)) is the one place Studio brings a provider package's code into its process: it imports the package's entry by its file URL under a deadline, reads only the namespace's `default`, and keeps the process's registry of admitted records.
+It is plain CommonJS with a hand-written declaration, because Next.js leaves it to Node.js's `require` (it is in `serverExternalPackages` in [`next.config.ts`](../next.config.ts)), so it runs as Node.js finds it, with no build step.
+It is a `file:` dependency rather than a workspace package: Turbopack bundles a package Bun links from a workspace once per bundle and replaces its `import()` with a stub that throws, while a real directory under `node_modules` stays external, so a process holds one copy of the loader and one registry.
+Bun copies the directory at install time, so an edit to the loader reaches the installed copy only through `bun install`, and [`tests/unit/lib/provider-loader/packaging.test.ts`](../tests/unit/lib/provider-loader/packaging.test.ts) fails until it does.
+Each Dockerfile copies the loader's directory before its install, since without it the install still exits 0, with no loader.
+
+## The host page benchmark
+
+`bun run bench:host-page` ([`scripts/host-page-benchmark.ts`](../scripts/host-page-benchmark.ts)) answers generated pages of results through the provider host's in-process path and checks two owner-signed thresholds: T4, the longest event-loop slice while the host's execute runs, at most 50 ms in every case, and T5, the live heap the host adds beside the rows at the largest page, at most 160 MiB.
+It runs one fresh Node.js child per case, one at a time, and exits 1 when a threshold or a case fails.
+It is never part of `bun run test`, since its timings hold only on an idle reference machine.
+A failed threshold is the owner's decision, never a silent change of the number.
+[`tests/unit/host-page-benchmark.test.ts`](../tests/unit/host-page-benchmark.test.ts) holds that its cases run the production path and its thresholds are the signed ones.
+
+## VS Code extension
+
+`vscode-extension/` is its own npm package beside the Bun root, with its own `package-lock.json`, because `vsce` reads a package's dependencies only through npm or Yarn 1.
+A dependency is added with `npm install --save-exact` inside the directory, and CI installs with `npm ci --ignore-scripts`.
+Its bundles and tests take Studio's database layer and provider host from the root's `src/`, and React, the provider SDK and every other package that source imports from the root's `node_modules`, so the root's `bun install` runs before `npm ci`.
+`npm run build` ([`vscode-extension/esbuild.mjs`](../vscode-extension/esbuild.mjs)) writes the host bundle, the backend child bundle and the webview bundle, and the bundled providers directory `dist/providers/`, and then checks each bundle's metafile ([`vscode-extension/scripts/bundle-checks.mjs`](../vscode-extension/scripts/bundle-checks.mjs)): the host and webview bundles carry no grant register module, the host bundle carries no package but `vscode-jsonrpc`, and the webview bundle carries only the SDK entries it needs.
+The unit leg runs under Mocha with tsx and c8 (`npm run test:unit`), and `npm run coverage:check` holds its report to Studio's coverage script.
+The other legs are the browser leg (the results webview in Chromium), the integration leg against real databases, once on the job's Node.js and once on the pinned VS Code binary's (`LIBREDB_BACKEND_RUNTIME=node` or `vscode`), the e2e leg in VS Code itself, and the packed VSIX's install check.
+The upgrade leg (`npm run test:upgrade`, [`vscode-extension/scripts/upgrade-check.mjs`](../vscode-extension/scripts/upgrade-check.mjs)) installs a VSIX packed from the tree over the published version `vscode-extension/test/upgrade-from.json` names and reads every stored item back.
+It downloads that version from the Marketplace, so it runs in [`.github/workflows/vscode-extension-insiders.yml`](../.github/workflows/vscode-extension-insiders.yml), daily and on a dispatch, and never in `ci.yml`.
+[`.github/workflows/vscode-extension.yml`](../.github/workflows/vscode-extension.yml) runs them all; `ci.yml` calls it on every push to `main` and on a dispatch, and the release workflow calls the same file on a `vscode-extension-*` tag, so a release passes the gates `main` passes.
+The macOS and Windows runners cannot start the Linux database containers, so they run the e2e leg's smoke subset only.
+`ci.yml` runs that smoke on Windows only, since a hosted macOS runner can stay unacquired for over an hour; [`.github/workflows/macos-daily.yml`](../.github/workflows/macos-daily.yml) runs it on macOS daily and on a dispatch, beside the test suite on macOS, and the release runs it on both.
+The cache holds only the pinned VS Code builds, never the e2e leg's profile, since a cached profile would reach every later run; [`tests/unit/vscode-extension-workflow.test.ts`](../tests/unit/vscode-extension-workflow.test.ts) holds that and the workflow's other silent failures.
+The VS Code builds the tests run on, in `vscode-extension/test/vscode-versions.json`, are bumped by hand, and Dependabot opens one pull request per dependency of the extension, since each is a build or test tool reviewed on its own.

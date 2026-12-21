@@ -96,7 +96,7 @@ export function resetOriginCheckWarnings(): void {
  * write. Warn once so the mistake is visible instead of a self-hoster wondering why it "did
  * nothing".
  */
-function configuredHosts(): string[] {
+export function configuredHosts(): string[] {
   const raw = process.env.ALLOWED_ORIGINS;
   if (!raw) return [];
   const hosts: string[] = [];

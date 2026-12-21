@@ -1,6 +1,6 @@
 /**
- * The SDK's `providerError` from a copy of the SDK bundled as a provider package bundles it (docs/providers/CONTRACT.md,
- * clauses C-114 and E-9), for the tests that prove core reads a package's raised kind whichever copy of the SDK branded
+ * The SDK's `providerError` from a copy of the SDK bundled as a provider package bundles it,
+ * for the tests that prove core reads a package's raised kind whichever copy of the SDK branded
  * it: tests/api/db/query-package-engine.test.ts and tests/api/db/test-connection-package-engine.test.ts.
  *
  * The errors entry is bundled with esbuild's API and the options the out-of-tree fixture's own build uses (build.mjs:

@@ -1,6 +1,6 @@
 /**
  * The enabled-provider allowlist, read in one place for every reader: the open check, which refuses a type the list
- * leaves out before anything is built, loaded or dialled (`assertProviderEnabled` in ./open-check), and the SQLite
+ * leaves out before anything is built, loaded or dialled (`assertProviderEnabled` in ./open-check), and the built-in
  * sample, which is neither seeded nor listed when the factory could never open it.
  *
  * It has two sources. A process that sets its enabled set in process (`setEnabledProviders`) reads that list: the VS
@@ -10,19 +10,18 @@
  * set by name, and the VS Code host forks its backend without the variable.
  *
  * Each entry of a set variable is checked against the engines the server's installed catalog knows, so an operator
- * names a package's engine exactly as a bundled one: an engine it serves, bundled or from an admitted provider package,
- * or one it knows only as unavailable, an id only refused packages name. Such an id is a known name, not a typo, so it
+ * names an engine the catalog serves, from an admitted provider package, or one it knows only as unavailable, an id only refused packages name. Such an id is a known name, not a typo, so it
  * stays in the list and its connections answer `PROVIDER_UNAVAILABLE` naming the codes, as with no list; one refused
  * package never refuses every other engine's open. An entry naming nothing the catalog knows refuses the whole list by
- * name. With nothing installed and no boot begun (a unit test, the library) the bundled engines are served, each a type
- * id (`isDatabaseType`), and none is unavailable, as `servedEngines` in ./server-catalog answers then; so the published
- * library's open guard admits its provider packages before an open when the variable names an id the bundled records do
- * not serve (`enabledProvidersListed`), and the list is then read against the catalog they compose. The catalog is
+ * name. With nothing installed and no boot begun (a unit test, the library) no engine is served and none is unavailable,
+ * as `servedEngines` in ./server-catalog answers then, so every entry names nothing and the list is refused; the
+ * published library's open guard therefore admits its provider packages before an open when the variable is set
+ * (`enabledProvidersListed`), and the list is then read against the catalog they compose. The catalog is
  * read from the process's slot (./server-catalog-slot), which loads no engine code, since the built-in samples read this list at boot. The check
  * reads the boot's state first, as every composition from the catalog does: a read while boot has begun and not
  * installed the catalog is a defect of Studio's own composition order (`EnabledProvidersOrderError`), and a read after
- * a boot that ended unfinished is that boot's failure (`EnabledProvidersBootUnfinishedError`), never an answer from the
- * bundled set.
+ * a boot that ended unfinished is that boot's failure (`EnabledProvidersBootUnfinishedError`), never an answer read without
+ * a catalog.
  *
  * The in-process list lives in a global under a registered symbol, as the host core does
  * (src/lib/provider-host/instance.ts), so every module instance of one process reads one slot.
@@ -30,7 +29,6 @@
 
 import { DatabaseConfigError } from "./errors";
 import { installedServerCatalog, serverCatalogBooting, serverCatalogBootUnfinished } from "./server-catalog-slot";
-import { isDatabaseType } from "./type-id";
 
 /**
  * The enabled set as it stands: `listed` with the in-process list where one is set, its engine ids as set. Otherwise
@@ -46,7 +44,7 @@ export type EnabledProviders =
 
 /**
  * A read of `LIBREDB_ENABLED_PROVIDERS` while boot has begun and not yet installed the server's engine catalog: a defect
- * of Studio's own composition order, never an answer from the bundled set.
+ * of Studio's own composition order, never an answer composed without the catalog.
  */
 export class EnabledProvidersOrderError extends Error {
   constructor() {
@@ -59,7 +57,7 @@ export class EnabledProvidersOrderError extends Error {
 
 /**
  * A read of `LIBREDB_ENABLED_PROVIDERS` after the server's engine catalog's boot ended by an error before it installed
- * the catalog: the boot's failure, never an answer from the bundled set.
+ * the catalog: the boot's failure, never an answer composed without the catalog.
  */
 export class EnabledProvidersBootUnfinishedError extends Error {
   constructor() {
@@ -117,7 +115,8 @@ export function forgetEnabledProviders(): void {
  * neither the in-process set nor any catalog, so an id no engine serves is listed as written. Besides
  * `readEnabledProviders`, its one caller is the published library's open guard (`libraryAdmission` in
  * src/lib/provider-host/library-admission.ts), which admits the library's provider packages first when the list names
- * an engine the bundled records do not serve, since only the catalog their admission installs knows it.
+ * an id no engine is served under, which with no catalog installed is every id, since only the catalog their admission
+ * installs knows it.
  */
 export function enabledProvidersListed(): readonly string[] | null {
   const raw = process.env.LIBREDB_ENABLED_PROVIDERS;
@@ -156,14 +155,15 @@ export function readEnabledProviders(): EnabledProviders {
   if (serverCatalogBootUnfinished()) throw new EnabledProvidersBootUnfinishedError();
   if (serverCatalogBooting()) throw new EnabledProvidersOrderError();
   const catalog = installedServerCatalog();
-  const unknown = entries.find((entry) =>
-    catalog === undefined ? !isDatabaseType(entry) : !catalog.engines.has(entry) && !catalog.unavailable.has(entry),
+  // With no catalog installed Studio knows no engine, so the first entry names nothing.
+  const unknown = entries.find(
+    (entry) => catalog === undefined || (!catalog.engines.has(entry) && !catalog.unavailable.has(entry)),
   );
   if (unknown !== undefined) {
     return {
       kind: "refused",
       error: new DatabaseConfigError(
-        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which names no engine this LibreDB Studio knows, bundled, from an admitted provider package or from a refused one. List engine ids such as postgres, separated by commas.`,
+        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List the ids of served engines, separated by commas.`,
       ),
     };
   }

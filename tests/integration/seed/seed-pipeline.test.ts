@@ -22,10 +22,16 @@ import {
 } from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 
 describe("seed pipeline integration", () => {
+  // PostgreSQL and LibreDB, the types of the seeds here, are served by their provider packages (#3177, #3182), so the
+  // describe installs the catalog serving them.
+  beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres", "provider-libredb")));
+  afterAll(forgetServerCatalog);
+
   beforeEach(() => {
     resetCache();
     resetPlaintextWarnings();
@@ -34,8 +40,8 @@ describe("seed pipeline integration", () => {
   afterEach(() => {
     delete process.env.SEED_CONFIG_PATH;
     delete process.env.TEST_PG_PASSWORD;
-    delete process.env.TEST_MYSQL_PASSWORD;
-    delete process.env.TEST_MONGO_URI;
+    delete process.env.TEST_ANALYTICS_PASSWORD;
+    delete process.env.TEST_PG_URI;
     delete process.env.TEST_REPLICA_PASSWORD;
     delete process.env.SEED_CACHE_TTL_MS;
     delete process.env.GOOD_PASSWORD;
@@ -45,8 +51,8 @@ describe("seed pipeline integration", () => {
   it("full pipeline: load -> resolve -> filter (admin)", async () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_ANALYTICS_PASSWORD = "mysql-secret";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["admin"]);
@@ -59,13 +65,13 @@ describe("seed pipeline integration", () => {
   it("full pipeline: load -> resolve -> filter (user)", async () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_ANALYTICS_PASSWORD = "mysql-secret";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["user"]);
     expect(conns).toHaveLength(2);
-    expect(conns.map((c) => c.seedId)).toEqual(["test-mysql", "test-replica"]);
+    expect(conns.map((c) => c.seedId)).toEqual(["test-analytics", "test-replica"]);
   });
 
   it("partial failure: one connection skipped, others work", async () => {
@@ -88,8 +94,8 @@ describe("seed pipeline integration", () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.SEED_CACHE_TTL_MS = "1";
     process.env.TEST_PG_PASSWORD = "pg-secret";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_ANALYTICS_PASSWORD = "mysql-secret";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns1 = await getManagedConnections(["admin"]);
@@ -108,13 +114,13 @@ describe("seed pipeline integration", () => {
   it("defaults merge: global defaults applied to connections", async () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
-    process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_ANALYTICS_PASSWORD = "mysql-secret";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["admin"]);
-    const mysql = conns.find((c) => c.seedId === "test-mysql");
-    expect(mysql?.managed).toBe(false);
+    const analytics = conns.find((c) => c.seedId === "test-analytics");
+    expect(analytics?.managed).toBe(false);
 
     const replica = conns.find((c) => c.seedId === "test-replica");
     expect(replica?.managed).toBe(true);
@@ -243,9 +249,9 @@ describe("the SASL mechanism of a seeded connection whose engine declares the fi
  * A seed entry of an engine an admitted provider package serves, end to end: listed with the fields its declaration
  * names, resolved with the package engine's record, opened through the package's own `open` with exactly those fields
  * and the seed's id; and, with the package refused at boot, listed unavailable and refused as `PROVIDER_UNAVAILABLE`
- * naming the code (docs/providers/CONTRACT.md, clauses C-107 and C-109). The package is written into a scratch
- * providers directory and admitted by Studio's boot admission (tests/helpers/package-session-fixture.ts); the catalog and
- * the host core are forgotten after, so the cases above run as before. The password is generated at run time.
+ * naming the code. The package is written into a scratch providers directory and admitted by Studio's boot admission
+ * (tests/helpers/package-session-fixture.ts); the catalog and the host core are forgotten after, so the cases above run
+ * as before. The password is generated at run time.
  */
 describe("a provider package engine's seed", () => {
   const ENGINE = "acmeseedpipe";

@@ -262,7 +262,7 @@ export function TreeRow({
 
         THE SPINNER LIVES HERE while the describe is in flight, rather than mid-row after the
         label. The gesture and the reader's eye are both on this glyph, the wait is up to five
-        seconds on a Couchbase `INFER`, and a chevron that flipped down onto nothing with the
+        seconds on a document engine's schema inference, and a chevron that flipped down onto nothing with the
         only feedback 100px away reads as a dead control.
 
         `tabIndex={-1}` always, unlike the menu trigger: ArrowRight and ArrowLeft are what the
@@ -359,8 +359,8 @@ export function TreeRow({
         (7.7:1); composited at 70% those become 2.7:1 and 4.2:1, both under the 4.5:1 that text
         below 18.66px needs. The old list's `/60` had the same defect and is not carried over.
 
-        The empty-type guard is not defensive padding: `cassandra/objects.ts` maps a UDT field
-        whose position has no entry in `field_types` to `type: types[index] ?? ""`, and an empty
+        The empty-type guard is not defensive padding: a provider may map a user-defined type's field
+        whose position has no type entry to `type: ""`, and an empty
         span with an empty tooltip in the right-hand slot reads as a rendering bug.
       */}
       {row.constraint !== undefined && (
@@ -445,7 +445,7 @@ export function TreeRow({
         shrinking by its basis less its padding, and the sentence's `pl-2` comes off its weight,
         so where both are cut the name keeps less than 60%. Two layouts stood here before. Both
         truncating from their own widths shared the shrinking in proportion to those widths, so
-        a refusal many times a folder's name cut it to two letters: etcd's reader saw `Le...`,
+        a refusal many times a folder's name cut it to two letters: one engine's reader saw `Le...`,
         `U...` and `R...` for Leases, Users and Roles (#1089). A 40% cap on the sentence then
         kept the name whole but cut any sentence wider than 40% of the row, on every engine,
         even where the row had room for it. Neither side has a floor, so nothing pushes the row

@@ -5,12 +5,10 @@
  * Node.js reads the variable itself when the process starts and adds the file's certificates to every TLS connection
  * it opens without a `ca` of its own, so a provider on `node:tls`, `node:https`, `fetch` or a driver built on them
  * needs nothing from here. A provider whose TLS is a library of its own never sees the variable: measured on
- * 2026-11-22, the one such provider is Db2, whose driver verifies with rustls against the operating system's store.
+ * 2026-11-22, there is one such provider, whose driver verifies with rustls against the operating system's store.
  * Core owns that read (FND-2, the provider plugins design section 0.1): this module is the only database code that
- * reads the variable or the file, and the legacy adapter's open (`@/lib/provider-host/legacy-adapter/open`) hands the
- * material, as data, to the engines whose record's `connection.readsTrustMaterial` is true, for a legacy engine its
- * `READS_TRUST_MATERIAL` row in `./compatibility`; for an engine a provider package serves, the package open context
- * (`@/lib/provider-host/open-context`) hands it to the package's `open` when the engine's declaration reads it.
+ * reads the variable or the file, and the package open context (`@/lib/provider-host/open-context`) hands the
+ * material, as data, to a package's `open` when the engine's declaration reads it.
  *
  * What is read: an unset or empty variable is no certificate, as it is for Node.js. Otherwise the file is read as
  * UTF-8 and refused, with its reason, when it cannot be read, is empty or blank, holds a block under the legacy
@@ -27,8 +25,9 @@
  * as X.509: a provider's TLS library refuses one it cannot read when it connects, by its own error.
  *
  * Who reads first: on a standalone server the CA bundle preflight (`@/lib/config/ca-bundle-preflight`), which refuses
- * an invalid file before the server serves; in a channel with no boot hook, the published package, the provider
- * factory's first build of an engine that takes the material, in the legacy adapter's open. The outcome is kept for the
+ * an invalid file before the server serves; in a channel with no boot hook, the published package, the first open of
+ * an engine that takes the material (`packageOpenContext` in src/lib/provider-host/open-context.ts). The outcome is
+ * kept for the
  * life of the process, so a change of the variable or of the file takes effect when Studio restarts, as it does for
  * Node.js. A read that takes the material from a set variable logs it once, with the file and the count; an unset
  * variable logs nothing, and a refusal logs nothing, since the boot banner or the thrown error speaks for it. The
@@ -40,8 +39,8 @@
  * (`./egress-decision` does the same for the same reason).
  *
  * Sign-in's token trust (`@/lib/openshift-auth/http`) reads the variable on its own, on every token call, by design;
- * it is not a provider. `tests/unit/lib/db/provider-environment-scan.test.ts` holds who reads the variable, who
- * imports this module, and that no module under `packages/` imports it.
+ * it is not a provider. `tests/unit/lib/db/provider-environment-scan.test.ts` holds who reads the variable and who
+ * imports this module.
  *
  * `forgetTrustMaterial` is a test seam.
  */
@@ -96,7 +95,12 @@ function certificateBlocks(content: string): string[] | undefined {
   return begin === undefined ? blocks : undefined;
 }
 
-function read(path: string | undefined): TrustSetting {
+/**
+ * The certificate blocks of the file at `path`, read and refused as this module reads the file NODE_EXTRA_CA_CERTS
+ * names; an unset or empty path is no certificate. `@/lib/pg-ssl` reads the certificate files the URLs of Studio's own
+ * stores name with it.
+ */
+export function readCertificateFile(path: string | undefined): TrustSetting {
   if (path === undefined || path === "") return { material: frozenMaterial([]) };
   let content: string;
   try {
@@ -129,7 +133,7 @@ export function trustMaterialSetting(): TrustSetting {
   const holder = globalThis as SettingHolder;
   const kept = holder[SETTING_KEY];
   if (kept !== undefined) return kept;
-  const setting = read(process.env.NODE_EXTRA_CA_CERTS);
+  const setting = readCertificateFile(process.env.NODE_EXTRA_CA_CERTS);
   holder[SETTING_KEY] = setting;
   if ("material" in setting && setting.path !== undefined) {
     const certificates = setting.material.certificates.length;
@@ -144,7 +148,7 @@ export function trustMaterialSetting(): TrustSetting {
 }
 
 /**
- * The material the legacy adapter's open hands the engines that take it: throws a `DatabaseConfigError` naming the
+ * The material a package's open context hands the engines that take it: throws a `DatabaseConfigError` naming the
  * variable and the reason for a refused file, on every call.
  */
 export function trustMaterial(): TrustMaterial {

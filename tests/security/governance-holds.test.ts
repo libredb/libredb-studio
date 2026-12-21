@@ -6,8 +6,8 @@
  * model are all set after boot.
  *
  * Every route under src/app/api/agent/ is found on disk, so a route added later is held here without editing this
- * file. A provider is counted where it is built: a database provider by the connect of the fake legacy provider the
- * seed's engine is mounted on (tests/helpers/fake-legacy-provider.ts), which every path to that database reaches, and a model by the agent's one model factory. The control at the
+ * file. A provider is counted where it is built: a database session by the connect of the fake package session the
+ * seed's engine is served with (tests/helpers/fake-package-provider.ts), which every path to that database reaches, and a model by the agent's one model factory. The control at the
  * end builds each of them with governance off, so a count of zero is the hold's and not a request that could reach
  * nothing.
  *
@@ -15,11 +15,11 @@
  * every answer here is the hold's and never an identity refusal.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as mcpRoute from "@/app/api/mcp/route";
-import { AGENT_DRIVE_HEADER, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import * as modelAdapter from "@/lib/agent/model-adapter";
 import * as auth from "@/lib/auth";
 import { logger } from "@/lib/logger";
@@ -33,23 +33,24 @@ import { mcpRequest } from "./helpers/mcp-requests";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../helpers/fake-legacy-provider";
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
 
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 /** The fake's read answers one row; a case that reads rows reads these. */
 beforeEach(() => {
-  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
 });
-afterEach(resetFakeLegacy);
+afterEach(resetFakePackage);
 
 test("the provider the factory built is the fake", async () => {
-  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
 });
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -101,7 +102,7 @@ beforeEach(() => {
   process.env.WORKFLOW_LOCAL_DATA_DIR = ledgerDir;
   restoreChannel = useMcpChannel();
   configureAgentModel();
-  writeSeedFile(dir, [{ id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" }]);
+  writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
   spies = [
     spyOn(auth, "getSession").mockResolvedValue(SESSION),
     spyOn(auth, "readSession").mockImplementation(async () => {
@@ -130,14 +131,17 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A run_read_query call on the seeded database, the MCP request that builds a provider when it runs. */
+/**
+ * A run_libredb_read call on the seeded database, the MCP request that builds a provider when it runs: the statement
+ * tool of the package stand-in's engine, LibreDB, whose package the fake session serves, as its package declares it.
+ */
 function runReadQuery(token: string): Request {
   return legacyPost(
     {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" } },
+      params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get users:1" } },
     },
     { token },
   );
@@ -145,7 +149,7 @@ function runReadQuery(token: string): Request {
 
 /** Counts the database providers and the models built while `action` runs. Every model build is refused. */
 async function countBuilds(action: () => Promise<void>): Promise<{ connects: number; models: number }> {
-  const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+  const connects = countMethod(FakePackageProvider.prototype, "connect");
   const models = spyOn(modelAdapter, "createAgentModel").mockImplementation(async () => {
     throw new Error("this suite builds no model");
   });
@@ -158,8 +162,8 @@ async function countBuilds(action: () => Promise<void>): Promise<{ connects: num
   }
 }
 
-/** Calls one agent handler as Next.js would, with every dynamic segment filled in and the drive credential sent. */
-async function callAgentHandler(key: string, method: string, handler: Handler, driveToken: string): Promise<Response> {
+/** Calls one agent handler as Next.js would, with every dynamic segment filled in. */
+async function callAgentHandler(key: string, method: string, handler: Handler): Promise<Response> {
   const segments = [...key.matchAll(/\[(\w+)\]/g)].map(([, name]) => name);
   const missing = segments.filter((name) => !(name in SEGMENT_VALUES));
   if (missing.length > 0) throw new Error(`agent route "${key}" has segments this test has no value for: ${missing}`);
@@ -167,17 +171,17 @@ async function callAgentHandler(key: string, method: string, handler: Handler, d
   const withBody = method === "POST" || method === "PUT" || method === "PATCH";
   const request = new Request(`http://localhost:3000/api/agent/${path}`, {
     method,
-    headers: { "content-type": "application/json", [AGENT_DRIVE_HEADER]: driveToken },
+    headers: { "content-type": "application/json" },
     ...(withBody ? { body: JSON.stringify(AGENT_BODY) } : {}),
   });
   const params = Object.fromEntries(segments.map((name) => [name, SEGMENT_VALUES[name]]));
   return handler(request, { params: Promise.resolve(params) });
 }
 
-describe("governance holds MCP and the agent off", () => {
+describe("control 0.3: governance holds MCP and the agent off", () => {
   test("the walk finds the agent routes, the probe among them", () => {
     const keys = AGENT_ROUTES.map(([key]) => key);
-    expect(keys.length).toBeGreaterThanOrEqual(8);
+    expect(keys.length).toBeGreaterThanOrEqual(7);
     expect(keys).toContain("config");
     expect(keys).toContain("runs");
   });
@@ -185,7 +189,6 @@ describe("governance holds MCP and the agent off", () => {
   test("under governance with LIBREDB_MCP_ENABLED=true and an LLM configured, /api/mcp and every agent route answer 404, agent/config reports the agent off, and no provider is constructed", async () => {
     process.env.GOVERNANCE_SOURCE = "postgres";
     const token = await mintTestToken();
-    const driveToken = await mintAgentDriveToken(SEGMENT_VALUES.runId);
     const answered: string[] = [];
 
     const builds = await countBuilds(async () => {
@@ -204,7 +207,7 @@ describe("governance holds MCP and the agent off", () => {
           const handler = routeModule[method] as Handler | undefined;
           if (handler === undefined) continue;
           const label = `${method} /api/agent/${key}`;
-          const response = await callAgentHandler(key, method, handler, driveToken);
+          const response = await callAgentHandler(key, method, handler);
           answered.push(label);
           if (key === "config") {
             // The probe answers for the surface instead of being one: the agent is off, and the hold is the reason.
@@ -220,7 +223,6 @@ describe("governance holds MCP and the agent off", () => {
     });
 
     expect(answered).toContain("POST /api/agent/runs");
-    expect(answered).toContain("POST /api/agent/drive");
     expect(answered).toContain("GET /api/agent/config");
     expect(builds).toEqual({ connects: 0, models: 0 });
     // No run service was reached either: the durable ledger was never opened.
@@ -232,18 +234,12 @@ describe("governance holds MCP and the agent off", () => {
     const classify = AGENT_ROUTES.find(([key]) => key === "classify");
     const config = AGENT_ROUTES.find(([key]) => key === "config");
     if (classify === undefined || config === undefined) throw new Error("the classify and config agent routes moved");
-    const driveToken = await mintAgentDriveToken(SEGMENT_VALUES.runId);
 
     const builds = await countBuilds(async () => {
       expect((await readJsonRpc(await mcpServe(runReadQuery(token)))).error).toBeUndefined();
-      const classified = await callAgentHandler(
-        "classify",
-        "POST",
-        (await classify[1]()).POST as unknown as Handler,
-        driveToken,
-      );
+      const classified = await callAgentHandler("classify", "POST", (await classify[1]()).POST as unknown as Handler);
       expect(await classified.json()).toEqual({ workflowType: "investigation", outcome: "unclassified" });
-      const probe = await callAgentHandler("config", "GET", (await config[1]()).GET as unknown as Handler, driveToken);
+      const probe = await callAgentHandler("config", "GET", (await config[1]()).GET as unknown as Handler);
       expect(await probe.json()).toMatchObject({ enabled: true, ledgerVerified: true });
     });
 

@@ -1,5 +1,5 @@
 /**
- * The page Studio writes into an engine's statement (docs/providers/CONTRACT.md, clauses S-25 and C-85).
+ * The page Studio writes into an engine's statement.
  *
  * An engine whose declaration states `sqlText.paging` asks Studio to write its bounded pages. The record's member
  * (`EngineRecord.paging`) is composed once, by `composeHostPaging`, from that declaration, the grammar its statements
@@ -7,11 +7,15 @@
  * grants that its text is SQL, and is null otherwise, so an engine whose grammar no row reviewed keeps its session's own
  * page. Every host reader reads that one member and nothing else of the declaration for it.
  *
- * `prepareHostPage` is the writer: the SQL base's `prepareQuery` (src/lib/db/providers/sql/sql-base.ts) with the
- * record's grammar in place of a type and the engine's unpaged endings, in the shape the legacy steps read
- * (`PreparedQuery`), so the page probe (`probePastPage` and `pageOfProbe` in src/lib/api/page-probe.ts) applies to it
+ * `prepareHostPage` is the writer: the former SQL base provider's `prepareQuery` with the
+ * record's grammar in place of a type and the engine's unpaged endings, in the shape `PreparedQuery` states
+ * (`PreparedQuery`), so the page probe (`probePastPage` in src/lib/api/page-probe.ts) applies to it
  * unchanged. A SELECT is bounded by the limiter under the record's grammar (`applyLimitUnderGrammar`), a trailing
- * `LIMIT n OFFSET m`, or `LIMIT n` alone at offset 0, before the statement's trailing limit clauses; a statement that
+ * `LIMIT n OFFSET m`, or `LIMIT n` alone at offset 0, before the statement's trailing limit clauses; under the
+ * `offset-limit` clause the bound the limiter wrote is then transposed into `OFFSET m LIMIT n` in place
+ * (`transposedBound`), for a grammar that reads `OFFSET` only before `LIMIT`; under the `limit` clause, an engine's
+ * whose SQL has no `OFFSET`, only the page at offset 0 is written, so a page past it meets the statement as written and
+ * the host refuses its offset; a statement that
  * is no SELECT, one the limiter leaves alone (its own bound, an end it may not cut), one whose code up to its end
  * matches an unpaged ending and a text of more than one statement are answered as written, `wasLimited` false. tests/unit/db/host-paging.test.ts holds the
  * writer equal to every bundled provider whose prepare is the SQL base's own.
@@ -19,6 +23,7 @@
  * A statement the writer did not bound runs the same at every offset, so the host never sends one with a non-zero
  * offset: `unwrittenOffsetRefusal` is Studio's refusal of that request, not-sent, before anything is sent.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { HostPaging as DeclaredHostPaging } from "@libredb/provider-sdk/manifest";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { EngineGrants } from "@/lib/db/claim-grants";
@@ -61,7 +66,11 @@ export function composeHostPaging(
   return Object.freeze({
     clause: declared.clause,
     grammar,
-    unpagedEndings: Object.freeze(declared.unpagedEndings.map(({ source, flags }) => new RegExp(source, flags))),
+    unpagedEndings: Object.freeze(
+      (declared.unpagedEndings ?? absentReading("engines[].sqlText.paging.unpagedEndings")).map(
+        ({ source, flags }) => new RegExp(source, flags),
+      ),
+    ),
   });
 }
 
@@ -72,11 +81,11 @@ function endsUnpaged(paging: HostPaging, statement: string): boolean {
 }
 
 /**
- * The statement Studio sends for `statement` with the page `options` on an engine `paging` describes, in the shape the
- * legacy prepare answers: the effective limit, `MAX_UNLIMITED_ROWS` for `unlimited` and otherwise the limit or
+ * The statement Studio sends for `statement` with the page `options` on an engine `paging` describes, in the shape
+ * `PreparedQuery` states: the effective limit, `MAX_UNLIMITED_ROWS` for `unlimited` and otherwise the limit or
  * `DEFAULT_QUERY_LIMIT`, the offset, and, for a SELECT the limiter bounds whose end matches no unpaged ending, the
  * statement with the bound written and `wasLimited` true; every other statement as written, `wasLimited` false, and so
- * a text of more than one statement, counted under the engine's grammar as the confirmation gate and the script path
+ * a page past offset 0 under the `limit` clause, which writes no `OFFSET`, and a text of more than one statement, counted under the engine's grammar as the confirmation gate and the script path
  * split it (`countCodeStatements`), whatever its first statement is.
  *
  * @throws {QueryError} For a SELECT, a limit or offset that is no row bound (`assertRowBounds`), as the limiter refuses
@@ -93,8 +102,24 @@ export function prepareHostPage(
   if (analyzeUnderGrammar(statement, paging.grammar).type !== "SELECT") return asWritten;
   // The limiter first, as the SQL base's prepare runs it, so a page option that is no row bound is refused alike.
   const written = applyLimitUnderGrammar(statement, effectiveLimit, offset, paging.grammar);
+  if (paging.clause === "limit" && offset > 0) return asWritten;
   if (endsUnpaged(paging, statement) || countCodeStatements(statement, paging.grammar) > 1) return asWritten;
-  return { query: written.sql, wasLimited: written.wasLimited, limit: effectiveLimit, offset };
+  const query =
+    paging.clause === "offset-limit" && written.wasLimited && offset > 0
+      ? transposedBound(written.sql, written.boundAt, effectiveLimit, offset)
+      : written.sql;
+  return { query, wasLimited: written.wasLimited, limit: effectiveLimit, offset };
+}
+
+/**
+ * `written`, the statement the limiter bounded with `LIMIT limit OFFSET offset` at `boundAt`, the place it chose (before
+ * a trailing comment, a terminator and the grammar's trailing limit clauses), with that bound rewritten as
+ * `OFFSET offset LIMIT limit` in the same place. The limiter answers where it inserted the clause, so an identical pair
+ * inside a trailing comment or a subquery is never mistaken for it.
+ */
+function transposedBound(written: string, boundAt: number, limit: number, offset: number): string {
+  const emitted = `LIMIT ${limit} OFFSET ${offset}`;
+  return `${written.slice(0, boundAt)}OFFSET ${offset} LIMIT ${limit}${written.slice(boundAt + emitted.length)}`;
 }
 
 /**
@@ -102,8 +127,7 @@ export function prepareHostPage(
  * read with the request's page `options`: its last statement with the page written into it where the writer bounds it
  * (`prepareHostPage`), spliced back in place, and everything else as written; a unit of several statements that is a
  * module definition (`unitIsModuleBody`) is sent whole as written, since its last statement is part of the body the
- * server stores. The legacy bridge bounds a legacy provider's last unit by the same rule (`boundedText` in
- * src/lib/provider-host/legacy-bridge.ts). No row past the page is probed: a script's answer is every row its statement
+ * server stores. No row past the page is probed: a script's answer is every row its statement
  * returned.
  *
  * @throws {QueryError} A limit or offset that is no row bound, for a last statement that is a SELECT.
@@ -118,8 +142,7 @@ export function hostScriptUnitText(paging: HostPaging, unit: ExecutionUnit, opti
 /**
  * The text the last unit of a script inside a transaction is sent as on an engine `paging` describes, read with the
  * request's page `options`: a unit of one statement prepared by the writer (`prepareHostPage`), any other unit as
- * written, as the legacy bridge bounds a legacy provider's (`bridgedTransactionScriptUnit` in
- * src/lib/provider-host/legacy-bridge.ts). No row past the page is probed.
+ * written. No row past the page is probed.
  *
  * @throws {QueryError} A limit or offset that is no row bound, for a unit that is a SELECT.
  */

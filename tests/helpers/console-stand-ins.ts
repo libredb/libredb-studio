@@ -139,17 +139,17 @@ export const GET_POST_STAND_IN_ROUTES: readonly RouteSpec[] = [
 
 /**
  * A stand-in dialect and route table written as a manifest states them (`editor.language.consoleData`): the dialect
- * without its id, each route's params and query keys as lists in the table's own order, a key's words only where the
- * table states them. A test plants it in a package engine's manifest, which the SDK's validator then admits or refuses.
+ * without its id and with its short form and body comments only where they are true, each route's params and query keys
+ * as lists in the table's own order, left out where the route has none, a key's words only where the table states them. A test plants it in a package engine's manifest, which the SDK's validator then admits or refuses.
  */
 export function consoleDataOf(spec: ConsoleDialectSpec, routes: readonly RouteSpec[]): ConsoleData {
   return {
     dialect: {
       methods: spec.methods as readonly ConsoleMethod[],
       pathPrefix: spec.pathPrefix,
-      shortForm: spec.shortForm,
+      ...(spec.shortForm ? { shortForm: true } : {}),
       commentMarkers: spec.commentMarkers as readonly ("#" | "//")[],
-      bodyComments: spec.bodyComments,
+      ...(spec.bodyComments ? { bodyComments: true } : {}),
       maxTextBytes: spec.maxTextBytes,
       maxDepth: spec.maxDepth,
       maxNodes: spec.maxNodes,
@@ -161,10 +161,16 @@ export function consoleDataOf(spec: ConsoleDialectSpec, routes: readonly RouteSp
       template: route.template,
       op: route.op,
       class: route.class,
-      params: Object.entries(route.params).map(([name, kind]) => ({ name, kind })),
-      query: Object.entries(route.query).map(([name, key]) =>
-        key.words === undefined ? { name, kind: key.kind } : { name, kind: key.kind, words: key.words },
-      ),
+      ...(Object.keys(route.params).length === 0
+        ? {}
+        : { params: Object.entries(route.params).map(([name, kind]) => ({ name, kind })) }),
+      ...(Object.keys(route.query).length === 0
+        ? {}
+        : {
+            query: Object.entries(route.query).map(([name, key]) =>
+              key.words === undefined ? { name, kind: key.kind } : { name, kind: key.kind, words: key.words },
+            ),
+          }),
       body: route.body,
     })),
   };

@@ -6,11 +6,10 @@ import { mock } from "bun:test";
 
 // Mock framer-motion with proper React elements (not plain objects)
 mock.module("framer-motion", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const handler = {
     get(_target: unknown, prop: string) {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const MotionComponent = React.forwardRef(
         (
           {
@@ -46,7 +45,7 @@ mock.module("framer-motion", () => {
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { fireEvent, cleanup } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { withGrants } from "../../helpers/planted-client-catalog";
 import React from "react";
 
@@ -537,7 +536,7 @@ describe("ConnectionItem", () => {
           onSelect={defaultOnSelect}
           onDelete={defaultOnDelete}
         />,
-        { catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }) },
+        { catalog: withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" }) },
       );
 
       expect(getByText("Read-only").closest("[title]")?.getAttribute("title")).toBe(title);

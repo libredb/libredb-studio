@@ -2,42 +2,39 @@
  * A run whose ledger header names a statement language, workflow or goal rule this Studio does not have, or has
  * retired (FND-1), driven through the real route handlers.
  *
- * Real: every per-run route, the drive route, the access gate, the run service and the store over a real
+ * Real: every per-run route, the access gate, the run service and the store over a real
  * `@workflow/world-local` in a temporary directory. Replaced: the session read, which needs a request scope, the
  * ledger world resolution, pointed at this file's world as `tests/isolated/agent-runtime.test.ts` points it, and the
  * four seams a route would reach a database or a model through, each a recorder that must never be called.
  *
  * What is pinned: the run's owner is answered 409 `AGENT_RUN_UNAVAILABLE` with the refusal's sentence on every route,
- * anyone else exactly as for a run that does not exist, nothing is resolved, built, acquired or appended, and a run
+ * anyone else exactly as for a run that does not exist, nothing is resolved, built, opened or appended, and a run
  * with no persisted language still opens.
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { createMockRequest } from "../../helpers/mock-next";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
-import { AGENT_DRIVE_HEADER, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import * as realModelAdapter from "@/lib/agent/model-adapter";
 import * as realRunStore from "@/lib/agent/run-store";
 import { runHeaderRefusal } from "@/lib/agent/run-ledger-ids";
 import { servedClientPacks } from "@/lib/agent/languages/server";
+import { agentPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
+import { withCatalog } from "../../helpers/package-catalog";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
-import * as realDb from "@/lib/db";
 import * as realFactory from "@/lib/db/factory";
 import { logger } from "@/lib/logger";
 import * as realResolveConnection from "@/lib/seed/resolve-connection";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../helpers/local-world";
 
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-unavailable-run-"));
-const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
+const dataDir = ledgerFolder("agent-unavailable-run-");
+const world = localWorldAt(dataDir);
 
-afterAll(() => {
-  fs.rmSync(dataDir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 const OWNER = "ada";
@@ -61,10 +58,9 @@ mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: recorder("resolveServedConnection"),
 }));
-mock.module("@/lib/db", () => ({ ...realDb, createDatabaseProvider: recorder("createDatabaseProvider") }));
 mock.module("@/lib/db/factory", () => ({
   ...realFactory,
-  acquireExecutionProfileProvider: recorder("acquireExecutionProfileProvider"),
+  getOrCreateReadOnlyStatementSession: recorder("getOrCreateReadOnlyStatementSession"),
 }));
 mock.module("@/lib/agent/model-adapter", () => ({
   ...realModelAdapter,
@@ -75,19 +71,21 @@ const runRoute = await import("@/app/api/agent/runs/[runId]/route");
 const streamRoute = await import("@/app/api/agent/runs/[runId]/stream/route");
 const artifactRoute = await import("@/app/api/agent/runs/[runId]/artifacts/[correlationId]/route");
 const handoverRoute = await import("@/app/api/agent/runs/[runId]/handover/route");
-const driveRoute = await import("@/app/api/agent/drive/route");
 
 const store = new realRunStore.AgentRunStore({ world });
 
 /**
- * A statement language this Studio serves whose pack offers no data-analysis workflow, read at run time from the served
- * packs: what a "workflow" run's header names, so the run's workflow is the field refused and not its language.
+ * A statement language this Studio serves whose pack offers no query-optimization workflow, read at run time from the
+ * served packs: what a "workflow" run's header names, so the run's workflow is the field refused and not its language.
+ * The workflow is one this build holds (the SQL pack offers it), so the refusal names the pair.
  *
- * @throws {Error} When every served pack offers the data-analysis workflow.
+ * @throws {Error} When every served pack offers the query-optimization workflow.
  */
-function languageWithoutDataAnalysis(): string {
-  const found = Object.entries(servedClientPacks()).find(([, pack]) => !Object.hasOwn(pack.variants, "data-analysis"));
-  if (found === undefined) throw new Error("no served statement language lacks the data-analysis workflow");
+function languageWithoutQueryOptimization(): string {
+  const found = Object.entries(servedClientPacks()).find(
+    ([, pack]) => !Object.hasOwn(pack.variants, "query-optimization"),
+  );
+  if (found === undefined) throw new Error("no served statement language lacks the query-optimization workflow");
   return found[0];
 }
 const ACTOR = { sessionId: OWNER, role: "user" } as const;
@@ -97,7 +95,7 @@ const event = (fields: Record<string, unknown>): AgentRunEvent => fields as unkn
 async function open(
   runId: string,
   header: { readonly statementLanguage?: string; readonly verifier?: string },
-  workflowType: "data-analysis" | "investigation" | "operations" = "data-analysis",
+  workflowType: "data-analysis" | "investigation" | "operations" | "query-optimization" = "data-analysis",
 ): Promise<void> {
   await store.openRun({
     runId,
@@ -152,7 +150,7 @@ async function chunkCount(runId: string): Promise<number> {
   let count = 0;
   let cursor: string | undefined;
   for (;;) {
-    const page = await world.getStreamChunks(realRunStore.ledgerStreamName(runId), "", { cursor });
+    const page = await world.streams.getChunks(runId, realRunStore.ledgerStreamName(runId), { cursor });
     count += page.data.length;
     if (!page.hasMore || page.cursor === null) return count;
     cursor = page.cursor;
@@ -183,13 +181,6 @@ const ROUTES: Readonly<Record<string, Call>> = {
     runRoute.PATCH(
       createMockRequest(`/api/agent/runs/${runId}`, { method: "PATCH", body: { action: "resume" } }),
       params(runId),
-    ),
-  "POST drive": async (runId) =>
-    driveRoute.POST(
-      createMockRequest("/api/agent/drive", {
-        method: "POST",
-        headers: { [AGENT_DRIVE_HEADER]: await mintAgentDriveToken(runId) },
-      }),
     ),
 };
 
@@ -223,49 +214,50 @@ describe("a run whose ledger names an id this Studio does not have", () => {
     ["DELETE", "running", "cobol"],
     ["PATCH pause", "running", "cobol"],
     ["PATCH resume", "paused", "cobol"],
-    ["POST drive", "running", "cobol"],
-    ["POST drive", "running", "verifier"],
-    ["POST drive", "paused", "cobol"],
     ["PATCH resume", "paused", "verifier"],
     ["GET", "finished", "workflow"],
-    ["POST drive", "running", "workflow"],
     ["PATCH resume", "paused", "workflow"],
   ] as const)(
     "%s on a %s run (%s) answers the run's owner 409 AGENT_RUN_UNAVAILABLE by name and reaches nothing",
     async (route, state, id) => {
-      const runId = `arun_${route.replace(" ", "")}_${state}_${id}`.toLowerCase();
-      const header =
-        id === "cobol"
-          ? { statementLanguage: "cobol" }
-          : id === "workflow"
-            ? { statementLanguage: languageWithoutDataAnalysis() }
-            : { verifier: "agent-nonexistent.1" };
-      const workflowType = id === "verifier" ? "investigation" : "data-analysis";
-      await open(runId, header, workflowType);
-      if (state === "finished") await finished(runId);
-      if (state === "paused") await paused(runId);
-      if (state === "running") await started(runId);
-      const before = await chunkCount(runId);
+      // A planted package language offering no query-optimization workflow is served beside the module languages:
+      // SQL, the one module language since LibreDB's libredbkv became its provider package's data (#3182), offers it.
+      await withCatalog(agentPackageLanguageCatalog(), async () => {
+        const runId = `arun_${route.replace(" ", "")}_${state}_${id}`.toLowerCase();
+        const header =
+          id === "cobol"
+            ? { statementLanguage: "cobol" }
+            : id === "workflow"
+              ? { statementLanguage: languageWithoutQueryOptimization() }
+              : { verifier: "agent-nonexistent.1" };
+        const workflowType =
+          id === "verifier" ? "investigation" : id === "workflow" ? "query-optimization" : "data-analysis";
+        await open(runId, header, workflowType);
+        if (state === "finished") await finished(runId);
+        if (state === "paused") await paused(runId);
+        if (state === "running") await started(runId);
+        const before = await chunkCount(runId);
 
-      const response = await ROUTES[route](runId);
+        const response = await ROUTES[route](runId);
 
-      expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({
-        error: runHeaderRefusal({ mode: "agent", workflowType, ...header })?.sentence,
-        code: "AGENT_RUN_UNAVAILABLE",
-        statusCode: 409,
-      });
-      expect(reached).toEqual([]);
-      expect(await chunkCount(runId)).toBe(before);
-      // A refused drive records no failed ending: the status read that refuses it comes before the drive's own
-      // failure recording, which would log at error.
-      expect(logError).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls[0]?.[0]).toBe("Agent run unavailable");
-      expect(warn.mock.calls[0]?.[1]).toMatchObject({
-        runId,
-        field: { cobol: "statementLanguage", workflow: "workflowType", verifier: "verifier" }[id],
-        reason: "unknown",
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({
+          error: runHeaderRefusal({ mode: "agent", workflowType, ...header })?.sentence,
+          code: "AGENT_RUN_UNAVAILABLE",
+          statusCode: 409,
+        });
+        expect(reached).toEqual([]);
+        expect(await chunkCount(runId)).toBe(before);
+        // A refused drive records no failed ending: the status read that refuses it comes before the drive's own
+        // failure recording, which would log at error.
+        expect(logError).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]?.[0]).toBe("Agent run unavailable");
+        expect(warn.mock.calls[0]?.[1]).toMatchObject({
+          runId,
+          field: { cobol: "statementLanguage", workflow: "workflowType", verifier: "verifier" }[id],
+          reason: "unknown",
+        });
       });
     },
   );

@@ -1,10 +1,10 @@
 /**
- * The host core's tree call (src/lib/provider-host/core/objects.ts; docs/providers/CONTRACT.md, clause C-64): a tree
- * call is checked before it is made and refused as a record, runs on a context and request frozen in place, is waited
- * for until the call's signal, and reads its answer with `checkTreeAnswer` against its action's form: one that is not
- * that form is refused as a record, and one that is is answered as the session's own answer, by reference, as the
- * console calls answer theirs. Its key scan call is held to the session's offer and its engine's key scan shape before it
- * is made, and its page to `checkKeyScanAnswer` (clause C-117).
+ * The host core's tree call (src/lib/provider-host/core/objects.ts): a tree call is checked before it is made and
+ * refused as a record, runs on a context and request frozen in place, is waited for until the call's signal, and reads
+ * its answer with `checkTreeAnswer` against its action's form: one that is not that form is refused as a record, and
+ * one that is is answered as the session's own answer, by reference, as the console calls answer theirs. Its key scan
+ * call is held to the session's offer and its engine's key scan shape before it is made, and its page to
+ * `checkKeyScanAnswer`.
  *
  * Every session here is a fake whose `tree` the test drives through promises it settles itself; no assertion follows a
  * timer. `objects-bounds.test.ts` holds a tree call that never settles, with a real deadline, in a bounded Node child.
@@ -28,18 +28,23 @@ import {
   type TreeAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, KeyScanShape, ObjectModel } from "@libredb/provider-sdk/manifest";
+import {
+  type ComposedCalls,
+  type ComposedObjectModel,
+  composeObjectModel,
+  type KeyScanShape,
+  type ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { editCall, keyScanCall, type ObjectsSession, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
-import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
 const HOUR = 3_600_000;
 const marker = (): string => randomUUID();
 
 /** A session's calls, with `objects.tree` offered unless told otherwise. */
-function callsOf(tree = true): Calls {
+function callsOf(tree = true): ComposedCalls {
   return {
     console: {
       execute: { honours: [] },
@@ -53,42 +58,39 @@ function callsOf(tree = true): Calls {
   };
 }
 
-/** A relation kind `id`, every member written out as a declaration states it. */
+/** A relation kind `id` with columns, stating the members a declaration must and its columns. */
 function kindOf(id: string): ObjectModel["objectKinds"][number] {
   return {
     id,
     role: "relation",
     label: id,
     labelPlural: id,
-    hasSource: false,
-    sourceLanguage: null,
     hasColumns: true,
-    acceptsSourceEdits: false,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
-/** A session's object model: one container level, addressed exactly, holding the kinds `table` and `view`. */
-function modelOf(): ObjectModel {
+/**
+ * An object model as a declaration states it: one container level, addressed exactly, holding the kinds `table` and
+ * `view`.
+ */
+function authoredModelOf(): ObjectModel {
   return {
     containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [kindOf("table"), kindOf("view")],
-    rowActions: [],
     containersNameKinds: false,
-    tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
     agentWalkScope: null,
     schemaDiffScope: null,
-    maskedNameKinds: [],
   };
+}
+
+/** A session's object model: `authoredModelOf`'s, composed as a declared session holds it. */
+function modelOf(): ComposedObjectModel {
+  return composeObjectModel(authoredModelOf());
 }
 
 function contextOf(controller = new AbortController(), deadline = Date.now() + HOUR): CallContext {
@@ -392,7 +394,7 @@ describe("treeCall", () => {
     const { ports, late } = portsOf();
     const extra = `k${marker()}`;
     const planted = marker();
-    // Each answer is the package's, and not its request's action's form (clause C-62).
+    // Each answer is the package's, and not its request's action's form.
     const cases: [TreeRequest, unknown, CallRefusal[]][] = [
       [
         { action: "list", container: [marker()], kind: "table" },
@@ -472,7 +474,10 @@ describe("treeCall", () => {
       const fx = sessionOf(async () => answer);
       const session: ObjectsSession = {
         ...fx.session,
-        objectModel: { ...modelOf(), agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null } },
+        objectModel: composeObjectModel({
+          ...authoredModelOf(),
+          agentWalkScope: { mode: "none" },
+        }),
         withholdsInventory: true,
       };
       return { ...fx, session };
@@ -505,44 +510,38 @@ describe("treeCall", () => {
     expect(late).toEqual([]);
   });
 
-  test("a bridged session's tree answer is held to the same form, and a well-formed one is answered by reference", async () => {
-    const { ports } = portsOf();
-    const objects = [{ path: ["app", marker()], name: marker(), kind: "table" }];
-    const provider = createMockProvider({
-      capabilities: {
-        containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
-        objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+  test("on a session that withholds its inventory, a describe of a path the caller wrote is answered by reference, its detail withheld from nothing", async () => {
+    const { ports, late } = portsOf();
+    const path = [marker(), marker()];
+    const answer: TreeAnswer = {
+      detail: {
+        path,
+        columns: [{ name: marker(), type: "text", nullable: true, isPrimary: false }],
+        indexes: [],
+        foreignKeys: [],
       },
-      objects,
-    });
-    const { session } = bridgedConsole(provider, {});
+    };
+    const fx = sessionOf(async () => answer);
+    const session: ObjectsSession = {
+      ...fx.session,
+      objectModel: composeObjectModel({ ...authoredModelOf(), agentWalkScope: { mode: "none" } }),
+      withholdsInventory: true,
+    };
 
-    const listed = await treeCall(session, { action: "list", container: ["app"], kind: "table" }, contextOf(), ports);
-    if (listed.kind !== "answered") throw new Error(`An answer was expected, not ${listed.kind}.`);
-    expect(listed.answer.objects).toBe(objects);
+    const record = await treeCall(session, { action: "describe", path, kind: "table" }, contextOf(), ports);
 
-    // The legacy provider's own answer, which the bridge passes by reference, held to its action's form.
-    provider.listObjects = mock(async () => [{ path: ["app"], name: 1, kind: "table" }]) as never;
-    provider.describeObjects = mock(async () => ({ details: [] }) as never);
-    const refused = await treeCall(session, { action: "list", container: ["app"], kind: "table" }, contextOf(), ports);
-    const batch = await treeCall(
-      session,
-      { action: "describeMany", container: ["app"], kind: "table", limit: 1 },
-      contextOf(),
-      ports,
-    );
-
-    expect(refused).toEqual({
-      kind: "refused",
-      called: true,
-      refusals: [{ rule: "tree-answer-unreadable", pointer: "/objects/0/name" }],
-    });
-    expect(batch).toEqual({ kind: "answered", answer: { details: [] } });
+    if (record.kind !== "answered") throw new Error(`An answer was expected, not ${record.kind}.`);
+    expect(record.answer).toBe(answer);
+    expect(fx.reads).toHaveLength(1);
+    expect(late).toEqual([]);
   });
+
+  // A bridged session's tree answer was held to the same form until LibreDB, the last engine the bridge served, moved
+  // into its provider package (#3182); the bridge goes with the legacy machinery (backlog PP398).
 });
 
 /** A session's calls with `objects.source` offered unless told otherwise, and the tree not offered. */
-function sourceCallsOf(source = true): Calls {
+function sourceCallsOf(source = true): ComposedCalls {
   const calls = callsOf(false);
   return { ...calls, objects: { tree: "not-offered", source: source ? "offered" : "not-offered" } };
 }
@@ -551,15 +550,23 @@ function sourceCallsOf(source = true): Calls {
  * A source model: one container level, the kind `routine` with source, the kind `item` without, and the kind `trigger`
  * with source and attached to `item`.
  */
-function sourceModelOf(): ObjectModel {
-  return {
-    ...modelOf(),
+function sourceModelOf(): ComposedObjectModel {
+  return composeObjectModel({
+    ...authoredModelOf(),
     objectKinds: [
-      { ...kindOf("routine"), role: "routine", hasSource: true, sourceLanguage: "sql", hasColumns: false },
+      {
+        id: "routine",
+        role: "routine",
+        label: "routine",
+        labelPlural: "routine",
+        sourceLanguage: "sql",
+        enumeratedBy: null,
+        machineNames: null,
+      },
       kindOf("item"),
-      { ...kindOf("trigger"), role: "attached", hasSource: true, sourceLanguage: "sql", attachedTo: "item" },
+      { ...kindOf("trigger"), role: "attached", sourceLanguage: "sql", attachedTo: "item" },
     ],
-  };
+  });
 }
 
 /** A readable part of `text`, complete and stored. */
@@ -743,7 +750,7 @@ describe("sourceCall", () => {
     const { ports, late } = portsOf();
     const planted = marker();
     const request = (): SourceRequest => ({ path: [marker()], kind: "routine" });
-    // Each answer is the provider's, and not the closed source document of its request (clause C-115).
+    // Each answer is the provider's, and not the closed source document of its request.
     const cases: [(asked: SourceRequest) => unknown, CallRefusal[]][] = [
       [
         (asked) => ({ ...documentOf(asked), path: [planted] }),
@@ -846,7 +853,7 @@ describe("keyScanCall", () => {
   /** A session that offers the key scan unless told otherwise, whose model states `shape`, recording each call. */
   function walkSessionOf(
     answer: (request: KeyScanRequest, ctx: CallContext) => Promise<KeyScanAnswer>,
-    options: { readonly offered?: boolean; readonly shape?: KeyScanShape | null; readonly model?: boolean } = {},
+    options: { readonly offered?: boolean; readonly shape?: KeyScanShape | "none"; readonly model?: boolean } = {},
   ) {
     const reads: { readonly request: KeyScanRequest; readonly ctx: CallContext }[] = [];
     const called = Promise.withResolvers<void>();
@@ -858,7 +865,12 @@ describe("keyScanCall", () => {
       },
       ...(options.model === false
         ? {}
-        : { objectModel: { ...modelOf(), keyScan: options.shape === undefined ? SHAPE : options.shape } }),
+        : {
+            objectModel: composeObjectModel({
+              ...authoredModelOf(),
+              ...(options.shape === "none" ? {} : { keyScan: options.shape === undefined ? SHAPE : options.shape }),
+            }),
+          }),
       keyScan: (request, ctx) => {
         reads.push({ request, ctx });
         called.resolve();
@@ -1102,7 +1114,7 @@ describe("keyScanCall", () => {
     expect(((await failure(() => keyScanCall(noModel.session, request(), contextOf(), ports))) as Error).message).toBe(
       "The session offers objects.keyScan and states no object model, a defect of the host's session.",
     );
-    const noShape = walkSessionOf(async () => pageOf(pattern), { shape: null });
+    const noShape = walkSessionOf(async () => pageOf(pattern), { shape: "none" });
     expect(((await failure(() => keyScanCall(noShape.session, request(), contextOf(), ports))) as Error).message).toBe(
       "The session offers objects.keyScan and its object model states no key scan shape, a defect of the host's session.",
     );
@@ -1149,10 +1161,9 @@ describe("editCall", () => {
     const reads: { readonly request: EditRequest; readonly ctx: CallContext }[] = [];
     const called = Promise.withResolvers<void>();
     const calls = callsOf(false);
-    const routine = {
+    const routine: ObjectModel["objectKinds"][number] = {
       ...kindOf("routine"),
-      role: "routine" as const,
-      hasSource: true,
+      role: "routine",
       sourceLanguage: "sql",
       acceptsSourceEdits: true,
     };
@@ -1161,7 +1172,9 @@ describe("editCall", () => {
         ...calls,
         objects: { ...calls.objects, source: "offered", edit: options.offered === false ? "not-offered" : "offered" },
       },
-      ...(options.model === false ? {} : { objectModel: { ...modelOf(), objectKinds: [kindOf("table"), routine] } }),
+      ...(options.model === false
+        ? {}
+        : { objectModel: composeObjectModel({ ...authoredModelOf(), objectKinds: [kindOf("table"), routine] }) }),
       edit: (request, ctx) => {
         reads.push({ request, ctx });
         called.resolve();

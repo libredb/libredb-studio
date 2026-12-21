@@ -1,11 +1,10 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.1/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "includes": [
       "src/**",
       "tests/**",
-      "packages/**",
       "e2e/**",
       "scripts/**",
       "bin/**",
@@ -13,6 +12,7 @@
       "*.mts",
       "*.mjs",
       "vscode-extension/**",
+      "!src/lib/yaml/yaml-entry.generated.mjs",
       "!vscode-extension/dist",
       "!vscode-extension/out",
       "!vscode-extension/dist-vsix",

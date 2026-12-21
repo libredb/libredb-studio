@@ -773,14 +773,20 @@ export const commands = {
 } satisfies Pick<typeof vscode.commands, "registerCommand" | "executeCommand">;
 
 /** An extension context holding only what the host code reads; each call has its own empty MemorySecretStorage. */
-export function fakeExtensionContext(
-  extensionPath = "/ext",
-): Pick<vscode.ExtensionContext, "subscriptions" | "extensionPath" | "extensionUri" | "secrets"> {
+export function fakeExtensionContext(extensionPath = "/ext"): Pick<
+  vscode.ExtensionContext,
+  "subscriptions" | "extensionPath" | "extensionUri" | "secrets" | "globalStorageUri"
+> & {
+  extension: Pick<vscode.Extension<void>, "id" | "packageJSON">;
+} {
   return {
     subscriptions: [],
     extensionPath,
     extensionUri: Uri.file(extensionPath),
     secrets: new MemorySecretStorage(),
+    // VS Code's own place is <user data>/User/globalStorage/<id>; the fake keeps it inside the extension's test folder.
+    globalStorageUri: Uri.file(posix.join(extensionPath, "global-storage")),
+    extension: { id: "libredb.libredb-studio", packageJSON: { version: "0.6.0" } },
   };
 }
 

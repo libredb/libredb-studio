@@ -1,5 +1,5 @@
 /**
- * socketEgress: the egress rule for one socket dial, the same rule the shared node transport applies when it is built.
+ * socketEgress: the egress rule for one socket dial.
  * It decides by the egress decision it is handed and reads no setting (FND-2 slice 2b-2). The literal checks run before
  * a lookup is chosen, because an IP literal never reaches a lookup: with a blocking decision the guard's check, and with
  * `refusesLinkLocal` the link-local check whatever the decision says. A name passes both and dials through the lookup
@@ -21,7 +21,6 @@ import {
   publicAddressLookup,
   socketEgress,
 } from "@/lib/db/http/egress-policy";
-import { nodeTlsConnectOptions, nodeTlsMaterial } from "@/lib/db/http/node-transport";
 import type { EgressDecision } from "@/lib/db/types";
 import {
   closeAll,
@@ -57,7 +56,7 @@ function refusal(run: () => unknown): Error {
   throw new Error("expected the call to throw");
 }
 
-describe("the four results for a name", () => {
+describe("control 0.6: the four results for a name", () => {
   test.each([
     ["blocking", true, guardedLinkLocalRefusingLookup],
     ["allowing", true, linkLocalRefusingLookup],
@@ -70,7 +69,7 @@ describe("the four results for a name", () => {
   });
 });
 
-describe("a literal is checked before any lookup is chosen", () => {
+describe("control 0.6: a literal is checked before any lookup is chosen", () => {
   test.each(["10.0.0.5", "127.0.0.1", "::1", "[::1]", "[fd00::7]"])(
     "with a blocking decision: %s is refused with the guard's sentence under either rule",
     (host) => {
@@ -131,7 +130,7 @@ describe("a literal is checked before any lookup is chosen", () => {
   );
 });
 
-describe("a DNS answer with a zone index", () => {
+describe("control 0.6: a DNS answer with a zone index", () => {
   test.each(["::1%lo", "fe80::1%eth0", "2606:4700::1%eth0"])(
     "the guard's answer check refuses %s with the guard's sentence, alone or beside a public answer",
     (address) => {
@@ -171,7 +170,7 @@ function dialPlain(listener: Listener, lookup: LookupFunction | undefined): Prom
   });
 }
 
-describe("a dial through the lookup handed back", () => {
+describe("control 0.6: a dial through the lookup handed back", () => {
   test("with an allowing decision: localhost dials through the link-local-refusing lookup", async () => {
     const listener = await countingListener();
     expect(await dialPlain(listener, socketEgress("localhost", { refusesLinkLocal: true }, ALLOWS_PRIVATE_HOSTS))).toBe(
@@ -193,8 +192,6 @@ describe("a dial through the lookup handed back", () => {
 
   test("with a blocking decision, over TLS: the lookup's refusal is the error, never a TLS failure, and no handshake starts", async () => {
     const listener = await httpsListener(certificates.local, jsonAnswer(200, "{}"));
-    const material = nodeTlsMaterial({ mode: "verify-full", caCert: certificates.ca }, "localhost");
-    if (material === null) throw new Error("expected TLS material");
     const lookup = socketEgress("localhost", { refusesLinkLocal: true }, BLOCKS_PRIVATE_HOSTS);
     const events: string[] = [];
     const outcome = await new Promise<Error>((resolve) => {
@@ -202,7 +199,9 @@ describe("a dial through the lookup handed back", () => {
         host: "localhost",
         port: listener.port,
         ...(lookup === undefined ? {} : { lookup }),
-        ...nodeTlsConnectOptions(material),
+        ca: certificates.ca,
+        servername: "localhost",
+        rejectUnauthorized: true,
       });
       socket.once("connect", () => events.push("connect"));
       socket.once("secureConnect", () => events.push("secureConnect"));

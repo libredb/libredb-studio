@@ -87,15 +87,10 @@ export type AgentRepairDenyCode = "STATEMENT_ALREADY_FAILED" | "REPAIR_BUDGET_EX
  * untrusted everywhere else here, and a run's remaining attempts must not be decided by it.
  */
 export type AgentRepairFailureClass =
-  | "database-error"
-  | "database-error-answered"
-  | "policy-denied"
-  | "approval-required"
-  | "reading-refused";
+  "database-error" | "database-error-answered" | "policy-denied" | "approval-required" | "reading-refused";
 
 export type AgentRepairAdmission =
-  | { readonly admitted: true }
-  | { readonly admitted: false; readonly reasonCode: AgentRepairDenyCode };
+  { readonly admitted: true } | { readonly admitted: false; readonly reasonCode: AgentRepairDenyCode };
 
 /**
  * Raised when the ledger is asked about a fingerprint it cannot key on. A

@@ -12,11 +12,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import * as http from "@/lib/openshift-auth/http";
 import { requestAccessReview, type ResourceAttributes } from "@/lib/kubernetes-access/review";
 import {
   ACCESS_TOKEN,
-  closedPort,
   type FakeCluster,
   SELF_REVIEW_PATH,
   startFakeCluster,
@@ -88,7 +88,7 @@ function answer(
   };
 }
 
-describe("the request", () => {
+describe("control 3.29: the request", () => {
   test("is one POST of a SelfSubjectAccessReview to the review path, with the user's token as the bearer only", async () => {
     cluster.grants = [ORDERS_GRANT];
     expect(await requestAccessReview(DEV_A, ORDERS)).toEqual({ kind: "allowed" });
@@ -150,7 +150,7 @@ describe("the request", () => {
   });
 });
 
-describe("the answer", () => {
+describe("control 3.29: the answer", () => {
   test("allowed only where the user's RBAC allows it, for the user or a group of the user", async () => {
     cluster.grants = [ORDERS_GRANT];
     expect(await requestAccessReview(DEV_A, ORDERS)).toEqual({ kind: "allowed" });
@@ -236,7 +236,7 @@ describe("the answer", () => {
   });
 });
 
-describe("what fails before anything is sent", () => {
+describe("control 3.29: what fails before anything is sent", () => {
   test.each([
     ["empty", ""],
     ["a CR LF pair", "sha256~not-a-real-token-a\r\nx-injected: 1"],
@@ -270,7 +270,7 @@ describe("what fails before anything is sent", () => {
   });
 });
 
-describe("trust", () => {
+describe("control 3.29: trust", () => {
   test("a server whose certificate the CA file did not sign fails as tls, and gets no request", async () => {
     writeFileSync(cluster.caFile, otherCa);
     expect(await requestAccessReview(DEV_A, ORDERS)).toEqual({ kind: "failed", reason: "tls" });
@@ -287,7 +287,7 @@ describe("trust", () => {
   });
 
   test("an address nothing listens on fails as network", async () => {
-    process.env.OPENSHIFT_API_URL = `https://127.0.0.1:${await closedPort()}`;
+    process.env.OPENSHIFT_API_URL = `https://127.0.0.1:${REFUSED_LOOPBACK_PORT}`;
     expect(await requestAccessReview(DEV_A, ORDERS)).toEqual({ kind: "failed", reason: "network" });
   });
 });

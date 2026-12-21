@@ -1,22 +1,26 @@
 /**
  * Next.js boot hook. register() runs once per server worker, ONLY when this app
- * boots its own Next.js server (never when @libredb/studio is imported by
- * libredb-platform). On standalone boot, first install the uncaught-exception
+ * boots its own Next.js server (never when @libredb/studio is imported as a
+ * library). On standalone boot, first install the uncaught-exception
  * exit (docs/DISTRIBUTION.md#uncaught-errors-and-restarts), then the shutdown
  * handler (docs/DISTRIBUTION.md#stopping-the-server), then take Studio's
  * storage location (src/lib/data-dir.ts) and its providers directory
  * (src/lib/provider-host/providers-dir.ts), then bootstrap missing auth env
  * (#109), run the boot preflights, then install the process's one provider
  * host core (src/lib/provider-host/instance.ts), so a boot a check refuses
- * installs none, then admit the provider packages of the providers directory
- * and install the server's engine catalog (src/lib/provider-host/boot.ts),
+ * installs none, then, in provider install store mode, install the stored provider
+ * set (src/lib/provider-install/boot-install.ts), then admit the provider packages
+ * of the providers directories and install the server's engine catalog
+ * (src/lib/provider-host/boot.ts), then, in store mode, start this replica's report
+ * (src/lib/provider-install/replica-report.ts),
+ * then, under governance, check the environment against the admitted packages
+ * (src/lib/governance/preflight.ts, verifyGovernanceCatalogAtBoot),
  * then run the credential re-seal and check when STORAGE_ENCRYPTION_RESEAL or
  * STORAGE_ENCRYPTION_REQUIRE_V2 asks for them, and
- * start copying the built-in samples (src/lib/seed/samples.ts), the table's
- * rows and the samples the bundled provider packages declare, read from the
- * installed catalog (src/lib/provider-host/declared-samples.ts), which boot
- * never waits for: a sample whose copy fails is logged once and listed
- * unavailable.
+ * start copying the built-in samples (src/lib/seed/samples.ts), the samples
+ * the bundled provider packages declare, read from the installed catalog
+ * (src/lib/provider-host/declared-samples.ts), which boot never waits for: a
+ * sample whose copy fails is logged once and listed unavailable.
  */
 export async function register(): Promise<void> {
   // Node.js server runtime only (skip the edge runtime).
@@ -38,15 +42,15 @@ export async function register(): Promise<void> {
 
   // Third, Studio's storage location: STORAGE_SQLITE_PATH resolved against the working directory now, kept for the life
   // of the process and logged once, so the files a connection may never open are the ones this boot writes, whatever
-  // the working directory is later (FND-2 slice 3, docs/SECURITY.md 3.45). Before the auth bootstrap, which writes its
+  // the working directory is later (FND-2 slice 3, docs/SECURITY_CONTROLS.md 3.45). Before the auth bootstrap, which writes its
   // credentials file into that directory.
   const { storageLocation } = await import("@/lib/data-dir");
   storageLocation();
 
   // Fourth, the providers directories: LIBREDB_BUNDLED_PROVIDERS_DIR (Studio's bundled one, set by the launcher) and
   // LIBREDB_PROVIDERS_DIR (the operator's), each resolved against the working directory now, kept for the life of the
-  // process and logged once, so the directories and locks no connection may name are fixed before any request
-  // (docs/providers/CONTRACT.md, clause C-91). Nothing is read from them yet.
+  // process and logged once, so the directories and locks no connection may name are fixed before any request.
+  // Nothing is read from them yet.
   const { bundledProvidersDirectory, providersDirectory } = await import("@/lib/provider-host/providers-dir");
   bundledProvidersDirectory();
   providersDirectory();
@@ -66,7 +70,7 @@ export async function register(): Promise<void> {
   // Private CA preflight: Node only warns when NODE_EXTRA_CA_CERTS names a missing or
   // empty file, so refuse to boot instead; on OpenShift the cluster fills the chart's
   // trusted-CA ConfigMap after start, and the restart picks the bundle up. Its read is the
-  // one core keeps for the providers whose TLS does not read Node's store (Db2).
+  // one core keeps for the providers whose TLS does not read Node's store.
   const { verifyExtraCaCertsAtBoot } = await import("@/lib/config/ca-bundle-preflight");
   if (!verifyExtraCaCertsAtBoot()) return;
 
@@ -97,7 +101,22 @@ export async function register(): Promise<void> {
   const { verifyAccessReviewEnvAtBoot } = await import("@/lib/kubernetes-access/preflight");
   if (!verifyAccessReviewEnvAtBoot()) return;
 
-  // The provider host core (docs/providers/CONTRACT.md, clause C-52): this
+  // Earlier storage keys preflight (docs/STORAGE.md, Rows filed under an earlier key):
+  // STORAGE_LEGACY_OWNER_PROOF states which claim of an ID token proves whose saved work is
+  // whose, so a value that is none of its own, or one set where no sign-in reads it, refuses
+  // the boot by name. It checks nothing while the variable is unset.
+  const { verifyLegacyOwnerProofAtBoot } = await import("@/lib/storage/legacy-owner-preflight");
+  if (!verifyLegacyOwnerProofAtBoot()) return;
+
+  // Provider install preflight (docs/PROVIDER_HOST.md, "Installing from the admin screen"), the last, so governance's
+  // own refusals print first: an unknown LIBREDB_PROVIDER_INSTALL refuses the boot by name, and store mode refuses
+  // local storage, governance, LIBREDB_PROVIDERS_DIR, an install directory it cannot write and an installer or grants
+  // file that is no file. It answers null while the switch is off, and in store mode what it checked.
+  const { verifyProviderInstallEnvAtBoot } = await import("@/lib/provider-install/install-preflight");
+  const providerInstall = verifyProviderInstallEnvAtBoot();
+  if (providerInstall === false) return;
+
+  // The provider host core: this
   // server's composition root installs it once, after the boot checks, so a
   // boot they refuse installs none, and before any request is served, since
   // register() completes before the server is ready. Every route bundle reads
@@ -106,15 +125,40 @@ export async function register(): Promise<void> {
   const { installHostCore } = await import("@/lib/provider-host/instance");
   installHostCore(createHostCore(), "server");
 
-  // Boot admission (docs/providers/CONTRACT.md, clause C-105): read the providers lock, admit each package it verified,
+  // Boot admission: read the providers lock, admit each package it verified,
   // run the catalog's set rules, register the packages they keep and install the server's engine catalog, once per
   // process, before governance, the banner and the samples, so no request is served before it. A lock that cannot be
-  // read stops the boot with exit 1; with neither providers directory set, nothing is read and the bundled catalog is
-  // the server's. A refused package leaves Studio running without its engines. The set rules read the module languages'
-  // MCP statement tools, which only the agent holds, so this composition root hands them (C-106 `mcp-tool`).
+  // read stops the boot with exit 1, and so does a boot with neither providers directory set, which would serve no
+  // engine: its banner names LIBREDB_BUNDLED_PROVIDERS_DIR. A refused package leaves Studio running without its
+  // engines. The set rules read the module languages' MCP statement tools, which only the agent holds, so this
+  // composition root hands them (the set rule `mcp-tool`).
+  // Store mode's boot install (src/lib/provider-install/boot-install.ts), right before admission, which reads the set
+  // it adopts as the operator providers directory: the stored set installed afresh by the installer as a child into
+  // this replica's own directory, never one an earlier boot left. A failed install is the explicit install-failed
+  // state, logged at error, and the replica serves the bundled packages alone; it never stops the boot.
+  if (providerInstall !== null) {
+    const { installStoredProviderSetAtBoot } = await import("@/lib/provider-install/boot-install");
+    await installStoredProviderSetAtBoot(providerInstall);
+  }
+
   const { admitProvidersAtBoot } = await import("@/lib/provider-host/boot");
   const { MODULE_MCP_TOOLS } = await import("@/lib/agent/languages/mcp");
   if (!(await admitProvidersAtBoot(MODULE_MCP_TOOLS))) return;
+
+  // Store mode's replica report (src/lib/provider-install/replica-report.ts), after admission, which may refuse an
+  // adopted set: this replica's row in the server store, rewritten every 60 s until shutdown.
+  if (providerInstall !== null) {
+    const { startProviderReplicaReports } = await import("@/lib/provider-install/replica-report");
+    await startProviderReplicaReports();
+  }
+
+  // Governance catalog check (docs/GOVERNANCE.md#boot-checks): with GOVERNANCE_SOURCE set, refuse an allowed engine the
+  // installed catalog does not know, and a served package's metadata endpoint opt-in set to true, which would hand a
+  // governed row's session the server's own identity. Right after admission, the first point the catalog can be read,
+  // and before the re-seal and governance, so a boot it refuses never touches the store. It checks nothing while
+  // governance is off.
+  const { verifyGovernanceCatalogAtBoot } = await import("@/lib/governance/preflight");
+  if (!verifyGovernanceCatalogAtBoot()) return;
 
   // Credential re-seal (docs/STORAGE.md, "Re-sealing the store"): with
   // STORAGE_ENCRYPTION_REQUIRE_V2 set, check that the store records version 1

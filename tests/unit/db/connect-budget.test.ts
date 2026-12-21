@@ -1,57 +1,17 @@
 /**
- * Each engine's connect budget, how long the host waits for its open and for its Test connection, authored in the
- * engine's declaration as `connection.connectBudgetMs` and read through the engine catalog (docs/providers/CONTRACT.md,
- * clauses M-51 and M-70).
- *
- * The census in tests/unit/db/engine-declarations.test.ts holds `connectBudgetFor` to every declaration; this file
- * holds the budgets' own facts: the host's default and why it has that value, which engines state a budget of their
- * own, and the refusal of a value that is no type id.
+ * The host's connect budget, how long it waits for an engine's open and for its Test connection when the engine's
+ * provider package states no budget of its own: the default and why it has that value, and the sentence an open past
+ * its deadline answers.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { DEFAULT_CONNECT_BUDGET_MS } from "@libredb/provider-sdk/calls";
-import type { ConnectBudget, EngineDeclaration } from "@libredb/provider-sdk/manifest";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { connectBudgetFor, openDeadlineSentence } from "@/lib/db/connect-budget";
+import { openDeadlineSentence } from "@/lib/db/connect-budget";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
-import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
-
-const ROOT = path.resolve(import.meta.dir, "../../..");
-
-/** The connect budget the committed declaration of `type` authors. */
-function declaredBudget(type: DatabaseType): ConnectBudget {
-  const file = path.join(ROOT, "src/lib/db/engine-declarations", `${type}.json`);
-  return (JSON.parse(readFileSync(file, "utf8")) as EngineDeclaration).connection.connectBudgetMs;
-}
 
 describe("connect budgets", () => {
   test("the host's default is the pools' 60 s acquire bound plus 10 s", () => {
     expect(DEFAULT_CONNECT_BUDGET_MS).toBe(DEFAULT_POOL_CONFIG.acquireTimeout + 10_000);
   });
-
-  test("only BigQuery and Snowflake declare a connect budget of their own", () => {
-    const stated = SHIPPED_DATABASE_TYPES.map((type) => [type, declaredBudget(type)] as const);
-
-    expect(stated.filter(([, budget]) => budget !== null)).toEqual([
-      ["bigquery", 140_000],
-      ["snowflake", 80_000],
-    ]);
-  });
-
-  test("connectBudgetFor answers the declared budget, or the host's default where the row is null", () => {
-    expect(connectBudgetFor("bigquery")).toBe(140_000);
-    expect(connectBudgetFor("snowflake")).toBe(80_000);
-    expect(connectBudgetFor("postgres")).toBe(DEFAULT_CONNECT_BUDGET_MS);
-  });
-
-  test.each(OUTSIDE_THE_UNION)(
-    "connectBudgetFor refuses a value that is not a type id by name: %s",
-    (_label, value) => {
-      expect(refusalThrownBy(() => connectBudgetFor(value as DatabaseType))).toEqual(refusalOf(value));
-    },
-  );
 
   test("openDeadlineSentence names the budget in seconds and that nothing was sent", () => {
     expect(openDeadlineSentence(70_000)).toBe(

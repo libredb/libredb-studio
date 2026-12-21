@@ -1,43 +1,42 @@
 /**
- * A provider package engine's SQL agent dialect, composed from its record (docs/providers/CONTRACT.md, clauses M-32 and
- * M-67 to M-69): its catalog read, plan estimate, profile and statistics are composed through the functions its
- * manifest names, called by Studio from its own copy of the package's table with the literal writer and identifier
- * writer its declared SQL writing names; a declared catalog capture reads its kinds in order and builds its tables
- * through the package's capture builder; the SQL workflows' requirement lists hold it where its dialect supplies what
- * each requires; and a restated estimating prefix it declares is stripped under the catalog that serves it.
+ * A provider package engine's SQL agent dialect, composed from its record: its catalog read, plan estimate, profile and
+ * statistics are composed through the functions its manifest names, called by Studio from its own copy of the package's
+ * table with the literal writer and identifier writer its declared SQL writing names; a declared catalog capture reads
+ * its kinds in order and builds its tables through the package's capture builder; a declared row mapper turns a catalog
+ * read's rows into the rows the agent reads through the package's function; the SQL workflows' requirement lists hold
+ * it where its dialect supplies what each requires; and a restated estimating prefix it declares is stripped under the
+ * catalog that serves it.
  *
  * Every engine is planted (tests/helpers/planted-sql-overlay.ts), its id generated at run time.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AgentComposedSqlError } from "@libredb/provider-sdk/agent";
-import { checkProviderModule, type ProviderImpl } from "@libredb/provider-sdk/calls";
+import { checkProviderModule, type ExecuteRequest, type ProviderImpl } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { AGENT_REQUIREMENT_ENGINES, openWorkflows, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { composeCatalogRead, composeEstimatingExplain } from "@/lib/agent/composed-sql";
-import { engineServerDialect, engineServerOverlay } from "@/lib/agent/languages/engines/server";
-import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { languageServerPack, runServerPack, servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { engineServerDialect } from "@/lib/agent/package-dialect";
+import { inspectSchemaTool } from "@/lib/agent/tools";
 import { composeTableProfile } from "@/lib/agent/table-profile";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { servedEngines } from "@/lib/db/server-catalog";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { identifierBacktickDoubled, literalDoubleAndBackslash } from "@/lib/db/sql-writing/shared";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { ColumnSchema } from "@/lib/types";
-import { withCatalog } from "../../../helpers/package-catalog";
+import { withCatalog, withSqlWritingFacts } from "../../../helpers/package-catalog";
 import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
-import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import { plantedAnswer, plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+
+// The catalog read of a run goes through the host core's calls, so the file installs one for its cases.
+beforeAll(() => installHostCore(createHostCore(), "test"));
+afterAll(forgetHostCore);
 
 /** The planted overlay's dialect, as its manifest states it, for an edit. */
 function dialectOf(engine: Record<string, Record<string, unknown>>): Record<string, unknown> {
   const overlay = engine.agent?.overlay as Record<string, Record<string, unknown>> | undefined;
   if (overlay === undefined) throw new Error("the planted overlay states an agent overlay");
   return overlay.dialect as Record<string, unknown>;
-}
-
-/** Every served bundled engine's id whose overlay states a dialect, read at run time. */
-function bundledDialectEngines(): readonly string[] {
-  return [...servedEngines().values()]
-    .filter((engine) => engine.source.package === null && engineServerOverlay(engine.id).dialect !== undefined)
-    .map((engine) => engine.id);
 }
 
 describe("a package engine's SQL dialect", () => {
@@ -73,17 +72,12 @@ describe("a package engine's SQL dialect", () => {
       expect(dialect.catalogCapture).toBe("unsupported");
       // Composed once per record.
       expect(engineServerDialect(planted.id)).toBe(dialect);
-
-      // A bundled engine's dialect is its overlay's own object.
-      for (const id of bundledDialectEngines()) {
-        expect(engineServerDialect(id) as unknown).toBe(engineServerOverlay(id).dialect);
-      }
     });
 
     // A writer the declaration names is the one handed: a quote is written as that writer writes it.
     const doubled = plantedSqlOverlay({
       edit: (engine) => {
-        engine.sqlWriting = { ...engine.sqlWriting, escapeLiteral: "literalDoubleAndBackslash" };
+        withSqlWritingFacts(engine).escapeLiteral = "literalDoubleAndBackslash";
       },
     });
     await withCatalog(doubled.catalog, () => {
@@ -179,6 +173,256 @@ describe("a package engine's SQL dialect", () => {
     ]);
   });
 
+  test("a package engine's stated row mapper maps its catalog read's rows through the package's function", async () => {
+    const marker = `m${crypto.randomUUID().replaceAll("-", "")}`;
+    const mapped = plantedSqlOverlay({
+      mapRows: (kind, rows) => ({
+        fields: ["object_name", "read_as"],
+        rows: rows.map((row) => ({ object_name: String(row.table_name), read_as: `${kind}-${marker}` })),
+      }),
+    });
+    await withCatalog(mapped.catalog, async () => {
+      const outcome = await inspectSchemaTool(plantedOverlayRun(mapped, { mode: "agent" }).context, {
+        table: "orders",
+      });
+      if (outcome.kind !== "completed") throw new Error(`expected completed, got ${outcome.kind}`);
+      // The agent reads the mapper's rows, not the engine's.
+      expect(outcome.modelText).toContain(`columns-${marker}`);
+      expect(outcome.modelText).toContain("object_name");
+      expect(outcome.modelText).not.toContain("estimated_rows");
+      const call = mapped.calls.find(({ name }) => name === "mapRows");
+      expect(call?.args[0]).toBe("columns");
+      expect(Object.isFrozen(call?.args[1])).toBe(true);
+
+      // An answer of another form is Studio's refusal naming the engine's row mapper.
+      const read = engineServerDialect(mapped.id).catalogRead;
+      if (read === "unsupported") throw new Error("the planted overlay states a catalog read");
+      expect(read.mapRows?.("columns", [{ table_name: "orders" }])).toEqual({
+        fields: ["object_name", "read_as"],
+        rows: [{ object_name: "orders", read_as: `columns-${marker}` }],
+      });
+    });
+    const refusing = plantedSqlOverlay({ mapRows: () => ({ fields: ["a"], rows: [{ a: { nested: true } }] }) });
+    await withCatalog(refusing.catalog, () => {
+      const read = engineServerDialect(refusing.id).catalogRead;
+      if (read === "unsupported") throw new Error("the planted overlay states a catalog read");
+      expect(() => read.mapRows?.("columns", [{ table_name: "orders" }])).toThrow(
+        /names for its catalog row mapper answered a value of another form/,
+      );
+    });
+
+    // A catalog read stating no row mapper has none.
+    const unmapped = plantedSqlOverlay();
+    await withCatalog(unmapped.catalog, () => {
+      const read = engineServerDialect(unmapped.id).catalogRead;
+      if (read === "unsupported") throw new Error("the planted overlay states a catalog read");
+      expect(read.mapRows).toBeUndefined();
+    });
+  });
+
+  test("a dialect stating no retry and no uncountable type composes neither", async () => {
+    const planted = plantedSqlOverlay({
+      edit: (engine) => {
+        const dialect = dialectOf(engine);
+        delete (dialect.catalogRead as Record<string, unknown>).retry;
+        delete (dialect.profileComposition as Record<string, unknown>).uncountableType;
+      },
+    });
+    await withCatalog(planted.catalog, () => {
+      const { catalogRead, profileComposition } = engineServerDialect(planted.id);
+      if (catalogRead === "unsupported" || profileComposition === "unsupported") {
+        throw new Error("the planted overlay states a catalog read and a profile");
+      }
+      expect(Object.hasOwn(catalogRead, "retry")).toBe(false);
+      expect(Object.hasOwn(profileComposition, "uncountableType")).toBe(false);
+    });
+  });
+
+  test("a dialect that states only its catalog read composes every other member as unsupported", async () => {
+    const planted = plantedSqlOverlay({
+      edit: (engine) => {
+        const dialect = dialectOf(engine);
+        for (const member of ["planEstimate", "profileComposition", "statistics"]) delete dialect[member];
+        const catalogRead = dialect.catalogRead as Record<string, unknown>;
+        for (const member of ["declaredSchema", "commandShaped", "mapRows"]) delete catalogRead[member];
+      },
+    });
+    await withCatalog(planted.catalog, () => {
+      const { catalogRead, ...others } = engineServerDialect(planted.id);
+      if (catalogRead === "unsupported") throw new Error("the planted overlay states a catalog read");
+      expect(Object.keys(catalogRead)).toEqual(["compose"]);
+      expect(others).toEqual({
+        planEstimate: "unsupported",
+        profileComposition: "unsupported",
+        statistics: "unsupported",
+        catalogCapture: "unsupported",
+        planReading: "unverified",
+      });
+    });
+  });
+
+  test("an overlay that states a plan reading binds it, costed as stated, and one that states none is unverified", async () => {
+    const answer = { access: "index", estimatedRows: 3 } as const;
+    const uncosted = plantedSqlOverlay({ planReading: { summarise: () => answer } });
+    const rows = [{ step: "SEARCH orders" }];
+    await withCatalog(uncosted.catalog, () => {
+      const reading = engineServerDialect(uncosted.id).planReading;
+      if (reading === "unverified") throw new Error("the planted overlay states a plan reading");
+      expect(reading.costed).toBe(false);
+      expect(Object.isFrozen(reading)).toBe(true);
+      // The package's summary is called through Studio's entry, handed a frozen copy of the rows.
+      expect(reading.summarise(rows)).toEqual(answer);
+      expect(uncosted.calls.map(({ name }) => name)).toEqual(["planSummarise"]);
+      const [handed] = uncosted.calls[0]?.args ?? [];
+      expect(handed).toEqual(rows);
+      expect(handed).not.toBe(rows);
+      expect(Object.isFrozen(handed)).toBe(true);
+    });
+
+    const costed = plantedSqlOverlay({ planReading: { summarise: () => answer, costed: true } });
+    await withCatalog(costed.catalog, () => {
+      const reading = engineServerDialect(costed.id).planReading;
+      if (reading === "unverified") throw new Error("the planted overlay states a plan reading");
+      expect(reading.costed).toBe(true);
+    });
+
+    const unread = plantedSqlOverlay();
+    await withCatalog(unread.catalog, () => {
+      expect(engineServerDialect(unread.id).planReading).toBe("unverified");
+    });
+  });
+
+  test("a package's catalog retry sends the rewritten statement once, through the fence", async () => {
+    const marker = `m${crypto.randomUUID().replaceAll("-", "")}`;
+    // The match reads the refusal's message as the engine's grant lets Studio relay it: its own words, scrubbed.
+    const planted = plantedSqlOverlay({
+      ownWords: "scrubbed",
+      retry: {
+        matches: (message) => message.includes(marker),
+        rewrite: (sql) => sql.replace("acme_columns", "acme_columns_plain"),
+      },
+    });
+    await withCatalog(planted.catalog, async () => {
+      const refusing = (request: ExecuteRequest) => {
+        if (request.statement.includes("acme_columns_plain"))
+          return Promise.resolve(plantedAnswer(planted, request, 1));
+        return Promise.reject(providerError("query", { message: `relation ${marker} does not exist` }));
+      };
+      const run = plantedOverlayRun(planted, { mode: "agent", answer: refusing });
+      const outcome = await inspectSchemaTool(run.context, { table: "orders" });
+      expect(outcome.kind).toBe("completed");
+      // The refused read, then the rewrite, once.
+      expect(run.requests.map(({ statement }) => statement)).toEqual([
+        "SELECT name, detail FROM acme_columns WHERE kind = 'object' AND name = 'orders'",
+        "SELECT name, detail FROM acme_columns_plain WHERE kind = 'object' AND name = 'orders'",
+      ]);
+      const retried = planted.calls.filter(({ name }) => name === "retryMatches" || name === "retryRewrite");
+      expect(retried.map(({ name }) => name)).toEqual(["retryMatches", "retryRewrite"]);
+      expect(retried[1]?.args).toEqual([run.requests[0]?.statement]);
+
+      // A rewrite the engine refuses again is not retried a second time: the read answers the second refusal.
+      const twice = plantedOverlayRun(planted, {
+        mode: "agent",
+        answer: () => Promise.reject(providerError("query", { message: `relation ${marker} does not exist` })),
+      });
+      const again = await inspectSchemaTool(twice.context, { table: "orders" });
+      expect(again).toMatchObject({ kind: "refused", refusal: { class: "database-error" } });
+      expect(twice.requests).toHaveLength(2);
+
+      // An error the match declines is the read's answer as it is, and nothing more is sent.
+      const declined = plantedOverlayRun(planted, {
+        mode: "agent",
+        answer: () => Promise.reject(providerError("query", { message: "permission denied for acme_columns" })),
+      });
+      const refused = await inspectSchemaTool(declined.context, { table: "orders" });
+      expect(refused).toMatchObject({ kind: "refused", refusal: { class: "database-error" } });
+      expect(declined.requests).toHaveLength(1);
+    });
+
+    // A match or a rewrite that throws is the read's failure, raised by name; nothing more is sent.
+    for (const retry of [
+      {
+        matches: () => {
+          throw new Error(marker);
+        },
+        rewrite: (sql: string) => sql,
+      },
+      {
+        matches: () => true,
+        rewrite: () => {
+          throw new Error(marker);
+        },
+      },
+    ]) {
+      const throwing = plantedSqlOverlay({ retry });
+      // oxlint-disable-next-line no-await-in-loop -- one catalog at a time.
+      await withCatalog(throwing.catalog, async () => {
+        const run = plantedOverlayRun(throwing, {
+          mode: "agent",
+          answer: () => Promise.reject(providerError("query", { message: "relation does not exist" })),
+        });
+        const failed = await inspectSchemaTool(run.context, { table: "orders" }).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        expect(failed).toBeInstanceOf(PackageFunctionError);
+        expect(String((failed as Error).message)).toMatch(/names for its catalog read retry's (match|rewrite) threw/);
+        expect(String((failed as Error).message)).not.toContain(marker);
+        expect(run.requests).toHaveLength(1);
+      });
+    }
+  });
+
+  test("a rewrite the fence refuses is refused and nothing more is sent", async () => {
+    const marker = `m${crypto.randomUUID().replaceAll("-", "")}`;
+    const planted = plantedSqlOverlay({
+      retry: { matches: () => true, rewrite: () => `DELETE FROM acme_columns WHERE tag = '${marker}'` },
+    });
+    await withCatalog(planted.catalog, async () => {
+      const run = plantedOverlayRun(planted, {
+        mode: "agent",
+        answer: () => Promise.reject(providerError("query", { message: "relation does not exist" })),
+      });
+      const outcome = await inspectSchemaTool(run.context, { table: "orders" });
+      expect(outcome.kind).toBe("refused");
+      // The composed read was sent; the rewrite met the statement fence as a model's statement does, and was not sent.
+      expect(run.requests).toHaveLength(1);
+      expect(run.requests.some(({ statement }) => statement.includes(marker))).toBe(false);
+      expect(planted.calls.filter(({ name }) => name === "retryRewrite")).toHaveLength(1);
+    });
+  });
+
+  test("a package's declared planning rules are its run's grounding over the family's, composed once per record, and read only under its language grant", async () => {
+    const rules = [`Name each table as space.table ${crypto.randomUUID()}.`, "Read one table per statement."];
+    const planning = { relations: false, rules };
+    const statePlanning = (engine: Record<string, Record<string, unknown>>) => {
+      Object.assign(engine.agent?.overlay as Record<string, unknown>, { planning });
+    };
+    const base = languageServerPack("sql");
+    const planned = plantedSqlOverlay({ edit: statePlanning });
+    await withCatalog(planned.catalog, () => {
+      const facet = runServerPack("sql", planned.id);
+      expect(facet.grounding).toEqual({ ...base.grounding, relations: false, planningRules: rules });
+      expect(Object.isFrozen(facet.grounding)).toBe(true);
+      // Every other member is the family's, and the facet is one object per record.
+      expect(facet.adapter).toBe(base.adapter);
+      expect(runServerPack("sql", planned.id)).toBe(facet);
+      expect(runServerPack(undefined, planned.id)).toBe(facet);
+    });
+
+    // An engine stating no planning reads its family's pack itself.
+    const plain = plantedSqlOverlay();
+    await withCatalog(plain.catalog, () => {
+      expect(runServerPack("sql", plain.id)).toBe(base);
+    });
+
+    // Under a row that grants no language, nothing of the overlay is read.
+    const ungranted = plantedSqlOverlay({ edit: statePlanning, grantsLanguage: false });
+    await withCatalog(ungranted.catalog, () => {
+      expect(runServerPack("sql", ungranted.id)).toBe(base);
+    });
+  });
+
   test("a package engine whose row grants no SQL language has no dialect, and none of its functions is called", async () => {
     const ungranted = plantedSqlOverlay({ grantsLanguage: false });
     await withCatalog(ungranted.catalog, () => {
@@ -188,6 +432,7 @@ describe("a package engine's SQL dialect", () => {
         profileComposition: "unsupported",
         statistics: "unsupported",
         catalogCapture: "unsupported",
+        planReading: "unverified",
       });
       expect(() => composeCatalogRead(ungranted.id, { kind: "columns" })).toThrow(AgentComposedSqlError);
       expect(() => composeEstimatingExplain(ungranted.id, "SELECT 1")).toThrow(AgentComposedSqlError);
@@ -219,7 +464,7 @@ describe("a package engine's SQL dialect", () => {
 
     const catalogOnly = plantedSqlOverlay({
       edit: (engine) => {
-        dialectOf(engine).planEstimate = null;
+        delete dialectOf(engine).planEstimate;
       },
     });
     await withCatalog(catalogOnly.catalog, () => {
@@ -234,7 +479,8 @@ describe("a package engine's SQL dialect", () => {
 
     const noDialect = plantedSqlOverlay({
       edit: (engine) => {
-        Object.assign(dialectOf(engine), { catalogRead: null, statistics: null });
+        dialectOf(engine).catalogRead = null;
+        delete dialectOf(engine).statistics;
       },
     });
     await withCatalog(noDialect.catalog, () => {
@@ -248,31 +494,32 @@ describe("a package engine's SQL dialect", () => {
   test("a package engine's estimating prefix is stripped where a model restates it, under the catalog that serves the engine", async () => {
     const planted = plantedSqlOverlay();
     const restated = `${PLANTED_ESTIMATE_PREFIX} SELECT 1`;
-    const bundledPrefixed = (): { readonly id: string; readonly prefix: string } => {
-      for (const id of bundledDialectEngines()) {
-        const estimate = engineServerDialect(id).planEstimate;
-        if (estimate !== "unsupported" && estimate.kind === "prefix") return { id, prefix: estimate.prefix };
-      }
-      throw new Error("no bundled engine states an estimating prefix");
-    };
+    // The other engine stating a prefix is a second planted one: no bundled engine states one since PostgreSQL's and
+    // DuckDB's moves into their provider packages (#3177).
+    const otherPrefix = "EXPLAIN OTHERPLAN";
+    const other = plantedSqlOverlay({
+      edit: (engine) => {
+        const dialect = (engine.agent as { overlay: { dialect: Record<string, unknown> } }).overlay.dialect;
+        dialect.planEstimate = { kind: "prefix", prefix: otherPrefix };
+      },
+    });
+    const both = { ...planted.catalog, engines: new Map([...planted.catalog.engines, ...other.catalog.engines]) };
 
-    await withCatalog(planted.catalog, () => {
+    await withCatalog(both, () => {
       expect(composeEstimatingExplain(planted.id, restated)).toEqual({ sql: restated, mode: "execute" });
-      const bundled = bundledPrefixed();
-      expect(composeEstimatingExplain(bundled.id, restated).sql).toBe(`${bundled.prefix} SELECT 1`);
+      expect(composeEstimatingExplain(other.id, restated).sql).toBe(`${otherPrefix} SELECT 1`);
     });
 
     // Under a catalog that serves no such engine, only the first word is a restated prefix.
-    await withCatalog(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), () => {
-      const bundled = bundledPrefixed();
-      expect(composeEstimatingExplain(bundled.id, restated).sql).toBe(`${bundled.prefix} ACMEPLAN SELECT 1`);
+    await withCatalog(other.catalog, () => {
+      expect(composeEstimatingExplain(other.id, restated).sql).toBe(`${otherPrefix} ACMEPLAN SELECT 1`);
     });
   });
 
   test("a package engine's profile quotes with its record's identifier writer and writes its shape tests through its functions", async () => {
     const backticked = plantedSqlOverlay({
       edit: (engine) => {
-        engine.sqlWriting = { ...engine.sqlWriting, quoteIdentifier: "identifierBacktickDoubled" };
+        withSqlWritingFacts(engine).quoteIdentifier = "identifierBacktickDoubled";
       },
     });
     const columns: ColumnSchema[] = [{ name: "email", type: "text", nullable: true, isPrimary: false }];

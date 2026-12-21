@@ -32,13 +32,12 @@
  *
  * No file is written and no package is imported; ids are fixture ids no bundled engine serves.
  */
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData } from "./declared-agent-language";
 import {
   admittedFor,
@@ -71,7 +70,7 @@ export function agentPackageCatalog(): ServerCatalog {
       packageRow(reading, READING, { agentReadings: Object.freeze(["health"] as const) }),
       packageRow(executing, EXECUTING, { statementLanguage: "sql", agentExecution: true }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog([bare, requesting, reading, executing], [], register);
 }
@@ -100,7 +99,7 @@ export function agentPackageLanguageCatalog(options: AgentPackageLanguageOptions
   const manifest = admittedManifest(
     AGENT_PACKAGE_LANGUAGE,
     (declared) => {
-      declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+      declared.agent = { statementLanguage: data.name };
       declared.facets = { ...declared.facets, agentReadings: ["health"] };
       withStatementLanguageData(declared, data);
     },
@@ -118,7 +117,7 @@ export function agentPackageLanguageCatalog(options: AgentPackageLanguageOptions
         ...(honours.includes("readOnly") && { readRootsRequired: false }),
       }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog([spoken], [], register);
 }
@@ -165,7 +164,7 @@ export function mcpPackageLanguageRow(name: string, digest: string): Partial<Reg
 export function withMcpPackageLanguage(data: NonNullable<StatementLanguageData>): (engine: EditableEngine) => void {
   return (engine) => {
     engine.mcp = { ...engine.mcp, exposable: true, statementRead: true, agentCredentialRequired: false };
-    engine.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+    engine.agent = { statementLanguage: data.name };
     withStatementLanguageData(engine, data);
   };
 }
@@ -174,7 +173,8 @@ export function withMcpPackageLanguage(data: NonNullable<StatementLanguageData>)
  * The catalog of Studio's engines and one more package engine, `options.id`, that declares the language data
  * `options.data`, its row granting that language under the digest of its data, agent execution and every MCP claim
  * (`mcpPackageLanguageRow`), changed by `options.row`, its declaration edited further by `options.declare`; its
- * package honours `readOnly` unless the case names other request fields.
+ * package honours `readOnly` unless the case names other request fields, and offers the agent reading call exactly
+ * where the data states curated readings, which the manifest validator holds both ways.
  */
 export function mcpPackageLanguageCatalog(options: McpPackageLanguageOptions): ServerCatalog {
   const { data } = options;
@@ -185,6 +185,9 @@ export function mcpPackageLanguageCatalog(options: McpPackageLanguageOptions): S
       options.declare?.(engine);
     },
     options.honours ?? ["readOnly"],
+    (raw) => {
+      if (data.agent?.readings !== undefined) (raw.calls as Record<string, unknown>).agent = { reading: "offered" };
+    },
   );
   const spoken = admittedFor(`${options.id}-package`, manifest, {
     functions: options.functions === undefined ? undefined : { [options.id]: options.functions },
@@ -196,7 +199,7 @@ export function mcpPackageLanguageCatalog(options: McpPackageLanguageOptions): S
         ...options.row,
       }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog([spoken], [], register);
 }
@@ -248,7 +251,7 @@ export function mcpPackageSqlCatalog(options: McpPackageSqlOptions): ServerCatal
         ...options.row,
       }),
     ],
-    LEGACY_ENGINE_IDS,
+    [],
   );
   return composeServerCatalog([pkg], [], register);
 }

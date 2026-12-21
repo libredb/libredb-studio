@@ -1,11 +1,14 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   CONFIRMATION_FIELD_MESSAGE,
+  PLAN_BY_REQUEST_REFUSAL,
   CONFIRMATION_REQUIRED_MESSAGE,
   CONFIRMATION_TYPED_MESSAGE,
+  gateHttpRun,
   gateRun,
   type RunGateRequest,
 } from "@/lib/api/run-confirmation";
+import { ASK_AS_RESULT, isRunConfirmationResult } from "@/lib/api/run-confirmation-result";
 import {
   forgetUsedRunConfirmations,
   runConfirmationIssuerForProcess,
@@ -20,14 +23,28 @@ import {
   TYPED_NAME_MISSING_REFUSAL,
 } from "@/lib/editor/statement-analysis";
 import { logger } from "@/lib/logger";
-import { readingOfType } from "../../../helpers/browser-gate-by-type";
-import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { readingOfEngine } from "@/lib/sql/dangerous-query";
+import {
+  type EngineConnection,
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+
+// LibreDB, the connection type of the cases here, is served by its committed provider package since its legacy
+// record left (#3182), its confirmation reader bound through the package's function table: the file installs the
+// catalog serving it.
+const fileCatalog = await servingCommittedPackagesWithFunctions("provider-libredb");
+beforeAll(() => installServerCatalog(fileCatalog));
+afterAll(forgetServerCatalog);
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseConnection } from "@/lib/types";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { randomUUID } from "node:crypto";
@@ -41,27 +58,27 @@ import {
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import { standInRecord } from "../../../helpers/stand-in-record";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../../../helpers/stand-in-vocabulary";
+import { STAND_IN_TYPE, standInEntry } from "../../../helpers/stand-in-vocabulary";
 
 const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
 const clock = () => NOW;
 
-const postgres: DatabaseConnection = {
+const orders: DatabaseConnection = {
   id: "gate-1",
   name: "Orders",
-  type: "postgres",
+  type: "libredb",
   host: "db.internal",
   port: 5432,
   database: "orders",
   createdAt: new Date(0),
 };
 
-/** A run request on `postgres`, changed by `overrides`, with the served record of its connection's engine. */
+/** A run request on `orders`, changed by `overrides`, with the served record of its connection's engine. */
 function request(overrides: Partial<RunGateRequest> = {}): RunGateRequest {
   const changed = {
     route: "query",
     issuer: runConfirmationIssuerForSession({ username: "alice", role: "user", iat: 1_700_000_000 }),
-    connection: postgres,
+    connection: orders,
     catalog: undefined,
     sql: "DELETE FROM t",
     params: undefined,
@@ -86,19 +103,19 @@ function packageEngine(
 ): EngineRecord {
   const manifest = admittedManifest(id, edit);
   const pkg = admittedFor(`${id}-package`, manifest);
-  const { sqlText } = manifest.engines[0] as { sqlText: { grammar: unknown } | null };
+  const { sqlText } = manifest.engines[0] as { sqlText?: { grammar: unknown } };
   const register =
     grants === undefined
       ? STUDIO_GRANT_REGISTER
       : parseGrantRegister(
           [
             packageRow(pkg, id, {
-              grammarSha256: sqlText === null ? null : grammarSha256(sqlText.grammar),
+              grammarSha256: sqlText === undefined ? null : grammarSha256(sqlText.grammar),
               languageSha256: manifest.engines[0]?.statementLanguageData ? declaredLanguageSha256(manifest) : null,
               ...grants,
             }),
           ],
-          LEGACY_ENGINE_IDS,
+          [],
         );
   const engine = composeServerCatalog([pkg], [], register).engines.get(id);
   if (engine === undefined) throw new Error(`the composed catalog holds no record of ${id}`);
@@ -111,7 +128,7 @@ function tokenOf(decision: Awaited<ReturnType<typeof gateRun>>): string {
   return (decision.body.confirmation as { token: string }).token;
 }
 
-describe("the run confirmation gate (FND-5)", () => {
+describe("control 3.47: the run confirmation gate (FND-5)", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let warn: ReturnType<typeof spyOn>;
   let error: ReturnType<typeof spyOn>;
@@ -135,7 +152,7 @@ describe("the run confirmation gate (FND-5)", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]).toEqual([
       "A statement that needs a confirmation ran without one",
-      { route: "api/db/query", type: "postgres", user: "alice" },
+      { route: "api/db/query", type: "libredb", user: "alice" },
     ]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("DELETE");
   });
@@ -150,11 +167,11 @@ describe("the run confirmation gate (FND-5)", () => {
     expect(warn.mock.calls).toEqual([
       [
         "A statement that needs a confirmation ran without one",
-        { route: "vscode/query/run", type: "postgres", user: "vscode-extension" },
+        { route: "vscode/query/run", type: "libredb", user: "vscode-extension" },
       ],
       [
         "A statement that needs a confirmation ran without one",
-        { route: "api/db/multi-query", type: "postgres", user: "alice" },
+        { route: "api/db/multi-query", type: "libredb", user: "alice" },
       ],
     ]);
   });
@@ -255,8 +272,11 @@ describe("the run confirmation gate (FND-5)", () => {
       read: () => undefined,
       typedConfirmation: () => ({ type: "connection-name", targets: ["every key"] }),
     });
-    const nameless = { ...postgres, type: STAND_IN_TYPE, name: "" };
+    const nameless = { ...orders, type: STAND_IN_TYPE, name: "" };
     const refused = { kind: "answer" as const, status: 400, body: { error: TYPED_NAME_MISSING_REFUSAL } };
+    // The stand-in's record is composed in the published catalog, whose composition warns about a package's engine
+    // (an explain format Studio offers no plan for); the count below is the gate's warning alone.
+    warn.mockClear();
     expect(await gateRun(request({ engine, connection: nameless, sql: "wipe" }), clock)).toEqual({
       kind: "run",
       unconfirmed: true,
@@ -278,7 +298,7 @@ describe("the run confirmation gate (FND-5)", () => {
       typedConfirmation: () => ({ type: "connection-name", targets: ["every key"] }),
     });
     const decision = await gateRun(
-      request({ engine, connection: { ...postgres, type: STAND_IN_TYPE }, sql: "wipe", confirmation: "ask" }),
+      request({ engine, connection: { ...orders, type: STAND_IN_TYPE }, sql: "wipe", confirmation: "ask" }),
       clock,
     );
     expect(decision).toMatchObject({
@@ -296,7 +316,7 @@ describe("the run confirmation gate (FND-5)", () => {
         throw new RangeError(`the reader choked on ${secret}`);
       },
     });
-    const connection = { ...postgres, type: STAND_IN_TYPE };
+    const connection = { ...orders, type: STAND_IN_TYPE };
     const decision = await gateRun(request({ engine, connection, sql: secret, confirmation: "ask" }), clock);
     expect(decision).toMatchObject({
       status: 428,
@@ -320,12 +340,32 @@ describe("the run confirmation gate (FND-5)", () => {
   test("an explain request is not classified", async () => {
     process.env.LIBREDB_RUN_CONFIRMATION = "required";
     for (const confirmation of [undefined, "ask"]) {
-      expect(await gateRun(request({ explain: true, confirmation }), clock)).toEqual({
+      expect(await gateRun(request({ explain: "built", confirmation }), clock)).toEqual({
         kind: "run",
         unconfirmed: false,
       });
     }
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("a plan asked by request is classified, and a statement the gate would confirm or refuse is refused with no token, in every mode", async () => {
+    for (const mode of ["advisory", "required"]) {
+      process.env.LIBREDB_RUN_CONFIRMATION = mode;
+      for (const confirmation of [undefined, "ask"]) {
+        expect(await gateRun(request({ explain: "by-request", sql: "SELECT 1", confirmation }), clock)).toEqual({
+          kind: "run",
+          unconfirmed: false,
+        });
+        for (const connection of [orders, { ...orders, environment: "production" as const }]) {
+          expect(
+            await gateRun(request({ explain: "by-request", sql: "DELETE FROM t", connection, confirmation }), clock),
+          ).toEqual({ kind: "answer", status: 400, body: { error: PLAN_BY_REQUEST_REFUSAL } });
+        }
+      }
+    }
+    expect(PLAN_BY_REQUEST_REFUSAL).toBe(
+      "This engine plans a statement Studio sends it, so Studio asks it for a plan only of a statement its run gate runs without asking for a confirmation, and this statement is not one: nothing was sent.",
+    );
   });
 
   test.each([
@@ -351,7 +391,7 @@ describe("the run confirmation gate (FND-5)", () => {
   });
 
   test("a malformed field is refused on an explain request too", async () => {
-    expect(await gateRun(request({ explain: true, confirmation: 1 }), clock)).toMatchObject({ status: 400 });
+    expect(await gateRun(request({ explain: "built", confirmation: 1 }), clock)).toMatchObject({ status: 400 });
   });
 
   test("an unreadable mode setting is refused by name, never read as advisory", async () => {
@@ -360,7 +400,7 @@ describe("the run confirmation gate (FND-5)", () => {
   });
 });
 
-describe("the production escalation and the typed check (6c)", () => {
+describe("control 3.47: the production escalation and the typed check (6c)", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let warn: ReturnType<typeof spyOn>;
   let error: ReturnType<typeof spyOn>;
@@ -383,7 +423,7 @@ describe("the production escalation and the typed check (6c)", () => {
     warn = spyOn(logger, "warn").mockImplementation(() => {});
     error = spyOn(logger, "error").mockImplementation(() => {});
     name = crypto.randomUUID();
-    production = { ...postgres, name, environment: "production" };
+    production = { ...orders, name, environment: "production" };
   });
 
   afterEach(() => {
@@ -512,7 +552,7 @@ describe("the production escalation and the typed check (6c)", () => {
       read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
       typedConfirmation: (text) => (text === sql ? { type: "text", text: lease } : undefined),
     });
-    const connection = { ...postgres, type: STAND_IN_TYPE, environment: "development" as const };
+    const connection = { ...orders, type: STAND_IN_TYPE, environment: "development" as const };
     const asked = await gateRun(request({ engine, connection, sql, confirmation: "ask" }), clock);
     expect(asked).toMatchObject({
       status: 428,
@@ -583,7 +623,7 @@ describe("the production escalation and the typed check (6c)", () => {
 });
 
 /* oxlint-disable no-await-in-loop -- each gate call runs after the one before, so a token is spent in its order. */
-describe("the gate on an engine a provider package serves", () => {
+describe("control 3.47: the gate on an engine a provider package serves", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let warn: ReturnType<typeof spyOn>;
   let error: ReturnType<typeof spyOn>;
@@ -755,9 +795,9 @@ describe("the gate on an engine a provider package serves", () => {
     const requestShaped = (declaration: EditableEngine) => {
       withStatementLanguageData(declaration, data);
       const members = declaration as Record<string, unknown>;
-      members.sqlText = null;
-      members.sqlWriting = null;
-      members.migrationDdl = null;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
     };
     const both = { readsSqlText: false, decidesAlone: true };
     const granted = packageEngine("acmegate", requestShaped, both);
@@ -786,33 +826,94 @@ describe("the gate on an engine a provider package serves", () => {
     }
   });
 
-  test("a package's explain claim is read both ways: an analyzed write and a planned write each ask, whatever it declares", async () => {
-    // Neither value of `explainExecutesWithAnalyze` asks about every statement the other asks about: true reads the
-    // write under EXPLAIN ANALYZE, false reads a plain EXPLAIN's text as it stands. So the gate asks where either asks.
-    for (const executes of [false, true]) {
-      const engine = declared((declaration) => {
-        const sqlText = declaration.sqlText as { grammar: { explainExecutesWithAnalyze: boolean } };
-        sqlText.grammar.explainExecutesWithAnalyze = executes;
-      });
-      for (const sql of [
-        "EXPLAIN ANALYZE DELETE FROM t",
-        "EXPLAIN (ANALYZE) DELETE FROM t",
-        "EXPLAIN UPDATE t SET x = 1",
-        "EXPLAIN WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
-      ]) {
-        expect([executes, sql, await gateRun(packageRequest({ engine, sql }), clock)]).toMatchObject([
-          executes,
-          sql,
-          { kind: "answer", status: 428 },
-        ]);
-      }
-      for (const sql of ["EXPLAIN ANALYZE SELECT 1", "EXPLAIN DELETE FROM t"]) {
-        expect([executes, sql, await gateRun(packageRequest({ engine, sql }), clock)]).toEqual([
-          executes,
-          sql,
-          { kind: "run", unconfirmed: false },
-        ]);
-      }
+  test("a package's explain claim is read as declared where its register row reviewed a grammar declaring that ANALYZE executes, as the legacy gate read it", async () => {
+    // The row reviews the grammar by its digest, which covers `explainExecutesWithAnalyze`, so a reviewed true is read
+    // as declared, as the legacy records read PostgreSQL's: a plain EXPLAIN of a write only plans and runs without
+    // asking, and an analyzed write still asks.
+    const executesUnderAnalyze = declared((declaration) => {
+      const sqlText = declaration.sqlText as { grammar: { explainExecutesWithAnalyze: boolean } };
+      sqlText.grammar.explainExecutesWithAnalyze = true;
+    });
+    expect([executesUnderAnalyze.grants.reviewedGrammar, executesUnderAnalyze.explainReading]).toEqual([
+      true,
+      "declared",
+    ]);
+    for (const sql of [
+      "EXPLAIN ANALYZE DELETE FROM t",
+      "EXPLAIN (ANALYZE) DELETE FROM t",
+      "EXPLAIN ANALYZE WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
+    ]) {
+      expect([sql, await gateRun(packageRequest({ engine: executesUnderAnalyze, sql }), clock)]).toMatchObject([
+        sql,
+        { kind: "answer", status: 428 },
+      ]);
+    }
+    for (const sql of [
+      "EXPLAIN UPDATE t SET x = 1",
+      "EXPLAIN (ANALYZE false) UPDATE t SET x = 1",
+      "EXPLAIN ANALYZE SELECT 1",
+      "EXPLAIN DELETE FROM t",
+    ]) {
+      expect([sql, await gateRun(packageRequest({ engine: executesUnderAnalyze, sql }), clock)]).toEqual([
+        sql,
+        { kind: "run", unconfirmed: false },
+      ]);
+    }
+    const plansOnly = declared((declaration) => {
+      const sqlText = declaration.sqlText as { grammar: { explainExecutesWithAnalyze: boolean } };
+      sqlText.grammar.explainExecutesWithAnalyze = false;
+    });
+    // A reviewed false is still read both ways: an engine whose EXPLAIN ANALYZE does run the statement and that
+    // declares false (DuckDB deletes the rows of `EXPLAIN ANALYZE DELETE`) would otherwise run it unconfirmed.
+    expect([plansOnly.grants.reviewedGrammar, plansOnly.explainReading]).toEqual([true, "either"]);
+    for (const sql of ["EXPLAIN ANALYZE DELETE FROM t", "EXPLAIN UPDATE t SET x = 1"]) {
+      expect([sql, await gateRun(packageRequest({ engine: plansOnly, sql }), clock)]).toMatchObject([
+        sql,
+        { kind: "answer", status: 428 },
+      ]);
+    }
+    expect(await gateRun(packageRequest({ engine: plansOnly, sql: "EXPLAIN ANALYZE SELECT 1" }), clock)).toEqual({
+      kind: "run",
+      unconfirmed: false,
+    });
+  });
+
+  test("the committed packages' explain claims: an analyzed write asks on DuckDB and MySQL, and a planned write runs on PostgreSQL", async () => {
+    const catalog = await servingCommittedPackagesWithFunctions(
+      "provider-duckdb",
+      "provider-mysql",
+      "provider-postgres",
+    );
+    const recordOf = (id: string) => {
+      const record = catalog.engines.get(id);
+      if (record === undefined) throw new Error(`the catalog serves no ${id}`);
+      return record;
+    };
+    const run = (id: string, sql: string) =>
+      gateRun(request({ connection: { ...orders, type: id } as DatabaseConnection, engine: recordOf(id), sql }), clock);
+    for (const id of ["duckdb", "mysql"]) {
+      // Each leaves the claim out or states it false, both read as false.
+      expect([id, recordOf(id).statementGrammar?.explainExecutesWithAnalyze === true]).toEqual([id, false]);
+      expect([id, recordOf(id).grants.reviewedGrammar, recordOf(id).explainReading]).toEqual([id, true, "either"]);
+      expect([id, await run(id, "EXPLAIN ANALYZE DELETE FROM t")]).toMatchObject([id, { kind: "answer", status: 428 }]);
+      expect([id, await run(id, "EXPLAIN SELECT 1")]).toEqual([id, { kind: "run", unconfirmed: false }]);
+    }
+    expect([recordOf("postgres").grants.reviewedGrammar, recordOf("postgres").explainReading]).toEqual([
+      true,
+      "declared",
+    ]);
+    expect(await run("postgres", "EXPLAIN ANALYZE DELETE FROM t")).toMatchObject({ kind: "answer", status: 428 });
+    for (const sql of ["EXPLAIN UPDATE t SET x = 1", "EXPLAIN (ANALYZE false) UPDATE t SET x = 1"]) {
+      expect([sql, await run("postgres", sql)]).toEqual([sql, { kind: "run", unconfirmed: false }]);
+    }
+  });
+
+  test("a package whose grammar no register row reviewed has its explain claim read both ways", () => {
+    for (const engine of [
+      packageEngine("acmegate"),
+      packageEngine("acmegate", undefined, { grammarSha256: grammarSha256({ planted: randomUUID() }) }),
+    ]) {
+      expect([engine.grants.reviewedGrammar, engine.explainReading]).toEqual([false, "either"]);
     }
   });
 
@@ -828,7 +929,7 @@ describe("the gate on an engine a provider package serves", () => {
 });
 /* oxlint-enable no-await-in-loop */
 
-describe("one gate for every engine, reading the record's confirmation reader", () => {
+describe("control 3.47: one gate for every engine, reading the record's confirmation reader", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let error: ReturnType<typeof spyOn>;
 
@@ -862,7 +963,7 @@ describe("one gate for every engine, reading the record's confirmation reader", 
   const outcome = (decision: Awaited<ReturnType<typeof gateRun>>): string =>
     decision.kind === "run" ? "run" : String(decision.status);
 
-  test("gateRun reads the record's confirmation reader: a legacy engine's verdict is confirmationVerdict's and a package engine's reads its declared grammar with the claims its record grants", async () => {
+  test("gateRun reads the record's confirmation reader: a package engine's reads its declared grammar and the statement language row its package binds, with the claims its record grants", async () => {
     // Its register row reviews the grammar it declares and grants neither loosening claim.
     const loose = packageEngine(
       "acmegate",
@@ -873,6 +974,15 @@ describe("one gate for every engine, reading the record's confirmation reader", 
       },
       {},
     );
+    // The same grammar on a row that grants its exempt form.
+    const exempt = packageEngine(
+      "acmeexempt",
+      (engine) => {
+        const sqlText = engine.sqlText as { grammar: { confirmExemptForms: string[][] } };
+        sqlText.grammar.confirmExemptForms = [["ALTER", "SESSION", "SET"]];
+      },
+      { confirmExemptForms: [["ALTER", "SESSION", "SET"]] },
+    );
     const run = (engine: EngineRecord, sql: string) =>
       gateRun(request({ connection: connectionOf(engine.id), engine, sql, confirmation: "ask" }), clock).then(outcome);
 
@@ -881,8 +991,9 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     const unread = standInRecord({ read: (text) => (text.trim().toUpperCase() === "FLUSHALL" ? undefined : []) });
     expect(await run(unread, "FLUSHALL")).toBe("428");
     expect(await run(Object.freeze({ ...unread, statementLanguageRow: null }), "FLUSHALL")).toBe("run");
-    expect(await run(servedEngineRecord("snowflake"), "ALTER SESSION SET QUERY_TAG = 'x'")).toBe("run");
-    // A package's engine is read under the grammar its declaration states, and neither ungranted claim is counted.
+    // A package's engine is read under the grammar its declaration states, a granted exempt form is counted, and neither
+    // ungranted claim is.
+    expect(await run(exempt, "ALTER SESSION SET QUERY_TAG = 'x'")).toBe("run");
     expect(await run(loose, "ALTER SESSION SET QUERY_TAG = 'x'")).toBe("428");
     expect(await run(loose, "SELECT 1")).toBe("run");
     expect(await run(loose, "FLUSHALL")).toBe("run");
@@ -896,28 +1007,28 @@ describe("one gate for every engine, reading the record's confirmation reader", 
       "FLUSHALL",
       "ALTER SESSION SET QUERY_TAG = 'x'",
     ];
-    // A legacy record holding Studio's code row that does not decide alone, read at run time, throwing when none is left.
-    const codeRowed = [...LEGACY_ENGINE_IDS].find(
-      (id) => servedEngineRecord(id).statementLanguageRow?.decidesAlone === false,
-    );
-    if (codeRowed === undefined)
-      throw new Error("no legacy record holds a statement language row that does not decide alone");
-    const legacy = ["postgres", codeRowed, "snowflake"].map((type) => servedEngineRecord(type));
-    for (const engine of [...legacy, loose, packageEngine("acmeplain")]) {
+    // LibreDB, the last engine with a legacy record, is served by its provider package since #3182, so every record
+    // here is a package's, and the legacy record's half of the case (its verdict read as the reading of its type) left
+    // with the legacy path (PP398).
+    const served = servedEngineRecord("libredb");
+    expect(served.source.package).not.toBeNull();
+    expect(served.statementLanguageRow).not.toBeNull();
+    for (const engine of [served, loose, exempt, packageEngine("acmeplain")]) {
       for (const sql of statements) {
         const { name, environment } = connectionOf(engine.id);
-        // A legacy engine's record reads as the reading of its type, and a package's as its own members, its explain
-        // claim under either value. Neither package declares statement language data, so its row is none.
-        const expected = engine.offers.legacyProvider
-          ? outcomeOf(() =>
-              confirmationVerdict(sql, readingOfType(engine.id as DatabaseConnection["type"]), name, environment),
-            )
+        // A package's record reads as its own members, its explain claim under either value: LibreDB's row is the one
+        // its package's function table binds, read on the server only, so a text its reader refuses is refused before
+        // any verdict; neither planted package declares statement language data, so its row is none.
+        const row = engine.statementLanguageRow;
+        const refusedOnServer = row?.refusesOnServer === true && row.refuse?.(sql) !== undefined;
+        const expected = refusedOnServer
+          ? "400"
           : outcomeOf(() =>
               confirmationVerdict(
                 sql,
                 {
                   engine: engine.id,
-                  row: null,
+                  row: engine.statementLanguageRow,
                   grammar: engine.statementGrammar,
                   grants: engine.grants,
                   explainReading: "either",
@@ -933,54 +1044,207 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     expect(error).not.toHaveBeenCalled();
   });
 
-  test("the gate reads the record's statement language row and never the connection's type, for a legacy and a package engine alike", async () => {
+  test("the gate reads the record's statement language row and never the connection's type, for the embedded store's package and a planted package alike", async () => {
     const run = (engine: EngineRecord, type: string, sql: string) =>
       gateRun(request({ connection: connectionOf(type), engine, sql, confirmation: "ask" }), clock).then(outcome);
-    const reads = (type: DatabaseConnection["type"], sql: string) =>
-      outcomeOf(() => confirmationVerdict(sql, readingOfType(type), "Orders"));
+    const reads = (engine: ClientEngine, sql: string) =>
+      outcomeOf(() => confirmationVerdict(sql, readingOfEngine(engine), "Orders"));
 
-    // Postgres's record handed a row that names every statement's operation asks about a read, which the reading of
-    // the type postgres runs.
+    // The embedded store's record handed a row that names every statement's operation asks about a read, which its
+    // own record, the row its package binds, runs. (The reading of the type libredb in the browser was the legacy
+    // record's; the browser holds no package code, so it asks about every text since #3182, PP398.)
     const naming: EngineRecord = Object.freeze({
-      ...servedEngineRecord("postgres"),
+      ...servedEngineRecord("libredb"),
       statementLanguageRow: Object.freeze({
         operations: Object.freeze(new Set(["select"])),
         read: () => ["select"],
         decidesAlone: false,
       }),
     });
-    expect(reads("postgres", "SELECT 1")).toBe("run");
-    expect(await run(naming, "postgres", "SELECT 1")).toBe("428");
+    expect(await run(servedEngineRecord("libredb"), "libredb", "SELECT 1")).toBe("run");
+    expect(await run(naming, "libredb", "SELECT 1")).toBe("428");
 
-    // The stand-in vocabulary row installed under STAND_IN_TYPE cannot read any text, so the reading of that type
-    // (`readingOfType`, which reads the table under the entry's id on each call) asks about every text; removed in
-    // `finally`.
-    const remove = installStandInVocabulary({ read: () => undefined });
-    try {
-      // The stand-in's record with no row runs FLUSHALL, which the reading of its type asks about.
-      const rowless: EngineRecord = Object.freeze({ ...servedEngineRecord(STAND_IN_TYPE), statementLanguageRow: null });
-      expect(reads(STAND_IN_TYPE, "FLUSHALL")).toBe("428");
-      expect(await run(rowless, STAND_IN_TYPE, "FLUSHALL")).toBe("run");
+    // LibreDB's verdict on a connection of its own type, read by its served record.
+    const libredbVerdict = await run(servedEngineRecord("libredb"), "libredb", "FLUSHALL");
+    // The stand-in's entry whose part names its package's own reader, which the browser does not hold, asks about every
+    // text in the browser, while the stand-in's record with no row runs FLUSHALL.
+    const rowless: EngineRecord = Object.freeze({ ...standInRecord({}), statementLanguageRow: null });
+    expect(reads(standInEntry({ reader: "package-function", function: "confirmationReader" }), "FLUSHALL")).toBe("428");
+    expect(await run(rowless, STAND_IN_TYPE, "FLUSHALL")).toBe("run");
 
-      // A package's record whose register row reviewed its grammar runs FLUSHALL with no row, and asks about it handed
-      // a planted code row that does not decide alone, which the type of its connection never names.
-      const reviewed = packageEngine("acmegate", undefined, {});
-      expect(await run(reviewed, "acmegate", "FLUSHALL")).toBe("run");
-      const planted = Object.freeze({
-        operations: Object.freeze(new Set(["flushall"])),
-        read: (text: string) => [text.trim().split(/\s+/)[0].toLowerCase()],
-        decidesAlone: false,
-      });
-      const handed: EngineRecord = Object.freeze({ ...reviewed, statementLanguageRow: planted });
-      expect(await run(handed, "acmegate", "FLUSHALL")).toBe("428");
-      expect(await run(handed, "acmegate", "GET k")).toBe("run");
+    // A package's record whose register row reviewed its grammar runs FLUSHALL with no row, and asks about it handed
+    // a planted row that does not decide alone, which the type of its connection never names.
+    const reviewed = packageEngine("acmegate", undefined, {});
+    expect(await run(reviewed, "acmegate", "FLUSHALL")).toBe("run");
+    const planted = Object.freeze({
+      operations: Object.freeze(new Set(["flushall"])),
+      read: (text: string) => [text.trim().split(/\s+/)[0].toLowerCase()],
+      decidesAlone: false,
+    });
+    const handed: EngineRecord = Object.freeze({ ...reviewed, statementLanguageRow: planted });
+    expect(await run(handed, "acmegate", "FLUSHALL")).toBe("428");
+    expect(await run(handed, "acmegate", "GET k")).toBe("run");
 
-      // A connection of the stand-in's type read with postgres's record answers postgres's record's verdict.
-      expect(await run(servedEngineRecord("postgres"), STAND_IN_TYPE, "FLUSHALL")).toBe(reads("postgres", "FLUSHALL"));
-      expect(await run(servedEngineRecord("postgres"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
-    } finally {
-      remove();
-    }
+    // A connection of the stand-in's type read with LibreDB's record answers LibreDB's record's verdict.
+    expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe(libredbVerdict);
+    expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe("control 3.47: the run routes' gate: an ask answered as a result", () => {
+  const original = process.env.LIBREDB_RUN_CONFIRMATION;
+  let warn: ReturnType<typeof spyOn>;
+  let error: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    delete process.env.LIBREDB_RUN_CONFIRMATION;
+    forgetUsedRunConfirmations();
+    warn = spyOn(logger, "warn").mockImplementation(() => {});
+    error = spyOn(logger, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    error.mockRestore();
+    if (original === undefined) delete process.env.LIBREDB_RUN_CONFIRMATION;
+    else process.env.LIBREDB_RUN_CONFIRMATION = original;
+  });
+
+  /** The token of the result `gateHttpRun` answers to "ask-as-result". */
+  function resultTokenOf(decision: Awaited<ReturnType<typeof gateHttpRun>>): string {
+    if (decision.kind !== "answer" || !("outcome" in decision.body)) throw new Error("expected the result");
+    return decision.body.confirmation.token;
+  }
+
+  test("the value is the one the routes accept", () => {
+    expect(ASK_AS_RESULT).toBe("ask-as-result");
+  });
+
+  test("a confirmation result is read only with its outcome and a token to send back", () => {
+    const offer = { token: "t", typedConfirmation: null };
+    expect(isRunConfirmationResult({ outcome: "confirmation-required", message: "m", confirmation: offer })).toBe(true);
+    for (const body of [
+      { outcome: "confirmation-required", message: "m", confirmation: { token: null } },
+      { outcome: "confirmation-required", message: "m" },
+      { outcome: "confirmation-required", message: "m", confirmation: null },
+      { rows: [] },
+      null,
+      "confirmation-required",
+    ]) {
+      expect(isRunConfirmationResult(body)).toBe(false);
+    }
+  });
+
+  test.each(["advisory", "required"])(
+    "in %s, a write sent asking as a result is answered 200 with the offer and nothing runs",
+    async (mode) => {
+      process.env.LIBREDB_RUN_CONFIRMATION = mode;
+      expect(await gateHttpRun(request({ confirmation: ASK_AS_RESULT }), clock)).toEqual({
+        kind: "answer",
+        status: 200,
+        body: {
+          outcome: "confirmation-required",
+          message: CONFIRMATION_REQUIRED_MESSAGE,
+          confirmation: {
+            token: expect.any(String),
+            expiresAt: new Date(NOW + 300_000).toISOString(),
+            unreadable: false,
+            typedConfirmation: null,
+            classificationFailed: false,
+          },
+        },
+      });
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  test("the result's token runs the request once; a reused, a wrong and an expired token are still refused", async () => {
+    const token = resultTokenOf(await gateHttpRun(request({ confirmation: ASK_AS_RESULT }), clock));
+    const confirmed = request({ confirmation: { token } });
+    expect(await gateHttpRun(confirmed, clock)).toEqual({ kind: "run", unconfirmed: false });
+    expect(await gateHttpRun(confirmed, clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: "this confirmation has already been used", code: ApiErrorCode.CONFIRMATION_INVALID },
+    });
+    expect(await gateHttpRun(request({ confirmation: { token: crypto.randomUUID() } }), clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: "this confirmation could not be verified", code: ApiErrorCode.CONFIRMATION_INVALID },
+    });
+    const late = resultTokenOf(await gateHttpRun(request({ confirmation: ASK_AS_RESULT }), clock));
+    expect(await gateHttpRun(request({ confirmation: { token: late } }), () => NOW + 301_000)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: "this confirmation has expired", code: ApiErrorCode.CONFIRMATION_INVALID },
+    });
+    // Another statement is not confirmed by the token the result carried.
+    const other = resultTokenOf(await gateHttpRun(request({ confirmation: ASK_AS_RESULT }), clock));
+    expect(await gateHttpRun(request({ sql: "DELETE FROM u", confirmation: { token: other } }), clock)).toMatchObject({
+      kind: "answer",
+      status: 400,
+      body: { code: ApiErrorCode.CONFIRMATION_INVALID },
+    });
+  });
+
+  test("a production write's typed ask rides on the result", async () => {
+    const name = crypto.randomUUID();
+    const production = { ...orders, name, environment: "production" as const };
+    const decision = await gateHttpRun(request({ connection: production, confirmation: ASK_AS_RESULT }), clock);
+    expect(decision).toMatchObject({
+      kind: "answer",
+      status: 200,
+      body: {
+        outcome: "confirmation-required",
+        message: CONFIRMATION_TYPED_MESSAGE,
+        confirmation: { typedConfirmation: { type: "connection-name", expected: name, targets: [] } },
+      },
+    });
+    const token = resultTokenOf(decision);
+    expect(await gateHttpRun(request({ connection: production, confirmation: { token, typed: name } }), clock)).toEqual(
+      { kind: "run", unconfirmed: false },
+    );
+  });
+
+  test("a read asking as a result runs, and a refusal is the gate's 400", async () => {
+    expect(await gateHttpRun(request({ sql: "SELECT 1", confirmation: ASK_AS_RESULT }), clock)).toEqual({
+      kind: "run",
+      unconfirmed: false,
+    });
+    const nameless = { ...orders, name: "", environment: "production" as const };
+    expect(await gateHttpRun(request({ connection: nameless, confirmation: ASK_AS_RESULT }), clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: TYPED_NAME_MISSING_REFUSAL },
+    });
+  });
+
+  test("every other field keeps the gate's own answer: ask and a missing field in required are 428", async () => {
+    expect(await gateHttpRun(request({ confirmation: "ask" }), clock)).toMatchObject({
+      kind: "answer",
+      status: 428,
+      body: { error: CONFIRMATION_REQUIRED_MESSAGE, code: ApiErrorCode.CONFIRMATION_REQUIRED },
+    });
+    expect(await gateHttpRun(request(), clock)).toEqual({ kind: "run", unconfirmed: true });
+    process.env.LIBREDB_RUN_CONFIRMATION = "required";
+    expect(await gateHttpRun(request(), clock)).toMatchObject({
+      kind: "answer",
+      status: 428,
+      body: { code: ApiErrorCode.CONFIRMATION_REQUIRED },
+    });
+    expect(await gateHttpRun(request({ confirmation: { token: "x", extra: 1 } }), clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: CONFIRMATION_FIELD_MESSAGE },
+    });
+  });
+
+  test("gateRun, the VS Code child's gate, refuses the value as a malformed field", async () => {
+    expect(await gateRun(request({ route: "vscode/query/run", confirmation: ASK_AS_RESULT }), clock)).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: CONFIRMATION_FIELD_MESSAGE },
+    });
   });
 });

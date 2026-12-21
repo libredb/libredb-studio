@@ -1,6 +1,6 @@
 import { isKeyScanCursor, type KeyScanAnswer, type KeyScanRequest } from "@libredb/provider-sdk/calls";
 import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
-import { callContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
+import { withCallContext, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import type { SessionTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { waitedSeconds } from "@/lib/db/errors";
@@ -10,7 +10,7 @@ import type { KeyScanRecord, ObjectsSession } from "@/lib/provider-host/core/obj
 import { hostCore } from "@/lib/provider-host/instance";
 
 /*
- * THE KEY SCAN ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-117, C-111 and C-112).
+ * THE KEY SCAN ON THE PROVIDER HOST CORE.
  *
  * `keyScanPage` is the caller facade of a provider package's key scan: the key scan route (`POST /api/db/keys/scan`)
  * reads one page of a package engine's walk through it, on the source target of the record's editor session
@@ -63,7 +63,6 @@ export function keyScanCountRefusal(count: unknown, maxCount: number): string | 
  * states (`isKeyScanCursor`), or undefined for one it admits: what the key scan route answers 400 for a provider
  * package's walk and the published library's session-backed provider throws, each before calling this facade, so a
  * caller's cursor the session would refuse is the caller's mistake in its own words and never a defect of Studio's.
- * The sentences are the ones the route answers a legacy walk's cursor of the same spelling in.
  */
 export function keyScanCursorRefusal(shape: KeyScanShape, cursor: unknown): string | undefined {
   if (isKeyScanCursor(shape, cursor)) return undefined;
@@ -75,7 +74,7 @@ export function keyScanCursorRefusal(shape: KeyScanShape, cursor: unknown): stri
 /**
  * The sentence refusing a key scan's `level`, or undefined for an absent level or a `true` one asked of a walk that
  * `stated` levels: a level other than the literal `true`, or one asked of a walk that states none, named by `type`, the
- * engine's id. What the key scan route answers 400 for every walk, a legacy declaration's `levels` or a package shape's
+ * engine's id. What the key scan route answers 400 for every walk, a package shape's levels
  * read as `stated`, and the published library's session-backed provider throws, each before calling this facade.
  * Absent means a walk of keys, the walk every engine answers. Only the literal `true` asks for a level: `false`,
  * `"true"`, `1` and `null` are values a caller can send, and reading any of them as a choice would forward a question
@@ -131,7 +130,7 @@ export async function keyScanPage(
     deadlineSentence: `The key scan did not answer within the statement timeout of ${waitedSeconds(target.timeout())} and ${waitedSeconds(EXECUTE_SLACK_MS)} more for the engine's own answer, so Studio stopped waiting for it.`,
   };
   const core = hostCore();
-  const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
+  const deadline = executeDeadlineFor(target.timeout(), clock());
   const fresh: KeyScanRequest = {
     cursor: request.cursor,
     ...(request.pattern === undefined ? {} : { pattern: request.pattern }),
@@ -142,7 +141,9 @@ export async function keyScanPage(
   target.started();
   let record: KeyScanRecord | undefined;
   try {
-    record = await core.keyScanCall(target.session, fresh, ctx, { late: keyScanLate(route) });
+    record = await withCallContext(deadline, caller, target, (ctx) =>
+      core.keyScanCall(target.session, fresh, ctx, { late: keyScanLate(route) }),
+    );
   } finally {
     target.ended(record);
   }

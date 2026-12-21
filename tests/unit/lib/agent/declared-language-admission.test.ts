@@ -1,6 +1,6 @@
 /**
  * A statement language an engine declares as data is admitted by its declared request form
- * (packages/provider-sdk/src/manifest/declared-request-form.ts), and the form and the provider's own reader answer
+ * (libredb-studio-plugins/sdk/src/manifest/declared-request-form.ts), and the form and the provider's own reader answer
  * every request alike (tests/helpers/declared-language-census.ts). Where the form names its package's reader, the
  * request the form admits is then read by that reader (`composeDeclaredAdmission`), the same one admission for the
  * read descriptor and the server pack, and the reader is bound only for a language its engine's grant reviewed.
@@ -13,15 +13,18 @@ import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import type { ProviderFunction, RequestReading } from "@libredb/provider-sdk/calls";
 import type {
   AgentRequestObjectForm,
   AgentRequestRefusal,
   AgentRequestTextForm,
+  ComposedAgentRequestForm,
+  ComposedAgentRequestObjectForm,
+  ComposedStatementLanguageAgent,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
-import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
+import { admitDeclaredRequest, composeStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
 import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
@@ -33,7 +36,6 @@ import { servedLanguageAdmission } from "@/lib/db/operations/served-language-dat
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
 import type { PackageRequestReading } from "@/lib/provider-host/package-functions";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import {
   mcpPackageLanguageCatalog,
   offByOneByte,
@@ -42,12 +44,7 @@ import {
 import { acmereadReaderData, acmetextData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
 import { counting, readAcmeRequest, readAcmeText } from "../../../helpers/planted-request-readers";
-import {
-  censusDisagreements,
-  type ProviderReading,
-  READER_ENROLLMENTS,
-  shippedStatementLanguages,
-} from "../../../helpers/declared-language-census";
+import { censusDisagreements, type ProviderReading } from "../../../helpers/declared-language-census";
 
 /** A refusal whose code opens with `label` and whose sentence is generated, both distinct for each call. */
 function generatedRefusal(label: string): AgentRequestRefusal {
@@ -78,9 +75,10 @@ const R = {
  * `acmeread`: the selector `read` names `topics` and `offsets`; `limit` is a common integer 1 to 500 with a default;
  * `topics` refuses `topic` and takes an optional dotted cursor name and a `mode`; `offsets` refuses `mode`, requires a
  * `topic` name (lower-case letters, digits, `_`, `-` and a range of emoji, 2 to 12 code points, refusing `internal`
- * and then anything opening with `_`, `in` or `connect-`) and takes an optional integer cursor.
+ * and then anything opening with `_`, `in` or `connect-`) and takes an optional integer cursor. It is the form as
+ * Studio composes it, each integer rule's default stated, none where it has none.
  */
-const FORM: AgentRequestObjectForm = {
+const FORM: ComposedAgentRequestObjectForm = {
   kind: "json-object",
   maxCharacters: 4096,
   refusals: {
@@ -111,7 +109,7 @@ const FORM: AgentRequestObjectForm = {
             ],
             minLength: 1,
             maxLength: 8,
-            refused: [{ names: [".", ".."], prefixes: [], refusal: R.cursorDots }],
+            refused: [{ names: [".", ".."], prefixes: [], contains: [], refusal: R.cursorDots }],
             refusal: R.cursor,
           },
         },
@@ -137,8 +135,8 @@ const FORM: AgentRequestObjectForm = {
             minLength: 2,
             maxLength: 12,
             refused: [
-              { names: ["internal"], prefixes: [], refusal: R.internal },
-              { names: [], prefixes: ["_", "in", "connect-"], refusal: R.withheld },
+              { names: ["internal"], prefixes: [], contains: [], refusal: R.internal },
+              { names: [], prefixes: ["_", "in", "connect-"], contains: [], refusal: R.withheld },
             ],
             refusal: R.topic,
           },
@@ -340,7 +338,7 @@ describe("a data-declared language's admission", () => {
   });
 
   test("a name is a well-formed string whatever its character ranges hold", () => {
-    const wide: AgentRequestObjectForm = {
+    const wide: ComposedAgentRequestObjectForm = {
       ...FORM,
       keys: ["topic"],
       selector: null,
@@ -371,7 +369,7 @@ describe("a data-declared language's admission", () => {
   });
 
   test("a request form with no selector is read by its common checks alone", () => {
-    const common: AgentRequestObjectForm = { ...FORM, keys: ["limit"], selector: null, reads: [] };
+    const common: ComposedAgentRequestObjectForm = { ...FORM, keys: ["limit"], selector: null, reads: [] };
 
     expect(admitDeclaredRequest(common, "{}")).toBeNull();
     expect(admitDeclaredRequest(common, '{"limit": 9}')).toBeNull();
@@ -385,22 +383,8 @@ describe("a data-declared language's admission", () => {
 
 describe("the census of a declared request form", () => {
   test("a declared request form and the provider's reader answer every request of the corpus alike", () => {
-    // The committed declarations' languages are censused here; a provider package censuses its own, against its own
-    // reader, since core imports no package code.
-    const committed = shippedStatementLanguages()
-      .filter(({ source }) => source === "declaration")
-      .map(({ data }) => data);
-    const declaring = committed
-      .filter((data) => data.agent !== null)
-      .map((data) => data.name)
-      .sort();
-    expect([...READER_ENROLLMENTS.keys()].sort()).toEqual(declaring);
-    for (const data of committed) {
-      const enrollment = READER_ENROLLMENTS.get(data.name);
-      if (data.agent === null || enrollment === undefined) continue;
-      expect(censusDisagreements(data.name, data.agent.request, enrollment.reader, enrollment.corpus)).toEqual([]);
-    }
-
+    // A provider package censuses its own language against its own reader, since core imports no package code; this
+    // census reads a planted language's form against its planted reader.
     const corpus = new Set(CASES.map(([text]) => text));
     const reads = [undefined, "topics", "offsets", "records", 1, null];
     const topics = [undefined, "ab", "a", "internal", "inner", "_x", "connect-a", "nin", "A1", 7, "\u{1F600}x", "a.b"];
@@ -447,6 +431,7 @@ describe("the census of a declared request form", () => {
     const { fingerprint } = composeDeclaredServerPack(
       "acmeread",
       { ...fixture.engines[0].statementLanguageData.agent, request: FORM },
+      "x",
       "x",
       composeDeclaredAdmission(FORM, null),
     ).adapter;
@@ -502,6 +487,7 @@ describe("the census of a declared request form", () => {
       "listget",
       fixture.engines[0].statementLanguageData.agent,
       "x",
+      "x",
       composeDeclaredAdmission(fixture.engines[0].statementLanguageData.agent.request, null),
     ).adapter;
 
@@ -512,9 +498,9 @@ describe("the census of a declared request form", () => {
   });
 });
 
-/** The object form of a planted reader language, and the reader refusals it declares. */
-function readerForm(data: NonNullable<StatementLanguageData>): AgentRequestObjectForm | AgentRequestTextForm {
-  const form = data.agent?.request;
+/** The form of a planted reader language as Studio composes it, and the reader refusals it declares. */
+function readerForm(data: NonNullable<StatementLanguageData>): ComposedAgentRequestForm {
+  const form = composeStatementLanguageData(data).agent?.request;
   if (form === undefined || form.readerRefusals === undefined) throw new Error("the planted data names no reader");
   return form;
 }
@@ -523,7 +509,7 @@ function readerForm(data: NonNullable<StatementLanguageData>): AgentRequestObjec
  * A host reader of `form` over the package reader `read`, as `readPackageRequest` answers one: an admitted reading as
  * it is, a refusal by a declared code as that refusal, and anything else as the generic refusal; counting each call.
  */
-function hostReader(form: AgentRequestObjectForm | AgentRequestTextForm, read: (text: string) => RequestReading) {
+function hostReader(form: ComposedAgentRequestForm, read: (text: string) => RequestReading) {
   const calls: string[] = [];
   const declared = form.readerRefusals as NonNullable<typeof form.readerRefusals>;
   const reader = (text: string): PackageRequestReading => {
@@ -549,10 +535,11 @@ function readings(
   admission: ReturnType<typeof composeDeclaredAdmission>,
   text: string,
 ) {
-  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
-  const descriptor = declaredLanguageReadDescriptor(data, admission);
+  const composed = composeStatementLanguageData(data);
+  const agent = composed.agent as ComposedStatementLanguageAgent;
+  const descriptor = declaredLanguageReadDescriptor(composed, admission);
   const parsed = descriptor.inputSchema.safeParse({ statement: text });
-  const server = composeDeclaredServerPack(name, agent, "x", admission).adapter;
+  const server = composeDeclaredServerPack(name, agent, "x", "x", admission).adapter;
   return {
     admit: admission.admit(text),
     server: server.admit?.(text) ?? null,
@@ -603,7 +590,7 @@ describe("a package reader's admission", () => {
     expect(calls.length).toBeGreaterThan(0);
 
     // The repair identity of an admitted request is the reader's, and of a refused one the text.
-    const { fingerprint } = composeDeclaredServerPack("acmereader", data.agent as never, "x", admission).adapter;
+    const { fingerprint } = composeDeclaredServerPack("acmereader", data.agent as never, "x", "x", admission).adapter;
     expect(fingerprint('{ "limit": 50, "read": "topics" }')).toBe(sha256('acmereader:{"read":"topics","limit":50}'));
     expect(fingerprint('{"read":"topics"}')).toBe(sha256('acmereader:{"read":"topics"}'));
     expect(fingerprint(withheld)).toBe(sha256(`acmereader-raw:${withheld}`));
@@ -634,6 +621,65 @@ describe("a package reader's admission", () => {
     expect(() => composeDeclaredAdmission(FORM, reader)).toThrow(Error);
   });
 
+  test("a text-form declared language's read descriptor takes one statement and nothing else, and refuses what its reader refuses, never quoting it", () => {
+    const data = acmetextData("acmetextdescriptor", "run_acmetextdescriptor_read");
+    const form = readerForm(data);
+    if (form.kind !== "text") throw new Error("the planted form is not a text form");
+    const admission = composeDeclaredAdmission(form, hostReader(form, readAcmeText).reader);
+    const { inputSchema } = declaredLanguageReadDescriptor(composeStatementLanguageData(data), admission);
+    const notAGet = form.readerRefusals.answered[0] as AgentRequestRefusal;
+
+    expect(readings("acmetextdescriptor", data, admission, "get sysname")).toEqual({
+      admit: null,
+      server: null,
+      descriptor: null,
+    });
+    for (const [text, refusal] of [
+      [" \t ", form.refusals.empty],
+      ["walk system", notAGet],
+    ] as const) {
+      expect({ text, ...readings("acmetextdescriptor", data, admission, text) }).toEqual({
+        text,
+        admit: answered(refusal),
+        server: answered(refusal),
+        descriptor: refusal.sentence,
+      });
+    }
+    const refused = inputSchema.safeParse({ statement: "walk system" });
+    expect(refused.error?.issues.map(({ message }) => message).join(" ")).not.toContain("walk");
+    for (const input of [
+      { statement: "get sysname", sql: "SELECT 1" },
+      { statement: `get ${"s".repeat(form.maxCharacters)}` },
+      { statement: 1 },
+      { sql: "get sysname" },
+      {},
+    ]) {
+      expect({ input, admitted: inputSchema.safeParse(input).success }).toEqual({ input, admitted: false });
+    }
+  });
+
+  test("a text-form declared language's refused request is identified by its raw text, an admitted one by its reader's identity", () => {
+    const data = acmetextData("acmetextprint", "run_acmetextprint_read");
+    const form = readerForm(data);
+    if (form.kind !== "text") throw new Error("the planted form is not a text form");
+    const admission = composeDeclaredAdmission(form, hostReader(form, readAcmeText).reader);
+    const { fingerprint } = composeDeclaredServerPack(
+      "acmetextprint",
+      data.agent as never,
+      "x",
+      "x",
+      admission,
+    ).adapter;
+
+    expect(fingerprint("get sysname")).toBe(sha256("acmetextprint:get:sysname"));
+    // A refused request is its text exactly as written, so two spellings of one refused request are two, and a request
+    // refused once is the same request when it is sent again.
+    expect(fingerprint("walk system")).toBe(sha256("acmetextprint-raw:walk system"));
+    expect(fingerprint("walk  system")).toBe(sha256("acmetextprint-raw:walk  system"));
+    expect(fingerprint("walk system")).toBe(fingerprint("walk system"));
+    expect(fingerprint("walk system")).not.toBe(fingerprint("walk  system"));
+  });
+
   test("the reader is handed the request text and nothing else", async () => {
     const id = "acmetexthanded";
     const data = acmetextData("acmetexthanded", "run_acmetexthanded_read");
@@ -658,7 +704,9 @@ describe("a package reader's admission", () => {
     const same = (): RequestReading => ({ admitted: true, identity: "same" });
     const print = (data: NonNullable<StatementLanguageData>) => {
       const admission = composeDeclaredAdmission(readerForm(data), hostReader(readerForm(data), same).reader);
-      return composeDeclaredServerPack(data.name, data.agent as never, "x", admission).adapter.fingerprint("get x");
+      return composeDeclaredServerPack(data.name, data.agent as never, "x", "x", admission).adapter.fingerprint(
+        "get x",
+      );
     };
     expect(print(one)).toBe(sha256("acmetextone:same"));
     expect(print(two)).toBe(sha256("acmetexttwo:same"));
@@ -680,7 +728,7 @@ describe("a package reader's admission", () => {
     const rowless = composeServerCatalog(
       [admittedFor(`${id}-package`, manifest, { functions: { [id]: functions } })],
       [],
-      parseGrantRegister([], LEGACY_ENGINE_IDS),
+      parseGrantRegister([], []),
     );
     for (const catalog of [offByOne, rowless]) {
       await withCatalog(catalog, () => {

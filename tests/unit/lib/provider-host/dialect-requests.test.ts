@@ -17,12 +17,14 @@ import type { ColumnSchema } from "@/lib/types";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { logger } from "@/lib/logger";
 import {
+  isDeclaredRowAction,
   isRequestReadRangeList,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
   writePackageRequest,
+  writePackageRowAction,
 } from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
-import { plantedEditorEngine } from "../../../helpers/planted-editor-engine";
+import { PLANTED_ROW_ACTION_MODEL, plantedEditorEngine } from "../../../helpers/planted-editor-engine";
 
 /** The scope of a tree click and Generate Query on a connection that is not read-only, whose path names no single key. */
 const NO_KEY = { namesKey: false, readOnly: false } as const;
@@ -254,6 +256,141 @@ describe("writePackageRequest", () => {
       return "walk";
     });
     expect(() => writePackageRequest(engine, "table", [], [], NO_KEY)).toThrow(
+      "Cannot generate a query: the object address has no segments.",
+    );
+    expect(calls).toBe(0);
+  });
+});
+
+/** A planted engine declaring `PLANTED_ROW_ACTION_MODEL`'s row actions, whose row action requests `rowAction` writes. */
+function engineWritingRowActions(rowAction: ProviderFunction) {
+  const unused = () => {
+    throw new Error("a row action never calls the tree click's or Generate Query's function");
+  };
+  return plantedEditorEngine({
+    model: PLANTED_ROW_ACTION_MODEL,
+    requests: { table: unused, select: unused, rowAction },
+  }).record;
+}
+
+describe("writePackageRowAction", () => {
+  test("a package engine's row action writes the request its package wrote, handed a frozen path, the action's id, its kind and the read-only mode alone", () => {
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    const engine = engineWritingRowActions((...args: never[]) => {
+      handed.push(args);
+      const [path, actionId, scope] = args as unknown as [
+        readonly string[],
+        string,
+        { readonly kind: string; readonly readOnly: boolean },
+      ];
+      return `${actionId} ${path.at(-1)} ${scope.kind} ${scope.readOnly}`;
+    });
+    const path = ["shelf", marker];
+    // The caller's scope may hold more than the two members; only those two reach the package.
+    const scope = { kind: "widgets", readOnly: true, namesKey: true } as { kind: string; readOnly: boolean };
+
+    expect(writePackageRowAction(engine, path, "inspect", scope)).toBe(`inspect ${marker} widgets true`);
+    expect(writePackageRowAction(engine, path, "trace", { kind: "widgets", readOnly: false })).toBe(
+      `trace ${marker} widgets false`,
+    );
+    expect(handed).toEqual([
+      [path, "inspect", { kind: "widgets", readOnly: true }],
+      [path, "trace", { kind: "widgets", readOnly: false }],
+    ]);
+    for (const args of handed) {
+      expect(args).toHaveLength(3);
+      expect(args[0]).not.toBe(path);
+      expect(Object.isFrozen(args[0])).toBe(true);
+      expect(Object.isFrozen(args[2])).toBe(true);
+      expect(Object.keys(args[2] as object)).toEqual(["kind", "readOnly"]);
+    }
+    expect(Object.isFrozen(path)).toBe(false);
+  });
+
+  test("a declined row action writes nothing and is refused in Studio's sentence, and a throw or a refused answer quotes nothing", () => {
+    const marker = randomUUID();
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const declined = outcomeOf(() =>
+        writePackageRowAction(
+          engineWritingRowActions(() => null),
+          ["shelf", marker],
+          "inspect",
+          {
+            kind: "widgets",
+            readOnly: false,
+          },
+        ),
+      );
+      expect(declined.error).toBeInstanceOf(GeneratorRefusedError);
+      expect((declined.error as Error).message).toBe(PACKAGE_REQUEST_DECLINED_SENTENCE);
+      expect(logged).not.toHaveBeenCalled();
+
+      const cases: [string, ProviderFunction, PackageFunctionError["kind"]][] = [
+        ["holding a carriage return", () => `inspect\r${marker}`, "control-character"],
+        ["over its bound", () => `${marker}${"x".repeat(DIALECT_REQUEST_MAX_BYTES)}`, "over-bound"],
+        [
+          "a throw",
+          () => {
+            throw new Error(`no such widget ${marker}`);
+          },
+          "threw",
+        ],
+      ];
+      for (const [name, fn, kind] of cases) {
+        logged.mockClear();
+        const engine = engineWritingRowActions(fn);
+        const { error } = outcomeOf(() =>
+          writePackageRowAction(engine, ["shelf", marker], "inspect", { kind: "widgets", readOnly: false }),
+        );
+        expect({
+          name,
+          refused: error instanceof PackageFunctionError,
+          kind: (error as PackageFunctionError).kind,
+        }).toEqual({ name, refused: true, kind });
+        const message = (error as Error).message;
+        expect(message).not.toContain(marker);
+        expect(message).toContain("its row action request");
+        expect(logged).toHaveBeenCalledTimes(1);
+        const [line, named] = logged.mock.calls[0] as unknown as [string, Record<string, unknown>];
+        expect(line).toContain("[editor]");
+        expect(line).not.toContain(marker);
+        expect(named).toEqual({ engine: engine.id, slot: "/editor/dialect/requestFunctions/rowAction", kind });
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("an action the engine does not declare for the object's kind is a host defect, and the package is never called", () => {
+    let calls = 0;
+    const engine = engineWritingRowActions(() => {
+      calls += 1;
+      return "inspect";
+    });
+    expect(isDeclaredRowAction(engine, "widgets", "inspect")).toBe(true);
+    expect(isDeclaredRowAction(engine, "widgets", "trace")).toBe(true);
+    // An id the model declares for no kind, and an id it declares for another kind than the object's.
+    expect(isDeclaredRowAction(engine, "widgets", "undeclared")).toBe(false);
+    expect(isDeclaredRowAction(engine, "gadgets", "inspect")).toBe(false);
+    expect(isDeclaredRowAction(engine, "missing", "inspect")).toBe(false);
+    // An engine that states no object model declares no row action.
+    const modelless = plantedEditorEngine({ requests: { table: () => "t", select: () => "s" } }).record;
+    expect(isDeclaredRowAction(modelless, "widgets", "inspect")).toBe(false);
+
+    for (const [kind, actionId] of [
+      ["widgets", "undeclared"],
+      ["gadgets", "inspect"],
+    ] as const) {
+      const { error } = outcomeOf(() =>
+        writePackageRowAction(engine, ["shelf", "w"], actionId, { kind, readOnly: false }),
+      );
+      expect(error).toBeInstanceOf(TypeError);
+    }
+    expect(calls).toBe(0);
+    // A path of no segments is refused first, in the generators' sentence, before anything else is read.
+    expect(() => writePackageRowAction(engine, [], "inspect", { kind: "widgets", readOnly: false })).toThrow(
       "Cannot generate a query: the object address has no segments.",
     );
     expect(calls).toBe(0);

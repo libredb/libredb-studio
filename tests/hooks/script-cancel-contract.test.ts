@@ -5,27 +5,11 @@ import "../helpers/mock-navigation";
 import { afterAll, beforeAll, describe, test, expect, mock, beforeEach } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { createMockProvider } from "../helpers/mock-provider";
-import { editorEntryOf } from "../helpers/editor-session-entry";
+import { servingCommittedPackageOver } from "../helpers/committed-package-catalog";
+import type { ExecuteAnswer, ExecuteRequest, OpenAnswer, ProviderImpl } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import {
-  QueryError,
-  QueryCancelledError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-} from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseProvider } from "@/lib/db/types";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -39,28 +23,40 @@ afterAll(forgetHostCore);
 /**
  * The id the editor's Stop posts must be the id the multi-query route bound for the unit in flight: the hook mints
  * it, the route hands it to the provider, and the cancel route names it. This drives the hook's request through the
- * real handler with a cancel-capable fake, so a change on either side that breaks the pairing fails here.
+ * real handler, the real provider factory and the real host core to PostgreSQL's provider package (#3177), whose
+ * implementation is this file's (`servingCommittedPackageOver`): its execute holds the unit until the run is cancelled,
+ * so a change on either side that breaks the pairing fails here.
  */
 
-// The ids the fake was handed, one per unit it started.
+// The run id the package's execute was handed, one per unit it started.
 const seen: (string | undefined)[] = [];
 let releaseUnit: (() => void) | undefined;
-const provider = createMockProvider();
+/** The cancel the editor's Stop reaches, by the id it posts: it lets the unit in flight end as cancelled. */
 const cancelQuery = mock(async (_id: string) => {
   releaseUnit?.();
   return true;
 });
-Object.assign(provider, { cancelQuery });
-(provider.query as ReturnType<typeof mock>).mockImplementation(
-  async (_sql: string, _params?: unknown[], queryId?: string) => {
-    seen.push(queryId);
-    await new Promise<void>((resolve) => {
-      releaseUnit = resolve;
-    });
-    throw new QueryCancelledError("The query was cancelled.");
+const IMPL: ProviderImpl<object> = {
+  open: async (): Promise<OpenAnswer<object>> => ({ handle: {} }),
+  close: async () => {},
+  health: () => Promise.reject(new Error("the multi-query route reads no health")),
+  console: {
+    execute: async (_handle, request: ExecuteRequest): Promise<ExecuteAnswer> => {
+      seen.push(request.runId);
+      await new Promise<void>((resolve) => {
+        releaseUnit = resolve;
+      });
+      throw providerError("cancelled", { message: "The query was cancelled." });
+    },
+    cancel: async () => ({ cancelled: true }),
+    endScope: async () => ({ openTransaction: "none" }),
+    transaction: () => Promise.reject(new Error("this route opens no transaction of its own")),
   },
-);
-const mockGetOrCreateProvider = mock(async () => provider as never);
+};
+
+const fileCatalog = await servingCommittedPackageOver("provider-postgres", IMPL as ProviderImpl<unknown>);
+beforeAll(() => installServerCatalog(fileCatalog));
+afterAll(forgetServerCatalog);
 
 mock.module("@/lib/auth", () => ({
   getSession: mock(async () => ({ role: "admin", username: "admin" })),
@@ -91,8 +87,7 @@ mock.module("@/lib/seed/resolve-connection", () => {
     return body.connection as DatabaseConnection;
   };
   return {
-    // The route's resolve: the connection with the server catalog's record of its type, as the real one answers a
-    // legacy engine's.
+    // The route's resolve: the connection with the server catalog's record of its type, as the real one answers it.
     resolveServedConnection: mock(async (body: Record<string, unknown>) => {
       const connection = await connectionOfBody(body);
       return { connection, engine: servedEngineRecord(connection.type) };
@@ -100,38 +95,6 @@ mock.module("@/lib/seed/resolve-connection", () => {
     SeedConnectionError,
   };
 });
-
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The maintenance openings read a legacy provider's declarations through the barrel; no request here opens one.
-  readProviderDeclarations: () => Promise.reject(new Error("no request of this suite reads a provider's declarations")),
-  createDatabaseProvider: mock(async () => provider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  QueryCancelledError,
-  TimeoutError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-}));
-
-// The route opens the editor's session of the connection's record (`editorTarget`); a legacy record's entry holds the
-// provider this file's own mock answers, never the factory reached through its mocked module.
-const realFactory = { ...(await import("@/lib/db/factory")) };
-mock.module("@/lib/db/factory", () => ({
-  ...realFactory,
-  getOrCreateEditorSession: async () => editorEntryOf((await mockGetOrCreateProvider()) as DatabaseProvider),
-}));
 
 mock.module("@/components/QuerySafetyDialog", () => ({
   isDangerousQuery: () => false,

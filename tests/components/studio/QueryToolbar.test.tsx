@@ -196,11 +196,12 @@ describe("QueryToolbar", () => {
 
   test("a package engine's control is unavailable where its session blocks, stops waiting where it only cannot cancel, and cancels otherwise", () => {
     const id = PLANTED_CAPABILITY_ENGINES.cancel;
-    const declared = servedPackage(plantedRecord(plantedCapabilitiesCatalog(), id)).session.calls;
+    const engine = plantedRecord(plantedCapabilitiesCatalog(), id);
+    const declared = servedPackage(engine).session.calls;
     const withdrawn = sessionCalls(declared, { calls: { console: { cancel: "not-offered" } } });
     // The capabilities as provider-meta composes them once the session is open: the record's, the session's over them.
     const opened = (session: Parameters<typeof sessionRunControls>[0]): ProviderMetadata => ({
-      capabilities: { ...packageEngineCapabilities(id), ...sessionRunControls(session) },
+      capabilities: { ...packageEngineCapabilities(id), ...sessionRunControls(session, engine) },
     });
     const cases: [ProviderMetadata, string, boolean][] = [
       [opened({ calls: withdrawn, runsStatementsOnHostThread: true }), "CANCEL", true],

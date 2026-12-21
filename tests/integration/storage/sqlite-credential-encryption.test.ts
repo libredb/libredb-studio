@@ -22,7 +22,7 @@ if (!nodeBetterSqliteTestable) {
 }
 
 describe.skipIf(!nodeBetterSqliteTestable)(
-  "credential encryption at rest against a real STORAGE_PROVIDER=sqlite file (posture control 3.1)",
+  "control 3.1: credential encryption at rest against a real STORAGE_PROVIDER=sqlite file",
   () => {
     let tmpDir: string;
     let bundleDir: string;
@@ -71,7 +71,7 @@ describe.skipIf(!nodeBetterSqliteTestable)(
         throw new Error(`bun build ${howItFailed(build)}: ${build.stderr?.toString()}`);
       }
 
-      const run = spawnSync("node", [bundlePath, dbPath], { timeout: 60_000 });
+      const run = spawnSync("node", [bundlePath, dbPath, resolve(import.meta.dir, "../../..")], { timeout: 60_000 });
       if (run.status !== 0) {
         throw new Error(`node harness ${howItFailed(run)}: ${run.stderr?.toString() || run.stdout?.toString()}`);
       }
@@ -91,6 +91,13 @@ describe.skipIf(!nodeBetterSqliteTestable)(
       expect(report.survivesRotation).toBe(true);
       expect(report.passwordOmittedAfterRotation).toBe(true);
       expect(report.hostStillReadableAfterRotation).toBe("db.internal");
+
+      // The eleven connection field names one engine states (#3309): the nine engines' connections, their packages
+      // served, keep every password and both API key halves out of the file, both halves sealed in the row, and read
+      // back as written.
+      expect(report.singleEnginePlaintextInFile).toBe(false);
+      expect(report.singleEngineKeyPairSealed).toBe(true);
+      expect(report.singleEngineReadsBackAsWritten).toBe(true);
     });
   },
 );

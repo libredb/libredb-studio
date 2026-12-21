@@ -8,12 +8,11 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
-  applyNodeChanges,
   getNodesBounds,
   useReactFlow,
   type EdgeTypes,
   type Node,
-  type NodeChange,
+  type NodeChangeset,
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -63,7 +62,7 @@ interface SchemaDiagramProps {
    * The provider's own declaration. WHICH kinds this diagram draws is a filter over the
    * kinds the engine declared with `role: "relation"`, not a constant in this file: a
    * diagram is columns and foreign keys, which is what a relation has and a routine, a
-   * trigger and a ClickHouse dictionary do not. A new engine's relation kind is therefore
+   * trigger and a dictionary do not. A new engine's relation kind is therefore
    * drawn with no change here (#789).
    *
    * Optional because the metadata read is asynchronous, and an empty canvas while it is in
@@ -257,8 +256,9 @@ function SchemaDiagramInner({
           positionsRef.current.set(node.id, node.position);
         }
         setNodes(layouted);
-        yieldToPaint().then(() => {
-          if (!cancelled) reactFlowInstance.fitView({ padding: 0.15 });
+        void yieldToPaint().then(() => {
+          // React Flow 13 reads a bare number as pixels; 6.5% is what v12's legacy 0.15 meant.
+          if (!cancelled) reactFlowInstance.fitView({ padding: "6.5%" });
         });
       })
       .catch(() => {
@@ -291,13 +291,13 @@ function SchemaDiagramInner({
     highlightStore.select(selectedNode, selectedNode ? (adjacency.get(selectedNode) ?? new Set()) : undefined);
   }, [highlightStore, adjacency, selectedNode]);
 
-  const onNodesChange = useCallback((changes: NodeChange<TableFlowNode>[]) => {
+  const onNodesChange = useCallback((changes: NodeChangeset<TableFlowNode>) => {
     for (const change of changes) {
       if (change.type === "position" && change.position) {
         positionsRef.current.set(change.id, change.position);
       }
     }
-    setNodes((current) => applyNodeChanges(changes, current));
+    setNodes((current) => changes.applyTo(current));
   }, []);
 
   const selectTable = useCallback(
@@ -478,8 +478,11 @@ function SchemaDiagramInner({
             maxZoom={2.5}
             onlyRenderVisibleElements={nodes.length > CULLING_THRESHOLD && exporting === null}
             nodesConnectable={false}
+            // React Flow 13 defaults this to true, which paints a selected table's edges over their
+            // cardinality badges; the highlight store already marks those edges.
+            elevateEdgesOnSelect={false}
             // Drives @xyflow's OWN chrome (handles, attribution, control glyphs).
-            colorMode={mode}
+            forceColorMode={mode}
           >
             <Background color={diagram.background} gap={20} />
             {/* `fill-fg` rather than `fill-white`: the control glyphs are ink. */}

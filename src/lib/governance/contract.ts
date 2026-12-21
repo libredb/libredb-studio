@@ -27,7 +27,8 @@ export const SUPPORTED_CONTRACT_VERSIONS: readonly number[] = [1];
 export const DEFAULT_GOVERNANCE_SCHEMA = "bridge";
 
 /**
- * The files a control plane pins from a Studio release, each with a `.sha256` (docs/GOVERNANCE.md#conformance-files).
+ * The files a control plane vendors from one Studio release tag, recording the SHA-256 of each itself
+ * (docs/GOVERNANCE.md#conformance-files).
  */
 export const CONFORMANCE_FILES = [
   "docs/GOVERNANCE.md",
@@ -130,7 +131,7 @@ export const PLAINTEXT_KEYS = [
 export const PLAINTEXT_MAX_BYTES = 65536;
 
 /** A value domain as a JSON Schema fragment, the form `z.toJSONSchema()` gives the same field of `SeedConnectionSchema`. */
-type DefinitionDomain =
+export type DefinitionDomain =
   | { readonly type: "string"; readonly enum?: readonly string[] }
   | { readonly type: "integer"; readonly minimum: number; readonly maximum: number }
   | { readonly type: "boolean" };

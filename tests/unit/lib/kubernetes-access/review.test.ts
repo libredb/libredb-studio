@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { rmSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import { type AddressInfo, createServer } from "node:net";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { loadTlsFixtures } from "../../../helpers/tls-fixtures";
 import {
   FAKE_TOKEN,
@@ -71,7 +72,7 @@ function reviewAnswer(
   });
 }
 
-describe("the request", () => {
+describe("control 0.10: the request", () => {
   test("is one POST of a SubjectAccessReview for the subject and the attributes, with the pod's bearer token", async () => {
     api.grants = [
       { user: "u-rjs2h", verb: "get", apiGroup: "", resource: "secrets", namespace: "team-a", name: "orders-app" },
@@ -166,7 +167,7 @@ describe("no proxy and no global agent", () => {
   });
 });
 
-describe("the answer", () => {
+describe("control 0.10: the answer", () => {
   test("allowed only when the review says allowed", async () => {
     api.grants = [
       {
@@ -326,7 +327,7 @@ describe("the answer", () => {
   });
 });
 
-describe("what fails before anything is sent", () => {
+describe("control 0.10: what fails before anything is sent", () => {
   test("a token file that cannot be read, or holds only blanks", async () => {
     rmSync(api.tokenPath);
     expect(await requestAccessReview(DEV_A, SECRET)).toEqual({ kind: "failed", reason: "token" });
@@ -353,7 +354,7 @@ describe("what fails before anything is sent", () => {
   });
 });
 
-describe("the TLS check", () => {
+describe("control 0.10: the TLS check", () => {
   test("an API server whose certificate the configured CA did not sign fails, and gets no request", async () => {
     writeFileSync(api.caPath, loadTlsFixtures().otherCa);
     expect(await requestAccessReview(DEV_A, SECRET)).toEqual({ kind: "failed", reason: "tls" });
@@ -374,17 +375,15 @@ describe("the TLS check", () => {
   });
 });
 
-test("a CA file whose certificate is damaged fails before any request reaches the server", async () => {
-  writeFileSync(api.caPath, "-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n");
-  expect(await requestAccessReview(DEV_A, SECRET)).toEqual({ kind: "failed", reason: "tls" });
-  expect(api.seen).toHaveLength(0);
-});
+describe("control 0.10: a review that cannot reach the server", () => {
+  test("a CA file whose certificate is damaged fails before any request reaches the server", async () => {
+    writeFileSync(api.caPath, "-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n");
+    expect(await requestAccessReview(DEV_A, SECRET)).toEqual({ kind: "failed", reason: "tls" });
+    expect(api.seen).toHaveLength(0);
+  });
 
-test("an address nothing listens on fails as a network failure", async () => {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", () => resolve()));
-  const { port } = probe.address() as { port: number };
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  process.env.KUBERNETES_ACCESS_REVIEW_API_URL = `https://127.0.0.1:${port}`;
-  expect(await requestAccessReview(DEV_A, SECRET)).toEqual({ kind: "failed", reason: "network" });
+  test("an address nothing listens on fails as a network failure", async () => {
+    process.env.KUBERNETES_ACCESS_REVIEW_API_URL = `https://127.0.0.1:${REFUSED_LOOPBACK_PORT}`;
+    expect(await requestAccessReview(DEV_A, SECRET)).toEqual({ kind: "failed", reason: "network" });
+  });
 });

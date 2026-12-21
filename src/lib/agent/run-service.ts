@@ -47,14 +47,13 @@ import { releaseExecutionRun } from "@/lib/db/operations/execution";
 import { logger } from "@/lib/logger";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import type { AgentStatementLanguageId } from "./agent-manifest";
-import { type AgentGoalVerifierId, verifyRunGoal } from "./goal-verifier";
+import { type AgentGoalVerifierId, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import type { AgentHistoryCursor, AgentHistoryPage } from "./history";
-import type { AgentPackEvidenceRunEvent } from "./languages/client";
 import { servedClientPacks } from "./languages/server";
 import type { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
 import type { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
-import type { DatabaseType, QueryResult } from "@/lib/types";
+import type { QueryResult } from "@/lib/types";
 import { AgentRunStoreError } from "./run-store";
 import type { AgentLedgerEntry, AgentRunLedgerView, AgentRunStore, AgentSettledStepEvent } from "./run-store";
 import type { AgentOperationId, AgentToolName } from "./tools";
@@ -78,10 +77,13 @@ import type {
  * died before or outside the loop, `stopReason` says how the loop itself ended. An
  * options bag rather than two positional optionals, because `finish(id, s, undefined,
  * x)` is exactly the call site that eventually passes one in the other's place.
+ * `packageSentence` goes only beside `reason`: the provider package's own sentence for the profile refusal it names,
+ * already scrubbed by the caller (the `run-finished` member of the same name says when one is written).
  */
 export interface AgentRunEnding {
   readonly reason?: AgentRunFailureReason;
   readonly stopReason?: AgentRunStopReason;
+  readonly packageSentence?: string;
 }
 
 /**
@@ -89,10 +91,13 @@ export interface AgentRunEnding {
  * outside this set is written by the lifecycle methods below, which is what keeps
  * the write-ahead ordering in one place.
  *
- * The core's own narrative kinds, and every evidence event a language pack declares: each of those is written by the
- * drive beside a step that settles on its own, so none settles one.
+ * The core's own narrative kinds and the evidence event of a curated reading a statement language declares as data
+ * (`declared-evidence`), which the drive writes beside a step that settles on its own, so it settles none.
  */
-export type AgentRunNarrativeEvent = CoreNarrativeEvent | AgentPackEvidenceRunEvent;
+export type AgentRunNarrativeEvent = CoreNarrativeEvent | DeclaredEvidenceRunEvent;
+
+/** The evidence event of a declared curated reading, written inside its settled step (`readDeclaredReading`). */
+type DeclaredEvidenceRunEvent = Extract<AgentRunEvent, { kind: "declared-evidence" }>;
 
 type CoreNarrativeEvent = Extract<
   AgentRunEvent,
@@ -324,6 +329,11 @@ export class AgentRunService {
     this.store = options.store;
     this.resources = options.resources;
     this.clock = options.clock ?? Date.now;
+  }
+
+  /** Every run id this service's world holds, for the resume sweep; see `AgentRunStore.listRunIds`. */
+  async listRunIds(): Promise<readonly string[]> {
+    return this.store.listRunIds();
   }
 
   /**
@@ -741,7 +751,7 @@ export class AgentRunService {
     status: AgentRunTerminalStatus,
     ending: AgentRunEnding,
   ): Promise<AgentRunLedgerView> {
-    const { reason, stopReason } = ending;
+    const { reason, stopReason, packageSentence } = ending;
     await this.resources.tracker.whenIdle(runId);
     const live = this.resources.tracker.usage(runId).activeExecutions;
     if (live > 0) {
@@ -769,10 +779,16 @@ export class AgentRunService {
       review on #347.
     */
     const record = (await this.readOrThrow(runId)).record;
+    // A run whose goal rule its provider package no longer states is judged by no rule: it is written with no verdict
+    // and the rule's id, which the timeline names in Studio's sentence.
+    const withheld = record.status === "queued" ? null : withheldGoalRule(record);
     // The run's language facts are read from the server's registry composed from the installed catalog.
-    const verdict = record.status === "queued" ? null : verifyRunGoal({ ...record, status }, servedClientPacks());
+    const verdict =
+      record.status === "queued" || withheld !== null
+        ? null
+        : verifyRunGoal({ ...record, status }, servedClientPacks());
 
-    // Spread rather than the fields outright: an ending that has neither writes the
+    // Spread rather than the fields outright: an ending that has none of them writes the
     // entry it always wrote, so a ledger from before these fields and one after them
     // are the same bytes for the same event. The finish timestamp is computed once
     // and shared with the history index below, so the two records of one ending
@@ -783,7 +799,9 @@ export class AgentRunService {
       atMs: finishedAt,
       status,
       ...(reason === undefined ? {} : { reason }),
+      ...(packageSentence === undefined ? {} : { packageSentence }),
       ...(stopReason === undefined ? {} : { stopReason }),
+      ...(withheld === null ? {} : { goalRuleWithdrawn: withheld }),
       ...(verdict === null
         ? {}
         : {

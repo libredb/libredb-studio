@@ -1,5 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { DEPARTMENTS, type EvalRun, openEvalRun } from "../isolated/fixtures/agent-eval-harness";
+import {
+  DEPARTMENTS,
+  type EvalRun,
+  forgetEvalPostgres,
+  serveEvalPostgres,
+  openEvalRun,
+} from "../isolated/fixtures/agent-eval-harness";
 import { answersProse, callsTool, reportOn, reportOnAll } from "../isolated/fixtures/agent-scripted-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -7,6 +13,9 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+// A run on PostgreSQL reads the record and agent functions of its committed provider package.
+beforeAll(serveEvalPostgres);
+afterAll(forgetEvalPostgres);
 
 /**
  * The strategy defects #341 observed against a real model, as scripted scenarios
@@ -38,9 +47,9 @@ beforeEach(() => {
   consoleSpy = spyOn(console, "log").mockImplementation(() => {});
 });
 
-afterEach(() => {
+afterEach(async () => {
   consoleSpy.mockRestore();
-  for (const run of runs.splice(0)) run.dispose();
+  await Promise.all(runs.splice(0).map((run) => run.dispose()));
 });
 
 async function open(options: Parameters<typeof openEvalRun>[0] = {}): Promise<EvalRun> {

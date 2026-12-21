@@ -1,9 +1,9 @@
 /**
- * The page Studio writes for a provider package's SQL engine (docs/providers/CONTRACT.md, clauses S-25 and C-85): on an
- * engine whose record states `paging`, the editor's statement (`runEditorQuery` in src/lib/api/editor-query.ts) sends
- * the statement Studio wrote its page into as an every-row call, read one row past the page as the proof of a next one, and offer that next page only for a bound Studio wrote; a
- * statement Studio did not rewrite is sent as written, answers every row its page holds, and is refused a non-zero
- * offset before anything is sent.
+ * The page Studio writes for a provider package's SQL engine: on an engine whose record states `paging`, the editor's
+ * statement (`runEditorQuery` in src/lib/api/editor-query.ts) sends the statement Studio wrote its page into as an
+ * every-row call, read one row past the page as the proof of a next one, and offer that next page only for a bound
+ * Studio wrote; a statement Studio did not rewrite is sent as written, answers every row its page holds, and is refused
+ * a non-zero offset before anything is sent.
  *
  * The engine is planted (tests/helpers/planted-sql-engine.ts), its id generated at run time, its grammar the SDK's
  * minimal manifest's and its unpaged ending a made-up clause, `KEEP <word>`. Its session is a fake whose execute honours
@@ -21,10 +21,9 @@ import {
   PAGE_MAX_BYTES,
   rowsSource,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { EXECUTE_SLACK_MS, runEditorQuery } from "@/lib/api/editor-query";
 import { openProfileReads } from "@/lib/api/profile-reads";
-import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -37,7 +36,7 @@ import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection } from "@/lib/types";
-import { withHostPaging } from "../../../helpers/package-catalog";
+import { PLANTED_PLAN_FUNCTIONS, plantedPlanFormat, withHostPaging } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -60,10 +59,10 @@ const HOST_PAGED = plantedSqlEngine({ edit: withHostPaging([KEEP_ENDING]) }).rec
 const COLUMNS: readonly Column[] = [{ name: "n", type: "int8" }];
 
 /** The calls of a session whose execute honours `honours` and nothing else, offering no facet. */
-function callsOf(honours: readonly string[]): Calls {
+function callsOf(honours: readonly string[]): ComposedCalls {
   return {
     console: {
-      execute: { honours: [...honours] } as Calls["console"]["execute"],
+      execute: { honours: [...honours] } as ComposedCalls["console"]["execute"],
       cancel: "not-offered",
       endScope: "not-offered",
       transaction: "not-offered",
@@ -114,7 +113,7 @@ function fakeEngine(
     },
   };
   const entry = {
-    opened: { form: "session", session, env: envReader([], () => undefined) },
+    opened: { session, env: envReader([], () => undefined) },
     engine,
     running: 0,
     lastUsed: 0,
@@ -194,7 +193,7 @@ describe("the editor's page on a host-paged package engine", () => {
       { statement: "SELECT * FROM t WHERE n > $1 LIMIT 3", page: { unlimited: true }, params: [7] },
     ]);
 
-    // Load All is one page of 100,000 rows, written the same way.
+    // An unbounded page (`unlimited`) is one page of 100,000 rows, written the same way.
     const big = fakeEngine(HOST_PAGED, 100_002, { cell: () => 1 });
     const all = await editorRun(big, "SELECT * FROM t", { unlimited: true });
     expect(big.requests.map(({ statement }) => statement)).toEqual(["SELECT * FROM t LIMIT 100001"]);
@@ -315,7 +314,7 @@ describe("the editor's page on a package engine that states no paging", () => {
         },
       };
       const entry = {
-        opened: { form: "session", session, env: envReader([], () => undefined) },
+        opened: { session, env: envReader([], () => undefined) },
         engine: unpaged,
         running: 0,
         lastUsed: 0,
@@ -332,21 +331,52 @@ describe("the editor's page on a package engine that states no paging", () => {
     const notAppliedPage = await editorRun(notApplied, "SELECT * FROM t", { limit: 2, offset: 4 });
     expect(notAppliedPage.body.pagination).toMatchObject({ hasMore: false });
   });
+
+  test("a session that applied no page answers every row it holds, since the rows past a cut could never be asked for", async () => {
+    const unpaged = fakeEngine(plantedSqlEngine().record, 1200);
+    const { body } = await editorRun(unpaged, "READ t", { limit: 500 });
+    expect(unpaged.requests).toEqual([{ statement: "READ t", page: { limit: 501, offset: 0 } }]);
+    expect(body.rows).toHaveLength(1200);
+    expect(body.pagination).toEqual({
+      limit: 500,
+      offset: 0,
+      hasMore: false,
+      totalReturned: 1200,
+      wasLimited: false,
+    });
+  });
+
+  test("the last unit of a script answers every row of a session that applied no page", async () => {
+    const unpaged = fakeEngine(plantedSqlEngine().record, 1200);
+    const form = entryConsoleTarget(unpaged.entry, connection).scriptUnit({
+      unit: { sql: "READ t" } as never,
+      lastUnitOptions: { limit: 500 },
+      scrub,
+      route: ROUTE,
+    } as never);
+    const limits = (pageApplied: boolean) =>
+      form.pumpLimits({ results: [], warnings: [], executionTimeMs: 0, pageApplied }).maxRows;
+    expect(limits(false)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(limits(true)).toBe(500);
+  });
 });
 
 describe("a statement Studio composed on a package engine", () => {
   /** A planted engine whose record states no paging, its session sent the caller's page for an unmarked run. */
   const UNPAGED = plantedSqlEngine().record;
 
-  test("a composed statement and the explain strategy's statement are sent as built", async () => {
+  test("a composed statement and a plan statement are sent as built", async () => {
     expect(UNPAGED.paging).toBeNull();
-    // A format whose statement is one of the engine's own language, found at run time.
-    const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker !== true);
-    const strategy = getExplainStrategy(format);
-    if (strategy === null || HOST_PAGED.statementGrammar === null)
-      throw new Error("no plan format or grammar to build with");
-    const plan = strategy.buildSql("SELECT * FROM t", "estimate", HOST_PAGED.statementGrammar);
-    if (plan === null) throw new Error(`${format} builds no plan of SELECT * FROM t`);
+    // The plan statement a declared statement function builds, the planted one of tests/helpers/package-catalog.ts.
+    if (HOST_PAGED.statementGrammar === null) throw new Error("no grammar to build with");
+    const built = PLANTED_PLAN_FUNCTIONS.plantedPlanStatement(
+      plantedPlanFormat(),
+      "SELECT * FROM t",
+      "estimate",
+      HOST_PAGED.statementGrammar,
+    );
+    if (!("statement" in built)) throw new Error("the planted statement function declines SELECT * FROM t");
+    const plan = built.statement;
 
     for (const engine of [HOST_PAGED, UNPAGED]) {
       for (const [statement, options] of [

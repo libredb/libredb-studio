@@ -16,8 +16,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
-import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
+import ts from "@typescript/typescript6";
+import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@/lib/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
   AGENT_REQUIREMENT_ENGINES,
@@ -29,17 +29,20 @@ import {
   planObjectiveOf,
   requiredVariant,
 } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { grantedAgentLanguage } from "@/lib/agent/granted-language";
 import { grantedAgentStatementLanguage } from "@/lib/agent/languages/client";
-import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { agentLanguagePack } from "@/lib/agent/languages/index";
-import { serverLanguageClientPack, servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
+import {
+  runServerPack,
+  serverLanguageClientPack,
+  servedAvailabilityTables,
+  servedClientPacks,
+} from "@/lib/agent/languages/server";
 import { runHeaderRefusal } from "@/lib/agent/run-ledger-ids";
-import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunMode, type AgentRunWorkflowType } from "@/lib/agent/types";
+import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import {
   AgentLanguageCatalogBootUnfinishedError,
   AgentLanguageCompositionOrderError,
@@ -53,9 +56,7 @@ import {
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { mcpStatementToolFor, mcpTablelessReadTool, mcpWithholdsDatabase } from "@/lib/mcp/tools/statement-arms";
-import type { DatabaseType } from "@/lib/types";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import {
   admittedFor,
@@ -70,14 +71,13 @@ const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
 const ENGINE = "acmefacts";
 const WORKFLOWS = Object.keys(AGENT_WORKFLOW_PRESENTS_ANSWER) as AgentRunWorkflowType[];
-const MODES: readonly AgentRunMode[] = ["planning", "agent"];
 
 afterEach(() => forgetServerCatalog());
 
 /** The planted package, whose declaration states `data` and requests its name as its agent language. */
 function languagePackage(data: NonNullable<StatementLanguageData>) {
   const manifest = admittedManifest(ENGINE, (declared) => {
-    declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+    declared.agent = { statementLanguage: data.name };
     declared.facets = { ...declared.facets, agentReadings: ["health"] };
     withStatementLanguageData(declared, data);
   });
@@ -99,7 +99,7 @@ function grantingRow(planted: LanguagePackage, grants: Partial<RegisterGrants> =
 
 /** The catalog of the planted package, its engine granted `rows`. */
 function catalogOf(planted: LanguagePackage, rows: readonly RegisterRow[]): ServerCatalog {
-  return composeServerCatalog([planted.pkg], [], parseGrantRegister([...rows], LEGACY_ENGINE_IDS));
+  return composeServerCatalog([planted.pkg], [], parseGrantRegister([...rows], []));
 }
 
 /** The planted package with its granting row, composed and installed. */
@@ -133,7 +133,7 @@ describe("the server's client facts of a statement language", () => {
     expect(planObjectiveOf(ACME, "query-optimization", packs)).toBe(
       planObjectiveOf("sql", "query-optimization", packs),
     );
-    expect(agentEnginePack(ENGINE)).toBe(agentLanguagePack(ACME));
+    expect(runServerPack(ACME, ENGINE)).toBe(agentLanguagePack(ACME).server);
 
     const tables = servedAvailabilityTables();
     expect(tables.packs).toBe(packs);
@@ -166,9 +166,9 @@ describe("the server's client facts of a statement language", () => {
     expect(openWorkflows("agent", record, tables)).toEqual(["operations"]);
 
     // MCP serves the arm on no package engine yet, so the engine has no statement tool and keeps its database.
-    expect(mcpStatementToolFor(ENGINE as DatabaseType)).toBeNull();
-    expect(mcpTablelessReadTool(ENGINE as DatabaseType)).toBeNull();
-    expect(mcpWithholdsDatabase(ENGINE as DatabaseType)).toBe(false);
+    expect(mcpStatementToolFor(ENGINE)).toBeNull();
+    expect(mcpTablelessReadTool(ENGINE)).toBeNull();
+    expect(mcpWithholdsDatabase(ENGINE)).toBe(false);
   });
 
   test("a package's declared language its row does not grant, or that the installed catalog no longer composes, is known to no server reader", () => {
@@ -223,7 +223,7 @@ describe("the server's client facts of a statement language", () => {
     );
   });
 
-  test("with nothing installed and with Studio's own catalog installed, the server's client facts are the bundled registry's, facet for facet, for every legacy engine", () => {
+  test("with nothing installed and with Studio's own catalog installed, the server's client facts are the bundled registry's, facet for facet", () => {
     const census = () => {
       const packs = servedClientPacks();
       expect(Object.keys(packs)).toEqual(Object.keys(BUNDLED_CLIENT_PACKS));
@@ -232,18 +232,6 @@ describe("the server's client facts of a statement language", () => {
       }
       const tables = servedAvailabilityTables();
       expect(tables.requirementEngines).toBe(AGENT_REQUIREMENT_ENGINES);
-      for (const id of LEGACY_ENGINE_IDS) {
-        const legacy = legacyAgentEngine(id as DatabaseType);
-        expect(grantedAgentLanguage(id)).toBe(grantedAgentStatementLanguage(legacy, BUNDLED_CLIENT_PACKS));
-        for (const mode of MODES) {
-          for (const workflow of WORKFLOWS) {
-            expect(workflowAvailability(mode, workflow, servedEngineRecord(id), tables)).toEqual(
-              workflowAvailability(mode, workflow, legacy),
-            );
-          }
-          expect(openWorkflows(mode, servedEngineRecord(id), tables)).toEqual(openWorkflows(mode, legacy));
-        }
-      }
       // A served declared facet states no plan estimate, so the plan-estimate set is one over both registries.
       const servedEstimates = new Set<string>(
         Object.values(packs).flatMap(({ planEstimateOperation }) =>
@@ -266,7 +254,9 @@ describe("the server's client facts of a statement language", () => {
     const reads: readonly (readonly [string, () => unknown])[] = [
       ["servedClientPacks", () => servedClientPacks()],
       ["servedAvailabilityTables", () => servedAvailabilityTables()],
-      ["grantedAgentLanguage", () => grantedAgentLanguage("postgres")],
+      // grantedAgentLanguage read a legacy engine's record, the one record served while the boot is pending, before it
+      // reached the composition: no legacy engine is left since LibreDB's move into its provider package (#3182), so no
+      // engine it could name resolves before the boot ends (backlog PP398).
       ["runHeaderRefusal", () => runHeaderRefusal({ mode: "planning", statementLanguage: "sql" })],
     ];
     const refusals = (kind: new () => Error) =>
@@ -298,11 +288,7 @@ describe("the server's client facts of a statement language", () => {
     // registry instead, which holds every language the installed catalog grants.
     const BROWSER_COMPOSITION: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
       "src/lib/agent/languages/client": new Set(["languageClientPack", "projectClientPacks"]),
-      "src/lib/agent/agent-manifest": new Set([
-        "AGENT_LANGUAGE_COPY",
-        "AGENT_WORKFLOW_VARIANTS",
-        "AGENT_PLAN_ESTIMATE_OPERATION",
-      ]),
+      "src/lib/agent/agent-manifest": new Set(["AGENT_PLAN_ESTIMATE_OPERATION"]),
     });
     // The modules of the browser's tier that read it (client-import-boundary.test.ts's entries), and the consent card,
     // which keys its hand-over chips by every module language through `projectClientPacks`.
@@ -370,10 +356,10 @@ describe("the server's client facts of a statement language", () => {
     const importers = [...new Set(reads.map((read) => read.slice(0, read.indexOf(":"))))].sort();
     expect(importers).toEqual(BROWSER_READERS);
 
-    // The guard finds a planted read: the copy table imported into the run loop.
+    // The guard finds a planted read: the plan-estimate table imported into the run loop.
     const investigation = "src/lib/agent/investigation.ts";
-    const planted = `import { AGENT_LANGUAGE_COPY } from "./agent-manifest";\n${readFileSync(path.join(ROOT, investigation), "utf8")}`;
-    expect(readsIn(investigation, planted)).toEqual([`${investigation}: AGENT_LANGUAGE_COPY`]);
+    const planted = `import { AGENT_PLAN_ESTIMATE_OPERATION } from "./agent-manifest";\n${readFileSync(path.join(ROOT, investigation), "utf8")}`;
+    expect(readsIn(investigation, planted)).toEqual([`${investigation}: AGENT_PLAN_ESTIMATE_OPERATION`]);
     expect(readsIn(investigation, `export * from "@/lib/agent/languages/client";\n`)).toEqual([
       `${investigation}: export *`,
     ]);

@@ -2,13 +2,15 @@
 
 This plugin connects Claude Code to a [LibreDB Studio](https://github.com/libredb/libredb-studio), the database IDE, usually one that you or your organization run.
 It installs the `libredb-studio` skill, which tells Claude how to use Studio's MCP tools, and one MCP server entry, `libredb`, that points at your Studio.
-Studio keeps the database credentials, runs no model for MCP, and answers only on the connections its operator opted in to MCP.
+Studio keeps the database credentials, runs no model for MCP, and answers only on the connections its operator opted in to MCP and, where the operator allows it, on a user's own connections that user ticked for MCP.
 Its tools read schemas and run bounded, read-only statements.
 
 ## What you need
 
 - A LibreDB Studio with MCP turned on, and its MCP address, which ends in `/api/mcp`.
 - A token minted on that Studio's MCP settings screen.
+
+Studio's MCP guide explains both, in [Enabling it](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#enabling-it) and [Getting a token](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#getting-a-token).
 
 ## Install
 
@@ -49,6 +51,7 @@ The plugin runs no code of its own: no hook, no script and no server process.
 
 Ask questions and report defects in [GitHub issues](https://github.com/libredb/libredb-studio/issues).
 Report a security issue the way [SECURITY.md](https://github.com/libredb/libredb-studio/blob/main/SECURITY.md) says, not in a public issue.
+The [Troubleshooting](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#troubleshooting) section of Studio's MCP guide explains the statuses a client gets when the address, the token or the server's setup is wrong.
 
 ## License
 

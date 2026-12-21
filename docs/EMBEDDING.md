@@ -1,0 +1,139 @@
+# Embedding Studio in your app
+
+`@libredb/studio` is the npm package of LibreDB Studio.
+Run with `npx @libredb/studio`, it starts the Studio server, as [DISTRIBUTION.md](./DISTRIBUTION.md#npx) describes.
+Imported, it is a library: a React component that renders the editor inside your own application, the server-side functions your application answers that component with, and Studio's security headers as data.
+The library is built from [`src/exports/`](../src/exports/) by `bun run build:lib`.
+
+## Installing
+
+```bash
+npm i @libredb/studio react react-dom
+```
+
+React and React DOM 19, from 19.3.1, are peer dependencies, and the package requires Node.js 24 or later.
+
+## Rendering the editor
+
+`StudioWorkspace` from `@libredb/studio/workspace` renders the editor, and it is a client component.
+It holds no connection and no credential: it reaches your server through the callbacks you pass.
+Four props are required, `connections`, `onQueryExecute`, `onSchemaFetch` and `onObjectsFetch`, and the smallest host forwards each callback to an endpoint of its own:
+
+```tsx
+"use client";
+
+import { StudioWorkspace, type WorkspaceConnection } from "@libredb/studio/workspace";
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return (await response.json()) as T;
+}
+
+export function Editor({ connections }: { connections: WorkspaceConnection[] }) {
+  return (
+    <StudioWorkspace
+      connections={connections}
+      onQueryExecute={(connectionId, sql, options) => post("/api/studio/query", { connectionId, sql, options })}
+      onSchemaFetch={(connectionId) => post("/api/studio/schema", { connectionId })}
+      onObjectsFetch={{
+        listContainers: (connectionId, parent) => post("/api/studio/containers", { connectionId, parent }),
+        countObjects: (connectionId, container) => post("/api/studio/counts", { connectionId, container }),
+        listObjects: (connectionId, container, kind) => post("/api/studio/objects", { connectionId, container, kind }),
+      }}
+    />
+  );
+}
+```
+
+A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) lists them.
+`onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
+The optional props are `currentUser`, `onStatementVerdict`, `onTestConnection`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
+`features` turns four panels on and off: `codeGenerator`, `testDataGenerator`, `schemaDiagram` and `dataImport`, all on in `DEFAULT_WORKSPACE_FEATURES`.
+Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking`, are not read, so setting them has no effect.
+The type declarations of `StudioWorkspaceProps` describe each callback.
+
+The published JavaScript imports no stylesheet.
+Import the package's stylesheet once, after Tailwind CSS, with the cascade layer order named first:
+
+```css
+@layer theme, base, xyflow, components, utilities;
+@import "tailwindcss";
+@import "@libredb/studio/styles.css";
+```
+
+[Theming](./ui/theming.md#embedding) explains what the stylesheet carries and why the layer order matters.
+
+## Answering the workspace on your server
+
+`@libredb/studio/providers` opens connections on your server with the provider packages the package carries.
+`getOrCreateProvider(connection, options, context)` answers a cached provider for a `DatabaseConnection`, and its `listContainers`, `countObjects` and `listObjects` take the arguments of the `onObjectsFetch` methods of the same names, without the connection id.
+Without a context the provider opens with file access denied; `{ allowExternalFileAccess: true }` as the third argument grants it, which [Embedded file connection boundaries](#embedded-file-connection-boundaries) explains.
+`createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
+`readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
+`isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
+The first open admits the carried packages; `admitBundledProviders()` admits them on an explicit call and answers which packages it admitted and which it refused.
+`removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on the provider cache, and `createLLMProvider`, `getDefaultProvider` and `resetDefaultProvider` build the AI model clients.
+
+## Embedded file connection boundaries
+
+The file a connection names under a grant that opens a local file (`opensLocalFile`) is never reserved server state or a credential file, through a filesystem alias neither, while other database files in the same directory stay usable.
+Each file a connection names in a field its engine's grant names as a host path (`hostPathFields`) passes the same check, refused by name with its field.
+Core makes these checks for every role in the package's open context, before the package's `open` is called, and hands the package the absolute paths it admitted (control 3.45 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls)).
+A connection the posture denies file access, on an engine whose grant refuses such a handle (`deniedFileAccessRefusal`), is refused with that grant's sentence before Studio reads any path it names.
+Such a connection needs trusted file access: Studio denies it to non-admin callers and on managed connections shared with non-admin roles, agent and MCP use included, and an embedder grants it with `{ allowExternalFileAccess: true }` in the server-owned execution context.
+
+## Subpath exports
+
+Each JavaScript entry ships ES module and CommonJS builds with type declarations.
+
+- `@libredb/studio`: the types, the server functions and the components together.
+- `@libredb/studio/workspace`: `StudioWorkspace`, its prop types and `DEFAULT_WORKSPACE_FEATURES`.
+- `@libredb/studio/components`: the editor's parts on their own, such as `QueryEditor`, `ResultsGrid`, `SchemaExplorer` and `SchemaDiagram`.
+- `@libredb/studio/providers`: the server functions described above.
+- `@libredb/studio/types`: the public types only.
+- `@libredb/studio/security`: the security headers, not re-exported from the package root.
+- `@libredb/studio/styles.css`: the stylesheet.
+
+## Provider packages and native addons
+
+The package carries the provider packages [`distribution/bundled/package.json`](../distribution/bundled/package.json) lists, under `dist/providers/`, each with its database driver inside it, so your application installs no driver.
+A driver that publishes one native package per platform is carried only for Linux x64, glibc and musl (`LIBRARY_INSTALL_TARGETS` in [`scripts/library-providers.ts`](../scripts/library-providers.ts)).
+On any other platform the package is still admitted, and opening its engine fails with the driver's error about the missing addon.
+A driver whose one native package carries every platform works everywhere.
+
+## Security headers
+
+`@libredb/studio/security` publishes Studio's header policy as data, and its module imports nothing, so a `next.config.ts` can load it:
+
+```ts
+// next.config.ts
+import { securityHeaders } from "@libredb/studio/security";
+
+export default {
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: Object.entries(securityHeaders()).map(([key, value]) => ({ key, value })),
+      },
+    ];
+  },
+};
+```
+
+`securityHeaders(options)` returns a plain object of header names and values, and takes these options:
+
+- `reportOnly: true` sends `Content-Security-Policy-Report-Only` instead of the enforcing header.
+- `hsts: false` drops `Strict-Transport-Security`, and `hsts: { maxAgeSeconds, includeSubDomains }` sets it; the default is `HSTS_MAX_AGE_SECONDS`, 180 days, without `includeSubDomains`.
+- `allowEval: true` adds `'unsafe-eval'` to `script-src`, which React's development build needs.
+- `monacoVsPath` names where Monaco's bundle is served; an absolute URL adds its origin to `script-src`, `style-src` and `worker-src`.
+- `extra` merges your own sources per directive; a source added to a directive that starts as `'none'` replaces the `'none'`.
+- `allowWebAuthnGet: true` drops the `publickey-credentials-get` denial, for passkey sign-in.
+
+`studioCspDirectives(options)` answers the policy as directives, for a config that composes its own header.
+Read the policy before you adopt it: it permits inline scripts, a trade-off [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#known-limits) states, and `next.config.ts` records which headers each of a Next.js app's two delivery paths carries.

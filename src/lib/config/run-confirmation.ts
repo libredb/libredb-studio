@@ -4,7 +4,7 @@
  *
  * - `advisory`, the default: a request that carries no `confirmation` field runs as it did before the server
  *   classified runs, its answer says `"confirmation": "unconfirmed"`, and one warning is logged. A request that asks
- *   (`"confirmation": "ask"`), which every Studio editor run does, is answered 428 in this mode too.
+ *   (`"confirmation": "ask"`, or `"ask-as-result"`, which every Studio editor run sends) is asked in this mode too.
  * - `required`: a statement that needs a confirmation runs only with a confirmation token the server issued, whoever
  *   sends it.
  *
@@ -28,8 +28,7 @@ export const INVALID_RUN_CONFIRMATION_SETTING = "Invalid LIBREDB_RUN_CONFIRMATIO
 
 /** The mode and whether the operator set it, or the value as written when it is none of the accepted spellings. */
 export type RunConfirmationSetting =
-  | { readonly mode: RunConfirmationMode; readonly source: "default" | "set" }
-  | { readonly invalid: string };
+  { readonly mode: RunConfirmationMode; readonly source: "default" | "set" } | { readonly invalid: string };
 
 /** Trims, then strips one pair of matching surrounding quotes, as an env file may keep them. */
 function unquote(raw: string): string {

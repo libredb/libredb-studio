@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { SHORTCUTS, matchesShortcut, shortcutLabel, monacoKeybinding } from "@/lib/keyboard-shortcuts";
+import { shortcutDocumentation, updateShortcutDocumentation } from "../../scripts/sync-shortcuts.mjs";
 
 describe("shared keyboard shortcuts", () => {
   test("matches Latin key values and falls back to physical codes for non-Latin layouts", () => {
@@ -70,5 +72,20 @@ describe("shared keyboard shortcuts", () => {
     expect(SHORTCUTS.newTab.description).toBe(
       "open a new query tab (except while renaming a tab or while an object apply is in flight)",
     );
+  });
+
+  test("FEATURES shortcut list cannot drift from the registry", () => {
+    const docs = readFileSync(new URL("../../docs/FEATURES.md", import.meta.url), "utf8");
+    expect(docs, "run bun run shortcuts:sync").toContain(shortcutDocumentation());
+  });
+
+  test("regeneration replaces stale shortcuts, preserves surrounding prose and is idempotent", () => {
+    for (const newline of ["\n", "\r\n"]) {
+      const before = ["# Features", "- **Keyboard shortcuts:** stale", "Other features", ""].join(newline);
+      const after = updateShortcutDocumentation(before);
+      expect(after).toBe(["# Features", shortcutDocumentation(), "Other features", ""].join(newline));
+      expect(updateShortcutDocumentation(after)).toBe(after);
+    }
+    expect(() => updateShortcutDocumentation("# Features\n")).toThrow("the shortcut list is missing");
   });
 });

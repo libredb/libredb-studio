@@ -1,6 +1,6 @@
 /**
- * The host core's teardown under fixed deadlines (src/lib/provider-host/core/teardown.ts; docs/providers/CONTRACT.md,
- * clause C-45): a rollback waited for at most its deadline, then a close waited for at most its own, an outcome per
+ * The host core's teardown under fixed deadlines (src/lib/provider-host/core/teardown.ts):
+ * a rollback waited for at most its deadline, then a close waited for at most its own, an outcome per
  * step, never a rejection and no timer left behind.
  *
  * Every hang is held under bun's fake timers, so a regression fails by the file's per-test timeout within seconds;

@@ -63,6 +63,7 @@ import { storage } from "@/lib/storage";
 import { chartTheme } from "@/lib/charts/palette";
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
 import { downloadBlob } from "@/lib/export/download";
+import { exactJson } from "@/lib/results/json-texts";
 import { logger } from "@/lib/logger";
 
 type ChartType = "bar" | "line" | "pie" | "area" | "scatter" | "histogram" | "stacked-bar" | "stacked-area";
@@ -473,10 +474,10 @@ export function chartCategory(value: unknown): string | number {
   return String(value);
 }
 
-/** An object's JSON, or its plain text when it has none (a bigint inside it, or a cycle). */
+/** An object's JSON as the grid shows it, or its plain text when it has none (a bigint inside it, or a cycle). */
 function objectCategory(value: object): string {
   try {
-    return JSON.stringify(value);
+    return exactJson(value) ?? JSON.stringify(value);
   } catch {
     return String(value);
   }
@@ -533,7 +534,7 @@ export function aggregateData(
 }
 
 export function groupByDate(dateStr: string, grouping: DateGrouping): string {
-  // A bare ISO date ("2026-09-01", how PostgreSQL hands over a `date`) parses as UTC
+  // A bare ISO date ("2026-09-01", how a driver may hand over a `date`) parses as UTC
   // midnight, the previous evening west of UTC, while the local getters below read the
   // viewer's zone. Spelling it as local midnight keeps the calendar day it names.
   const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T00:00:00` : dateStr);
@@ -600,7 +601,8 @@ export function DataCharts({
 
   // Recharts paints an SVG canvas from JS values and cannot read the CSS tokens,
   // so the chart is the one surface that has to be handed its palette.
-  const viz = chartTheme(useEffectiveTheme());
+  const effectiveTheme = useEffectiveTheme();
+  const viz = chartTheme(effectiveTheme);
   const CHART_COLORS = viz.series;
   // The palette has one colour per slot; past that, a series or pie slice
   // would repeat an earlier colour and become indistinguishable from it. Cap
@@ -811,18 +813,32 @@ export function DataCharts({
     });
     setShowSaveDialog(false);
     setSaveName("");
-  }, [saveName, chartType, xAxis, yAxis, scatterY, aggregation, dateGrouping, savedCharts]);
+  }, [
+    saveName,
+    chartType,
+    xAxis,
+    yAxis,
+    scatterY,
+    aggregation,
+    dateGrouping,
+    savedCharts,
+    setShowSaveDialog,
+    setSaveName,
+  ]);
 
   // Load saved chart config
-  const loadSavedChart = useCallback((chart: (typeof savedCharts)[0]) => {
-    setChartType(chart.chartType);
-    setXAxis(chart.xAxis);
-    setYAxis(chart.yAxis);
-    // The other half of the save above: a scatter's saved Y is the one it draws.
-    if (chart.chartType === "scatter") setScatterY(chart.yAxis[0]);
-    setAggregation(chart.aggregation);
-    setDateGrouping((chart.dateGrouping || "") as DateGrouping | "");
-  }, []);
+  const loadSavedChart = useCallback(
+    (chart: (typeof savedCharts)[0]) => {
+      setChartType(chart.chartType);
+      setXAxis(chart.xAxis);
+      setYAxis(chart.yAxis);
+      // The other half of the save above: a scatter's saved Y is the one it draws.
+      if (chart.chartType === "scatter") setScatterY(chart.yAxis[0]);
+      setAggregation(chart.aggregation);
+      setDateGrouping((chart.dateGrouping || "") as DateGrouping | "");
+    },
+    [setChartType, setXAxis, setYAxis, setScatterY, setAggregation, setDateGrouping],
+  );
 
   // Delete saved chart
   const deleteSavedChart = useCallback(
@@ -846,7 +862,7 @@ export function DataCharts({
           // CDN stylesheet breaks webfont CSS collection (SecurityError).
           const { snapdom } = await import("@zumer/snapdom");
           const capture = await snapdom(chartRef.current, {
-            backgroundColor: viz.exportBackground,
+            backgroundColor: chartTheme(effectiveTheme).exportBackground,
             scale: 2,
             embedFonts: false,
           });
@@ -871,11 +887,11 @@ export function DataCharts({
         }
       }
     },
-    // `viz` is derived from the effective theme, and this list used to be empty:
+    // The export ground comes from the effective theme, and this list used to be empty:
     // after a theme toggle the PNG was still painted on the ground the chart was
     // first rendered on — a light chart exported onto near-black. Same defect the
     // ERD export fixed in #384, in the surface that comment points at.
-    [viz.exportBackground],
+    [effectiveTheme],
   );
 
   const toggleYAxis = (field: string) => {

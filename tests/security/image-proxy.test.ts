@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import nextConfig from "../../next.config";
 
-describe("next image optimizer exposure", () => {
+describe("control 0.2: next image optimizer exposure", () => {
   test("declares no images configuration at all", () => {
     // `/_next/*` is public in src/proxy.ts, so any configured remote pattern turns
     // /_next/image into an unauthenticated server-side fetch of an attacker-chosen URL.

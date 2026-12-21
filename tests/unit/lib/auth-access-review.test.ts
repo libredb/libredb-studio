@@ -1,5 +1,5 @@
 /**
- * getSession() with the Kubernetes access review on (docs/SECURITY.md, control 1.12).
+ * getSession() with the Kubernetes access review on (docs/SECURITY_CONTROLS.md, control 1.12).
  *
  * An OIDC cookie session is served only while its subject's groups record is live. One that lost it, after a restart
  * or an eviction, is refused: its cookie is cleared, so the browser signs in again silently, and the retry marker
@@ -68,7 +68,7 @@ async function signedInAt(mintedAt: number, payload: UserPayload = DEV_A): Promi
 
 const names = (op: string) => writes.filter((write) => write.op === op).map((write) => write.name);
 
-describe("an OIDC session with the review on", () => {
+describe("control 1.12: an OIDC session with the review on", () => {
   test("is served while its subject's groups record is live, and touches no cookie", async () => {
     await signedInAt(T - 60_000);
     recordGroups(ISSUER, "u-rjs2h", [], T - 60_000);
@@ -115,7 +115,7 @@ describe("an OIDC session with the review on", () => {
   });
 });
 
-describe("a session without an identity provider subject, with the review on", () => {
+describe("control 1.12: a session without an identity provider subject, with the review on", () => {
   test("is refused and its cookie cleared, an admin password session minted before the switch included", async () => {
     await signedInAt(T - 60_000, { role: "admin", username: "admin@libredb.org" });
     expect(await getSession()).toBeNull();

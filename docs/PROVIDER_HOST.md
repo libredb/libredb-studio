@@ -1,0 +1,252 @@
+# Provider host
+
+Studio serves every database engine through a provider package.
+The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.7.0/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
+The code is [`src/lib/provider-host/`](../src/lib/provider-host/) and the loader [`src/lib/provider-loader/`](../src/lib/provider-loader/).
+The SDK and the packages are released from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), and Studio takes a release by bumping its exact pin ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set)).
+
+## Where packages come from
+
+A server reads two providers directories, each holding packages as `<name>/<version>/` (a scoped name as `@scope/<name>/<version>/`) beside their lock, `providers.lock.json`:
+
+- Studio's bundled providers directory holds the packages a distribution ships, the list [`distribution/bundled/package.json`](../distribution/bundled/package.json).
+  `LIBREDB_BUNDLED_PROVIDERS_DIR` names it; it is Studio's own, set by each channel's launcher, never by an operator ([DISTRIBUTION.md](DISTRIBUTION.md#bundled-providers-directory)).
+- The operator's providers directory, named by `LIBREDB_PROVIDERS_DIR` ([`.env.example`](../.env.example)), holds any further packages.
+  Unset or blank means none; set an absolute path, since a relative one is resolved against the working directory at boot.
+
+The published npm library reads no directory: its build admits the bundled packages, places them in its `dist/providers/`, and imports each by a literal path, so a host that bundles the library carries them ([`library-admission.ts`](../src/lib/provider-host/library-admission.ts)).
+The VS Code extension's backend admits its VSIX's bundled directory alone and reads no operator directory.
+
+Each directory, everything in it and its lock are reserved: no connection's database file or host path may name them.
+On the server, only [`providers-dir.ts`](../src/lib/provider-host/providers-dir.ts) reads the two variables.
+
+## The lock
+
+A directory is read only through its lock.
+The lock command writes it: `npx @libredb/studio providers lock --dir <absolute directory>`, or the image's `libredb-studio providers lock`, or `bun run providers:lock -- --dir <absolute directory>` in a checkout.
+Each entry holds a package's name, version, engine ids and entry, the SHA-256 digest of its files, and its import record: every static import of every module file.
+The command refuses a module that loads at run time what the record cannot hold (a `createRequire`, a computed `import()` or `require()`), and writes nothing when it refuses anything.
+[DISTRIBUTION.md](DISTRIBUTION.md#locking-a-providers-directory) lists its refusals and its output.
+
+At boot the lock reader ([`providers-lock.ts`](../src/lib/provider-host/providers-lock.ts)) refuses the whole lock as `PROVIDER_LOCK_INVALID` when the directory or the lock is missing, unreadable, over its byte cap or not the lock's format.
+Otherwise it checks each entry: its name and engine ids against the other entries and the bundled packages, its directory inside the providers directory by real path, the digest of its files, its `package.json` and manifest against the entry, and its entry file.
+The digest is computed at every boot, so a package edited after its lock was written is refused.
+Nothing in this step imports or runs a package's code.
+
+## Admission
+
+Each package that passed its lock is admitted or refused by [`admission.ts`](../src/lib/provider-host/admission.ts), one at a time, the bundled directory first, each directory in package-name order.
+The first refusal ends a package's admission, and a refused package is logged once by a one-line sentence that names it by the name and version of its lock entry and never carries a value read from the package.
+
+| Code | Refused when |
+|---|---|
+| `PROVIDER_LOCK_INVALID` | the lock as a whole cannot be read, which stops the boot (below) |
+| `PROVIDER_PATH_OUTSIDE` | the package directory leaves the providers directory, or holds a link or a special file, or its entry is not a file |
+| `PROVIDER_DIGEST_MISMATCH` | its files are missing, unreadable, over a limit, or differ from the lock's digest |
+| `PROVIDER_IDENTITY_MISMATCH` | its `package.json` or manifest differs from its lock entry |
+| `PROVIDER_ID_COLLISION` | its name or an engine id is taken: by a bundled package, by another entry, by a package admitted earlier, or by Studio's own package name |
+| `PROVIDER_CONTRACT_UNSUPPORTED` | its manifest names a contract other than Studio's, `0.1` |
+| `PROVIDER_SCHEMA_INVALID` | its manifest fails the SDK's validator, or names a language or function Studio does not hold |
+| `PROVIDER_MODULE_FORMAT` | its entry is not an ES module, or it holds a TypeScript file |
+| `PROVIDER_LOAD_FAILED` | its import closure leaves the package, or its import throws, passes its deadline or exports no plain record as `default` |
+| `PROVIDER_NATIVE_UNSUPPORTED` | it holds a native addon, or declares one, where Studio admits none |
+| `PROVIDER_RECORD_INVALID` | what it exports differs from its manifest, or fails the SDK's record check |
+| `PROVIDER_CATALOG_CONFLICT` | it states a name another admitted package or Studio itself already holds (below) |
+
+Each code has a closed list of rules, `PROVIDER_REFUSAL_RULES` in [`provider-refusals.ts`](../src/lib/provider-host/provider-refusals.ts), and the log line names the rule.
+The import is the loader's `loadPackage`, under a 10-second deadline; the deadline cannot stop synchronous code, so a package that hangs at import holds the boot.
+A native addon (a `.node` file) is admitted only in a package of the bundled directory whose manifest declares it as a target's file; in the operator's directory every native addon, and every manifest declaring one, is refused.
+
+## The engine catalog
+
+Once every package is admitted or refused, boot ([`boot.ts`](../src/lib/provider-host/boot.ts)) runs the catalog's set rules over all admitted packages together.
+A package that states an engine id, a fence alias, a query dialect, a tab type, an editor language, a statement language, an MCP tool, a paste scheme or a state directory that another package or Studio's own tables already hold is refused as `PROVIDER_CATALOG_CONFLICT`, every claimant alike.
+The packages the rules keep are registered, and the server's engine catalog is composed from them and installed before any request is served.
+A connection's `type` then names an engine that is served, one that is unavailable because only refused packages name it (its connections fail naming the refusal codes), or one Studio does not know.
+`LIBREDB_ENABLED_PROVIDERS` narrows which served engines this server may open ([`.env.example`](../.env.example)).
+
+A lock refused as a whole, the bundled one or the operator's, a directory that is set but missing among them, stops the boot with exit 1 and a line naming the lock and the rule, and no catalog is installed.
+
+## Claims and grants
+
+A manifest's policy, MCP, connection, agent mode and SQL text members are claims: requests, never facts Studio believes as stated.
+Each claim is granted as the more restrictive of the engine's request and Studio's grant row for it, and at its restrictive value where no row exists ([`claim-grants.ts`](../src/lib/db/claim-grants.ts)).
+Where a grant comes from depends on the directory a package was admitted from:
+
+- A bundled package's grants are each engine's `grants` member in its own manifest, LibreDB's review shipped with Studio ([`manifest-grants.ts`](../src/lib/provider-host/manifest-grants.ts)); a bundled lock holding a grant is refused.
+- An operator package's grants are its lock entry's, written by `providers lock --grants <absolute file>` from a list of grant rows, each keyed by the package's name, version and digest and an engine.
+  Its manifest's `grants` are never read, and boot logs a warning when a manifest states them.
+
+So a grant serves only the artifact its lock entry pins.
+A lock written without `--grants` grants nothing, and each claim an operator's grant loosens is logged at boot by package, engine and claim name.
+In a checkout, `bun run providers:key -- --dir <absolute artifact directory>` prints the keys a grant row names a package and its engines by, so nobody hashes a package or a grammar by hand ([`scripts/providers-key.ts`](../scripts/providers-key.ts)).
+
+## What a package's code is handed
+
+The process has one host core ([`instance.ts`](../src/lib/provider-host/instance.ts)), installed once at boot, and every call into a package's session runs through it ([`core/`](../src/lib/provider-host/core/)).
+Every open runs through one function, [`open-engine.ts`](../src/lib/provider-host/open-engine.ts): the open check first, then the package's own `open` with a context the core builds ([`open-context.ts`](../src/lib/provider-host/open-context.ts)).
+That context holds the connection's values only for the fields the engine's declaration names, so a secret reaches a package only under a field name it states; where Studio opened the connection's SSH tunnel, the host and port are the tunnel's local end.
+Its open is also handed a socket egress service and the environment variables its manifest declares, and every later call on that session is given the same.
+Every call runs under a deadline and a signal, and an answer is checked before Studio reads it: a refusal or an answer of the wrong form fails that one call, not the server.
+
+A function a manifest names in its function table (a dialect's request writer, an SQL writing or migration function) runs on Studio's server only, synchronously, through [`package-functions.ts`](../src/lib/provider-host/package-functions.ts), handed frozen copies and its answer held to its slot's form.
+The browser never runs a package's code: it asks the server, for example `POST /api/db/sql-writing` and `POST /api/db/objects/request` ([API_DOCS.md](API_DOCS.md)).
+
+An exception nobody catches ends the server with exit code 70 and one line that names the package whose code the stack runs through ([`package-directories.ts`](../src/lib/provider-host/package-directories.ts), [DISTRIBUTION.md](DISTRIBUTION.md#uncaught-errors-and-restarts)).
+
+## Installing a package
+
+### From the npm registry, verified
+
+The installer writes a new operator providers directory from a provider set, a JSON file that names what a deployment runs:
+
+```json
+{
+  "schema": "libredb.provider-set/1",
+  "catalog": { "version": "<catalog version>", "integrity": "sha512-..." },
+  "packages": [{ "name": "@libredb/provider-<name>", "version": "<exact version>", "integrity": "sha512-..." }]
+}
+```
+
+Packages are sorted by name, each name once; `"downgrade": true` on a package confirms a version below the one it replaces.
+Run `npx @libredb/studio providers install --set <absolute file> --out <absolute directory>`, or the image's `libredb-studio providers install` with the same arguments, or `bun run providers:install --` with them in a checkout of Studio, where `LIBREDB_BUNDLED_PROVIDERS_DIR` must name a bundled providers directory.
+The npm launcher and the image name their own bundled providers directory and refuse a `LIBREDB_BUNDLED_PROVIDERS_DIR` the caller set, exit 1.
+`--grants <absolute file>` passes the operator's grants to the lock, read before anything is fetched, `--previous <absolute directory>` names the directory being replaced, and `--sigstore-trusted-root <absolute file>` replaces the pinned Sigstore trusted root with a newer one.
+`--out` must not exist; the installer writes it whole or not at all.
+`--owned-out` states that `--out` and its staging directories belong to this installer alone, such as an init container's emptyDir that no one else writes: an `--out` that exists and a staging directory an earlier run of that `--out` left are then removed before the run, each named on standard output, and the set is installed again.
+Use it only for a directory no one else writes; without it, an existing `--out` and a leftover staging directory are refused.
+
+It reads only `@libredb/provider-*` packages from `https://registry.npmjs.org`, and accepts a version only when every check passes ([`verify.ts`](../src/lib/provider-install/verify.ts)):
+
+- the tarball's sha512 is the set's integrity and the registry's;
+- the registry's signature verifies with a pinned npm registry key;
+- exactly one SLSA v1 provenance, verified against the pinned Sigstore trusted root, names the plugins repository's `release.yml` on `refs/heads/main` and the same digest;
+- the registry names GitHub as the version's trusted publisher.
+
+The catalog package, `@libredb/provider-catalog`, is checked the same way at the version the set pins and at the registry's newest, and every set package must have a row in the pinned catalog with the same integrity that neither catalog withdraws.
+A pinned catalog older than the registry's newest is accepted; one whose sequence is above the newest is refused as a rollback.
+
+Each package is then refused, by a named rule, when its own files state dependencies or lifecycle scripts, another contract than `0.1`, a native addon or a state directory, when the bundled directory holds its name or one of its engine ids, when its tarball is over 8 MiB or unpacks past 32 MiB or holds anything but plain files and directories under `package/`, and when its version is below the one `--previous` holds without `"downgrade": true` ([`package-rules.ts`](../src/lib/provider-install/package-rules.ts)).
+No package code runs until every check passed: the installer extracts the packages into a staging directory beside `--out`, writes its lock with each package as a `registry` entry and the integrity it verified, admits it in a throwaway child process with the server's own boot admission, and only then renames it to `--out`.
+The child is killed after 30 seconds (`install-admission-timeout`), and a staging directory it changed in any way is refused (`install-admission-tampered`).
+Without `--grants` the lock holds no grant, so each package runs with every claim at its restrictive value.
+
+Exit codes: 0 written, printing the set's digest, `--out` and one line per package; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report file that exists, a set or trusted root file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written.
+A run needs the registry, so an image that installs at start fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
+Measured on 2026-12-14 under Node.js 24.24, with a bundled directory holding none of the set, the installer's peak resident memory was 152 MiB for 2 packages, 188 MiB for 10 and 248 MiB for 38, and its child admission's stayed below it in each run.
+
+Set `LIBREDB_PROVIDERS_DIR` to `--out` and restart the server.
+
+### Trying a set, and the reports
+
+`--trial` runs every step above, the child admission and its tamper check included, into the staging directory and then removes it, so nothing is written.
+`--out` still names where the set would go and is checked as for an install, and `--owned-out` clears it as for an install.
+Its exit codes are the install's, 0 meaning the set would be written.
+
+`--report <absolute file>` writes one JSON report of the run, `libredb.provider-install-report/1`, for a trial or an install, written or refused, and for a registry failure or a stop of exit 2 once the command line was read.
+It holds the set's digest, the pinned and newest catalog versions read, each package with its integrity, engines, unpacked size, native and state directory facts, the engines its lock grants nothing (every claim of each at its restrictive value) and its outcome, every refusal as `rule`, `subject` and `sentence`, and the run's start, length and child admission time ([`report.ts`](../src/lib/provider-install/report.ts) is the schema and its strict reader).
+The file must not exist and its parent must be a directory, checked before anything is fetched; the report is written whole into a new file or the run raises.
+
+`providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]` fetches the registry's newest `@libredb/provider-catalog`, verifies it with the installer's four checks, and writes `libredb.provider-catalog-report/1`: each package version's catalog row, and whether this Studio could install it, and if not the rules that would refuse it (`install-bundled-name`, `install-bundled-engine`, `install-native`, `install-state-directory`, `install-withdrawn`, `install-contract`).
+It runs on the same channels as `providers install` (`npx @libredb/studio providers catalog`, the image's `libredb-studio providers catalog`, `bun run providers:catalog --` in a checkout); exit 0 read, 1 the catalog refused, 2 usage, 3 a registry read failed.
+
+Measured on 2026-12-15 under Node.js 24.24, three trials of each set with the built module (`dist/providers-install.mjs`) against the public registry and catalog 1.1.0, a bundled directory holding no package, each run under `HEAVY_RUN_MEMORY_MAX=1G heavy /usr/bin/time -v`.
+The sets were the first 1, 2 and 10 installable packages of the catalog by name at their newest versions (`bigquery` to `firestore`).
+Peak memory is GNU time's maximum resident set size, the largest process of the run, which is the installer itself, its child admission included as a waited child; the admission time is the report's `admissionMs`.
+
+| Packages | Peak resident memory (MiB) | Wall time (s) | Child admission (s) |
+| --- | --- | --- | --- |
+| 1 | 138, 136, 138 | 1.13, 1.05, 1.10 | 0.29, 0.29, 0.29 |
+| 2 | 155, 154, 152 | 2.43, 1.48, 1.45 | 0.29, 0.30, 0.30 |
+| 10 | 183, 183, 189 | 8.48, 4.10, 4.05 | 0.37, 0.37, 0.37 |
+
+The first run of each set was the slowest, the registry's responses not yet cached on the way.
+
+### Installing from the admin screen
+
+`LIBREDB_PROVIDER_INSTALL=store` keeps the deployment's provider set in the server store, where the admin screen writes it, and installs it at every boot.
+Unset, empty, `off`, `false` and `0` are off, where the set, if any, comes from values (the chart's `providers.install`, a derived image or a mounted directory); any other value stops the boot by name.
+[`install-mode.ts`](../src/lib/provider-install/install-mode.ts) is the only reader of the switch and of the four variables read with it.
+
+Store mode stops the boot, naming every problem at once, when the storage provider is not `sqlite` or `postgres`, when `GOVERNANCE_SOURCE` is set, when `LIBREDB_PROVIDERS_DIR` is set, when `LIBREDB_PROVIDER_INSTALL_DIR` is unset, not absolute, missing or not writable by the server, when `LIBREDB_PROVIDER_GRANTS_FILE` is set and is not an absolute path to a file, when the distribution ships no installer or its installer has no `providers-admit.mjs` beside it, and when the server has no bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`, which every launcher sets), since the installer checks a set against the bundled packages.
+`LIBREDB_PROVIDER_INSTALLER` names the installer module, and only Studio's launchers set it: the images, `npx @libredb/studio` and `bun dev` and `bun start` in a checkout ([DISTRIBUTION.md](DISTRIBUTION.md#provider-installer)).
+The desktop, Windows and Linux packages ship none, so store mode does not start there.
+On Kubernetes the chart's `providers.screen` writes these variables and refuses the values store mode cannot work with ([HELM_CHART.md](HELM_CHART.md#17-provider-install-screen)).
+
+At boot, after the host core and before admission, the server reads the newest set version from the store and installs it afresh, at every boot, from the registry: every start of a replica in store mode needs the registry, or the mirror its proxy and CA variables lead to.
+Each replica has its own directory, `LIBREDB_PROVIDER_INSTALL_DIR/<host name>/`, so replicas that share a volume never touch each other's, and a boot first removes everything in it, each entry named in the log.
+No set an earlier boot left is adopted, even of the same digest: package code runs as the server's user in the installer's child admission and could have rewritten it, so only the directory this boot's installer wrote is trusted.
+The installer runs as a child process, never imported, into `set-<digest>` with `--owned-out`, `--report` and `--grants` when a grants file is set.
+The child gets its own environment: `PATH`, `NODE_EXTRA_CA_CERTS`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, their lowercase spellings and `NODE_USE_ENV_PROXY` when set, the server's bundled providers directory and a `TMPDIR`; never `JWT_SECRET`, the storage key or a database URL, since its child admission runs package code.
+The set directory is adopted as the operator providers directory, and admission reads it as it reads any operator directory.
+
+The pods of a fresh install can start before the store accepts connections, as they do beside the chart's bundled PostgreSQL, so the boot waits for the store before it gives up on it.
+Each failed read is logged at warn with its attempt and error and tried again after a wait that doubles from 1 second up to 8 seconds, for 30 seconds in all: attempts at 0, 1, 3, 7, 15, 23 and 30 seconds.
+A store still unreadable after the 30 seconds is `install-store-unreadable`, naming the bound, the attempts and the last error.
+The bound fits the chart's startup budget with the screen on, at least 180 seconds: the 30-second wait plus the installer's 120-second deadline is 150 seconds, which leaves 30 seconds for the rest of the server's boot.
+The replica's own report is written after the boot install and admission, so after the wait, and a store that became readable during it takes the first report too.
+
+A boot that cannot install the desired set does not stop: it is the explicit state `install-failed`, logged at error with the failed digest and each rule and sentence, and the replica serves the bundled packages alone.
+The rules are the installer's own, plus `install-timeout`, `install-report-missing`, `install-report-mismatch`, `install-store-unreadable`, the stored set's reader's (`set-digest` and the set rules) and `install-directory-refused` for an installed set whose lock admission refuses as a whole.
+No boot retries; the next boot, or a revert from the screen, does.
+
+Each replica writes a row to the store's `provider_replicas` at boot and every 60 seconds: its host name, the set version and digest it serves, `serving` or `install-failed` with the failure as JSON (`failedDigest`, `refusals` and `serving: "bundled"`), when it booted and when it was last seen.
+A boot prunes the rows not seen for 24 hours.
+A server that shuts down gracefully stops its timer, waits for a report still being written, and writes its row once more as `stopped`, keeping the set version and digest it ran, with no detail.
+The rollout view still lists a stopped row and never counts it: a restart is required only while a replica seen in the last ten minutes, and not stopped, runs another digest than the desired one, and the restart cost counts the same replicas.
+A replica killed without its shutdown (a lost node, `SIGKILL`, an out-of-memory kill) leaves its last row as it was, so it counts as running, and keeps "restart required" on, until it is ten minutes unseen.
+
+The child's heap is bounded at 256 MiB and its run at 120 seconds, killed with its process group past that, each more than twice the peak measured over the 38 installable packages of catalog 1.1.0.
+A server that stops while the installer runs kills its process group too.
+Measured on 2026-12-15 under Node.js 24.24 with the built module against the public registry, a bundled directory holding no package, three runs of each set under `HEAVY_RUN_MEMORY_MAX=1G heavy /usr/bin/time -v`, the heap sampled every 5 ms with `v8.getHeapStatistics()`:
+
+| Packages | Heap used, peak (MiB) | Heap committed, peak (MiB) | Wall time (s) | Peak resident memory (MiB) |
+| --- | --- | --- | --- | --- |
+| 10 | 43.4, 61.8, 29.8 | 68.9, 92.0, 73.7 | 4.06, 3.87, 4.14 | 184, 193, 175 |
+| 38 | 75.4, 70.8, 76.4 | 105.2, 104.9, 105.4 | 33.04, 17.20, 14.52 | 248, 248, 251 |
+
+The heap bound covers the installer process alone; its child admission is a process of its own.
+
+The admin screen's routes are listed in [API_DOCS.md](API_DOCS.md); off mode answers each with 409 and the reason the screen is read-only: `install-governance`, `install-local-storage` or `install-switch-off`.
+The screen is the admin dashboard's Provider packages page: in off mode it names that reason and renders no install control; in store mode it shows the verified catalog to plan from, each plan's trial, claims, restart cost and removal warning before it is applied, the rollout per replica, polled every 30 seconds while the page is visible, and the set's history to revert from.
+The catalog route runs the installer's `catalog` command as a child, as the boot runs `install`, and keeps a verified read for five minutes per replica; concurrent readers share one run.
+Its report pins the catalog by version, sequence and integrity, and each row says whether this Studio could install it, with the installer's reasons where not.
+
+A plan takes the desired set, changes one package, sorts it by name and pins it to the newest verified catalog, removals and reverts too.
+A version below the desired one needs `confirmDowngrade`, and the plan marks that package `downgrade`.
+The plans route then tries the set with `install --trial` in a child, in a scratch directory of the replica's own directory that is removed afterwards, with `--grants` when a grants file is set.
+The trial's report states each passed package's lock digest and its verified manifest, so the route answers, for each ungranted engine, the claims its grant row would loosen, read as boot reads an operator grant, each with the package's value and the restrictive value Studio holds it at until then, and the grant row the operator would add, read as data by the SDK's manifest validator and never run.
+A trial that ran to its end, passed or refused, is stored as a plan for 15 minutes; one that did not is answered and not stored.
+
+The request waits for the trial: measured above at about 4 to 8 seconds for ten packages and up to 33 seconds for 38, within the child's 120 second deadline.
+When the replica's catalog read is older than five minutes, the request first reads the catalog in a child of the same deadline, so a proxy in front of Studio must allow a request of up to four minutes.
+One trial runs at a time per replica, and a second while it runs is answered 409 `trial-running`.
+The trial's child adds its own memory beside the server, at most the peak resident memory measured above.
+The catalog and plans routes answer 500 `installer-incomplete` before running a child when the installer or its admission module is gone since boot.
+A trial that left no report is answered 502 `trial-no-report` with the installer's last 20 stderr lines, server paths named as the screen names them, and logged at error.
+A client that stops waiting ends a running trial: the server aborts the request's signal when its client disconnects, measured on the standalone server, and the trial's child is killed with its process group, answered 409 `trial-cancelled` and not stored.
+A trial that had already ended has stored its plan, which expires unapplied; the screen aborts only while the server has not answered, so a plan the server answered is shown.
+
+Applying a plan writes the next set version only when the desired version is still the plan's base, so two admins never overwrite each other; a removal is applied only by `DELETE` with its plan.
+Studio never restarts itself: the plan answers what the restart costs here, from facts the process holds.
+Those are where `JWT_SECRET` and `ADMIN_PASSWORD` came from, `LIBREDB_DATA_PERSISTENCE` (`persistent`, `ephemeral`, or unset, shown as undeclared), OpenShift sign-in, the storage provider, a local agent ledger, the replicas seen in the last ten minutes and not stopped, the trial's install time, and the boot heap the added packages take against the container's limit from cgroup `memory.max`, shown as unknown where it cannot be read.
+A removal plan also names the stored and seeded connections of the package's engines, by owner, id and name.
+Each plan and each apply is a `provider_set` audit event naming its subject, never a report, a manifest or a connection.
+
+### From an artifact you have
+
+1. Put the package's built artifact in the operator's providers directory as `<name>/<version>/`, with its `package.json` and its manifest, `libredb-provider.json`, at its root.
+2. Write the lock: `npx @libredb/studio providers lock --dir <absolute directory>`, adding `--grants <absolute file>` for the claims you grant.
+3. Set `LIBREDB_PROVIDERS_DIR` to the directory and restart the server.
+4. Read the boot log: each package is logged as admitted, with its engine ids, or refused, with its code and rule.
+
+Write the lock again after any change in the directory; a package changed after its lock is refused at the next boot.
+A package cannot replace an engine or a package name the bundled directory serves.
+
+## Repository commands
+
+- `bun run providers:pack` packs the provider package directories it is given into artifacts ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-pack-step-providerspack)).
+- `bun run providers:lock -- --dir <absolute directory>` writes a lock, the same bytes as the shipped command.
+- `bun run providers:install -- --set <absolute file> --out <absolute directory>` installs a provider set, as the shipped command does.
+- `bun run providers:catalog -- --report <absolute file>` writes the catalog report, as the shipped command does.
+- `bun run providers:key -- --dir <absolute artifact directory>` prints a package's grant keys.

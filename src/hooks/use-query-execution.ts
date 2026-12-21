@@ -17,16 +17,23 @@ import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/s
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { shouldRefreshSchema } from "@/lib/query-generators";
 import { ApiErrorCode } from "@/lib/api/error-codes";
+import { ASK_AS_RESULT, isConfirmationOutcome, isRunConfirmationResult } from "@/lib/api/run-confirmation-result";
 import { logger } from "@/lib/logger";
+import {
+  CONFIRMATION_REFUSED_TITLE,
+  confirmationRefusal,
+  type RaisedOn,
+  raisedOn,
+} from "@/lib/confirmation-connection";
 import { newLocalId } from "@/lib/ids";
 import { appendResultPage } from "@/lib/results/append-page";
-import { getExplainStrategy, type ExplainStrategy } from "@/lib/explain";
-import type { ExplainFormat } from "@/lib/db/types";
+import { keepJsonTexts } from "@/lib/results/json-texts";
+import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
 import { servedEngine } from "@/lib/catalog/client-catalog";
-import { executionUiOf } from "@/lib/catalog/editor-facts";
+import { executionUiOf, planOfferOf } from "@/lib/catalog/editor-facts";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { buildConnectionPayload } from "./use-connection-payload";
 import { transactionGone } from "./use-transaction-control";
@@ -36,7 +43,6 @@ export interface QueryExecutionOptions {
   catalog?: string;
   limit?: number;
   offset?: number;
-  unlimited?: boolean;
   skipSafety?: boolean;
   /**
    * Values for the statement's positional placeholders, bound by the driver
@@ -51,20 +57,20 @@ export interface QueryExecutionOptions {
    * there (#1396), where the toast fades and the results panel sits under the dialog.
    *
    * Not called for a run that did not fail, nor for one that did not fail AT ALL: a run handed to
-   * the safety dialog (which runs it on Proceed, through `forceExecuteQuery`), a cancel, or a run a
+   * the safety dialog (which runs it on Proceed, through `proceedSafetyCheck`), a cancel, or a run a
    * newer one superseded. Those resolve `false` with no message, and a caller that keeps a dialog
-   * open on a failure must tell them apart by that: the import dialog closes for them, so the
-   * statement the safety dialog runs is never offered a second time.
+   * open on a failure must tell them apart by that: the Import and Test Data dialogs close for them
+   * (#1396, #3316), so the statement the safety dialog runs is never offered a second time.
    */
   onFailure?: (message: string) => void;
   /**
-   * The confirmation token the server issued for this statement in a 428 answer, sent as the run's
-   * `confirmation` in place of `"ask"`. Set by
-   * `forceExecuteQuery` when the safety dialog it answers was opened by the server's 428.
+   * The confirmation token the server issued for this statement in its confirmation result, sent as the run's
+   * `confirmation` in place of the ask. Set by
+   * `forceExecuteQuery`, from Proceed, when the safety dialog it answers was opened by the server's ask.
    */
   confirmationToken?: string;
   /**
-   * What the person typed in the safety dialog (FND-5 slice 6c). Sent beside the token where the server's 428 asks for
+   * What the person typed in the safety dialog (FND-5 slice 6c). Sent beside the token where the server's ask asks for
    * a typed value, so the run is confirmed without a second dialog. Set by `forceExecuteQuery` from Proceed; never
    * kept after the run.
    */
@@ -132,8 +138,8 @@ async function rollbackConfirmed(request: Promise<Response>): Promise<boolean> {
  * Aborting the request only stops this tab waiting: the statement is the engine's, and only
  * `POST /api/db/cancel` answering `cancelled: true` says the engine stopped it. Every other
  * outcome (`cancelled: false`, a refusal such as "not supported for this database type", a
- * route that cannot be reached) used to show "Query Cancelled" too, while CockroachDB,
- * Materialize, RisingWave, ClickHouse and SQLite kept running the statement. `false` also
+ * route that cannot be reached) used to show "Query Cancelled" too, while five shipped
+ * engines kept running the statement. `false` also
  * covers a statement that ended just before the cancel reached it, which the server cannot
  * tell apart, so the wording admits both.
  */
@@ -199,53 +205,26 @@ const SANDBOX_NOT_ROLLED_BACK = {
  * "not loaded yet", not "unsupported" — blaming the database type there would be
  * misleading.
  *
- * `strategyReason` is the strategy's own sentence for a statement it declines (`declineReason`), and it comes
- * first: a strategy that declines a SELECT-shaped statement knows why, where the two sentences after it would call
- * that statement not a SELECT, or not one statement (CL-CORE-1).
+ * `planned` is whether the connection answers an explain format and its engine's entry states how its plan is asked.
+ * `declineReason` is the engine's own sentence for a statement its plan builder declines, which the server answers with
+ * `PLAN_DECLINED`, and it comes first: an engine that declines a SELECT-shaped statement knows why, where the two
+ * sentences after it would call that statement not a SELECT, or not one statement (CL-CORE-1).
  */
 function explainRefusal(
   metadata: ProviderMetadata | null,
-  hasStrategy: boolean,
+  planned: boolean,
   oneStatement: boolean,
-  strategyReason: string | null,
+  declineReason: string | null,
 ) {
   if (!metadata) {
     return { title: "Not Ready", description: "Connection metadata is still loading. Try again in a moment." };
   }
-  if (hasStrategy && metadata.capabilities.supportsExplain) {
-    if (strategyReason !== null) return { title: "Not Supported", description: strategyReason };
+  if (planned && metadata.capabilities.supportsExplain) {
+    if (declineReason !== null) return { title: "Not Supported", description: declineReason };
     if (!oneStatement) return { title: "Not Supported", description: "Only a single statement can be explained." };
     return { title: "Not Supported", description: "Only SELECT statements can be explained." };
   }
   return { title: "Not Supported", description: "EXPLAIN is not available for this database type." };
-}
-
-/**
- * Which strategy reads a plan the server just answered.
- *
- * The EXPLAIN statement is built on the server now (#574), so the response names
- * the format that really produced the plan and that naming wins: on the MySQL wire
- * family the provider only learns which form its server accepts once connected
- * (measured 2026-09-06: `EXPLAIN FORMAT=JSON SELECT 1` is errno 1105 on TiDB v8.5.1
- * and Apache Doris 4.1.3, errno 1064 on StarRocks 3.3.22 and SingleStore, while a
- * plain `EXPLAIN SELECT 1` is accepted on every one of them), and provider-meta
- * answers this hook without connecting at all (#457).
- *
- * The static strategy stays as the fallback for the two cases where the response
- * says nothing usable: an older server that names no format, and a format this build
- * does not register.
- */
-function planStrategy(payload: unknown, fallback: ExplainStrategy): ExplainStrategy {
-  const named =
-    typeof payload === "object" && payload !== null
-      ? (payload as { explainFormat?: unknown }).explainFormat
-      : undefined;
-  if (typeof named !== "string") return fallback;
-  // `getExplainStrategy` indexes an object literal, so an inherited key such as
-  // "constructor" resolves to a value that is truthy and is not a strategy. Every
-  // registered strategy names itself, so that identity is the guard.
-  const namedStrategy = getExplainStrategy(named as ExplainFormat);
-  return namedStrategy?.format === named ? namedStrategy : fallback;
 }
 
 /**
@@ -385,14 +364,17 @@ export function useQueryExecution({
 
   /**
    * The statement the safety dialog shows, and what the person types before it runs: the local verdict's ask, the
-   * server's, or `undefined` where the dialog reads the ask itself.
+   * server's, or `undefined` where the dialog reads the ask itself. `raisedOn` is the connection it was raised on (null
+   * where none was open), so Proceed (`proceedSafetyCheck`) runs it on no other: the connection manager can open
+   * another one while the dialog is open.
    */
   const [safetyCheck, showSafetyCheck] = useState<{
     readonly query: string;
     readonly typedConfirmation: TypedConfirmation | null | undefined;
+    readonly raisedOn: RaisedOn | null;
   } | null>(null);
   /**
-   * The server's confirmation token for the statement the safety dialog shows, when the server opened it (a 428 for a
+   * The server's confirmation token for the statement the safety dialog shows, when the server opened it (an ask for a
    * statement the local gate let through), so Proceed sends that token. Cleared whenever the dialog's statement
    * changes or the dialog closes, so a token never outlives the dialog it was issued for.
    */
@@ -400,13 +382,20 @@ export function useQueryExecution({
   /**
    * A run that met the server's typed ask and waits on the safety dialog for what the person types (FND-5 slice 6c).
    * `settle` hands the run the typed value, or `undefined` where the dialog closed or the run was aborted. Proceed of
-   * that statement settles it with the value (`forceExecuteQuery`), any change of the dialog's statement and its
-   * closing settle it with nothing, and so does the run's own abort. It holds no typed value.
+   * that statement settles it with the value (`proceedSafetyCheck`); a Proceed after the editor moved to another
+   * connection, any change of the dialog's statement and its closing settle it with nothing, and so does the run's own
+   * abort. It holds no typed value.
    */
   const typedWaitRef = useRef<{ query: string; settle: (typed: string | undefined) => void } | null>(null);
   /** Shows `check` in the safety dialog, or closes it, ending any run that waited on what it showed before. */
   const openSafetyCheck = useCallback(
-    (check: { query: string; typedConfirmation: TypedConfirmation | null | undefined } | null) => {
+    (
+      check: {
+        query: string;
+        typedConfirmation: TypedConfirmation | null | undefined;
+        raisedOn: RaisedOn | null;
+      } | null,
+    ) => {
       serverConfirmationRef.current = null;
       const wait = typedWaitRef.current;
       typedWaitRef.current = null;
@@ -415,21 +404,26 @@ export function useQueryExecution({
     },
     [],
   );
+  /** Raises the dialog for `query` on the connection open now (null with none), or closes it with null. */
   const setSafetyCheckQuery = useCallback(
-    (query: string | null) => openSafetyCheck(query === null ? null : { query, typedConfirmation: undefined }),
-    [openSafetyCheck],
+    (query: string | null) =>
+      openSafetyCheck(
+        query === null
+          ? null
+          : {
+              query,
+              typedConfirmation: undefined,
+              raisedOn: activeConnection === null ? null : raisedOn(activeConnection),
+            },
+      ),
+    [openSafetyCheck, activeConnection],
   );
-  const [unlimitedWarningOpen, setUnlimitedWarningOpen] = useState(false);
-  const [pendingUnlimitedQuery, setPendingUnlimitedQuery] = useState<{
-    query: string;
-    tabId: string;
-  } | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
   const [bottomPanelMode, setBottomPanelMode] = useState<BottomPanelMode>("results");
 
   // Capability honesty: if the active provider has no explainFormat (e.g. the
   // user switched connections), never leave the panel stuck on a hidden tab.
-  // Keyed on explainFormat to match the BottomPanel tab filter and getExplainStrategy.
+  // Keyed on explainFormat to match the BottomPanel tab filter and the Explain gate below.
   // Adjusted during render rather than in an effect: React re-runs this hook
   // immediately and discards the render, so the panel never commits a frame
   // showing the explain body with the explain tab already filtered out of the
@@ -552,8 +546,9 @@ export function useQueryExecution({
       //
       // And skipped for an engine whose confirmation reader is its package's (`confirmationReadByServer`): that reader
       // runs on the server only, so this editor's copy of the row cannot tell what the statement runs and would ask
-      // about every one. The run below carries `confirmation: "ask"`, and the server's answer is the verdict: its 428
-      // opens the safety dialog (typed or not) and its 400 `STATEMENT_REFUSED` is shown as a refused statement.
+      // about every one. The run below asks the server (`ASK_AS_RESULT`), and the server's answer is the verdict: its
+      // confirmation result opens the safety dialog (typed or not) and its 400 `STATEMENT_REFUSED` is shown as a refused
+      // statement.
       const skipSafety = executionOptions?.skipSafety ?? false;
       if (
         !skipSafety &&
@@ -567,21 +562,17 @@ export function useQueryExecution({
       ) {
         // The dialog asks what the server's verdict asks, read with this editor's copy of the connection's environment
         // (FND-5 slice 6c), so a write on a production connection costs one dialog. Where the copy disagrees with the
-        // server, the server's 428 rules: it is answered inside the run below.
+        // server, the server's ask rules: it is answered inside the run below.
         openSafetyCheck({
           query: queryToExecute,
-          typedConfirmation: typedConfirmationFor(
-            queryToExecute,
-            engine,
-            activeConnection.name,
-            activeConnection.environment,
-          ),
+          typedConfirmation: typedConfirmationFor(activeConnection.name, activeConnection.environment),
+          raisedOn: raisedOn(activeConnection),
         });
         return false;
       }
 
       // Options extraction
-      const { limit = DEFAULT_QUERY_LIMIT, offset = 0, unlimited = false, params } = executionOptions || {};
+      const { limit = DEFAULT_QUERY_LIMIT, offset = 0, params } = executionOptions || {};
 
       // isLoadingMore flag
       const isLoadMore = offset > 0;
@@ -603,30 +594,34 @@ export function useQueryExecution({
       );
       setBottomPanelMode(isExplain ? "explain" : "results");
 
-      const explainStrategy = getExplainStrategy(metadata?.capabilities.explainFormat);
+      // How the engine's plan is asked, as its catalog entry states it, for a connection that answers an explain format;
+      // null where either says no plan is offered.
+      const planOffer = metadata?.capabilities.explainFormat === undefined ? null : planOfferOf(engine);
 
       // An explain run skips the dangerous-query gate above, so it may only ever
       // ask for a plan of a statement the dialect really explains, whether the
-      // provider denies EXPLAIN outright, ships no strategy, or the statement is not
+      // provider denies EXPLAIN outright, offers no plan, or the statement is not
       // a SELECT. Sending it anyway would ask the server to execute e.g. an UPDATE
       // unguarded (#201).
       //
-      // The refusal stays here even though the statement itself is now built on the
-      // server (#574): a statement nothing can explain must not become a request at
-      // all, so the user gets this toast rather than a 400.
+      // The statement is built on the server (#574), which declines what only the engine's builder knows it cannot
+      // explain (`PLAN_DECLINED`, answered below). The neutral checks stay here, so a statement no engine explains never
+      // becomes a request at all: one statement, and for a plan built of the engine's own language a text that leads
+      // with SELECT or WITH under the grammar the entry serves, the server's own pre-screen. A plan asked by request is
+      // the engine's to plan, whatever the statement, so the text is sent as written.
       //
       // And only of ONE statement. An EXPLAIN prefixes one, so `EXPLAIN SELECT 1; INSERT
-      // ...` explains the SELECT and then RUNS the INSERT: measured on Materialize 26.44.1,
-      // AlloyDB Omni 17.9 and Cloudberry 2.1.0, a RUN of that text applied the INSERT twice
+      // ...` explains the SELECT and then RUNS the INSERT: measured on three wire-compatible
+      // servers, a RUN of that text applied the INSERT twice
       // through its background plan request (#1311). Read under the grammar the engine's entry
       // serves, the same reading that sends a run to `/api/db/multi-query` below, and the
       // same count `POST /api/db/query` refuses an explain by. A fragment of comments only
       // is not counted: `SELECT 1; -- note` is one statement to explain, though the run
       // route below still splits it in two. A text with a run the grammar cannot close
       // is not one statement either: the splitter finds no boundary in it, yet
-      // `SELECT E'\''; INSERT ...` is two statements to PostgreSQL. Nor is a text whose
-      // line comment holds a lone carriage return, which ends the comment on PostgreSQL
-      // and not on CockroachDB, so the code after it is a second statement to one. A text read with no grammar (an engine
+      // `SELECT E'\''; INSERT ...` is two statements to an engine with escape strings. Nor is a text whose
+      // line comment holds a lone carriage return, which ends the comment on one engine
+      // and not on a wire-compatible one, so the code after it is a second statement to one. A text read with no grammar (an engine
       // whose entry serves none, its grammar reviewed by no register row) is not counted as one statement, so it is
       // never explained and asks no plan beside its run.
       // An engine whose text Studio reads as not SQL enforces one statement in its own parser, where the SQL counter would
@@ -639,32 +634,25 @@ export function useQueryExecution({
             !hasUnterminatedSpan(queryToExecute, sqlText.grammar) &&
             !hasLoneCarriageReturnInLineComment(queryToExecute, sqlText.grammar)));
       const explainSupported = !metadata || metadata.capabilities.supportsExplain;
-      const explainAccepted =
-        isExplain &&
-        explainSupported &&
-        oneStatement &&
+      const planAsked =
+        planOffer !== null &&
         sqlText !== null &&
-        (explainStrategy?.buildSql(queryToExecute, "analyze", sqlText.grammar) ?? null) !== null;
-      if (isExplain && !explainAccepted) {
-        // The strategy reads the statement under the grammar the entry composes, the one the server's record holds; a
-        // text read with no grammar has no reason of the strategy's.
-        const strategyReason =
-          sqlText === null
-            ? null
-            : (explainStrategy?.declineReason?.(queryToExecute, "analyze", sqlText.grammar) ?? null);
-        toast({
-          ...explainRefusal(metadata, Boolean(explainStrategy), oneStatement, strategyReason),
-          variant: "destructive",
-        });
-        // The Explain tab was brought forward above, so a plan still on the tab would read as this statement's: it
-        // belongs to the statement before (GAP-CL-4). So does a plan a run still in flight asked for, which the new
-        // plan generation keeps off the tab.
+        (planOffer.asked === "request" || classifySelectPrefix(queryToExecute, sqlText.grammar) !== null);
+      const explainAccepted = isExplain && explainSupported && oneStatement && planAsked;
+
+      /**
+       * Ends a declined Explain: the Explain tab was brought forward above, so a plan still on the tab would read as this
+       * statement's, when it belongs to the statement before (GAP-CL-4). So does a plan a run still in flight asked for,
+       * which the new plan generation keeps off the tab. `commit` writes the tab.
+       */
+      const declineExplain = (commit: (update: (tab: QueryTab) => QueryTab) => void) => {
         planGenerationRef.current.set(targetTabId, (planGenerationRef.current.get(targetTabId) ?? 0) + 1);
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.id === targetTabId ? { ...t, isExecuting: false, isLoadingMore: false, explainPlan: undefined } : t,
-          ),
-        );
+        commit((t) => ({ ...t, isExecuting: false, isLoadingMore: false, explainPlan: undefined }));
+      };
+
+      if (isExplain && !explainAccepted) {
+        toast({ ...explainRefusal(metadata, planOffer !== null, oneStatement, null), variant: "destructive" });
+        declineExplain((update) => setTabs((prev) => prev.map((t) => (t.id === targetTabId ? update(t) : t))));
         return false;
       }
 
@@ -679,25 +667,17 @@ export function useQueryExecution({
       const abortController = new AbortController();
       const queryId = `q-${Date.now()}-${newLocalId()}`;
 
-      // Whether this run also asks for a plan in the background (SELECT only, one
-      // statement only). Asked of the STATIC strategy, which is all this side has before
-      // a response: whether a statement is explainable at all is a question about the
-      // statement, and every strategy answers it the same way. The statement the engine
-      // sees is built on the server (#574).
+      // Whether this run also asks for a plan in the background: one statement only, the
+      // plan asked as an Explain asks it (`planAsked`), and only where the entry states its
+      // plan asked beside every run. The statement the engine sees is built on the server
+      // (#574), and a plan request the server declines is dropped as every failed one is.
       //
       // The plan request gets an id of its own so Cancel can reach it on the server:
-      // without one, measured on PostgreSQL 18.6, Cancel left the plan statement
+      // without one, measured on one shipped engine, Cancel left the plan statement
       // `active` after the run's own backend went idle (#1311). Its own rather than the
       // run's, because a provider tracks one statement per id.
-      // A strategy that declares backgroundPlan: false is never asked beside a run: its engine bills the plan.
-      const sendsPlan =
-        !isExplain &&
-        !isLoadMore &&
-        oneStatement &&
-        sqlText !== null &&
-        explainStrategy !== null &&
-        explainStrategy.backgroundPlan !== false &&
-        explainStrategy.buildSql(queryToExecute, "estimate", sqlText.grammar) !== null;
+      // An entry that states no background plan is never asked beside a run: its engine bills the plan.
+      const sendsPlan = !isExplain && !isLoadMore && oneStatement && planAsked && planOffer.background;
       const planQueryId = sendsPlan ? `${queryId}-plan` : undefined;
       const run = { controller: abortController, queryId, planQueryId, serverCancellable: false, sent: false };
       runsRef.current.set(targetTabId, run);
@@ -770,7 +750,7 @@ export function useQueryExecution({
           function onAbort() {
             openSafetyCheck(null);
           }
-          openSafetyCheck({ query: queryToExecute, typedConfirmation });
+          openSafetyCheck({ query: queryToExecute, typedConfirmation, raisedOn: raisedOn(activeConnection) });
           if (signal.aborted) {
             openSafetyCheck(null);
             wait.settle(undefined);
@@ -796,12 +776,12 @@ export function useQueryExecution({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             // SANDBOX is about to promise a rollback, so a server that never reports whether
-            // a transaction is open is refused at BEGIN (Databend, StarRocks, Doris).
+            // a transaction is open is refused at BEGIN (three shipped engines report none).
             body: JSON.stringify({ ...runPayload, action: "begin", requireReportedState: true }),
           });
           // No transaction, no SANDBOX run. This used to log and carry on, so the statement
-          // ran unprotected and the toast still said it had been rolled back: measured on
-          // RisingWave 3.1.0, whose BEGIN opens nothing, an INSERT and a DELETE stayed applied
+          // ran unprotected and the toast still said it had been rolled back: measured on a
+          // wire-compatible server whose BEGIN opens nothing, an INSERT and a DELETE stayed applied
           // (the DELETE without the confirmation dialog, which SANDBOX skips because it
           // promises a rollback).
           if (!beginRes.ok) {
@@ -854,10 +834,11 @@ export function useQueryExecution({
         // The two routes that hand the provider the run's queryId: one statement, and a script,
         // whose route binds it to each unit in turn.
         run.serverCancellable = queryEndpoint !== "/api/db/transaction";
-        // The run's `confirmation`: every run that is not an explain
-        // asks the server, which answers 428 with a token where its gate asks about the statement; a token the server
-        // issued for this statement confirms it. An explain is not classified, so it carries none.
-        const sendRun = (confirmation: "ask" | { token: string; typed?: string } | undefined) =>
+        // The run's `confirmation`: every run that is not an explain asks the server (`ASK_AS_RESULT`), which answers
+        // 200 with a confirmation result carrying a token where its gate asks about the statement, never a 4xx that the
+        // browser would log as a console error; a token the server issued for this statement confirms it. An explain is
+        // not classified, so it carries none.
+        const sendRun = (confirmation: typeof ASK_AS_RESULT | { token: string; typed?: string } | undefined) =>
           appFetch(queryEndpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -868,13 +849,13 @@ export function useQueryExecution({
               // without values must stay a request without a `params` key (#290).
               ...(params && { params }),
               ...(useTransaction
-                ? { action: "query", sql: queryToExecute, options: { limit, offset, unlimited } }
+                ? { action: "query", sql: queryToExecute, options: { limit, offset } }
                 : {
                     // The user's own statement, always: an explain run asks for a
                     // plan of it with `explain`, and the connected provider builds
                     // the EXPLAIN on the server (#574).
                     sql: queryToExecute,
-                    options: isExplain ? {} : { limit, offset, unlimited },
+                    options: isExplain ? {} : { limit, offset },
                     ...(isExplain && { explain: { mode: "analyze" } }),
                     queryId,
                   }),
@@ -882,9 +863,9 @@ export function useQueryExecution({
             }),
             signal: abortController.signal,
           });
-        const confirmationToken = executionOptions?.confirmationToken;
+        const issued = executionOptions?.confirmationToken;
         const mainQueryPromise = sendRun(
-          isExplain ? undefined : confirmationToken === undefined ? "ask" : { token: confirmationToken },
+          isExplain ? undefined : issued === undefined ? ASK_AS_RESULT : { token: issued },
         );
 
         // Run EXPLAIN in background for non-explain queries (one SELECT only, see
@@ -930,8 +911,11 @@ export function useQueryExecution({
         }
 
         let response = await mainQueryPromise;
+        // A 2xx answer's body, read once: the run's own answer, or the server's confirmation result.
+        let answered = response.ok ? await response.json() : undefined;
 
-        // THE SERVER ASKS (428): its gate asks about a statement this run did not confirm with a token.
+        // THE SERVER ASKS: its gate asks about a statement this run did not confirm with a token, answered as a 200
+        // confirmation result to the ask.
         //
         // Where it asks for a typed value (a production connection's name, or a row's own ask; FND-5 slice 6c), the run
         // is sent once more with the token and what the person typed: the value Proceed handed this run, or else the
@@ -946,33 +930,39 @@ export function useQueryExecution({
         // left it to the server because the engine's reader is its package's, the safety dialog opens for it, and its
         // Proceed sends the token.
         //
-        // A 428 to a request that carried a token, or a second 428, is a failure below.
-        if (response.status === 428 && confirmationToken === undefined) {
-          const asked = await response.clone().json();
-          const token: unknown = asked?.confirmation?.token;
-          if (asked?.code === ApiErrorCode.CONFIRMATION_REQUIRED && typeof token === "string") {
-            const typedAsk: unknown = asked.confirmation.typedConfirmation;
-            if (typeof typedAsk === "object" && typedAsk !== null) {
-              const typed =
-                executionOptions?.typedConfirmation ?? (await awaitTypedConfirmation(typedAsk as TypedConfirmation));
-              if (abortController.signal.aborted) {
-                throw new DOMException("The run was stopped while it waited for its typed confirmation.", "AbortError");
-              }
-              if (typed === undefined) {
-                if (isPlaygroundRun) await rollBackSandboxRun();
-                commitToTab((t) => ({ ...t, isExecuting: false, isLoadingMore: false }));
-                return false;
-              }
-              response = await sendRun({ token, typed });
-            } else if (skipSafety || isLoadMore || playgroundMode) {
-              response = await sendRun({ token });
-            } else {
+        // An ask to a request that carried a token (a 428, or a confirmation result) is a failure below.
+        if (isRunConfirmationResult(answered) && issued === undefined) {
+          const { token, typedConfirmation: typedAsk } = answered.confirmation;
+          if (typedAsk !== null) {
+            const typed = executionOptions?.typedConfirmation ?? (await awaitTypedConfirmation(typedAsk));
+            if (abortController.signal.aborted) {
+              throw new DOMException("The run was stopped while it waited for its typed confirmation.", "AbortError");
+            }
+            if (typed === undefined) {
+              if (isPlaygroundRun) await rollBackSandboxRun();
               commitToTab((t) => ({ ...t, isExecuting: false, isLoadingMore: false }));
-              openSafetyCheck({ query: queryToExecute, typedConfirmation: null });
-              serverConfirmationRef.current = { query: queryToExecute, token };
               return false;
             }
+            response = await sendRun({ token, typed });
+          } else if (skipSafety || isLoadMore || playgroundMode) {
+            response = await sendRun({ token });
+          } else {
+            commitToTab((t) => ({ ...t, isExecuting: false, isLoadingMore: false }));
+            openSafetyCheck({ query: queryToExecute, typedConfirmation: null, raisedOn: raisedOn(activeConnection) });
+            serverConfirmationRef.current = { query: queryToExecute, token };
+            return false;
           }
+          answered = response.ok ? await response.json() : undefined;
+        }
+        // The server answers a confirmation result only to the ask, so one here answers a run that sent its token, or
+        // carries no token to send back: the statement did not run, and the run ends as a failure with the server's
+        // sentence.
+        if (isConfirmationOutcome(answered)) {
+          throw new Error(
+            typeof answered.message === "string"
+              ? answered.message
+              : "The server asked for a confirmation it gave no token for.",
+          );
         }
 
         const endTime = Date.now();
@@ -989,6 +979,17 @@ export function useQueryExecution({
           const errorMessage =
             retryAfter !== null ? `Too many requests. Try again in ${retryAfter}s.` : error.error || "Query failed";
 
+          // The server's plan builder declined the Explain's statement before anything reached the engine, with the
+          // engine's own sentence where it has one: shown as this editor shows its own decline, and no history entry.
+          // A newer run on the tab owns its plan, so only a run that still owns the tab clears it.
+          if (isExplain && errorCode === ApiErrorCode.PLAN_DECLINED) {
+            toast({
+              ...explainRefusal(metadata, true, true, typeof error.reason === "string" ? error.reason : null),
+              variant: "destructive",
+            });
+            if (!isSuperseded()) declineExplain(commitToTab);
+            return false;
+          }
           // The server's run gate refused the statement with its engine's reader's sentence before anything reached the
           // engine (an engine whose reader is its package's), so it is shown as this editor shows its own refusal and
           // enters no history. A SANDBOX run had opened its transaction, which is rolled back.
@@ -1025,7 +1026,7 @@ export function useQueryExecution({
           throw new Error(errorMessage);
         }
 
-        const resultData = await response.json();
+        const resultData: typeof answered = keepJsonTexts(answered);
 
         // Only add to history for new queries (not load more)
         if (!isLoadMore) {
@@ -1115,21 +1116,15 @@ export function useQueryExecution({
           }
         }
 
-        // Process EXPLAIN results (from background or direct)
-        let explainPlanData = null;
-        if (isExplain) {
-          if (explainStrategy) {
-            const strategy = planStrategy(resultData, explainStrategy);
-            explainPlanData = { format: strategy.format, raw: strategy.extractPlan(resultData) };
-          }
-        } else if (explainPromise && explainStrategy) {
+        // The plan the server drew (`plan`), stored on the tab as it arrived; none where the server drew none. An
+        // Explain's arrives with its response, a run's with its background plan request.
+        if (!isExplain && explainPromise) {
           // Background EXPLAIN - don't block, update async
           explainPromise
             .then(async (explainRes) => {
               if (!explainRes?.ok) return;
               const explainData = await explainRes.json();
-              const strategy = planStrategy(explainData, explainStrategy);
-              const plan = { format: strategy.format, raw: strategy.extractPlan(explainData) };
+              const plan = explainData.plan ?? undefined;
               // `commitToTab` drops the plan if a newer run owns the tab: a plan
               // describing the previous statement is worse than no plan at all. A
               // declined Explain takes no run over, so it is asked of separately.
@@ -1179,7 +1174,7 @@ export function useQueryExecution({
             currentOffset: isExplain ? t.currentOffset : resultData.rows.length,
             isExecuting: false,
             isLoadingMore: false,
-            explainPlan: planCleared() ? t.explainPlan : explainPlanData || t.explainPlan,
+            explainPlan: planCleared() || !isExplain ? t.explainPlan : (resultData.plan ?? undefined),
             // A run that landed answers the failure before it. An EXPLAIN leaves the
             // results panel alone, so it leaves that panel's error alone too. A script that
             // stopped on an error keeps the earlier statements' rows AND says it stopped (#1385).
@@ -1189,7 +1184,7 @@ export function useQueryExecution({
 
         // The server ended the transaction inside this run, so there is nothing left to roll back.
         // The OUTCOME is not known here and is not claimed: a COMMIT or an implicitly committing
-        // statement kept the work, a ROLLBACK (or a COMMIT of a failed PostgreSQL transaction)
+        // statement kept the work, a ROLLBACK (or a COMMIT of a failed transaction on an engine that aborts it)
         // discarded it, and the server reports the same idle state after either.
         const transactionEnded = useTransaction && resultData.inTransaction === false;
         if (transactionEnded && !isPlaygroundRun) {
@@ -1240,7 +1235,7 @@ export function useQueryExecution({
         // committed them anyway: then the catalog did change and the tree has to say so.
         if (!isExplain && (!isPlaygroundRun || transactionEnded) && metadata) {
           if (shouldRefreshSchema(queryToExecute, metadata.capabilities.schemaRefreshPattern)) {
-            fetchSchema(activeConnection);
+            void fetchSchema(activeConnection);
             // The tree's cache is its own and nothing else can reach it, so the same statement
             // that re-reads the inventory has to say so here too.
             onObjectsChanged?.();
@@ -1344,8 +1339,10 @@ export function useQueryExecution({
 
   // Force execute (bypass safety check): unified via skipSafety flag. `typed` is what the person typed in the dialog,
   // where it asked for a value. A dialog a waiting run opened hands that run the value, and the run goes on; one the
-  // server's typed-less 428 opened hands its token on, so the run is sent confirmed; one this editor's own gate opened
-  // asks the server, which may answer 428 with a token that `executeQuery` then sends, with `typed` where it asks for it.
+  // server's typed-less ask opened hands its token on, so the run is sent confirmed; one this editor's own gate opened
+  // asks the server, which may answer with a token that `executeQuery` then sends, with `typed` where it asks for it.
+  // It runs on the connection open now, whichever that is: the dialog's Proceed reaches it only through
+  // `proceedSafetyCheck`, which first holds the connection to the one the statement was confirmed for.
   const forceExecuteQuery = useCallback(
     (query: string, typed?: string) => {
       const wait = typedWaitRef.current;
@@ -1365,6 +1362,25 @@ export function useQueryExecution({
   );
 
   /**
+   * The safety dialog's Proceed: runs the pending statement, with what the person typed, on the connection it was
+   * confirmed for. When another connection, or none, is open by now, it runs nothing: it closes the dialog (which also
+   * ends a run waiting on the server's typed ask, with nothing, and drops the server's token) and says why.
+   */
+  const proceedSafetyCheck = useCallback(
+    (typed?: string) => {
+      if (safetyCheck === null) return;
+      const refusal = confirmationRefusal(safetyCheck.raisedOn, activeConnection);
+      if (refusal !== null) {
+        openSafetyCheck(null);
+        toast({ title: CONFIRMATION_REFUSED_TITLE, description: refusal, variant: "destructive" });
+        return;
+      }
+      forceExecuteQuery(safetyCheck.query, typed);
+    },
+    [safetyCheck, activeConnection, openSafetyCheck, toast, forceExecuteQuery],
+  );
+
+  /**
    * Run a statement an agent run handed to this editor (#329, see the "Handing the
    * answer to the editor (auto-execute)" section of `docs/AGENT.md`; reshaped by the
    * #373 review).
@@ -1380,8 +1396,8 @@ export function useQueryExecution({
    * that calls a VOLATILE function performing an `INSERT` is refused there and
    * performed here. No inspection of the text can tell those apart, so the replay is
    * no longer served by a route that lacks the boundary: it goes to
-   * `POST /api/agent/runs/[runId]/handover`, which runs it through `queryReadOnly`
-   * under `AGENT_HANDOVER_PROFILE` at the editor's default row limit and with no
+   * `POST /api/agent/runs/[runId]/handover`, which runs it on the engine's read-only
+   * statement session at the editor's default row limit and with no
    * statement timeout — the bounds the checkbox names, enforced by the database.
    *
    * The route is named as a literal rather than imported: `src/lib/agent/*` is out of
@@ -1413,7 +1429,7 @@ export function useQueryExecution({
           throw new Error(payload.error || "The hand-over could not be run");
         }
 
-        const result = payload.result;
+        const result = keepJsonTexts(payload.result);
         storage.addToHistory({
           id: newLocalId(),
           connectionId: activeConnection.id,
@@ -1571,16 +1587,6 @@ export function useQueryExecution({
     });
   }, [currentTab, executeQuery]);
 
-  // Unlimited query handler
-  const handleUnlimitedQuery = useCallback(() => {
-    if (!pendingUnlimitedQuery) return;
-
-    executeQuery(pendingUnlimitedQuery.query, pendingUnlimitedQuery.tabId, false, { unlimited: true });
-
-    setUnlimitedWarningOpen(false);
-    setPendingUnlimitedQuery(null);
-  }, [pendingUnlimitedQuery, executeQuery]);
-
   // Listen for execute-query custom events (from command palette etc.)
   useEffect(() => {
     const handleExecuteQueryEvent = (e: Event) => {
@@ -1596,17 +1602,13 @@ export function useQueryExecution({
   return {
     executeQuery,
     forceExecuteQuery,
+    proceedSafetyCheck,
     executeHandedOverStatement,
     cancelQuery,
     handleLoadMore,
-    handleUnlimitedQuery,
     safetyCheckQuery: safetyCheck?.query ?? null,
     safetyCheckTypedConfirmation: safetyCheck?.typedConfirmation,
     setSafetyCheckQuery,
-    unlimitedWarningOpen,
-    setUnlimitedWarningOpen,
-    pendingUnlimitedQuery,
-    setPendingUnlimitedQuery,
     historyKey,
     bottomPanelMode,
     setBottomPanelMode,

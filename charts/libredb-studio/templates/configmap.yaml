@@ -13,7 +13,10 @@ data:
   # the runtime injects (a pod name, a container id) can never reach the server.
   HOSTNAME: {{ .Values.config.bindAddress | quote }}
   NEXT_TELEMETRY_DISABLED: "1"
-  NODE_OPTIONS: "--max-old-space-size=384"
+  {{- /* V8's old space from the one explicit value, set beside resources.limits.memory from docs/HELM_CHART.md,
+         "15. Heap limit"; the young generation is capped at 8 MB semi-spaces, which V8 otherwise grows to 64 MB or
+         more at start-up and after bursts of requests and keeps resident (#3532). */}}
+  NODE_OPTIONS: "--max-old-space-size={{ .Values.maxOldSpaceSizeMiB }} --max-semi-space-size=8"
   NEXT_PUBLIC_AUTH_PROVIDER: {{ .Values.authProvider | quote }}
   LOG_LEVEL: {{ .Values.config.logLevel | quote }}
   {{- if .Values.config.authBootstrap }}
@@ -61,6 +64,9 @@ data:
   {{- if .Values.config.oidcIssuer }}
   OIDC_ISSUER: {{ .Values.config.oidcIssuer | quote }}
   {{- end }}
+  {{- if .Values.config.oidcPublicUrl }}
+  OIDC_PUBLIC_URL: {{ .Values.config.oidcPublicUrl | quote }}
+  {{- end }}
   OIDC_SCOPE: {{ .Values.config.oidcScope | quote }}
   {{- if .Values.config.oidcRoleClaim }}
   OIDC_ROLE_CLAIM: {{ .Values.config.oidcRoleClaim | quote }}
@@ -100,6 +106,9 @@ data:
   {{- else if and (include "libredb-studio.openshiftSignIn" .) (include "libredb-studio.discoveryEnabled" .) }}
   ALLOW_CUSTOM_CONNECTIONS: "false"
   {{- end }}
+  {{- if get .Values.config "aiOnUserConnections" }}
+  LIBREDB_AI_ON_USER_CONNECTIONS: "true"
+  {{- end }}
   {{- if get .Values.config "seedLiteralValues" }}
   SEED_LITERAL_VALUES: "true"
   {{- end }}
@@ -116,7 +125,5 @@ data:
   {{ $name }}: {{ $value | toString | quote }}
   {{- end }}
   {{- end }}
-  {{- with get $gov "allowedEngines" }}
-  GOVERNANCE_ALLOWED_ENGINES: {{ . | quote }}
-  {{- end }}
+  GOVERNANCE_ALLOWED_ENGINES: {{ get $gov "allowedEngines" | quote }}
   {{- end }}

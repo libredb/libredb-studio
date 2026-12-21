@@ -13,18 +13,19 @@ import {
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
-import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provider";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
-import type { QueryResult, QueryWarning } from "@/lib/types";
+import type { JsonCellText, QueryResult, QueryWarning } from "@/lib/types";
 import { openWithinBudget, queryTimeoutError } from "@/lib/api/editor-query";
+import { withoutJsonTexts } from "@/lib/api/json-texts";
 import { type EditorScript, openEditorScript } from "@/lib/api/editor-script";
 import type { OpenQueryTransactionOutcome } from "@/lib/db/types";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { admitQueryExecution } from "@/lib/query-events/admission";
-import { gateRun } from "@/lib/api/run-confirmation";
+import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import { queryEventStart } from "@/lib/query-events/build";
 import {
@@ -58,6 +59,8 @@ export interface StatementResult {
    */
   warnings?: QueryWarning[];
   columnTypes?: Record<string, string>;
+  /** The texts of its rows' JSON documents (`QueryResult.jsonTexts`), which the answer states in its main result alone. */
+  jsonTexts?: readonly JsonCellText[];
 }
 
 /**
@@ -66,35 +69,29 @@ export interface StatementResult {
  * alone, so an empty array would announce one with nothing in it (#285).
  *
  * Shared by the per-statement result and the main one, which is why it takes the
- * fields rather than a whole result: both shapes have exactly these two.
+ * fields rather than a whole result: both shapes have exactly these three.
  */
-function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes"> | undefined) {
+function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes" | "jsonTexts"> | undefined) {
   return {
     ...(source?.warnings && { warnings: source.warnings }),
     ...(source?.columnTypes && { columnTypes: source.columnTypes }),
+    ...(source?.jsonTexts && { jsonTexts: source.jsonTexts }),
   };
 }
 
 /**
- * What a unit's result shows. A batch that produced several result sets shows the last one,
- * empty or not (#2286) - the same rule a script's statements follow since #2271, so a plain
- * `SELECT * FROM a; SELECT * FROM b` shows what it showed when the two were separate
- * requests. A unit that produced one set shows it.
+ * What a unit's result shows: the one set its execute answered, since a provider package's session answers a unit one
+ * result (`QueryResult.resultSets` has no writer since the legacy providers left).
  *
  * The count is the shown set's own rows in a batch of several statements: the engine's
- * `rowCount` there is the FIRST statement's (SQL Server's `rowsAffected[0]`), so
+ * `rowCount` there may be the FIRST statement's (a driver's `rowsAffected[0]`), so
  * `INSERT INTO t VALUES (1),(2); SELECT * FROM t` would report 2 beside five rows. A batch
  * that returned no set at all keeps the engine's count, the only one it has.
  */
 function shownSet(result: QueryResult, unit: ExecutionUnit) {
   const batch = unit.statements.length > 1;
-  const sets = batch ? result.resultSets : undefined;
-  if (sets === undefined) {
-    const rowCount = batch && result.fields.length > 0 ? result.rows.length : result.rowCount;
-    return { rows: result.rows, fields: result.fields, rowCount, columnTypes: result.columnTypes };
-  }
-  const set = sets[sets.length - 1];
-  return { rows: set.rows, fields: set.fields, rowCount: set.rows.length, columnTypes: set.columnTypes };
+  const rowCount = batch && result.fields.length > 0 ? result.rows.length : result.rowCount;
+  return { rows: result.rows, fields: result.fields, rowCount, columnTypes: result.columnTypes };
 }
 
 /**
@@ -121,7 +118,7 @@ function statementError(scrub: ProviderTextScrub, error: unknown): string {
  * Run one unit of the script through the editor's script facade and describe the outcome, including the error when it
  * failed: the loop decides what to do about it. The unit's text, and the bound the last one is sent with, are the
  * facade's to send (`openEditorScript`, src/lib/api/editor-script.ts); its answer is built here, from the unit's result
- * before the facade releases the unit's page: a legacy provider's result by reference, and a provider package's unit
+ * before the facade releases the unit's page, a provider package's unit
  * from its page. A failed unit's error is answered once through the request's record of a provider package's failures
  * (`answers`, as an execute's), and that answer is what its query event records and the script answers.
  */
@@ -157,7 +154,11 @@ async function runStatement(
       rows: rowsWithNonFiniteWords(shown.rows),
       executionTime: Math.round(performance.now() - startTime),
       // A warning field that holds a credential of the connection is withheld; the main result reuses these.
-      ...carriedChannels({ warnings: withScrubbedWarnings(scrub, result).warnings, columnTypes }),
+      ...carriedChannels({
+        warnings: withScrubbedWarnings(scrub, result).warnings,
+        columnTypes,
+        jsonTexts: result.jsonTexts,
+      }),
     };
   });
   if (outcome.kind === "answered") return outcome.value;
@@ -172,9 +173,13 @@ async function runStatement(
   };
 }
 
-/** What a script's run answers: every unit's outcome, their summed time, and what became of its transaction. */
+/**
+ * What a script's run answers: every unit's outcome, the last successful one again with its JSON texts, their summed
+ * time, and what became of its transaction.
+ */
 interface ScriptRun {
   readonly results: StatementResult[];
+  readonly shown?: StatementResult;
   readonly totalExecutionTime: number;
   readonly openTransaction: OpenQueryTransactionOutcome;
 }
@@ -191,10 +196,10 @@ interface ScriptRun {
  * not belong to the person who opened it any more: it belongs to whoever borrows
  * the handle next. Measured 2026-09-13 through this route: `BEGIN; CREATE TABLE ...;
  * SELECT * FROM <missing>` broke out of the loop below and the transaction stayed
- * open. On PostgreSQL 17 the next request, a DIFFERENT user on POST /api/db/query,
+ * open. On one shipped engine the next request, a DIFFERENT user on POST /api/db/query,
  * answered HTTP 500 "current transaction is aborted, commands ignored until end of
  * transaction block", and so did POST /api/db/maintenance eight minutes later; on
- * SQLite and DuckDB the same script cost the next user's write silently.
+ * two embedded engines the same script cost the next user's write silently.
  *
  * So the transaction ends here, whether the script failed or ran clean, and the
  * response says what became of it: a user who wrote BEGIN with no COMMIT is told.
@@ -209,9 +214,9 @@ interface ScriptRun {
  * every unit, and nothing it did not run on can be ended here.
  *
  * It ends through the host: the facade's `end` sends the scope to the session's
- * `console.endScope`, the legacy bridge's for a legacy provider, through the host core's
+ * `console.endScope` through the host core's
  * endScope call, under a cleanup context of its own that the request's leaving does not
- * end, and waits for it at most 10 s (docs/providers/CONTRACT.md, clauses C-60 and C-83).
+ * end, and waits for it at most 10 s.
  * After a unit Studio stopped waiting for, it ends once that unit's call settled, in the
  * background, and the script is answered with no `openTransaction`. A session that ends
  * nothing of its query path does not offer the facet, is sent no scope, and is asked
@@ -222,7 +227,7 @@ interface ScriptRun {
  * What it is NOT: a guard on the word BEGIN. The same shape arrives from a BEGIN
  * inside a statement the splitter cannot see through, so the leak is the missing
  * rollback and not the keyword. And it is not an unconditional ROLLBACK either:
- * measured on bun:sqlite 1.4.2 and DuckDB v1.5.5, a rollback with no transaction
+ * measured on two embedded engines, a rollback with no transaction
  * active raises, so the provider is asked rather than told.
  */
 async function runScript(
@@ -234,6 +239,7 @@ async function runScript(
   signal: AbortSignal,
 ): Promise<ScriptRun> {
   const results: StatementResult[] = [];
+  let shown: StatementResult | undefined;
   let totalExecutionTime = 0;
   let openTransaction: OpenQueryTransactionOutcome = "none";
   try {
@@ -243,9 +249,12 @@ async function runScript(
       // oxlint-disable-next-line no-await-in-loop -- a script's order is its meaning.
       const outcome = await runStatement(script, unit, index, events, scrub, answers);
       totalExecutionTime += outcome.executionTime;
-      results.push(outcome);
+      // The rows of the statement shown are in the answer twice, and the screen reads them in the main result. Its texts
+      // are sent there alone, and those of a statement before it are let go here: they are as large as the rows.
+      results.push(withoutJsonTexts(outcome));
       // Stop execution on error
       if (outcome.status === "error") break;
+      shown = outcome;
     }
   } finally {
     const ended = await script.end().catch((error: unknown) => {
@@ -253,7 +262,7 @@ async function runScript(
     });
     if (ended.offered) openTransaction = ended.openTransaction;
   }
-  return { results, totalExecutionTime, openTransaction };
+  return { results, shown, totalExecutionTime, openTransaction };
 }
 
 /** Studio's sentence for a script on an engine whose record states no SQL text, which no grammar can split. */
@@ -262,14 +271,13 @@ const NO_SQL_TEXT_SENTENCE =
 
 /**
  * Refuses a script on `engine` when its record states no SQL text, before any open: `FacetNotOfferedError` of facet
- * `console`, operation `multiStatement`, outcome not-sent, as the statement analysis refuses it. Every legacy record
- * states a grammar.
+ * `console`, operation `multiStatement`, outcome not-sent, as the statement analysis refuses it.
  *
  * @throws {FacetNotOfferedError} Not-sent, when the record states no statement grammar.
  */
 function scriptGrammar(engine: EngineRecord): NonNullable<EngineRecord["statementGrammar"]> {
   if (engine.statementGrammar !== null) return engine.statementGrammar;
-  const error = new FacetNotOfferedError(NO_SQL_TEXT_SENTENCE, legacyProviderType(engine), "console", "multiStatement");
+  const error = new FacetNotOfferedError(NO_SQL_TEXT_SENTENCE, undefined, "console", "multiStatement");
   markNotSent(error);
   throw error;
 }
@@ -278,7 +286,7 @@ function scriptGrammar(engine: EngineRecord): NonNullable<EngineRecord["statemen
  * Run a script, one execution unit at a time, and answer every unit's outcome.
  *
  * Each unit runs through the host core's console execute under its own deadline and the request's signal
- * (`openEditorScript`, src/lib/api/editor-script.ts; docs/providers/CONTRACT.md, clause C-83). A dropped request stops
+ * (`openEditorScript`, src/lib/api/editor-script.ts). A dropped request stops
  * the script: the unit in flight is answered at once as cancelled, the core sends its run's cancel once, and no further
  * unit starts. The request's one `queryId` is bound to each unit in turn, and a unit ends before the next begins, so at
  * most one run is registered under it at a time; that is also the id Stop posts to `POST /api/db/cancel`. A cancel is
@@ -318,11 +326,11 @@ export async function POST(req: NextRequest) {
 
     // An engine of an admitted provider package is served too: its connection resolves with every guard of every route,
     // with the server catalog's record of its engine, whose grammar, offers and budget decide each step below that
-    // differs between engines (docs/providers/CONTRACT.md, clause C-107). Every failure of the session's calls is
-    // answered once through the request's record (`packageAnswers`, clause C-112), so the route writes no second line.
+    // differs between engines. Every failure of the session's calls is
+    // answered once through the request's record (`packageAnswers`), so the route writes no second line.
     const { connection, engine } = await resolveServedConnection(body, guard.session);
     resolved = connection;
-    const connectionScrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
+    const connectionScrub = connectionTextScrub(connection, undefined, "any");
     scrub = connectionScrub;
     const answering = packageAnswers(engine, connectionScrub, ROUTE);
     answers = answering;
@@ -357,10 +365,10 @@ export async function POST(req: NextRequest) {
     // An engine whose record states no SQL text has no grammar to split a script under, so it is refused by name before
     // anything is split or opened (`scriptGrammar`); then an editor statement or a request field the record does not
     // offer, a catalog or an unbounded page (`assertEditorFieldsOffered`), refused by name the same way. Both come before the console text
-    // bound below, so they hold for an engine whose record also states one (docs/providers/CONTRACT.md, clause C-107);
-    // every legacy record states a grammar and offers every field, so neither refuses a legacy engine.
+    // bound below, so they hold for an engine whose record also states one.
     const grammar = scriptGrammar(engine);
     assertEditorFieldsOffered(engine, {
+      connection,
       body,
       explain: false,
       database: undefined,
@@ -383,11 +391,11 @@ export async function POST(req: NextRequest) {
     // The resolved engine's grammar, not the compatibility default: this is the
     // one surface that EXECUTES what the splitter returns, so a fragment invented by
     // a reading the engine does not share is a statement the operator never wrote.
-    // Measured on postgres 18, `/* a /* b *\/ ; DROP TABLE t; -- *\/ SELECT 1` is one
+    // Measured on an engine with nested block comments, `/* a /* b *\/ ; DROP TABLE t; -- *\/ SELECT 1` is one
     // read there and the flat reading made its second fragment a bare DROP (S1).
     //
     // UNITS rather than statements: what one request carries is the dialect's to say, and
-    // for T-SQL it is the whole batch between `GO` lines, so a `DECLARE @x` reaches the
+    // for a dialect with batch separators it is the whole batch between `GO` lines, so a `DECLARE @x` reaches the
     // server in the same request as the `SELECT @x` after it (#1312).
     const statements = splitExecutionUnits(sql, grammar);
 
@@ -398,7 +406,7 @@ export async function POST(req: NextRequest) {
     // The server's confirmation gate, over the whole submitted
     // script: after every field check, and before the admission gate and any provider, so a request it answers opens
     // nothing, runs nothing and records no query event.
-    const gate = await gateRun({
+    const gate = await gateHttpRun({
       route: "multi-query",
       issuer: runConfirmationIssuerForSession(guard.session),
       connection,
@@ -418,8 +426,8 @@ export async function POST(req: NextRequest) {
     const unitEvents: UnitEvents = { request: events, connection, correlationId: uuidv7() };
 
     // THE OPEN, the query route's: the editor's session of the connection's record in the factory's editor cache
-    // (`editorTarget`), a legacy provider in the request's catalog or a provider package's session, as its console
-    // target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
+    // (`editorTarget`), a provider package's session, or the session of the request's catalog on a connection that
+    // serves catalog sessions, as its console target. It is waited for within the connect budget the engine's record states (`packageConnectBudget`) and while
     // the request stays (`openWithinBudget`): a request that leaves while its connection opens is answered at once, and
     // an open past its budget answers 504, not-sent. A failure of the open is the package's open's.
     const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
@@ -439,20 +447,17 @@ export async function POST(req: NextRequest) {
       route: ROUTE,
       scrub: connectionScrub,
     });
-    const { results, totalExecutionTime, openTransaction } = await runScript(
-      script,
-      statements,
-      unitEvents,
-      connectionScrub,
-      answering,
-      req.signal,
-    );
-
-    // Return the last successful result as the main result (for ResultsGrid). A statement
+    // The last successful result is the main result (for ResultsGrid). A statement
     // that succeeded with no rows - an empty SELECT or a write - is the script's own
     // outcome (#2271); requiring rows here resurrected an earlier statement's data and
     // dropped the final one's columns.
-    const activeResult = [...results].reverse().find((r) => r.status === "success");
+    const {
+      results,
+      shown: activeResult,
+      totalExecutionTime,
+      openTransaction,
+    } = await runScript(script, statements, unitEvents, connectionScrub, answering, req.signal);
+
     const hasError = results.some((r) => r.status === "error");
 
     return NextResponse.json({
@@ -462,13 +467,13 @@ export async function POST(req: NextRequest) {
       rowCount: activeResult?.rowCount ?? 0,
       executionTime: totalExecutionTime,
       // The main result shows one statement's rows, so it carries that statement's
-      // notices and declared types and no others. Merging every statement's
+      // notices, declared types and JSON texts and no others. Merging every statement's
       // warnings here would attribute one run's notice to another run's rows.
       ...carriedChannels(activeResult),
       // Multi-statement metadata
       multiStatement: true,
       // Present only when there was a transaction to end, following the same rule as the
-      // two channels above: the client renders the notice from the field's presence
+      // channels above: the client renders the notice from the field's presence
       // alone, so an always-present "none" would announce something that did not happen.
       ...(openTransaction === "rolled-back" && { openTransaction }),
       statementCount: statements.length,

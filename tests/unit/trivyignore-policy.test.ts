@@ -2,8 +2,8 @@
  * Unit tests for .trivyignore.yaml's suppression policy (security programme
  * control 2.1).
  *
- * Why a test for YAML: .trivyignore.yaml's own header and SECURITY.md both
- * promise that every suppression carries a written justification and an
+ * Why a test for YAML: .trivyignore.yaml's own header promises that every
+ * suppression carries a written justification and an
  * expiry date no more than 90 days out. Measured on Trivy 0.73.0 against a
  * real advisory, none of that is mechanically enforced by the scanner itself:
  * an entry with no `expired_at` suppresses forever, an entry with no
@@ -34,16 +34,17 @@ const vulnerabilities = doc.vulnerabilities ?? [];
 
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 
-describe(".trivyignore.yaml suppression policy", () => {
+describe("control 2.1: .trivyignore.yaml suppression policy", () => {
   test("parses as a YAML document with a vulnerabilities list", () => {
     expect(Array.isArray(vulnerabilities)).toBe(true);
   });
 
-  test("holds only the dompurify pin Monaco keeps - the CRITICAL/fixable threshold covers everything else", () => {
+  test("holds no suppression - the CRITICAL/fixable threshold covers everything", () => {
     // Not a requirement on the file's size. A record of the current, expected
     // state, so a new entry is a decision someone reviewed rather than one that
-    // slipped in; remove the dompurify id here when Monaco releases past 3.4.15.
-    expect(vulnerabilities.map((entry) => entry.id)).toEqual(["GHSA-cg2g-xh64-v4q7"]);
+    // slipped in. The last entry, GHSA-cg2g-xh64-v4q7, went when monaco-editor
+    // 0.58.0 took DOMPurify 3.4.17, the release that fixes it.
+    expect(vulnerabilities.map((entry) => entry.id)).toEqual([]);
   });
 
   test("every suppression names the advisory it suppresses", () => {
@@ -54,7 +55,7 @@ describe(".trivyignore.yaml suppression policy", () => {
 
   test("every suppression carries a statement of meaningful length", () => {
     // "Not exploitable" on its own is not a statement - the file's own header
-    // and SECURITY.md both require a reachability argument or a named
+    // requires a reachability argument or a named
     // blocking dependency. A length floor cannot verify the argument is
     // sound, but it is the mechanical minimum a written justification implies,
     // and it is exactly what was missing before this test existed.

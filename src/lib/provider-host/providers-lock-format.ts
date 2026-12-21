@@ -1,26 +1,31 @@
 /**
- * The providers lock's format, `providers.lock.json` (docs/providers/CONTRACT.md, clause C-91): closed at every level,
+ * The providers lock's format, `providers.lock.json`: closed at every level,
  * capped, and read without walking any value it does not name.
  *
  *     { "lockVersion": 2,
- *       "entries": [ { "name", "version", "engines", "entry", "digest", "source", "imports", "grants"? } ] }
+ *       "entries": [ { "name", "version", "engines", "entry", "digest", "source", "integrity"?, "imports", "grants"? } ] }
  *
  * - `name`: an npm package name, `version`: an exact version, `engines`: 1 to 64 distinct engine ids, `entry`: the
  *   package-relative path of its ES module entry, each the form the SDK's manifest schema gives it, so a lock entry
  *   says nothing a package cannot declare; `digest`: `sha256:` and 64 lower-case hex digits (`artifactDigest` in
- *   `./provider-artifact`); `source`: `"local"`, the only source of milestone 1; `imports`: the import record (clause
- *   C-102), each static import of each module file of the package as `{ "from", "specifier" }`, the module file's path
- *   in the package and the specifier as written, each pair once, at most `LOCK_IMPORT_CAP` pairs. The lock command
- *   records it and the entry's digest covers it, so the record is the package's as much as its files are.
- * - `grants`, optional: the package's grants (clause M-84), a list of 1 to `LOCK_ENGINE_CAP` grants, each
+ *   `./provider-artifact`); `source`: `"local"`, a package an operator put in the providers directory, or
+ *   `"registry"`, a package the provider installer fetched from the npm registry and verified, whose entry also holds
+ *   `integrity`, the npm `sha512-` integrity of the tarball it verified (`INTEGRITY_FORM`), which a local entry never
+ *   holds and the digest does not cover; `imports`: the import record, each static import of each module file of the
+ *   package as `{ "from", "specifier" }`, the module file's path in the package and the specifier as written, each
+ *   pair once, at most `LOCK_IMPORT_CAP` pairs. The lock command records it and the entry's digest covers it, so the
+ *   record is the package's as much as its files are.
+ * - `grants`, optional: the package's grants, a list of 1 to `LOCK_ENGINE_CAP` grants, each
  *   `{ "engine", "grants", "reasons"? }` for one of the entry's own engine ids, at most one an engine. A grant is read
  *   as the grant register's package row of the entry's own name, version and digest and its engine
- *   (`registerRefusals` of `@libredb/grant-register/parse`, the register's schema and code rules, without the committed
+ *   (`registerRefusals` of `@/lib/grant-register/parse`, the register's schema and code rules, without the committed
  *   register's rows), so it cannot name another package, and the first refusal of that read refuses the lock under the
  *   register's rule at the pointer of the value in the lock. The entry's digest does not cover it: the grant is keyed
  *   by the digest, not part of the artifact.
  * - `lockVersion`: 2 is the version written; a version-1 lock, written before grants were, is read as well, and an
- *   entry of it holding `grants` is refused as `unknown-key`.
+ *   entry of it holding `grants` or `integrity` is refused as `unknown-key`, and one whose source is `registry` as
+ *   `value-not-allowed`. A reader older than the registry source refuses a lock holding one the same way, and only the
+ *   provider installer writes one: the lock command writes `local` entries alone.
  * - Caps, checked before any value is walked: `LOCK_BYTE_CAP` bytes (the reader's, `./providers-lock`),
  *   `LOCK_ENTRY_CAP` entries, `LOCK_ENGINE_CAP` engine ids and `LOCK_IMPORT_CAP` imports an entry, and each string's
  *   length before its pattern. The byte cap binds first: a lock of entries at their longest import records is many times
@@ -34,14 +39,14 @@
  * - Any violation refuses the whole lock as `PROVIDER_LOCK_INVALID`, naming the rule (the SDK validator's shape
  *   vocabulary, and for a grant the register's two package code rules) and the JSON pointer of the value, never the
  *   value. One name in two entries is `duplicate`, since the loader's registry
- *   is keyed by name (C-90).
+ *   is keyed by name.
  *
  * This module is pure: it reads no file. The lock reader reads the bytes; the lock command writes the text
  * `serializeProvidersLock` gives, which is the same for the same entries in any order, under the file name
  * `LOCK_FILE_NAME` in the providers directory.
  */
-import { type RegisterGrants, type RegisterReasons, registerRefusals } from "@libredb/grant-register/parse";
-import registerSchema from "@libredb/grant-register/register.schema.json";
+import { type RegisterGrants, type RegisterReasons, registerRefusals } from "@/lib/grant-register/parse";
+import registerSchema from "@/lib/grant-register/register.schema.json";
 import { LOCK_SHAPE_RULES, lockRefusal } from "./lock-refusals";
 import type { LockRefusal, LockShapeRule } from "./provider-refusals";
 
@@ -63,8 +68,20 @@ export const LOCK_ENTRY_CAP = 256;
 /** At most 64 engine ids an entry, the manifest's own limit (schema `/properties/engines/maxItems`). */
 export const LOCK_ENGINE_CAP = 64;
 
-/** The one source of milestone 1: a package an operator put in the providers directory. */
+/** The source of a package an operator put in the providers directory. */
 export const LOCAL_SOURCE = "local";
+
+/** The source of a package the provider installer fetched from the npm registry and verified. */
+export const REGISTRY_SOURCE = "registry";
+
+/**
+ * An npm integrity of the sha512 algorithm, the one the installer verifies: `sha512-` and the padded base64 of 64
+ * bytes, whose last character before the padding carries two bits and four zero bits.
+ */
+export const INTEGRITY_FORM: StringForm = Object.freeze({
+  pattern: /^sha512-[A-Za-z0-9+/]{85}[AQgw]==$/,
+  maxLength: 95,
+});
 
 /** A string's form: its longest length, checked first, then its pattern. */
 export interface StringForm {
@@ -84,10 +101,10 @@ export const PACKAGE_VERSION_FORM: StringForm = Object.freeze({
   maxLength: 64,
 });
 
-/** An engine id (schema `/$defs/engineId`, manifest clause M-7): its pattern allows at most 32 characters. */
+/** An engine id (the manifest schema's `/$defs/engineId`): its pattern allows at most 32 characters. */
 export const ENGINE_ID_FORM: StringForm = Object.freeze({ pattern: /^[a-z][a-z0-9]{0,31}$/, maxLength: 32 });
 
-/** The package-relative path of the entry module (schema `/$defs/runtime/properties/entry`, clause M-13). */
+/** The package-relative path of the entry module (schema `/$defs/runtime/properties/entry`). */
 export const ENTRY_FORM: StringForm = Object.freeze({
   pattern: /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.m?js$/,
   maxLength: 256,
@@ -137,14 +154,20 @@ export interface LockGrant {
   readonly reasons?: RegisterReasons;
 }
 
+/** Where an entry's package came from: put there by an operator, or fetched and verified with its integrity. */
+export type LockSource =
+  { readonly source: typeof LOCAL_SOURCE } | { readonly source: typeof REGISTRY_SOURCE; readonly integrity: string };
+
 /** One entry of the lock. */
-export interface LockEntry {
+export type LockEntry = LockEntryMembers & LockSource;
+
+/** The members of an entry beside its source. */
+interface LockEntryMembers {
   readonly name: string;
   readonly version: string;
   readonly engines: readonly string[];
   readonly entry: string;
   readonly digest: string;
-  readonly source: typeof LOCAL_SOURCE;
   /** Its import record, in any order: the serializer and the digest sort it. */
   readonly imports: readonly ModuleImport[];
   /** Its grants, in any order, absent when it holds none: the serializer sorts them by engine id. */
@@ -153,8 +176,7 @@ export interface LockEntry {
 
 /** The lock's checked entries, or its refusal. */
 export type LockCheck =
-  | { readonly ok: true; readonly entries: readonly LockEntry[] }
-  | { readonly ok: false; readonly refusal: LockRefusal };
+  { readonly ok: true; readonly entries: readonly LockEntry[] } | { readonly ok: false; readonly refusal: LockRefusal };
 
 const TOP_KEYS: readonly string[] = ["lockVersion", "entries"];
 const ENTRY_KEYS: readonly string[] = ["name", "version", "engines", "entry", "digest", "source", "imports"];
@@ -290,17 +312,34 @@ function checkGrants(
   return grants;
 }
 
+/**
+ * An entry's source, with its integrity for `registry`: the source is checked before the integrity's presence, so a
+ * local entry holding one names the key and a registry entry without one names it missing.
+ */
+function checkSource(value: Record<string, unknown>, pointer: string, lockVersion: number): LockSource {
+  if (typeof value.source !== "string") throw new ShapeViolation("wrong-type", `${pointer}/source`);
+  const registry = lockVersion === LOCK_VERSION && value.source === REGISTRY_SOURCE;
+  if (value.source !== LOCAL_SOURCE && !registry) throw new ShapeViolation("value-not-allowed", `${pointer}/source`);
+  const holds = Object.hasOwn(value, "integrity");
+  if (!registry) {
+    if (holds) throw new ShapeViolation("unknown-key", pointer, "integrity");
+    return Object.freeze({ source: LOCAL_SOURCE });
+  }
+  if (!holds) throw new ShapeViolation("missing-key", pointer, "integrity");
+  const integrity = checkString(value.integrity, INTEGRITY_FORM, `${pointer}/integrity`);
+  return Object.freeze({ source: REGISTRY_SOURCE, integrity });
+}
+
 /** One entry of a lock of `lockVersion`, built from its checked values. */
 function checkEntry(value: unknown, pointer: string, lockVersion: number): LockEntry {
   if (!isObject(value)) throw new ShapeViolation("wrong-type", pointer);
-  checkKeys(value, ENTRY_KEYS, pointer, lockVersion === LOCK_VERSION ? ["grants"] : []);
+  checkKeys(value, ENTRY_KEYS, pointer, lockVersion === LOCK_VERSION ? ["grants", "integrity"] : []);
   const name = checkString(value.name, PACKAGE_NAME_FORM, `${pointer}/name`);
   const version = checkString(value.version, PACKAGE_VERSION_FORM, `${pointer}/version`);
   const engines = checkEngines(value.engines, `${pointer}/engines`);
   const entry = checkString(value.entry, ENTRY_FORM, `${pointer}/entry`);
   const digest = checkString(value.digest, DIGEST_FORM, `${pointer}/digest`);
-  if (typeof value.source !== "string") throw new ShapeViolation("wrong-type", `${pointer}/source`);
-  if (value.source !== LOCAL_SOURCE) throw new ShapeViolation("value-not-allowed", `${pointer}/source`);
+  const source = checkSource(value, pointer, lockVersion);
   const imports = checkImports(value.imports, `${pointer}/imports`);
   const grants = Object.hasOwn(value, "grants")
     ? { grants: Object.freeze(checkGrants(value.grants, `${pointer}/grants`, { name, version, digest }, engines)) }
@@ -311,7 +350,7 @@ function checkEntry(value: unknown, pointer: string, lockVersion: number): LockE
     engines: Object.freeze(engines),
     entry,
     digest,
-    source: LOCAL_SOURCE,
+    ...source,
     imports: Object.freeze(imports),
     ...grants,
   });
@@ -411,9 +450,10 @@ function serializedGrant(grant: LockGrant): Record<string, unknown> {
 }
 
 /**
- * The lock's text for `entries`: entries by name, each entry's engine ids in ascending order, its imports by
- * `sortImports` and its grants, when it holds any, by engine id with their members in the grant register schema's
- * order, version 2, two-space JSON and one final newline, so the same entries in any order give the same bytes.
+ * The lock's text for `entries`: entries by name, a registry entry's integrity after its source, each entry's engine
+ * ids in ascending order, its imports by `sortImports` and its grants, when it holds any, by engine id with their
+ * members in the grant register schema's order, version 2, two-space JSON and one final newline, so the same entries in
+ * any order give the same bytes.
  */
 export function serializeProvidersLock(entries: readonly LockEntry[]): string {
   const sorted = [...entries]
@@ -426,12 +466,13 @@ export function serializeProvidersLock(entries: readonly LockEntry[]): string {
         entry: entry.entry,
         digest: entry.digest,
         source: entry.source,
-        imports: sortImports(entry.imports).map((pair) => ({
-          from: pair.from,
-          specifier: pair.specifier,
-          kind: pair.kind,
-        })),
       };
+      if (entry.source === REGISTRY_SOURCE) written.integrity = entry.integrity;
+      written.imports = sortImports(entry.imports).map((pair) => ({
+        from: pair.from,
+        specifier: pair.specifier,
+        kind: pair.kind,
+      }));
       if (entry.grants !== undefined && entry.grants.length > 0) {
         written.grants = [...entry.grants]
           .sort((a, b) => byCodeUnits(a.engine, b.engine))

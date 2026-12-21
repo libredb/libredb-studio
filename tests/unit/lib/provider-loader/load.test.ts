@@ -1,6 +1,5 @@
 /**
- * The provider loader's import of a package entry, in the test process (docs/providers/CONTRACT.md, clauses C-87 to
- * C-89; docs/TOOLCHAIN.md, "The provider loader").
+ * The provider loader's import of a package entry, in the test process (docs/TOOLCHAIN.md, "The provider loader").
  *
  * Every fixture is a module written into one temporary directory before the first case, one file per case, since a
  * runtime caches a module by its URL. A fixture reaches the test through `globalThis` under

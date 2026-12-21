@@ -1,8 +1,7 @@
-/** Route completions and the route list (vector-family spec 3.4). */
+/** Route completions (vector-family spec 3.4), each checked against the SDK's console grammar. */
 import { describe, expect, test } from "bun:test";
-import type { RouteSpec } from "@/lib/db/console/dialect";
-import { routeCompletions, routeListText } from "@/lib/db/console/completion";
-import { parseConsole, ConsoleRefusal } from "@/lib/db/console/parser";
+import { type ConsoleRefusal, parseConsole } from "@libredb/provider-sdk/console";
+import { routeCompletions } from "@/lib/db/console/completion";
 import {
   GET_POST_STAND_IN,
   GET_POST_STAND_IN_ROUTES,
@@ -65,29 +64,5 @@ describe("routeCompletions", () => {
       refusal = error;
     }
     expect((refusal as ConsoleRefusal).reason).toBe("path-template");
-  });
-});
-
-describe("routeListText", () => {
-  const routes: readonly RouteSpec[] = [
-    ...POST_STAND_IN_ROUTES,
-    {
-      method: "POST",
-      template: "collections/load",
-      op: "load",
-      class: "admin",
-      params: {},
-      query: {},
-      body: "required",
-    },
-    { method: "GET", template: "collections", op: "list", class: "read", params: {}, query: {}, body: "none" },
-  ];
-
-  test("writes the routes of the given classes as METHOD template, in table order", () => {
-    expect(routeListText(POST_STAND_IN, routes, ["read"])).toBe(
-      "POST collections/list, POST entities/search, POST entities/query",
-    );
-    expect(routeListText(POST_STAND_IN, routes, ["admin"])).toBe("POST collections/load");
-    expect(routeListText(POST_STAND_IN, routes, [])).toBe("");
   });
 });

@@ -71,17 +71,10 @@ function kindOf(id: string, editable: boolean): ObjectModel["objectKinds"][numbe
     role: "config",
     label: id,
     labelPlural: `${id}s`,
-    hasSource: true,
     sourceLanguage: "plaintext",
-    hasColumns: false,
-    acceptsSourceEdits: editable,
-    childKinds: [],
-    attachedTo: null,
-    acceptsRowWrites: false,
+    ...(editable ? { acceptsSourceEdits: true as const } : {}),
     enumeratedBy: null,
-    countIsListing: false,
     machineNames: null,
-    group: null,
   };
 }
 
@@ -91,13 +84,10 @@ const EDIT_MODEL: ObjectModel = {
   containerPathShapes: "exact",
   containerNameSpelling: null,
   objectKinds: [kindOf("entry", true), kindOf("note", false)],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
 };
 
 /** A package offering the object edit, granted no words; the same granted its words; one offering the source read alone. */
@@ -270,6 +260,45 @@ describe("POST /api/db/objects/edit-plan on a provider package's engine", () => 
       valid: true,
       preimage: await digestPreimage(preimage),
     });
+  });
+
+  test("a plan whose request leaves while the package plans answers the leave, and the package's failure afterwards is logged by its kind and code alone", async () => {
+    const connection = connectionOf(EDIT);
+    const secret = randomUUID();
+    const reached = Promise.withResolvers<void>();
+    const planning = Promise.withResolvers<never>();
+    hooksFor(EDIT, () => {
+      reached.resolve();
+      return planning.promise;
+    });
+    const warned: unknown[][] = [];
+    const logged = Promise.withResolvers<void>();
+    const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
+      warned.push(args);
+      if (args[0] === "An object edit call Studio stopped waiting for failed afterwards") logged.resolve();
+    });
+    try {
+      const leaving = new AbortController();
+      const posting = post(planRoute, planBody(connection, `key-${randomUUID()}`, "text"), leaving.signal);
+      await reached.promise;
+      leaving.abort(new Error("the reader closed the tab"));
+      const left = await posting;
+      expect(left.status).toBe(499);
+
+      planning.reject(new Error(secret));
+      await logged.promise;
+      expect(
+        warned.filter(([line]) => line === "An object edit call Studio stopped waiting for failed afterwards"),
+      ).toEqual([
+        [
+          "An object edit call Studio stopped waiting for failed afterwards",
+          { route: "api/db/objects/edit-plan", action: "plan", kind: "internal", code: "INTERNAL_ERROR" },
+        ],
+      ]);
+      expect(JSON.stringify(warned)).not.toContain(secret);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a package that does not offer the edit is refused by the record before any open, on both routes", async () => {
@@ -588,7 +617,7 @@ describe("POST /api/db/objects/edit-apply on a provider package's engine", () =>
     try {
       for (const other of [
         { ...builder, username: "auditor" },
-        { ...builder, idpSubject: randomUUID() },
+        { ...builder, idpSubject: randomUUID(), idpIssuer: "https://idp.example.test" },
       ]) {
         studio.session = other;
         expect(await post(applyRoute, applyBody(reopened(connection), built))).toEqual({

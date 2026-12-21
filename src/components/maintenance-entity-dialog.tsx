@@ -95,8 +95,8 @@ export function entityRequest(
   };
 }
 
-/** The same opening, closed. */
-export function closedEntityDialog(current: EntityDialogOpening | null): EntityDialogOpening | null {
+/** The same opening, closed, with whatever else the surface's opening carries. */
+export function closedEntityDialog<Opening extends EntityDialogOpening>(current: Opening | null): Opening | null {
   return current ? { ...current, open: false } : current;
 }
 

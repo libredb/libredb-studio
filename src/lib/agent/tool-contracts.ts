@@ -6,16 +6,17 @@
  * citation or read a run's own ledger. `tools.ts` imports them, and so does every language pack, so a pack never has
  * to reach into `tools.ts` for a sentence or a schema.
  *
- * The refusal tables are the core's rows merged with the language packs' rows (`languages/refusals.ts`): the codes
- * stay in the core's unions, because the ledger persists them, and only a sentence one language alone says lives in
- * that language's pack. `mergeDisjoint` makes a code said by both sides a load-time error.
+ * The unavailable sentences are the core's alone. The reading refusal table is the core's rows merged with the language
+ * packs' rows (`languages/refusals.ts`): the codes stay in the core's union, because the ledger persists them, and only
+ * a sentence one language alone says lives in that language's pack. `mergeDisjoint` makes a code said by both sides a
+ * load-time error.
  *
  * Below `tools.ts`: every import from it is `import type`, so loading this module never evaluates the tool layer.
  */
 
 import { z } from "zod";
 import { mergeDisjoint } from "./disjoint-merge";
-import { LANGUAGE_READING_REFUSAL_TEXT, LANGUAGE_UNAVAILABLE_TEXT } from "./languages/refusals";
+import { LANGUAGE_READING_REFUSAL_TEXT } from "./languages/refusals";
 import type { AgentProfileFinding } from "./table-profile";
 import type { AgentComposedAnswer, AgentOperationId, AgentToolOutcome, AgentToolUnavailableCode } from "./tools";
 import type {
@@ -195,10 +196,8 @@ export const AGENT_ANSWER_CONTRACT = [
   "When the objective asks for a chart and the result can carry one, chart it: the user named the shape of the answer they wanted.",
 ].join(" ");
 
-/** The codes whose sentence the core says; a language pack says the rest (`languages/refusals.ts`). */
-type CoreUnavailableCode = Exclude<AgentToolUnavailableCode, keyof typeof LANGUAGE_UNAVAILABLE_TEXT>;
-
-const CORE_UNAVAILABLE_TEXT: Readonly<Record<CoreUnavailableCode, string>> = Object.freeze({
+/** Every unavailable code's sentence, each the core's own: no language pack says one. */
+export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>> = Object.freeze({
   // "Produce a plan in prose" until 2026-08-15, when the plan-mode design made the
   // deliverable ONE runnable statement (or an explicit `NO STATEMENT:` refusal) for
   // every workflow but `operations`. This sentence is said to a model that has just
@@ -312,6 +311,8 @@ const CORE_UNAVAILABLE_TEXT: Readonly<Record<CoreUnavailableCode, string>> = Obj
     "That chart type does not fit the columns named: a pie takes exactly one y column, and a scatter needs a numeric x as well as a numeric y. Choose a type that fits the columns, or present the answer as a table.",
   STATEMENT_NOT_ADMITTED:
     "This statement was refused before anything was sent, for the reason in parentheses; write a read inside the read-only subset.",
+  INVENTORY_CHECK_REFUSED:
+    "This request was refused before anything was sent: the engine's check of it against the inventory this run read found the mistake its provider describes below. Correct the request and send it again.",
   /*
     Both of these name `compose_report`, and that is the whole correction.
 
@@ -334,11 +335,6 @@ const CORE_UNAVAILABLE_TEXT: Readonly<Record<CoreUnavailableCode, string>> = Obj
   REPAIR_BUDGET_EXHAUSTED:
     "This run has used all of its repair attempts. Stop drafting statements and report what has been established.",
 });
-
-export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>> = mergeDisjoint(
-  [CORE_UNAVAILABLE_TEXT, LANGUAGE_UNAVAILABLE_TEXT],
-  "UNAVAILABLE_TEXT",
-);
 
 /** The reading codes whose sentence the core says; a language pack says the rest. */
 type CoreReadingDenyCode = Exclude<AgentReadingDenyCode, keyof typeof LANGUAGE_READING_REFUSAL_TEXT>;
@@ -375,6 +371,20 @@ export function unavailable(
     reasonCode,
     modelText: detail === undefined ? base : `${base} (${detail})`,
     ...(detail === undefined ? {} : { detail }),
+  };
+}
+
+/**
+ * The refusal of a request a provider package's inventory check found a mistake in, before anything was sent: the model
+ * is told Studio's sentence, a newline and `fenced`, the package's sentence its caller scrubbed and fenced as the
+ * provider's text (`fenceProviderText`); `detail` is that sentence, scrubbed and unfenced, for the ledger.
+ */
+export function inventoryCheckRefusal(detail: string, fenced: string): AgentToolOutcome & { kind: "unavailable" } {
+  return {
+    kind: "unavailable",
+    reasonCode: "INVENTORY_CHECK_REFUSED",
+    modelText: `${UNAVAILABLE_TEXT.INVENTORY_CHECK_REFUSED}\n${fenced}`,
+    detail,
   };
 }
 

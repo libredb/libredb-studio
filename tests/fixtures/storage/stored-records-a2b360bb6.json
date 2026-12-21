@@ -1,5 +1,5 @@
 {
-  "about": "Connection records sealed by encryptConnections on a2b360bb6, the base of the declared connection fields change, for owner corpus-owner: each record's stored form, the canonical JSON of its identity projection, that projection's digest as the envelope binding states it, and the SHA-256 of each sealed value's plaintext, and for each Kafka, RabbitMQ, Modbus, NETCONF, OPC UA and Oxia record the base's server fingerprint, agent identity and provider cache key of its plaintext record, Kafka's bundled package admitted, and for the record opcua-roots the same three under each root list its read roots were replaced by (byRoots, roots absent where the list was). seedCopies holds, for each seed entry and the defaults its file set where it set any, the base's listed connection as JSON without createdAt (its references resolved, CORPUS_AMQP_LISTENER set to 5672, CORPUS_HOST_KEY_PIN to SHA256:corpus-host-key-pin, CORPUS_SERVER_CERTIFICATE_PIN to 634eb186ec2366f4063b4c4f224174b66d6fa7c6f25495398d46d21437bb5b71, CORPUS_SECURITY_MODE to Sign, CORPUS_SECURITY_POLICY to http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256, CORPUS_CLIENT_CERTIFICATE_PATH to /run/secrets/opcua/client.der, CORPUS_CLIENT_KEY_PATH to /run/secrets/opcua/client.pem and CORPUS_DATA_SERVERS to oxia-0.internal:6648,oxia-1.internal:6648), or the issues it was refused with. Every plaintext was a generated UUID and is not kept. The STORAGE_ENCRYPTION_KEY the values were sealed under is the base64url SHA-256 of sealingSeed, a word that is not a secret, derived by the corpus test the same way.",
+  "about": "Connection records sealed by encryptConnections on a2b360bb6, the base of the declared connection fields change, for owner corpus-owner: each record's stored form, the canonical JSON of its identity projection, that projection's digest as the envelope binding states it, and the SHA-256 of each sealed value's plaintext, and for each Kafka, RabbitMQ, Modbus, NETCONF, OPC UA and Oxia record the base's server fingerprint, agent identity and provider cache key of its plaintext record, Kafka's bundled package admitted, and for the record opcua-roots the same three under each root list its read roots were replaced by (byRoots, roots absent where the list was). seedCopies holds, for each seed entry and the defaults its file set where it set any, the base's listed connection as JSON without createdAt (its references resolved, CORPUS_AMQP_LISTENER set to 5672, CORPUS_HOST_KEY_PIN to SHA256:corpus-host-key-pin, CORPUS_SERVER_CERTIFICATE_PIN to 634eb186ec2366f4063b4c4f224174b66d6fa7c6f25495398d46d21437bb5b71, CORPUS_SECURITY_MODE to Sign, CORPUS_SECURITY_POLICY to http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256, CORPUS_CLIENT_CERTIFICATE_PATH to /run/secrets/opcua/client.der, CORPUS_CLIENT_KEY_PATH to /run/secrets/opcua/client.pem and CORPUS_DATA_SERVERS to oxia-0.internal:6648,oxia-1.internal:6648), or the issues it was refused with; the m18b-02 seeds (#3309) resolve CORPUS_REGION to eu-central-1, CORPUS_TLS_SERVER_NAME to kubernetes.corpus.internal, CORPUS_AUTH_METHOD to keypair, and CORPUS_API_KEY_ID and CORPUS_API_KEY_HALF to sixteen v followed by 1 and by 2. The m18b-02 records (#3309) of the nine engines that state one of the eleven single-engine field names, and the PostgreSQL records holding one of those names, keep the same three frames. Every plaintext of the other records was a generated UUID and is not kept; each secret-classed value of an m18b-02 record or seed is a marker of sixteen x followed by a decimal index, under 3.0 bits per character, distinct per record and field, and occurs in no stored record. The STORAGE_ENCRYPTION_KEY the values were sealed under is the base64url SHA-256 of sealingSeed, a word that is not a secret, derived by the corpus test the same way.",
   "base": "a2b360bb6",
   "owner": "corpus-owner",
   "sealingSeed": "corpus",
@@ -2390,6 +2390,1434 @@
       "keysOutsideTheRecordType": [
         "strayNote"
       ]
+    },
+    {
+      "about": "every field snowflake takes, authMethod among them",
+      "stored": {
+        "id": "snowflake-every",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-9da96b1e-12f5-4158-a7e3-ef5261d3a7fa",
+        "user": "user-fe9fbf29-415a-4883-b0d7-f6b6a015965a",
+        "authMethod": "keypair",
+        "privateKey": "v2:bpjNjbOuVrmidOAS:kM1ljjPJ6a2aU0K2kY-xzMvFUJrNrd-RJEHgyQB9XqsPpw",
+        "privateKeyPassphrase": "v2:fKlfRtpHLY5Kqq4B:yRZSijk3KxLg_eDDrCBmhjIHVg-7kHhgZVMxvJgarShPlg",
+        "password": "v2:85TpoToENjzDXinK:9y1yjGf7Ghr8ftCUv3bW_iuWezq-nc2lRvxrdi7PJyBDoQ",
+        "warehouse": "warehouse-6b7dcf08-323b-41ed-abc4-ba3f15a84ea3",
+        "database": "database-3e8bee31-2f5c-4f10-b950-8bec439edff4",
+        "schema": "schema-fedeb1ef-3499-45cf-8e29-a6ab51526775",
+        "role": "role-5659ec20-be47-4225-9a9e-91c54580a572"
+      },
+      "identity": "{\"database\":\"database-3e8bee31-2f5c-4f10-b950-8bec439edff4\",\"host\":\"host-9da96b1e-12f5-4158-a7e3-ef5261d3a7fa\",\"type\":\"snowflake\",\"user\":\"user-fe9fbf29-415a-4883-b0d7-f6b6a015965a\"}",
+      "digest": "HMDo7tZ6mv0FvIK9eGyCQ0g06HCvqBw8AXaJ0z4S6fQ",
+      "plaintextSha256": {
+        "password": "sha256:e45747c0ff135dc92676971f69f9d89565759b3b7c17a2b37ac1bc4b3af7881e",
+        "privateKey": "sha256:9ceeb467f5db49288a2f38d0e84c5b60aa09d80e7b407c4c720296c0d5e5fef7",
+        "privateKeyPassphrase": "sha256:42cf07f702946177b067c951ce2df6ba060069c50c86028768395edece72469e"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "a03f74a3389e6af5898ec59d6a6d938de7a92fb70d2144e6674c90601e8a48ee",
+        "agentIdentity": "1d77534c27471c09111729490c0c0d622bfeddcf39f406adcdb8cf531a6186ce",
+        "providerKey": "15:snowflake-every64:a03f74a3389e6af5898ec59d6a6d938de7a92fb70d2144e6674c90601e8a48ee64:b15b919edca79e38527893c52e18c0f81e35b84f8d8f132133bede25f334442a10:read-write"
+      }
+    },
+    {
+      "about": "a snowflake connection without authMethod",
+      "stored": {
+        "id": "snowflake-none",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-9da96b1e-12f5-4158-a7e3-ef5261d3a7fa",
+        "user": "user-fe9fbf29-415a-4883-b0d7-f6b6a015965a",
+        "privateKey": "v2:7KxG7y_--31fGa_M:GQxpwuWmSZNonuGJUtic29ofsnOhm8MSHyR2t1f06dpg",
+        "privateKeyPassphrase": "v2:ylJOZ0HGpF94fKzh:2_MtFA8h7pZji8hXuK4APrmb_2310UEVv5aS7pc8VLPZ",
+        "password": "v2:GYQNElX15EJdQ4wE:4GXJkcUR6IVV0KiBmB5yFsVH2jJb9EXdDikn0A2Oa-ct",
+        "warehouse": "warehouse-6b7dcf08-323b-41ed-abc4-ba3f15a84ea3",
+        "database": "database-3e8bee31-2f5c-4f10-b950-8bec439edff4",
+        "schema": "schema-fedeb1ef-3499-45cf-8e29-a6ab51526775",
+        "role": "role-5659ec20-be47-4225-9a9e-91c54580a572"
+      },
+      "identity": "{\"database\":\"database-3e8bee31-2f5c-4f10-b950-8bec439edff4\",\"host\":\"host-9da96b1e-12f5-4158-a7e3-ef5261d3a7fa\",\"type\":\"snowflake\",\"user\":\"user-fe9fbf29-415a-4883-b0d7-f6b6a015965a\"}",
+      "digest": "HMDo7tZ6mv0FvIK9eGyCQ0g06HCvqBw8AXaJ0z4S6fQ",
+      "plaintextSha256": {
+        "password": "sha256:de08d739985707e45896f3bc5edb92e17e3df3d89c29af7065e453968d093e7d",
+        "privateKey": "sha256:9f4f888c5b4efaae8d88168675dc7abf04267b8f9b5d83581356e8d3825d9c6b",
+        "privateKeyPassphrase": "sha256:163ee1443054d40c80fcf49c83e89479471d9d485725a6c78f1afe224825277e"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "a03f74a3389e6af5898ec59d6a6d938de7a92fb70d2144e6674c90601e8a48ee",
+        "agentIdentity": "236ecc14cc4abff1e733c4477c54c3e6e295d8007a963271b944fde69a3e6bdb",
+        "providerKey": "14:snowflake-none64:a03f74a3389e6af5898ec59d6a6d938de7a92fb70d2144e6674c90601e8a48ee64:36354de2a78da247fbdffb8e1c98eed8ced30b751efffd015706b0b26e7dacd310:read-write"
+      }
+    },
+    {
+      "about": "a snowflake connection whose authMethod is the empty text",
+      "stored": {
+        "id": "snowflake-empty",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-9da96b1e-12f5-4158-a7e3-ef5261d3a7fa",
+        "user": "user-fe9fbf29-415a-4883-b0d7-f6b6a015965a",
+        "authMethod": "",
+        "privateKey": "v2:tMtJLHlBmpaLAN_D:PWZhGKSrLJ4uhuK6rlE5BzF217UHujcp26wvAJbdU8Sk",
+        "privateKeyPassphrase": "v2:CuaZNFF7n9UKiOA9:moTTcIWPDmGgoILJ-Zw7jdsePH4O_U8WWSuL1guSwc2R",
+        "password": "v2:-HiUBGdVbb5yZ3LS:5lHcQJqQhjBu1e5Us9g-E5XScp4nEDBU7fic5YrgBEAc",
+        "warehouse": "warehouse-6b7dcf08-323b-41ed-abc4-ba3f15a84ea3",
+        "database": "database-3e8bee31-2f5c-4f10-b950-8bec439edff4",
+        "schema": "schema-fedeb1ef-3499-45cf-8e29-a6ab51526775",
+        "role": "role-5659ec20-be47-4225-9a9e-91c54580a572"
+      },
+      "identity": "{\"database\":\"database-3e8bee31-2f5c-4f10-b950-8bec439edff4\",\"host\":\"host-9da96b1e-12f5-4158-a7e3-ef5261d3a7fa\",\"type\":\"snowflake\",\"user\":\"user-fe9fbf29-415a-4883-b0d7-f6b6a015965a\"}",
+      "digest": "HMDo7tZ6mv0FvIK9eGyCQ0g06HCvqBw8AXaJ0z4S6fQ",
+      "plaintextSha256": {
+        "password": "sha256:7caea4e3b520aed8094debbb75af590b14de731f8016fffdbc929bda0dbc0acb",
+        "privateKey": "sha256:c569f74ad645f5189bbf07bba41914ebb8b6df49b635624232c11b2c97738e7c",
+        "privateKeyPassphrase": "sha256:aba5f7a508e8ceb6919f96530ac0ebf1b8bf22abf90bd0010f9cec6e6a779931"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "a03f74a3389e6af5898ec59d6a6d938de7a92fb70d2144e6674c90601e8a48ee",
+        "agentIdentity": "d56bb387d1e7549dcf7ec87ebe31ee0b9b7f79a8203c3a59b3072ebd8aa78561",
+        "providerKey": "15:snowflake-empty64:a03f74a3389e6af5898ec59d6a6d938de7a92fb70d2144e6674c90601e8a48ee64:d147adcd7750c343eacf548d8728d2787cdfb90299514ca8fd0972d32439698e10:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of snowflake with authMethod, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:snowflake",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-9da96b1e-12f5-4158-a7e3-ef5261d3a7fa",
+        "user": "user-fe9fbf29-415a-4883-b0d7-f6b6a015965a",
+        "authMethod": "keypair",
+        "privateKey": "v2:0poTyO5Fsa4DiOli:dVV6VTRya4mPuWomO6HaSDGkdlw2EPN-EsIib00cHmgN",
+        "privateKeyPassphrase": "v2:bPpyUkACJWfjiQ3q:I3h6nSGoiYWGJirF3Yd8TRLu9DKu-N1Is2ZXrRsuT24J",
+        "password": "v2:S_mUKsyc6o47LlEL:3D9iRFbxTcO-r55fY0bcGc0LivUy4JsJdXJkd4rKTybY",
+        "warehouse": "warehouse-6b7dcf08-323b-41ed-abc4-ba3f15a84ea3",
+        "database": "database-3e8bee31-2f5c-4f10-b950-8bec439edff4",
+        "schema": "schema-fedeb1ef-3499-45cf-8e29-a6ab51526775",
+        "role": "role-5659ec20-be47-4225-9a9e-91c54580a572",
+        "managed": false,
+        "seedId": "snowflake",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"database\":\"database-3e8bee31-2f5c-4f10-b950-8bec439edff4\",\"host\":\"host-9da96b1e-12f5-4158-a7e3-ef5261d3a7fa\",\"type\":\"snowflake\",\"user\":\"user-fe9fbf29-415a-4883-b0d7-f6b6a015965a\"}",
+      "digest": "HMDo7tZ6mv0FvIK9eGyCQ0g06HCvqBw8AXaJ0z4S6fQ",
+      "plaintextSha256": {
+        "password": "sha256:1b19355be3bd815af3eed03c478942028d6cb4e6f204c8ff9aba38d3002d453b",
+        "privateKey": "sha256:8fefd1aea03f38dff2dfc5d598b34786d93ba0e4dc0a66b6718e3f2324188b9e",
+        "privateKeyPassphrase": "sha256:f937fb5ec653f509ae97d6336d74db15cda1fd3ac6268e64de43efeb0385d766"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "a03f74a3389e6af5898ec59d6a6d938de7a92fb70d2144e6674c90601e8a48ee",
+        "agentIdentity": "03e0c4df8f14842f152eb7623b88568daf31346dd4ac0ded73d005358635934c",
+        "providerKey": "14:seed:snowflake64:a03f74a3389e6af5898ec59d6a6d938de7a92fb70d2144e6674c90601e8a48ee64:50d854c58fa7ec82faf5565303c536f0b7e0b378b266bfdf990be7fc3601c19210:read-write"
+      }
+    },
+    {
+      "about": "every field bigquery takes, location among them",
+      "stored": {
+        "id": "bigquery-every",
+        "name": "Moved bigquery",
+        "type": "bigquery",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "database": "database-d2f116d3-b9b5-4dc6-96e4-2e4f28a8404a",
+        "schema": "schema-6bccdbda-6407-4bad-bf44-109d18512199",
+        "password": "v2:X1A-fSMLcRrGqGGy:iaL3sjyVyEYBZfUazQp8z9HyTKSIMzvbRB3lqy0KZF-u8A",
+        "location": "location-f070cf7b-efc7-4ba1-a5c7-7f0970d002ae"
+      },
+      "identity": "{\"database\":\"database-d2f116d3-b9b5-4dc6-96e4-2e4f28a8404a\",\"type\":\"bigquery\"}",
+      "digest": "LL3cb_m2WfWHyxTsdNN9HrE-16PclFKqjJGnWRoWWbs",
+      "plaintextSha256": {
+        "password": "sha256:eb0c85af76015da8e2ab85ebbac71faebe657066fe1fbae0311a313247d5b80a"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "ca36f7d9cb815b888f8474d78bc85098c294344eb12a1bafaf70e5b616ead0dc",
+        "agentIdentity": "236603e6f417ed0a3e245d17e312c1dd920fdd16a035531c6f26f9d315485b88",
+        "providerKey": "14:bigquery-every64:ca36f7d9cb815b888f8474d78bc85098c294344eb12a1bafaf70e5b616ead0dc64:0d1fedac50af08b9c1541e3dc6cd93d93dc15dc2bd0cc1991c45d2006f7da6f410:read-write"
+      }
+    },
+    {
+      "about": "a bigquery connection without location",
+      "stored": {
+        "id": "bigquery-none",
+        "name": "Moved bigquery",
+        "type": "bigquery",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "database": "database-d2f116d3-b9b5-4dc6-96e4-2e4f28a8404a",
+        "schema": "schema-6bccdbda-6407-4bad-bf44-109d18512199",
+        "password": "v2:ugaqxaVUwn0-ua6s:vWBqoy05bs2SdyDbEqKWC1n5VOCdig1s8jK8Qk8ERy8PFQ"
+      },
+      "identity": "{\"database\":\"database-d2f116d3-b9b5-4dc6-96e4-2e4f28a8404a\",\"type\":\"bigquery\"}",
+      "digest": "LL3cb_m2WfWHyxTsdNN9HrE-16PclFKqjJGnWRoWWbs",
+      "plaintextSha256": {
+        "password": "sha256:8be0fa28ea36879b2c4298ec40dbd3107ff3a6fc73801bee373c95a94a24414b"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "ca36f7d9cb815b888f8474d78bc85098c294344eb12a1bafaf70e5b616ead0dc",
+        "agentIdentity": "006488aef28c064a83e539fb0f60d61a0096ad235e0d0a3931db90772ec56886",
+        "providerKey": "13:bigquery-none64:ca36f7d9cb815b888f8474d78bc85098c294344eb12a1bafaf70e5b616ead0dc64:462081ce99cb10d6ed4d5b8331ba729b68e09849827c58566ce437d78caf69c210:read-write"
+      }
+    },
+    {
+      "about": "a bigquery connection whose location is the empty text",
+      "stored": {
+        "id": "bigquery-empty",
+        "name": "Moved bigquery",
+        "type": "bigquery",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "database": "database-d2f116d3-b9b5-4dc6-96e4-2e4f28a8404a",
+        "schema": "schema-6bccdbda-6407-4bad-bf44-109d18512199",
+        "password": "v2:slP-BJhfGz4w9v0h:CxZoy_pxXWS3EQKv699bFUjfqJG0rwwwcppA0jAbMOsNQw",
+        "location": ""
+      },
+      "identity": "{\"database\":\"database-d2f116d3-b9b5-4dc6-96e4-2e4f28a8404a\",\"type\":\"bigquery\"}",
+      "digest": "LL3cb_m2WfWHyxTsdNN9HrE-16PclFKqjJGnWRoWWbs",
+      "plaintextSha256": {
+        "password": "sha256:14e4f7c524415894cb057a26c4ae5a725654f1c61443e612a8510ee225c98a48"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "ca36f7d9cb815b888f8474d78bc85098c294344eb12a1bafaf70e5b616ead0dc",
+        "agentIdentity": "2ec3f018cf1455bb5b74044f7f9cfe9840a895de717d9c4dbfbae7703d6a8a07",
+        "providerKey": "14:bigquery-empty64:ca36f7d9cb815b888f8474d78bc85098c294344eb12a1bafaf70e5b616ead0dc64:b8b1ff0d7f7f0e3e5e41414978c178bcb247758b379adcde9728f3bd47b36d3410:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of bigquery with location, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:bigquery",
+        "name": "Moved bigquery",
+        "type": "bigquery",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "database": "database-d2f116d3-b9b5-4dc6-96e4-2e4f28a8404a",
+        "schema": "schema-6bccdbda-6407-4bad-bf44-109d18512199",
+        "password": "v2:LqRvqMZj0wd93d5D:KUhncz7p8a5q7xg1eiNj32odKAJKdDcpE-IF8QQReYrXQA",
+        "location": "location-f070cf7b-efc7-4ba1-a5c7-7f0970d002ae",
+        "managed": false,
+        "seedId": "bigquery",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"database\":\"database-d2f116d3-b9b5-4dc6-96e4-2e4f28a8404a\",\"type\":\"bigquery\"}",
+      "digest": "LL3cb_m2WfWHyxTsdNN9HrE-16PclFKqjJGnWRoWWbs",
+      "plaintextSha256": {
+        "password": "sha256:8976193fd35960972886f4fafcaefcb729e47e40a0519c9bb88fd51b27badb62"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "ca36f7d9cb815b888f8474d78bc85098c294344eb12a1bafaf70e5b616ead0dc",
+        "agentIdentity": "a1ec825987cb5c10b98bfe4eb4797ef97906d09914aaa952547cf5c19240deb7",
+        "providerKey": "13:seed:bigquery64:ca36f7d9cb815b888f8474d78bc85098c294344eb12a1bafaf70e5b616ead0dc64:d6c30adf0afe8d27e8006ae20e0881b489525c5ad0b7a30ec494b1798558a4ed10:read-write"
+      }
+    },
+    {
+      "about": "every field s3 takes, region among them",
+      "stored": {
+        "id": "s3-every",
+        "name": "Moved s3",
+        "type": "s3",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-bd4106be-775e-436a-9181-92f92faab6fe",
+        "port": 1032,
+        "user": "user-e3bb4a57-9c78-4fc5-9488-6cf47feeb554",
+        "password": "v2:jeVEkW0i78QmP6bJ:2XKOJN8BKRdSR51xR8RDbmrxcZMhhfI0gzPw-tJgdrD70Q",
+        "database": "database-db3b0d51-0263-4307-ab75-2e7b97e78b7c",
+        "region": "region-a012f97c-ce4a-4653-9991-0fca7292ab56",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"allowInsecureAuth\":true,\"database\":\"database-db3b0d51-0263-4307-ab75-2e7b97e78b7c\",\"host\":\"host-bd4106be-775e-436a-9181-92f92faab6fe\",\"port\":1032,\"type\":\"s3\",\"user\":\"user-e3bb4a57-9c78-4fc5-9488-6cf47feeb554\"}",
+      "digest": "QA3M8gtdPrSksF9io8_idP_EuB-u5qYj_ckFYyr6gbA",
+      "plaintextSha256": {
+        "password": "sha256:05823e56b6f101b20422f3d6dc85f60003e4389caa2962993c0d51ecb642294f"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "60061db2208c23c245a81ce8b0a008db304d656584796e8c8daddd1284d7ac25",
+        "agentIdentity": "cb84315ff5edae39fef2b97300c0c201c2dff5f5ce8cfb4a9d7930568652eca5",
+        "providerKey": "8:s3-every64:60061db2208c23c245a81ce8b0a008db304d656584796e8c8daddd1284d7ac2564:a8a4fe407969b41d2e0ea478e6b236aaa85d489605f83acc709f43905cc6714d10:read-write"
+      }
+    },
+    {
+      "about": "a s3 connection without region",
+      "stored": {
+        "id": "s3-none",
+        "name": "Moved s3",
+        "type": "s3",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-bd4106be-775e-436a-9181-92f92faab6fe",
+        "port": 1032,
+        "user": "user-e3bb4a57-9c78-4fc5-9488-6cf47feeb554",
+        "password": "v2:qzZ8aoBcmem6A00V:mP_IqwWyjl5j2tXsuSAKMdS7rDAAErSFThc3Rnkzpc252Q",
+        "database": "database-db3b0d51-0263-4307-ab75-2e7b97e78b7c",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"allowInsecureAuth\":true,\"database\":\"database-db3b0d51-0263-4307-ab75-2e7b97e78b7c\",\"host\":\"host-bd4106be-775e-436a-9181-92f92faab6fe\",\"port\":1032,\"type\":\"s3\",\"user\":\"user-e3bb4a57-9c78-4fc5-9488-6cf47feeb554\"}",
+      "digest": "QA3M8gtdPrSksF9io8_idP_EuB-u5qYj_ckFYyr6gbA",
+      "plaintextSha256": {
+        "password": "sha256:a425ccd900e42f2947db4beff7ac4105787ae83838fdcab59fe242febb061c16"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "60061db2208c23c245a81ce8b0a008db304d656584796e8c8daddd1284d7ac25",
+        "agentIdentity": "089725e37172a40b054da99eace52e27dcb44c0d1573429390f0263b7db9a5c1",
+        "providerKey": "7:s3-none64:60061db2208c23c245a81ce8b0a008db304d656584796e8c8daddd1284d7ac2564:5f3a21b532bf8773f3e60bd19acb9652745ec8eeebb4bb16a5a5218ce610c4c610:read-write"
+      }
+    },
+    {
+      "about": "a s3 connection whose region is the empty text",
+      "stored": {
+        "id": "s3-empty",
+        "name": "Moved s3",
+        "type": "s3",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-bd4106be-775e-436a-9181-92f92faab6fe",
+        "port": 1032,
+        "user": "user-e3bb4a57-9c78-4fc5-9488-6cf47feeb554",
+        "password": "v2:zSkDVF4I6oaUx47B:W4IuaXqWlFZiXACiOjPKQ-M0UYBP9D55Z_8KEJM5RCBbEw",
+        "database": "database-db3b0d51-0263-4307-ab75-2e7b97e78b7c",
+        "region": "",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"allowInsecureAuth\":true,\"database\":\"database-db3b0d51-0263-4307-ab75-2e7b97e78b7c\",\"host\":\"host-bd4106be-775e-436a-9181-92f92faab6fe\",\"port\":1032,\"type\":\"s3\",\"user\":\"user-e3bb4a57-9c78-4fc5-9488-6cf47feeb554\"}",
+      "digest": "QA3M8gtdPrSksF9io8_idP_EuB-u5qYj_ckFYyr6gbA",
+      "plaintextSha256": {
+        "password": "sha256:ae17fdb03c18436a3e6e841caa83a6e7c6811fbf2ef0d9a54e96c3034f5cbe2f"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "60061db2208c23c245a81ce8b0a008db304d656584796e8c8daddd1284d7ac25",
+        "agentIdentity": "66c79a4c114177634be073d3c0776ccd7e2b48acab9d4476981d23dfda87ac8b",
+        "providerKey": "8:s3-empty64:60061db2208c23c245a81ce8b0a008db304d656584796e8c8daddd1284d7ac2564:8447458788a0eb62f2e2a068611e5da7b16bd2beda3e07b9d7ac3e917e1658c910:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of s3 with region, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:s3",
+        "name": "Moved s3",
+        "type": "s3",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-bd4106be-775e-436a-9181-92f92faab6fe",
+        "port": 1032,
+        "user": "user-e3bb4a57-9c78-4fc5-9488-6cf47feeb554",
+        "password": "v2:CPY7vhGHL-ZpVihy:rp1HhLNSHdNHF38-7yKha1kB4QxdH9Sp0Z8wcCFk8IVCyQ",
+        "database": "database-db3b0d51-0263-4307-ab75-2e7b97e78b7c",
+        "region": "region-a012f97c-ce4a-4653-9991-0fca7292ab56",
+        "allowInsecureAuth": true,
+        "managed": false,
+        "seedId": "s3",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"allowInsecureAuth\":true,\"database\":\"database-db3b0d51-0263-4307-ab75-2e7b97e78b7c\",\"host\":\"host-bd4106be-775e-436a-9181-92f92faab6fe\",\"port\":1032,\"type\":\"s3\",\"user\":\"user-e3bb4a57-9c78-4fc5-9488-6cf47feeb554\"}",
+      "digest": "QA3M8gtdPrSksF9io8_idP_EuB-u5qYj_ckFYyr6gbA",
+      "plaintextSha256": {
+        "password": "sha256:408abbc383c716a13d7d925afb4df6e206fa7349e30e368373835bba67b18c01"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "60061db2208c23c245a81ce8b0a008db304d656584796e8c8daddd1284d7ac25",
+        "agentIdentity": "a00156e5c00ef5fef1b63c073e290288408269741035deda72c69fed2aa45350",
+        "providerKey": "7:seed:s364:60061db2208c23c245a81ce8b0a008db304d656584796e8c8daddd1284d7ac2564:16cb6ed51b95a79753196f9e5d0ba630ccdb5654e3829977b42370dbdf5dd26c10:read-write"
+      }
+    },
+    {
+      "about": "every field kubernetes takes, namespaces and tlsServerName among them",
+      "stored": {
+        "id": "kubernetes-every",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-906d1c7c-64e1-49ee-9c52-1565ae60979a",
+        "port": 1013,
+        "password": "v2:dxDeXZWTISK477Py:lbQsOztaHX7bu3aXaF4cQllE5d3n5ivqJww87deCNbi9Zw",
+        "database": "database-2cff1d62-1e0a-4151-ab39-8f40e8d22625",
+        "namespaces": "namespaces-353f041e-6101-4b5d-b07e-9daef0f1b49f",
+        "apiPath": "apiPath-180cc711-86f0-48a4-8177-ed3dfd9e28ff",
+        "tlsServerName": "tlsServerName-55dacde8-f99d-470d-8776-c68a086dc233"
+      },
+      "identity": "{\"apiPath\":\"apiPath-180cc711-86f0-48a4-8177-ed3dfd9e28ff\",\"database\":\"database-2cff1d62-1e0a-4151-ab39-8f40e8d22625\",\"host\":\"host-906d1c7c-64e1-49ee-9c52-1565ae60979a\",\"port\":1013,\"tlsServerName\":\"tlsServerName-55dacde8-f99d-470d-8776-c68a086dc233\",\"type\":\"kubernetes\"}",
+      "digest": "chNEiUzB3CJXVqMTlsb8B5nDSwOeXMIpnziB0dCvIg4",
+      "plaintextSha256": {
+        "password": "sha256:7130909033a847ca32ba1704d792422002c200cd0272e77e6c915ccb67608473"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "78798d5ae9a1a861559d3f7562113e50520f9179fccde9d3af5bcbefc46a933f",
+        "agentIdentity": "0762e503bc01aefad86b3dd4d567cd39d92c3abe7aafe1d31f17f4ab61608c58",
+        "providerKey": "16:kubernetes-every64:78798d5ae9a1a861559d3f7562113e50520f9179fccde9d3af5bcbefc46a933f64:1dcc4e4fce16cf8cd2c35c3aaf797751d8d1821bd07f730014e443fd898f7c7310:read-write"
+      }
+    },
+    {
+      "about": "a kubernetes connection without namespaces or tlsServerName",
+      "stored": {
+        "id": "kubernetes-none",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-906d1c7c-64e1-49ee-9c52-1565ae60979a",
+        "port": 1013,
+        "password": "v2:sp_W10l4zg2Q9Nxj:XPFF4euR5wXBvM2S7w3n6-2sSIFHavgtzjGzN7EgfPgenQ",
+        "database": "database-2cff1d62-1e0a-4151-ab39-8f40e8d22625",
+        "apiPath": "apiPath-180cc711-86f0-48a4-8177-ed3dfd9e28ff"
+      },
+      "identity": "{\"apiPath\":\"apiPath-180cc711-86f0-48a4-8177-ed3dfd9e28ff\",\"database\":\"database-2cff1d62-1e0a-4151-ab39-8f40e8d22625\",\"host\":\"host-906d1c7c-64e1-49ee-9c52-1565ae60979a\",\"port\":1013,\"type\":\"kubernetes\"}",
+      "digest": "1t7oo9SA9Yw94evCJn1VyLlR3KMEnLZUiunjiXCzs0Y",
+      "plaintextSha256": {
+        "password": "sha256:049bbbe8c9209a8f4853a88743dccb486ce03626164bd03b68395bbb8bac7e2d"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "98c0981fd694927a84c890c06be467fea2fdd9bcb85fc4e3182c19380f5cf256",
+        "agentIdentity": "4c22342f7b5d08bdaa4a588057bfd50dff4af74a90ddfb3c88637b16ad14bd5c",
+        "providerKey": "15:kubernetes-none64:98c0981fd694927a84c890c06be467fea2fdd9bcb85fc4e3182c19380f5cf25664:b60842196ed9c756ddfaa7728822e70097b74cd33fccf30149af9ef3f6f066cc10:read-write"
+      }
+    },
+    {
+      "about": "a kubernetes connection whose namespaces and tlsServerName are the empty text",
+      "stored": {
+        "id": "kubernetes-empty",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-906d1c7c-64e1-49ee-9c52-1565ae60979a",
+        "port": 1013,
+        "password": "v2:RFYi0SjLqtw0CNRN:majO1Q-1wbSaLaOFK8AlT7UYmBOQi77LO5NB1TB9ULsmcA",
+        "database": "database-2cff1d62-1e0a-4151-ab39-8f40e8d22625",
+        "namespaces": "",
+        "apiPath": "apiPath-180cc711-86f0-48a4-8177-ed3dfd9e28ff",
+        "tlsServerName": ""
+      },
+      "identity": "{\"apiPath\":\"apiPath-180cc711-86f0-48a4-8177-ed3dfd9e28ff\",\"database\":\"database-2cff1d62-1e0a-4151-ab39-8f40e8d22625\",\"host\":\"host-906d1c7c-64e1-49ee-9c52-1565ae60979a\",\"port\":1013,\"tlsServerName\":\"\",\"type\":\"kubernetes\"}",
+      "digest": "7kvUzaYTNjqkQvgvU41hH0113jcSt2C4yR7yeImkdkA",
+      "plaintextSha256": {
+        "password": "sha256:4e82c6c9713cc41d50f6a7627ba6735d4bbd0658df719c14d3cd8b8dfcd83326"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "98c0981fd694927a84c890c06be467fea2fdd9bcb85fc4e3182c19380f5cf256",
+        "agentIdentity": "dc7106d225632b0515b3227bf9e5880c30cfbd74abe3a8a3002727c32ab9c2ef",
+        "providerKey": "16:kubernetes-empty64:98c0981fd694927a84c890c06be467fea2fdd9bcb85fc4e3182c19380f5cf25664:88fdc5834e8ec2b137b67105b9157575dd40520e80fa14666b96a0e49b9c102210:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of kubernetes with namespaces and tlsServerName, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:kubernetes",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-906d1c7c-64e1-49ee-9c52-1565ae60979a",
+        "port": 1013,
+        "password": "v2:C4PNUpRIKmyun9r4:zNAcsBPBGfxs3AAU_S5CD4EJZ_PpPNH8XdyzoL10Xdbs8w",
+        "database": "database-2cff1d62-1e0a-4151-ab39-8f40e8d22625",
+        "namespaces": "namespaces-353f041e-6101-4b5d-b07e-9daef0f1b49f",
+        "apiPath": "apiPath-180cc711-86f0-48a4-8177-ed3dfd9e28ff",
+        "tlsServerName": "tlsServerName-55dacde8-f99d-470d-8776-c68a086dc233",
+        "managed": false,
+        "seedId": "kubernetes",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"apiPath\":\"apiPath-180cc711-86f0-48a4-8177-ed3dfd9e28ff\",\"database\":\"database-2cff1d62-1e0a-4151-ab39-8f40e8d22625\",\"host\":\"host-906d1c7c-64e1-49ee-9c52-1565ae60979a\",\"port\":1013,\"tlsServerName\":\"tlsServerName-55dacde8-f99d-470d-8776-c68a086dc233\",\"type\":\"kubernetes\"}",
+      "digest": "chNEiUzB3CJXVqMTlsb8B5nDSwOeXMIpnziB0dCvIg4",
+      "plaintextSha256": {
+        "password": "sha256:adc7e548d9853643a014f9e969841417ea9f0835c43a8fbf3fc7504d7d91e585"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "78798d5ae9a1a861559d3f7562113e50520f9179fccde9d3af5bcbefc46a933f",
+        "agentIdentity": "ccce3a1910464091fee4abb9c12387307e5a6066c72ea4b1a4e82d0f4a08459a",
+        "providerKey": "15:seed:kubernetes64:78798d5ae9a1a861559d3f7562113e50520f9179fccde9d3af5bcbefc46a933f64:ff73d9924c90adedac4da9277abd484b7a4d07243ad9f5bcf6b86b9b0d7d820910:read-write"
+      }
+    },
+    {
+      "about": "every field mongodb takes, authSource among them",
+      "stored": {
+        "id": "mongodb-every",
+        "name": "Moved mongodb",
+        "type": "mongodb",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-0b49c33c-a6a6-4973-8522-e67403f8cd6d",
+        "port": 1017,
+        "user": "user-d1a68934-18ef-4766-bfa9-e00c1f8ebd1b",
+        "password": "v2:FZawxJ-CazrWbY2F:YjGV0fb3Zt2hHpfdE2vxtDZcWYhxSFfkib9sAJkby6olCg",
+        "database": "database-cb93a91f-f9b7-417e-8acf-e71dc51c7967",
+        "connectionString": "v2:4TIjlXWnSMVPqdBp:NXxlygNtV7xwlGeOHq4mHgD3RQx-FpqlKWjyCzcfinJKlw",
+        "authSource": "authSource-5abf3526-0295-4c92-ba41-3746923246a0"
+      },
+      "identity": "{\"authSource\":\"authSource-5abf3526-0295-4c92-ba41-3746923246a0\",\"database\":\"database-cb93a91f-f9b7-417e-8acf-e71dc51c7967\",\"host\":\"host-0b49c33c-a6a6-4973-8522-e67403f8cd6d\",\"port\":1017,\"type\":\"mongodb\",\"user\":\"user-d1a68934-18ef-4766-bfa9-e00c1f8ebd1b\"}",
+      "digest": "lS5Sdo83HSHDWAGhxH63Ra-ECX0z62NVbcHV-jQmQU8",
+      "plaintextSha256": {
+        "password": "sha256:395d4865514fa28731959506a50e720b2a6ed208409d669cd9447305ead9bb3d",
+        "connectionString": "sha256:58b1de7e47300e045f2963945ffdacd09e087f74eff8cde326acec065f51c1bb"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "a25c1a27afd8d895e28a9627f21052a84b1a60def25168ec4270b6378697168a",
+        "agentIdentity": "e79b4e374b0722d7b0c36e9616a9a642f0ab16f704e8790514a05f887ee3b469",
+        "providerKey": "13:mongodb-every64:a25c1a27afd8d895e28a9627f21052a84b1a60def25168ec4270b6378697168a64:65a67c35ddb06bb537c5c82a5445a22fb27feacc5404dbc076f7a1b05d6b431810:read-write"
+      }
+    },
+    {
+      "about": "a mongodb connection without authSource",
+      "stored": {
+        "id": "mongodb-none",
+        "name": "Moved mongodb",
+        "type": "mongodb",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-0b49c33c-a6a6-4973-8522-e67403f8cd6d",
+        "port": 1017,
+        "user": "user-d1a68934-18ef-4766-bfa9-e00c1f8ebd1b",
+        "password": "v2:RoG9NjTO9hYTDuGg:AIeU047y9rqwYg-xjxjuUw0waE80GGg9SMUhw3lKE0_OTw",
+        "database": "database-cb93a91f-f9b7-417e-8acf-e71dc51c7967",
+        "connectionString": "v2:SmCeN_8xbx1WZ3U1:pupOZ2LSHKxPqLxuBGtSAemFnLwHPc_EjlBMMB9xh_RoNw"
+      },
+      "identity": "{\"database\":\"database-cb93a91f-f9b7-417e-8acf-e71dc51c7967\",\"host\":\"host-0b49c33c-a6a6-4973-8522-e67403f8cd6d\",\"port\":1017,\"type\":\"mongodb\",\"user\":\"user-d1a68934-18ef-4766-bfa9-e00c1f8ebd1b\"}",
+      "digest": "6p9ihB_4QvptFM27jG8iDMkfHICiE64nqNMdlQ7aKSY",
+      "plaintextSha256": {
+        "password": "sha256:ab5bbf50bde54939b899bd7ca931ef31e28bd372ef7e90981da56c6685496291",
+        "connectionString": "sha256:a2299bb63729c4f1afabdb30bbeba68368034ad69c53f3b85212f933a3548109"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "e245e5cca35b7d7424edb8a3b2fadce363e1a0f4a77d9212feb39b9851774132",
+        "agentIdentity": "28ca2e84f90a2b80d137b245d384565ba140ccf1e0ab4910db32cb9a37e245db",
+        "providerKey": "12:mongodb-none64:e245e5cca35b7d7424edb8a3b2fadce363e1a0f4a77d9212feb39b985177413264:42595abe10aab2224e2a8e0ce42f194e8bb26bda6a6d6db08a8c52e5809cf62d10:read-write"
+      }
+    },
+    {
+      "about": "a mongodb connection whose authSource is the empty text",
+      "stored": {
+        "id": "mongodb-empty",
+        "name": "Moved mongodb",
+        "type": "mongodb",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-0b49c33c-a6a6-4973-8522-e67403f8cd6d",
+        "port": 1017,
+        "user": "user-d1a68934-18ef-4766-bfa9-e00c1f8ebd1b",
+        "password": "v2:Y9kqbKdJ4Lv_WVxI:IsB6f39RJoDMy9AxPsEMyNSrOh58RNEStqWjGgpLUi1_kQ",
+        "database": "database-cb93a91f-f9b7-417e-8acf-e71dc51c7967",
+        "connectionString": "v2:zaERxt5x5Klllnb_:3jZZjvN_18UyowG6M3MoEP8q6WdMIFmYioPzWsm70Ke_1Q",
+        "authSource": ""
+      },
+      "identity": "{\"authSource\":\"\",\"database\":\"database-cb93a91f-f9b7-417e-8acf-e71dc51c7967\",\"host\":\"host-0b49c33c-a6a6-4973-8522-e67403f8cd6d\",\"port\":1017,\"type\":\"mongodb\",\"user\":\"user-d1a68934-18ef-4766-bfa9-e00c1f8ebd1b\"}",
+      "digest": "WyWNJoGl61RnN0fKKa-UMrIxhrzoboH7UJROQM82pHE",
+      "plaintextSha256": {
+        "password": "sha256:50115b38e4cad0221df08a91d0e27f98cd7128d3d3c847d40a41a6861d91ad48",
+        "connectionString": "sha256:3baf3ac97a674c9fcf4ab815b795f79acaea160275b331e5852da8787197cf65"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "a945913b62c644c50b7793ec07df858803054891b503d6b824c63ed8d472adf4",
+        "agentIdentity": "e494498b11a0c7a219ab5f69c2b5c86981821444e027ffa1c5ddd47a24142676",
+        "providerKey": "13:mongodb-empty64:a945913b62c644c50b7793ec07df858803054891b503d6b824c63ed8d472adf464:96c89bee97703dd3432bd24a47604a26ddc93fde227f997f4637c0ecc4daf63f10:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of mongodb with authSource, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:mongodb",
+        "name": "Moved mongodb",
+        "type": "mongodb",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-0b49c33c-a6a6-4973-8522-e67403f8cd6d",
+        "port": 1017,
+        "user": "user-d1a68934-18ef-4766-bfa9-e00c1f8ebd1b",
+        "password": "v2:6jQvyzkJbZiLXxoH:lJFaWDPKTJyDZSN1G5t6ABXsQTvYuy36rmy42Q2sFi0eDQ",
+        "database": "database-cb93a91f-f9b7-417e-8acf-e71dc51c7967",
+        "connectionString": "v2:Px1GYQQ-ysz4a0TO:i7yuM327S7u4nRPjdBYM_YoGBHamLGpiw5ag7I3C6Li9DA",
+        "authSource": "authSource-5abf3526-0295-4c92-ba41-3746923246a0",
+        "managed": false,
+        "seedId": "mongodb",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"authSource\":\"authSource-5abf3526-0295-4c92-ba41-3746923246a0\",\"database\":\"database-cb93a91f-f9b7-417e-8acf-e71dc51c7967\",\"host\":\"host-0b49c33c-a6a6-4973-8522-e67403f8cd6d\",\"port\":1017,\"type\":\"mongodb\",\"user\":\"user-d1a68934-18ef-4766-bfa9-e00c1f8ebd1b\"}",
+      "digest": "lS5Sdo83HSHDWAGhxH63Ra-ECX0z62NVbcHV-jQmQU8",
+      "plaintextSha256": {
+        "password": "sha256:ef2d938bb4b19d22f67d82784d5ae5b21d43687e1926bf4385ff31e6f36df70f",
+        "connectionString": "sha256:93a6793fa4731e8cda2075ce8c87f1267839227f27cfb14bb56c0ed49ea501db"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "47073143d100d5307520ea92bcd61e39d0bfc7c97d5319e319cff5bd91f7787c",
+        "agentIdentity": "6738fdd1e90a6c027e68b5575e01b1d0539b6fe7de72abf92d71341ec6686503",
+        "providerKey": "12:seed:mongodb64:47073143d100d5307520ea92bcd61e39d0bfc7c97d5319e319cff5bd91f7787c64:68b5e5462d87221c5346725d2c4f891c003e80eb985100639a2f54faf0404b5210:read-write"
+      }
+    },
+    {
+      "about": "every field cassandra takes, localDataCenter among them",
+      "stored": {
+        "id": "cassandra-every",
+        "name": "Moved cassandra",
+        "type": "cassandra",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-5a475a12-b340-489f-a1fb-c2feebb1e3f6",
+        "port": 1001,
+        "user": "user-e8cc4515-99cd-4f2c-89e7-01e6553758a6",
+        "password": "v2:qbUhG0STvqPmF1nR:rlO10rkHtO_VOdyMkdvMCI4s1S6NhyQdOhhmcr8rKdfOWw",
+        "database": "database-71ee7c3c-a633-457b-bedd-36be178e6911",
+        "localDataCenter": "localDataCenter-534518e6-ec4c-4f2c-8f29-ae5c03331fad"
+      },
+      "identity": "{\"database\":\"database-71ee7c3c-a633-457b-bedd-36be178e6911\",\"host\":\"host-5a475a12-b340-489f-a1fb-c2feebb1e3f6\",\"port\":1001,\"type\":\"cassandra\",\"user\":\"user-e8cc4515-99cd-4f2c-89e7-01e6553758a6\"}",
+      "digest": "J1O2uIgq0Fxr8SZ2Qr4nXB282zVDfi39shDRjaLg0ho",
+      "plaintextSha256": {
+        "password": "sha256:989ca47793d2a71ab65ff67934aa924df8583752d70fbb2f27a753a3e53a71f7"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "52cfffa0a1c3d3ecc2ad71b5b4740567779072c378bbe6f0473da7df19135273",
+        "agentIdentity": "3da0559de93ae87fca9cb29bb46ab09d1a6101e42f4d577864983f27c1fa8f77",
+        "providerKey": "15:cassandra-every64:52cfffa0a1c3d3ecc2ad71b5b4740567779072c378bbe6f0473da7df1913527364:074eb9f9f9798bc0e8960a0f13fe8ecf6c18f218faed27a2de5a09e9b4ec17b410:read-write"
+      }
+    },
+    {
+      "about": "a cassandra connection without localDataCenter",
+      "stored": {
+        "id": "cassandra-none",
+        "name": "Moved cassandra",
+        "type": "cassandra",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-5a475a12-b340-489f-a1fb-c2feebb1e3f6",
+        "port": 1001,
+        "user": "user-e8cc4515-99cd-4f2c-89e7-01e6553758a6",
+        "password": "v2:NOUi9nv_m0OLaqyC:S93l_0Uz13rlW7HIh9C9WImg6kMBvhlGCPbD9qrHaaBn2g",
+        "database": "database-71ee7c3c-a633-457b-bedd-36be178e6911"
+      },
+      "identity": "{\"database\":\"database-71ee7c3c-a633-457b-bedd-36be178e6911\",\"host\":\"host-5a475a12-b340-489f-a1fb-c2feebb1e3f6\",\"port\":1001,\"type\":\"cassandra\",\"user\":\"user-e8cc4515-99cd-4f2c-89e7-01e6553758a6\"}",
+      "digest": "J1O2uIgq0Fxr8SZ2Qr4nXB282zVDfi39shDRjaLg0ho",
+      "plaintextSha256": {
+        "password": "sha256:9c9966cfb8aabcb028b079710b60624968da170a97d6e2b922759908c47f39e6"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "52cfffa0a1c3d3ecc2ad71b5b4740567779072c378bbe6f0473da7df19135273",
+        "agentIdentity": "d8f64c103e7ef098adfbb5220f2cf4aa916d6c8efdd281c181967946b2b7c746",
+        "providerKey": "14:cassandra-none64:52cfffa0a1c3d3ecc2ad71b5b4740567779072c378bbe6f0473da7df1913527364:37eb892216c5ba3e80da02dd983dc5c61fa3312ef597b35e79756e13e671438210:read-write"
+      }
+    },
+    {
+      "about": "a cassandra connection whose localDataCenter is the empty text",
+      "stored": {
+        "id": "cassandra-empty",
+        "name": "Moved cassandra",
+        "type": "cassandra",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-5a475a12-b340-489f-a1fb-c2feebb1e3f6",
+        "port": 1001,
+        "user": "user-e8cc4515-99cd-4f2c-89e7-01e6553758a6",
+        "password": "v2:hqv7kc2q-RjyiQIV:QvyLtooum3kBDHM_Whh7JPRr1qGxisI63e7uR3rAGby_Bw",
+        "database": "database-71ee7c3c-a633-457b-bedd-36be178e6911",
+        "localDataCenter": ""
+      },
+      "identity": "{\"database\":\"database-71ee7c3c-a633-457b-bedd-36be178e6911\",\"host\":\"host-5a475a12-b340-489f-a1fb-c2feebb1e3f6\",\"port\":1001,\"type\":\"cassandra\",\"user\":\"user-e8cc4515-99cd-4f2c-89e7-01e6553758a6\"}",
+      "digest": "J1O2uIgq0Fxr8SZ2Qr4nXB282zVDfi39shDRjaLg0ho",
+      "plaintextSha256": {
+        "password": "sha256:913e33bf07eb0830ac995bb89a91d759213662372edaccbe6042c5a0a15be82f"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "52cfffa0a1c3d3ecc2ad71b5b4740567779072c378bbe6f0473da7df19135273",
+        "agentIdentity": "7fa5359020aa7236b94b1b573a8f759e1eff0bdc30bae809e1e92c8f0c6ed25c",
+        "providerKey": "15:cassandra-empty64:52cfffa0a1c3d3ecc2ad71b5b4740567779072c378bbe6f0473da7df1913527364:15a64ebb78aef57a69d871f4fac1d2cba68a59f961358dad3019716844af695610:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of cassandra with localDataCenter, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:cassandra",
+        "name": "Moved cassandra",
+        "type": "cassandra",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-5a475a12-b340-489f-a1fb-c2feebb1e3f6",
+        "port": 1001,
+        "user": "user-e8cc4515-99cd-4f2c-89e7-01e6553758a6",
+        "password": "v2:6wUjjb1SCtAOz_qR:o52jPNVvvyO7rRKo6tfavzse1oQ_z5RWvft6mM8hsqrbAQ",
+        "database": "database-71ee7c3c-a633-457b-bedd-36be178e6911",
+        "localDataCenter": "localDataCenter-534518e6-ec4c-4f2c-8f29-ae5c03331fad",
+        "managed": false,
+        "seedId": "cassandra",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"database\":\"database-71ee7c3c-a633-457b-bedd-36be178e6911\",\"host\":\"host-5a475a12-b340-489f-a1fb-c2feebb1e3f6\",\"port\":1001,\"type\":\"cassandra\",\"user\":\"user-e8cc4515-99cd-4f2c-89e7-01e6553758a6\"}",
+      "digest": "J1O2uIgq0Fxr8SZ2Qr4nXB282zVDfi39shDRjaLg0ho",
+      "plaintextSha256": {
+        "password": "sha256:4bda432613e95d917ffbbc15d2e578bd32870d9ddc5e99ca6f370f8588814ac4"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "52cfffa0a1c3d3ecc2ad71b5b4740567779072c378bbe6f0473da7df19135273",
+        "agentIdentity": "91366b61abfdb58de11cbd7efe31c79400d8b457c58e9425d06a8e315a526c55",
+        "providerKey": "14:seed:cassandra64:52cfffa0a1c3d3ecc2ad71b5b4740567779072c378bbe6f0473da7df1913527364:0e3c1801653e00548b5de54ad96b3491ea6fd3d50b666f7771f87c13827e2bf810:read-write"
+      }
+    },
+    {
+      "about": "every field oracle takes, serviceName among them",
+      "stored": {
+        "id": "oracle-every",
+        "name": "Moved oracle",
+        "type": "oracle",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-f930a9d4-848d-4259-a896-c785e7285de5",
+        "port": 1025,
+        "user": "user-ac3fb314-04ac-40c4-a9ac-30137145b16b",
+        "password": "v2:7-Cu_BSU1gt8R0ID:Mb46kidKnr9sZm_4edazbHy2bQrmrGpkzslGsMiyHYs4_g",
+        "database": "database-c1e4d7e6-69ff-406d-93c8-60a8be5437a3",
+        "serviceName": "serviceName-9e85923c-e028-4d17-a802-a8cfd7354b40"
+      },
+      "identity": "{\"database\":\"database-c1e4d7e6-69ff-406d-93c8-60a8be5437a3\",\"host\":\"host-f930a9d4-848d-4259-a896-c785e7285de5\",\"port\":1025,\"serviceName\":\"serviceName-9e85923c-e028-4d17-a802-a8cfd7354b40\",\"type\":\"oracle\",\"user\":\"user-ac3fb314-04ac-40c4-a9ac-30137145b16b\"}",
+      "digest": "hGKZiv6F-xMSqe6mQa-UOz0W6tHiKozm9LA_Ufxkehs",
+      "plaintextSha256": {
+        "password": "sha256:4531abd5802481b30c8ea6bb41714b7606d28826fab2bb6b44ebb8fd5027a019"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "130e809d37a6dda0c0cbb7228da4243775935760e10c334b2b82d312fd062796",
+        "agentIdentity": "f8320f2922c657092126192cf2de3121d3f916b393045e39e56656641d8fa510",
+        "providerKey": "12:oracle-every64:130e809d37a6dda0c0cbb7228da4243775935760e10c334b2b82d312fd06279664:73caf182b8a774d702254616ac6004fdd826bbe85647c5f68e94fa0d107abd0410:read-write"
+      }
+    },
+    {
+      "about": "a oracle connection without serviceName",
+      "stored": {
+        "id": "oracle-none",
+        "name": "Moved oracle",
+        "type": "oracle",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-f930a9d4-848d-4259-a896-c785e7285de5",
+        "port": 1025,
+        "user": "user-ac3fb314-04ac-40c4-a9ac-30137145b16b",
+        "password": "v2:ZIFcv2iL4Jqqh17m:tDXzzsRYzkvz8d7WSyJudqM6S9-OyNK5ad9bxA-y6F67NQ",
+        "database": "database-c1e4d7e6-69ff-406d-93c8-60a8be5437a3"
+      },
+      "identity": "{\"database\":\"database-c1e4d7e6-69ff-406d-93c8-60a8be5437a3\",\"host\":\"host-f930a9d4-848d-4259-a896-c785e7285de5\",\"port\":1025,\"type\":\"oracle\",\"user\":\"user-ac3fb314-04ac-40c4-a9ac-30137145b16b\"}",
+      "digest": "jfIufRKmjFqJ83MDF9GMmySGV_Z6ZQUqk4yL8E-JSDA",
+      "plaintextSha256": {
+        "password": "sha256:2bdd60d7942eb589e6fa298c067b5ac5cbb9e39a1d0089aa70ba4d9f00216eb0"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "a932cc7224fd020eb581becad24b35fac7b7fbc53b25441fdbcdaad3d4ca6777",
+        "agentIdentity": "6a812b619f8b413ebc92be36a07b4760e32e5ce1661b8d79917ed8e986850d54",
+        "providerKey": "11:oracle-none64:a932cc7224fd020eb581becad24b35fac7b7fbc53b25441fdbcdaad3d4ca677764:85350cf82c068c7869577814a9663cf629a563eaec98029409205f6df3b4c63a10:read-write"
+      }
+    },
+    {
+      "about": "a oracle connection whose serviceName is the empty text",
+      "stored": {
+        "id": "oracle-empty",
+        "name": "Moved oracle",
+        "type": "oracle",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-f930a9d4-848d-4259-a896-c785e7285de5",
+        "port": 1025,
+        "user": "user-ac3fb314-04ac-40c4-a9ac-30137145b16b",
+        "password": "v2:onBVL6e4rlxonrPZ:TE40hmEu6nsTC0kYUbgotofLQSPcs1KGsuaoxg3DIBPMig",
+        "database": "database-c1e4d7e6-69ff-406d-93c8-60a8be5437a3",
+        "serviceName": ""
+      },
+      "identity": "{\"database\":\"database-c1e4d7e6-69ff-406d-93c8-60a8be5437a3\",\"host\":\"host-f930a9d4-848d-4259-a896-c785e7285de5\",\"port\":1025,\"serviceName\":\"\",\"type\":\"oracle\",\"user\":\"user-ac3fb314-04ac-40c4-a9ac-30137145b16b\"}",
+      "digest": "gbYaBdts5LktDpY7c16-Ylz8FIKWeK0b-WU6zaWJbHs",
+      "plaintextSha256": {
+        "password": "sha256:6fb7e1f36f163fb4bf0654d426e130b2aa065e9814434bf8ea1c3ccd2e921c17"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "a932cc7224fd020eb581becad24b35fac7b7fbc53b25441fdbcdaad3d4ca6777",
+        "agentIdentity": "94dd69581917d53295b913867e7037aa602cc078e921d8e541a62b92875c426d",
+        "providerKey": "12:oracle-empty64:a932cc7224fd020eb581becad24b35fac7b7fbc53b25441fdbcdaad3d4ca677764:aef42ed3a3674d50d4d36cac6bd4622a001cfdb14aa470678f5c59bcefeeffca10:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of oracle with serviceName, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:oracle",
+        "name": "Moved oracle",
+        "type": "oracle",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-f930a9d4-848d-4259-a896-c785e7285de5",
+        "port": 1025,
+        "user": "user-ac3fb314-04ac-40c4-a9ac-30137145b16b",
+        "password": "v2:nttro6n6xv4A1tZ_:DmWhEbennBJIkLe7eAADjC_yjmljb6TN-vUQxNzcuUqN0Q",
+        "database": "database-c1e4d7e6-69ff-406d-93c8-60a8be5437a3",
+        "serviceName": "serviceName-9e85923c-e028-4d17-a802-a8cfd7354b40",
+        "managed": false,
+        "seedId": "oracle",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"database\":\"database-c1e4d7e6-69ff-406d-93c8-60a8be5437a3\",\"host\":\"host-f930a9d4-848d-4259-a896-c785e7285de5\",\"port\":1025,\"serviceName\":\"serviceName-9e85923c-e028-4d17-a802-a8cfd7354b40\",\"type\":\"oracle\",\"user\":\"user-ac3fb314-04ac-40c4-a9ac-30137145b16b\"}",
+      "digest": "hGKZiv6F-xMSqe6mQa-UOz0W6tHiKozm9LA_Ufxkehs",
+      "plaintextSha256": {
+        "password": "sha256:b626e71be2ed7951d98619732789f415215bb01004f869cac98925b1604f3a94"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "130e809d37a6dda0c0cbb7228da4243775935760e10c334b2b82d312fd062796",
+        "agentIdentity": "d12e1cf2a026b2591a717b7ce2f16fe5a83cdbcd8890cafeeb7fbe1a9004dea8",
+        "providerKey": "11:seed:oracle64:130e809d37a6dda0c0cbb7228da4243775935760e10c334b2b82d312fd06279664:ccd1689bd61d6e7fa98b66b8ec5e050e70291b8fc59c62b714d8b5ff776c7dbd10:read-write"
+      }
+    },
+    {
+      "about": "every field mssql takes, instanceName among them",
+      "stored": {
+        "id": "mssql-every",
+        "name": "Moved mssql",
+        "type": "mssql",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-00fd25fb-94e2-4c8a-b2e2-d08335aa9ff7",
+        "port": 1018,
+        "user": "user-f686022c-b134-481f-a560-37c6dabb64e5",
+        "password": "v2:uThZchl4skOA-EVe:eCi-J2zeLMvQydNM0TmB4kWQjp7XnGhmD3eVAwiU38gdFA",
+        "database": "database-02ae383b-e2a4-4f80-9e05-3d49e7458ffe",
+        "instanceName": "instanceName-d51515ca-562d-43b5-bbc4-8b097d1442f6"
+      },
+      "identity": "{\"database\":\"database-02ae383b-e2a4-4f80-9e05-3d49e7458ffe\",\"host\":\"host-00fd25fb-94e2-4c8a-b2e2-d08335aa9ff7\",\"instanceName\":\"instanceName-d51515ca-562d-43b5-bbc4-8b097d1442f6\",\"port\":1018,\"type\":\"mssql\",\"user\":\"user-f686022c-b134-481f-a560-37c6dabb64e5\"}",
+      "digest": "tWWtiMmZgPR3bnxvQPHp-hSIHaJc3igL-N3Fy_CBaqA",
+      "plaintextSha256": {
+        "password": "sha256:1aeabfd08521460e30f77617527a15400394ede889080d410558a1b5b70f8869"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "4b763bce84427207e8aeccd8af37401d7ddc0cb958e2c3cc3c2f0fba338ecb1c",
+        "agentIdentity": "fbd7359358b4b2229fff9fbba128d11fca291ebb1e9ab1630f639722fe42b17e",
+        "providerKey": "11:mssql-every64:4b763bce84427207e8aeccd8af37401d7ddc0cb958e2c3cc3c2f0fba338ecb1c64:cb82b745a5ba9b6527bad2ab504b0f67fb90bc2d2a3cdbd37fd9ee4b4732290610:read-write"
+      }
+    },
+    {
+      "about": "a mssql connection without instanceName",
+      "stored": {
+        "id": "mssql-none",
+        "name": "Moved mssql",
+        "type": "mssql",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-00fd25fb-94e2-4c8a-b2e2-d08335aa9ff7",
+        "port": 1018,
+        "user": "user-f686022c-b134-481f-a560-37c6dabb64e5",
+        "password": "v2:NE4tEgTqd_Zo6z0d:joEl3hlsXq3gQdV8_q770pelx1xg2TB7EWk6E855-V0Afg",
+        "database": "database-02ae383b-e2a4-4f80-9e05-3d49e7458ffe"
+      },
+      "identity": "{\"database\":\"database-02ae383b-e2a4-4f80-9e05-3d49e7458ffe\",\"host\":\"host-00fd25fb-94e2-4c8a-b2e2-d08335aa9ff7\",\"port\":1018,\"type\":\"mssql\",\"user\":\"user-f686022c-b134-481f-a560-37c6dabb64e5\"}",
+      "digest": "MklFT6r7gorP7tROflEqxSVxPF2jkCcyVZNLMkMz2hY",
+      "plaintextSha256": {
+        "password": "sha256:3c97a84a585068c0dd7c790be6db95b45e4375f0c08e33c51c3f453b7743733d"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "539f988a1bb03a2d1c242da31b0b71362a8249bbd2cc542d350350d6b43ce91a",
+        "agentIdentity": "3138f3214eb19c2aff2ddf7054d29e14edf0099e7ced19a5ecaa41b5ee9ae7ab",
+        "providerKey": "10:mssql-none64:539f988a1bb03a2d1c242da31b0b71362a8249bbd2cc542d350350d6b43ce91a64:829a48dcdb24a539759b3af8df9a6609acf361c241db6d7f9aa5930e3071de7510:read-write"
+      }
+    },
+    {
+      "about": "a mssql connection whose instanceName is the empty text",
+      "stored": {
+        "id": "mssql-empty",
+        "name": "Moved mssql",
+        "type": "mssql",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-00fd25fb-94e2-4c8a-b2e2-d08335aa9ff7",
+        "port": 1018,
+        "user": "user-f686022c-b134-481f-a560-37c6dabb64e5",
+        "password": "v2:pNHNYAkYIYs5B5Zr:tlXAhEGtMZXscaJxHlh1by47tq5OEY-SwyAt2SwGcGegaA",
+        "database": "database-02ae383b-e2a4-4f80-9e05-3d49e7458ffe",
+        "instanceName": ""
+      },
+      "identity": "{\"database\":\"database-02ae383b-e2a4-4f80-9e05-3d49e7458ffe\",\"host\":\"host-00fd25fb-94e2-4c8a-b2e2-d08335aa9ff7\",\"instanceName\":\"\",\"port\":1018,\"type\":\"mssql\",\"user\":\"user-f686022c-b134-481f-a560-37c6dabb64e5\"}",
+      "digest": "4yhHBeh40ghAsqE7zsr_9lG5rwKQ_H_iPwoX3MeV32E",
+      "plaintextSha256": {
+        "password": "sha256:e980551cedd166e3c9504380e5ff72d23c38130f00f54614d682f51b61785dd7"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "539f988a1bb03a2d1c242da31b0b71362a8249bbd2cc542d350350d6b43ce91a",
+        "agentIdentity": "b5a180b105fde79d4b653fa074c8cfe2d3daa9767c4cfa3ce17be8b37f7b3298",
+        "providerKey": "11:mssql-empty64:539f988a1bb03a2d1c242da31b0b71362a8249bbd2cc542d350350d6b43ce91a64:1c8159b325a750122fff174ebe2d29ad8f473753714f4a849207eea87382828810:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of mssql with instanceName, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:mssql",
+        "name": "Moved mssql",
+        "type": "mssql",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-00fd25fb-94e2-4c8a-b2e2-d08335aa9ff7",
+        "port": 1018,
+        "user": "user-f686022c-b134-481f-a560-37c6dabb64e5",
+        "password": "v2:jsuDV1Kg796OGIwH:fJ8Dse0Hs6nexmihnJHGiiAefARnIrNHokydg1eGu4383w",
+        "database": "database-02ae383b-e2a4-4f80-9e05-3d49e7458ffe",
+        "instanceName": "instanceName-d51515ca-562d-43b5-bbc4-8b097d1442f6",
+        "managed": false,
+        "seedId": "mssql",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"database\":\"database-02ae383b-e2a4-4f80-9e05-3d49e7458ffe\",\"host\":\"host-00fd25fb-94e2-4c8a-b2e2-d08335aa9ff7\",\"instanceName\":\"instanceName-d51515ca-562d-43b5-bbc4-8b097d1442f6\",\"port\":1018,\"type\":\"mssql\",\"user\":\"user-f686022c-b134-481f-a560-37c6dabb64e5\"}",
+      "digest": "tWWtiMmZgPR3bnxvQPHp-hSIHaJc3igL-N3Fy_CBaqA",
+      "plaintextSha256": {
+        "password": "sha256:47d22215fea7b9b91a10b87eab54401c5d7298a182a5d3755689f98d8b9bac19"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "4b763bce84427207e8aeccd8af37401d7ddc0cb958e2c3cc3c2f0fba338ecb1c",
+        "agentIdentity": "2dacbc7164b4ac10fb3dcf611cfd3054a576b057ff4db5b586443f0674d7847e",
+        "providerKey": "10:seed:mssql64:4b763bce84427207e8aeccd8af37401d7ddc0cb958e2c3cc3c2f0fba338ecb1c64:17255c26fbb794ccef0d79a51d7ec889ceb22c86b61ef9dd011313c016e02e9310:read-write"
+      }
+    },
+    {
+      "about": "every field elasticsearch takes, apiKeyId and apiKeySecret among them",
+      "stored": {
+        "id": "elasticsearch-every",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-ef5dd6d5-91fb-4ba2-bbee-2e1132087124",
+        "port": 1008,
+        "user": "user-bbe676ff-8521-4040-b9a4-ce644659e4ae",
+        "password": "v2:B7EhQ3wPK54EMVDk:mhz2kGUVCxLVAth0cVam5NozETeq_QmeEK38yHkehPF08A",
+        "apiKeyId": "v2:-JR0NNYRbupx0sEu:9Wh1hA2eTdu_gfcvSGwOFJIbbx7FmgaZciu7Lbjzq3JTMg",
+        "apiKeySecret": "v2:XTRC1YvTJnJZR90D:OWQ0EkFMf_lOw-LjlV_HHsgDnBO493fmJ5vsW1K262rAvQ"
+      },
+      "identity": "{\"host\":\"host-ef5dd6d5-91fb-4ba2-bbee-2e1132087124\",\"port\":1008,\"type\":\"elasticsearch\",\"user\":\"user-bbe676ff-8521-4040-b9a4-ce644659e4ae\"}",
+      "digest": "2khezvN2B7jGJ6LNHDVg_S5Mhl0scRMfq0uZUHzXm4w",
+      "plaintextSha256": {
+        "password": "sha256:1a05783a16df6f5ddd4fecb4fc5661fc1aa3a290d085705e64486e42830b6839",
+        "apiKeyId": "sha256:a7cec06444b88dd11425ac9a76d0bff9e904463e229510cd5bfc6043ce16f7a6",
+        "apiKeySecret": "sha256:923efe2f394acd4804dd568d136351a612dc1aa23bb71d6a42703ac97f8e1107"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0e098a477a9558e6c9c6742bada1683774aba94f35b79e72e9753338509887e9",
+        "agentIdentity": "fcc0988dd2dd3c6d08d944bfe28c0594ebe97e093be43c7da9d8727d187345a8",
+        "providerKey": "19:elasticsearch-every64:0e098a477a9558e6c9c6742bada1683774aba94f35b79e72e9753338509887e964:3ad034f59dd89b37f6e2453c85fad65900573b0dfda6884998854c6aa7dbfae210:read-write"
+      }
+    },
+    {
+      "about": "a elasticsearch connection without apiKeyId or apiKeySecret",
+      "stored": {
+        "id": "elasticsearch-none",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-ef5dd6d5-91fb-4ba2-bbee-2e1132087124",
+        "port": 1008,
+        "user": "user-bbe676ff-8521-4040-b9a4-ce644659e4ae",
+        "password": "v2:qkRFH9cHgLCqpEY9:sF7VDrvb8EYRV9hbaNVl7Yv2bIm6u6wg28Z8qD3INPxQNA"
+      },
+      "identity": "{\"host\":\"host-ef5dd6d5-91fb-4ba2-bbee-2e1132087124\",\"port\":1008,\"type\":\"elasticsearch\",\"user\":\"user-bbe676ff-8521-4040-b9a4-ce644659e4ae\"}",
+      "digest": "2khezvN2B7jGJ6LNHDVg_S5Mhl0scRMfq0uZUHzXm4w",
+      "plaintextSha256": {
+        "password": "sha256:8f4c307ea593a56ca449d7a7341707dc6ec4f1a34aeaf6db7ce011a35fa5d2ab"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0e098a477a9558e6c9c6742bada1683774aba94f35b79e72e9753338509887e9",
+        "agentIdentity": "e6ca6192795f6881f5ddb05ef8b13643efc0d9e40c9440f715bd45f81a4319ea",
+        "providerKey": "18:elasticsearch-none64:0e098a477a9558e6c9c6742bada1683774aba94f35b79e72e9753338509887e964:8f0ce509ae2fd7c860d1e5c516f3a16d3582aadf41e2ea0b2132d7f48f8af5ea10:read-write"
+      }
+    },
+    {
+      "about": "a elasticsearch connection whose apiKeyId and apiKeySecret are the empty text",
+      "stored": {
+        "id": "elasticsearch-empty",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-ef5dd6d5-91fb-4ba2-bbee-2e1132087124",
+        "port": 1008,
+        "user": "user-bbe676ff-8521-4040-b9a4-ce644659e4ae",
+        "password": "v2:1u8aS5iU5iVtPiW3:OknBRLL8pHtIviadG0azSkMLv7uU2rHPtuin2BfNajz7YA",
+        "apiKeyId": "",
+        "apiKeySecret": ""
+      },
+      "identity": "{\"host\":\"host-ef5dd6d5-91fb-4ba2-bbee-2e1132087124\",\"port\":1008,\"type\":\"elasticsearch\",\"user\":\"user-bbe676ff-8521-4040-b9a4-ce644659e4ae\"}",
+      "digest": "2khezvN2B7jGJ6LNHDVg_S5Mhl0scRMfq0uZUHzXm4w",
+      "plaintextSha256": {
+        "password": "sha256:8c4e4f016cc408dc32af2405516c34b48c2302f349eaa7ffb6d3e1cbde265570"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0e098a477a9558e6c9c6742bada1683774aba94f35b79e72e9753338509887e9",
+        "agentIdentity": "2bc5d37dc911e0165b3d7a0b28c6c91a22853623d23233f255bb286d2e31f6f6",
+        "providerKey": "19:elasticsearch-empty64:0e098a477a9558e6c9c6742bada1683774aba94f35b79e72e9753338509887e964:a8063679373bbb0ab4599b5604f66a210802984653836d43e15591458271a4f110:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of elasticsearch with apiKeyId and apiKeySecret, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:elasticsearch",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "host": "host-ef5dd6d5-91fb-4ba2-bbee-2e1132087124",
+        "port": 1008,
+        "user": "user-bbe676ff-8521-4040-b9a4-ce644659e4ae",
+        "password": "v2:LKmTX_X7MVgoSTVm:GJrKR6KguwFLLOw6F2knnLPJ6mQHHsYdVTtNtjfMpVIT1Q",
+        "apiKeyId": "v2:EwdQM2uH6b8MO8C7:07DWm_anrH5LH2VFYo12Dv97gRCwqyL44dv0761qfAHIYA",
+        "apiKeySecret": "v2:dak2FAJUwjTRH8pA:BaKIk71qsoiRyXI9_2lXh2--i2qQscZDfSutrLkckD6KAw",
+        "managed": false,
+        "seedId": "elasticsearch",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"host\":\"host-ef5dd6d5-91fb-4ba2-bbee-2e1132087124\",\"port\":1008,\"type\":\"elasticsearch\",\"user\":\"user-bbe676ff-8521-4040-b9a4-ce644659e4ae\"}",
+      "digest": "2khezvN2B7jGJ6LNHDVg_S5Mhl0scRMfq0uZUHzXm4w",
+      "plaintextSha256": {
+        "password": "sha256:ec34131935d350b6195807d732e03f098aff19c72da322256c0338a64017a394",
+        "apiKeyId": "sha256:89c613db492a4da9aa9b00bd6cdef91184e8a46de62603a486e88c1806262b3b",
+        "apiKeySecret": "sha256:f879e2776391d2eb500a314a64102be664c290b5150d642c37912acc94c66791"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "0e098a477a9558e6c9c6742bada1683774aba94f35b79e72e9753338509887e9",
+        "agentIdentity": "bd406a4fc1d60bbd8d40aa20ab33cd4ea9f8f8e8afb721fdab334157dd844181",
+        "providerKey": "18:seed:elasticsearch64:0e098a477a9558e6c9c6742bada1683774aba94f35b79e72e9753338509887e964:85a4e1b476e188837dece55142e6cadf3282506891ac65d3b714d42b546fb9eb10:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds authMethod, which one engine states",
+      "stored": {
+        "id": "postgres-authMethod",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:Lo0_CkxLep0H73dn:oD4-5N2tCeB1zKpVPVQQiveXH6UKuvHWHf0MP5Ar8bXT9g",
+        "authMethod": "keypair",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
+      "plaintextSha256": {
+        "password": "sha256:b611ad1bdbb50fa5c3d24b9166221898dbbafeaad3474b4dbf2f5ba312781a3f"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "aca8437e18eebeb996efabeb088810c2c50daa7a3bccbd132681b294d8af1bef",
+        "providerKey": "19:postgres-authMethod64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:c3f29ec656b01415b8a082cfb2f837cc09eb27114512b3566a58b87b4ae05e5910:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds location, which one engine states",
+      "stored": {
+        "id": "postgres-location",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:06by1Cz9jWW4FLv6:wfA8z_x6H8UqwwBlrbdp-1yPHq5wfXN6bFOxhiG_gZCzoQ",
+        "location": "location-692d2bcd-d715-4168-944d-63c2a634349e",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
+      "plaintextSha256": {
+        "password": "sha256:064750455392eceeaac14d9874670cf97987e17766936a200e31e2f38b40bf1a"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "18d221be236eb673a332ad7bbd830f3b0f09da45314792ce8d57df3548252e5b",
+        "providerKey": "17:postgres-location64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:38b1aa852d686e685b6ab4ca4dce7dca63543a80b07b5d60243b817df4b5bb7010:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds region, which one engine states",
+      "stored": {
+        "id": "postgres-region",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:1CTzBur1hWrv9rvU:zECm6tkazenTTwkQLZtdbtMvIqq2Hzoq5-DJBoGrEOw68Q",
+        "region": "region-3215a842-f3dd-44b6-a445-34bd9998fd76",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
+      "plaintextSha256": {
+        "password": "sha256:ea52d67f5c87cc7f6dde11045d3eee23506c1c81eccc55983ee06411e44341e3"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "fc5bd45ae1a50fce9758218806c4d759f70ee1262d60ef80b70e3210e796b3e6",
+        "providerKey": "15:postgres-region64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:fd7a0f44d6b20679afddd44dd79861d0968d2d1470d9778f2a0c64db304c0dca10:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds namespaces, which one engine states",
+      "stored": {
+        "id": "postgres-namespaces",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:JZvHnHUuEJB8TpOC:d2DB9t2zYj8Q1WjhBd2DY8p2ANmYi2ZGWDti-kHBN0_FVQ",
+        "namespaces": "namespaces-71dbf57a-0220-45f6-8f9f-86755255c1e6",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
+      "plaintextSha256": {
+        "password": "sha256:77d682c9290a3214d119449451272ddd1f2746b680f5fb7428143557e567ab0f"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "e25839ccf07b0d7dad669825a42ab0c5fa90093cd0f7fafcee12ba7bce52269d",
+        "providerKey": "19:postgres-namespaces64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:ea81a94098d131df78d5dcbdaae4872b491d0fd68f922c81f84dcf96aa6afa0f10:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds tlsServerName, which one engine states",
+      "stored": {
+        "id": "postgres-tlsServerName",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:AMFFAEJFWv2M_O-q:BLA9Ew_SCJBSFf642z2ER-JAGdFQWWoiZv9GUTIXyi3DiQ",
+        "tlsServerName": "tlsServerName-ad38d51c-23f1-4152-a5b0-b5a84f35aca6",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"tlsServerName\":\"tlsServerName-ad38d51c-23f1-4152-a5b0-b5a84f35aca6\",\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "gFBznfEcWLjE3mZUY7zkkHd6t2E9-CDBJbJcdPJA13c",
+      "plaintextSha256": {
+        "password": "sha256:eeb52939e6f5982acb6cf7ba91d3e3a4ccc6f6339ced81778986081e7c3ce3bc"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "606aa1ecc748d254358dcae9494f5dee687d5547ef442f2fd05fc6d3abef70bf",
+        "agentIdentity": "8cfb1000ed9940471aa5c08efb3879ac911a3fe8d1f18b26cc0067c6246c4b74",
+        "providerKey": "22:postgres-tlsServerName64:606aa1ecc748d254358dcae9494f5dee687d5547ef442f2fd05fc6d3abef70bf64:538443e83b846093a77ea593f35ecd5ddb30c91ce3a50a3a565530e5028dca8410:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine whose tlsServerName is the empty text",
+      "stored": {
+        "id": "postgres-tlsServerName-empty",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:owq_3loMB7kdGsee:FtuHEcOvJEodwtcTaOKwpgwQkranH2ftco2jQjaLzrOc7g",
+        "tlsServerName": "",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"tlsServerName\":\"\",\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "QZBL4ITWAk6777y3QarECcaW2OJdSURRrRPqJwEn_mc",
+      "plaintextSha256": {
+        "password": "sha256:3377aaa9556114b4835e3fef23cc63aff552620adceb815d8d9802fdb36817fc"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "b12c2cc0333f46bb63000084949eea46948d6d8319b5610967efa25466d312d3",
+        "providerKey": "28:postgres-tlsServerName-empty64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:c975d1fee0f78b0348fec35d7fd92e82b6a7f1e1ea5924717abeb792f4c0aa2810:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds authSource, which one engine states",
+      "stored": {
+        "id": "postgres-authSource",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:QFL47ujKR6WwJpnS:talldIn-PLKHgDbtFR5_PrM-0YbCSIJJohP9Ienx3moDoQ",
+        "authSource": "authSource-c60a3662-73b3-4445-8c1c-c61edde716c4",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"authSource\":\"authSource-c60a3662-73b3-4445-8c1c-c61edde716c4\",\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "3XY1NFUedAkV4JAtgvqhjp0HqeDhA4xFQ2oQAQyCfn4",
+      "plaintextSha256": {
+        "password": "sha256:7b6efbc023d181d00c2e6bedde8a0d61262642391a9ffd18710d25b7b73deed2"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "8e7736dbe6510ca3abbf8565f3e0a926a564f4571e0804d98fcea6678ecc164b",
+        "providerKey": "19:postgres-authSource64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:b6e2a2fc5af082272d7cb3fef21d781f599b792df233dd0577eed0c39c785f3010:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine whose authSource is the empty text",
+      "stored": {
+        "id": "postgres-authSource-empty",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:aKRQBMxANL81urkE:epWDog3ey68ms5MPWP74HNUV_WgNRnGxVMyRGH6JQhByAA",
+        "authSource": "",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"authSource\":\"\",\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "riQQkcqu-gm65s_WFI-et-2ZODrY5BBLj2Hts4RjR9I",
+      "plaintextSha256": {
+        "password": "sha256:038dbc458a9d0a2cb4c498a35c29dc52f4d17131ca36e89d9bb2b191ccdcfbbc"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "03935e8a80af136b58d4d24badc1e1802fec9c239f6ad927e6d7384063f1d497",
+        "providerKey": "25:postgres-authSource-empty64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:7c0d9004eec9b36fab2b9f1516eb3286ce6c834e2d24cfae7407e0853c6f89aa10:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds localDataCenter, which one engine states",
+      "stored": {
+        "id": "postgres-localDataCenter",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:b9XApVQgeLeCIr2J:B5PLT_ethQ3wq_wCO-V7JUoQ-aEgOu_CFcd2mYunPmz_oA",
+        "localDataCenter": "localDataCenter-43d3ad70-f55c-4db2-bac5-7ea134e7f20d",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
+      "plaintextSha256": {
+        "password": "sha256:5f8bbee48423faa52240a51523118fe06397472cd86c4657594a5dd817115f80"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "1ab68fcf331fbb2764932b7d81d6decafdac9761c4d6dcb2aa3daf466926a6a9",
+        "providerKey": "24:postgres-localDataCenter64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:c3f885144fb9dbb1af2bb4cb32ae91d0632d0705b64be140f432c21f69bac88a10:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds serviceName, which one engine states",
+      "stored": {
+        "id": "postgres-serviceName",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:62IFbEfHclN0QwRk:QgO-mJipqVFnZMpyrPZ5p70_iRnyjtbqB23WvIeRC1Yw7w",
+        "serviceName": "serviceName-346b6d32-58be-41b7-abd3-07368b721bd4",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"serviceName\":\"serviceName-346b6d32-58be-41b7-abd3-07368b721bd4\",\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "z19-4MAT0085gP2cHuQmsED7cc4pZBL11GIxbzyPUp4",
+      "plaintextSha256": {
+        "password": "sha256:17e9544ad6674810ae707c0e65b96d04491ede6877af9456c7a8d1b6f154176f"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "a7cf8d48a132cbd5b2218f475cddf7a741f96199656e992581a92fadd5126881",
+        "agentIdentity": "ce0d5c5646ede7e4ec950f710d9a8c14f6fb8566495631b4c215a57a51020373",
+        "providerKey": "20:postgres-serviceName64:a7cf8d48a132cbd5b2218f475cddf7a741f96199656e992581a92fadd512688164:21ae0e5e433e240f958a392476231550bc53525fc028b48f16a81e469dce68e810:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine whose serviceName is the empty text",
+      "stored": {
+        "id": "postgres-serviceName-empty",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:Y2L_l--yCwAAjoEM:etEVgNPJqsiMwcgdJ6EtpYUSSmPx2drAZn4iMr4Jbtim_g",
+        "serviceName": "",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"serviceName\":\"\",\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "dXMbgqanXjtCGuHEpEiYa4p1fol4qEviNsdKUE6DXWg",
+      "plaintextSha256": {
+        "password": "sha256:a3d0829d1bfb031e2228eabe5f71377e0f1119f6748924dfb8aeb109ea88b5bd"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "ed10bd54592a1388d96336cdd58bfa2e4b0bc375324a5cd72683426768ec5dd0",
+        "providerKey": "26:postgres-serviceName-empty64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:920b3d4c7c5993cfabe21c4322437a53bae9ced88a1f668d48cb2ee94897f37410:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds instanceName, which one engine states",
+      "stored": {
+        "id": "postgres-instanceName",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:BX5wGWk0LeyQ7IQP:CdyOQmeG6TwwqFVfe7lPLw1OndnmQbtfANJe_IxQD1bkkQ",
+        "instanceName": "instanceName-5d2df778-e9c5-4a6c-a3b3-e8d61a7d0d45",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"instanceName\":\"instanceName-5d2df778-e9c5-4a6c-a3b3-e8d61a7d0d45\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "7ktsixgU9PntlAwwYu_6G4_K4dQOZKRCpO3e5Dg8eHQ",
+      "plaintextSha256": {
+        "password": "sha256:945da44bc1718d492a0f898de72118701becbb872d8064d6395ef25ad37b2da2"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "df84a39f21c23d760c39ce6fbe5b78789c432200d43d4c9a0d06a0d5128eb828",
+        "agentIdentity": "c005b42d46acbc0e5f12a95392143e52bcabefaf5a844190b22ceacf590a410a",
+        "providerKey": "21:postgres-instanceName64:df84a39f21c23d760c39ce6fbe5b78789c432200d43d4c9a0d06a0d5128eb82864:2ee255d759cb47414477499e12b33016b9ee9fe54cd0316b4e859541ca4a90ea10:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine whose instanceName is the empty text",
+      "stored": {
+        "id": "postgres-instanceName-empty",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:hnbSdLVbaxghNOA6:B-3WHgJpb8jbGWYKVYDVIx6dbkG3pPvbe1P4U9vbSGlaPw",
+        "instanceName": "",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"instanceName\":\"\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "vubH2DMgpZeysiSyvJz--yXAK9RJQf-KZGnTqcZVmvw",
+      "plaintextSha256": {
+        "password": "sha256:745d23fb2fc9fec3fa3da7bf873ccc900f620f4d4c225c8ebdf5c47f961ab9c6"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "bf480728759605d4315141952dac8cec732cea02c2134e1d988340da9f697377",
+        "providerKey": "27:postgres-instanceName-empty64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:7830c7f26b4d6a9d4eb686024dc8ae6268fa9ab5968a6bc0d5a1c603ae60860110:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds apiKeyId, which one engine states",
+      "stored": {
+        "id": "postgres-apiKeyId",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:ybLh4OIRMwor1iy0:TxvKSKMrMoJQQN5NFLZ7Y_aGoV85mWVSqYRcrihhEMGZNg",
+        "apiKeyId": "v2:kDHYIe8-3nFB0zfX:OtqB8g5r9FXWe1SHFRbU05cSuulQvpkcLkjNkycMHqeqvA",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
+      "plaintextSha256": {
+        "password": "sha256:1104213a20e1e8c19c441ff4fb1721a91837d47e6ae90124efb16f27f7a499ba",
+        "apiKeyId": "sha256:52625762e0a2a31879ff6338a66e98444c9d793089e3807916e1aff6a9b19974"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "3be971514e7c0d55189526369277fa927eb5955399c353407d562ecb938dc0f5",
+        "providerKey": "17:postgres-apiKeyId64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:f0effb0c81c87bd0c7dada2d0ef3a6dce30571145c8895e952ac14a01db8712410:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds apiKeySecret, which one engine states",
+      "stored": {
+        "id": "postgres-apiKeySecret",
+        "name": "Moved",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:05pv8zihjyVg_sad:RJMB1gSS3ELM_e2Ewfx09QxkaXTIky-Fy2_XG3EO6kTffA",
+        "apiKeySecret": "v2:VWZBg1Z1nelKsXtU:0NEdvDdZYZrg_Yp5rQ4utsT_5Chfqc1NMtX9iBcnTTtW6g",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
+      "plaintextSha256": {
+        "password": "sha256:90c193a6e833db935fc3f0dcd2ad0c63f9de46eb532911a239e587a34092383a",
+        "apiKeySecret": "sha256:d5ea4bf38d58810b7017002f0cb851d9f7af1bd6f9ec7a7ec4b99f69313e2f5f"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb",
+        "agentIdentity": "e5e4209353c67e8e00e2a8a3cdaacc97efaf6f0053aeddb24ba525cf8da5544a",
+        "providerKey": "21:postgres-apiKeySecret64:0f3f2457dc6f33f184c821bbcccb403f52407aedba0ae1dd0ce700b7e0a796bb64:0614c67805aa2198d8a16b4af925bd896db4bbd3d7e16e930b462f80e64442b210:read-write"
+      }
     }
   ],
   "seedCopies": [
@@ -3482,6 +4910,1142 @@
         {
           "path": "defaults.agentReadRoots",
           "message": "agentReadRoots is set per connection and never in defaults: add the read roots to each OPC UA seed connection whose agent and MCP reads they bound."
+        }
+      ]
+    },
+    {
+      "about": "a snowflake seed with authMethod written literally",
+      "entry": {
+        "id": "snowflake-literal",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "host": "snowflake.internal",
+        "user": "reader",
+        "database": "corpus",
+        "role": "ANALYST",
+        "privateKey": "xxxxxxxxxxxxxxxx78",
+        "authMethod": "keypair",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:snowflake-literal",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "host": "snowflake.internal",
+        "database": "corpus",
+        "user": "reader",
+        "authMethod": "keypair",
+        "privateKey": "xxxxxxxxxxxxxxxx78",
+        "role": "ANALYST",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "snowflake-literal"
+      }
+    },
+    {
+      "about": "a snowflake seed with none of the fields it moves",
+      "entry": {
+        "id": "snowflake-without",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "host": "snowflake.internal",
+        "user": "reader",
+        "database": "corpus",
+        "role": "ANALYST",
+        "privateKey": "xxxxxxxxxxxxxxxx79",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:snowflake-without",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "host": "snowflake.internal",
+        "database": "corpus",
+        "user": "reader",
+        "privateKey": "xxxxxxxxxxxxxxxx79",
+        "role": "ANALYST",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "snowflake-without"
+      }
+    },
+    {
+      "about": "a snowflake seed whose authMethod is a whole-value environment reference",
+      "entry": {
+        "id": "snowflake-reference",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "host": "snowflake.internal",
+        "user": "reader",
+        "database": "corpus",
+        "role": "ANALYST",
+        "privateKey": "xxxxxxxxxxxxxxxx80",
+        "authMethod": "${CORPUS_AUTH_METHOD}",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:snowflake-reference",
+        "name": "Moved snowflake",
+        "type": "snowflake",
+        "host": "snowflake.internal",
+        "database": "corpus",
+        "user": "reader",
+        "authMethod": "keypair",
+        "privateKey": "xxxxxxxxxxxxxxxx80",
+        "role": "ANALYST",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "snowflake-reference"
+      }
+    },
+    {
+      "about": "a bigquery seed with location written literally",
+      "entry": {
+        "id": "bigquery-literal",
+        "name": "Moved bigquery",
+        "type": "bigquery",
+        "database": "corpus",
+        "location": "EU",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:bigquery-literal",
+        "name": "Moved bigquery",
+        "type": "bigquery",
+        "database": "corpus",
+        "location": "EU",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "bigquery-literal"
+      }
+    },
+    {
+      "about": "a bigquery seed with none of the fields it moves",
+      "entry": {
+        "id": "bigquery-without",
+        "name": "Moved bigquery",
+        "type": "bigquery",
+        "database": "corpus",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:bigquery-without",
+        "name": "Moved bigquery",
+        "type": "bigquery",
+        "database": "corpus",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "bigquery-without"
+      }
+    },
+    {
+      "about": "a s3 seed with region written literally",
+      "entry": {
+        "id": "s3-literal",
+        "name": "Moved s3",
+        "type": "s3",
+        "host": "s3.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "region": "eu-west-1",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:s3-literal",
+        "name": "Moved s3",
+        "type": "s3",
+        "host": "s3.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "region": "eu-west-1",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "s3-literal"
+      }
+    },
+    {
+      "about": "a s3 seed with none of the fields it moves",
+      "entry": {
+        "id": "s3-without",
+        "name": "Moved s3",
+        "type": "s3",
+        "host": "s3.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:s3-without",
+        "name": "Moved s3",
+        "type": "s3",
+        "host": "s3.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "s3-without"
+      }
+    },
+    {
+      "about": "a s3 seed whose region is a whole-value environment reference",
+      "entry": {
+        "id": "s3-reference",
+        "name": "Moved s3",
+        "type": "s3",
+        "host": "s3.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "region": "${CORPUS_REGION}",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:s3-reference",
+        "name": "Moved s3",
+        "type": "s3",
+        "host": "s3.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "region": "eu-central-1",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "s3-reference"
+      }
+    },
+    {
+      "about": "a kubernetes seed with namespaces and tlsServerName written literally",
+      "entry": {
+        "id": "kubernetes-literal",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "host": "kubernetes.internal",
+        "port": 4000,
+        "database": "corpus",
+        "namespaces": "default,kube-system",
+        "tlsServerName": "kubernetes.default.svc",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:kubernetes-literal",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "host": "kubernetes.internal",
+        "port": 4000,
+        "database": "corpus",
+        "namespaces": "default,kube-system",
+        "tlsServerName": "kubernetes.default.svc",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "kubernetes-literal"
+      }
+    },
+    {
+      "about": "a kubernetes seed with none of the fields it moves",
+      "entry": {
+        "id": "kubernetes-without",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "host": "kubernetes.internal",
+        "port": 4000,
+        "database": "corpus",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:kubernetes-without",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "host": "kubernetes.internal",
+        "port": 4000,
+        "database": "corpus",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "kubernetes-without"
+      }
+    },
+    {
+      "about": "a kubernetes seed whose tlsServerName is a whole-value environment reference",
+      "entry": {
+        "id": "kubernetes-reference",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "host": "kubernetes.internal",
+        "port": 4000,
+        "database": "corpus",
+        "tlsServerName": "${CORPUS_TLS_SERVER_NAME}",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:kubernetes-reference",
+        "name": "Moved kubernetes",
+        "type": "kubernetes",
+        "host": "kubernetes.internal",
+        "port": 4000,
+        "database": "corpus",
+        "tlsServerName": "kubernetes.corpus.internal",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "kubernetes-reference"
+      }
+    },
+    {
+      "about": "a mongodb seed with authSource written literally",
+      "entry": {
+        "id": "mongodb-literal",
+        "name": "Moved mongodb",
+        "type": "mongodb",
+        "host": "mongodb.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "authSource": "admin",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:mongodb-literal",
+        "name": "Moved mongodb",
+        "type": "mongodb",
+        "host": "mongodb.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "authSource": "admin",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "mongodb-literal"
+      }
+    },
+    {
+      "about": "a mongodb seed with none of the fields it moves",
+      "entry": {
+        "id": "mongodb-without",
+        "name": "Moved mongodb",
+        "type": "mongodb",
+        "host": "mongodb.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:mongodb-without",
+        "name": "Moved mongodb",
+        "type": "mongodb",
+        "host": "mongodb.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "mongodb-without"
+      }
+    },
+    {
+      "about": "a cassandra seed with localDataCenter written literally",
+      "entry": {
+        "id": "cassandra-literal",
+        "name": "Moved cassandra",
+        "type": "cassandra",
+        "host": "cassandra.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "localDataCenter": "datacenter1",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:cassandra-literal",
+        "name": "Moved cassandra",
+        "type": "cassandra",
+        "host": "cassandra.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "localDataCenter": "datacenter1",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "cassandra-literal"
+      }
+    },
+    {
+      "about": "a cassandra seed with none of the fields it moves",
+      "entry": {
+        "id": "cassandra-without",
+        "name": "Moved cassandra",
+        "type": "cassandra",
+        "host": "cassandra.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:cassandra-without",
+        "name": "Moved cassandra",
+        "type": "cassandra",
+        "host": "cassandra.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "cassandra-without"
+      }
+    },
+    {
+      "about": "a oracle seed with serviceName written literally",
+      "entry": {
+        "id": "oracle-literal",
+        "name": "Moved oracle",
+        "type": "oracle",
+        "host": "oracle.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "serviceName": "XEPDB1",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:oracle-literal",
+        "name": "Moved oracle",
+        "type": "oracle",
+        "host": "oracle.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "serviceName": "XEPDB1",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "oracle-literal"
+      }
+    },
+    {
+      "about": "a oracle seed with none of the fields it moves",
+      "entry": {
+        "id": "oracle-without",
+        "name": "Moved oracle",
+        "type": "oracle",
+        "host": "oracle.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:oracle-without",
+        "name": "Moved oracle",
+        "type": "oracle",
+        "host": "oracle.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "oracle-without"
+      }
+    },
+    {
+      "about": "a mssql seed with instanceName written literally",
+      "entry": {
+        "id": "mssql-literal",
+        "name": "Moved mssql",
+        "type": "mssql",
+        "host": "mssql.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "instanceName": "SQLEXPRESS",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:mssql-literal",
+        "name": "Moved mssql",
+        "type": "mssql",
+        "host": "mssql.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "instanceName": "SQLEXPRESS",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "mssql-literal"
+      }
+    },
+    {
+      "about": "a mssql seed with none of the fields it moves",
+      "entry": {
+        "id": "mssql-without",
+        "name": "Moved mssql",
+        "type": "mssql",
+        "host": "mssql.internal",
+        "port": 4000,
+        "user": "reader",
+        "database": "corpus",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:mssql-without",
+        "name": "Moved mssql",
+        "type": "mssql",
+        "host": "mssql.internal",
+        "port": 4000,
+        "database": "corpus",
+        "user": "reader",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "mssql-without"
+      }
+    },
+    {
+      "about": "a elasticsearch seed with apiKeyId and apiKeySecret written literally",
+      "entry": {
+        "id": "elasticsearch-literal",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "host": "elasticsearch.internal",
+        "port": 4000,
+        "user": "reader",
+        "apiKeyId": "xxxxxxxxxxxxxxxx76",
+        "apiKeySecret": "xxxxxxxxxxxxxxxx77",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:elasticsearch-literal",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "host": "elasticsearch.internal",
+        "port": 4000,
+        "user": "reader",
+        "apiKeyId": "xxxxxxxxxxxxxxxx76",
+        "apiKeySecret": "xxxxxxxxxxxxxxxx77",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "elasticsearch-literal"
+      }
+    },
+    {
+      "about": "a elasticsearch seed with none of the fields it moves",
+      "entry": {
+        "id": "elasticsearch-without",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "host": "elasticsearch.internal",
+        "port": 4000,
+        "user": "reader",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:elasticsearch-without",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "host": "elasticsearch.internal",
+        "port": 4000,
+        "user": "reader",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "elasticsearch-without"
+      }
+    },
+    {
+      "about": "a elasticsearch seed whose apiKeyId and apiKeySecret are whole-value environment references",
+      "entry": {
+        "id": "elasticsearch-reference",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "host": "elasticsearch.internal",
+        "port": 4000,
+        "user": "reader",
+        "apiKeyId": "${CORPUS_API_KEY_ID}",
+        "apiKeySecret": "${CORPUS_API_KEY_HALF}",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:elasticsearch-reference",
+        "name": "Moved elasticsearch",
+        "type": "elasticsearch",
+        "host": "elasticsearch.internal",
+        "port": 4000,
+        "user": "reader",
+        "apiKeyId": "vvvvvvvvvvvvvvvv1",
+        "apiKeySecret": "vvvvvvvvvvvvvvvv2",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "elasticsearch-reference"
+      }
+    },
+    {
+      "about": "a Kafka seed carrying authMethod as text",
+      "entry": {
+        "id": "kafka-authmethod",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "authMethod": "authMethod-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.authMethod",
+          "message": "Seed connection \"kafka-authmethod\": authMethod is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove authMethod from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying authMethod as a number",
+      "entry": {
+        "id": "kafka-authmethod-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "authMethod": 40,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.authMethod",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying location as text",
+      "entry": {
+        "id": "kafka-location",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "location": "location-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.location",
+          "message": "Seed connection \"kafka-location\": location is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove location from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying location as a number",
+      "entry": {
+        "id": "kafka-location-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "location": 41,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.location",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying region as text",
+      "entry": {
+        "id": "kafka-region",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "region": "region-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.region",
+          "message": "Seed connection \"kafka-region\": region is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove region from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying region as a number",
+      "entry": {
+        "id": "kafka-region-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "region": 42,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.region",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying namespaces as text",
+      "entry": {
+        "id": "kafka-namespaces",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "namespaces": "namespaces-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.namespaces",
+          "message": "Seed connection \"kafka-namespaces\": namespaces is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove namespaces from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying namespaces as a number",
+      "entry": {
+        "id": "kafka-namespaces-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "namespaces": 43,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.namespaces",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying tlsServerName as text",
+      "entry": {
+        "id": "kafka-tlsservername",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "tlsServerName": "tlsServerName-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.tlsServerName",
+          "message": "Seed connection \"kafka-tlsservername\": tlsServerName is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove tlsServerName from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying tlsServerName as a number",
+      "entry": {
+        "id": "kafka-tlsservername-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "tlsServerName": 44,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.tlsServerName",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying authSource as text",
+      "entry": {
+        "id": "kafka-authsource",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "authSource": "authSource-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.authSource",
+          "message": "Seed connection \"kafka-authsource\": authSource is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove authSource from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying authSource as a number",
+      "entry": {
+        "id": "kafka-authsource-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "authSource": 45,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.authSource",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying localDataCenter as text",
+      "entry": {
+        "id": "kafka-localdatacenter",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "localDataCenter": "localDataCenter-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.localDataCenter",
+          "message": "Seed connection \"kafka-localdatacenter\": localDataCenter is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove localDataCenter from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying localDataCenter as a number",
+      "entry": {
+        "id": "kafka-localdatacenter-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "localDataCenter": 46,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.localDataCenter",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying serviceName as text",
+      "entry": {
+        "id": "kafka-servicename",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "serviceName": "serviceName-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.serviceName",
+          "message": "Seed connection \"kafka-servicename\": serviceName is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove serviceName from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying serviceName as a number",
+      "entry": {
+        "id": "kafka-servicename-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "serviceName": 47,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.serviceName",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying instanceName as text",
+      "entry": {
+        "id": "kafka-instancename",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "instanceName": "instanceName-text",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.instanceName",
+          "message": "Seed connection \"kafka-instancename\": instanceName is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove instanceName from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying instanceName as a number",
+      "entry": {
+        "id": "kafka-instancename-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "instanceName": 48,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.instanceName",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying apiKeyId as text",
+      "entry": {
+        "id": "kafka-apikeyid",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "apiKeyId": "xxxxxxxxxxxxxxxx81",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.apiKeyId",
+          "message": "Seed connection \"kafka-apikeyid\": apiKeyId is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove apiKeyId from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying apiKeyId as a number",
+      "entry": {
+        "id": "kafka-apikeyid-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "apiKeyId": 49,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.apiKeyId",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying apiKeySecret as text",
+      "entry": {
+        "id": "kafka-apikeysecret",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "apiKeySecret": "xxxxxxxxxxxxxxxx82",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.apiKeySecret",
+          "message": "Seed connection \"kafka-apikeysecret\": apiKeySecret is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove apiKeySecret from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying apiKeySecret as a number",
+      "entry": {
+        "id": "kafka-apikeysecret-number",
+        "name": "Moved kafka",
+        "type": "kafka",
+        "host": "kafka.internal",
+        "port": 4000,
+        "user": "reader",
+        "apiKeySecret": 50,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.apiKeySecret",
+          "message": "Invalid input: expected string, received number"
         }
       ]
     }

@@ -64,7 +64,7 @@ const GOVERNED: Readonly<Record<string, string | undefined>> = {
   GOVERNANCE_POSTGRES_SCHEMA: undefined,
   GOVERNANCE_REFRESH_MS: undefined,
   GOVERNANCE_MAX_STALENESS_MS: undefined,
-  GOVERNANCE_ALLOWED_ENGINES: undefined,
+  GOVERNANCE_ALLOWED_ENGINES: "acmegov",
 };
 
 let saved: Record<string, string | undefined> = {};
@@ -152,9 +152,11 @@ describe("the connection", () => {
 
     expect(FakeListenerClient.made).toHaveLength(1);
     expect(FakePool.made).toEqual([]);
+    // Studio reads sslmode=verify-full itself and hands pg the URL without it (src/lib/pg-ssl.ts).
     expect(latest().config).toEqual({
-      connectionString: URL,
-      ssl: { rejectUnauthorized: false },
+      connectionString: "postgresql://libredb_studio@db.internal:5432/libredb",
+      ssl: { rejectUnauthorized: true },
+      sslnegotiation: "postgres",
       keepAlive: true,
       connectionTimeoutMillis: 5000,
       application_name: "libredb-studio-governance-listener",

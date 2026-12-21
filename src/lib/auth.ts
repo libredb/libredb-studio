@@ -17,6 +17,7 @@ import { AuthConfigError } from "@/lib/auth-errors";
 import { storedAccountAllows } from "@/lib/local-accounts";
 import { authenticateBearer } from "@/lib/oidc-bearer";
 import { openShiftRecordCheck } from "@/lib/openshift-auth/session";
+import { type OWNER_RULE, ownerRuleMissing } from "@/lib/storage/owner-key";
 import { type CookieScope, SESSION_COOKIE, cookieDeletion, cookieScope } from "@/lib/auth-cookies";
 import { studioCookie } from "@/lib/studio-cookie";
 
@@ -29,7 +30,7 @@ export { isLoopbackHost, readCookieSecureOverride, resetCookieSecurityWarning } 
 //
 // The result is deliberately NOT memoized. The reader is stateless (auth-env.ts), a
 // TextEncoder pass is nothing next to the HMAC that follows, and the other consumers
-// (oidc.ts, drive-token.ts, storage/encryption.ts) all call it fresh. A module-level
+// (oidc.ts, storage/encryption.ts) all call it fresh. A module-level
 // cache would hold only SUCCESSFUL reads, so any earlier signature in the process
 // would answer before the guard ran — silently unobservable in production and, in a
 // shared-process test run, the reason the config-guard cases could not fail.
@@ -52,6 +53,11 @@ export interface UserPayload {
   idpSubject?: string;
   /** The ID token's `iss`, set together with `idpSubject`. */
   idpIssuer?: string;
+  /**
+   * Set only on sessions the OIDC callback mints after it offered the earlier storage keys the ID token names
+   * (src/lib/storage/legacy-owner.ts). Where those offers are kept, a cookie session without it signs in once more.
+   */
+  ownerRule?: typeof OWNER_RULE;
   /**
    * Set only on sessions openshift sign-in mints (src/lib/openshift-auth/), where `idpSubject` is the user's uid and
    * `idpIssuer` the OAuth issuer: the random key of the server-side record that holds the user's access token. Never
@@ -171,6 +177,13 @@ async function sessionWithRecord(
   if (authProvider() === "openshift") return openShiftSessionWithRole(cookieStore, session, marker);
   // A session openshift sign-in minted reads as signed out in every other mode: no marker, the cookie cleared.
   if (session.sessionHandle !== undefined) return null;
+  // In oidc mode the identity provider is the only sign-in, so a session without its subject, such as one minted in
+  // local mode before a switch to oidc, reads as signed out. Checked here, on the cookie, and not in
+  // storedAccountAllows(), which also answers for MCP tokens (src/lib/mcp/account-check.ts), and those carry no subject.
+  if (authProvider() === "oidc" && !session.idpSubject) return null;
+  // Minted before the callback offered this user's earlier storage keys, so it signs in once more, whatever its age.
+  // Checked here for the same reason; a bearer session reaches neither check and is filed under its subject as it is.
+  if (ownerRuleMissing(session)) return null;
   if (!accessReviewEnabled()) return session;
   // With the Kubernetes access review on, no review runs without the groups record of the session's subject, which
   // only this process's memory holds: a session that lost it signs in again, and one without a subject has none
@@ -280,7 +293,7 @@ export async function login(
   role: Role,
   username?: string,
   sessionVersion?: number,
-  identity?: { subject: string; issuer: string; sessionHandle?: string },
+  identity?: { subject: string; issuer: string; sessionHandle?: string; ownerRule?: typeof OWNER_RULE },
   claimRoles?: string[],
   lifetimeSeconds?: number,
 ) {
@@ -288,10 +301,11 @@ export async function login(
   // before; only the OpenShift callback passes a session handle and a lifetime (the token's expiry caps it).
   const idp = identity ? { idpSubject: identity.subject, idpIssuer: identity.issuer } : {};
   const handle = identity?.sessionHandle === undefined ? {} : { sessionHandle: identity.sessionHandle };
+  const rule = identity?.ownerRule === undefined ? {} : { ownerRule: identity.ownerRule };
   const claims = claimRoles && claimRoles.length > 0 ? { claimRoles } : {};
   const lifetime = lifetimeSeconds ?? sessionTtlSeconds();
   const token = await signJWT(
-    { role, username: username || role, sessionVersion, ...idp, ...handle, ...claims },
+    { role, username: username || role, sessionVersion, ...idp, ...handle, ...rule, ...claims },
     lifetime,
   );
   const cookieStore = await cookies();

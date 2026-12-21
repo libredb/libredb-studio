@@ -6,11 +6,10 @@ import { mock } from "bun:test";
 
 // Mock framer-motion with proper React elements
 mock.module("framer-motion", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const handler = {
     get(_target: unknown, prop: string) {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const MotionComponent = React.forwardRef(
         (
           {
@@ -806,7 +805,7 @@ describe("ConnectionsList: built-in samples listed unavailable", () => {
     seedId: "sqlite-embedded-sample",
     name: "Sample (Employees)",
     reason: "asset-missing" as const,
-    sentence: "This sample's file is not in the seed assets directory (SEED_ASSETS_DIR), so it was not copied.",
+    sentence: "This sample's file is not in its provider package, so it was not copied.",
   };
 
   afterEach(() => {

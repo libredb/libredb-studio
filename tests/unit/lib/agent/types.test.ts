@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { AGENT_TERMINAL_STATUSES } from "@/lib/agent/types";
+import { AGENT_STUDIO_CARD_CHANGES } from "@libredb/provider-sdk/manifest";
+import { AGENT_TERMINAL_STATUSES, isStudioRecommendation } from "@/lib/agent/types";
 import { assertPersistableState } from "@/lib/agent/state-guard";
 import type {
   AgentArtifactReference,
   AgentChartSpec,
   AgentContextSnapshot,
+  AgentDeclaredEvidenceKind,
   AgentEvidenceReference,
   AgentReportClaim,
   AgentRunEvent,
@@ -234,25 +236,6 @@ const EVENTS: Record<AgentRunEvent["kind"], AgentRunEvent> = {
       ],
     },
   },
-  // A cluster usage reading, the resource-efficiency evidence, and the cluster's own fact that it has no metrics.
-  "usage-read": {
-    kind: "usage-read",
-    atMs: 8,
-    artifact: { ...ARTIFACT, operationId: "cluster.usage.read" },
-    namespace: "shop",
-    selector: "app=web",
-  },
-  "usage-unavailable": {
-    kind: "usage-unavailable",
-    atMs: 8,
-    namespace: "shop",
-  },
-  "workloads-profiled": {
-    kind: "workloads-profiled",
-    atMs: 8,
-    artifact: { ...ARTIFACT, operationId: "cluster.workloads.read" },
-    namespace: "shop",
-  },
   // The data-analysis face's own artifact: which result IS the answer, and how it
   // is to be shown. The spec names columns of THAT result and carries no colours,
   // no title and no aggregation — presentation is the app's, and an aggregation
@@ -283,6 +266,19 @@ const EVENTS: Record<AgentRunEvent["kind"], AgentRunEvent> = {
     dialect: "postgres",
     readOnly: true,
     identifiers: { kind: "checked", unknownTables: [] },
+  },
+  // A provider package's curated reading: the package's spelling, its artifact and the input values, by field name.
+  "declared-evidence": {
+    kind: "declared-evidence",
+    atMs: 8,
+    event: "widgets-sampled" as AgentDeclaredEvidenceKind,
+    artifact: {
+      correlationId: "corr_declared",
+      runId: "run_1",
+      operationId: "acmeread.sample.read",
+      summary: { rowCount: 2, columnNames: ["widget"], elapsedMs: 3 },
+    },
+    values: { space: "w1" },
   },
   "run-finished": { kind: "run-finished", atMs: 8, status: "succeeded" },
 };
@@ -469,5 +465,22 @@ describe("contract shapes", () => {
     expect([...AGENT_TERMINAL_STATUSES].sort()).toEqual(["cancelled", "failed", "succeeded"]);
     expect(AGENT_TERMINAL_STATUSES.has("queued")).toBe(false);
     expect(AGENT_TERMINAL_STATUSES.has("running")).toBe(false);
+  });
+
+  test("Studio's own card words are the words the SDK reserves for Studio's card and no other", () => {
+    // types.ts imports no SDK value, so the two lists are held equal here: a word the SDK reserves is read by Studio's
+    // statement card, and every other word, one an earlier Studio's own card recorded included, by a declared card.
+    const stored = (change: string) =>
+      ({
+        kind: "recommendation",
+        atMs: 1,
+        change,
+        rationale: "r",
+        evidence: [ARTIFACT_EVIDENCE],
+      }) as unknown as Extract<AgentRunEvent, { kind: "recommendation" }>;
+    for (const word of AGENT_STUDIO_CARD_CHANGES) expect(isStudioRecommendation(stored(word)), word).toBe(true);
+    for (const word of ["resources", "document-index", "resize"]) {
+      expect(isStudioRecommendation(stored(word)), word).toBe(false);
+    }
   });
 });

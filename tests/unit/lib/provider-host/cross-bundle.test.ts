@@ -1,32 +1,35 @@
 /**
- * One host core across two bundles of one process (docs/providers/CONTRACT.md, clauses C-51 and C-52), in the test process.
+ * One host core across two bundles of one process, in the test process.
  *
  * Next.js loads instrumentation, which installs the host core, and each route handler as separate module instances,
  * each with its own copy of Studio's error classes. This file reproduces that with two `Bun.build` bundles of Studio's
  * source, each with its own copy of the errors, the SDK, the core and the facade: `boot.mjs`, the composition root that
- * installs `createHostCore()`, and `route.mjs`, which runs the editor query. Both load into this process with
+ * installs `createHostCore()`, and `route.mjs`, which runs the object tree's reads on a provider package's session.
+ * The route ran the editor query on a legacy provider's bridged console target before LibreDB, the last legacy engine,
+ * moved into its provider package (#3182); a package's console target reads its engine's record, which a route bundle
+ * built from the sources alone holds no catalog for, while the object tree reads the session alone. Both load into this
+ * process with
  * `import()`. A bundle is named `.mjs`: written as `.js` beside its `.ts` entry, bun imports the `.ts` source instead,
  * and the two "bundles" would be one module instance.
  *
  * tests/live/host-core-live.ts holds the same rule live against the built standalone server.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { DatabaseProvider, PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
-import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
+import type { TreeAnswer } from "@libredb/provider-sdk/calls";
+import { composeObjectModel } from "@libredb/provider-sdk/manifest";
+import { declaredObjectModel } from "../../../helpers/declared-object-model";
 
 const SOURCE = path.resolve(import.meta.dir, "..", "..", "..", "..", "src");
 const source = (...parts: string[]): string => JSON.stringify(path.join(SOURCE, ...parts));
 
-/** A host core as a bundle answers it: the console calls, typed loosely, since each bundle has its own copy. */
+/** A host core as a bundle answers it: the tree call, typed loosely, since each bundle has its own copy. */
 interface CoreShape {
-  readonly executeCall: (...args: never[]) => unknown;
-  readonly cancelCall: (...args: never[]) => unknown;
+  readonly treeCall: (...args: never[]) => unknown;
 }
 
 /** What the boot bundle exports: the composition root's install and its own copy of the errors. */
@@ -41,11 +44,12 @@ interface BootBundle {
 
 /** What the route bundle exports: the facade, the slot's reader and its own copy of the errors and the record readers. */
 interface RouteBundle {
-  runEditorQuery(target: object, run: object): Promise<{ body: { rows: unknown[] } }>;
-  cancelEditorRun(target: object, queryId: string, caller: AbortSignal, route: string): Promise<object>;
-  providerConsoleTarget(provider: DatabaseProvider): object;
+  objectTree(
+    target: object,
+    caller: AbortSignal,
+    route: string,
+  ): { listContainers(): Promise<unknown[]>; countObjects(container: string[]): Promise<unknown> };
   hostCore(): CoreShape;
-  providerTextScrub(connection: DatabaseConnection, reach: "any"): object;
   errorKind(error: unknown): string;
   errorOutcome(error: unknown): string;
   QueryCancelledError: new (message: string) => Error;
@@ -78,10 +82,8 @@ beforeAll(async () => {
     "",
   ]);
   route = await bundled<RouteBundle>("route", [
-    `export { cancelEditorRun, runEditorQuery } from ${source("lib", "api", "editor-query.ts")};`,
-    `export { providerConsoleTarget } from ${source("lib", "api", "session-target.ts")};`,
+    `export { objectTree } from ${source("lib", "api", "object-tree.ts")};`,
     `export { hostCore } from ${source("lib", "provider-host", "instance.ts")};`,
-    `export { providerTextScrub } from ${source("lib", "db", "operations", "provider-text.ts")};`,
     `export { errorKind, errorOutcome } from ${source("lib", "db", "error-record.ts")};`,
     `export { QueryCancelledError, QueryError, StudioTimeoutRefusal } from ${source("lib", "db", "errors.ts")};`,
     "",
@@ -96,45 +98,48 @@ afterAll(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-const connection = (queryTimeout?: number) =>
-  ({
-    id: randomUUID(),
-    name: "c",
-    type: "postgres",
-    host: "db.internal",
-    createdAt: new Date(0),
-    ...(queryTimeout === undefined ? {} : { queryTimeout }),
-  }) as DatabaseConnection;
+/** A session's calls offering the object tree and nothing else. */
+const TREE_CALLS = {
+  console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
+  objects: { tree: "offered", source: "not-offered" },
+  maintenance: { run: "not-offered", preview: "not-offered" },
+  monitoring: { panel: "not-offered", poolStats: "not-offered" },
+};
 
-/** A provider whose `query` answers `answer`, or throws it, with the limiter's rule as a SQL provider applies it. */
-function provider(answer: QueryResult | Error, queryTimeout?: number): DatabaseProvider {
-  return Object.assign(createMockProvider({ config: connection(queryTimeout) }), {
-    prepareQuery: mock(
-      (sql: string, options: QueryPrepareOptions = {}): PreparedQuery => ({
-        query: sql,
-        wasLimited: false,
-        limit: options.limit ?? 500,
-        offset: options.offset ?? 0,
-      }),
-    ),
-    query: mock(async () => {
-      if (answer instanceof Error) throw answer;
-      return answer;
-    }),
-    cancelQuery: mock(async () => true),
-  });
+/**
+ * An object model of one schema level and a table kind, composed as a session holds it, built in the test process:
+ * plain data each bundle reads.
+ */
+const OBJECT_MODEL = composeObjectModel(
+  declaredObjectModel({
+    containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
+    objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+  } as unknown as Parameters<typeof declaredObjectModel>[0]),
+);
+
+/**
+ * A tree target of a provider package's session form whose tree function answers `answer` for a containers read, or
+ * throws it, under the statement timeout `timeout`: no environment of its own and no marks.
+ */
+function target(answer: TreeAnswer | Error, timeout = 60_000): object {
+  return {
+    session: {
+      calls: TREE_CALLS,
+      objectModel: OBJECT_MODEL,
+      tree: async () => {
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    },
+    env: { get: () => undefined },
+    timeout: () => timeout,
+    wholeServer: () => null,
+    started: () => undefined,
+    ended: () => undefined,
+  };
 }
 
-const oneRow: QueryResult = { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 1 };
-
-const runOf = (signal: AbortSignal = new AbortController().signal) => ({
-  statement: "SELECT n FROM t",
-  options: { limit: 10 },
-  queryId: randomUUID(),
-  signal,
-  route: "test",
-  scrub: route.providerTextScrub(connection(), "any"),
-});
+const oneSchema: TreeAnswer = { containers: [{ path: ["app"], name: "app", level: 0 }] };
 
 describe("one host core across two bundles", () => {
   test("the two bundles hold two copies of Studio's errors, as instrumentation and a route do", () => {
@@ -149,27 +154,21 @@ describe("one host core across two bundles", () => {
 
     // The installed core, replaced by one that counts its calls: the route's facade reaches only what is installed.
     boot.forgetHostCore();
-    const { executeCall, cancelCall } = installed;
+    const { treeCall } = installed;
     const calls: string[] = [];
     boot.installHostCore(
       Object.freeze({
-        executeCall: (...args: never[]) => {
-          calls.push("execute");
-          return executeCall(...args);
-        },
-        cancelCall: (...args: never[]) => {
-          calls.push("cancel");
-          return cancelCall(...args);
+        treeCall: (...args: never[]) => {
+          calls.push("tree");
+          return treeCall(...args);
         },
       }),
       "test",
     );
-    const answered = await route.runEditorQuery(route.providerConsoleTarget(provider(oneRow)), runOf());
-    const target = route.providerConsoleTarget(provider(oneRow));
-    await route.cancelEditorRun(target, randomUUID(), new AbortController().signal, "test");
+    const answered = await route.objectTree(target(oneSchema), new AbortController().signal, "test").listContainers();
 
-    expect(answered.body.rows).toEqual([{ n: 1 }]);
-    expect(calls).toEqual(["execute", "cancel"]);
+    expect(answered).toEqual([...oneSchema.containers]);
+    expect(calls).toEqual(["tree"]);
   });
 
   test("a refusal the host core answers as a record becomes the route bundle's own class", async () => {
@@ -179,10 +178,12 @@ describe("one host core across two bundles", () => {
 
     const [pastDeadline, callerGone] = await Promise.all([
       route
-        .runEditorQuery(route.providerConsoleTarget(provider(oneRow, -70_000)), runOf())
+        .objectTree(target(oneSchema, -70_000), new AbortController().signal, "test")
+        .listContainers()
         .catch((error: unknown) => error),
       route
-        .runEditorQuery(route.providerConsoleTarget(provider(oneRow)), runOf(gone.signal))
+        .objectTree(target(oneSchema), gone.signal, "test")
+        .listContainers()
         .catch((error: unknown) => error),
     ]);
 
@@ -196,12 +197,13 @@ describe("one host core across two bundles", () => {
     expect(route.errorOutcome(callerGone)).toBe("not-sent");
   });
 
-  test("a provider error the route bundle built passes through the host core by reference", async () => {
+  test("a session error the route bundle built passes through the host core by reference", async () => {
     boot.boot();
     const failure = new route.QueryError(`relation ${randomUUID()} does not exist`);
 
     const caught = await route
-      .runEditorQuery(route.providerConsoleTarget(provider(failure)), runOf())
+      .objectTree(target(failure), new AbortController().signal, "test")
+      .listContainers()
       .catch((error: unknown) => error);
 
     expect(caught).toBe(failure);

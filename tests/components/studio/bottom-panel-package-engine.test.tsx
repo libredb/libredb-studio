@@ -1,7 +1,7 @@
 /**
  * The standalone results panel renders a provider package engine's rows: `BottomPanel` reads the grammar its grid reads
  * the result's statement under from the connection's served engine's catalog entry (`sqlTextOf`), which serves the
- * engine's declared SQL text only where a register row reviewed its grammar (docs/providers/CONTRACT.md, C-116). So a
+ * engine's declared SQL text only where a register row reviewed its grammar. So a
  * package engine whose entry serves its grammar is told when a paged result has no order, as a bundled engine is, and
  * the grid claims no row order for one whose entry serves none, where the published by-type `ResultsGrid` refused its
  * type.

@@ -6,23 +6,31 @@
 // database at all. See its doc comment in ../lib/db/factory and issue #457.
 // `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` sit behind the library's
 // admission of the provider packages its build carries, and `admitBundledProviders` admits them on
-// an explicit call (../lib/provider-host/library-admission). `createDatabaseProvider` answers the
-// factory's own provider for a legacy engine and, for a provider package's engine, a provider of the
-// same shape over a session of its own (../lib/provider-host/session-backed-provider);
-// `getOrCreateProvider` answers the factory's own cached provider for a legacy engine and, for a
-// provider package's engine, a provider of the same shape over the factory's cached session of the
-// connection, which `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on as on a
-// legacy engine's cached provider. The packages are the ones the library's build composed into
+// an explicit call (../lib/provider-host/library-admission). `createDatabaseProvider` answers, for a
+// provider package's engine, a provider over a session of its own
+// (../lib/provider-host/session-backed-provider); `getOrCreateProvider` answers, for a provider
+// package's engine, a provider of the same shape over the factory's cached session of the
+// connection, which `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on. The
+// packages are the ones the library's build composed into
 // it, so a host that bundles the library carries them with no providers directory beside it.
 // `writeObjectRequest` answers, on a host's server, the request a provider package engine's own
-// function writes for an object, which the embedded workspace asks its host for through
+// function writes for an object or a row action, which the embedded workspace asks its host for through
 // `WorkspaceObjectReader.writeObjectRequest` (../workspace/types), after the same admission.
+// `writeEngineSql` answers, on a host's server, the SQL Studio's server writes with a provider package engine's own
+// SQL writing and migration functions (the result export's SQL forms, the migration, one row's inline edit bound
+// values), which the embedded workspace asks its host for through `WorkspaceObjectReader.writeEngineSql`, after the same
+// admission.
+// `readStatementVerdict` answers, on a host's server, the verdict on a statement of a provider package engine that reads
+// its own confirmation, the one Studio's run gate reads, which the embedded workspace asks its host for before it asks
+// the person anything, after the same admission.
 export {
   admitBundledProviders,
   createDatabaseProvider,
   getOrCreateProvider,
   type LibraryAdmissionSummary,
+  readStatementVerdict,
   withOneShotTunnel,
+  writeEngineSql,
   writeObjectRequest,
 } from "../lib/provider-host/library-admission";
 // `isProviderPackageOpenFailure` answers whether a failed `connect()` of a provider package's engine, or of its

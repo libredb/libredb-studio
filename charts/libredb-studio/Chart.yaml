@@ -1,9 +1,9 @@
 apiVersion: v2
 name: libredb-studio
-description: Web-based SQL IDE for cloud-native teams supporting forty-two engines - PostgreSQL, MySQL, SQLite, DuckDB, Oracle, Db2 LUW, SQL Server, MongoDB, Redis, Couchbase, Firestore, ClickHouse, Apache Druid, Elasticsearch, OpenSearch, Trino, BigQuery, Snowflake, Apache Spark, Apache Cassandra, libSQL, Prometheus, Apache Kafka, MQTT, RabbitMQ, etcd, Neo4j, Milvus, Qdrant, Weaviate, InfluxDB, InfluxDB 3, Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B
+description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.120
-appVersion: "1.3.0"
+version: 0.1.139
+appVersion: "2.5.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -52,18 +52,20 @@ keywords:
   # evaluator who searches by vendor types, since the product is IBM Db2.
   - db2
   - ibm-db2
+  # One keyword, like etcd above: `firebird` is the type-id and the word an evaluator looking for a
+  # Firebird client types, so there is no second spelling to catch.
+  - firebird
   # Two keywords, like the prometheus pair above: `neo4j` is the type-id and the product, and
   # `cypher` is what an evaluator looking for a Cypher client types.
   - neo4j
   - cypher
   # A relative, not a provider: VictoriaMetrics answers the Prometheus HTTP API and connects as
-  # `prometheus` at the tier its gate-4 probe measured (docs/providers/README.md). The first
+  # `prometheus` (docs/DATABASE_PROVIDERS.md, Prometheus). The first
   # wire-compatible relative given a keyword, because an evaluator looking for a VictoriaMetrics
   # client types that name and not the driver's.
   - victoriametrics
   # A relative of `kafka`, as VictoriaMetrics is of `prometheus`: Redpanda answers the Kafka
-  # protocol and connects as `kafka` at the tier its live read-only check measured
-  # (docs/providers/README.md), and an evaluator looking for a Redpanda client types that name.
+  # protocol and connects as `kafka` (docs/DATABASE_PROVIDERS.md, Apache Kafka), and an evaluator looking for a Redpanda client types that name.
   - redpanda
   # One keyword each, like kafka above: `milvus` and `qdrant` are the type-ids and the words an
   # evaluator looking for a Milvus or Qdrant client types, so there is no second spelling to catch.
@@ -85,7 +87,7 @@ keywords:
   - databend
   # Three keywords: `s3` is the type-id and the protocol an evaluator types, `object-storage` the
   # category, and `minio` the server most self-hosted S3-compatible stores still run; the provider is
-  # verified on MinIO, Silo, Garage and RustFS (docs/providers/s3.md).
+  # verified on MinIO, Silo, Garage and RustFS (docs/DATABASE_PROVIDERS.md, S3-compatible object storage).
   - s3
   - object-storage
   - minio
@@ -196,7 +198,7 @@ annotations:
   # image. A transaction belonged to the cached provider rather than to the session, so any
   # account reaching a shared connection id could roll back another account's uncommitted work,
   # measured through the product's own route on PostgreSQL 18.4; and the local auth provider
-  # gains an optional TOTP second factor, asserted as control 1.6 in docs/SECURITY.md. The first
+  # gains an optional TOTP second factor, asserted as control 1.6 in docs/SECURITY_CONTROLS.md. The first
   # is a cross-account authorization defect an operator running a shared connection needs to know
   # about, which is what this flag exists to tell them.
   # False: 0.1.66 tracks app release 0.16.1, which fixes correctness and startup
@@ -362,10 +364,42 @@ annotations:
   # the first default image the openshift-mode floor accepts, and the first that reads the
   # OpenShift, access review and Kubernetes discovery values 0.1.110 to 0.1.118 added. No
   # template or value moves; the default image tag is the change.
-  artifacthub.io/containsSecurityUpdates: "true"
+  # False: 0.1.121 changes no packaged template and no value - it names one more engine in the
+  # description and the keywords, Firebird, which is a new provider in the app rather than a chart
+  # change.
+  # False: 0.1.122 changes no value and no default - the description and the README name the
+  # engines without a count and link the generated provider list, the README's dead links are
+  # restated, and the multi-replica agent refusal no longer cites a document the repository lacks.
+  # False: 0.1.130 tracks app release 2.2.0, which adds the governance engine catalog and admits
+  # each engine's own keys; a governed row whose host no open would take is now skipped at
+  # admission instead of failing at every open. No template, value or default moves, so the
+  # upgrade is the image.
+  # False: 0.1.131 changes one render guard - with governance.enabled, an empty
+  # governance.allowedEngines fails the render. Such an install ran with every governed
+  # connection skipped, so it must set the value before it upgrades; every other install
+  # renders as before.
+  # False: 0.1.133 tracks app release 2.3.0. governance.allowedEngines became required in 0.1.131;
+  # the rest of the upgrade is the image: the operator's own seed reaches private hosts again, and
+  # a governed row without a host is skipped at admission.
+  # True: 0.1.134 tracks app release 2.4.0, whose image carries hardening an operator should
+  # weigh: the Node.js 26.15.1 runtime, a security release, and with OIDC sign-in per-user state
+  # keyed by the identity provider's subject, with password sign-in refused in that mode. An
+  # OIDC install with server storage backs up its store and upgrades every replica at once (the
+  # release notes say how); the README and a values comment now state the password refusal. No
+  # template, value or default moves.
+  # False: 0.1.135 adds one value, config.aiOnUserConnections, which writes
+  # LIBREDB_AI_ON_USER_CONNECTIONS only when true, so an install that does not set it renders
+  # as before. Agent, Plan and MCP then reach a user's own stored connections only with an
+  # application image that reads the variable: appVersion 2.4.0 does not.
+  # False: 0.1.136 tracks app release 2.5.0, the first application image that reads
+  # LIBREDB_AI_ON_USER_CONNECTIONS, so config.aiOnUserConnections (0.1.135) takes effect with it.
+  # The rest of the upgrade is the image, with provider SDK 0.7.0 and its bundled packages; the
+  # node-opcua the OPC UA package moved from was in no published advisory's range. Beyond the
+  # default image, no template, value or default moves.
+  artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:1.3.0
+      image: ghcr.io/libredb/libredb-studio:2.5.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -382,12 +416,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "MCP and the read-only agent read on many more engines, each MCP token lists only its own tools, and inspect_schema reports foreign keys under a deadline"
-    - "A seed connection can carry a separate agent credential, and the connection form shows a fixed Read-only label where Studio has no write path"
-    - "Action required: an OPC UA seed must declare agentReadRoots, or agents and MCP can no longer read it"
-    - "TOTP enrolment shows a QR code, and the OIDC callback keeps the configured base path"
-    - "Hardening of the AI prompt routes and of seed connection input, plus fixes on Redis, SQL Server, Kafka, MQTT, Db2 and data profiling"
-    - "Track app release 1.3.0 (appVersion bump; default image tag follows)"
+    - "The mcp.tokenLabel description in values.yaml and the README no longer calls a label change the only way to revoke MCP tokens; no template, value or default moves"
 dependencies:
   - name: postgresql
     version: "16.x.x"

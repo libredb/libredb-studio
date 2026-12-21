@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import {
   toPascalCase,
   toIdentifier,

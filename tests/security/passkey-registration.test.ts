@@ -1,5 +1,5 @@
 /**
- * Security properties of passkey registration and management (docs/SECURITY.md, control 1.8),
+ * Security properties of passkey registration and management (docs/SECURITY_CONTROLS.md, control 1.8),
  * pinned through the real routes, the real @simplewebauthn/server and a real SQLite store.
  * Each test says in a comment what it guards; refusal reasons are read from the libredb.audit.v1 stdout line.
  */
@@ -258,7 +258,7 @@ async function mcpStatus(token: string): Promise<number> {
   return (await mcpRoute.POST(legacyPost({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { token }))).status;
 }
 
-describe("passkey registration security properties", () => {
+describe("control 1.4, 1.8: passkey registration security properties", () => {
   // Adding and removing a sign-in factor needs the current password in the same request.
   test("a session cookie alone cannot add or remove a passkey", async () => {
     const email = await newAccount();
@@ -363,7 +363,10 @@ describe("passkey registration security properties", () => {
     const adminPassword = process.env.ADMIN_PASSWORD as string;
     const before = rowCounts();
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
-    cookieJar.set("auth-token", { value: await signJWT({ role: "admin", username: "admin@libredb.org" }) });
+    const identity = { idpSubject: "subject-admin", idpIssuer: "https://sso.example.com" };
+    cookieJar.set("auth-token", {
+      value: await signJWT({ role: "admin", username: "admin@libredb.org", ...identity }),
+    });
 
     const got = await status();
     expect(got.status).toBe(200);

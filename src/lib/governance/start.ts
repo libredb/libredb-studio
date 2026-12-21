@@ -15,8 +15,8 @@
  * (src/lib/shutdown.ts), so a SIGTERM stops the beats and closes the listener's connection and the pool before the
  * process exits.
  *
- * Loads are single-flight: `requestGovernanceLoad()` joins the load under way, if there is one, so the refresher, a
- * readiness probe and a change notification never run two loads at once. Each load that ends sets the next timer from
+ * Loads are single-flight: `requestGovernanceLoad()` joins the load under way, if there is one, so the refresher and a
+ * change notification never run two loads at once. Each load that ends sets the next timer from
  * the state it left, so a load another caller asked for also moves the next reload.
  */
 import { onShutdown } from "@/lib/shutdown";
@@ -38,9 +38,8 @@ interface Refresher {
 }
 
 /**
- * Where the refresher lives. Next.js bundles instrumentation, which starts it, apart from each route handler that
- * asks for a load, so the single flight is kept in a global under a registered symbol, one per process
- * (src/lib/governance/keyring.ts does the same).
+ * Where the refresher lives: a global under a registered symbol, one per process, so every bundle that loads this
+ * module shares one single flight (src/lib/governance/keyring.ts does the same).
  */
 const REFRESHER_KEY = Symbol.for("libredb-studio.governance-refresher");
 

@@ -1,5 +1,6 @@
 import { CONFIRMATION_TEXT_MAX_BYTES, type ConfirmationReading } from "@libredb/provider-sdk/calls";
-import type { ConsoleData, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageData, ConsoleData } from "@libredb/provider-sdk/manifest";
+import { admitted } from "@/lib/db/admitted";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { consoleRouteReader } from "@/lib/db/console-route-reader";
 import type { DestructiveVocabulary, OperationReader } from "@/lib/db/destructive-vocabulary";
@@ -14,12 +15,12 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  * statements are SQL, or it states no SQL text and no statement language data, and the gate reads them under its
  * grammar or asks about every one.
  * `statementLanguageRow` is the one answer to which row an engine has: the row compiled from the statement language
- * data its declaration states, else Studio's code row of a legacy engine whose language is still a module of Studio's,
- * else none. Both composers of the server's engine records call it, so a record holds its row (`EngineRecord` in
+ * data its declaration states, else none. Both composers of the server's engine records call it, so a record holds its row (`EngineRecord` in
  * `./server-catalog.ts`), and the browser's gate compiles its own copy from the engine's catalog entry. A language
  * whose reader is its package's own (`package-function`) is read by that reader on the server only: the server's
  * composer hands the row the bound reader, and the browser, which holds no package code, compiles a row that cannot
- * tell what any text runs, so its gate asks about every statement and the server's run gate gives the verdict. This
+ * tell what any text runs, so its gate asks about every statement and the server gives the verdict: Studio's run gate,
+ * or, for the published library's embedded workspace, its host's server through `readStatementVerdict`. This
  * module imports types, the SDK's bound of a confirmation reader's text and core's engine-neutral `console-route`
  * reader (`./console-route-reader.ts`) only, and names no engine and no language, so the gate reads every engine's row
  * through the same steps, in the browser and on the server.
@@ -32,8 +33,11 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  */
 export type PackageConfirmationReader = (text: string) => ConfirmationReading;
 
-/** The confirmation part of statement language data, the one member a row is compiled from. */
-type ConfirmationPart = Pick<NonNullable<StatementLanguageData>, "confirmation">;
+/**
+ * The confirmation part of statement language data as composed (`composeStatementLanguageData` in the SDK), each claim
+ * the data leaves out at its none: the one member a row is compiled from.
+ */
+type ConfirmationPart = Pick<ComposedStatementLanguageData, "confirmation">;
 
 /**
  * The console an engine states as data, as a row is compiled with it: its Monaco id, also its dialect's id, and the
@@ -145,13 +149,14 @@ function readerOf(
   switch (reader) {
     case "names-no-operation":
       return { read: () => [] };
-    case "console-route":
-      if (console === null) {
-        throw new Error(
-          `The engine ${JSON.stringify(engine)} declares the console-route reader and states no console as data: a host defect, since admission refuses that declaration.`,
-        );
-      }
-      return consoleRouteReader(console.monacoId, console.data);
+    case "console-route": {
+      const stated = admitted(
+        console,
+        "console-route-without-console",
+        `The engine ${JSON.stringify(engine)}'s console-route reader`,
+      );
+      return consoleRouteReader(stated.monacoId, stated.data);
+    }
     case "package-function":
       return packageReader === null
         ? { read: () => undefined }
@@ -167,8 +172,9 @@ function readerOf(
  * The row compiled from statement language data `data` engine `engine` declares beside `console`, with `packageReader`
  * its package's bound confirmation reader or null: its operations as a frozen set, the reader of the kind it names
  * (`readerOf`) with that reader's typed ask, refusal and server refusal where it states them, its decides-alone claim as
- * declared, `safetyAnalysis: false` only where it declares false, since the row's shape reads an absent key as
- * sending, and `maxTextBytes` only where it states a bound. Only a package's own reader states a typed ask, which the
+ * composed, `safetyAnalysis: false` only where the composed data reads false, the data's none whether it states false
+ * or leaves the claim out, since the row's shape reads an absent key as sending, and `maxTextBytes` only where it states
+ * a bound. Only a package's own reader states a typed ask, which the
  * data itself cannot state. A frozen `Set` still answers `add`: its type is `ReadonlySet` and no reader writes it.
  *
  * @throws {Error} `readerOf`'s host defects.
@@ -202,33 +208,22 @@ function compiledRow(
  * Engine `engine`'s statement language row: the row compiled from `declared`, the confirmation part of the statement
  * language data its declaration states, with `console`, the console the same declaration states as data or null
  * (`statedConsole`), and `packageReader`, its package's bound confirmation reader or null, where that is not null; else
- * `codeRow`, Studio's code row of a legacy engine whose language is still a module of Studio's
- * (`codeStatementLanguageRow` in `./destructive-commands.ts`); else null, where the engine's statements are SQL or it
- * states no SQL text.
+ * null, where the engine's statements are SQL or it states no SQL text.
  *
- * The legacy composer hands its declared data, projected, its client facts' console, Studio's code row of its id and no
- * package reader; the package composer, its declaration's console, no code row and, for a `package-function` language
- * whose register row reviewed its data, the package's reader; the browser's gate, the confirmation part and the console
- * the engine's catalog entry carries and no package reader (`engineStatementLanguageRow` in
- * `./destructive-commands.ts`). What the row's claims count for is the engine's grants (`rowDecidesAlone`).
+ * The package composer hands its declaration's console and, for a `package-function` language whose register row
+ * reviewed its data, the package's reader; the browser's gate, the confirmation part and the console the engine's
+ * catalog entry carries and no package reader (`engineStatementLanguageRow` in `./destructive-commands.ts`). What the
+ * row's claims count for is the engine's grants (`rowDecidesAlone`).
  *
- * @throws {Error} Naming the engine, a host defect, where both data and a code row are present: Studio holds a code row
- * only for an engine whose declaration states no data. `readerOf`'s host defects.
+ * @throws {Error} `readerOf`'s host defects.
  */
 export function statementLanguageRow(
   engine: string,
   declared: ConfirmationPart | null,
   console: StatedConsole | null,
-  codeRow: DestructiveVocabulary | null,
   packageReader: PackageConfirmationReader | null,
 ): DestructiveVocabulary | null {
-  if (declared !== null && codeRow !== null) {
-    throw new Error(
-      `The engine ${JSON.stringify(engine)} declares its statement language as data and Studio also holds a code row for it: a host defect, since the change that writes a language as data deletes its code row.`,
-    );
-  }
-  if (declared !== null) return compiledRow(engine, declared, console, packageReader);
-  return codeRow;
+  return declared === null ? null : compiledRow(engine, declared, console, packageReader);
 }
 
 /**

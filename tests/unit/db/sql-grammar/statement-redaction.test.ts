@@ -1,12 +1,11 @@
 /**
  * The statement redaction the query event log keeps a statement's text by is composed per event from the engine
  * record's grant of its redaction (`EngineGrants.redaction`, read from the engine's register row): a `sql` and a `none`
- * redaction as granted, and a `command` redaction with the reader it names bound through Studio's grammar function
- * table under the record's legacy engine's id for a legacy record, and, for a package engine, through the package's
- * function table by the name its grant states, so the log reads the grant and never a request.
+ * redaction as granted, and a `command` redaction with the reader it names bound through the package's function table
+ * by the name its grant states, so the log reads the grant and never a request.
  *
  * The module sits beside the grammar rows rather than in them, because the browser bundles the grammar module
- * (src/lib/db/sql-grammar/index.ts), and the server catalog's closure holds the grant reader and the register package,
+ * (src/lib/db/sql-grammar/index.ts), and the server catalog's closure holds the grant reader and the grant register,
  * which stay on the server; the last test holds that boundary.
  */
 import { describe, expect, spyOn, test } from "bun:test";
@@ -14,21 +13,12 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
-import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
-import { SQL_GRAMMAR_FUNCTIONS, type SqlGrammarFunctions } from "@/lib/db/sql-grammar";
-import { LEGACY_KEY, readGrantRegister } from "@libredb/grant-register";
 import { REDACTED_VALUE } from "@/lib/db/sql-grammar/shared";
 import { composeStatementRedaction } from "@/lib/db/sql-grammar/statement-redaction";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { commandRedactionRecord, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
 import { throwing } from "../../../helpers/planted-seed-checks";
-import { censusOf } from "../../../helpers/engine-census";
-import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");
@@ -46,82 +36,7 @@ function sourceModules(): string[] {
     .sort();
 }
 
-/** Each legacy engine whose record is granted a command redaction, with the reader the grant names, in id order. */
-function commandRedacted(): { readonly id: string; readonly reader: string }[] {
-  return legacyEngineIds().flatMap((id) => {
-    const { redaction } = servedEngineRecord(id).grants;
-    return redaction.kind === "command" ? [{ id, reader: redaction.reader }] : [];
-  });
-}
-
-/** `engine`'s record with its granted redaction replaced by `redaction`, which may be one no register row grants. */
-function grantingRedaction(engine: EngineRecord, redaction: unknown): EngineRecord {
-  return Object.freeze({
-    ...engine,
-    grants: Object.freeze({ ...engine.grants, redaction: redaction as EngineRecord["grants"]["redaction"] }),
-  });
-}
-
 describe("the statement redaction composed from the engine record's grant", () => {
-  test("every legacy record's statement redaction is its granted redaction, a command reader bound through the grammar function table", () => {
-    const kinds = new Set<string>();
-    const nameQuotes = new Set<string | null>();
-    const register = readGrantRegister(LEGACY_ENGINE_IDS);
-    for (const id of SHIPPED_DATABASE_TYPES) {
-      const record = servedEngineRecord(id);
-      const granted: StatementRedaction = record.grants.redaction;
-      const redaction = composeStatementRedaction(record);
-      // The record's grant is the engine's legacy register row's redaction for every legacy engine.
-      const row = register.rowFor({ legacy: LEGACY_KEY, engine: id });
-      expect({ id, granted }).toEqual({ id, granted: row?.grants.redaction as StatementRedaction });
-      expect({ id, frozen: Object.isFrozen(redaction) }).toEqual({ id, frozen: true });
-      kinds.add(redaction.kind);
-      if (granted.kind === "command") {
-        expect({ id, kind: redaction.kind }).toEqual({ id, kind: "command" });
-      } else {
-        expect({ id, redaction }).toEqual({ id, redaction: granted });
-        if (granted.kind === "sql") nameQuotes.add(granted.nameQuote);
-      }
-    }
-    // Vacuity: every kind and four name quotes occur among the legacy engines.
-    expect([...kinds].sort()).toEqual(["command", "none", "sql"]);
-    expect(nameQuotes).toEqual(new Set(['"', "`", "[", null]));
-    expect(composeStatementRedaction(servedEngineRecord("mongodb"))).toEqual({
-      kind: "command",
-      read: MONGODB_REDACTION_READER,
-    });
-    // Each legacy record granted a command redaction composes to the reader its engine's census names.
-    for (const { id, reader } of commandRedacted()) {
-      expect<{ id: string; redaction: unknown }>({
-        id,
-        redaction: composeStatementRedaction(servedEngineRecord(id)),
-      }).toEqual({ id, redaction: { kind: "command", read: censusOf(id).namedFunctions[reader] } });
-    }
-    // The composition reads the grant it is handed: a granted none redacts to nothing whatever the engine.
-    const mongodb = grantingRedaction(servedEngineRecord("mongodb"), { kind: "none" });
-    expect(composeStatementRedaction(mongodb)).toEqual({ kind: "none" });
-  });
-
-  test("a granted command reader Studio's table holds no function for is refused by name", () => {
-    const postgres = servedEngineRecord("postgres");
-    expect(() =>
-      composeStatementRedaction(grantingRedaction(postgres, { kind: "command", reader: "formatSegment" })),
-    ).toThrow('postgres names the function "formatSegment", which Studio holds no function for.');
-    expect(() =>
-      composeStatementRedaction(
-        grantingRedaction(servedEngineRecord("mongodb"), { kind: "command", reader: "toString" }),
-      ),
-    ).toThrow('mongodb names the function "toString", which Studio holds no function for.');
-    // The reader is bound through the table handed in: one that holds none for the engine refuses it by name.
-    const empty: SqlGrammarFunctions = { ...SQL_GRAMMAR_FUNCTIONS, redactionReaders: {} };
-    const first = commandRedacted()[0];
-    if (first === undefined) throw new Error("no legacy record is granted a command redaction");
-    const { id, reader } = first;
-    expect(() => composeStatementRedaction(servedEngineRecord(id), empty)).toThrow(
-      `${id} names the function "${reader}", which Studio holds no function for.`,
-    );
-  });
-
   test("a package engine granted a command redaction is redacted by its bound reader, and a throw keeps nothing", () => {
     const marker = `marker-${randomUUID()}`;
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);
@@ -162,8 +77,9 @@ describe("the statement redaction stays on the server", () => {
     }
     // The control: the walk sees the server catalog and the grant reader where they are reached.
     const redactor = valueImportClosure(REDACTOR);
-    for (const target of [STATEMENT_REDACTION, SERVER_CATALOG, GRANT_READER]) {
+    for (const target of [STATEMENT_REDACTION, SERVER_CATALOG]) {
       expect({ target, reached: redactor.modules.includes(target) }).toEqual({ target, reached: true });
     }
+    expect(valueImportClosure("src/lib/db/server-catalog-compose.ts").modules).toContain(GRANT_READER);
   });
 });

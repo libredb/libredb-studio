@@ -6,7 +6,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import type { SavedQuery } from "@/lib/types";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { mockToastDefault, mockToastError, mockToastSuccess } from "../helpers/mock-sonner";

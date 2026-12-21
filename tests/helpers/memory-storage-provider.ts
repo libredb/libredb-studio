@@ -19,7 +19,7 @@ import type { DatabaseConnection } from "@/lib/types";
  * the stored connection list and writes nothing when its callback throws, as the shipped providers' transaction does.
  *
  * For the decorator, re-seal and security tests, which need the store's behaviour without a database. Passkeys are not
- * modelled: each passkey method throws, by name.
+ * modelled, nor are the provider set and the owner claims: each of their methods throws, by name.
  */
 export class MemoryStorageProvider implements SealableStorageProvider {
   /** `${owner}\u0000${collection}` to the stored JSON text. */
@@ -194,5 +194,85 @@ export class MemoryStorageProvider implements SealableStorageProvider {
 
   deletePasskey(): never {
     return this.noPasskeys("deletePasskey");
+  }
+
+  private noProviderSet(method: string): never {
+    throw new Error(`MemoryStorageProvider does not model the provider set (${method})`);
+  }
+
+  readDesiredProviderSet(): never {
+    return this.noProviderSet("readDesiredProviderSet");
+  }
+
+  listProviderSetVersions(): never {
+    return this.noProviderSet("listProviderSetVersions");
+  }
+
+  readProviderSetVersion(): never {
+    return this.noProviderSet("readProviderSetVersion");
+  }
+
+  writeProviderPlan(): never {
+    return this.noProviderSet("writeProviderPlan");
+  }
+
+  readProviderPlan(): never {
+    return this.noProviderSet("readProviderPlan");
+  }
+
+  applyProviderPlan(): never {
+    return this.noProviderSet("applyProviderPlan");
+  }
+
+  reportReplica(): never {
+    return this.noProviderSet("reportReplica");
+  }
+
+  listReplicas(): never {
+    return this.noProviderSet("listReplicas");
+  }
+
+  pruneReplicas(): never {
+    return this.noProviderSet("pruneReplicas");
+  }
+
+  listConnectionEngines(): never {
+    return this.noProviderSet("listConnectionEngines");
+  }
+
+  private noOwnerClaims(method: string): never {
+    throw new Error(`MemoryStorageProvider does not model owner claims (${method})`);
+  }
+
+  listOwnerKeys(): never {
+    return this.noOwnerClaims("listOwnerKeys");
+  }
+
+  hasOwnerRows(): never {
+    return this.noOwnerClaims("hasOwnerRows");
+  }
+
+  recordOwnerClaims(): never {
+    return this.noOwnerClaims("recordOwnerClaims");
+  }
+
+  listOwnerClaims(): never {
+    return this.noOwnerClaims("listOwnerClaims");
+  }
+
+  readOwnerClaims(): never {
+    return this.noOwnerClaims("readOwnerClaims");
+  }
+
+  refuseOwnerClaim(): never {
+    return this.noOwnerClaims("refuseOwnerClaim");
+  }
+
+  deleteOwnerRows(): never {
+    return this.noOwnerClaims("deleteOwnerRows");
+  }
+
+  moveResealedOwnerRows(): never {
+    return this.noOwnerClaims("moveResealedOwnerRows");
   }
 }

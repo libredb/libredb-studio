@@ -33,10 +33,7 @@ import { comparableIssuer, isEmailDomainAllowed, oidcUsername } from "@/lib/oidc
 
 /** Why a bearer was refused. A refusal is the token's fault; a fault is the server's or the provider's. */
 export type BearerDenialReason =
-  | "bearer_token_invalid"
-  | "bearer_no_role"
-  | "bearer_no_identity"
-  | "bearer_domain_not_allowed";
+  "bearer_token_invalid" | "bearer_no_role" | "bearer_no_identity" | "bearer_domain_not_allowed";
 
 /**
  * A session an access token stands for. Its `iat` is the access token's own, not a moment Studio signed anything, so

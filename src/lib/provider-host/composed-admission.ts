@@ -12,7 +12,7 @@
  * `composedAdmission(packages, options)` admits each package in the order given, one at a time:
  * 1. its manifest value, its served names and its record, by ./admission-record, the same rules and refusals boot's
  *    admission applies (`admitManifestValue`, `checkServedNames`, `admitRecord`);
- * 2. between them, `load()` under `options.deadlineMs`, the SDK's call deadline (`deadlineSignal` and `awaitWithin`),
+ * 2. between them, `load()` under `options.deadlineMs`, a call deadline (`callDeadline` and the SDK's `awaitWithin`),
  *    whose timer does not keep a process alive: a load that rejects is `PROVIDER_LOAD_FAILED`, `import-threw`, its
  *    thrown value answered as `cause` for the host's log and never in the sentence; one that settles after its deadline
  *    is `deadline-passed`, and its late settle reaches `options.onLateSettle` once, without a fulfilled value, its
@@ -33,8 +33,9 @@
  * time. A record's manifest equal to the composed one is a consistency check between two values the library's build
  * wrote.
  */
-import type { GrantRegister } from "@libredb/grant-register";
-import { awaitWithin, deadlineSignal } from "@libredb/provider-sdk/calls";
+import type { GrantRegister } from "@/lib/grant-register";
+import { awaitWithin } from "@libredb/provider-sdk/calls";
+import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { types } from "node:util";
 import {
@@ -144,7 +145,7 @@ async function loadWithin(
   onLateSettle: ComposedAdmissionOptions["onLateSettle"],
 ): Promise<unknown> {
   const named: PackageName = { name: pkg.name, version: pkg.version };
-  const signal = deadlineSignal(Date.now() + deadlineMs);
+  const { signal, release } = callDeadline(Date.now() + deadlineMs);
   // A load that throws before it answers a promise rejects the same way as one that rejects.
   const answer = new Promise<unknown>((resolve) => resolve(pkg.load()));
   try {
@@ -161,6 +162,8 @@ async function loadWithin(
       throw new Refused(admissionRefusal(named, { code: "PROVIDER_LOAD_FAILED", rule: "deadline-passed" }));
     }
     throw new Refused(admissionRefusal(named, { code: "PROVIDER_LOAD_FAILED", rule: "import-threw" }), error);
+  } finally {
+    release();
   }
 }
 

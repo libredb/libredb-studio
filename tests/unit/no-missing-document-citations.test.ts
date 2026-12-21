@@ -1,0 +1,116 @@
+/**
+ * No tracked file cites a document that is not there, a section or an anchor its document does not have, or a
+ * provider contract clause id.
+ *
+ * A citation of a retired document or of a renamed section sends the reader nowhere, and nothing tells them it went
+ * stale. An anchor is printed by released launchers and chart READMEs too, so a heading rename fails here instead of
+ * breaking them silently. The provider contract (https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.7.0/sdk/CONTRACT.md) is numbered by its own sections and carries no
+ * clause ids, so a `C-n`, `M-n`, `S-n`, `E-n` or `V-n` names nothing: a sentence states its rule instead, and names
+ * the code, the test or the contract section that holds it.
+ *
+ * What is read and how a citation is told from an upstream path, a URL or a hyphenated word is described in
+ * tests/helpers/document-citation.ts. Two closed lists hold the exceptions, each entry with its reason, and the
+ * last test fails on an entry that no longer holds a finding, so a list only shrinks.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  citationContext,
+  type DocumentCitationFinding,
+  type DocumentCitationRule,
+  documentCitationFindings,
+} from "../helpers/document-citation";
+import { trackedFiles } from "../helpers/repo-text-scope";
+
+const ROOT = resolve(import.meta.dir, "../..");
+
+/** Test files that plant document paths and clause ids of their own, as the inputs of what they test. */
+const PLANTED: Readonly<Record<string, string>> = {
+  "tests/unit/document-citation-matcher.test.ts":
+    "the matchers' own fixture test plants every form this guard refuses, in strings the guard would read",
+  "tests/unit/bind-then-close-matcher.test.ts":
+    "plants a Markdown path among the paths its matcher leaves out of scope",
+  "tests/unit/caprover-fork-workflow.test.ts":
+    "plants the one-click catalog's v4 README in a scratch catalog the staging script must leave alone",
+  "tests/unit/claude-plugin-mirror-workflow.test.ts":
+    "plants a second plugin's README in a scratch repository the mirror workflow must leave out",
+  "tests/unit/core-engine-prose.test.ts":
+    "plants Markdown files in the trees and path patterns the prose guard measures",
+  "tests/unit/distribution-check.test.ts": "plants document paths as the inputs and answers of the guide link helpers",
+  "tests/unit/doc-links.test.ts":
+    "plants Markdown files and links, broken ones included, in the trees the link guard reads",
+  "tests/unit/fixed-tool-count-matcher.test.ts": "plants a retired engine document among the paths its matcher scopes",
+  "tests/unit/helm-chart-agent.test.ts":
+    "asserts that the chart's agent warning no longer names the retired backlog document",
+  "tests/unit/isolation-ratchet.test.ts": "plants document paths in the trees the ratchet's counters measure",
+  "tests/unit/lib/provider-install/tarball.test.ts":
+    "names the files of a published provider tarball, a Markdown file of its docs/ among them, as the entries the tar reader answers",
+  "tests/unit/lib/db/provider-imports.test.ts":
+    "plants Markdown files in the trees the import scanner must leave alone",
+  "tests/unit/packaging-payload-root.test.ts":
+    "plants a nested README among the files of a scratch payload whose root alone the check reads",
+  "tests/unit/security-check.test.ts": "plants Markdown links in the posture pages the security check reads",
+  "tests/unit/source-line-citation-matcher.test.ts":
+    "plants document paths, retired ones included, as the files and texts the line citation matchers read",
+};
+
+/** Id-shaped tokens that are something other than a clause id, by the file that holds them. */
+const NOT_A_CLAUSE: ReadonlyArray<{ readonly path: string; readonly id: string; readonly reason: string }> = [];
+
+const read = (path: string): string => readFileSync(resolve(ROOT, path), "utf8");
+
+function allFindings(): DocumentCitationFinding[] {
+  const tracked = trackedFiles(ROOT);
+  const context = citationContext(tracked, read);
+  return tracked.flatMap((path) => documentCitationFindings(path, read(path), context));
+}
+
+let cached: DocumentCitationFinding[] | undefined;
+const findings = (): DocumentCitationFinding[] => {
+  cached ??= allFindings();
+  return cached;
+};
+
+const notAClause = (finding: DocumentCitationFinding): boolean =>
+  finding.rule === "clause-id" &&
+  NOT_A_CLAUSE.some((entry) => entry.path === finding.path && entry.id === finding.text);
+
+function refused(rule: DocumentCitationRule): string[] {
+  return findings()
+    .filter((finding) => finding.rule === rule && !Object.hasOwn(PLANTED, finding.path))
+    .filter((finding) => !notAClause(finding))
+    .map((finding) => `${finding.path}:${finding.line} ${finding.text}`);
+}
+
+describe("no missing document citations", () => {
+  test("no tracked file cites a document path that names no tracked file", () => {
+    expect(refused("missing-document"), "point the path at its successor document, or remove it").toEqual([]);
+  }, 120_000);
+
+  test("a section title cited after a document path is a heading of that document", () => {
+    expect(refused("missing-heading"), "cite the heading the document has now").toEqual([]);
+  }, 120_000);
+
+  test("an anchor cited after a document path, or in a link to this repository's main branch, is an anchor of that document", () => {
+    expect(refused("missing-anchor"), "cite the anchor of the heading the document has now").toEqual([]);
+  }, 120_000);
+
+  test("no tracked file cites a provider contract clause id", () => {
+    expect(refused("clause-id"), "delete the clause id and keep the rule its sentence states").toEqual([]);
+  }, 120_000);
+
+  test("every entry of PLANTED and NOT_A_CLAUSE still holds a finding", () => {
+    const all = findings();
+    const stale = [
+      ...Object.keys(PLANTED).filter((path) => !all.some((finding) => finding.path === path)),
+      ...NOT_A_CLAUSE.filter(
+        (entry) =>
+          !all.some(
+            (finding) => finding.rule === "clause-id" && finding.path === entry.path && finding.text === entry.id,
+          ),
+      ).map((entry) => `${entry.path} ${entry.id}`),
+    ];
+    expect(stale, "remove each entry that no longer holds a finding").toEqual([]);
+  }, 120_000);
+});

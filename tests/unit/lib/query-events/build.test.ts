@@ -16,10 +16,10 @@ import { QUERY_EVENT_COLUMNS } from "@/lib/governance/contract";
 import { SETTINGS_REGISTRY } from "@/lib/governance/settings-registry";
 import { validateSettings } from "@/lib/governance/settings";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
-import { analyzeQuery } from "@/lib/db/utils/query-limiter";
+import { analyzeQuery, analyzeUnderGrammar } from "@/lib/db/utils/query-limiter";
 import { buildQueryEvent, contractConnectionId, queryEventPolicy, queryEventStart } from "@/lib/query-events/build";
 import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
-import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { KEPT_STATEMENT_MAX_BYTES, type ProviderFunctions } from "@libredb/provider-sdk/calls";
 import { UnknownProviderError } from "@/lib/db/errors";
 import {
@@ -28,11 +28,10 @@ import {
   installServerCatalog,
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
-import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type {
   QueryEventConnection,
   QueryEventInput,
@@ -49,6 +48,8 @@ import {
   packageRow,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
+import type { GrantChange } from "../../../helpers/grant-change";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { namingRedactionReader, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
 import { throwing } from "../../../helpers/planted-seed-checks";
@@ -192,7 +193,7 @@ interface EnginesCase {
    */
   readonly row?: Partial<RegisterGrants>;
   /** Each record's grants, changed by the edit named for its engine after the composition. */
-  readonly grants?: Readonly<Record<string, Partial<EngineGrants>>>;
+  readonly grants?: Readonly<Record<string, GrantChange>>;
   /** Each record's statement grammar, replaced by the value named for its engine after the composition. */
   readonly statementGrammar?: Readonly<Record<string, EngineRecord["statementGrammar"]>>;
   /** The package's function table, none where it is absent. */
@@ -208,22 +209,28 @@ interface EnginesCase {
 function installEngines({ declare, row, grants = {}, statementGrammar = {}, functions }: EnginesCase = {}): void {
   const manifest = admittedManifest("acmeevents", declare);
   const pkg = admittedFor("acmeevents-package", manifest, { functions });
-  const declared = (manifest.engines[0] as { sqlText: { grammar: unknown } | null }).sqlText;
+  const declared = (manifest.engines[0] as { sqlText?: { grammar: unknown } }).sqlText;
   const register =
     row === undefined
       ? STUDIO_GRANT_REGISTER
       : parseGrantRegister(
           [
             packageRow(pkg, "acmeevents", {
-              grammarSha256: declared === null ? null : grammarSha256(declared.grammar),
+              grammarSha256: declared === undefined ? null : grammarSha256(declared.grammar),
               languageSha256: manifest.engines[0]?.statementLanguageData ? declaredLanguageSha256(manifest) : null,
               ...row,
             }),
           ],
-          LEGACY_ENGINE_IDS,
+          [],
         );
+  // Beside PostgreSQL's package, which serves this file's connections (#3177), and LibreDB's (#3182).
+  const committed = servingCommittedPackages("provider-postgres", "provider-libredb").engines;
   const composed = composeServerCatalog([pkg], [], register);
-  const engines = new Map(composed.engines);
+  const engines = new Map([
+    ...composed.engines,
+    ["postgres", committed.get("postgres") as EngineRecord],
+    ["libredb", committed.get("libredb") as EngineRecord],
+  ]);
   for (const [id, edit] of Object.entries(grants)) {
     const engine = engines.get(id) as EngineRecord;
     engines.set(id, { ...engine, grants: { ...engine.grants, ...edit } });
@@ -231,6 +238,7 @@ function installEngines({ declare, row, grants = {}, statementGrammar = {}, func
   for (const [id, grammar] of Object.entries(statementGrammar)) {
     engines.set(id, { ...(engines.get(id) as EngineRecord), statementGrammar: grammar });
   }
+  forgetServerCatalog();
   installServerCatalog({ engines, unavailable: composed.unavailable });
 }
 
@@ -245,7 +253,17 @@ const NESTED_STATEMENT = `SELECT "Users".id /* a /* b */ 'gift' */ FROM "Users" 
 
 let savedSource: string | undefined;
 
+/**
+ * Installs the catalog serving PostgreSQL from its provider package's committed manifest, as boot admits it since its
+ * move (#3177), in place of any catalog installed: the engine of this file's connections.
+ */
+function servePostgres(): void {
+  forgetServerCatalog();
+  installServerCatalog(servingCommittedPackages("provider-postgres"));
+}
+
 beforeEach(() => {
+  servePostgres();
   savedSource = process.env.GOVERNANCE_SOURCE;
   resetGovernanceState();
 });
@@ -257,7 +275,7 @@ afterEach(() => {
   else process.env.GOVERNANCE_SOURCE = savedSource;
 });
 
-describe("buildQueryEvent", () => {
+describe("control 3.24: buildQueryEvent", () => {
   test("capture none gives null statement, fingerprint and error_message with statement_type from analyzeQuery", () => {
     const statements = [
       ["SELECT id FROM orders WHERE total > 100", "SELECT"],
@@ -279,7 +297,9 @@ describe("buildQueryEvent", () => {
       );
 
       expect(row.statement_type).toBe(type);
-      expect(row.statement_type).toBe(analyzeQuery(statement, "postgres").type);
+      const grammar = servedEngineRecord("postgres").statementGrammar;
+      if (grammar === null) throw new Error("PostgreSQL's record holds no grammar");
+      expect(row.statement_type).toBe(analyzeUnderGrammar(statement, grammar).type);
       expect(row).toMatchObject({
         statement_capture: "none",
         statement: null,
@@ -291,12 +311,8 @@ describe("buildQueryEvent", () => {
     }
   });
 
-  test("statement_type is OTHER for an engine whose statements are not SQL, and for a unit without text", () => {
-    const mongodb = { ...ORDERS, id: "seed:catalog", engine: "mongodb" } as const;
-
-    expect(
-      build(input({ connection: mongodb, statement: '{"collection":"items","operation":"find"}' })).statement_type,
-    ).toBe("OTHER");
+  test("statement_type is OTHER for a unit without text", () => {
+    // The engine whose statements are not SQL left: MongoDB's move took the last legacy one (backlog PP383).
     expect(build(input({ source: "maintenance", statement: null }), FULL)).toMatchObject({
       statement_type: "OTHER",
       statement: null,
@@ -306,7 +322,7 @@ describe("buildQueryEvent", () => {
 
   test("an event of a package engine keeps no statement and no error text in any capture mode, and reads its statement as OTHER", () => {
     // An engine only a provider package serves, with no register row, a row for another grammar, or a row that reviews
-    // none: no grant covers its text (S-7), so the restrictive reading keeps nothing of it, whatever the capture mode.
+    // none: no grant covers its text, so the restrictive reading keeps nothing of it, whatever the capture mode.
     const cases: readonly EnginesCase[] = [
       {},
       { row: { redaction: { kind: "none" }, grammarSha256: grammarSha256({ planted: randomUUID() }) } },
@@ -336,7 +352,7 @@ describe("buildQueryEvent", () => {
           error_message: null,
         });
       }
-      forgetServerCatalog();
+      servePostgres();
     }
   });
 
@@ -354,9 +370,9 @@ describe("buildQueryEvent", () => {
     const statesNoSqlText = (engine: EditableEngine) => {
       withStatementLanguageData(engine);
       const members = engine as Record<string, unknown>;
-      members.sqlText = null;
-      members.sqlWriting = null;
-      members.migrationDdl = null;
+      delete members.sqlText;
+      delete members.sqlWriting;
+      delete members.migrationDdl;
     };
 
     // Composed: a declaration with no SQL text, its row granting SQL text claims, which review no grammar of it. Under
@@ -383,7 +399,7 @@ describe("buildQueryEvent", () => {
         error_message: null,
       });
     }
-    forgetServerCatalog();
+    servePostgres();
 
     // Crafted: a record with no grammar whose grants say a row reviewed one, which no composition gives.
     const defect = `The engine "acmeevents"'s record grants a grammar its register row reviewed but holds no grammar: a host defect, since an engine that states no SQL text requests no grammar digest for a row to review.`;
@@ -391,7 +407,7 @@ describe("buildQueryEvent", () => {
     for (const capture of [NONE, REDACTED, FULL]) {
       expect(() => buildQueryEvent(input(event), capture, CONTEXT)).toThrow(defect);
     }
-    forgetServerCatalog();
+    servePostgres();
 
     // The control: the same record with its grammar keeps the masked text under full.
     installEngines({ row: { redaction: { kind: "none" } } });
@@ -410,8 +426,8 @@ describe("buildQueryEvent", () => {
     expect(build(input({ statement: `SELECT "Users".id FROM "Users" WHERE id = 7` }), REDACTED).statement).toBe(
       "SELECT ?.id FROM ? WHERE id = ?",
     );
-    forgetServerCatalog();
-    // The control: Studio's own postgres record keeps it.
+    servePostgres();
+    // The control: PostgreSQL's record, served from its provider package, keeps it.
     expect(build(input({ statement: `SELECT "Users".id FROM "Users" WHERE id = 7` }), REDACTED).statement).toBe(
       `SELECT "Users".id FROM "Users" WHERE id = ?`,
     );
@@ -437,18 +453,16 @@ describe("buildQueryEvent", () => {
     expect(full.error_message).not.toContain(password);
   });
 
-  test("a package engine whose row reviews its grammar and grants none keeps ? when redacted and the masked text in full, as a legacy none engine does", () => {
+  // A legacy engine granted none, which the package engine answered as, had LibreDB as its last subject (#3182).
+  test("a package engine whose row reviews its grammar and grants none keeps ? when redacted and the masked text in full", () => {
     const password = randomUUID();
     const statement = `GET orders WHERE note = 'acme://bob:${password}@cache'`;
     const errorMessage = `connection to postgres://alice:${password}@db/orders failed`;
     const event = { statement, status: "error", errorCode: "42501", errorMessage } as const;
-    const couchbase = { ...ORDERS, id: "seed:docs", engine: "couchbase" } as const;
     const kv = { ...ORDERS, id: "seed:kv", engine: "acmeevents" } as const;
     installEngines({ row: { redaction: { kind: "none" } } });
 
-    const legacy = build(input({ ...event, connection: couchbase }), REDACTED);
     const redacted = build(input({ ...event, connection: kv }), REDACTED);
-    expect(legacy).toMatchObject({ statement: "?", statement_fingerprint: sha256("?") });
     expect(redacted).toMatchObject({ statement: "?", statement_fingerprint: sha256("?"), error_message: null });
 
     const full = build(input({ ...event, connection: kv }), FULL);
@@ -503,7 +517,7 @@ describe("buildQueryEvent", () => {
 
     installEngines({ declare: declaresQuotedSql, row: { redaction: { kind: "sql", nameQuote: '"' } } });
     expect(build(input({ connection: kv, statement })).statement_type).toBe("SELECT");
-    forgetServerCatalog();
+    servePostgres();
 
     installEngines({
       declare: (engine) => {
@@ -517,13 +531,13 @@ describe("buildQueryEvent", () => {
     expect(build(input({ connection: kv, statement })).statement_type).toBe("OTHER");
   });
 
-  test("what an event keeps of its text is read from its engine's record's grants, a legacy engine's id included", () => {
+  test("what an event keeps of its text is read from its engine's record's grants, a packaged engine's id included", () => {
     // A crafted catalog whose postgres record's grammar no register row reviewed: the builder reads the record's
     // grants, never whether the id is one Studio ships.
-    installEngines({ grants: { postgres: { reviewedGrammar: false } } });
+    installEngines({ grants: { postgres: { reviewedGrammar: false, reviewedStatementGrammar: null } } });
     const statement = "DELETE FROM orders WHERE id = 7 AND note = 'PASSWORD hunter'";
     const errorMessage = "permission denied for postgres://alice:hunter@db/orders";
-    const mysql = { ...ORDERS, id: "seed:shop", engine: "mysql" } as const;
+    const oracle = { ...ORDERS, id: "seed:shop", engine: "libredb" } as const;
     for (const capture of [NONE, REDACTED, FULL]) {
       const event = { statement, status: "error", errorCode: "42501", errorMessage } as const;
       expect(build(input(event), capture)).toMatchObject({
@@ -535,9 +549,10 @@ describe("buildQueryEvent", () => {
         error_message: null,
       });
 
-      const kept = build(input({ ...event, connection: mysql }), capture);
-      const redacted = redactStatement(statement, "mysql");
-      expect(kept.statement_type).toBe(analyzeQuery(statement, "mysql").type);
+      const kept = build(input({ ...event, connection: oracle }), capture);
+      const redacted = redactStatement(statement, "libredb");
+      // LibreDB's record, its package's since #3182, grants no reading of its text as SQL, so the statement is OTHER.
+      expect(kept.statement_type).toBe("OTHER");
       if (capture === NONE) {
         expect(kept).toMatchObject({ statement: null, statement_fingerprint: null, error_message: null });
       } else if (capture === REDACTED) {
@@ -548,13 +563,13 @@ describe("buildQueryEvent", () => {
         });
       } else {
         expect(kept).toMatchObject({
-          statement: maskCredentials(statement, "mysql"),
+          statement: maskCredentials(statement, "libredb"),
           statement_fingerprint: null,
-          error_message: maskCredentials(errorMessage, "mysql"),
+          error_message: maskCredentials(errorMessage, "libredb"),
         });
       }
     }
-    forgetServerCatalog();
+    servePostgres();
 
     // A crafted postgres record granted readsSqlText false: its statement reads as OTHER, and its text is masked as
     // text that is not SQL, so a password written as a literal is kept.
@@ -571,16 +586,9 @@ describe("buildQueryEvent", () => {
   });
 
   test("a statement type the route gives is kept whatever the text reads as, and the text is still captured", () => {
-    const mongodb = { ...ORDERS, id: "seed:catalog", engine: "mongodb" } as const;
-
     expect(
       build(input({ source: "profile", statement: '"public"."orders"', statementType: "SELECT" }), FULL),
     ).toMatchObject({ statement_type: "SELECT", statement: '"public"."orders"' });
-    expect(
-      build(
-        input({ connection: mongodb, source: "profile", statement: '{"collection":"items"}', statementType: "SELECT" }),
-      ).statement_type,
-    ).toBe("SELECT");
     expect(build(input({ source: "key-scan", statement: "SELECT 1", statementType: "OTHER" })).statement_type).toBe(
       "OTHER",
     );
@@ -944,7 +952,7 @@ describe("buildQueryEvent", () => {
   });
 });
 
-describe("queryEventPolicy", () => {
+describe("control 3.24: queryEventPolicy", () => {
   const registryDefault = (key: string) => SETTINGS_REGISTRY.find((definition) => definition.key === key)?.default;
 
   test("without governance, and with no runtime value, capture is none with the registry's byte cap", () => {

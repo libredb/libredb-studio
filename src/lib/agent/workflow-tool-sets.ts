@@ -6,10 +6,13 @@
  * cycle `agent-manifest -> languages/client -> languages/<id>/client -> agent-manifest`.
  */
 import type { AgentVariantRequirement, AgentWorkflowVariant } from "./agent-manifest";
-import type { AgentToolName } from "./tools";
+import type { AgentCoreToolName, AgentToolName } from "./tools";
 
-/** The read-class four every SQL statement workflow starts from, and every MongoDB one offers whole. */
-export const READ_CLASS_TOOLS: readonly AgentToolName[] = Object.freeze<AgentToolName[]>([
+/** A variant every tool of which is Studio's own, as a module language's server facet lists it by name. */
+type AgentCoreWorkflowVariant = AgentWorkflowVariant & { readonly tools: readonly AgentCoreToolName[] };
+
+/** The read-class four every SQL statement workflow starts from. */
+export const READ_CLASS_TOOLS: readonly AgentCoreToolName[] = Object.freeze<AgentCoreToolName[]>([
   "inspect_schema",
   "run_read_query",
   "inspect_plan",
@@ -26,13 +29,13 @@ export const READ_CLASS_TOOLS: readonly AgentToolName[] = Object.freeze<AgentToo
  * engine restriction this workflow exists to escape: the run would open on an engine with no read-only statement
  * path, be offered a tool, call it, and be answered by an acquisition that refuses the engine. `inspect_schema` was
  * checked rather than assumed: it is answered under that profile too (a composed catalog statement through
- * `provider.queryReadOnly` on a SQL engine, the provider's own inventory on MongoDB), so it is left out.
+ * `provider.queryReadOnly` on a SQL engine), so it is left out.
  *
  * `recommend_change` is here and `compare_plans` is not: a comparison names two `inspect_plan` artifacts this run
  * cannot produce, so offering it would be offering a tool that can only ever refuse.
  */
-export const OPERATIONS_VARIANT: AgentWorkflowVariant = Object.freeze({
-  tools: Object.freeze<AgentToolName[]>(["inspect_operations", "recommend_change", "compose_report"]),
+export const OPERATIONS_VARIANT: AgentCoreWorkflowVariant = Object.freeze({
+  tools: Object.freeze<AgentCoreToolName[]>(["inspect_operations", "recommend_change", "compose_report"]),
   narrowedExtras: Object.freeze<AgentToolName[]>([]),
   classifierDescription: "how the database is RUNNING right now: connections, waits, blocking, space and index usage",
   objective:

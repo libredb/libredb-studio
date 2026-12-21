@@ -10,7 +10,7 @@
  * As the superuser in the URL, the script creates a throwaway database and a login role that owns
  * only schema `studio` in it, with PUBLIC's privileges on `public` revoked. It then opens a
  * `PostgresStorageProvider` as that role with STORAGE_POSTGRES_SCHEMA=studio, writes and reads a row
- * of each of the five storage tables, and checks that each table exists in `studio` and none in
+ * of each storage table, and checks that each table exists in `studio` and none in
  * `public`. It prints one line per table and exits non-zero on the first failure, and it drops the
  * database and the role again either way. A schema that does not exist must fail initialize() with
  * the CREATE SCHEMA hint, which the script checks first.
@@ -26,7 +26,7 @@
  * initialize at once on a store without storage_meta, which all must survive and none of which may record version 1
  * as retired there; a store initialize creates from nothing records it at once.
  * First of all, six replicas initialize at once on an empty schema, in five rounds: every one must survive, because the
- * tables and the passkey indexes are created under one lock, and the store must hold exactly one marker row.
+ * tables and their indexes are created under one lock, and the store must hold exactly one marker row.
  *
  * It is NOT in `bun run test`: the runner excludes `tests/live/` by name (`EXCLUDED` in
  * `tests/runner/discover.ts`). CI runs it in the "Functional Smoke (PostgreSQL, RabbitMQ)" job of
@@ -54,6 +54,10 @@ const TABLES = [
   "passkey_users",
   "passkey_credentials",
   "passkey_spent_challenges",
+  "provider_set_versions",
+  "provider_set_plans",
+  "provider_replicas",
+  "storage_owner_claims",
 ];
 
 function superuserUrl(): string {
@@ -189,6 +193,47 @@ async function exerciseTables(url: string, superuser: string): Promise<void> {
       );
     reads.passkey_spent_challenges = respent === "challenge_spent";
 
+    // The provider set tables: a plan, its apply (which writes a version and deletes the plan), and a replica row.
+    const plan = {
+      id: "5c".repeat(16),
+      baseVersion: 0,
+      document: '{"schema":"libredb.provider-set/1"}',
+      digest: "a".repeat(64),
+      action: "install" as const,
+      subject: "schema-check",
+      report: "{}",
+      author: email,
+      createdAt: now,
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    };
+    await provider.writeProviderPlan(plan, now);
+    reads.provider_set_plans = (await provider.readProviderPlan(plan.id))?.subject === "schema-check";
+    await provider.applyProviderPlan({ id: plan.id, author: email, now });
+    reads.provider_set_versions = (await provider.readDesiredProviderSet())?.version === 1;
+    reads.provider_set_plans = reads.provider_set_plans && (await provider.readProviderPlan(plan.id)) === null;
+    await provider.reportReplica({
+      replica: "schema-check",
+      runningVersion: 1,
+      runningDigest: plan.digest,
+      state: "serving",
+      detail: null,
+      bootedAt: now,
+      seenAt: now,
+    });
+    reads.provider_replicas = (await provider.listReplicas())[0]?.runningVersion === 1;
+
+    await provider.recordOwnerClaims([
+      {
+        legacyKey: email,
+        issuer: "https://idp.example.com",
+        subject: "schema-check",
+        displayName: "Schema check",
+        evidence: "email",
+        offeredAt: now,
+      },
+    ]);
+    reads.storage_owner_claims = (await provider.readOwnerClaims("schema-check"))[0]?.state === "pending";
+
     const placed = await asSuperuser(superuser, async (client) => {
       const { rows } = await client.query(
         "SELECT table_schema, table_name FROM information_schema.tables WHERE table_name = ANY($1::text[])",
@@ -314,7 +359,7 @@ async function storeState(superuser: string) {
 }
 
 /**
- * Replicas of this version starting together on an empty schema: every table and both passkey indexes are missing,
+ * Replicas of this version starting together on an empty schema: every table and every index is missing,
  * and initialize's advisory lock lets every one of them create or find them, the indexes included.
  */
 async function exerciseConcurrentCreation(url: string, superuser: string): Promise<void> {
@@ -608,6 +653,10 @@ async function exerciseReseal(url: string, superuser: string): Promise<void> {
     "passkey_users",
     "passkey_credentials",
     "passkey_spent_challenges",
+    "provider_set_versions",
+    "provider_set_plans",
+    "provider_replicas",
+    "storage_owner_claims",
   ];
   const restorer = new Client({ connectionString: url });
   await restorer.connect();

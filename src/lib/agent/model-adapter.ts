@@ -19,6 +19,7 @@ import {
   type LLMModelEffort,
   type LLMProviderType,
   LLMAuthError,
+  LLM_MODEL_EFFORTS,
   LLMConfigError,
   LLMError,
   LLMRateLimitError,
@@ -28,6 +29,7 @@ import { resolveConfig, validateConfig, validModelEffort } from "@/lib/llm/utils
 import {
   type AgentFetch,
   type AgentLanguageModel,
+  openAIResponsesReasoningWarnings,
   openAIResponsesRequestWarnings,
   resolveAgentProviderAdapter,
 } from "./provider-registry";
@@ -94,7 +96,7 @@ export async function createAgentModel(options: AgentModelOptions = {}): Promise
  * here touches it. The in-prompt `/no_think` marker was tried first and abandoned - see the
  * model's entry.
  */
-export const PLAN_NO_REASONING_EFFORT = "none";
+export const PLAN_NO_REASONING_EFFORT: LLMModelEffort = "none";
 
 /** Provider options in the shape the SDK takes them: one object per provider package's own key. */
 export type AgentProviderOptions = Record<string, Record<string, string | boolean | null>>;
@@ -130,7 +132,7 @@ export function agentProviderOptions(
   agentModel: Pick<AgentModel, "provider" | "effort">,
   quiet = false,
 ): AgentProviderOptions | undefined {
-  const effort = agentModel.effort ?? (quiet ? PLAN_NO_REASONING_EFFORT : undefined);
+  const effort = requestedEffort(agentModel, quiet);
   if (agentModel.provider === "openai") {
     return {
       openai: { store: false, reasoningSummary: null, ...(effort === undefined ? {} : { reasoningEffort: effort }) },
@@ -138,6 +140,10 @@ export function agentProviderOptions(
   }
   return effort === undefined ? undefined : { openai: { reasoningEffort: effort } };
 }
+
+/** The effort a call asks for: `LLM_MODEL_EFFORT` when set, else the quiet switch's `none`, else none. */
+const requestedEffort = (agentModel: Pick<AgentModel, "effort">, quiet: boolean): LLMModelEffort | undefined =>
+  agentModel.effort ?? (quiet ? PLAN_NO_REASONING_EFFORT : undefined);
 
 type OpenAISamplingFeature = "temperature" | "topP";
 
@@ -217,13 +223,14 @@ export async function agentSamplingFor(
 }
 
 /**
- * The SDK's refusal of a reasoning effort, as the error it has to be.
+ * The SDK's drop of a reasoning effort, as the error it has to be.
  *
- * `@ai-sdk/openai` keeps its own table of which efforts a model takes (GPT-6.1 Sol has no `none`)
- * and treats a non-reasoning model as taking none. An effort outside it is not sent and not
- * refused by the API either: the SDK drops it, warns, and sends the request at the model's
- * default effort. A run on an effort the operator did not ask for is the silent fallback this
- * repository refuses, so every caller reads the call's warnings and raises this instead.
+ * `@ai-sdk/openai` treats a model that does not reason as taking no effort: it drops the effort,
+ * warns, and sends the request without it. A run on an effort the operator did not ask for is the
+ * silent fallback this repository refuses, so `untakenEffortError` reads these warnings from the
+ * request the call would prepare and raises this instead, before the call. An effort a reasoning
+ * model does not take is not dropped since 4.0.105, it is sent as it is; `untakenEffortError` asks
+ * the SDK's table for that one separately.
  *
  * @returns the error to raise, or undefined when no effort was dropped
  */
@@ -243,21 +250,66 @@ type UnsupportedWarning = Extract<CallWarning, { type: "unsupported" }>;
 /**
  * Refuses a configured `LLM_MODEL_EFFORT` the model does not take, before anything is sent.
  *
- * Without this, the first thing to learn of the refusal is a paid request that went out at the
- * model's default effort, read back from its warnings: a plan run spent a turn and then failed as
- * `model-unavailable`. The SDK's own request preparation answers the same question offline
- * (`openAIResponsesRequestWarnings`), so every caller of `createAgentModel` (the start gate in every
- * mode, the classifier, a drive) is refused here with the sentence a turn would raise. The checks
- * on a turn's own warnings stay, for an effort that reaches a call some other way: a profile's quiet
- * switch, which is per turn.
- *
- * Only the `openai` kind carries `LLM_MODEL_EFFORT` (`validateConfig`), so only its wire is asked.
+ * Every caller of `createAgentModel` (the start gate in every mode, the classifier, a drive) is
+ * refused here with the sentence a turn would raise, so no run starts on an effort it would only
+ * learn of from OpenAI's 400 or from a turn spent at another effort.
  */
 async function refuseUntakenEffort(agentModel: Pick<AgentModel, "provider" | "modelId" | "effort">): Promise<void> {
-  const warnings = await openAIResponsesRequestWarnings(agentModel.modelId, agentProviderOptions(agentModel));
-  const refused = refusedEffortError(warnings, agentModel);
+  const refused = await untakenEffortError(agentModel);
   if (refused !== undefined) throw refused;
 }
+
+/**
+ * The reasoning effort a call to this model would ask for, refused when the model does not take it,
+ * asked of the SDK's own per-model table offline, so the call is never sent.
+ *
+ * Two questions, both the SDK's: the request as the call would prepare it, whose warning says the
+ * model does not reason at all (`refusedEffortError`), and the same effort asked through the portable
+ * `reasoning` setting, whose warning says a reasoning model lacks it
+ * (`openAIResponsesReasoningWarnings`). The second is needed since `@ai-sdk/openai` 4.0.105 sends
+ * `providerOptions.openai.reasoningEffort` as it is, so OpenAI's 400 would be the only refusal left.
+ * The effort is never renamed or mapped: a call sends exactly the value asked for, or nothing.
+ *
+ * Only the `openai` kind is asked: `ollama` and `custom` are endpoints whose models the SDK's table
+ * does not describe, so they answer for themselves, as before.
+ *
+ * @param quiet - whether the model's profile asks this turn for no reasoning, as for `agentProviderOptions`
+ * @returns the error to raise, or undefined when the call may be sent
+ * @throws LLMConfigError when the SDK's request preparation itself fails
+ */
+export async function untakenEffortError(
+  agentModel: Pick<AgentModel, "provider" | "modelId" | "effort">,
+  quiet = false,
+): Promise<LLMConfigError | undefined> {
+  const effort = requestedEffort(agentModel, quiet);
+  if (agentModel.provider !== "openai" || effort === undefined) return undefined;
+  try {
+    const providerOptions = agentProviderOptions(agentModel, quiet);
+    const dropped = refusedEffortError(
+      await openAIResponsesRequestWarnings(agentModel.modelId, providerOptions),
+      agentModel,
+    );
+    if (dropped !== undefined) return dropped;
+    if ((await openAIResponsesReasoningWarnings(agentModel.modelId, effort)).length === 0) return undefined;
+    const taken = await effortsTheModelTakes(agentModel.modelId);
+    const details = `the model takes the reasoning efforts ${taken.join(", ")}`;
+    return new LLMConfigError(effortRefusalMessage(agentModel, details), agentModel.provider, "effort_refused");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new LLMConfigError(effortCheckFailure(agentModel, detail), agentModel.provider);
+  }
+}
+
+/** Every value of Studio's effort vocabulary the SDK's table gives this model, in the vocabulary's order. */
+async function effortsTheModelTakes(modelId: string): Promise<LLMModelEffort[]> {
+  const warnings = await Promise.all(
+    LLM_MODEL_EFFORTS.map((effort) => openAIResponsesReasoningWarnings(modelId, effort)),
+  );
+  return LLM_MODEL_EFFORTS.filter((_effort, index) => warnings[index]?.length === 0);
+}
+
+const effortCheckFailure = (agentModel: Pick<AgentModel, "provider" | "modelId">, detail: string): string =>
+  `Cannot check the reasoning effort for the model "${agentModel.modelId}" (${agentModel.provider}): ${detail}`;
 
 // The sentence is one template from parts built a statement each: bun's line coverage under-counts
 // the continuation lines of multi-line string concatenation.
@@ -267,7 +319,7 @@ const effortRefusalMessage = (
 ): string => {
   const subject =
     agentModel.effort === undefined
-      ? "The reasoning effort this model's profile asks for"
+      ? `The reasoning effort "${PLAN_NO_REASONING_EFFORT}" this model's profile asks for`
       : `LLM_MODEL_EFFORT "${agentModel.effort}"`;
   const reason = details === undefined ? "." : `: ${details.replace(/\.$/, "")}.`;
   const advice = agentModel.effort === undefined ? "" : " Change LLM_MODEL_EFFORT or unset it.";

@@ -15,17 +15,18 @@
  *
  * The plugin also carries what a listing in Anthropic's plugin directory reads from the plugin folder alone: a README
  * of at least 40 words outside code blocks whose Privacy section is the plugin's privacy statement, Studio's own app
- * icon, and https documentation, support and privacy links inside this repository. Studio's MCP guide, docs/MCP.md, is
- * parked outside the repository until M18b (owner, 2026-12-04), so the plugin's homepage is this repository, its
- * documentation is its own README, and no file of the plugin links a Studio document the repository does not hold.
+ * icon, and https documentation, support and privacy links inside this repository. The plugin's homepage is this
+ * repository and its documentation its own README, which links Studio's MCP guide, docs/MCP.md, as the skill does; no
+ * file of the plugin links a Studio document the repository does not hold, and every HTTP status the skill names is a
+ * row of that guide's Troubleshooting table.
  */
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { getDBConfig } from "@/lib/db-ui-config";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
 import { MCP_TOKEN_ENV_NAME, mcpClientConfigs } from "@/lib/mcp/client-config";
 import { MCP_CONNECTIONS_UNREADABLE_TEXT } from "@/lib/mcp/context";
 import { MCP_ENGINE_ERROR_PREFIX, MCP_RESULT_CAP_BYTES, providerTextNotice } from "@/lib/mcp/output";
@@ -36,6 +37,13 @@ import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
 import { namedLabels, trackedFiles } from "../../helpers/repo-text-scope";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 pinMcpTestEnvironment();
 
@@ -58,7 +66,11 @@ const REPOSITORY_URL = (json("package.json").repository as { url: string }).url;
 const STANDARD_FIELDS = ["name", "description", "license", "compatibility", "metadata", "allowed-tools"];
 /** Code the skill may hold that is no tool name and no schema key: the method, the error code and the seed key. */
 const NAMED_IN_CODE = ["tools/list", "-32603", "mcp: true"];
-const LABELS = SHIPPED_DATABASE_TYPES.map((type) => getDBConfig(type).label);
+/** The display names of the published catalog's engines, every one served by a provider package. */
+const LABELS = nonEmptySubjects(
+  "the published catalog's engines",
+  [...publishedServerCatalog().engines.values()].map(({ displayName }) => displayName),
+);
 
 const SKILL = read(SKILL_FILE);
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/.exec(SKILL);
@@ -271,6 +283,17 @@ describe("the skill's text", () => {
     expect(BODY).toMatch(/notice naming that provider[^\n]*untrusted/);
   });
 
+  test("names only HTTP statuses that docs/MCP.md's Troubleshooting table explains", () => {
+    const guide = read("docs/MCP.md");
+    const table = guide.split("\n## Troubleshooting\n")[1]?.split(/\n## /)[0] ?? "";
+    const statuses = [...new Set([...BODY.matchAll(/\b([45]\d\d)\b/g)].map((match) => match[1]))];
+    expect(statuses.length).toBeGreaterThan(0);
+    for (const status of statuses) expect(table).toContain(`\n| ${status} |`);
+    // The redirect and the JSON-RPC error the skill names without a status number have their rows too.
+    expect(table).toContain("\n| 307 |");
+    expect(table).toContain("\n| 200 `-32603` |");
+  });
+
   test("lays a 401 on the token or the configured address, and a 404 on MCP being off or the address not being its MCP address", () => {
     const line = (status: string): string =>
       BODY.split("\n").find((text) => text.startsWith(`A ${status} means `)) ?? "";
@@ -471,7 +494,7 @@ describe("the plugin's directory listing", () => {
 
   test("says Studio runs no model for MCP, since it calls one for its own AI features when an LLM provider is set", () => {
     expect(readme().split("\n")).toContain(
-      "Studio keeps the database credentials, runs no model for MCP, and answers only on the connections its operator opted in to MCP.",
+      "Studio keeps the database credentials, runs no model for MCP, and answers only on the connections its operator opted in to MCP and, where the operator allows it, on a user's own connections that user ticked for MCP.",
     );
     expect(readme().replaceAll("runs no model for MCP", "")).not.toContain("runs no model");
   });

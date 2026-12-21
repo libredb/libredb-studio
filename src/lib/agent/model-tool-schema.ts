@@ -9,9 +9,9 @@
  * `"additionalProperties": false` with no `properties`, an object that may hold NO key at all.
  *
  * A model server that holds tool arguments to their schema while decoding (llama.cpp with
- * `--jinja`, measured 2026-10-17) can then only emit `{}` for it. The MongoDB `command` of
- * `run_read_query` and `inspect_plan`, and the `keys` and `options` of the MongoDB
- * `recommend_change`, are records, so every MongoDB read arrived empty and no run reached the
+ * `--jinja`, measured 2026-10-17) can then only emit `{}` for it. A document language's `command` of
+ * `run_read_query` and `inspect_plan`, and the `keys` and `options` of its
+ * `recommend_change`, are records, so every read of that language arrived empty and no run reached the
  * database, while SQL, whose statement is a string, was unaffected.
  *
  * This is the SDK's conversion with one difference: a record keeps its open

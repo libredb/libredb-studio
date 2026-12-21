@@ -1,6 +1,5 @@
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseType } from "@/lib/types";
 import type { McpReach } from "../context";
 import { MCP_READ_ONLY_ANNOTATIONS } from "../output";
 
@@ -31,7 +30,7 @@ const STATE_CHANGING_READ_ANNOTATIONS = Object.freeze({
  */
 export function metadataReadAnnotations(
   reach?: McpReach,
-  grantsOf: (type: DatabaseType) => Pick<EngineGrants, "metadataReadChangesState"> = (type) =>
+  grantsOf: (type: string) => Pick<EngineGrants, "metadataReadChangesState"> = (type) =>
     servedEngineRecord(type).grants,
 ): typeof MCP_READ_ONLY_ANNOTATIONS | typeof STATE_CHANGING_READ_ANNOTATIONS {
   if (reach === undefined) return MCP_READ_ONLY_ANNOTATIONS;

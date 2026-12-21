@@ -13,10 +13,10 @@ export interface ProviderMetadata {
   capabilities: ProviderCapabilities;
   /**
    * Optional because two producers do not supply it. `/api/db/provider-meta`
-   * answers a legacy engine's capabilities and labels, but a provider package's
+   * answers a provider package's
    * engine with its capabilities and object model, and labels only where its
-   * presentation declares them (docs/providers/CONTRACT.md, clauses C-107 and
-   * C-119). The embedded shell has no such
+   * presentation declares them.
+   * The embedded shell has no such
    * route: the host declares each connection's metadata, and
    * `WorkspaceConnection.labels` is optional there so a host that only knows the
    * capabilities need not restate fifteen strings (#427). Every consumer already
@@ -27,34 +27,39 @@ export interface ProviderMetadata {
    */
   labels?: ProviderLabels;
   /**
-   * Which answer `capabilities.supportsQueryCancel` and `capabilities.blocksServerWhileRunning` are, as
-   * `/api/db/provider-meta` states it for a provider package's engine: `"session"` where they are the run controls of
-   * the connection's open editor session, `"declared"` where no such session was open and they are its declared
-   * calls'. Absent for a legacy engine, whose provider answers both before any open, and in the embedded shell, whose
+   * Which answer `capabilities.supportsQueryCancel`, `capabilities.blocksServerWhileRunning`,
+   * `capabilities.supportsExplain` and `capabilities.explainFormat` are, as `/api/db/provider-meta` states it for a
+   * provider package's engine: `"session"` where they are the run controls of the connection's open editor session,
+   * its cancel offer, its blocking claim and the plan its open stated, `"declared"` where no such session was open and
+   * they are its declared calls' and its record's plan. Absent in the embedded shell, whose
    * host declares them. `readRunControls` asks again only while it is `"declared"`.
    */
   runControls?: "declared" | "session";
 }
 
 /**
- * `held` with the run controls `answer` states, `supportsQueryCancel` and `blocksServerWhileRunning` (removed where
- * `answer` states none), and its `runControls`; every other member stays as held. The `capabilities` object is kept
- * where neither control changed, and `held` itself where the source did not change either, so a re-read that changes
- * nothing re-renders nothing.
+ * `held` with the run controls `answer` states, `supportsQueryCancel`, `blocksServerWhileRunning` and `explainFormat`
+ * (each of the last two removed where `answer` states none) and `supportsExplain`, and its `runControls`; every other
+ * member stays as held. The `capabilities` object is kept where no control changed, and `held` itself where the source
+ * did not change either, so a re-read that changes nothing re-renders nothing.
  */
 function withRunControls(held: ProviderMetadata, answer: ProviderMetadata): ProviderMetadata {
-  const { supportsQueryCancel, blocksServerWhileRunning } = answer.capabilities;
+  const { supportsQueryCancel, blocksServerWhileRunning, supportsExplain, explainFormat } = answer.capabilities;
   const same =
     held.capabilities.supportsQueryCancel === supportsQueryCancel &&
-    held.capabilities.blocksServerWhileRunning === blocksServerWhileRunning;
+    held.capabilities.blocksServerWhileRunning === blocksServerWhileRunning &&
+    held.capabilities.supportsExplain === supportsExplain &&
+    held.capabilities.explainFormat === explainFormat;
   if (same && held.runControls === answer.runControls) return held;
   let { capabilities } = held;
   if (!same) {
-    const { blocksServerWhileRunning: _held, ...rest } = held.capabilities;
+    const { blocksServerWhileRunning: _held, explainFormat: _format, ...rest } = held.capabilities;
     capabilities = {
       ...rest,
       supportsQueryCancel,
+      supportsExplain,
       ...(blocksServerWhileRunning === undefined ? {} : { blocksServerWhileRunning }),
+      ...(explainFormat === undefined ? {} : { explainFormat }),
     };
   }
   return { ...held, capabilities, runControls: answer.runControls };
@@ -84,7 +89,7 @@ export interface ProviderMetadataState {
    * It resolves at once and sends nothing with no connection, no held answer, or a held answer whose `runControls` is
    * not `"declared"`. Otherwise it posts the first read's payload under the first read's 10 s abort, one request in
    * flight per read key, so a second call while one is in flight answers the same promise. An answer for the read key
-   * still current takes `runControls` and the two controls (`withRunControls`); a failure, a refused read or an answer
+   * still current takes `runControls` and the controls (`withRunControls`); a failure, a refused read or an answer
    * for a read key no longer current changes nothing and sets no `error`, since the held answer is still the route's,
    * and a failure logs the hook's warning. It never rejects.
    */
@@ -183,10 +188,10 @@ export function useProviderMetadata(connection: DatabaseConnection | null): Prov
       // `buildConnectionPayload`, not the connection object: a managed (seed)
       // connection reaches the browser with its credentials stripped, and one
       // defined by `connectionString` alone keeps nothing that identifies a
-      // database at all. Posting that object made the route answer 400 for the
-      // MongoDB seed, leaving capabilities null - which is what made the schema
+      // database at all. Posting that object made the route answer 400 for a
+      // document engine's seed, leaving capabilities null - which is what made the schema
       // tree offer SQL labels and generate `SELECT * FROM <collection> LIMIT 50`
-      // against MongoDB. The server resolves `seed:<id>` to its own descriptor,
+      // against that engine. The server resolves `seed:<id>` to its own descriptor,
       // exactly as the schema, query and monitoring routes are already called.
       body: JSON.stringify(buildConnectionPayload(connection)),
       signal: controller.signal,
@@ -194,7 +199,7 @@ export function useProviderMetadata(connection: DatabaseConnection | null): Prov
       .then(async (res) => {
         if (res.ok) return res.json();
         // The route's own sentence, never a rewrite of it, and the status only when the body
-        // carries none: a reader acts on "authentication failed for user postgres" and can do
+        // carries none: a reader acts on "authentication failed for user admin" and can do
         // nothing at all with "Failed to fetch provider metadata".
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error ?? `The connection could not be read (HTTP ${res.status})`);

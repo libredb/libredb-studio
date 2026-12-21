@@ -10,7 +10,7 @@
  * while the actor stage reads nothing from it. First denial wins. Every
  * outcome is a typed allow / deny / require-approval carrying a reason code,
  * the policy version, and the effective budget — and on anything but a plain
- * allow the provider callback is never invoked (`executeWithPolicy`).
+ * allow the provider callback is never invoked (`executeAuditedOperation` in ./execution).
  *
  * The pipeline reads only modeled descriptor fields (id, riskClass,
  * requiredCapabilities, requiresApproval, inputSchema) — never a spread of the
@@ -321,7 +321,7 @@ export function evaluateOperation(params: PolicyEvaluationParams): PolicyDecisio
   // Stage 6 — budgets. This request counts as one statement: the input model
   // admits exactly one statement string, and the execution profiles enforce a
   // single statement: database-natively on the SQL engines, and in Studio's own
-  // reader on MongoDB and Kubernetes.
+  // reader on a document engine and a cluster API.
   if (usage.activeExecutions >= effectiveBudget.maxConcurrentExecutions) return deny("CONCURRENCY_BUDGET_EXCEEDED");
   if (usage.executedStatements + 1 > effectiveBudget.maxStatementsPerRun) return deny("STATEMENT_BUDGET_EXCEEDED");
   if (usage.totalElapsedMs >= effectiveBudget.maxTotalRunMs) return deny("TOTAL_RUN_BUDGET_EXCEEDED");
@@ -343,22 +343,4 @@ export function evaluateOperation(params: PolicyEvaluationParams): PolicyDecisio
     policyVersion,
     effectiveBudget,
   };
-}
-
-/**
- * Evaluates the request and invokes the provider callback ONLY on a plain
- * allow — the spy-provider invariant: on any deny or require-approval the
- * callback is never reached. Provider failures propagate untouched.
- */
-export async function executeWithPolicy<T>(
-  params: PolicyEvaluationParams,
-  invoke: (execution: { readonly validatedInput: unknown; readonly budget: ExecutionBudget }) => Promise<T>,
-): Promise<
-  | { readonly decision: PolicyApprovalDecision | PolicyDenyDecision }
-  | { readonly decision: PolicyAllowDecision; readonly result: T }
-> {
-  const decision = evaluateOperation(params);
-  if (decision.kind !== "allow") return { decision };
-  const result = await invoke({ validatedInput: decision.validatedInput, budget: decision.effectiveBudget });
-  return { decision, result };
 }

@@ -1,5 +1,5 @@
 /**
- * The writer of a query dialect's request templates (docs/providers/CONTRACT.md, clause M-50): a dialect row whose
+ * The writer of a query dialect's request templates: a dialect row whose
  * tabs hold a JSON request may state, in `generators`, the request a tree click and Generate Query write, and Studio
  * writes it here with its own code, so no engine's function runs and no engine is named. Pure and browser-safe: it
  * reads only the shared generator pieces and the SDK's manifest types.

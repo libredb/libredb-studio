@@ -5,7 +5,7 @@ import {
   type ExecuteRequest,
 } from "@libredb/provider-sdk/calls";
 import {
-  callContext,
+  withCallContext,
   endEditorScope,
   executeDeadlineFor,
   executeViewsFor,
@@ -26,13 +26,12 @@ import type { ExecutionUnit } from "@/lib/sql/statement-splitter";
 import type { QueryResult } from "@/lib/types";
 
 /*
- * THE EDITOR'S SCRIPT ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clauses C-83, C-84, C-53 and C-60).
+ * THE EDITOR'S SCRIPT ON THE PROVIDER HOST CORE.
  *
  * `openEditorScript` is the caller facade of a script of `POST /api/db/multi-query`: every unit of the script runs
  * through one host core console execute, one unit at a time, each on the unit form its console target states
- * (`ConsoleTarget.scriptUnit` in ./session-target): the bridge's script unit session for a legacy provider
- * (`bridgedScriptUnit`, clause C-50), and the session itself for a provider package's, whose unit's rows exist only in
- * its page. Each unit is counted on the cache entry its session lives in until its page record was released.
+ * (`ConsoleTarget.scriptUnit` in ./session-target): the provider package's session itself, whose unit's rows exist
+ * only in its page. Each unit is counted on the cache entry its session lives in until its page record was released.
  *
  * The process's host core is read when the script opens, synchronously, after the connection opened and before any
  * unit, so a script opened before the install throws `HostCoreBootOrderError` before any promise and is never taken
@@ -44,8 +43,8 @@ import type { QueryResult } from "@/lib/types";
  * signal aborts first, and the target's declared environment.
  *
  * The host pumps each unit's first result within its 32 MiB page, waiting for the core's large-page slot when the page
- * needs more than one batch (clause C-53): the page is the host's measure and wait, never a cut. The unit's answer is
- * built by the caller's builder from the unit's result, a legacy provider's by reference, every row, and the page
+ * needs more than one batch: the page is the host's measure and wait, never a cut. The unit's answer is
+ * built by the caller's builder from the unit's result, every row, and the page
  * record is released once, in a `finally`, after the builder ran or threw. So a row larger than one page is the unit's
  * `StudioByteBudgetRefusal`, outcome unknown, and nothing is cut, as is a provider package's page the host cut by
  * bytes: a script's answer has no field to say where a cut fell (backlog D920).
@@ -58,24 +57,23 @@ import type { QueryResult } from "@/lib/types";
  * cancellation answer after that cancel not logged (`hostPorts`). A unit started after the request left is refused
  * before its call, not-sent, and reaches no provider. A provider's error passes as the same object, except where it
  * points into the bound Studio wrote into a host-paged package's last unit: there it is answered as a new error carrying
- * the note, the package's own as its cause (`noteUnitBound`), as the legacy bridge notes a legacy provider's. Studio's
+ * the note, the package's own as its cause (`noteUnitBound`). Studio's
  * refusal to write that bound, such as the limiter's for a last read that ends in more clauses than it reads, is the
  * unit's error, not-sent (`unitForm`), never a rejection, so the units before it keep their answers; a host defect
  * while the form is built stays a rejection.
  *
  * The scope is the facade's: minted when the script opens, only where the target's session offers
  * `console.endScope`, sent with every unit, and ended once after the last unit the script ran, through
- * `endEditorScope` on the target under a cleanup context of its own (clause C-60): at once when that unit answered or
+ * `endEditorScope` on the target under a cleanup context of its own: at once when that unit answered or
  * failed, and, when Studio stopped waiting for it, once its call settled, in the background, its failure or stop logged
  * by kind and code (`lateScopeEnd`), the script answered with no `openTransaction`. A script none of whose units
  * reached its provider ends none.
  *
- * THE EDITOR'S SCRIPT INSIDE A TRANSACTION (clause C-84). `openTransactionScript` is the caller facade of a script of
+ * THE EDITOR'S SCRIPT INSIDE A TRANSACTION. `openTransactionScript` is the caller facade of a script of
  * `POST /api/db/transaction`: every unit runs through one host core console execute sent with `transaction`, one unit at
  * a time, each on the unit form its console target states (`ConsoleTarget.transactionScriptUnit` in ./session-target):
- * the bridge's transaction script unit session for a legacy provider (`bridgedTransactionScriptUnit`, clause C-50),
- * which sends the unit's text as the transaction route always sent it, and the session itself for a provider package's,
- * whose unit's rows exist only in its page, so a page the host cut by bytes is the unit's `StudioByteBudgetRefusal`.
+ * the provider package's session itself, whose unit's rows exist only in its page, so a page the host cut by bytes is
+ * the unit's `StudioByteBudgetRefusal`.
  * Each unit is counted on the cache entry its session lives in until its page record was released. The core is read
  * when the script opens, as above.
  * Each request is fresh: the text and the page its unit form states, as above, and `transaction`, with no run id, since Studio sends no cancel inside a transaction, and no scope, since a
@@ -89,7 +87,7 @@ import type { QueryResult } from "@/lib/types";
  * `unanswered`, its state unknown, for a stop, in the editor's views, and for a refusal after the call, such as a row
  * larger than one page, each with `settled` for when the call itself has settled. Nothing is cancelled, so a stopped
  * unit goes on in the database, and its later failure is logged under the script's route by kind and code. The facade
- * reads no session state: the route reads the state after the script, C-58.
+ * reads no session state: the route reads the state after the script.
  */
 
 /** A script of execution units, split under its engine's grammar, and the request it runs for. */
@@ -110,13 +108,11 @@ export interface EditorScriptRun {
 
 /** How one unit ended: the builder's answer, or the unit's error, by reference. */
 export type ScriptUnitOutcome<T> =
-  | { readonly kind: "answered"; readonly value: T }
-  | { readonly kind: "failed"; readonly error: unknown };
+  { readonly kind: "answered"; readonly value: T } | { readonly kind: "failed"; readonly error: unknown };
 
 /** What the end of a script's scope answers: the provider ends nothing of its query path, or the end's outcome. */
 export type EditorScopeEnd =
-  | { readonly offered: false }
-  | { readonly offered: true; readonly openTransaction: EndScopeAnswer["openTransaction"] };
+  { readonly offered: false } | { readonly offered: true; readonly openTransaction: EndScopeAnswer["openTransaction"] };
 
 /** A script opened on its provider: each unit run in turn, and the script's scope ended once after them. */
 export interface EditorScript {
@@ -193,8 +189,8 @@ async function callUnit<T>(
 /**
  * The unit form `build` answers, or the error it threw: Studio's refusal to write the unit's text, a `DatabaseError`
  * such as the limiter's `QueryError` for a last read that ends in more clauses than it reads, marked not-sent, since
- * nothing was sent. The runner answers it as that unit's failure, as the legacy bridge answers the same refusal from
- * inside its execute, so the units before it keep their answers. Anything else it threw is a host defect, rethrown, so
+ * nothing was sent. The runner answers it as that unit's failure, so the units before it keep their answers. Anything
+ * else it threw is a host defect, rethrown, so
  * it stays a rejection.
  */
 function unitForm<F>(build: () => F): { readonly form: F } | { readonly error: DatabaseError } {
@@ -209,9 +205,8 @@ function unitForm<F>(build: () => F): { readonly form: F } | { readonly error: D
 
 /**
  * The outcome `call` answered, its error noted where it points into the bound Studio wrote into the unit's text
- * (`notePackageBound`, which never writes to the package's own error), as the legacy bridge notes a legacy provider's:
- * only where the statement the unit form sent differs from the unit's text, so a unit sent as written, every unit of a
- * legacy provider's among them, is answered unchanged.
+ * (`notePackageBound`, which never writes to the package's own error): only where the statement the unit form sent
+ * differs from the unit's text, so a unit sent as written is answered unchanged.
  */
 function noteUnitBound<O extends { readonly kind: string }>(call: O, unit: ExecutionUnit, form: ScriptUnitForm): O {
   if (call.kind !== "failed" || form.statement === unit.sql) return call;
@@ -242,14 +237,8 @@ async function runScriptUnit<T>(
   };
   const timeout = target.timeout();
   const views = executeViewsFor(timeout, script.signal);
-  const call = await callUnit(
-    core,
-    form,
-    target,
-    request,
-    callContext(executeDeadlineFor(timeout, now), script.signal, target.env, target.socketEgress),
-    hostPorts(route, form.cancelSent),
-    build,
+  const call = await withCallContext(executeDeadlineFor(timeout, now), script.signal, target, (ctx) =>
+    callUnit(core, form, target, request, ctx, hostPorts(route, form.cancelSent), build),
   );
   progress.called ||= call.kind !== "refused" || call.called;
   if (call.kind === "refused") return { kind: "failed", error: refusalError(call, views.view) };
@@ -349,14 +338,8 @@ async function runTransactionUnit<T>(
   };
   const timeout = target.timeout();
   const views = executeViewsFor(timeout, run.signal);
-  const call = await callUnit(
-    core,
-    form,
-    target,
-    request,
-    callContext(executeDeadlineFor(timeout, now), run.signal, target.env, target.socketEgress),
-    hostPorts(run.route),
-    build,
+  const call = await withCallContext(executeDeadlineFor(timeout, now), run.signal, target, (ctx) =>
+    callUnit(core, form, target, request, ctx, hostPorts(run.route), build),
   );
   if (call.kind === "refused") {
     const error = refusalError(call, views.view);

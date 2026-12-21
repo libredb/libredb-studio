@@ -1,6 +1,6 @@
 /**
- * The order the connection dialog's engine picker lists a catalog's engines in (docs/providers/CONTRACT.md, clause
- * M-91): Studio's, decided from what every served engine declares, so no list names an engine and no manifest member
+ * The order the connection dialog's engine picker lists a catalog's engines in:
+ * Studio's, decided from what every served engine declares, so no list names an engine and no manifest member
  * states a place. The web dialog's picker (src/hooks/use-connection-form.ts), its Paste URL formats
  * (src/lib/connection-paste-formats.ts) and the VS Code extension's Add Connection list
  * (vscode-extension/src/backend/engine-catalog.ts) all read it.
@@ -22,7 +22,7 @@ const LOCATION_RANK: Readonly<Record<EngineLocation, number>> = { external: 0, e
 const DISPLAY_NAMES = new Intl.Collator("en", { sensitivity: "base" });
 
 /**
- * `engines` in the picker's order (M-91): the external engines, then the embedded ones, each by display name under
+ * `engines` in the picker's order: the external engines, then the embedded ones, each by display name under
  * `Intl.Collator("en", { sensitivity: "base" })`, two names the collator holds equal by id in code-unit order.
  * A new array; `engines` is not changed. Pure.
  */

@@ -2,8 +2,8 @@
  * `QueryEditor` formats through the editor language registry and through nothing else (vector-family spec 3.8):
  * whether a tab has a Format button, and what Format writes, are its language row's formatter.
  *
- * The registry is replaced by a stand-in that gives PromQL a formatter and takes SQL's away, which no real record
- * does, so an editor that still branched on its language could not draw these buttons. A module mock is
+ * The registry is replaced by a stand-in that gives JSON a formatter of its own and takes SQL's away, which no real
+ * record does, so an editor that still branched on its language could not draw these buttons. A module mock is
  * process-wide, so the real formatters are pinned in `tests/unit/editor/editor-language-registry.test.ts` and the real
  * toolbar in `QueryEditor.test.tsx`. The Monaco double here is the smallest that mounts the editor.
  */
@@ -22,7 +22,7 @@ const contextKeys = new Map<string, unknown>();
 mock.module("@/lib/db/editor-language", () => ({
   EDITOR_LANGUAGES: {},
   formatterForLanguage: (language: string) =>
-    language === "promql"
+    language === "json"
       ? (text: string) => {
           formatted.push(text);
           return text.toUpperCase();
@@ -31,6 +31,7 @@ mock.module("@/lib/db/editor-language", () => ({
   // The stand-in registry carries no language of its own to register, no console or tokenizer stated as data, and no
   // completion source.
   declaredConsoleLanguages: () => ({}),
+  declaredEngineCompletions: () => ({}),
   declaredTokenizerLanguages: () => ({}),
   registerEditorLanguages: () => {},
   registerEditorCompletions: () => undefined,
@@ -75,7 +76,7 @@ mock.module("@monaco-editor/react", () => ({
       const monaco = { KeyMod: { CtrlCmd: 1, Alt: 2, Shift: 4 }, KeyCode: { Enter: 3, KeyF: 36 } };
       onMount?.(editor, monaco);
       // Mounted once, as @monaco-editor/react calls the first render's onMount once.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      // oxlint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     return React.createElement("textarea", { "data-testid": "mock-monaco-editor", value: text, readOnly: true });
   },
@@ -98,7 +99,7 @@ describe("QueryEditor's Format control follows the tab language's registry forma
   test("a language whose record has a formatter draws Format, and Format writes the formatter's text", () => {
     const onChange = mock(() => {});
     const { getByTestId, queryByText } = render(
-      React.createElement(QueryEditor, { value: "up == 0", language: "promql", onChange }),
+      React.createElement(QueryEditor, { value: "up == 0", language: "json", onChange }),
     );
     const button = queryByText("Format");
     expect(button).not.toBeNull();
@@ -110,14 +111,6 @@ describe("QueryEditor's Format control follows the tab language's registry forma
 
   test("a language whose record has no formatter draws no Format control", () => {
     const { queryByText } = render(React.createElement(QueryEditor, { value: "SELECT 1", language: "sql" }));
-    expect(queryByText("Format")).toBeNull();
-    expect(formatted).toEqual([]);
-  });
-
-  test("an InfluxQL tab, whose record has no formatter, draws no Format control (InfluxDB spec 6.7, I12)", () => {
-    const { queryByText } = render(
-      React.createElement(QueryEditor, { value: "SELECT * FROM cpu WHERE host =~ /a\\/b/", language: "influxql" }),
-    );
     expect(queryByText("Format")).toBeNull();
     expect(formatted).toEqual([]);
   });

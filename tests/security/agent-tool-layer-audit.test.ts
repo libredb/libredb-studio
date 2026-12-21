@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { readSchemaStatistics } from "@/lib/agent/schema-stats";
@@ -10,15 +10,39 @@ import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptor
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import { QueryError } from "@/lib/db/errors";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import { TABLE_LABELS } from "../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions, withCatalogInPlaceOf } from "../helpers/committed-package-catalog";
+import { packageEngineSessions, plantedOverlayRun, plantedSqlOverlay } from "../helpers/planted-sql-overlay";
+import { asExecuteAnswer } from "../isolated/fixtures/agent-eval-package";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
+
+/**
+ * PostgreSQL is served from its provider package (#3177): a run on it reads the package's record and runs its agent
+ * functions, over sessions stood in for by fake session entries whose one execute answers what a case states
+ * (`packageEngineSessions`), since the package's own open would dial a database.
+ */
+let served: ServerCatalog | undefined;
+const fileCatalog = (): ServerCatalog => {
+  if (served === undefined) throw new Error("the file's catalog is not composed: its beforeAll did not run");
+  return served;
+};
+beforeAll(async () => {
+  served = await servingCommittedPackagesWithFunctions("provider-postgres");
+  installServerCatalog(served);
+});
+afterAll(forgetServerCatalog);
 afterAll(forgetHostCore);
 
 /**
@@ -30,12 +54,6 @@ afterAll(forgetHostCore);
  * so without its own audit event a run that stopped on its own deadline would leave
  * no trace at all — which is exactly the silent-decision failure mode the M1 layer
  * was built to avoid.
- *
- * It lives in tests/security rather than beside the tool unit tests because
- * `tests/api/db/maintenance.test.ts` replaces `@/lib/audit` process-wide via
- * `mock.module`, and `bun run test` runs tests/unit, tests/api and tests/integration
- * in one process. tests/security is its own invocation with no such stub, so these
- * assertions are deterministic here and would be file-order-dependent there.
  */
 
 const SQL_SENTINEL = "zt7q_salary_column_sentinel";
@@ -76,7 +94,10 @@ function context(
     executionTime: 1,
   }),
 ): AgentToolContext {
-  const provider = { queryReadOnly: mock(run) } as unknown as DatabaseProvider;
+  const { sessions } = packageEngineSessions(servedEngineRecord(connection.type), {
+    connection: { id: connection.id, name: connection.name, createdAt: connection.createdAt },
+    answer: async () => asExecuteAnswer(await run()),
+  });
   return {
     runId: "run-1",
     modelId: "unmeasured-model-for-tests",
@@ -93,8 +114,7 @@ function context(
     // Two readings past a 1ms total: construction takes the first, `admit` the next.
     deadline: new AgentRunDeadline(1, stubClock(0, 5_000)),
     repairs: new AgentRepairLedger(),
-    sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider: mock(async () => provider),
+    sessions,
     clock: stubClock(1_000, 1_010),
     ...overrides,
   };
@@ -117,7 +137,7 @@ afterEach(() => {
   consoleSpy.mockRestore();
 });
 
-describe("a run that stops on its own deadline is auditable", () => {
+describe("control 3.5: a run that stops on its own deadline is auditable", () => {
   test("an exhausted deadline records an agent_operation failure with its own reason code", async () => {
     const outcome = await runReadQueryTool(context(), { sql: `SELECT ${SQL_SENTINEL} FROM staff` });
 
@@ -172,7 +192,7 @@ describe("a run that stops on its own deadline is auditable", () => {
   });
 });
 
-describe("the tool layer records no content it is not allowed to record", () => {
+describe("control 3.5: the tool layer records no content it is not allowed to record", () => {
   test("a deadline refusal records neither the statement nor the session identifier", async () => {
     await runReadQueryTool(context(), { sql: `SELECT ${SQL_SENTINEL} FROM staff` });
 
@@ -219,7 +239,7 @@ describe("the tool layer records no content it is not allowed to record", () => 
   });
 });
 
-describe("a plan run's statistics read is audited under the profile it grounds under", () => {
+describe("control 3.5: a plan run's statistics read is audited under the profile it grounds under", () => {
   /** The `action` of every agent_operation line the audit stream wrote, in order. */
   function auditedActions(): string[] {
     return consoleSpy.mock.calls
@@ -231,28 +251,29 @@ describe("a plan run's statistics read is audited under the profile it grounds u
   }
 
   test("on an engine whose inventory comes from its provider, it is a db.schema.read and records no statement", async () => {
-    const query = mock(async () => ({
-      rows: [{ table_schema: "dbo", table_name: SQL_SENTINEL, estimated_rows: 7 }],
-      fields: ["table_schema", "table_name", "estimated_rows"],
-      rowCount: 1,
-      executionTime: 2,
-    }));
-    const statistics = await readSchemaStatistics(
-      context({
-        mode: "planning",
-        connection: { ...connection, type: "mssql" },
-        deadline: new AgentRunDeadline(60_000, stubClock(0, 0)),
-        acquireProvider: mock(async () => ({ query }) as unknown as DatabaseProvider),
-      }),
-    );
+    // A provider package engine grounds under the operations profile in plan mode: no engine of Studio's states a
+    // statistics reading there since SQL Server moved into its package, so the engine is a planted one, whose
+    // statistics table is named by the sentinel.
+    const planted = plantedSqlOverlay({ functions: { catalogStatistics: () => `SELECT name FROM ${SQL_SENTINEL}` } });
+    await withCatalogInPlaceOf(fileCatalog, planted.catalog, async () => {
+      const run = plantedOverlayRun(planted);
+      const statistics = await readSchemaStatistics({
+        ...run.context,
+        actor: { sessionId: SESSION_SENTINEL, role: "user" },
+      });
 
-    expect(statistics.kind).toBe("read");
-    // The decision and the execution, under the same descriptor the provider inventory read takes.
-    expect(auditedActions()).toEqual(["db.schema.read", "db.schema.read"]);
-    const recorded = auditedText();
-    expect(recorded).not.toContain("sys.partitions");
-    expect(recorded).not.toContain(SQL_SENTINEL);
-    expect(recorded).not.toContain(SESSION_SENTINEL);
+      expect(statistics.kind).toBe("read");
+      // The probe and the estimates, each under the descriptor the provider inventory read takes, decided and run.
+      expect(auditedActions()).toEqual(["db.schema.read", "db.schema.read", "db.schema.read", "db.schema.read"]);
+      expect(run.requests.map(({ statement }) => statement)).toEqual([
+        String(planted.probe),
+        `SELECT name FROM ${SQL_SENTINEL}`,
+      ]);
+      const recorded = auditedText();
+      expect(recorded).not.toContain(planted.marker);
+      expect(recorded).not.toContain(SQL_SENTINEL);
+      expect(recorded).not.toContain(SESSION_SENTINEL);
+    });
   });
 
   test("on an engine that grounds through its composed catalog, it is still the bounded statement read", async () => {

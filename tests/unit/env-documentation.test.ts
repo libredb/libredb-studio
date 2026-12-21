@@ -1,7 +1,7 @@
 /**
  * Drift guard: every environment variable `src/` reads is documented (#566).
  *
- * `CLAUDE.md` states that every environment variable is documented in
+ * `AGENTS.md` states that every environment variable is documented in
  * `.env.example` with an example. Nothing enforced it, and `LOG_LEVEL` drifted:
  * `src/lib/logger.ts` read it, the Helm chart wrote it into the ConfigMap from
  * `config.logLevel`, and `docs/HELM_CHART.md` listed it, but the file operators
@@ -64,6 +64,10 @@ const ALLOWLIST: Record<string, string> = {
     "Injected by the Vercel platform; read only to refuse an implicit hosted workflow backend, never set by an operator.",
   LIBREDB_BUNDLED_PROVIDERS_DIR:
     "Studio's own: each launcher sets it to its payload's providers/ (docs/DISTRIBUTION.md, \"Bundled providers directory\"); not an operator setting.",
+  LIBREDB_PROVIDER_INSTALLER:
+    'Studio\'s own: the images and the npx and checkout launchers name the installer module the boot install runs (docs/DISTRIBUTION.md, "Provider installer"); not an operator setting.',
+  LIBREDB_LAUNCH_DIRECTORY:
+    "Studio's own: the npx launcher sets it to the directory it was run from, so a provider variable its manifest declares as a path resolves a relative value there (src/lib/provider-host/launch-directory.ts); not an operator setting.",
 };
 
 /** Every `.ts`/`.tsx` file under `src/`. */

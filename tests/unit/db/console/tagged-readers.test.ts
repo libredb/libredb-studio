@@ -3,8 +3,8 @@
  * refuses anything else through the refusal function the language passes, with the sentence and the place.
  */
 import { describe, expect, test } from "bun:test";
-import { type TaggedJson, type TaggedObject, taggedNumber } from "@/lib/db/console/tagged-json";
-import { hasValue, isTaggedObject, kindOf, shownText, taggedReaders } from "@/lib/db/console/tagged-readers";
+import { type TaggedJson, type TaggedObject, taggedNumber } from "@libredb/provider-sdk/console";
+import { hasValue, isTaggedObject, kindOf, shownText, taggedReaders } from "@libredb/provider-sdk/console";
 
 const object = (entries: Record<string, TaggedJson>): TaggedObject =>
   Object.freeze(Object.assign(Object.create(null) as Record<string, TaggedJson>, entries));

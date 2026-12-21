@@ -11,8 +11,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import golden from "../fixtures/kubernetes-discovery-golden.json";
-import { KUBERNETES_CONTRACT, type KubernetesContractRow } from "@/lib/seed/kubernetes-discovery-contract";
 import type { KubernetesDiscoveredDatabase, KubernetesDiscoveryExport } from "@/lib/seed/kubernetes-discovery-export";
+import { publishedPackageEngineDeclarations } from "./published-engines";
 
 export interface KubernetesDiscoveryExportFixture {
   /** The export file: what SEED_KUBERNETES_DISCOVERY_PATH names. */
@@ -53,13 +53,64 @@ export interface GoldenCase {
 /** The golden fixture's cases, typed. */
 export const GOLDEN_CASES = golden.cases as unknown as readonly GoldenCase[];
 
-/** The contract row of a golden case's resource. */
-export function goldenRow(c: GoldenCase): KubernetesContractRow {
-  const row = KUBERNETES_CONTRACT.find(
+/** A resource kind a bundled provider package's manifest declares, as far as these tests read one. */
+export interface DeclaredResourceKind {
+  /** The id of the engine whose package declares the kind. */
+  readonly engine: string;
+  readonly slug: string;
+  readonly label: string;
+  readonly group: string;
+  readonly version: string;
+  readonly kind: string;
+  readonly plural: string;
+  /** The type the exporter requires of the credential Secret. */
+  readonly secretType: string;
+  /** The keys of the credential Secret the exporter keeps. */
+  readonly secretKeys: readonly string[];
+}
+
+let declared: readonly DeclaredResourceKind[] | undefined;
+
+/** Every resource kind the committed bundled provider packages' manifests declare, in their packages' order. */
+export function declaredResourceKinds(): readonly DeclaredResourceKind[] {
+  declared ??= publishedPackageEngineDeclarations().flatMap((engine) => {
+    const discovery = engine.resourceDiscovery as
+      | {
+          kinds: {
+            slug: string;
+            label: string;
+            group: string;
+            version: string;
+            kind: string;
+            plural: string;
+            secret: { type: string; kept: string[] };
+          }[];
+        }
+      | undefined;
+    return (discovery?.kinds ?? []).map((kind) =>
+      Object.freeze({
+        engine: engine.id,
+        slug: kind.slug,
+        label: kind.label,
+        group: kind.group,
+        version: kind.version,
+        kind: kind.kind,
+        plural: kind.plural,
+        secretType: kind.secret.type,
+        secretKeys: Object.freeze([...kind.secret.kept]),
+      }),
+    );
+  });
+  return declared;
+}
+
+/** The declared kind of a golden case's resource. */
+export function goldenRow(c: GoldenCase): DeclaredResourceKind {
+  const row = declaredResourceKinds().find(
     (candidate) =>
       c.resource.apiVersion === `${candidate.group}/${candidate.version}` && c.resource.kind === candidate.kind,
   );
-  if (row === undefined) throw new Error(`no contract row serves ${c.resource.apiVersion} ${c.resource.kind}`);
+  if (row === undefined) throw new Error(`no declared kind serves ${c.resource.apiVersion} ${c.resource.kind}`);
   return row;
 }
 
@@ -71,7 +122,7 @@ interface MongoUserSpec {
 }
 
 /** The resource of a golden case as the exporter prunes it for its row: only the fields Studio reads. */
-function prunedResource(c: GoldenCase, row: KubernetesContractRow): KubernetesDiscoveredDatabase["resource"] {
+function prunedResource(c: GoldenCase, row: DeclaredResourceKind): KubernetesDiscoveredDatabase["resource"] {
   const { namespace, name } = c.resource.metadata;
   const metadata = { namespace, name };
   const spec = c.resource.spec as {

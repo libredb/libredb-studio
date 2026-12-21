@@ -4,12 +4,16 @@ import type { ConsoleLanguage } from "@/lib/editor/console-language";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
-import type { DatabaseType } from "@/lib/types";
 
 /** One object of the editor's schema context, as the schema tree hands it to `QueryEditor` in JSON. */
 export interface EditorSchemaObject {
   readonly name: string;
-  /** The object's address; Cypher completion reads a label or relationship type from its last segment. */
+  /**
+   * The object kind the engine declares it under, where the schema tree states one; a completion table stated as data
+   * offers an object's name only under a name list of its kind.
+   */
+  readonly kind?: string;
+  /** The object's address; a completion name list stated as data writes its segments where the list says so. */
   readonly path?: string[];
   readonly rowCount?: number | null;
   readonly columns?: ReadonlyArray<{
@@ -21,15 +25,16 @@ export interface EditorSchemaObject {
 
 /** What a language's completion source may read, all of it the editor's own props. */
 export interface EditorCompletionContext {
-  /** The schema context, pre-computed for the SQL and MongoDB completion sources. */
+  /** The schema context, pre-computed for the SQL completion source. */
   readonly schemaCache: SchemaCompletionCache;
   /** The schema context as parsed, for a source that reads paths rather than the SQL cache's names. */
   readonly schemaObjects: readonly EditorSchemaObject[];
   /**
    * The connection's type as the editor was handed it. No completion source reads it: the SQL source reads `sqlText`.
-   * It stays a member of this published type until the library's next major (tests/unit/exports-database-type.test.ts).
+   * The registry reads it to pick the completion table an engine states beside one of Studio's languages
+   * (`registerEditorCompletions`). The engine's id as text.
    */
-  readonly databaseType?: DatabaseType;
+  readonly databaseType?: string;
   /**
    * The grammar row an SQL tab's completion reads, the one the connected engine's catalog entry composes (`sqlTextOf`
    * in src/lib/db/sql-grammar), Studio's no-connection row with no connection open; null where the entry serves no SQL
@@ -60,7 +65,10 @@ export interface EditorLanguageContribution {
   readonly console?: ConsoleLanguage;
   /**
    * Registers this language's completion source for an editor of it, or answers undefined where the context gives it
-   * nothing to complete. The editor disposes the answer when the language or the context changes.
+   * nothing to complete. The editor disposes the answer when the language or the context changes. A tokenizer stated
+   * as data with a completion table stated as data beside it completes through `registerDeclaredCompletions`
+   * (src/lib/editor/declared-completions.ts), one stated with none has no completion source; so does a tokenizer and
+   * table an engine states beside one of Studio's languages, for that engine's editors alone.
    */
   readonly completions?: (monaco: typeof Monaco, context: EditorCompletionContext) => Monaco.IDisposable | undefined;
   /**
@@ -78,6 +86,6 @@ export interface EditorLanguageContribution {
 
 /**
  * Studio's code of one Monaco language: its contribution without the accent, which the engine declarations state
- * (`editor.language.accent`, docs/providers/CONTRACT.md, clause M-77) and the registry in `./index.ts` composes with it.
+ * (`editor.language.accent`) and the registry in `./index.ts` composes with it.
  */
 export type EditorLanguageCode = Omit<EditorLanguageContribution, "accent">;

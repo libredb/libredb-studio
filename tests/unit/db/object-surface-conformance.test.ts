@@ -1,9 +1,11 @@
 import { describe, test, expect } from "bun:test";
 import { QueryError } from "@/lib/db/errors";
-import type { DatabaseType } from "@/lib/types";
 import { applySourceBound, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
-import { callerBoundTruncationReason } from "@/lib/db/object-kinds";
-import { assertObjectSurface, SOURCE_PART_FALLBACK_LANGUAGE } from "../../helpers/object-surface-conformance";
+import {
+  assertObjectSurface,
+  callerBoundTruncationReason,
+  SOURCE_PART_FALLBACK_LANGUAGE,
+} from "../../helpers/object-surface-conformance";
 
 function fakeProvider(overrides: Record<string, any> = {}) {
   const base = {
@@ -1452,7 +1454,7 @@ describe("assertObjectSurface and the object source read", () => {
    * exercised by nothing and passed in silence. Oracle declares nine source-bearing kinds,
    * so an expectation naming eight truthfully and the ninth at zero certified that ninth
    * unread. Requiring a non-zero instead would be wrong, because legitimate zeros are already
-   * committed here: Trino counts `materialized_view` at 0 and Druid counts `lookup` and
+   * committed here: Druid counts `lookup` and
    * `system_table` at 0. So what is required is the REASON, and the reason is held to four bars: it exists, it
    * is not blank, it is not one of four named verdicts, and `listObjects` agrees the fixture
    * really holds none of the kind.
@@ -1580,8 +1582,8 @@ describe("assertObjectSurface and the object source read", () => {
 
   // Fix round 1, finding 8, escalated to the orchestrator in the report and given a
   // diagnostic here so a wave-4 task meets a named gap rather than a puzzle. A kind that
-  // declares `hasSource` and whose count is the `{ unavailable }` arm (cassandra/objects.ts
-  // and trino/index.ts both answer it structurally) can be neither NAMED, which throws in the
+  // declares `hasSource` and whose count is the `{ unavailable }` arm (@libredb/provider-cassandra's src/objects.ts
+  // answers it structurally) can be neither NAMED, which throws in the
   // count loop, nor OMITTED, which throws as unexercised, so the expectation is
   // unsatisfiable and the cheap repair under gate pressure is to drop the declaration.
   test("a source-bearing kind whose count is unavailable says why the expectation cannot be written", async () => {
@@ -2379,8 +2381,7 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
   // Every document this double answers, and the absent key raising the way a provider raises for a
   // key that does not exist, because the helper drives the absence arm on every provider it certifies.
   function answer(path: readonly string[], kind: string, limit?: number) {
-    if (path[0] === absentKey)
-      throw new QueryError(`no key ${absentKey} in the key space`, keyValueType as DatabaseType);
+    if (path[0] === absentKey) throw new QueryError(`no key ${absentKey} in the key space`, keyValueType);
     return {
       path,
       kind,
@@ -2410,8 +2411,7 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
       // The key kind is left out, as a provider that declares it leaves it out (#1089 4.3).
       countObjects: async () => ({ prefix: { count: 2 }, member: { count: 1 } }),
       listObjects: async (_c: readonly string[], kind: string) => {
-        if (kind === "key")
-          throw new QueryError('the kind "key" is listed by the Keys panel', keyValueType as DatabaseType);
+        if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', keyValueType);
         return kind === "member"
           ? [{ path: ["8e9e05c52164694d"], name: "member-1 (8e9e05c52164694d)", kind }]
           : [

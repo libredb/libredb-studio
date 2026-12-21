@@ -1,24 +1,24 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { clearProviderCache } from "@/lib/db/factory";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import * as statementGuard from "@/lib/db/operations/statement-guard";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { McpConnectionContext, type MCP_CONNECTIONS_UNREADABLE } from "@/lib/mcp/context";
-import { assertReadOnlyStatement, checkReadOnlyStatement } from "@/lib/mcp/guards/execution-fence";
-import { type McpStatementInput, runStatement } from "@/lib/mcp/tools/run-statement";
+import { checkReadOnlyStatement } from "@/lib/mcp/guards/execution-fence";
 import { type McpStatementArm, mcpStatementArm, type McpStatementTool } from "@/lib/mcp/tools/statement-arms";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import * as queryEventBuild from "@/lib/query-events/build";
 import * as querySink from "@/lib/query-events/sink";
 import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
 import { mcpPackageLanguageRow, withMcpPackageLanguage } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { STATEMENT_ROW_ENGINE, statementRowCatalog } from "../../helpers/package-statement-row";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { runArmStatement } from "../../helpers/run-arm-statement";
+import { fakeUnavailable } from "../../helpers/mcp-fixtures";
 
 /** The package engine of the served case: its own declared language, its row reviewing no grammar. */
 const FENCE_ENGINE = "acmefencelang";
@@ -35,36 +35,57 @@ class PlantedContext extends McpConnectionContext {
 }
 
 describe("MCP Execution Fence", () => {
+  test("refuses a read whose executable comment the server runs as code", () => {
+    for (const sql of [
+      "SELECT 1 /*! ; DROP TABLE t */",
+      "SELECT 1 /*!80000 ; DELETE FROM t */",
+      "SELECT 1 /*M! ; DELETE FROM t */",
+      "SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */",
+      "/*! CREATE TABLE x AS */ SELECT 1",
+      "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
+      "SELECT 1 --/*! ; DELETE FROM t */",
+      "SELECT 1 /*T! , sleep(1) */",
+      "SELECT 1 /*T![auto_rand] , sleep(1) */",
+    ]) {
+      expect([sql, checkReadOnlyStatement(sql)]).toEqual([sql, "DIALECT_AMBIGUOUS_TEXT"]);
+    }
+    expect(checkReadOnlyStatement("SELECT 1 /*m! x */")).toBeNull();
+    // A dollar-quoted run is refused already, as text the dialects read differently.
+    expect(checkReadOnlyStatement("SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1")).toBe(
+      "DIALECT_AMBIGUOUS_TEXT",
+    );
+  });
+
   test("allows legitimate SELECT queries", () => {
-    expect(() => assertReadOnlyStatement("SELECT * FROM users")).not.toThrow();
+    expect(checkReadOnlyStatement("SELECT * FROM users")).toBeNull();
     expect(checkReadOnlyStatement("SELECT id, name FROM accounts WHERE active = true")).toBeNull();
   });
 
   test("allows queries with pure read CTEs", () => {
     const sql = "WITH active_users AS (SELECT id FROM users WHERE active = true) SELECT * FROM active_users";
-    expect(() => assertReadOnlyStatement(sql)).not.toThrow();
+    expect(checkReadOnlyStatement(sql)).toBeNull();
   });
 
   test("rejects DDL statements (DROP, CREATE, ALTER, TRUNCATE)", () => {
-    expect(() => assertReadOnlyStatement("DROP TABLE users")).toThrow();
-    expect(() => assertReadOnlyStatement("CREATE TABLE hacked (id INT)")).toThrow();
-    expect(() => assertReadOnlyStatement("ALTER TABLE users ADD COLUMN compromised INT")).toThrow();
-    expect(() => assertReadOnlyStatement("TRUNCATE TABLE logs")).toThrow();
+    expect(checkReadOnlyStatement("DROP TABLE users")).not.toBeNull();
+    expect(checkReadOnlyStatement("CREATE TABLE hacked (id INT)")).not.toBeNull();
+    expect(checkReadOnlyStatement("ALTER TABLE users ADD COLUMN compromised INT")).not.toBeNull();
+    expect(checkReadOnlyStatement("TRUNCATE TABLE logs")).not.toBeNull();
   });
 
   test("rejects DML statements (INSERT, UPDATE, DELETE)", () => {
-    expect(() => assertReadOnlyStatement("INSERT INTO users (name) VALUES ('hacker')")).toThrow();
-    expect(() => assertReadOnlyStatement("UPDATE users SET is_admin = true")).toThrow();
-    expect(() => assertReadOnlyStatement("DELETE FROM users WHERE id = 1")).toThrow();
+    expect(checkReadOnlyStatement("INSERT INTO users (name) VALUES ('hacker')")).not.toBeNull();
+    expect(checkReadOnlyStatement("UPDATE users SET is_admin = true")).not.toBeNull();
+    expect(checkReadOnlyStatement("DELETE FROM users WHERE id = 1")).not.toBeNull();
   });
 
   test("rejects multiple statements separated by semicolons", () => {
-    expect(() => assertReadOnlyStatement("SELECT 1; DROP TABLE users;")).toThrow();
+    expect(checkReadOnlyStatement("SELECT 1; DROP TABLE users;")).not.toBeNull();
     expect(checkReadOnlyStatement("SELECT 1; SELECT 2;")).toBe("MULTIPLE_STATEMENTS");
   });
 
   test("rejects commands disguised in comments or ambiguous text", () => {
-    expect(() => assertReadOnlyStatement("/* SELECT */ INSERT INTO users VALUES (1)")).toThrow();
+    expect(checkReadOnlyStatement("/* SELECT */ INSERT INTO users VALUES (1)")).not.toBeNull();
   });
 });
 
@@ -84,9 +105,8 @@ describe("a provider package's engine whose row reviews no grammar", () => {
         exposable: true,
       });
       const served = mcpStatementArm("run_read_query");
-      const canonicalize = mock((input: unknown) => served.canonicalize(input));
-      const fence = mock((statement: string, type: DatabaseType) => served.fence(statement, type));
-      const arm = { ...served, canonicalize, fence } as McpStatementArm;
+      const fence = mock((statement: string, type: string) => served.fence(statement, type));
+      const arm = { ...served, fence } as McpStatementArm;
       const connection = {
         id: "seed:acme",
         name: "Acme",
@@ -99,13 +119,17 @@ describe("a provider package's engine whose row reviews no grammar", () => {
       } as unknown as ManagedConnection;
       const context = {
         caller: { username: "alice", role: "admin" },
+        unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
         resolve: async () => connection,
       } as unknown as McpConnectionContext;
-      const args = arm.inputSchema.parse({ connection_id: "seed:acme", sql: `SELECT '${randomUUID()}'` });
-      const result = await runStatement(arm, args as McpStatementInput, {
-        context,
-        signal: new AbortController().signal,
-      });
+      const result = await runArmStatement(
+        arm,
+        { connection_id: "seed:acme", sql: `SELECT '${randomUUID()}'` },
+        {
+          context,
+          signal: new AbortController().signal,
+        },
+      );
       // Refused by the served-engine gate, by name, since run_read_query serves a package's engine only where Studio
       // writes its pages, which it does only under a grammar a register row reviewed: what keeps the fence and the
       // query event unreached.
@@ -118,7 +142,6 @@ describe("a provider package's engine whose row reviews no grammar", () => {
           ),
         },
       ]);
-      expect(canonicalize).not.toHaveBeenCalled();
       expect(fence).not.toHaveBeenCalled();
       expect(events).not.toHaveBeenCalled();
     } finally {
@@ -180,11 +203,14 @@ describe("a provider package's engine whose row reviews no grammar", () => {
         createdAt: new Date(),
       } as unknown as ManagedConnection;
       const context = new PlantedContext([connection]);
-      const args = arm.inputSchema.parse({ connection_id: connection.id, [arm.argument]: '{"read":"topics"}' });
-      const result = await runStatement(arm, args as McpStatementInput, {
-        context,
-        signal: new AbortController().signal,
-      });
+      const result = await runArmStatement(
+        arm,
+        { connection_id: connection.id, [arm.argument]: '{"read":"topics"}' },
+        {
+          context,
+          signal: new AbortController().signal,
+        },
+      );
       expect(result.isError).toBeUndefined();
       expect(result.structuredContent).toMatchObject({ rows: [{ topic: "orders" }] });
       expect(executes).toHaveLength(1);

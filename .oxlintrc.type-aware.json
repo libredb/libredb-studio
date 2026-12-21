@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  // The type-aware layer (docs/TOOLCHAIN.md, "Linting (oxlint)"): three promise rules, run with the type
+  // checker over the asynchronous paths only. It is a configuration of its own because turning
+  // type-aware linting on in .oxlintrc.json would also turn on every other type-aware rule of the
+  // categories that file enables, over the whole tree.
+  "plugins": ["typescript"],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "perf": "off",
+    "pedantic": "off",
+    "style": "off"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/app/api/**/*.ts",
+        "src/lib/db/**/*.ts",
+        "src/lib/languages/**/*.ts",
+        "src/lib/storage/**/*.ts",
+        "src/lib/grant-register/**/*.ts"
+      ],
+      "rules": {
+        "typescript/no-floating-promises": "error",
+        "typescript/no-misused-promises": "error",
+        "typescript/await-thenable": "error"
+      }
+    }
+  ],
+  // The VS Code extension is a package of its own with its own tsconfig.json, which resolves only
+  // after its npm install; no file of it is in the scope above.
+  "ignorePatterns": ["vscode-extension/**"]
+}

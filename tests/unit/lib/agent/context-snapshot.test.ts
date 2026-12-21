@@ -15,17 +15,21 @@ import {
 } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { assertPersistableState } from "@/lib/agent/state-guard";
-import type { AgentToolContext } from "@/lib/agent/tools";
+import type { AgentEngineSessions, AgentToolContext } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
-import { getDBConfig } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { ConnectionError, ExecutionProfileError, QueryError, RowBudgetRefusal } from "@/lib/db/errors";
-import { ERROR_KINDS, type ErrorKind } from "@libredb/provider-sdk/errors";
-import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
+import {
+  ConnectionError,
+  type ExecutionProfileDenyCode,
+  QueryError,
+  RowBudgetRefusal,
+  StudioProfileRefusal,
+} from "@/lib/db/errors";
+import { ERROR_KINDS, type ErrorKind, providerError } from "@libredb/provider-sdk/errors";
+import { type AuditEvent, getServerAuditBuffer } from "@/lib/audit";
+import { rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import {
@@ -34,7 +38,7 @@ import {
   sqlQueryReadDescriptor,
 } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { PROVIDER_TEXT_WITHHELD, providerTextScrub, providerAuthor } from "@/lib/db/operations/provider-text";
+import { PROVIDER_TEXT_WITHHELD, providerTextScrub } from "@/lib/db/operations/provider-text";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import type {
   Container,
@@ -45,22 +49,17 @@ import type {
   ObjectKindSpec,
   ProviderCapabilities,
 } from "@/lib/db/types";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { SAMPLED_MARKER } from "../../../fixtures/sampled-schema";
-import type {
-  ColumnSchema,
-  DatabaseConnection,
-  DatabaseType,
-  ForeignKeySchema,
-  IndexSchema,
-  QueryResult,
-} from "@/lib/types";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import type { ColumnSchema, DatabaseConnection, ForeignKeySchema, IndexSchema, QueryResult } from "@/lib/types";
+import {
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import {
   attach,
   type CatalogRows,
@@ -69,18 +68,86 @@ import {
   type TableIndex,
 } from "@libredb/provider-sdk/agent";
 import { type Column, type ExecuteRequest, rowsSource } from "@libredb/provider-sdk/calls";
+import type { EditorCompletionNameList } from "@libredb/provider-sdk/manifest";
 import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
-import { withCatalog } from "../../../helpers/package-catalog";
-import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import {
+  type CommittedPackages,
+  committedPackagesWithFunctions,
+  servingCommittedPackagesWithFunctions,
+  withCatalogInPlaceOf,
+} from "../../../helpers/committed-package-catalog";
+import {
+  WALKED_ENGINE,
+  walkedEngineCatalog,
+  walkedEngineRecord,
+  walkedEngineSessions,
+} from "../../../helpers/walked-package-engine";
+import {
+  packageEngineRun,
+  type PlantedRun,
+  plantedOverlayRun,
+  plantedSqlOverlay,
+} from "../../../helpers/planted-sql-overlay";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+import { nonEmptySubjects } from "../../../helpers/served-subjects";
+import { enginesNamedIn } from "../../../helpers/published-engines";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-/** The provider that relays every inventory this file packs. */
-const RELAYED_BY = providerAuthor("postgres");
+// PostgreSQL is served from its provider package (#3177) with its function table, as boot admits it, so a capture on a
+// postgres connection composes the package's own catalog reads; a case that plants an engine installs its catalog in
+// place of this one.
+let SERVED: ServerCatalog;
+let POSTGRES: EngineRecord;
+/** PostgreSQL's package admitted for a catalog composed beside the walked engine (`walkedRun`). */
+let POSTGRES_PACKAGES: CommittedPackages;
+beforeAll(async () => {
+  SERVED = await servingCommittedPackagesWithFunctions("provider-postgres");
+  POSTGRES_PACKAGES = await committedPackagesWithFunctions("provider-postgres");
+  const record = SERVED.engines.get("postgres");
+  if (record === undefined) throw new Error("the catalog serving PostgreSQL's package holds no record of postgres");
+  POSTGRES = record;
+  installServerCatalog(SERVED);
+});
+afterAll(forgetServerCatalog);
+
+/**
+ * The sessions of a run on the walked engine (`WALKED_ENGINE`), a planted provider package engine whose object model is
+ * `capabilities`, whose tree reads answer what `provider`'s object members answer (`walkedEngineSessions`). The catalog
+ * serving it beside PostgreSQL's package is installed in place of the file's served one when the harness is built, so
+ * the capture that follows reads the walked engine's record; a later case reads PostgreSQL from it as from the served
+ * one, and `withPlanted` installs the served one again. A legacy engine's walk read its provider through the run's
+ * acquirer until LibreDB, the last legacy engine, moved into its provider package (#3182).
+ */
+function walkedRun(
+  provider: DatabaseProvider,
+  capabilities: ProviderCapabilities,
+): { readonly sessions: AgentEngineSessions; readonly opened: PlantedRun["opened"] } {
+  const catalog = walkedEngineCatalog(capabilities, POSTGRES_PACKAGES);
+  forgetServerCatalog();
+  installServerCatalog(catalog);
+  const { sessions, opened } = walkedEngineSessions(walkedEngineRecord(catalog), provider, {
+    id: "conn-1",
+    name: "Orders",
+    createdAt: new Date(0),
+  });
+  return { sessions, opened };
+}
+
+/** `read` with `catalog` installed in place of the file's served one, which is installed again after. */
+const withPlanted = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => SERVED, catalog, read);
+
+/**
+ * The provider that relays every inventory this file packs, an author the packers repeat as they are handed it. It was
+ * LibreDB's bundled provider until its move into its provider package (#3182); this text is as long as that author was,
+ * so the packs' sizes held here are unchanged.
+ */
+const RELAYED_BY = "Acme Stores provider, named by a test";
 
 /** One object as a grounding fixture declares it, before the walk addresses it. */
 interface GroundedObject {
@@ -134,7 +201,7 @@ const objectCapabilities: ProviderCapabilities = {
   objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
 };
 
-function connectionOf(type: DatabaseType): DatabaseConnection {
+function connectionOf(type: string): DatabaseConnection {
   return { id: "conn-1", name: "Orders", type, createdAt: new Date(0) };
 }
 
@@ -213,18 +280,74 @@ interface Harness {
   readonly queryReadOnly: ReturnType<typeof mock>;
   readonly artifacts: ExecutionArtifactStore<QueryResult>;
   readonly statements: () => string[];
+  /** How many times each package session of the run was asked for; every count zero on a legacy engine's run. */
+  readonly opened: () => PlantedRun["opened"];
 }
 
 const frozenClock = () => 1_000;
 
+/** What a session's execute answers for `read`: its rows under its fields, each column typed as text. */
+function executeAnswerOf(read: QueryResult) {
+  return {
+    results: [
+      rowsSource(
+        read.fields.map((name) => ({ name, type: "text" })),
+        read.rows.map((row) => read.fields.map((field) => row[field])),
+      ),
+    ],
+    warnings: [],
+    executionTimeMs: read.executionTime ?? 0,
+    pageApplied: false,
+  };
+}
+
+/**
+ * The sessions of a run whose every opener fails as `fail` does, for the failures raised before any reading leaves:
+ * a package engine's statements are sent on the sessions its run opens, never on a provider it acquires.
+ */
+function failingOpen(fail: () => never): AgentEngineSessions {
+  const opening = async (): Promise<never> => fail();
+  return { metadataTree: opening, monitoring: opening, readOnlyStatements: opening, composedStatements: opening };
+}
+
+/**
+ * A capture's context on a connection of `type`, whose statements `answer` answers by their text. On `postgres`, served
+ * from its provider package, the statements are sent on the sessions of a package engine's run (`packageEngineRun`),
+ * each answered by `answer` and recorded on `queryReadOnly`, and no provider is acquired; on the walked engine
+ * (`walkedRun`) the run walks a provider double that carries `queryReadOnly` and no object member, so it cannot describe
+ * itself.
+ */
 function harness(
-  type: DatabaseType,
+  type: string,
   answer?: (sql: string) => Promise<QueryResult>,
   declared?: ProviderCapabilities,
 ): Harness {
   const queryReadOnly = mock(answer ?? (async (sql: string) => answerPostgres(sql)));
-  const provider = { type, queryReadOnly } as unknown as DatabaseProvider;
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
+  if (type === "postgres") {
+    const run = packageEngineRun(POSTGRES, {
+      mode: "agent",
+      statementLanguage: "sql",
+      connection: { id: "conn-1", name: "Orders", createdAt: new Date(0) },
+      answer: async (request) => executeAnswerOf(await queryReadOnly(request.statement)),
+    });
+    return {
+      context: {
+        ...run.context,
+        workflowType: "investigation",
+        capabilities: declared ?? capabilities,
+        labels: TABLE_LABELS,
+        artifacts,
+        clock: frozenClock,
+      },
+      queryReadOnly,
+      artifacts,
+      statements: () => queryReadOnly.mock.calls.map((call) => String(call[0])),
+      opened: () => run.opened,
+    };
+  }
+  const provider = { type, queryReadOnly } as unknown as DatabaseProvider;
+  const walked = walkedRun(provider, declared ?? capabilities);
 
   return {
     context: {
@@ -245,17 +368,17 @@ function harness(
         frozenClock,
       ),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider: mock(async () => provider),
+      sessions: walked.sessions,
       clock: frozenClock,
     },
     queryReadOnly,
     artifacts,
     statements: () => queryReadOnly.mock.calls.map((call) => String(call[0])),
+    opened: () => walked.opened,
   };
 }
 
-async function captured(type: DatabaseType): Promise<AgentContextSnapshot> {
+async function captured(type: string): Promise<AgentContextSnapshot> {
   const capture = await captureContextSnapshot(harness(type).context);
   if (capture.kind !== "captured") throw new Error(`expected a snapshot, got ${capture.kind}`);
   return capture.snapshot;
@@ -484,7 +607,7 @@ describe("captureContextSnapshot — wide PostgreSQL catalogs (B52)", () => {
     // The byte budget is the backstop the row budget leaves behind: even a
     // 2,000-column table, aggregated into one JSON array, stays under the
     // 262_144-byte cap the read-only profile enforces.
-    expect(measureResultBytes(rows)).toBeLessThan(262_144);
+    expect(Buffer.byteLength(JSON.stringify(rows))).toBeLessThan(262_144);
 
     const h = harness("postgres", async (sql: string) =>
       sql.includes("information_schema.columns") ? result(rows) : result([]),
@@ -733,11 +856,10 @@ describe("captureContextSnapshot — when no honest inventory can be built", () 
     since its fake provider carries `queryReadOnly` and nothing else.
 
     What the rewrite keeps is the property that did not change: no catalog STATEMENT
-    is guessed at for an unserved dialect. Nothing here composes SQL for mysql, then
-    or now.
+    is guessed at for an unserved dialect, then or now.
   */
   test("a dialect with no verified catalog composition composes no statement for it", async () => {
-    const h = harness("mysql");
+    const h = harness(WALKED_ENGINE);
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -839,6 +961,10 @@ describe("the row budget pair", () => {
  * profile into an unavailable capture since #414; PostgreSQL and SQLite propagated the
  * same failure out of `captureContextSnapshot` and ended the run `internal`, or
  * `engine-unsupported` on the profile error. The asymmetry was one catch block wide.
+ *
+ * Driven on PostgreSQL served from its provider package (#3177), whose composed reads are sent on the sessions its
+ * run opens: each failure is raised by the sessions' opener (`failingOpen`), and a profile refusal is Studio's own
+ * (`StudioProfileRefusal`), which is what a package engine's opener raises and its record answers as raised.
  */
 describe("captureContextSnapshot — an environment failure on the composed path", () => {
   test("a database that cannot be reached loses the grounding, not the run", async () => {
@@ -846,9 +972,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
+      sessions: failingOpen(() => {
         throw new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", "postgres");
-      },
+      }),
     });
 
     expect(capture.kind).toBe("unavailable");
@@ -868,12 +994,12 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError(
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal(
           "agent credential for this connection could not be decrypted",
           "AGENT_CREDENTIAL_UNRESOLVABLE",
         );
-      },
+      }),
     });
 
     expect(capture.kind).toBe("unavailable");
@@ -894,9 +1020,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
     const h = harness("postgres");
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError("refused before any socket", "READ_ROOTS_REQUIRED");
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("refused before any socket", "READ_ROOTS_REQUIRED");
+      }),
     });
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -919,12 +1045,12 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError(
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal(
           "the session principal holds privileges no read-only boundary can contain",
           "PROFILE_PRIVILEGES_TOO_BROAD",
         );
-      },
+      }),
     });
 
     expect(capture.kind).toBe("unavailable");
@@ -947,16 +1073,16 @@ describe("captureContextSnapshot — an environment failure on the composed path
     // The capture only reports it: plan mode and the operations workflow continue ungrounded on it (B48), and a
     // run that sends statements is the drive's to end, which needs the code to record and the error to rethrow.
     const h = harness("postgres");
-    const refusal = new ExecutionProfileError(
+    const refusal = new StudioProfileRefusal(
       "the session principal holds privileges no read-only boundary can contain",
       "PROFILE_PRIVILEGES_TOO_BROAD",
     );
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
+      sessions: failingOpen(() => {
         throw refusal;
-      },
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -974,12 +1100,12 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError(
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal(
           "the server accepted a write it should have refused",
           "PROFILE_SERVER_UNENFORCED",
         );
-      },
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -989,6 +1115,55 @@ describe("captureContextSnapshot — an environment failure on the composed path
     expect(capture.detail).toContain("changing the connection's user alone cannot help");
     expect(capture.detail).not.toContain("holds privileges no read-only boundary can contain");
     expect(capture.detail).not.toContain("the server accepted a write it should have refused");
+    // The setting's name is each engine's own, so the advice names none: a package's own refusal names its setting.
+    expect(capture.detail).toEndWith(
+      "Turn on the server's authorization and connect as a user holding only read privileges; changing the connection's user alone cannot help.",
+    );
+  });
+
+  /*
+    Every deny code, total over the code union, so a code added to `ExecutionProfileDenyCode` does not compile here
+    until its advice is read too. The advice is spoken on every engine, so it names none; only the sentence before it
+    names the connection's type.
+  */
+  const EVERY_DENY_CODE = {
+    UNSUPPORTED_PROFILE: true,
+    PROFILE_UNSUPPORTED_BY_PROVIDER: true,
+    PROFILE_ENGINE_NOT_REVIEWED: true,
+    PROFILE_UNSUPPORTED_TARGET: true,
+    PROFILE_PRIVILEGES_TOO_BROAD: true,
+    PROFILE_PRIVILEGES_TOO_NARROW: true,
+    PROFILE_SERVER_UNENFORCED: true,
+    AGENT_CREDENTIAL_UNRESOLVABLE: true,
+    AGENT_CREDENTIAL_WITH_CONNECTION_STRING: true,
+    CONNECTION_SECRET_UNRESOLVABLE: true,
+    AGENT_CREDENTIAL_REQUIRED: true,
+    READ_ROOTS_REQUIRED: true,
+  } as const satisfies Record<ExecutionProfileDenyCode, true>;
+
+  test("no profile refusal advice names an engine", async () => {
+    const h = harness("postgres");
+    const codes = Object.keys(EVERY_DENY_CODE) as ExecutionProfileDenyCode[];
+
+    // One after another, on one harness: run concurrently there, a capture came back without its refusal (measured).
+    const named: (readonly [ExecutionProfileDenyCode, readonly string[]])[] = [];
+    for (const code of codes) {
+      const capture = await captureContextSnapshot({
+        ...h.context,
+        sessions: failingOpen(() => {
+          throw new StudioProfileRefusal("refused", code);
+        }),
+      });
+
+      if (capture.kind !== "unavailable") throw new Error("unreachable");
+      expect(capture.profileRefusal?.reasonCode).toBe(code);
+      const [, advice] = capture.detail.split("so its schema was not read for this run. ");
+      if (advice === undefined) throw new Error(`no advice sentence for ${code}: ${capture.detail}`);
+      named.push([code, enginesNamedIn(advice)]);
+    }
+
+    expect(named.map(([code]) => code)).toEqual(codes);
+    expect(named.filter(([, engines]) => engines.length > 0)).toEqual([]);
   });
 
   test("a target the profile cannot be granted against is described by what it is, naming no engine", async () => {
@@ -998,12 +1173,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError(
-          "this server identifies itself as another engine",
-          "PROFILE_UNSUPPORTED_TARGET",
-        );
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("this server identifies itself as another engine", "PROFILE_UNSUPPORTED_TARGET");
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -1014,7 +1186,10 @@ describe("captureContextSnapshot — an environment failure on the composed path
     // was false for one of the two engines that raise this code for an in-memory target.
     expect(advice).not.toContain("opens empty");
     const engines = [
-      ...EXTERNAL_DATABASE_TYPES.map((type) => getDBConfig(type).label),
+      ...nonEmptySubjects(
+        "the published catalog's external engines",
+        [...publishedServerCatalog().engines.values()].filter(({ client }) => client.location === "external"),
+      ).map(({ displayName }) => displayName),
       "MariaDB",
       "Percona",
       "FerretDB",
@@ -1026,14 +1201,14 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
   test("a provider with no read-only statement path is told so, naming no kind of boundary", async () => {
     // The factory grants the profile to any provider that implements `queryReadOnly`, whatever bounds it: a database
-    // read-only session on the SQL engines, a request allowlist on Kubernetes, a server-proven principal on MongoDB.
+    // read-only session on the SQL engines, a server-proven principal on MongoDB.
     const h = harness("postgres");
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError("no read-only statement path", "PROFILE_UNSUPPORTED_BY_PROVIDER");
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("no read-only statement path", "PROFILE_UNSUPPORTED_BY_PROVIDER");
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -1047,9 +1222,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError("not on the review record", "PROFILE_ENGINE_NOT_REVIEWED");
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("not on the review record", "PROFILE_ENGINE_NOT_REVIEWED");
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -1064,9 +1239,9 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     const capture = await captureContextSnapshot({
       ...h.context,
-      acquireProvider: async () => {
-        throw new ExecutionProfileError("the principal cannot ask for a plan", "PROFILE_PRIVILEGES_TOO_NARROW");
-      },
+      sessions: failingOpen(() => {
+        throw new StudioProfileRefusal("the principal cannot ask for a plan", "PROFILE_PRIVILEGES_TOO_NARROW");
+      }),
     });
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
@@ -1075,19 +1250,45 @@ describe("captureContextSnapshot — an environment failure on the composed path
     expect(capture.detail).toContain("connect with a credential that holds it");
   });
 
-  test("anything that is not one of those two is this server's own bug, and propagates", async () => {
-    // The bound on the catch, asserted on this path as it is on the provider one: a
-    // `TypeError` is not a property of the user's database.
-    const h = harness("postgres");
+  test("a failure of the open that is no Studio error is the package's, and loses the grounding, not the run", async () => {
+    // A package engine's open is answered by its record (`groundingTreeTarget` and the statement session's opener in
+    // src/lib/agent/tools.ts): a value no Studio class raised is the package's own failure, answered as a not-sent
+    // `ConnectionError` and logged once, so the capture is unavailable in the unreachable database's sentence; the
+    // walk's own case below holds the same on the metadata session.
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const h = harness("postgres");
+      const words = randomUUID();
 
-    await expect(
-      captureContextSnapshot({
+      const capture = await captureContextSnapshot({
         ...h.context,
-        acquireProvider: async () => {
-          throw new TypeError("acquireProvider is not a function");
-        },
-      }),
-    ).rejects.toThrow(TypeError);
+        sessions: failingOpen(() => {
+          throw new TypeError(words);
+        }),
+      });
+
+      if (capture.kind !== "unavailable") throw new Error("unreachable");
+      expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
+      expect(capture.detail).toContain("could not reach this postgres database to ask it for its schema");
+      expect(capture.detail).not.toContain(words);
+      expect(capture).not.toHaveProperty("profileRefusal");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a fault of this server's own during the grounding read ends the capture by itself, never as an unreachable database", async () => {
+    // `environmentFailure` maps two classes and hands anything else back: a `TypeError` raised by Studio's own artifact
+    // store is this server's bug, not a property of the user's database, so the capture rethrows it unchanged rather
+    // than telling the run its database could not be reached.
+    const h = harness("postgres");
+    const fault = new TypeError(randomUUID());
+    const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
+    spyOn(artifacts, "get").mockImplementation(() => {
+      throw fault;
+    });
+
+    await expect(captureContextSnapshot({ ...h.context, artifacts })).rejects.toBe(fault);
   });
 });
 
@@ -1155,9 +1356,9 @@ describe("captureContextSnapshot — what the reading charged", () => {
   });
 
   test("the provider path reports its own charge, whatever the reading came to", async () => {
-    // `mysql` composes no catalog, so this is the provider reading — and the harness's
-    // fake provider cannot describe itself, which is the refusal it answers with.
-    const h = harness("mysql");
+    // The harness's fake provider answers no reading and cannot describe itself, which is
+    // the refusal it answers with.
+    const h = harness(WALKED_ENGINE);
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1172,11 +1373,11 @@ describe("captureContextSnapshot — what the reading charged", () => {
  *
  * What is asserted here is what makes it the same kind of reading as the composed one
  * rather than a way around it — the profile it acquires, the identity its inventory
- * produces, and that it loses the WHOLE snapshot on every way it can fail.
+ * produces, and that a reading in which nothing could be read loses the WHOLE snapshot, on every way it can fail.
  */
 describe("captureContextSnapshot — the provider's own inventory", () => {
-  /** As MongoDB answers it: a row estimate and a size, which a snapshot must drop. */
-  const MONGO_TABLES: GroundedObject[] = [
+  /** As a provider answers it: a row estimate and a size, which a snapshot must drop. */
+  const PROVIDER_TABLES: GroundedObject[] = [
     {
       name: "orders",
       columns: [
@@ -1201,7 +1402,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     readonly context: AgentToolContext;
     /** The bulk column read, which is where an inventory's columns now come from. */
     readonly describeObjects: ReturnType<typeof mock>;
-    readonly profiles: () => unknown[];
+    /** How many times each package session of the run was asked for. */
+    readonly opened: () => PlantedRun["opened"];
   }
 
   function providerHarness(
@@ -1214,7 +1416,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
       readonly registry?: OperationRegistry;
     } = {},
   ): ProviderHarness {
-    const read = options.schema ?? (async () => MONGO_TABLES.map((table) => ({ ...table })));
+    const read = options.schema ?? (async () => PROVIDER_TABLES.map((table) => ({ ...table })));
     // Always present: the five object methods are REQUIRED members of `DatabaseProvider`,
     // so a provider without them is a shape no acquisition can return and a fixture
     // carrying that absence would test a state that cannot occur. One kind and one
@@ -1228,9 +1430,14 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
       })),
     }));
     const provider = {
-      type: "mongodb",
+      type: WALKED_ENGINE,
       // The provider answers the object model the run's context states, which its session states and every read is held to.
       getCapabilities: () => objectCapabilities,
+      // The engine is a SQL engine, whose grounding read takes the read-only profile, granted on a provider holding a
+      // read-only statement path; the walk sends no statement through it.
+      queryReadOnly: async () => {
+        throw new Error("the grounding walk sends no statement");
+      },
       listContainers: mock(async () => []),
       countObjects: mock(async () => ({ table: { count: (await read()).length } })),
       listObjects: mock(async () =>
@@ -1244,15 +1451,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
       })),
       describeObjects,
     } as unknown as DatabaseProvider;
-    // The profile is recorded here rather than read off the spy's call list, because
-    // it is the ARGUMENT that is under test: what the run is decides it
-    // (`groundsUnderExecutionProfile` in `src/lib/agent/tools.ts`), not the engine.
-    const profiles: unknown[] = [];
-    const acquireProvider = mock(async (_connection: EngineConnection, profile: unknown) => {
-      if (options.acquireThrows) throw options.acquireThrows;
-      profiles.push(profile);
-      return provider;
-    });
+    const walked = walkedRun(provider, objectCapabilities);
+    const acquireThrows = options.acquireThrows;
 
     return {
       context: {
@@ -1261,7 +1461,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
         mode: "agent",
         workflowType: "investigation",
         actor: { sessionId: "session-1", role: "user" },
-        connection: connectionOf("mongodb"),
+        connection: connectionOf(WALKED_ENGINE),
         capabilities: objectCapabilities,
         labels: TABLE_LABELS,
         registry: options.registry ?? createCanonicalOperationRegistry(),
@@ -1273,12 +1473,17 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
           frozenClock,
         ),
         repairs: new AgentRepairLedger(),
-        sessions: LEGACY_RUN_SESSIONS,
-        acquireProvider,
+        // A failure raised before any reading leaves is the sessions' opener's, as a package engine's open raises it.
+        sessions:
+          acquireThrows === undefined
+            ? walked.sessions
+            : failingOpen(() => {
+                throw acquireThrows;
+              }),
         clock: frozenClock,
       },
       describeObjects,
-      profiles: () => profiles,
+      opened: () => walked.opened,
     };
   }
 
@@ -1291,7 +1496,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(postgres).not.toHaveProperty("readVia");
 
     const planted = plantedSqlOverlay({ capture: { kinds: ["columns"], kindWords: [], build: () => new Map() } });
-    await withCatalog(planted.catalog, async () => {
+    await withPlanted(planted.catalog, async () => {
       const capture = await captureContextSnapshot(plantedOverlayRun(planted).context);
 
       if (capture.kind !== "captured") throw new Error(`expected a snapshot, got ${capture.kind}`);
@@ -1311,35 +1516,46 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(h.describeObjects).toHaveBeenCalledTimes(1);
   });
 
-  test("a search engine is grounded the same way, which is what makes plan mode work there", async () => {
-    // Gate 7 of #424's per-provider Definition of Done: plan mode must work on a new
-    // provider with no per-provider cost. This is what that rests on - the two search
-    // type-ids have no catalog plan, so #414's provider path grounds them from the
-    // schema the sidebar already reads, and nothing about the agent had to learn what
-    // an index is. Asserted for both ids because "one implementation, two type-ids"
-    // must not hide a divergence here either.
-    for (const type of ["elasticsearch", "opensearch"] as const) {
-      const h = providerHarness();
-      const capture = await captureContextSnapshot({ ...h.context, connection: connectionOf(type) });
+  test("a dialect that states a catalog capture grounds through its composed reads on the read-only statement session, and one that states none leaves that session for the provider's inventory", async () => {
+    // The same planted dialect under both readings of `catalogCapture`: stated, its kinds are read as composed
+    // statements and its builder makes the inventory; at its none, null, no statement is sent and the capture asks for
+    // the read-only metadata session to walk the run's declared kind, whose tree this plant refuses, so the grounding is
+    // lost.
+    const stated = plantedSqlOverlay({ capture: { kinds: ["columns"], kindWords: [], build: () => new Map() } });
+    await withPlanted(stated.catalog, async () => {
+      const run = plantedOverlayRun(stated);
+      const capture = await captureContextSnapshot(run.context);
 
       expect(capture.kind).toBe("captured");
-      if (capture.kind !== "captured") throw new Error("unreachable");
-      expect(capture.snapshot.readVia).toBe("provider-inventory");
-      expect(capture.snapshot.objects.map((table) => table.name)).toEqual(["customers", "orders"]);
-    }
+      expect(run.requests).toHaveLength(1);
+      expect(run.opened).toEqual({ metadataTree: 0, monitoring: 0, readOnlyStatements: 1, composedStatements: 0 });
+      expect(stated.calls.map(({ name }) => name)).toContain("captureBuild");
+    });
+
+    const none = plantedSqlOverlay();
+    await withPlanted(none.catalog, async () => {
+      const run = plantedOverlayRun(none, {
+        objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+      });
+      const capture = await captureContextSnapshot(run.context);
+
+      expect(capture.kind).toBe("unavailable");
+      expect(run.requests).toHaveLength(0);
+      expect(run.opened).toEqual({ metadataTree: 1, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 });
+    });
   });
 
-  test("the profile acquired is the operations one, for a run whose context names no statement language", async () => {
-    // A capture on this path takes `agent-read-only` only for an agent run of a
-    // statement-sending workflow on an engine whose statement language is its own, kubectl
-    // or mongo (`groundsUnderExecutionProfile`). This context names none, as for a SQL engine
-    // or one whose provider has no read-only statement path, so the capture takes the
-    // operations profile, which every provider serves.
+  test("the session opened is the read-only metadata one, for a run whose context names no statement language", async () => {
+    // A capture on this path grounds on the read-only statement session only for an agent run of a
+    // statement-sending workflow on an engine whose statement language is its own
+    // (`groundsUnderExecutionProfile`). This context names none, so the capture opens the read-only metadata
+    // session, which every package engine's run builds; a legacy engine's took the operations profile until
+    // LibreDB, the last legacy engine, moved into its provider package (#3182).
     const h = providerHarness();
 
     await captureContextSnapshot(h.context);
 
-    expect(h.profiles()).toEqual(["agent-operations"]);
+    expect(h.opened()).toEqual({ metadataTree: 1, monitoring: 0, readOnlyStatements: 0, composedStatements: 0 });
   });
 
   test("the inventory is the identity its own tables produce, so the hold accepts it", async () => {
@@ -1367,7 +1583,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     // Same tables, one more document inserted since. The same schema must have the
     // same identity, which is the whole reason an estimate is not carried.
     const busier = providerHarness({
-      schema: async () => MONGO_TABLES.map((table) => ({ ...table, rowCount: (table.rowCount ?? 0) + 1 })),
+      schema: async () => PROVIDER_TABLES.map((table) => ({ ...table, rowCount: (table.rowCount ?? 0) + 1 })),
     });
     const second = await captureContextSnapshot(busier.context);
     if (second.kind !== "captured") throw new Error("unreachable");
@@ -1387,7 +1603,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     test("a capture refused by a row budget class records the pair", async () => {
       const h = providerHarness({
         schema: async () => {
-          throw new RowBudgetRefusal(rowBudgetSentence(536, 200), "mongodb");
+          throw new RowBudgetRefusal(rowBudgetSentence(536, 200), WALKED_ENGINE);
         },
       });
 
@@ -1401,7 +1617,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     test("a capture refused by a failure whose class is no row budget's records none, whatever its words", async () => {
       const h = providerHarness({
         schema: async () => {
-          throw new QueryError(rowBudgetSentence(536, 200), "mongodb");
+          throw new QueryError(rowBudgetSentence(536, 200), WALKED_ENGINE);
         },
       });
 
@@ -1467,7 +1683,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
   */
   test("a database that cannot be reached loses the grounding, not the run", async () => {
     const h = providerHarness({
-      acquireThrows: new ConnectionError("connect ECONNREFUSED 127.0.0.1:27017", "mongodb"),
+      acquireThrows: new ConnectionError("connect ECONNREFUSED 127.0.0.1:27017", WALKED_ENGINE),
     });
 
     const capture = await captureContextSnapshot(h.context);
@@ -1475,7 +1691,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
-    expect(capture.detail).toContain("could not reach this mongodb database to ask it for its schema");
+    expect(capture.detail).toContain(`could not reach this ${WALKED_ENGINE} database to ask it for its schema`);
     // The driver's own message stays out of it: this sentence is the server's voice in
     // the note a plan run reads, and nothing fenced it.
     expect(capture.detail).not.toContain("ECONNREFUSED");
@@ -1483,7 +1699,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
   });
 
   test("the profile's own refusal travels on this path's capture too, the error itself included", async () => {
-    const refusal = new ExecutionProfileError(
+    // Studio's own refusal, the class a package engine's session opener raises and its record answers as raised.
+    const refusal = new StudioProfileRefusal(
       "the server accepted a write it should have refused",
       "PROFILE_SERVER_UNENFORCED",
     );
@@ -1499,7 +1716,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
 
   test("a credential the profile layer will not grant becomes an unavailable capture carrying the refusal, never a throw", async () => {
     const h = providerHarness({
-      acquireThrows: new ExecutionProfileError(
+      acquireThrows: new StudioProfileRefusal(
         "agent credential for this connection could not be decrypted",
         "AGENT_CREDENTIAL_UNRESOLVABLE",
       ),
@@ -1518,12 +1735,26 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(capture.detail).not.toMatch(/so its schema was not read for this run\.$/);
   });
 
-  test("anything that is not one of those two is this server's own bug, and propagates", async () => {
-    // The bound on the catch above. A `TypeError` here is not a property of the user's
-    // database and must not be reported to them as one.
-    const h = providerHarness({ acquireThrows: new TypeError("acquireProvider is not a function") });
+  test("anything that is not one of those two is the package's failure on this path too, and loses the grounding, not the run", async () => {
+    // A legacy engine's acquisition let a `TypeError` propagate as this server's bug until LibreDB, the last legacy
+    // engine, moved into its provider package (#3182). A package engine's open is answered by its record
+    // (`groundingTreeTarget` in src/lib/agent/tools.ts): a value no Studio class raised is the package's own failure,
+    // answered as a not-sent `ConnectionError` and logged once, on the walk's metadata session as on the composed path.
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const words = randomUUID();
+      const h = providerHarness({ acquireThrows: new TypeError(words) });
 
-    await expect(captureContextSnapshot(h.context)).rejects.toThrow(TypeError);
+      const capture = await captureContextSnapshot(h.context);
+
+      if (capture.kind !== "unavailable") throw new Error("unreachable");
+      expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
+      expect(capture.detail).toContain(`could not reach this ${WALKED_ENGINE} database to ask it for its schema`);
+      expect(capture.detail).not.toContain(words);
+      expect(capture).not.toHaveProperty("profileRefusal");
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   test("a reading that overruns the time it was granted loses the whole snapshot, under its own code", async () => {
@@ -1544,7 +1775,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
   test("a reading that overruns its grant counts against the run's concurrency until its provider call settles", async () => {
     let settle: () => void = () => {};
     const late = new Promise<GroundedObject[]>((resolve) => {
-      settle = () => resolve(structuredClone(MONGO_TABLES));
+      settle = () => resolve(structuredClone(PROVIDER_TABLES));
     });
     const h = providerHarness({ runDeadlineMs: 250, schema: () => late });
 
@@ -1580,18 +1811,18 @@ describe("packContextForTask", () => {
   }
 
   test("the task inventory is fenced naming the provider that relayed it", () => {
-    const packed = packContextForTask(wideSnapshot(2, 2), "orders", providerAuthor("mysql"));
+    const packed = packContextForTask(wideSnapshot(2, 2), "orders", RELAYED_BY);
 
     expect(packed.split("\n")[0]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the MySQL provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the Acme Stores provider, named by a test; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
     );
   });
 
   test("the operations inventory likewise", () => {
-    const packed = packOperationsInventory(wideSnapshot(2, 2), providerAuthor("mysql"));
+    const packed = packOperationsInventory(wideSnapshot(2, 2), RELAYED_BY);
 
     expect(packed.split("\n")[0]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory: names and indexes; relayed by the MySQL provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory: names and indexes; relayed by the Acme Stores provider, named by a test; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
     );
   });
 
@@ -1821,7 +2052,7 @@ describe("packContextForTask", () => {
 /**
  * The operations packing (#411): names and indexes, and nothing else.
  *
- * The capture is the same whole, all-or-nothing inventory every other workflow gets —
+ * The capture is the same inventory every other workflow gets, with what it could not read recorded on it:
  * what varies is the presentation. An operations objective reads identifiers back out
  * of the engine's own reports (a lock is held on a relation, an index-stats row names
  * an index), so names and index names are what turn an opaque string into a known
@@ -1868,7 +2099,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
     readonly countObjects: ReturnType<typeof mock>;
     readonly listContainers: ReturnType<typeof mock>;
     /** Every profile an acquisition asked the factory for, in order. */
-    readonly profiles: () => unknown[];
+    /** How many times each package session of the run was asked for; every count zero on a legacy engine's run. */
+    readonly opened: () => PlantedRun["opened"];
   }
 
   function objectHarness(
@@ -1891,8 +2123,12 @@ describe("captureContextSnapshot — the object surface that says what each entr
       readonly omitObjectSurface?: boolean;
       readonly omitContainerListing?: boolean;
       readonly listThrows?: Error;
-      /** The engine, which decides WHICH grounding reading this capture takes. */
-      readonly type?: DatabaseType;
+      /**
+       * The engine, which decides WHICH grounding reading this capture takes: on `postgres`, served from its provider
+       * package, the run's statements are sent on the sessions of a package engine's run (`packageEngineRun`), each
+       * answered as `answerPostgres` answers it, and the provider double is never acquired.
+       */
+      readonly type?: string;
     } = {},
   ): ObjectHarness {
     const listObjects = mock(async (container: readonly string[], kind: string) => {
@@ -1923,7 +2159,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       ...(options.agentWalkScope === undefined ? {} : { agentWalkScope: options.agentWalkScope }),
     };
     const provider = {
-      type: options.type ?? "mongodb",
+      type: options.type ?? WALKED_ENGINE,
       // The provider answers the object model the run's context states, which its session states and every read is held to.
       getCapabilities: () => modelCapabilities,
       describeObjects: mock(async (container: readonly string[], kind: string, limit?: number) =>
@@ -1948,8 +2184,29 @@ describe("captureContextSnapshot — the object surface that says what each entr
       ...(options.omitObjectSurface === true ? {} : { listObjects, countObjects }),
       ...(options.omitContainerListing === true ? {} : { listContainers }),
     } as unknown as DatabaseProvider;
-    const profiles: unknown[] = [];
+    if (options.type === "postgres") {
+      const run = packageEngineRun(POSTGRES, {
+        mode: "agent",
+        statementLanguage: "sql",
+        connection: { id: "conn-1", name: "Orders", createdAt: new Date(0) },
+        answer: async (request) => executeAnswerOf(answerPostgres(request.statement)),
+      });
+      return {
+        context: {
+          ...run.context,
+          workflowType: "investigation",
+          capabilities: modelCapabilities,
+          labels: TABLE_LABELS,
+          clock: frozenClock,
+        },
+        listObjects,
+        countObjects,
+        listContainers,
+        opened: () => run.opened,
+      };
+    }
 
+    const walked = walkedRun(provider, modelCapabilities);
     return {
       context: {
         runId: "run-1",
@@ -1957,7 +2214,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
         mode: "agent",
         workflowType: "investigation",
         actor: { sessionId: "session-1", role: "user" },
-        connection: connectionOf(options.type ?? "mongodb"),
+        connection: connectionOf(options.type ?? WALKED_ENGINE),
         capabilities: modelCapabilities,
         labels: TABLE_LABELS,
         registry: createCanonicalOperationRegistry(),
@@ -1969,17 +2226,13 @@ describe("captureContextSnapshot — the object surface that says what each entr
           frozenClock,
         ),
         repairs: new AgentRepairLedger(),
-        sessions: LEGACY_RUN_SESSIONS,
-        acquireProvider: mock(async (_connection: EngineConnection, profile: unknown) => {
-          profiles.push(profile);
-          return provider;
-        }),
+        sessions: walked.sessions,
         clock: frozenClock,
       },
       listObjects,
       countObjects,
       listContainers,
-      profiles: () => profiles,
+      opened: () => walked.opened,
     };
   }
 
@@ -2006,26 +2259,80 @@ describe("captureContextSnapshot — the object surface that says what each entr
   });
 
   /**
-   * The name a run copies into its statement. Shown as `home.home`, a plan on InfluxDB 1.13.1 wrote
-   * `FROM "home"."home"`, which InfluxQL reads as retention policy `home` and refuses; the source InfluxQL
-   * writes for `[database, measurement]` is `"home".."home"`, the database's default retention policy.
+   * A planted address spelling, the name list a package declaration names as its address name list: every segment
+   * between brackets with `]]` for a `]`, joined by `::`, for the objects of kind `table` only. No engine's.
    */
-  test("an InfluxQL measurement is named as an InfluxQL source, with its own name as the label", async () => {
-    const harness = objectHarness({
-      containers: () => [{ path: ["home"], name: "home", level: 0 }],
-      objects: (container, kind) => (kind === "table" ? [{ path: [...container, "home"], name: "home", kind }] : []),
+  const SPELLING: EditorCompletionNameList = {
+    name: "shelves",
+    objectKinds: ["table"],
+    segments: "all",
+    join: "::",
+    quote: { open: "[", close: "]", escapes: [{ of: "]", as: "]]" }] },
+    label: "inserted",
+    kind: "class",
+  };
+
+  /** The object harness's capture with `SPELLING` stated as its engine's address spelling. */
+  const spelledHarness = (options: Parameters<typeof objectHarness>[0] = {}): ObjectHarness => {
+    const harness = objectHarness(options);
+    return {
+      ...harness,
+      context: { ...harness.context, capabilities: { ...harness.context.capabilities, addressSpelling: SPELLING } },
+    };
+  };
+
+  test("a stated address spelling writes the address of an object of its kinds, with its own name as the label", async () => {
+    const container = randomUUID();
+    const table = `${randomUUID()}]x`;
+    const snapshot = await inventoryOf(
+      spelledHarness({
+        containers: () => [{ path: [container], name: container, level: 0 }],
+        objects: (folder, kind) => (kind === "table" ? [{ path: [...folder, table], name: table, kind }] : []),
+        counts: () => ({ table: { count: 1 }, view: { count: 0 }, function: { count: 0 } }),
+      }),
+    );
+
+    const address = `[${container}]::[${table.replace("]", "]]")}]`;
+    expect(snapshot.objects.map((object) => [object.name, object.label])).toEqual([[address, table]]);
+    // And the context a run is handed spells it the same way, never as the dotted segments.
+    const packed = packContextForTask(snapshot, table, RELAYED_BY);
+    expect(packed).toContain(address);
+    expect(packed).not.toContain(`${container}.${table}`);
+  });
+
+  test("an object of a kind the address spelling does not name keeps the dotted address", async () => {
+    const spelled = await inventoryOf(spelledHarness());
+    // Ordered by the name a reader sees, so the bracketed address sorts first.
+    expect(spelled.objects.map((object) => [object.kind, object.name, object.label])).toEqual([
+      ["table", "[public]::[orders]", "orders"],
+      ["view", "public.order_summary", "order_summary"],
+    ]);
+    // An engine stating no spelling: every object dotted, as before.
+    const dotted = await inventoryOf(objectHarness());
+    expect(dotted.objects.map((object) => [object.kind, object.name])).toEqual([
+      ["view", "public.order_summary"],
+      ["table", "public.orders"],
+    ]);
+  });
+
+  test("an object the stated address spelling cannot write is refused by name, never written dotted", async () => {
+    const unwritable = `${randomUUID()}\t${randomUUID()}`;
+    const harness = spelledHarness({
+      objects: (folder, kind) => (kind === "table" ? [{ path: [...folder, unwritable], name: unwritable, kind }] : []),
       counts: () => ({ table: { count: 1 }, view: { count: 0 }, function: { count: 0 } }),
     });
-    const snapshot = await inventoryOf({
-      ...harness,
-      context: { ...harness.context, capabilities: { ...harness.context.capabilities, queryLanguage: "influxql" } },
-    });
-
-    expect(snapshot.objects.map((object) => [object.name, object.label])).toEqual([['"home".."home"', "home"]]);
-    // And the context a run is handed spells it the same way, never as the dotted segments.
-    const packed = packContextForTask(snapshot, "home", RELAYED_BY);
-    expect(packed).toContain('"home".."home"');
-    expect(packed).not.toContain("home.home");
+    let thrown: unknown;
+    try {
+      await captureContextSnapshot(harness.context);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    const { message } = thrown as Error;
+    expect(message).toBe(
+      'The address name list "shelves" has no spelling of the path of a table object: a segment holds a control character no escape of the list names, the list\'s close character with no escape of it, or a lone surrogate, so the run is not grounded on an address its language would read otherwise.',
+    );
+    expect(message).not.toContain(unwritable);
   });
 
   /**
@@ -2237,8 +2544,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
   /**
    * A kind whose count and listing are ONE read (#1089 4.7, R13 A5), which a key-value store's leases, users and
    * roles are, and which a user who is not root cannot list at all. Its refused count IS a refused
-   * listing, so the walk sends no listing for it, which would only meet the same refusal and lose the
-   * whole capture, and carries the provider's sentence on the kind instead.
+   * listing, so the walk sends no listing for it, which would only meet the same refusal and cost a
+   * failed read, and carries the provider's sentence on the kind instead.
    */
   test("a kind whose count is its listing and whose count was refused is not listed, and carries the sentence", async () => {
     const refusal = "Listing users needs the root role, which reader does not hold (permission denied)";
@@ -2501,9 +2808,9 @@ describe("captureContextSnapshot — the object surface that says what each entr
   });
 
   test("an engine whose object model states an agent walk scope of none reads nothing on either path, and is told the engine withholds its inventory", async () => {
-    // mongodb has no composed catalog, so its capture would read the provider's object surface; postgres has one, so its
+    // neo4j has no composed catalog, so its capture would read the provider's object surface; postgres has one, so its
     // capture would send its catalog statements. The stated scope ends both before either is read.
-    for (const type of ["mongodb", "postgres"] as const) {
+    for (const type of [WALKED_ENGINE, "postgres" as const]) {
       const harness = objectHarness({ type, agentWalkScope: { mode: "none" } });
 
       // oxlint-disable-next-line no-await-in-loop -- one capture at a time, each reading its own harness.
@@ -2518,23 +2825,55 @@ describe("captureContextSnapshot — the object surface that says what each entr
       expect(harness.listContainers).not.toHaveBeenCalled();
       expect(harness.countObjects).not.toHaveBeenCalled();
       expect(harness.listObjects).not.toHaveBeenCalled();
-      // No provider is acquired, so no catalog statement is sent, and nothing is charged.
-      expect(harness.profiles()).toEqual([]);
+      // No provider is acquired and no package session is opened, so no catalog statement is sent, and nothing is
+      // charged.
+      expect(harness.opened()).toEqual({
+        metadataTree: 0,
+        monitoring: 0,
+        readOnlyStatements: 0,
+        composedStatements: 0,
+      });
       expect(harness.context.tracker.usage("run-1").executedStatements).toBe(0);
       expect(capture.charged).toEqual({ statements: 0, elapsedMs: 0 });
     }
   });
 
-  test("a listing the engine rejected loses the whole snapshot rather than half of one", async () => {
-    // All-or-nothing, exactly as the composed path is: a partial inventory presented as
-    // complete is the failure this module exists to avoid.
+  test("a listing the engine rejected, with nothing else read, loses the whole snapshot rather than half of one", async () => {
+    // A failed read costs only its part, and the whole snapshot only where nothing was read: a run handed an inventory
+    // of no part at all is handed no inventory.
     const capture = await captureContextSnapshot(
-      objectHarness({ listThrows: new QueryError("relation does not exist", "mongodb") }).context,
+      objectHarness({
+        kinds: OBJECT_KINDS.slice(0, 1),
+        counts: () => ({ table: { count: 1 } }),
+        listThrows: providerError("query", { message: "relation does not exist" }),
+      }).context,
     );
 
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
+  });
+
+  test("a listing the engine rejected beside one it answered costs only that kind", async () => {
+    const snapshot = await inventoryOf(
+      objectHarness({
+        objects: (container, kind) => {
+          if (kind === "view") throw providerError("query", { message: "permission denied for view" });
+          return kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [];
+        },
+      }),
+    );
+
+    expect(snapshot.objects.map((object) => [object.name, object.kind])).toEqual([["public.orders", "table"]]);
+    expect(snapshot.unreadParts).toEqual([
+      {
+        read: "list",
+        container: "public",
+        containerLabel: "Schema",
+        kind: "view",
+        reason: "permission denied for view",
+      },
+    ]);
   });
 
   /**
@@ -2628,6 +2967,49 @@ describe("captureContextSnapshot — the object surface that says what each entr
     expect(capture.charged?.statements).toBe(1);
   });
 
+  /** The schema read's audit events on the execution route, the bookkeeping of the audit buffer read from `body` on. */
+  async function auditedSchemaReads(body: () => Promise<unknown>): Promise<readonly AuditEvent[]> {
+    getServerAuditBuffer().clear();
+    await body();
+    return getServerAuditBuffer()
+      .getAll()
+      .filter(
+        (event) =>
+          event.type === "agent_operation" &&
+          event.action === "db.schema.read" &&
+          event.target === "agent/operations/execution",
+      );
+  }
+
+  test("a reading that left a part unread is audited as the one successful schema read it was", async () => {
+    const harness = objectHarness({
+      objects: (container, kind) => {
+        if (kind === "view") throw providerError("query", { message: "permission denied for view" });
+        return kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [];
+      },
+    });
+
+    const audited = await auditedSchemaReads(async () => {
+      expect((await captureContextSnapshot(harness.context)).kind).toBe("captured");
+    });
+
+    expect(audited.map((event) => event.result)).toEqual(["success"]);
+  });
+
+  test("a reading in which nothing could be read is audited as the failure it was", async () => {
+    const harness = objectHarness({
+      kinds: OBJECT_KINDS.slice(0, 1),
+      counts: () => ({ table: { count: 1 } }),
+      listThrows: providerError("query", { message: "relation does not exist" }),
+    });
+
+    const audited = await auditedSchemaReads(async () => {
+      expect((await captureContextSnapshot(harness.context)).kind).toBe("unavailable");
+    });
+
+    expect(audited.map((event) => event.result)).toEqual(["failure"]);
+  });
+
   /**
    * WHICH reading may take it, and it is the ENVELOPE that decides (#789 fix round 2).
    *
@@ -2659,21 +3041,18 @@ describe("captureContextSnapshot — the object surface that says what each entr
     const capture = await captureContextSnapshot(harness.context);
 
     expect(capture.kind).toBe("captured");
-    expect(harness.listContainers).not.toHaveBeenCalled();
-    expect(harness.countObjects).not.toHaveBeenCalled();
-    expect(harness.listObjects).not.toHaveBeenCalled();
+    // A package engine's object surface is its tree, read on the run's metadata tree session: never opened.
+    expect(harness.opened().metadataTree).toBe(0);
   });
 
-  test("and acquires nothing but the read-only profile while it grounds itself", async () => {
+  test("and opens nothing but the read-only statement session while it grounds itself", async () => {
     // The property the isolated e2e asserts about a whole run, pinned here where the
-    // capture is the only thing running: one `agent-operations` acquisition is one
-    // provider whose statements cannot be inside the envelope.
+    // capture is the only thing running: a session opened under a policy that sends no statement of the model's is one
+    // whose statements are not inside the run's envelope. On a package engine no provider is acquired at all.
     const harness = objectHarness({ type: "postgres" });
 
     await captureContextSnapshot(harness.context);
-
-    expect(harness.profiles().length).toBeGreaterThan(0);
-    expect([...new Set(harness.profiles())]).toEqual(["agent-read-only"]);
+    expect(harness.opened()).toEqual({ metadataTree: 0, monitoring: 0, readOnlyStatements: 3, composedStatements: 0 });
   });
 
   test("the enveloped dialect is grounded, kinded, and charged for the reads it took", async () => {
@@ -2760,7 +3139,7 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
     sql.includes("information_schema.columns") ? result(PG_KINDED_ROWS) : result([]);
 
   async function snapshotOf(
-    type: DatabaseType,
+    type: string,
     answer: (sql: string) => Promise<QueryResult>,
     kinds: readonly ObjectKindSpec[],
   ): Promise<AgentContextSnapshot> {
@@ -2890,40 +3269,10 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
   });
 });
 
-/**
- * The mapping is the PROVIDER's, pinned to its source (#789 ruling 5a).
- *
- * The composed path reads the ENGINE's word and a run must be told the PROVIDER's kind
- * id, or the run and the tree disagree about what a thing is. The right-hand side of
- * each engine's `catalogCapture.kindWords` is therefore a copy of its provider's own mapping, and a copy
- * that nothing checks is a copy that drifts - which is why `POSTGRES_SYSTEM_SCHEMAS` is
- * pinned the same way in `composed-sql.test.ts`. The postgres arm stays source-level,
- * because the agent side must not import a provider module.
- */
-describe("the composed kind vocabulary cannot drift from the provider's declaration", () => {
-  const readSource = (relativePath: string): string => readFileSync(join(process.cwd(), relativePath), "utf8");
-
-  const composedMap = (dialect: DatabaseType): Record<string, string> => {
-    const capture = engineServerDialect(dialect).catalogCapture;
-    return capture === "unsupported" ? {} : { ...capture.kindWords };
-  };
-  test("PostgreSQL: every relkind is mapped exactly as the provider's own CASE maps it", () => {
-    // `COUNTS_RELATION_ARM` is the CASE `postgres.ts` takes its own folder counts and
-    // listings from, so a relation this path calls a view is one its object browser
-    // draws under Views.
-    const providerArm = /const COUNTS_RELATION_ARM = `([\s\S]*?)`;/.exec(
-      readSource("src/lib/db/providers/sql/postgres.ts"),
-    )?.[1];
-    const providerMap = Object.fromEntries(
-      [...(providerArm ?? "").matchAll(/WHEN '(\w)' THEN '(\w+)'/g)].map((match) => [match[1], match[2]]),
-    );
-
-    // Non-vacuity first: a regex that stops matching turns both sides into `{}` and the
-    // comparison into a tautology.
-    expect(Object.keys(providerMap).length).toBeGreaterThan(0);
-    expect(composedMap("postgres")).toEqual(providerMap);
-  });
-});
+// The mapping is the PROVIDER's, pinned to its source (#789 ruling 5a): PostgreSQL's catalog capture `kindWords` and
+// the CASE its own folder counts are taken from both live in its provider package since #3177, so the pin that they map
+// every relkind alike is the package's (libredb-studio-plugins/providers/postgres/tests/unit/overlay.test.ts, "the catalog capture's
+// kind words map every relkind as the session's own counts map it"); no engine Studio serves states the pair in core.
 
 describe("an inventory that knows what its objects ARE", () => {
   const kinded = (overrides: Partial<AgentContextSnapshot> = {}): AgentContextSnapshot => ({
@@ -3674,6 +4023,13 @@ describe("the identity a held inventory is filed under", () => {
   const repointed = (changes: Partial<DatabaseConnection>): string =>
     connectionIdentity({ ...CONNECTION, ...changes }, []);
 
+  /** The fields the published package of `type` declares for itself that the agent identity frames. */
+  const publishedAgentIdentityFields = (type: string): readonly string[] => {
+    const engine = publishedServerCatalog().engines.get(type);
+    if (engine === undefined) throw new Error(`no published package serves ${type}`);
+    return engine.connection.agentIdentityFields;
+  };
+
   test("the same connection is the same identity", () => {
     expect(connectionIdentity(CONNECTION, [])).toBe(connectionIdentity({ ...CONNECTION }, []));
   });
@@ -3737,8 +4093,47 @@ describe("the identity a held inventory is filed under", () => {
   test("a different auth database is a different identity, because it is a different user record", () => {
     // MongoDB looks the user up in the database `authSource` names, so the same name
     // against `admin` and against the data database is two principals with two catalog
-    // views - the same reason the user fields are keyed.
-    expect(repointed({ authSource: "admin" })).not.toBe(connectionIdentity(CONNECTION, []));
+    // views - the same reason the user fields are keyed. MongoDB's package declares it with the agent identity role
+    // (#3309).
+    const mongodb = { ...CONNECTION, type: "mongodb", port: 27017 } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("mongodb");
+    expect(fields).toEqual(["authSource"]);
+    const identity = (changes: Record<string, unknown> = {}) =>
+      connectionIdentity({ ...mongodb, ...changes } as DatabaseConnection, fields);
+    expect(identity({ authSource: "admin" })).not.toBe(identity({ authSource: "reports" }));
+    expect(identity({ authSource: "admin" })).not.toBe(identity());
+    expect(identity({ authSource: "" })).toBe(identity());
+    // Its former fixed place keeps the empty text, so a connection without it keeps the identity it had.
+    expect(identity()).toBe(connectionIdentity(mongodb, []));
+  });
+
+  test.each([
+    ["oracle", "serviceName"],
+    ["mssql", "instanceName"],
+  ])("a different %s %s, a field the engine declares for itself (#3309), is a different identity", (type, field) => {
+    // The service or instance name picks which database answers behind one host and port.
+    const connection = { ...CONNECTION, type } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields(type);
+    expect(fields).toEqual([field]);
+    const identity = (changes: Record<string, unknown> = {}) =>
+      connectionIdentity({ ...connection, ...changes } as DatabaseConnection, fields);
+    expect(identity({ [field]: "ONE" })).not.toBe(identity({ [field]: "TWO" }));
+    expect(identity({ [field]: "ONE" })).not.toBe(identity());
+    expect(identity()).toBe(connectionIdentity(connection, []));
+  });
+
+  test("a Cassandra local data centre is the SAME identity, because it picks a coordinator, not the data", () => {
+    // Cassandra's package declares the data centre with no agent identity role (#3309).
+    const cassandra = { ...CONNECTION, type: "cassandra", port: 9042 } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("cassandra");
+    expect(fields).not.toContain("localDataCenter");
+    const identity = (localDataCenter?: string) =>
+      connectionIdentity(
+        (localDataCenter === undefined ? cassandra : { ...cassandra, localDataCenter }) as DatabaseConnection,
+        fields,
+      );
+    expect(identity("dc1")).toBe(identity("dc2"));
+    expect(identity("dc1")).toBe(identity());
   });
 
   test("a rotated password is the SAME identity, because it is not which database this is", () => {
@@ -3756,12 +4151,15 @@ describe("the identity a held inventory is filed under", () => {
   });
 
   test("an S3 region is the SAME identity, because it is a signing scope, not which store this is", () => {
-    // A wrong region is refused rather than answered with other buckets, so a held inventory stays true across regions.
-    const s3: DatabaseConnection = { ...CONNECTION, type: "s3", port: 9000 };
-    expect(connectionIdentity({ ...s3, region: "eu-central-1" }, [])).toBe(
-      connectionIdentity({ ...s3, region: "us-east-1" }, []),
-    );
-    expect(connectionIdentity({ ...s3, region: "eu-central-1" }, [])).toBe(connectionIdentity(s3, []));
+    // A wrong region is refused rather than answered with another store's objects, so a held inventory stays true
+    // across regions: S3's package declares the region (#3309) with no agent identity role.
+    const s3 = { ...CONNECTION, type: "s3" } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("s3");
+    expect(fields).not.toContain("region");
+    const identity = (region?: string) =>
+      connectionIdentity((region === undefined ? s3 : { ...s3, region }) as DatabaseConnection, fields);
+    expect(identity("eu-central-1")).toBe(identity("us-east-1"));
+    expect(identity("eu-central-1")).toBe(identity());
   });
 
   test("the identity carries no credential, because a process-lifetime key should not", () => {
@@ -3771,37 +4169,70 @@ describe("the identity a held inventory is filed under", () => {
     expect(identity).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  test("a different Snowflake role or sign-in method is a different identity; an unset one moves nothing", () => {
-    // A role decides what every statement may read, and a method signs in as another principal. Tagged and appended
-    // only when set, so a connection that sets neither keeps the identity it had before either field existed.
+  test("a different role is a different identity; an unset one moves nothing", () => {
+    // A role decides what every statement may read. Tagged and appended only when set, so a connection that sets none
+    // keeps the identity it had before the field existed.
     expect(repointed({ role: "A" })).not.toBe(repointed({ role: "B" }));
     expect(repointed({ role: "A" })).not.toBe(connectionIdentity(CONNECTION, []));
-    expect(repointed({ authMethod: "keypair" })).not.toBe(repointed({ authMethod: "pat" }));
     expect(repointed({ role: "" })).toBe(connectionIdentity(CONNECTION, []));
   });
 
-  test("a moved BigQuery location is a different identity; an unset one moves nothing", () => {
+  test("a different Snowflake sign-in method, a field Snowflake declares for itself (#3309), is a different identity; an unset one moves nothing", () => {
+    // A method signs in as another principal, so Snowflake's package declares it with the agent identity role.
+    const snowflake = { ...CONNECTION, type: "snowflake", role: "STUDIO_RO" } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("snowflake");
+    expect(fields).toEqual(["authMethod"]);
+    const identity = (authMethod?: string) =>
+      connectionIdentity(
+        (authMethod === undefined ? snowflake : { ...snowflake, authMethod }) as DatabaseConnection,
+        fields,
+      );
+    expect(identity("keypair")).not.toBe(identity("pat"));
+    expect(identity("keypair")).not.toBe(identity());
+    expect(identity("")).toBe(identity());
+  });
+
+  test("another Kubernetes TLS server name, a field Kubernetes declares for itself (#3309), is a different identity; an unset one and the namespace list move nothing", () => {
+    // The TLS server name picks which cluster answers behind one host and port, so Kubernetes' package declares it with
+    // the agent identity role; the namespace list changes what the tree draws, not which cluster this is.
+    const kubernetes = { ...CONNECTION, type: "kubernetes", apiPath: "/k8s/clusters/c-1" } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("kubernetes");
+    expect(fields).toEqual(["tlsServerName"]);
+    const identity = (changes: Record<string, unknown> = {}) =>
+      connectionIdentity({ ...kubernetes, ...changes } as DatabaseConnection, fields);
+    expect(identity({ tlsServerName: "a.internal" })).not.toBe(identity({ tlsServerName: "b.internal" }));
+    expect(identity({ tlsServerName: "a.internal" })).not.toBe(identity());
+    expect(identity({ tlsServerName: "" })).toBe(identity());
+    expect(identity({ namespaces: "shop" })).toBe(identity());
+    // Its former fixed place keeps the empty text, so a connection without the name keeps the identity it had.
+    expect(identity()).toBe(connectionIdentity(kubernetes, []));
+  });
+
+  test("a moved BigQuery location, a field BigQuery declares for itself (#3309), is a different identity; an unset one moves nothing", () => {
     // The location decides where a job runs and which regional datasets answer, so a moved location is another
     // catalog view. Tagged and appended only when set, so a connection without one keeps the identity it had.
-    const bigquery: DatabaseConnection = { ...CONNECTION, type: "bigquery", port: undefined };
-    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(
-      connectionIdentity({ ...bigquery, location: "US" }, []),
-    );
-    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(connectionIdentity(bigquery, []));
-    expect(connectionIdentity({ ...bigquery, location: "" }, [])).toBe(connectionIdentity(bigquery, []));
+    const bigquery = { ...CONNECTION, type: "bigquery", port: undefined } as DatabaseConnection;
+    const fields = publishedAgentIdentityFields("bigquery");
+    expect(fields).toEqual(["location"]);
+    const identity = (changes: Record<string, unknown> = {}) =>
+      connectionIdentity({ ...bigquery, ...changes } as DatabaseConnection, fields);
+    expect(identity({ location: "EU" })).not.toBe(identity({ location: "US" }));
+    expect(identity({ location: "EU" })).not.toBe(identity());
+    expect(identity({ location: "" })).toBe(identity());
     // The tag keeps the value from reading as another field that holds the same text.
-    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(
-      connectionIdentity({ ...bigquery, role: "EU" }, []),
-    );
+    expect(identity({ location: "EU" })).not.toBe(identity({ role: "EU" }));
   });
 
   test("a reading held under one BigQuery location is not served under another", async () => {
     forgetHeldSnapshots();
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, repointed({ location: "EU" }));
+    const fields = publishedAgentIdentityFields("bigquery");
+    const at = (location: string) =>
+      connectionIdentity({ ...CONNECTION, type: "bigquery", location } as DatabaseConnection, fields);
+    holdSnapshotForConnection(snapshot, at("EU"));
 
-    expect(heldSnapshotForConnection(repointed({ location: "US" }))).toBeNull();
-    expect(heldSnapshotForConnection(repointed({ location: "EU" }))).toEqual(snapshot);
+    expect(heldSnapshotForConnection(at("US"))).toBeNull();
+    expect(heldSnapshotForConnection(at("EU"))).toEqual(snapshot);
   });
 
   test("a rotated Snowflake key or passphrase is the SAME identity, on the password rule", () => {
@@ -3868,6 +4299,10 @@ describe("scrubSnapshotSentences", () => {
           read: ["public"],
           unlistedParents: [{ path: "archive", label: "Schema", reason: `unlisted ${password}` }],
         },
+        unreadParts: [
+          { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: `refused ${password}` },
+        ],
+        unreadPartsNotNamed: 1,
       },
       scrub,
     );
@@ -3882,6 +4317,10 @@ describe("scrubSnapshotSentences", () => {
     expect(scrubbed.unreadContainers?.unlistedParents).toEqual([
       { path: "archive", label: "Schema", reason: PROVIDER_TEXT_WITHHELD },
     ]);
+    expect(scrubbed.unreadParts).toEqual([
+      { read: "list", container: "public", containerLabel: "Schema", kind: "view", reason: PROVIDER_TEXT_WITHHELD },
+    ]);
+    expect(scrubbed.unreadPartsNotNamed).toBe(1);
     expect(JSON.stringify(scrubbed)).not.toContain(password);
   });
 
@@ -3959,7 +4398,7 @@ describe("captureContextSnapshot, a package engine's declared capture", () => {
           },
         },
       });
-      await withCatalog(planted.catalog, async () => {
+      await withPlanted(planted.catalog, async () => {
         const run = plantedOverlayRun(planted, {
           mode,
           // The run declares `table` and `view`, not `summary`, which the package's object model states.
@@ -4024,7 +4463,7 @@ describe("captureContextSnapshot, a package engine's declared capture", () => {
             new Map([[String(rows.get("columns")?.[0]?.table_name), { ...emptyTable(`${marker}-other`) }]]),
         },
       });
-      await withCatalog(planted.catalog, async () => {
+      await withPlanted(planted.catalog, async () => {
         const run = plantedOverlayRun(planted, { answer: catalogAnswer([[marker, "id", "base"]]) });
 
         const error = await captureContextSnapshot(run.context).then(
@@ -4040,6 +4479,160 @@ describe("captureContextSnapshot, a package engine's declared capture", () => {
       });
     } finally {
       logged.mockRestore();
+    }
+  });
+});
+
+/**
+ * #3377: a read the grounding walk could not make costs the inventory that part, and the run is told which part, by the
+ * read that failed, inside the fence where the part's name and the engine's sentence belong. What the run is not told
+ * it reads as an absence in the database.
+ */
+describe("the reads a walk could not make, as each packing tells them", () => {
+  const kinds: AgentContextSnapshot["kinds"] = [
+    { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+    { id: "function", role: "routine", label: "Function Library", labelPlural: "Function Libraries" },
+  ];
+  const ORDERS = {
+    path: ["shop", "orders"],
+    name: "shop.orders",
+    kind: "table",
+    columns: [],
+    indexes: [],
+    foreignKeys: [],
+  };
+  const snapshot = (inventory: Partial<AgentContextSnapshot>): AgentContextSnapshot => ({
+    connectionId: "conn-1",
+    fingerprint: "ctx_" + "7".repeat(32),
+    capturedAtMs: 1_000,
+    objects: [ORDERS],
+    kinds,
+    ...inventory,
+  });
+  const packings = (held: AgentContextSnapshot, preface?: string): readonly string[] => [
+    packContextForTask(held, "which orders", RELAYED_BY, preface === undefined ? {} : { preface }),
+    packOperationsInventory(held, RELAYED_BY, preface === undefined ? {} : { preface }),
+  ];
+  const CLOSING_ONE =
+    "Nothing this read would have answered is below. Do not read its absence as an absence in the database.";
+  const CLOSING =
+    "Nothing these reads would have answered is below. Do not read its absence as an absence in the database.";
+
+  test("each unread part is told to the run in both packings, by the read that failed", () => {
+    const held = snapshot({
+      unreadParts: [
+        { read: "containers", container: "studio_unloaded", containerLabel: "Catalog", reason: "cannot load" },
+        { read: "count", container: "3", containerLabel: "Database", reason: "count refused" },
+        { read: "list", container: "0", containerLabel: "Database", kind: "function", reason: "NOPERM" },
+      ],
+    });
+    const described = snapshot({
+      unreadParts: [
+        { read: "describeMany", container: "shop", containerLabel: "Database", kind: "table", reason: "slow" },
+      ],
+    });
+
+    for (const packed of packings(held)) {
+      expect(packed).toContain(
+        [
+          'The Catalog "studio_unloaded" was not read: listing what it holds failed with "cannot load".',
+          'The Database "3" was not read: counting its objects failed with "count refused".',
+          'The Function Libraries of the Database "0" were not read: listing them failed with "NOPERM".',
+          CLOSING,
+        ].join(" "),
+      );
+      // Inside the fence: the part's name is the database's own.
+      expect(packed.indexOf('"studio_unloaded"')).toBeGreaterThan(packed.indexOf(UNTRUSTED_CONTENT_BEGIN));
+      expect(packed.indexOf('"studio_unloaded"')).toBeLessThan(packed.indexOf(UNTRUSTED_CONTENT_END));
+      expect(packed).toContain("shop.orders");
+    }
+    for (const packed of packings(described)) {
+      expect(packed).toContain(
+        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". They are listed below by name only. ${CLOSING_ONE}`,
+      );
+    }
+    // A part of an engine with no container level is named by its kind alone.
+    for (const packed of packings(snapshot({ unreadParts: [{ read: "list", kind: "function", reason: "NOPERM" }] }))) {
+      expect(packed).toContain(
+        `The Function Libraries were not read: listing them failed with "NOPERM". ${CLOSING_ONE}`,
+      );
+    }
+  });
+
+  test("parts past the named few are counted, and the closing sentence is said once", () => {
+    const part = {
+      read: "list",
+      container: "0",
+      containerLabel: "Database",
+      kind: "function",
+      reason: "NOPERM",
+    } as const;
+    const named = 'The Function Libraries of the Database "0" were not read: listing them failed with "NOPERM".';
+
+    for (const packed of packings(snapshot({ unreadParts: [part], unreadPartsNotNamed: 2 }))) {
+      expect(packed).toContain(`${named} 2 more reads failed and are not named here. ${CLOSING}`);
+      expect(packed.split(CLOSING).length).toBe(2);
+    }
+    for (const packed of packings(snapshot({ unreadParts: [part], unreadPartsNotNamed: 1 }))) {
+      expect(packed).toContain(`${named} 1 more read failed and is not named here. ${CLOSING}`);
+    }
+    // An inventory every read of which answered says none of it.
+    for (const packed of packings(snapshot({}))) {
+      expect(packed).not.toContain("would have answered");
+    }
+  });
+
+  test("an inventory with no object says what was not read before it says the database reported none", () => {
+    const held = snapshot({
+      objects: [],
+      unreadParts: [{ read: "list", container: "0", containerLabel: "Database", kind: "function", reason: "NOPERM" }],
+    });
+
+    for (const packed of packings(held)) {
+      const note = packed.indexOf('The Function Libraries of the Database "0" were not read');
+      expect(note).toBeGreaterThan(-1);
+      expect(note).toBeLessThan(packed.indexOf("This database reported no tables."));
+    }
+  });
+
+  test("the notes of five unlisted parents and three unread parts at their cuts leave both packings inside the bound with a row", () => {
+    // Each reason at the walk's cut, 200 code points and the mark, and a preface as long as a partial Plan run's.
+    const cut = (what: string) => `${what.padEnd(200, "x")}...`;
+    const held = snapshot({
+      kinds: [
+        { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+        {
+          id: "function",
+          role: "routine",
+          label: "Function Library",
+          labelPlural: "Function Libraries",
+          unavailable: cut("refused"),
+        },
+      ],
+      unreadContainers: {
+        count: 0,
+        label: "Namespace",
+        labelPlural: "Namespaces",
+        read: ["shop"],
+        unlistedParents: Array.from({ length: 5 }, (_unused, index) => ({
+          path: `lake_${index}`,
+          label: "Catalog",
+          reason: cut(`could not load lake_${index}`),
+        })),
+        unlistedParentsNotNamed: { count: 35, label: "Catalog", labelPlural: "Catalogs" },
+      },
+      unreadParts: [
+        { read: "containers", container: "warehouse", containerLabel: "Catalog", reason: cut("cannot load") },
+        { read: "list", container: "shop", containerLabel: "Namespace", kind: "function", reason: cut("NOPERM") },
+        { read: "describeMany", container: "shop", containerLabel: "Namespace", kind: "table", reason: cut("slow") },
+      ],
+      unreadPartsNotNamed: 12,
+    });
+
+    for (const packed of packings(held, "p".repeat(1_100))) {
+      expect(packed.length).toBeLessThanOrEqual(AGENT_CONTEXT_PACK_MAX_CHARS);
+      expect(packed).toContain("shop.orders");
+      expect(packed).toContain("12 more reads failed and are not named here.");
     }
   });
 });

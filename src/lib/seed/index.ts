@@ -1,6 +1,24 @@
+/**
+ * The seed connections an operator gives every user (docs/SEED_CONNECTIONS.md): the module's public surface, and the
+ * one place the managed list is put together.
+ *
+ * The list is built in one order. The operator sources (sources/registry.ts; the seed file of SEED_CONFIG_PATH, read by
+ * sources/file.ts and parsed by sources/config-text.ts) are loaded together by operator-loader.ts, which refuses a
+ * repeated id, resolves each `${NAME}` and caches the fill for SEED_CACHE_TTL_MS. connection-filter.ts keeps the
+ * entries the caller's roles admit (roles.ts). The connections platform discovery finds follow, CapRover's
+ * (discovery-loader.ts) and then Kubernetes' (kubernetes-discovery-loader.ts), and the built-in samples (samples.ts,
+ * copied at boot by sample-copy.ts) come last. The exporters that feed discovery, docker/discover.mjs and
+ * docker/discover-kubernetes.mjs, ship in the container images only, and nothing in src/ imports them.
+ *
+ * GET /api/connections/managed answers that list with the secret fields of every managed connection removed and every
+ * `${vault:...}` reference still unresolved. The browser merges it with the user's own connections
+ * (src/hooks/use-connection-manager.ts) and names a seed by its `seed:` id. Every route opens that id through
+ * resolveServedConnection (resolve-connection.ts), which decides access first and only then reads the connection's
+ * Vault references (credential-resolver.ts, vault-client.ts), unless the connection is literal.
+ */
 import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
-import { filterByRoles, filterUnavailableByRoles, projectSeedConnection, rolesMatch } from "./connection-filter";
+import { filterByRoles, filterUnavailableByRoles, projectSeedFileConnection, rolesMatch } from "./connection-filter";
 import { getDiscoveredConnections } from "./discovery-loader";
 import { getKubernetesDiscoveredConnections } from "./kubernetes-discovery-loader";
 import { loadOperatorSources } from "./operator-loader";
@@ -15,7 +33,7 @@ import {
   seededSamples,
 } from "./samples";
 import type { OperatorEntry, OperatorUnavailableEntry } from "./sources/types";
-import { LITERAL_SEED_FILE } from "@/lib/types";
+import { LITERAL_SEED_FILE, OPERATOR_SEED } from "@/lib/types";
 import type { ManagedConnection, UnavailableSample } from "./types";
 
 export type { ManagedConnection, UnavailableSample } from "./types";
@@ -38,11 +56,16 @@ export { withoutListedSecrets } from "./connection-filter";
  * platform from data its users control, so its rows are not server-written and never sign in with the server's own
  * cloud identity. This is the one place it is set; a discovered or governed row carries `literal` but never this
  * marker, and a built-in sample carries neither.
+ *
+ * Every other entry carries OPERATOR_SEED (src/lib/types.ts): the operator named its hosts, so its open reaches private
+ * ones while DB_HTTP_BLOCK_PRIVATE_HOSTS is on. This is the one place it is set too.
  */
 function projectOperatorEntries(entries: readonly OperatorEntry[], roles: string[]): ManagedConnection[] {
   return entries.flatMap((entry) =>
     filterByRoles([entry.connection], roles).map((conn) =>
-      entry.literal ? Object.assign(conn, { literal: true as const, [LITERAL_SEED_FILE]: true as const }) : conn,
+      entry.literal
+        ? Object.assign(conn, { literal: true as const, [LITERAL_SEED_FILE]: true as const })
+        : Object.assign(conn, { [OPERATOR_SEED]: true as const }),
     ),
   );
 }
@@ -128,12 +151,12 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
     on every call, never cached with the export. An id an operator source declares is dropped, as above.
   */
   const reviewed = accessReviewEnabled();
-  const kubernetes = (await getKubernetesDiscoveredConnections())
+  const fromKubernetes = (await getKubernetesDiscoveredConnections())
     .flatMap(({ connection, secret }) =>
       reviewed
         ? [
             {
-              ...projectSeedConnection({ ...connection, roles: [KUBERNETES_REVIEWED_ROLE] }, []),
+              ...projectSeedFileConnection({ ...connection, roles: [KUBERNETES_REVIEWED_ROLE] }, []),
               roles: [KUBERNETES_REVIEWED_ROLE],
               literal: true as const,
               kubernetesSecret: secret,
@@ -147,9 +170,9 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
 
   const before = reviewed
     ? [...fromOperators, ...unavailable, ...discovered]
-    : [...fromOperators, ...unavailable, ...discovered, ...kubernetes];
+    : [...fromOperators, ...unavailable, ...discovered, ...fromKubernetes];
   // The built-in samples, in the sample order (`SAMPLE_ORDER` in src/lib/seed/samples.ts, whose docblock says why
-  // SQLite leads).
+  // its first sample leads).
   // Each file is checked on this request: one lost after boot is listed unavailable instead (sampleFilePresent).
   const after = offeredSamples(roles).flatMap((sample) =>
     sample.refusal === null && sampleFilePresent(sample)
@@ -157,7 +180,7 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
       : [],
   );
 
-  return { before, pendingReview: reviewed ? kubernetes : [], after };
+  return { before, pendingReview: reviewed ? fromKubernetes : [], after };
 }
 
 /**

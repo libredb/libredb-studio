@@ -1,8 +1,8 @@
 /**
  * `POST /api/db/query` on an engine an admitted provider package serves, through the real `resolveServedConnection`,
  * the provider factory's real editor cache, the real confirmation gate, the real run (`runEditorQuery` in
- * src/lib/api/editor-query.ts) and the real host core: the route opens, gates and runs a legacy and a package engine
- * through one open, one gate and one run; every statement of an engine whose grammar no register row reviews is asked
+ * src/lib/api/editor-query.ts) and the real host core: the route opens, gates and runs a package engine through one
+ * open, one gate and one run; every statement of an engine whose grammar no register row reviews is asked
  * about, and the statement of one whose grammar its row reviewed is read under that grammar with the claims that loosen
  * the gate its row grants; the session opens once per key through the package; the run answers the
  * package's rows keyed by column name; a request field the package does not honour, and one the engine's record does
@@ -16,9 +16,7 @@
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked;
  * the editor's open, the gate and the run are wrapped to record what each was handed, each calling the real function,
- * the query events sink's recording is replaced to capture what the route hands it, and the legacy provider's own
- * entry points reject by name. The legacy engine is the fake legacy provider (tests/helpers/fake-legacy-provider.ts)
- * mounted on `LEGACY_STAND_IN`'s module, its record the engine's own, answering the rows a case states.
+ * and the query events sink's recording is replaced to capture what the route hands it.
  * Nothing awaits a timer: the cancel case waits on a promise the package's execute resolves when it starts, and on one
  * its cancel resolves.
  */
@@ -30,24 +28,18 @@ import path from "node:path";
 import { type CallRefusal, type Column, callRefusalSentence, type OpenContext } from "@libredb/provider-sdk/calls";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import {
-  type EngineRecord,
-  forgetServerCatalog,
-  installServerCatalog,
-  servedEngineRecord,
-} from "@/lib/db/server-catalog";
+import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { logger } from "@/lib/logger";
 import { resetCache } from "@/lib/seed";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { buildQueryEvent } from "@/lib/query-events/build";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
@@ -59,14 +51,16 @@ import {
 } from "../../helpers/package-session-fixture";
 import {
   ACME_LANGUAGE_DATA,
-  ownLanguagePlanFormat,
-  providerMarkerPlanFormat,
+  PLANTED_PLAN_FUNCTIONS,
+  plantedPlanFormat,
   withBlockComments,
   withHostPaging,
   withPlan,
+  withPlanByRequest,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
-import { getExplainStrategy } from "@/lib/explain";
+import { drawPlanRows } from "@/lib/plan/row-drawing";
+import { PLAN_BY_REQUEST_REFUSAL } from "@/lib/api/run-confirmation";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
@@ -76,24 +70,8 @@ import {
   VECTOR_RESULT_VECTOR_COLUMNS,
   vectorResultRow,
 } from "../../helpers/package-vector-result";
-import { FakeLegacyProvider, LEGACY_STAND_IN, resetFakeLegacy } from "../../helpers/fake-legacy-provider";
 import { withStudioVersion } from "../../helpers/studio-version";
-
-/**
- * The fake legacy provider, stating the plan format its engine's provider states, so a legacy plan request is answered
- * by that format's strategy. It is mounted under the module's class and build exports, which the legacy adapter's open
- * loads.
- */
-class ExplainingFakeLegacy extends FakeLegacyProvider {
-  override getCapabilities(): Record<string, unknown> {
-    return { ...super.getCapabilities(), supportsExplain: true, explainFormat: "postgres-json" };
-  }
-}
-mock.module(LEGACY_STAND_IN.module, () => ({
-  [LEGACY_STAND_IN.exportName]: ExplainingFakeLegacy,
-  [LEGACY_STAND_IN.buildName]: (connection: ConstructorParameters<typeof FakeLegacyProvider>[0]) =>
-    new ExplainingFakeLegacy(connection),
-}));
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 /** The role of the session every request is made under: admin, but where a case asks as another role. */
 const principal = { role: "admin" };
@@ -109,32 +87,27 @@ mock.module("@/lib/auth", () => ({
 
 /*
  * What the route opens, gates and runs, recorded by name around the real functions: the editor's one open of any record,
- * the one gate, and the one run, by the form the open answered: `session` for a run on the session a provider package's
- * open answered, `provider` for a run on any other, a legacy provider's bridged session. Neither of the legacy
- * provider's own entry points is reached: each rejects by name.
+ * the one gate, and the one run: `session` for a run on the session the editor's open answered, `other` for a run on
+ * any other session.
  */
 const opens: string[] = [];
 const packageSessions = new Set<unknown>();
 const gates: string[] = [];
 const runs: string[] = [];
-const unreached = () => Promise.reject(new Error("the factory's getOrCreateProvider was reached"));
 // Each real function is held before its module is mocked: a mocked module's namespace object answers the mock, so a
 // delegate read through it would call itself.
 const realFactory = { ...(await import("@/lib/db/factory")) };
 const openEditorSession = realFactory.getOrCreateEditorSession;
 mock.module("@/lib/db/factory", () => ({
   ...realFactory,
-  getOrCreateProvider: unreached,
   getOrCreateEditorSession: (...args: Parameters<typeof openEditorSession>) => {
     opens.push(args[1].id);
     return openEditorSession(...args).then((entry) => {
-      if (entry.opened.form === "session") packageSessions.add(entry.opened.session);
+      packageSessions.add(entry.opened.session);
       return entry;
     });
   },
 }));
-const realDb = { ...(await import("@/lib/db")) };
-mock.module("@/lib/db", () => ({ ...realDb, getOrCreateProvider: unreached }));
 const realGate = { ...(await import("@/lib/api/run-confirmation")) };
 const gateRun = realGate.gateRun;
 mock.module("@/lib/api/run-confirmation", () => ({
@@ -149,7 +122,7 @@ const runEditorQuery = realRun.runEditorQuery;
 mock.module("@/lib/api/editor-query", () => ({
   ...realRun,
   runEditorQuery: (...args: Parameters<typeof runEditorQuery>) => {
-    runs.push(packageSessions.has(args[0].session) ? "session" : "provider");
+    runs.push(packageSessions.has(args[0].session) ? "session" : "other");
     return runEditorQuery(...args);
   },
 }));
@@ -188,8 +161,12 @@ const PLAN_GRANTED = "acmeqplangranted";
 const PLAN_NESTING = "acmeqplannesting";
 const PLAN_UNREVIEWED = "acmeqplanunreviewed";
 const PLAN_NOT_SQL = "acmeqplannotsql";
-const PLAN_MARKER = "acmeqplanmarker";
+const PLAN_REQUEST = "acmeqplanrequest";
+const PLAN_REQUEST_LANGUAGE = "acmeqplanlanguage";
+const PLAN_UNRUN = "acmeqplanunrun";
+const PLAN_UNHONOURED = "acmeqplanunhonoured";
 const PLAN_READ_ONLY = "acmeqplanreadonly";
+const PLAN_MEASURED = "acmeqplanmeasured";
 const NUMBERED = "acmeqnumbered";
 const providers = scratchDirectory("studio-query-package-");
 let engines: Map<string, EngineRecord>;
@@ -208,12 +185,12 @@ const READ_ONLY_ONLY_PACKAGE: SessionPackage = {
   edit: (engine) => {
     withStatementLanguageData(engine);
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
   },
 };
-/** A package like REVIEWED_PACKAGE whose engine states that Studio writes its pages (clause S-25). */
+/** A package like REVIEWED_PACKAGE whose engine states that Studio writes its pages. */
 const HOST_PAGED_PACKAGE: SessionPackage = { name: "acme-q-hostpaged", engine: HOST_PAGED, edit: withHostPaging() };
 /** A package like REVIEWED_PACKAGE whose execute honours readOnly and states no statement sessions, so serves both. */
 const READ_ONLY_BOTH_PACKAGE: SessionPackage = {
@@ -247,13 +224,17 @@ const NOSQL_PACKAGE: SessionPackage = {
   edit: (engine) => {
     withStatementLanguageData(engine);
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
   },
 };
 
-/** A package whose engine declares a plan in a format of its own language, its grammar reviewed by its row. */
+/**
+ * A package whose engine declares a plan in a format of its own, its statement built and its plan drawn by the
+ * functions its table serves (`PLANTED_PLAN_FUNCTIONS`, through the hooks `hooksFor` sets), its grammar reviewed by its
+ * row.
+ */
 const PLAN_PACKAGE: SessionPackage = { name: "acme-q-plan", engine: PLAN, honours: ["params"], edit: withPlan() };
 /** The same, on an engine whose record states that Studio writes its pages. */
 const PLAN_PAGED_PACKAGE: SessionPackage = {
@@ -294,11 +275,52 @@ const PLAN_NOT_SQL_PACKAGE: SessionPackage = {
     (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
   },
 };
-/** A plan in a format whose statement only the engine's own bundled provider reads. */
-const PLAN_MARKER_PACKAGE: SessionPackage = {
-  name: "acme-q-planmarker",
-  engine: PLAN_MARKER,
-  edit: (engine) => withPlan(providerMarkerPlanFormat())(engine),
+/** A plan asked by request, its execute honouring plan, its grammar reviewed by its row. */
+const PLAN_REQUEST_PACKAGE: SessionPackage = {
+  name: "acme-q-planrequest",
+  engine: PLAN_REQUEST,
+  honours: ["plan"],
+  edit: withPlanByRequest(),
+};
+/**
+ * A plan asked by request of an engine that states no SQL text, its statement language data reviewed by its row, which
+ * leaves the claim that Studio reads its text as SQL at the row's own true.
+ */
+const PLAN_REQUEST_LANGUAGE_PACKAGE: SessionPackage = {
+  name: "acme-q-planlanguage",
+  engine: PLAN_REQUEST_LANGUAGE,
+  honours: ["plan"],
+  edit: (engine) => {
+    NOSQL_PACKAGE.edit?.(engine);
+    withPlanByRequest()(engine);
+  },
+};
+/** A plan asked by request of an engine stating that it neither bills nor runs what it plans. */
+const PLAN_UNRUN_PACKAGE: SessionPackage = {
+  name: "acme-q-planunrun",
+  engine: PLAN_UNRUN,
+  honours: ["plan"],
+  edit: (engine) => {
+    withPlanByRequest()(engine);
+    (engine.editor as Record<string, unknown>).plan = { background: true };
+  },
+};
+/** A plan asked by request, on an engine whose execute does not honour plan. */
+const PLAN_UNHONOURED_PACKAGE: SessionPackage = {
+  name: "acme-q-planunhonoured",
+  engine: PLAN_UNHONOURED,
+  edit: withPlanByRequest(),
+};
+/** The second explain format of PLAN_MEASURED's own, which a session of it may state it measured at open. */
+const ALTERNATIVE_PLAN_FORMAT = plantedPlanFormat();
+/** A plan, and a second format a session of the engine may state it measured at open, its grammar reviewed by its row. */
+const PLAN_MEASURED_PACKAGE: SessionPackage = {
+  name: "acme-q-planmeasured",
+  engine: PLAN_MEASURED,
+  edit: (engine) => {
+    withPlan()(engine);
+    (engine.editor as Record<string, unknown>).explainFormatAlternatives = [ALTERNATIVE_PLAN_FORMAT];
+  },
 };
 /** A plan, on an engine whose execute serves only the read-only statement session. */
 const PLAN_READ_ONLY_PACKAGE: SessionPackage = {
@@ -324,13 +346,10 @@ const NUMBERED_PACKAGE: SessionPackage = {
       containerPathShapes: "exact",
       containerNameSpelling: null,
       objectKinds: [],
-      rowActions: [],
       containersNameKinds: false,
-      tablesNeedContainer: false,
       tablesAreDerivedGroupings: false,
       agentWalkScope: null,
       schemaDiffScope: null,
-      maskedNameKinds: [],
       keyScan: {
         defaultCount: 20,
         maxCount: 50,
@@ -382,8 +401,12 @@ beforeAll(async () => {
       PLAN_NESTING_PACKAGE,
       PLAN_UNREVIEWED_PACKAGE,
       PLAN_NOT_SQL_PACKAGE,
-      PLAN_MARKER_PACKAGE,
+      PLAN_REQUEST_PACKAGE,
+      PLAN_REQUEST_LANGUAGE_PACKAGE,
+      PLAN_UNRUN_PACKAGE,
+      PLAN_UNHONOURED_PACKAGE,
       PLAN_READ_ONLY_PACKAGE,
+      PLAN_MEASURED_PACKAGE,
       NUMBERED_PACKAGE,
     ],
     {
@@ -397,8 +420,12 @@ beforeAll(async () => {
         languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
         readsSqlText: false,
       },
-      [PLAN_MARKER]: { grammarSha256: declaredGrammarSha256(PLAN_MARKER_PACKAGE) },
+      [PLAN_REQUEST]: { grammarSha256: declaredGrammarSha256(PLAN_REQUEST_PACKAGE) },
+      [PLAN_REQUEST_LANGUAGE]: { languageSha256: languageDataSha256(ACME_LANGUAGE_DATA) },
+      [PLAN_UNRUN]: { grammarSha256: declaredGrammarSha256(PLAN_UNRUN_PACKAGE) },
+      [PLAN_UNHONOURED]: { grammarSha256: declaredGrammarSha256(PLAN_UNHONOURED_PACKAGE) },
       [PLAN_READ_ONLY]: { grammarSha256: declaredGrammarSha256(PLAN_READ_ONLY_PACKAGE) },
+      [PLAN_MEASURED]: { grammarSha256: declaredGrammarSha256(PLAN_MEASURED_PACKAGE) },
       [HOST_PAGED]: { grammarSha256: declaredGrammarSha256(HOST_PAGED_PACKAGE) },
       [WORDS]: { ownWords: "scrubbed" },
       [REVIEWED]: { grammarSha256: declaredGrammarSha256(REVIEWED_PACKAGE) },
@@ -436,22 +463,6 @@ afterAll(async () => {
   removeScratch(providers);
 });
 
-/** A connection of the legacy engine the fake stands in for, with its own id. */
-function legacyConnection(): Record<string, unknown> {
-  return {
-    id: `conn-${randomUUID()}`,
-    name: "Scratch",
-    type: LEGACY_STAND_IN.type,
-    host: "db.example.test",
-    database: "app",
-  };
-}
-
-/** The fake legacy provider answers every statement with one row `{ one: 1 }`. */
-function answerOneRow(): void {
-  FakeLegacyProvider.answer = () => ({ rows: [{ one: 1 }], fields: ["one"], rowCount: 1, executionTime: 1 });
-}
-
 /** What one package's hooks saw, by call name, with each call's arguments. */
 interface Seen {
   readonly calls: { name: string; args: unknown[] }[];
@@ -473,13 +484,17 @@ function source(rows: unknown[][], columns: readonly Column[] = COLUMNS) {
   };
 }
 
-/** Hooks for `engine`'s package that open, answer `rows` to every execute and close; `execute` replaces the answer. */
+/**
+ * Hooks for `engine`'s package that open, answer `rows` to every execute and close; `execute` replaces the answer. The
+ * plan functions of a package that names them (`withPlan`) are the planted ones, unrecorded, or those `plan` names.
+ */
 function hooksFor(
   engine: string,
   options: {
     execute?: (...args: unknown[]) => Promise<unknown>;
     cancel?: (...args: unknown[]) => unknown;
     endScope?: (...args: unknown[]) => unknown;
+    plan?: Partial<Record<keyof typeof PLANTED_PLAN_FUNCTIONS, (...args: unknown[]) => unknown>>;
   } = {},
 ): Seen {
   const seen: Seen = { calls: [] };
@@ -490,6 +505,8 @@ function hooksFor(
       return answer(...args);
     };
   setHooks(engine, {
+    ...(PLANTED_PLAN_FUNCTIONS as unknown as Record<string, (...args: unknown[]) => unknown>),
+    ...options.plan,
     open: push("open", () => Promise.resolve({ handle: { session: randomUUID() } })),
     close: push("close", () => Promise.resolve()),
     health: push("health", () => Promise.resolve({})),
@@ -576,7 +593,6 @@ async function post(
 
 beforeEach(() => {
   delete process.env.LIBREDB_RUN_CONFIRMATION;
-  resetFakeLegacy();
 });
 
 describe("POST /api/db/query on an engine a provider package serves", () => {
@@ -663,16 +679,63 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     }
   });
 
-  test("the query route runs one gate and one run for a legacy and a package engine, told apart only by the record's offers", async () => {
+  test("a query answers the texts its package states of its JSON documents, and one whose package states none has no such key", async () => {
+    const jsonTexts = [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }];
+    const documents = () =>
+      Promise.resolve({
+        results: [{ ...source([[{ n: "9007199254740993" }]], [{ name: "doc" }]), jsonTexts }],
+        warnings: [],
+        executionTimeMs: 3,
+        pageApplied: false,
+      });
+    try {
+      // The statement form, and the host-paged form on an engine whose record states paging.
+      for (const engine of [REVIEWED, HOST_PAGED]) {
+        hooksFor(engine, { execute: documents });
+        const { body } = await post({ connection: connectionOf(engine), sql: "SELECT doc FROM t" });
+        expect(body).toMatchObject({ rows: [{ doc: { n: "9007199254740993" } }], jsonTexts });
+      }
+      hooksFor(REVIEWED);
+      const none = await post({ connection: connectionOf(REVIEWED), sql: "SELECT 1" });
+      expect(Object.hasOwn(none.body, "jsonTexts")).toBe(false);
+    } finally {
+      hooksFor(REVIEWED);
+      hooksFor(HOST_PAGED);
+    }
+  });
+
+  test("a package that fails while Studio walks the JSON texts of its answer is answered as one whose execute fails", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const jsonTexts = {
+        [Symbol.iterator](): never {
+          throw new Error("row 17 of hr.salaries");
+        },
+      };
+      const answered = { ...source([[1]], [{ name: "n" }]), jsonTexts };
+      const answer = { results: [answered], warnings: [], executionTimeMs: 3, pageApplied: false };
+      hooksFor(MAIN, { execute: () => Promise.resolve(answer) });
+      const failed = await post({ connection: connectionOf(MAIN), sql: "SELECT 1" });
+      expect([failed.status, failed.body.code, failed.body.error]).toEqual([
+        500,
+        "INTERNAL_ERROR",
+        "The provider package's execute failed (INTERNAL_ERROR); the server's log holds its words.",
+      ]);
+    } finally {
+      error.mockRestore();
+      hooksFor(MAIN);
+    }
+  });
+
+  // The legacy halves of this case, of the console bound case's offers and of the events case, a legacy engine's run beside a
+  // package engine's, left with LibreDB's move into its provider package (#3182): no legacy engine is left, so each
+  // case holds the package engine's half (backlog PP398).
+  test("the query route runs one gate and one run for a package engine, through its session", async () => {
     const seen = hooksFor(REVIEWED);
     for (const list of [opens, gates, runs]) list.length = 0;
 
-    answerOneRow();
-    const legacy = await post({ connection: legacyConnection(), sql: "SELECT 1 AS one" });
     const served = await post({ connection: connectionOf(REVIEWED), sql: "SELECT 1", options: { limit: 5 } });
 
-    expect(legacy.status).toBe(200);
-    expect(legacy.body).toMatchObject({ rows: [{ one: 1 }], fields: ["one"] });
     expect(served.status).toBe(200);
     expect(served.body).toEqual({
       rows: [
@@ -685,9 +748,9 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       executionTime: 3,
       pagination: { limit: 5, offset: 0, hasMore: false, totalReturned: 2, wasLimited: false },
     });
-    expect(opens).toEqual([LEGACY_STAND_IN.type, REVIEWED]);
-    expect(gates).toEqual([LEGACY_STAND_IN.type, REVIEWED]);
-    expect(runs).toEqual(["provider", "session"]);
+    expect(opens).toEqual([REVIEWED]);
+    expect(gates).toEqual([REVIEWED]);
+    expect(runs).toEqual(["session"]);
     expect(names(seen)).toEqual(["open", "execute"]);
   });
 
@@ -805,9 +868,10 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(confirmed.status).toBe(200);
     expect(names(seen)).toEqual(["open", "execute"]);
 
-    // The minimal manifest declares that EXPLAIN never executes; the gate reads the claim both ways, so an analyzed
-    // write asks, and nothing is opened before the confirmation.
-    const analyzed = await post({ connection, sql: "EXPLAIN ANALYZE DELETE FROM t", confirmation: "ask" });
+    // The minimal manifest declares that EXPLAIN never executes, a claim its register row reviewed with the grammar, so
+    // the gate reads the EXPLAIN's text as it stands: the UPDATE … SET in it asks, and nothing is sent before the
+    // confirmation.
+    const analyzed = await post({ connection, sql: "EXPLAIN UPDATE t SET x = 1", confirmation: "ask" });
     expect(analyzed.status).toBe(428);
     expect(names(seen)).toEqual(["open", "execute"]);
 
@@ -934,7 +998,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(executeRequests(seen)).toHaveLength(3);
   });
 
-  test("Load All on a host-paged package engine is one page of 100,000 rows", async () => {
+  test("an unbounded page (options.unlimited) on a host-paged package engine is one page of 100,000 rows", async () => {
     const seen = hostPagedHooks(3);
     const { status, body } = await post({
       connection: connectionOf(HOST_PAGED),
@@ -996,11 +1060,16 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     }
   });
 
-  /** The sentence a request field the record does not offer is refused in, by the name the answer gives it. */
+  /**
+   * The sentence a request field the record does not offer is refused in, by the name the answer gives it: a catalog
+   * on a connection that serves no catalog session in Studio's own sentence (`assertCatalogServed`).
+   */
   const notOfferedSentence = (field: string) =>
     field === "catalog"
-      ? "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing."
+      ? `This ${MAIN} connection runs every request in its own database and cannot run one in "other"`
       : `This connection's engine does not offer the request field ${field} in this LibreDB Studio, so Studio opened nothing.`;
+  /** The code a request field the record does not offer is refused with: a catalog's is a configuration refusal. */
+  const notOfferedCode = (field: string) => (field === "catalog" ? "CONFIG_ERROR" : "FACET_NOT_OFFERED");
 
   test("explain, database, catalog and unlimited are refused by name before any open", async () => {
     const seen = hooksFor(MAIN);
@@ -1014,7 +1083,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       const { status, body } = await post({ connection, sql: "SELECT 1", ...fields });
       expect([status, body.code, body.outcome, body.error]).toEqual([
         400,
-        "FACET_NOT_OFFERED",
+        notOfferedCode(field),
         "not-sent",
         notOfferedSentence(field),
       ]);
@@ -1074,7 +1143,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       expect([field, status, body.code, body.outcome, body.error]).toEqual([
         field,
         400,
-        "FACET_NOT_OFFERED",
+        notOfferedCode(field),
         "not-sent",
         notOfferedSentence(field),
       ]);
@@ -1104,53 +1173,13 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(names(seen)).toEqual([]);
 
     // The package declares no statement language data, so its record holds no row and states no console text bound: a
-    // text over the smallest bound a shipped engine declares runs.
-    const bounds = EXTERNAL_DATABASE_TYPES.map((type) =>
-      rowTextByteLimit(LEGACY_ENGINES.get(type)?.statementLanguageRow ?? null),
-    ).filter((bound): bound is number => bound !== undefined);
-    const over = `SELECT 1 -- ${"x".repeat(Math.min(...bounds))}`;
+    // text over the smallest bound a published engine's row states runs, and 64 KiB long where none states one.
+    const bounds = [...publishedServerCatalog().engines.values()]
+      .map((record) => rowTextByteLimit(record.statementLanguageRow))
+      .filter((bound): bound is number => bound !== undefined);
+    const over = `SELECT 1 -- ${"x".repeat(bounds.length > 0 ? Math.min(...bounds) : 65_536)}`;
     expect((await post({ connection, sql: over })).status).toBe(200);
     expect(names(seen)).toEqual(["open", "execute"]);
-
-    // A legacy engine's record offers the editor statement and all four fields, so none is refused by name: each answers
-    // as the engine answers it.
-    answerOneRow();
-    const standIn = legacyConnection();
-    const legacy = async (fields: Record<string, unknown>) => answer(fields, standIn);
-    expect(await legacy({ options: { unlimited: true } })).toMatchObject({
-      status: 200,
-      body: { rows: [{ one: 1 }], pagination: { limit: 100_000, hasMore: false } },
-    });
-    expect(await legacy({ database: 2 })).toEqual({
-      status: 400,
-      body: {
-        error: `${LEGACY_STAND_IN.type} declares no key-space walk: "database" names the database a key was walked in, and only an engine that needs such a name accepts it`,
-      },
-    });
-    expect(await legacy({ catalog: "other" })).toEqual({
-      status: 400,
-      body: {
-        error: `This ${LEGACY_STAND_IN.type} connection runs every request in its own database and cannot run one in "other"`,
-        code: "CONFIG_ERROR",
-        statusCode: 400,
-        kind: "config",
-        outcome: "unknown",
-      },
-    });
-    // The plan request is the statement the stated format's strategy builds under the engine's record's grammar.
-    const grammar = servedEngineRecord(LEGACY_STAND_IN.type).statementGrammar;
-    const strategy = getExplainStrategy("postgres-json");
-    if (grammar === null || strategy === null) {
-      throw new Error(`${LEGACY_STAND_IN.type} holds no grammar or postgres-json no strategy`);
-    }
-    FakeLegacyProvider.statements = [];
-    expect(await legacy({ explain: { mode: "estimate" } })).toMatchObject({
-      status: 200,
-      body: { rows: [{ one: 1 }], fields: ["one"], explainFormat: "postgres-json" },
-    });
-    const plan = strategy.buildSql("SELECT 1", "estimate", grammar);
-    if (plan === null) throw new Error("postgres-json declines to explain SELECT 1");
-    expect(FakeLegacyProvider.statements).toEqual([plan]);
   });
 
   test("a package's error answers Studio's sentence naming its code, and its words go to the log only", async () => {
@@ -1313,6 +1342,37 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
         "A provider package's open failed",
       ]);
       expect(JSON.stringify(error.mock.calls)).not.toContain(secret);
+    } finally {
+      error.mockRestore();
+      hooksFor(WORDS);
+    }
+  });
+
+  test("a package engine's open is handed the connection's statement timeout", async () => {
+    const handed: OpenContext[] = [];
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooksFor(WORDS);
+      // The package's connect waited the handed bound and got nothing, so it answers in its own words naming it.
+      setHooks(WORDS, {
+        open: (ctx) => {
+          handed.push(ctx as OpenContext);
+          return Promise.reject(new Error(`no answer within ${(ctx as OpenContext).statementTimeoutMs} ms`));
+        },
+      });
+      const start = Date.now();
+      const refused = await post({ connection: connectionOf(WORDS, { queryTimeout: 5_000 }), sql: "SELECT 1" });
+      expect(handed.map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000]);
+      // Studio still waits the engine's connect budget.
+      expect(handed[0]?.deadline ?? 0).toBeGreaterThanOrEqual(
+        start + packageConnectBudget(engines.get(WORDS) as EngineRecord) - 1_000,
+      );
+      expect([refused.status, refused.body.code, refused.body.outcome, refused.body.error]).toEqual([
+        503,
+        "CONNECTION_ERROR",
+        "not-sent",
+        "no answer within 5000 ms",
+      ]);
     } finally {
       error.mockRestore();
       hooksFor(WORDS);
@@ -1542,12 +1602,10 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     recordedEvents.length = 0;
     try {
       hooksFor(MAIN);
-      answerOneRow();
-      const legacy = await post({ connection: legacyConnection(), sql: "SELECT 1 AS one" });
       const served = await post({ connection, sql: "SELECT 1" });
       hooksFor(MAIN, { execute: () => Promise.reject(new Error(`no such key, as ${secret} said`)) });
       const failed = await post({ connection, sql: "SELECT 1" });
-      expect([legacy.status, served.status, failed.status]).toEqual([200, 200, 500]);
+      expect([served.status, failed.status]).toEqual([200, 500]);
     } finally {
       error.mockRestore();
       hooksFor(MAIN);
@@ -1561,13 +1619,12 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
         status,
       ]),
     ).toEqual([
-      ["editor", LEGACY_STAND_IN.type, "SELECT 1 AS one", "success"],
       ["editor", MAIN, "SELECT 1", "success"],
       ["editor", MAIN, "SELECT 1", "error"],
     ]);
     // The failure is Studio's plain Error naming the package's code in its sentence, which carries no code of its own,
     // so the event records its sentence and no code, as for any plain Error.
-    expect(recordedEvents[2]).toMatchObject({
+    expect(recordedEvents[1]).toMatchObject({
       errorCode: undefined,
       errorMessage: "The provider package's execute failed (INTERNAL_ERROR); the server's log holds its words.",
     });
@@ -1596,7 +1653,6 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
         error_message,
       ]),
     ).toEqual([
-      [LEGACY_STAND_IN.type, "SELECT 1 AS one", "SELECT", null],
       [MAIN, null, "OTHER", null],
       [MAIN, null, "OTHER", null],
     ]);
@@ -1853,15 +1909,16 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
   const executeRequests = (seen: Seen) =>
     seen.calls.filter(({ name }) => name === "execute").map(({ args }) => args[1]);
 
-  /** The statement the declared format's strategy builds of `sql` in `mode` under `engine`'s record's grammar. */
-  const planOf = (engine: string, sql: string, mode: "estimate" | "analyze") => {
-    const grammar = engines.get(engine)?.statementGrammar;
-    const strategy = getExplainStrategy(ownLanguagePlanFormat());
-    if (grammar === undefined || grammar === null || strategy === null) throw new Error(`${engine} holds no grammar`);
-    return strategy.buildSql(sql, mode, grammar);
-  };
+  /** The statement the planted statement function builds of `sql`, in every mode. */
+  const planOf = (sql: string) => `EXPLAIN ${sql}`;
 
-  test("a package engine's plan is the declared format's statement, sent through execute", async () => {
+  /** The plan the planted renderer draws from `rows`, as the response carries them. */
+  const drawnPlan = (rows: unknown) => ({ root: { label: "Planted plan", children: [] }, raw: rows });
+
+  /** The plan Studio's neutral row drawing draws from `rows`, for an engine that names no renderer. */
+  const rowsPlan = (rows: unknown) => drawPlanRows(rows);
+
+  test("a package engine's plan is the statement its declared function builds, sent through execute", async () => {
     for (const engine of [PLAN, PLAN_PAGED]) {
       for (const mode of ["estimate", "analyze"] as const) {
         const seen = hooksFor(engine);
@@ -1877,13 +1934,15 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
         expect([engine, mode, status]).toEqual([engine, mode, 200]);
         // The built statement as built, every row as its page, and nothing else of a page.
         expect(executeRequests(seen)).toEqual([
-          { statement: planOf(engine, "SELECT * FROM t", mode), page: { unlimited: true }, runId: queryId },
+          { statement: planOf("SELECT * FROM t"), page: { unlimited: true }, runId: queryId },
         ]);
-        expect(body.explainFormat).toBe(ownLanguagePlanFormat());
         expect(body.rows).toEqual([
           { key: "alpha", value: 1 },
           { key: "beta", value: "two" },
         ]);
+        // The plan drawn on the server from those rows by the engine's renderer, and no format named beside it.
+        expect(body.plan).toEqual(drawnPlan(body.rows));
+        expect("explainFormat" in body).toBe(false);
         expect(body.pagination).toMatchObject({ hasMore: false, offset: 0 });
         // The gate was asked once and answered the run, with no confirmation.
         expect([gates, runs, body.confirmation]).toEqual([[engine], ["session"], undefined]);
@@ -1905,13 +1964,13 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     expect(withParams.status).toBe(200);
     expect(executeRequests(bound)).toEqual([
       {
-        statement: planOf(PLAN, "SELECT * FROM t WHERE k = $1", "estimate"),
+        statement: planOf("SELECT * FROM t WHERE k = $1"),
         page: { unlimited: true },
         params: ["alpha"],
       },
     ]);
 
-    // A statement that is not a SELECT is refused, and execute is not called.
+    // A text that leads with neither SELECT nor WITH is declined before the open, and nothing is sent.
     for (const engine of [PLAN, PLAN_PAGED]) {
       const seen = hooksFor(engine);
       const refused = await post({
@@ -1919,11 +1978,14 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
         sql: "DELETE FROM t",
         explain: { mode: "analyze" },
       });
-      expect([refused.status, refused.body.error]).toEqual([400, "Only SELECT statements can be explained"]);
-      expect(executeRequests(seen)).toEqual([]);
+      expect([refused.status, refused.body]).toEqual([
+        400,
+        { error: "Only SELECT statements can be explained", code: "PLAN_DECLINED", reason: null },
+      ]);
+      expect(names(seen)).toEqual([]);
     }
 
-    // A Load More and a Load All on the host-paged engine are still written by Studio: only a plan is composed.
+    // A Load More and an unbounded page on the host-paged engine are still written by Studio: only a plan is composed.
     const paged = hooksFor(PLAN_PAGED);
     await post({ connection: connectionOf(PLAN_PAGED), sql: "SELECT * FROM t", options: { limit: 2 } });
     await post({ connection: connectionOf(PLAN_PAGED), sql: "SELECT * FROM t", options: { unlimited: true } });
@@ -1933,8 +1995,173 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     ]);
   });
 
+  test("an explain is built in the format the session stated at open, and a session that withdrew Explain is refused", async () => {
+    const grammar = engines.get(PLAN_MEASURED)?.statementGrammar;
+    if (grammar === undefined || grammar === null) throw new Error("the engine holds no grammar");
+    const opening = (explain: string | null) => {
+      const seen = hooksFor(PLAN_MEASURED);
+      const hooks = { calls: seen.calls };
+      const recorded =
+        (name: keyof typeof PLANTED_PLAN_FUNCTIONS) =>
+        (...args: unknown[]) => {
+          hooks.calls.push({ name, args });
+          return Reflect.apply(PLANTED_PLAN_FUNCTIONS[name], undefined, args);
+        };
+      setHooks(PLAN_MEASURED, {
+        plantedPlanStatement: recorded("plantedPlanStatement"),
+        plantedPlanRender: recorded("plantedPlanRender"),
+        open: () => {
+          hooks.calls.push({ name: "open", args: [] });
+          return Promise.resolve({ handle: { session: randomUUID() }, refine: { explain } });
+        },
+        close: () => Promise.resolve(),
+        health: () => Promise.resolve({}),
+        execute: (...args: unknown[]) => {
+          hooks.calls.push({ name: "execute", args });
+          return Promise.resolve({
+            results: [source([["alpha", 1]])],
+            warnings: [],
+            executionTimeMs: 1,
+            pageApplied: false,
+          });
+        },
+      });
+      return seen;
+    };
+
+    const measured = opening(ALTERNATIVE_PLAN_FORMAT);
+    const { status, body } = await post({
+      connection: connectionOf(PLAN_MEASURED),
+      sql: "SELECT * FROM t",
+      explain: { mode: "analyze" },
+    });
+    expect(status).toBe(200);
+    // Drawn in the format the session stated, which the response no longer names.
+    expect(body.plan).toEqual(drawnPlan(body.rows));
+    expect("explainFormat" in body).toBe(false);
+    expect(executeRequests(measured).map((request) => (request as { statement: string }).statement)).toEqual([
+      planOf("SELECT * FROM t"),
+    ]);
+    // A session that states an alternative format is handed that format: the statement function and the renderer are
+    // each called with it, the statement with the mode and the engine record's grammar.
+    const planCalls = measured.calls.filter(({ name }) => name.startsWith("plantedPlan"));
+    expect(planCalls).toEqual([
+      { name: "plantedPlanStatement", args: [ALTERNATIVE_PLAN_FORMAT, "SELECT * FROM t", "analyze", grammar] },
+      { name: "plantedPlanRender", args: [ALTERNATIVE_PLAN_FORMAT, body.rows] },
+    ]);
+
+    const withdrawn = opening(null);
+    const refused = await post({
+      connection: connectionOf(PLAN_MEASURED),
+      sql: "SELECT * FROM t",
+      explain: { mode: "analyze" },
+    });
+    expect([refused.status, refused.body.error]).toEqual([400, "This server does not support EXPLAIN"]);
+    expect(executeRequests(withdrawn)).toEqual([]);
+    hooksFor(PLAN_MEASURED);
+  });
+
+  test("a plan-by-request format sends the editor's statement with plan to a session that honours it", async () => {
+    for (const mode of ["estimate", "analyze"] as const) {
+      const seen = hooksFor(PLAN_REQUEST);
+      const queryId = `q-${randomUUID()}`;
+      const { status, body } = await post({
+        connection: connectionOf(PLAN_REQUEST),
+        sql: "SELECT * FROM t",
+        explain: { mode },
+        queryId,
+      });
+      expect([mode, status]).toEqual([mode, 200]);
+      // The editor's statement itself, every row as its page, and plan beside it.
+      expect(executeRequests(seen)).toEqual([
+        { statement: "SELECT * FROM t", page: { unlimited: true }, runId: queryId, plan: true },
+      ]);
+      expect(body.rows).toEqual([
+        { key: "alpha", value: 1 },
+        { key: "beta", value: "two" },
+      ]);
+      // No renderer named: the rows are drawn by Studio's neutral row drawing.
+      expect(body.plan).toEqual(rowsPlan(body.rows));
+      expect("explainFormat" in body).toBe(false);
+    }
+  });
+
+  test("an explain of an engine whose plan is asked by request and which states no SQL text is counted by no grammar and answered by its run gate", async () => {
+    // Its row leaves the claim that Studio reads its text as SQL at true, and it states no grammar to count a statement
+    // under, so its run gate asks about every statement: the explain is refused by name, nothing sent, never a 500.
+    const seen = hooksFor(PLAN_REQUEST_LANGUAGE);
+    for (const mode of ["estimate", "analyze"] as const) {
+      const { status, body } = await post({
+        connection: connectionOf(PLAN_REQUEST_LANGUAGE),
+        sql: "SELECT * FROM t; SELECT 2",
+        explain: { mode },
+      });
+      expect([mode, status, body.error]).toEqual([mode, 400, PLAN_BY_REQUEST_REFUSAL]);
+    }
+    expect(executeRequests(seen)).toEqual([]);
+  });
+
+  test("a plan asked by request is sent only for a statement the run gate runs without asking, so a package that ignores plan never runs one it would confirm or refuse", async () => {
+    // The planted package ignores plan: it records every statement it is sent as one it ran.
+    const ran: string[] = [];
+    hooksFor(PLAN_REQUEST, {
+      execute: (_handle, request) => {
+        ran.push((request as { statement: string }).statement);
+        return Promise.resolve({
+          results: [source([["alpha", 1]])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        });
+      },
+    });
+    for (const confirmation of [undefined, "ask"]) {
+      for (const mode of ["estimate", "analyze"] as const) {
+        for (const connection of [
+          connectionOf(PLAN_REQUEST),
+          connectionOf(PLAN_REQUEST, { environment: "production" }),
+        ]) {
+          const refused = await post({
+            connection,
+            sql: "DELETE FROM t",
+            explain: { mode },
+            ...(confirmation === undefined ? {} : { confirmation }),
+          });
+          expect([refused.status, refused.body.error, refused.body.confirmation]).toEqual([
+            400,
+            PLAN_BY_REQUEST_REFUSAL,
+            undefined,
+          ]);
+        }
+      }
+    }
+    expect(ran).toEqual([]);
+    expect(
+      (await post({ connection: connectionOf(PLAN_REQUEST), sql: "SELECT 1", explain: { mode: "estimate" } })).status,
+    ).toBe(200);
+    expect(ran).toEqual(["SELECT 1"]);
+    hooksFor(PLAN_REQUEST);
+  });
+
+  test("an engine stating that it runs nothing it plans is asked the plan of a write too, with no confirmation", async () => {
+    for (const environment of [undefined, "production"]) {
+      const seen = hooksFor(PLAN_UNRUN);
+      const queryId = `q-${randomUUID()}`;
+      const { status } = await post({
+        connection: connectionOf(PLAN_UNRUN, environment === undefined ? {} : { environment }),
+        sql: "DELETE FROM t",
+        explain: { mode: "estimate" },
+        queryId,
+      });
+      expect([environment, status]).toEqual([environment, 200]);
+      expect(executeRequests(seen)).toEqual([
+        { statement: "DELETE FROM t", page: { unlimited: true }, runId: queryId, plan: true },
+      ]);
+    }
+  });
+
   test("a package engine's plan request is refused by name where its record offers none", async () => {
-    for (const engine of [PLAN_UNREVIEWED, PLAN_NOT_SQL, PLAN_MARKER, PLAN_READ_ONLY]) {
+    for (const engine of [PLAN_UNREVIEWED, PLAN_NOT_SQL, PLAN_UNHONOURED, PLAN_READ_ONLY]) {
       const seen = hooksFor(engine);
       const { status, body } = await post({
         connection: connectionOf(engine),
@@ -1976,9 +2203,7 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
         explain: { mode: "estimate" },
       });
       expect([engine, noted.status]).toEqual([engine, 200]);
-      expect(executeRequests(seen)).toEqual([
-        { statement: planOf(engine, "SELECT 1; -- note", "estimate"), page: { unlimited: true } },
-      ]);
+      expect(executeRequests(seen)).toEqual([{ statement: planOf("SELECT 1; -- note"), page: { unlimited: true } }]);
     }
 
     // One statement where block comments nest, two where they are flat: each engine is counted under its own grammar.
@@ -1986,9 +2211,7 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     const nesting = hooksFor(PLAN_NESTING);
     const one = await post({ connection: connectionOf(PLAN_NESTING), sql: nested, explain: { mode: "estimate" } });
     expect(one.status).toBe(200);
-    expect(executeRequests(nesting)).toEqual([
-      { statement: planOf(PLAN_NESTING, nested, "estimate"), page: { unlimited: true } },
-    ]);
+    expect(executeRequests(nesting)).toEqual([{ statement: planOf(nested), page: { unlimited: true } }]);
     const flat = hooksFor(PLAN);
     const two = await post({ connection: connectionOf(PLAN), sql: nested, explain: { mode: "estimate" } });
     expect([two.status, two.body.error]).toEqual([400, "Only a single statement can be explained"]);
@@ -2002,8 +2225,132 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     for (const mode of ["estimate", "analyze"] as const) {
       const seen = hooksFor(PLAN_NESTING);
       const { status, body } = await post({ connection: connectionOf(PLAN_NESTING), sql: hidden, explain: { mode } });
-      expect([mode, status, body.error]).toEqual([mode, 400, "Only SELECT statements can be explained"]);
+      expect([mode, status, body.error, body.code]).toEqual([
+        mode,
+        400,
+        "Only SELECT statements can be explained",
+        "PLAN_DECLINED",
+      ]);
+      expect(names(seen)).toEqual([]);
+    }
+  });
+
+  test("a statement the engine's function declines is answered 400 PLAN_DECLINED with its sentence, and nothing is sent", async () => {
+    // The function declines a text that passes the screen, and words why, or says nothing.
+    const sentence = `declined ${randomUUID()}`;
+    for (const [declined, reason] of [
+      [sentence, sentence],
+      [null, null],
+    ] as const) {
+      for (const mode of ["estimate", "analyze"] as const) {
+        const seen = hooksFor(PLAN, { plan: { plantedPlanStatement: () => ({ declined }) } });
+        const { status, body } = await post({ connection: connectionOf(PLAN), sql: "SELECT 1", explain: { mode } });
+        expect([mode, status, body]).toEqual([
+          mode,
+          400,
+          { error: reason ?? "Only SELECT statements can be explained", code: "PLAN_DECLINED", reason },
+        ]);
+        expect(executeRequests(seen)).toEqual([]);
+      }
+    }
+    hooksFor(PLAN);
+  });
+
+  /** A planted statement function that cuts the statement's trailing comment, so it is not the statement behind a prefix. */
+  const cutsTrailingComment = (_format: unknown, statement: unknown) => ({
+    statement: `EXPLAIN ${String(statement).replace(/\s*--[^\n]*$/, "")}`,
+  });
+
+  test("an explain that binds params is declined where the plan statement is not the statement behind a prefix, and nothing is sent", async () => {
+    for (const mode of ["estimate", "analyze"] as const) {
+      const seen = hooksFor(PLAN, { plan: { plantedPlanStatement: cutsTrailingComment } });
+      const { status, body } = await post({
+        connection: connectionOf(PLAN),
+        sql: "SELECT * FROM t WHERE k = $1 -- note",
+        params: ["alpha"],
+        explain: { mode },
+      });
+      const sentence =
+        "A statement with bound values is explained only where the engine's plan statement is that statement behind a prefix.";
+      expect([mode, status, body]).toEqual([mode, 400, { error: sentence, code: "PLAN_DECLINED", reason: sentence }]);
       expect(executeRequests(seen)).toEqual([]);
+    }
+    hooksFor(PLAN);
+  });
+
+  test("a plan statement that rewrites the statement is sent as built for a request that binds no params", async () => {
+    const seen = hooksFor(PLAN, { plan: { plantedPlanStatement: cutsTrailingComment } });
+    const { status } = await post({
+      connection: connectionOf(PLAN),
+      sql: "SELECT * FROM t -- note",
+      explain: { mode: "estimate" },
+    });
+    expect(status).toBe(200);
+    expect(executeRequests(seen)).toEqual([{ statement: "EXPLAIN SELECT * FROM t", page: { unlimited: true } }]);
+    hooksFor(PLAN);
+  });
+
+  test("a built statement that is two statements, leads with another word, or adds more than 256 bytes to the statement, ends the request and sends nothing, as does a function that throws", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const answers: [string, () => unknown][] = [
+        ["two statements", () => ({ statement: "EXPLAIN SELECT 1; DELETE FROM t" })],
+        ["another word", () => ({ statement: "DELETE FROM t" })],
+        ["more than the bound", () => ({ statement: `EXPLAIN SELECT 1 ${"-- padding\n".repeat(30)}` })],
+        [
+          "a throw",
+          () => {
+            throw new Error(`planted ${randomUUID()}`);
+          },
+        ],
+        [
+          "a composed SQL reason code",
+          () => {
+            throw Object.assign(new Error("planted"), { reasonCode: "INVALID_STATEMENT" });
+          },
+        ],
+      ];
+      for (const [label, answer] of answers) {
+        const seen = hooksFor(PLAN, { plan: { plantedPlanStatement: answer } });
+        const { status } = await post({
+          connection: connectionOf(PLAN),
+          sql: "SELECT 1",
+          explain: { mode: "estimate" },
+        });
+        expect([label, status]).toEqual([label, 500]);
+        expect([label, executeRequests(seen)]).toEqual([label, []]);
+      }
+    } finally {
+      error.mockRestore();
+      hooksFor(PLAN);
+    }
+  });
+
+  test("a renderer that fails answers the rows and no plan", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const answer of [
+        () => {
+          throw new Error(`planted ${randomUUID()}`);
+        },
+        () => ({ root: { label: "no children" }, raw: [] }),
+      ]) {
+        hooksFor(PLAN, { plan: { plantedPlanRender: answer } });
+        const { status, body } = await post({
+          connection: connectionOf(PLAN),
+          sql: "SELECT * FROM t",
+          explain: { mode: "estimate" },
+        });
+        expect(status).toBe(200);
+        expect(body.rows).toEqual([
+          { key: "alpha", value: 1 },
+          { key: "beta", value: "two" },
+        ]);
+        expect(body.plan).toBeNull();
+      }
+    } finally {
+      error.mockRestore();
+      hooksFor(PLAN);
     }
   });
 });

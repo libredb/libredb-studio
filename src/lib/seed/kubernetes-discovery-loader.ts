@@ -4,9 +4,10 @@
  *
  * Off unless SEED_KUBERNETES_DISCOVERY_PATH is set. The exporter writes its export into a Secret, and the kubelet
  * projects that Secret into Studio's pod as a read-only file, which is what this source reads. The file is untrusted
- * input: every database is mapped and validated alone through the contract table (kubernetes-discovery-contract.ts),
- * which forces managed, the TLS mode and the absence of MCP. How the file is read, cached and judged fresh, stale or
- * failed, and what is logged, is the code every platform discovery source shares (discovery-source.ts).
+ * input: every database is mapped and validated alone through the resource kind its engine's package declares
+ * (kubernetes-discovery-contract.ts), which forces managed, the TLS mode and the absence of MCP. How the file is read,
+ * cached and judged fresh, stale or failed, and what is logged, is the code every platform discovery source shares
+ * (discovery-source.ts).
  *
  * A changed Secret reaches the pod only at the kubelet's next sync, measured at 41 to 85 seconds, so the export may
  * be up to one exporter interval plus that delay old when it is read: the default maximum age, 180 seconds, covers
@@ -27,7 +28,7 @@ import {
   type DiscoverySourceDeps,
   type DiscoveryState,
 } from "./discovery-source";
-import type { SeedConnection } from "./types";
+import type { SeedFileConnection } from "./types";
 
 const ROUTE = "seed/kubernetes-discovery-loader";
 const DEFAULT_MAX_AGE_MS = 180_000;
@@ -55,7 +56,7 @@ export interface KubernetesDiscoveryStatus {
 
 /** A discovered database's seed connection, with the Secret its credentials came from. */
 export interface KubernetesDiscoveredConnection {
-  readonly connection: SeedConnection;
+  readonly connection: SeedFileConnection;
   readonly secret: KubernetesSecretRef;
 }
 

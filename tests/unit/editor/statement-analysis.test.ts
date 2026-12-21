@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createDatabaseProvider } from "@/lib/db/factory";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { confirmationReadByServer } from "@/lib/db/destructive-commands";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
@@ -11,14 +10,15 @@ import {
   type OffsetRange,
   runsAsScript as entryRunsAsScript,
   type StatementAnalysis,
+  statementVerdict,
   type StatementAnalysisInput,
   type StatementRoute,
   TYPED_NAME_MISSING_REFUSAL,
   type TypedConfirmation,
   typedConfirmationExpected,
+  typedConfirmationFor,
 } from "@/lib/editor/statement-analysis";
-import { editorLanguageOf } from "@/lib/editor/tab-language";
-import { type GateGrants, rowRefusal } from "@/lib/db/statement-language-row";
+import { consoleTextOverLimit, type GateGrants, rowRefusal } from "@/lib/db/statement-language-row";
 import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
 import {
   grantsWithoutGrammarDefect,
@@ -28,10 +28,8 @@ import {
   statementAsks,
   unreadableRun,
 } from "@/lib/sql/dangerous-query";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { cursorTarget, RunTargetRangeError, selectionTarget } from "@/lib/sql/run-target";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
-import type { DatabaseType } from "@/lib/types";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
 import {
   hasUnreadableRun,
@@ -39,20 +37,25 @@ import {
   readingOfType,
   runsAsScript,
   statementRefusal,
-  typedConfirmationFor,
-  vocabularyTypedConfirmation,
 } from "../../helpers/browser-gate-by-type";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
-import { censusConnection } from "../../helpers/census-connection";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
-import { TRIGGER_BODY_SCRIPT } from "../../helpers/planted-sql-grammar";
-import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
+import {
+  TRIGGER_BODY_SCRIPT,
+  withBatchScript,
+  withHashComment,
+  withProceduralScript,
+} from "../../helpers/planted-sql-grammar";
+import { plantedSqlEngine, type PlantedSqlEngineOptions } from "../../helpers/planted-sql-engine";
 import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
 import { counting } from "../../helpers/planted-request-readers";
-import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
+import { standInRecord } from "../../helpers/stand-in-record";
+import { STAND_IN_TYPE, standInCatalog } from "../../helpers/stand-in-vocabulary";
 
 /**
  * One row per acceptance case of #2204, section 5 (the HTTP rows aside), with its expected answer as the issue states
@@ -60,7 +63,7 @@ import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-
  */
 interface Case {
   readonly id: string;
-  readonly type: DatabaseType;
+  readonly type: string;
   readonly text: string;
   readonly selection: OffsetRange;
   readonly cursor: number;
@@ -104,18 +107,17 @@ const TWO = "SELECT 1;\nDELETE FROM t;";
 const NESTED = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 const NOTE = "SELECT 1;\n-- note";
 /**
- * The texts of the stand-in vocabulary row (tests/helpers/stand-in-vocabulary.ts), installed for the whole file so
- * every `readingOfType(STAND_IN_TYPE)` below reads it: the row asks about one operation, `wipe`, a text ask of `/App/`
- * before `WIPE_PREFIX`, a text ask of `/a` before `WIPE_TWO`, and the connection's name before `WIPE_ALL`, a delete of
- * every key. Trino's grammar reads each of them as no write, so the row's asks are the whole answer.
+ * The texts of the stand-in's row on its record (tests/helpers/stand-in-record.ts), which every reading of the stand-in
+ * below reads (`readingOf`): the row asks about one operation, `wipe`, a text ask of `/App/` before `WIPE_PREFIX`, a
+ * text ask of `/a` before `WIPE_TWO`, and the connection's name before `WIPE_ALL`, a delete of every key. A typed ask is
+ * a package's own reader's, which runs on the server, so the row is read on the stand-in's record, as the server reads
+ * it. PostgreSQL's grammar reads each text as no write, so the row's asks are the whole answer.
  */
 const WIPE_PREFIX = "wipe-prefix /App/";
 const WIPE_TWO = "wipe-two /a/ /b/";
 const WIPE_ALL = "wipe-all";
 /** A connection name; the typed asks below expect it as it is written. */
 const ORDERS = "orders";
-const KUBECTL_DELETE =
-  "kubectl delete is refused: it is not read-only, and this console only reads the cluster. Nothing was sent.";
 
 const CASES: readonly Case[] = [
   // 5.1 Run target and routing.
@@ -159,80 +161,6 @@ const CASES: readonly Case[] = [
     text: "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$;",
     ...at(64),
     expected: run("CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$", 0, 63),
-  },
-  {
-    id: "RT11",
-    type: "mssql",
-    text: "CREATE PROCEDURE p AS BEGIN SELECT 1; DELETE FROM t; END\nGO\nSELECT 2",
-    ...at(47),
-    expected: confirm("CREATE PROCEDURE p AS BEGIN SELECT 1; DELETE FROM t; END", 0, 56, { route: "multi-query" }),
-  },
-  {
-    id: "RT12",
-    type: "mssql",
-    text: "SELECT 1; DELETE FROM t\nGO\nSELECT 2",
-    ...at(3),
-    expected: run("SELECT 1", 0, 8),
-  },
-  { id: "RT13", type: "mssql", text: "SELECT 1\nGO", ...at(7), expected: run("SELECT 1", 0, 8) },
-  {
-    id: "RT14",
-    type: "mssql",
-    text: "SELECT 1\nGO",
-    ...selected(0, 11),
-    expected: run("SELECT 1\nGO", 0, 11, "multi-query"),
-  },
-  {
-    id: "RT15",
-    type: "mssql",
-    text: "MERGE INTO t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;",
-    ...at(55),
-    expected: confirm("MERGE INTO t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;", 0, 55),
-  },
-  { id: "RT16", type: "oracle", text: "SELECT 1 FROM dual;", ...at(16), expected: run("SELECT 1 FROM dual", 0, 18) },
-  {
-    id: "RT17",
-    type: "oracle",
-    text: "SELECT 1 FROM dual;",
-    ...selected(0, 19),
-    expected: run("SELECT 1 FROM dual", 0, 19),
-  },
-  {
-    id: "RT18",
-    type: "oracle",
-    text: "SELECT 1 FROM dual;\nSELECT 2 FROM dual;",
-    ...selected(0, 39),
-    expected: run("SELECT 1 FROM dual;\nSELECT 2 FROM dual;", 0, 39, "multi-query"),
-  },
-  {
-    id: "RT19",
-    type: "oracle",
-    text: "BEGIN\n  DELETE FROM t;\nEND;\n/\nSELECT 1 FROM dual",
-    ...at(22),
-    expected: confirm("BEGIN\n  DELETE FROM t;\nEND;", 0, 27),
-  },
-  { id: "RT20", type: "trino", text: "SELECT 1;", ...selected(0, 9), expected: run("SELECT 1", 0, 9) },
-  {
-    id: "RT21",
-    type: "mysql",
-    text: "DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;\nCALL p();",
-    ...at(79),
-    expected: run("CALL p()", 74, 82),
-  },
-  {
-    id: "RT22",
-    type: "mysql",
-    text: "DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;",
-    ...selected(0, 73),
-    expected: run("DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;", 0, 73, "multi-query"),
-  },
-  { id: "RT23", type: "mysql", text: NESTED, ...at(46), expected: NOTHING },
-  {
-    id: "RT24",
-    type: "mysql",
-    text: NESTED,
-    ...selected(0, 47),
-    expected: confirm(NESTED, 0, 47, { route: "multi-query" }),
   },
   { id: "RT25", type: "postgres", text: NESTED, ...at(46), expected: run(NESTED, 0, 47) },
 
@@ -330,58 +258,17 @@ const CASES: readonly Case[] = [
     ...selected(0, 22),
     expected: confirm("SELECT 1; DROP TABLE x", 0, 22, { route: "multi-query" }),
   },
-  {
-    id: "W14",
-    type: "mysql",
-    text: "SELECT 1 # DELETE FROM t\n",
-    ...at(25),
-    expected: run("SELECT 1 # DELETE FROM t", 0, 24),
-  },
 
-  // 5.4 Engines whose text is not SQL.
-  {
-    id: "C5",
-    type: "kubernetes",
-    text: "kubectl delete pod web-1",
-    ...at(24),
-    expected: refuse("kubectl delete pod web-1", 0, 24, KUBECTL_DELETE),
-  },
-  {
-    id: "C6",
-    type: "mongodb",
-    text: '{"collection":"users","operation":"deleteMany","filter":{}}',
-    ...at(59),
-    expected: confirm('{"collection":"users","operation":"deleteMany","filter":{}}', 0, 59),
-  },
-  {
-    id: "C7",
-    type: "mongodb",
-    text: '{"collection":"users","operation":"find","filter":{}}',
-    ...at(53),
-    expected: run('{"collection":"users","operation":"find","filter":{}}', 0, 53),
-  },
-  {
-    id: "C15",
-    type: "libredb",
-    text: "SELECT 1; DELETE FROM t",
-    ...at(22),
-    expected: confirm("SELECT 1; DELETE FROM t", 0, 23),
-  },
+  // 5.4 Engines whose text is not SQL: C15 had LibreDB as its last bundled subject, served by its provider package since
+  // #3182, whose gate is its package's confirmation reader.
 ];
 
 /**
- * Cases section 5 does not list, pinned beside it: what the review of the first pull request for #2204 measured. The
- * embedded store reads its text as SQL, so its gate asks about an unclosed literal as a SQL engine's does, and a caret
- * target that is an unclosed block comment holds no code.
+ * Cases section 5 does not list, pinned beside it: what the review of the first pull request for #2204 measured. A caret
+ * target that is an unclosed block comment holds no code. M1, the embedded store reading its text as SQL, had LibreDB as
+ * its subject, served by its provider package since #3182.
  */
 const MORE_CASES: readonly Case[] = [
-  {
-    id: "M1",
-    type: "libredb",
-    text: "SELECT 'abc",
-    ...at(11),
-    expected: confirm("SELECT 'abc", 0, 11, { unreadable: true }),
-  },
   { id: "M2", type: "postgres", text: "SELECT 1;\n/* open", ...at(17), expected: NOTHING },
   { id: "M3", type: "postgres", text: "SELECT 1;\n/* a /* b */ DELETE FROM t", ...at(36), expected: NOTHING },
 ];
@@ -424,25 +311,33 @@ const ALL_CASES: readonly Case[] = [...CASES, ...MORE_CASES, ...STAND_IN_CASES];
 /**
  * The cases whose target holds no code: the web editor sends it, where `analyzeStatement` answers nothing to run, the
  * divergence backlog U200 records. Where the target is an unclosed comment (M2, M3), the web asks first,
- * with the notice that part of it could not be read.
+ * with the notice that part of it could not be read. RT23, whose target is the rest of a flat block comment, runs on a
+ * planted package engine (`HASH_COMMENT_CASES`), outside this comparison.
  */
-const NO_CODE_TARGETS: readonly string[] = ["RT23", "N1", "N2", "N3", "N4", "N5", "M2", "M3"];
+const NO_CODE_TARGETS: readonly string[] = ["N1", "N2", "N3", "N4", "N5", "M2", "M3"];
 
 /**
- * The case the two answer in different words: a name-typed confirmation on a connection whose name is empty.
- * `analyzeStatement` refuses it; the web's safety dialog opens with its own sentence in place of the typed field and
- * keeps Proceed disabled (`tests/components/QuerySafetyDialog.test.tsx` pins that sentence). Neither sends it.
+ * The cases the web editor's own composition is compared on: every case but the stand-in's, whose row is read on the
+ * stand-in's record, as the server reads a package's own reader; the browser holds no package code, so the web editor
+ * has no typed ask of that row to compose and sends the run to the server's gate instead.
  */
-const NAME_MISSING: readonly string[] = ["S3"];
+const WEB_CASES: readonly Case[] = ALL_CASES.filter((c) => c.type !== STAND_IN_TYPE);
+
+/**
+ * The editor language every case analyses its text in: each case pins the analysis under SQL. A target read in another
+ * editor language is held by the analysis route's package engine tests
+ * (tests/api/db/statement-analyze-package-engine.test.ts) and the VS Code channel's query/target cases.
+ */
+const SQL_EDITOR = "sql" as const;
 
 /**
  * Each engine's capabilities from its real provider, built without connecting as `POST /api/db/provider-meta` builds
  * it, so no fixture here can drift from a shipped declaration.
  */
-const capabilitiesOf = new Map<DatabaseType, ProviderCapabilities>();
-let removeStandIn: () => void = () => {};
-beforeAll(() => {
-  removeStandIn = installStandInVocabulary({
+const capabilitiesOf = new Map<string, ProviderCapabilities>();
+/** The server's reading of the stand-in's record with this file's row. */
+const STAND_IN_READING = readingOfRecord(
+  standInRecord({
     operations: new Set(["wipe"]),
     read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
     typedConfirmation: (text) => {
@@ -451,13 +346,30 @@ beforeAll(() => {
       if (text === WIPE_ALL) return { type: "connection-name", targets: ["every key"] };
       return undefined;
     },
-  });
-});
-afterAll(() => removeStandIn());
-beforeAll(async () => {
-  const types = [...new Set(ALL_CASES.map((c) => c.type))];
-  const providers = await Promise.all(types.map((type) => createDatabaseProvider(censusConnection(type))));
-  types.forEach((type, index) => capabilitiesOf.set(type, providers[index].getCapabilities()));
+  }),
+);
+/** The reading of `type`: the stand-in's record's with this file's row, or the browser's reading of its entry. */
+const readingOf = (type: string): StatementReading => (type === STAND_IN_TYPE ? STAND_IN_READING : readingOfType(type));
+/**
+ * PostgreSQL's record as the server serves it from its provider package's committed manifest (#3177), and the stand-in's
+ * as the stand-in's catalog serves it (tests/helpers/stand-in-vocabulary.ts): each case reads its record's reading and
+ * grammar and the capabilities `POST /api/db/provider-meta` answers from it, since no legacy engine is left (#3182).
+ */
+const SERVED = standInCatalog().server;
+const POSTGRES_RECORD = SERVED.engines.get("postgres") as EngineRecord;
+/** The record of `type` in the stand-in's catalog. */
+const recordOf = (type: string): EngineRecord => {
+  const record = SERVED.engines.get(type);
+  if (record === undefined) throw new Error(`the stand-in's catalog serves no ${type}`);
+  return record;
+};
+/** The grammar of `type`'s record. */
+const grammarOf = (type: string) => recordOf(type).statementGrammar as SqlGrammar;
+beforeAll(() => {
+  for (const type of new Set(ALL_CASES.map((c) => c.type))) {
+    const record = recordOf(type);
+    capabilitiesOf.set(type, recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session));
+  }
 });
 
 function inputOf(c: Case): StatementAnalysisInput {
@@ -467,22 +379,150 @@ function inputOf(c: Case): StatementAnalysisInput {
     text: c.text,
     selection: c.selection,
     cursor: c.cursor,
-    reading: readingOfType(c.type),
+    reading: c.type === "postgres" ? readingOfRecord(POSTGRES_RECORD) : readingOf(c.type),
     capabilities,
-    editorLanguage: editorLanguageOf(capabilities),
+    editorLanguage: SQL_EDITOR,
     connectionName: c.name ?? "census",
   };
 }
 
-describe("analyzeStatement", () => {
-  test("the table holds the 50 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
-    // W15, a trigger body, runs on a package engine whose grammar reads one (the describe "analyzeStatement of a
-    // package engine's reading"). The twelve cases that are one engine's own (N7, C1 to C4, and C8 to C14) run in that
+/**
+ * The cases of section 5 that read PL/SQL units and SQL*Plus's `/` line on an engine whose statements take no
+ * terminator, each run on a planted package engine whose grammar and statement facts state them (the describe
+ * "analyzeStatement of a package engine's reading"): no engine Studio bundles states either since Oracle moved into its
+ * provider package.
+ */
+const PROCEDURAL_CASES: readonly Omit<Case, "type">[] = [
+  { id: "RT16", text: "SELECT 1 FROM dual;", ...at(16), expected: run("SELECT 1 FROM dual", 0, 18) },
+  {
+    id: "RT17",
+    text: "SELECT 1 FROM dual;",
+    ...selected(0, 19),
+    expected: run("SELECT 1 FROM dual", 0, 19),
+  },
+  {
+    id: "RT18",
+    text: "SELECT 1 FROM dual;\nSELECT 2 FROM dual;",
+    ...selected(0, 39),
+    expected: run("SELECT 1 FROM dual;\nSELECT 2 FROM dual;", 0, 39, "multi-query"),
+  },
+  {
+    id: "RT19",
+    text: "BEGIN\n  DELETE FROM t;\nEND;\n/\nSELECT 1 FROM dual",
+    ...at(22),
+    expected: confirm("BEGIN\n  DELETE FROM t;\nEND;", 0, 27),
+  },
+  {
+    id: "RT20",
+    text: "SELECT 1 FROM dual;",
+    ...selected(0, 19),
+    expected: run("SELECT 1 FROM dual", 0, 19),
+  },
+];
+
+/** The planted package engine the procedural cases run on: a procedural script, and statements that take no terminator. */
+function proceduralEngine() {
+  return plantedSqlEngine({
+    edit: (planted) => {
+      withProceduralScript(planted.sqlText.grammar as Record<string, unknown>);
+      planted.sqlStatements = {
+        identifierQuoting: null,
+        terminator: "none",
+        previewTimeWindow: null,
+        selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: null,
+      };
+    },
+  });
+}
+
+/**
+ * The cases of section 5 that read a script run in batches between GO lines, each run on a planted package engine whose
+ * grammar states one (the describe "analyzeStatement of a package engine's reading"): no engine Studio bundles states a
+ * batch script since SQL Server moved into its provider package.
+ */
+const BATCH_CASES: readonly Omit<Case, "type">[] = [
+  {
+    id: "RT11",
+    text: "CREATE PROCEDURE p AS BEGIN SELECT 1; DELETE FROM t; END\nGO\nSELECT 2",
+    ...at(47),
+    expected: confirm("CREATE PROCEDURE p AS BEGIN SELECT 1; DELETE FROM t; END", 0, 56, { route: "multi-query" }),
+  },
+  {
+    id: "RT12",
+    text: "SELECT 1; DELETE FROM t\nGO\nSELECT 2",
+    ...at(3),
+    expected: run("SELECT 1", 0, 8),
+  },
+  { id: "RT13", text: "SELECT 1\nGO", ...at(7), expected: run("SELECT 1", 0, 8) },
+  {
+    id: "RT14",
+    text: "SELECT 1\nGO",
+    ...selected(0, 11),
+    expected: run("SELECT 1\nGO", 0, 11, "multi-query"),
+  },
+  {
+    id: "RT15",
+    text: "MERGE INTO t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;",
+    ...at(55),
+    expected: confirm("MERGE INTO t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;", 0, 55),
+  },
+];
+
+/**
+ * The cases of section 5 that read a `#` comment, a flat block comment or a `DELIMITER` script, each run on a planted
+ * package engine whose grammar reads `#` as a comment and ends a block comment at its first closer (the describe
+ * "analyzeStatement of a package engine's reading"): no engine Studio bundles reads them so since MySQL moved into its
+ * provider package.
+ */
+const HASH_COMMENT_CASES: readonly Omit<Case, "type">[] = [
+  {
+    id: "RT21",
+    text: "DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;\nCALL p();",
+    ...at(79),
+    expected: run("CALL p()", 74, 82),
+  },
+  {
+    id: "RT22",
+    text: "DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;",
+    ...selected(0, 73),
+    expected: run("DELIMITER //\nCREATE PROCEDURE p() BEGIN DELETE FROM t; END //\nDELIMITER ;", 0, 73, "multi-query"),
+  },
+  { id: "RT23", text: NESTED, ...at(46), expected: NOTHING },
+  {
+    id: "RT24",
+    text: NESTED,
+    ...selected(0, 47),
+    expected: confirm(NESTED, 0, 47, { route: "multi-query" }),
+  },
+  {
+    id: "W14",
+    text: "SELECT 1 # DELETE FROM t\n",
+    ...at(25),
+    expected: run("SELECT 1 # DELETE FROM t", 0, 24),
+  },
+];
+
+describe("control 3.47: analyzeStatement", () => {
+  test("the table holds the 46 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
+    // W15, a trigger body, the batch cases (`BATCH_CASES`), the `#` comment cases (`HASH_COMMENT_CASES`) and the
+    // procedural cases (`PROCEDURAL_CASES`) run on a package engine whose grammar reads one (the
+    // describe "analyzeStatement of a package engine's reading"). The thirteen cases that are one engine's own (N7, C1 to C5, and C8 to C14) run in that
     // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
-    // stated are held here on the stand-in row (S1 to S3).
-    const ids = [...CASES.map((c) => c.id), "W15"];
-    expect(ids.length).toBe(50);
-    expect(new Set(ids).size).toBe(50);
+    // stated are held here on the stand-in row (S1 to S3). C6 and C7, MongoDB's commands, left with MongoDB's move into
+    // its provider package, whose confirmation tests hold its verdicts. C15, LibreDB's, left with LibreDB's move (#3182).
+    const ids = [
+      ...CASES.map((c) => c.id),
+      ...BATCH_CASES.map((c) => c.id),
+      ...HASH_COMMENT_CASES.map((c) => c.id),
+      ...PROCEDURAL_CASES.map((c) => c.id),
+      "W15",
+    ];
+    expect(ids.length).toBe(46);
+    expect(new Set(ids).size).toBe(46);
   });
 
   test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s", (_id, c) => {
@@ -532,18 +572,17 @@ describe("analyzeStatement", () => {
  * as `QueryEditor.tsx`'s `getEffectiveQuery` picks it (a non-blank selection through `selectionTarget`, then the
  * caret's statement through `cursorTarget`, then the whole text); the refusal, then the confirmation gate, as
  * `use-query-execution.ts` asks them of that text; its route; and the typed value and the unreadable notice as
- * `QuerySafetyDialog` reads them. A typed ask with nothing to type opens the dialog with Proceed disabled, which
- * `analyzeStatement` has no variant for. Nothing here decides "nothing": the web editor has no such step.
+ * `QuerySafetyDialog` reads them. The browser's row of an engine states no typed ask, so the web editor's dialog draws a
+ * typed field only for the connection's environment, which these cases do not set. Nothing here decides "nothing": the
+ * web editor has no such step.
  */
-type WebDecision =
-  | StatementAnalysis
-  | { decision: "confirm-disabled"; statement: string; range: OffsetRange; route: StatementRoute; unreadable: boolean };
+type WebDecision = StatementAnalysis;
 
 function webDecision(c: Case, capabilities: ProviderCapabilities): WebDecision {
   const rule = {
-    editorLanguage: editorLanguageOf(capabilities),
+    editorLanguage: SQL_EDITOR,
     statementTerminator: capabilities.statementTerminator,
-    grammar: resolveSqlGrammar(c.type),
+    grammar: grammarOf(c.type),
   };
   let statement = c.text;
   let range: OffsetRange = { start: 0, end: c.text.length };
@@ -560,25 +599,13 @@ function webDecision(c: Case, capabilities: ProviderCapabilities): WebDecision {
   if (refusal !== undefined) return { decision: "refuse", statement, range, refusal };
   const route = runsAsScript(statement, c.type, capabilities.queryLanguage) ? "multi-query" : "query";
   if (!isDangerousQuery(statement, c.type)) return { decision: "run", statement, range, route };
-  const ask: TypedConfirmationAsk | undefined = vocabularyTypedConfirmation(c.type, statement);
-  let typedConfirmation: TypedConfirmation | null = null;
-  if (ask !== undefined) {
-    const expected = typedConfirmationExpected(ask, c.name ?? "census");
-    if (expected === undefined) {
-      return { decision: "confirm-disabled", statement, range, route, unreadable: hasUnreadableRun(statement, c.type) };
-    }
-    typedConfirmation =
-      ask.type === "text"
-        ? { type: "text", expected }
-        : { type: "connection-name", expected, targets: [...ask.targets] };
-  }
   return {
     decision: "confirm",
     statement,
     range,
     route,
     unreadable: hasUnreadableRun(statement, c.type),
-    typedConfirmation,
+    typedConfirmation: null,
   };
 }
 
@@ -587,23 +614,9 @@ describe("analyzeStatement and the web editor's own composition", () => {
     expect(ALL_CASES.filter((c) => c.expected.decision === "nothing").map((c) => c.id)).toEqual([...NO_CODE_TARGETS]);
   });
 
-  test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s decides as the web editor does", (id, c) => {
+  test.each(WEB_CASES.map((c) => [c.id, c] as const))("%s decides as the web editor does", (id, c) => {
     const input = inputOf(c);
     const web = webDecision(c, input.capabilities);
-    if (NAME_MISSING.includes(id)) {
-      // Neither sends it: a refusal here, a dialog whose Proceed stays disabled there, about the same statement.
-      const analysis = analyzeStatement(input);
-      expect(analysis).toStrictEqual(c.expected);
-      expect(analysis.decision === "refuse" && analysis.refusal).toBe(TYPED_NAME_MISSING_REFUSAL);
-      expect(web).toStrictEqual({
-        decision: "confirm-disabled",
-        statement: c.text,
-        range: { start: 0, end: c.text.length },
-        route: "query",
-        unreadable: false,
-      });
-      return;
-    }
     if (!NO_CODE_TARGETS.includes(id)) {
       expect<WebDecision>(analyzeStatement(input)).toStrictEqual(web);
       return;
@@ -615,7 +628,7 @@ describe("analyzeStatement and the web editor's own composition", () => {
     else expect(web.decision).toBe("run");
     const sent = web.decision === "run" || web.decision === "confirm" ? web.statement : undefined;
     expect(sent).toBeDefined();
-    expect(countCodeStatements(sent as string, resolveSqlGrammar(c.type))).toBe(0);
+    expect(countCodeStatements(sent as string, grammarOf(c.type))).toBe(0);
   });
 
   test("an unclosed comment is the no-code target the web asks about before it sends it", () => {
@@ -632,7 +645,7 @@ describe("runsAsScript", () => {
   });
 
   test("one statement written with a separator line runs as a script, which strips the line", () => {
-    expect(runsAsScript("SELECT 1\nGO", "mssql", "sql")).toBe(true);
+    expect(entryRunsAsScript("SELECT 1 FROM dual\n/", proceduralEngine().engine, "sql")).toBe(true);
   });
 
   test("one statement runs on the single-statement route", () => {
@@ -641,12 +654,17 @@ describe("runsAsScript", () => {
   });
 
   test("a type whose vocabulary bounds its console text never runs as a script, whatever language is passed", () => {
-    // The web passes "sql" while the provider's metadata is still loading, and the bound is static.
-    expect(runsAsScript("SELECT 1; SELECT 2", "kubernetes", "sql")).toBe(false);
+    // The web passes "sql" while the provider's metadata is still loading, and the bound is static. A planted package
+    // engine whose statement language states the bound; the control is the same engine stating none.
+    const bounded = confirmationCatalog("acmeboundedtext", namingDrop as ProviderFunction, {
+      confirmation: { ...DROP_CONFIRMATION, maxTextBytes: 4096 },
+    }).entry;
+    const unbounded = confirmationCatalog("acmeunboundedtext", namingDrop as ProviderFunction).entry;
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", unbounded, "sql")).toBe(true);
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", bounded, "sql")).toBe(false);
   });
 
   test("a text in a query language other than SQL never runs as a script", () => {
-    expect(runsAsScript("SELECT 1; SELECT 2", "mongodb", "json")).toBe(false);
     expect(runsAsScript("SELECT 1; SELECT 2", "postgres", "json")).toBe(false);
   });
 
@@ -664,7 +682,7 @@ describe("runsAsScript", () => {
   });
 });
 
-describe("typedConfirmationExpected", () => {
+describe("control 3.47: typedConfirmationExpected", () => {
   const NAME_ASK: TypedConfirmationAsk = { type: "connection-name", targets: ["every key"] };
 
   test("a text ask expects its own text, whatever the connection is called", () => {
@@ -683,7 +701,7 @@ describe("typedConfirmationExpected", () => {
   });
 });
 
-describe("confirmationVerdict", () => {
+describe("control 3.47: confirmationVerdict", () => {
   test("answers run for a read", () => {
     expect(confirmationVerdict("SELECT 1", readingOfType("postgres"), "census")).toStrictEqual({ decision: "run" });
   });
@@ -705,13 +723,41 @@ describe("confirmationVerdict", () => {
     });
   });
 
+  test("answers confirm for a read whose executable comment the server runs as code", () => {
+    for (const sql of [
+      "SELECT 1 /*! ; DROP TABLE t */",
+      "SELECT 1 /*!80000 ; DELETE FROM t */",
+      "SELECT 1 /*M! ; DELETE FROM t */",
+      "SELECT * FROM t /*! INTO OUTFILE '/tmp/x' */",
+      "/*! CREATE TABLE x AS */ SELECT 1",
+      "SELECT 1 --/*! 1 INTO OUTFILE '/tmp/x' */",
+      "SELECT 1 --/*! ; DELETE FROM t */",
+      "SELECT $a$ /*! INTO OUTFILE '/tmp/x' */ FROM t WHERE $a$ = 1",
+      "SELECT 1 /*T! , sleep(1) */",
+      "SELECT 1 /*T![auto_rand] , sleep(1) */",
+    ]) {
+      const asked: ConfirmationVerdict = { decision: "confirm", unreadable: false, typedConfirmation: null };
+      expect([sql, confirmationVerdict(sql, readingOfType("mysql"), "census")]).toStrictEqual([sql, asked]);
+      expect([sql, statementVerdict(sql, readingOfType("mysql"), "census")]).toStrictEqual([sql, asked]);
+    }
+    expect(confirmationVerdict("SELECT 1 /*m! ; DELETE FROM t */", readingOfType("mysql"), "census")).toStrictEqual({
+      decision: "run",
+    });
+    expect(confirmationVerdict("SELECT /*+ SET_VAR(x=1) */ 1", readingOfType("mysql"), "census")).toStrictEqual({
+      decision: "run",
+    });
+    expect(confirmationVerdict("SELECT 1 /* x */", readingOfType("mysql"), "census")).toStrictEqual({
+      decision: "run",
+    });
+  });
+
   test("carries the row's typed confirmation", () => {
-    expect(confirmationVerdict(WIPE_PREFIX, readingOfType(STAND_IN_TYPE), ORDERS)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_PREFIX, STAND_IN_READING, ORDERS)).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "text", expected: "/App/" },
     });
-    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), ORDERS)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, STAND_IN_READING, ORDERS)).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "connection-name", expected: ORDERS, targets: ["every key"] },
@@ -719,11 +765,11 @@ describe("confirmationVerdict", () => {
   });
 
   test("refuses a connection-name ask on a nameless connection", () => {
-    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), "")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, STAND_IN_READING, "")).toStrictEqual({
       decision: "refuse",
       refusal: TYPED_NAME_MISSING_REFUSAL,
     });
-    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), undefined)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, STAND_IN_READING, undefined)).toStrictEqual({
       decision: "refuse",
       refusal: TYPED_NAME_MISSING_REFUSAL,
     });
@@ -736,10 +782,13 @@ describe("confirmationVerdict", () => {
       read: (text) => [text.trim().split(/\s+/)[0].toUpperCase()],
       decidesAlone: false,
     };
-    const postgres = readingOfType("postgres");
-    expect(postgres.row).toBeNull();
-    expect(postgres.grammar).toEqual(resolveSqlGrammar("postgres"));
-    expect(postgres.explainReading).toBe("declared");
+    // PostgreSQL's reading as the browser reads its entry, served from its provider package since #3177: its register
+    // row reviewed the grammar, so its explain claim is read as declared, as the legacy gate read it.
+    const served = readingOfType("postgres");
+    expect(served.row).toBeNull();
+    expect(served.grammar).toEqual(grammarOf("postgres"));
+    expect(served.explainReading).toBe("declared");
+    const postgres: StatementReading = { ...served, explainReading: "declared" };
     const reading: StatementReading = { ...postgres, row: firstWord };
 
     // The engine's type has no row and reads a SELECT as a read; the reading's row asks about it.
@@ -756,7 +805,7 @@ describe("confirmationVerdict", () => {
 
     // The explain claim is read as the reading says: PostgreSQL's grammar declares that EXPLAIN ANALYZE executes, so a
     // planned write runs under the declared value and asks where the reading takes either value.
-    expect(resolveSqlGrammar("postgres").explainExecutesWithAnalyze).toBe(true);
+    expect(grammarOf("postgres").explainExecutesWithAnalyze).toBe(true);
     expect(confirmationVerdict("EXPLAIN UPDATE t SET x = 1", postgres, "census")).toStrictEqual({ decision: "run" });
     expect(
       confirmationVerdict("EXPLAIN UPDATE t SET x = 1", { ...postgres, explainReading: "either" }, "census"),
@@ -778,7 +827,7 @@ describe("confirmationVerdict", () => {
     for (const c of compared) {
       const analysis = analyzeStatement(inputOf(c));
       if (analysis.decision === "nothing") throw new Error(`${c.id} has nothing to run`);
-      const verdict = confirmationVerdict(analysis.statement, readingOfType(c.type), c.name ?? "census");
+      const verdict = confirmationVerdict(analysis.statement, readingOf(c.type), c.name ?? "census");
       if (analysis.decision === "run") expect(verdict).toStrictEqual({ decision: "run" });
       else if (analysis.decision === "refuse") {
         expect(verdict).toStrictEqual({ decision: "refuse", refusal: analysis.refusal });
@@ -793,7 +842,53 @@ describe("confirmationVerdict", () => {
   });
 });
 
-describe("the connection's environment", () => {
+describe("control 3.47: statementVerdict", () => {
+  test("statementVerdict answers the row's refusal first, the text bound before the row's own sentence, then the confirmation verdict", () => {
+    // The planted reader refuses a text of more than one line, asks for a typed key beside `drop` for `drop all`, names
+    // `drop` for any other text starting with `drop`, and names nothing otherwise.
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const key = `/keys/${crypto.randomUUID().slice(0, 8)}`;
+    const reader = (text: string): ConfirmationReading => {
+      if (text.includes("\n")) return { kind: "refusal", sentence };
+      if (text.startsWith("drop all")) {
+        return { kind: "operations", operations: ["drop"], typed: { type: "text", text: key } };
+      }
+      return namingDrop(text);
+    };
+    const counted = counting(reader as ProviderFunction);
+    const { record } = confirmationCatalog("acmeverdictorder", counted.reader as ProviderFunction, {
+      confirmation: { ...DROP_CONFIRMATION, maxTextBytes: 32 },
+    });
+    const reading = readingOfRecord(record);
+
+    // A 40 byte text the reader would refuse as well: the declared bound answers, and the reader is never handed it.
+    const oversize = `drop\n${"x".repeat(35)}`;
+    expect(new TextEncoder().encode(oversize).length).toBe(40);
+    const bound = consoleTextOverLimit(oversize, 32);
+    if (bound === undefined) throw new Error("the 40 byte text is under the 32 byte bound");
+    expect(statementVerdict(oversize, reading, "Keys")).toStrictEqual({ decision: "refuse", refusal: bound });
+    expect(counted.calls).toHaveLength(0);
+
+    expect(statementVerdict("read a\nread b", reading, "Keys")).toStrictEqual({
+      decision: "refuse",
+      refusal: sentence,
+    });
+    expect(statementVerdict("drop all", reading, "Keys")).toStrictEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: { type: "text", expected: key },
+    });
+    expect(statementVerdict("drop x", reading, "Keys")).toStrictEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: null,
+    });
+    expect(statementVerdict("read x", reading, "Keys")).toStrictEqual({ decision: "run" });
+    expect(counted.calls.map((call) => call.args[0])).toEqual(["read a\nread b", "drop all", "drop x", "read x"]);
+  });
+});
+
+describe("control 3.47: the connection's environment", () => {
   const OTHER_ENVIRONMENTS = ["staging", "development", "local", "other", undefined] as const;
 
   test("a write on a production connection asks for the connection's name", () => {
@@ -826,7 +921,7 @@ describe("the connection's environment", () => {
 
   test("a row's text ask becomes the name on production, its text the one target", () => {
     const name = crypto.randomUUID();
-    expect(confirmationVerdict(WIPE_TWO, readingOfType(STAND_IN_TYPE), name, "production")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_TWO, STAND_IN_READING, name, "production")).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "connection-name", expected: name, targets: ["/a"] },
@@ -835,7 +930,7 @@ describe("the connection's environment", () => {
 
   test("a row's name ask keeps its targets on production", () => {
     const name = crypto.randomUUID();
-    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), name, "production")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, STAND_IN_READING, name, "production")).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "connection-name", expected: name, targets: ["every key"] },
@@ -852,7 +947,7 @@ describe("the connection's environment", () => {
   });
 
   test("every other environment answers as before", () => {
-    const statements: ReadonlyArray<readonly [string, DatabaseType]> = [
+    const statements: ReadonlyArray<readonly [string, string]> = [
       ["SELECT 1", "postgres"],
       ["DELETE FROM t", "postgres"],
       ["SELECT E'\\'; DELETE FROM t", "postgres"],
@@ -863,8 +958,8 @@ describe("the connection's environment", () => {
     for (const environment of OTHER_ENVIRONMENTS) {
       for (const [statement, type] of statements) {
         for (const name of [ORDERS, "", undefined]) {
-          expect(confirmationVerdict(statement, readingOfType(type), name, environment)).toStrictEqual(
-            confirmationVerdict(statement, readingOfType(type), name),
+          expect(confirmationVerdict(statement, readingOf(type), name, environment)).toStrictEqual(
+            confirmationVerdict(statement, readingOf(type), name),
           );
         }
       }
@@ -880,7 +975,7 @@ describe("the connection's environment", () => {
       ...at(0),
       reading: readingOfType("postgres"),
       capabilities,
-      editorLanguage: editorLanguageOf(capabilities),
+      editorLanguage: SQL_EDITOR,
       connectionName: name,
     };
     expect(analyzeStatement({ ...input, connectionEnvironment: "production" })).toStrictEqual(
@@ -909,22 +1004,69 @@ describe("the connection's environment", () => {
 
   test("typedConfirmationFor answers the verdict's typed confirmation, and undefined where the name is missing", () => {
     const name = crypto.randomUUID();
-    expect(typedConfirmationFor("DELETE FROM t", "postgres", name, "production")).toStrictEqual({
+    expect(typedConfirmationFor(name, "production")).toStrictEqual({
       type: "connection-name",
       expected: name,
       targets: [],
     });
-    expect(typedConfirmationFor("DELETE FROM t", "postgres", name, "development")).toBeNull();
-    expect(typedConfirmationFor(WIPE_TWO, STAND_IN_TYPE, name, undefined)).toStrictEqual({
-      type: "text",
-      expected: "/a",
-    });
-    expect(typedConfirmationFor("DELETE FROM t", "postgres", "", "production")).toBeUndefined();
-    expect(typedConfirmationFor(WIPE_ALL, STAND_IN_TYPE, undefined, "development")).toBeUndefined();
+    expect(typedConfirmationFor(name, "development")).toBeNull();
+    expect(typedConfirmationFor("", "production")).toBeUndefined();
   });
 });
 
-describe("analyzeStatement of a package engine's reading", () => {
+describe("control 3.47: analyzeStatement of a package engine's reading", () => {
+  test.each(BATCH_CASES.map((c) => [c.id, c] as const))("%s: under a batch script grammar", (_id, c) => {
+    const { engine, capabilities } = plantedSqlEngine({
+      edit: (planted) => withBatchScript(planted.sqlText.grammar as Record<string, unknown>),
+    });
+    expect(
+      analyzeStatement({
+        text: c.text,
+        selection: c.selection,
+        cursor: c.cursor,
+        reading: readingOfEngine(engine),
+        capabilities,
+        editorLanguage: SQL_EDITOR,
+        connectionName: c.name ?? "census",
+      }),
+    ).toStrictEqual(c.expected);
+  });
+
+  test.each(HASH_COMMENT_CASES.map((c) => [c.id, c] as const))("%s: under a `#` comment grammar", (_id, c) => {
+    const { engine, capabilities } = plantedSqlEngine({
+      edit: (planted) => withHashComment(planted.sqlText.grammar as Record<string, unknown>),
+    });
+    expect(
+      analyzeStatement({
+        text: c.text,
+        selection: c.selection,
+        cursor: c.cursor,
+        reading: readingOfEngine(engine),
+        capabilities,
+        editorLanguage: SQL_EDITOR,
+        connectionName: c.name ?? "census",
+      }),
+    ).toStrictEqual(c.expected);
+  });
+
+  test.each(PROCEDURAL_CASES.map((c) => [c.id, c] as const))(
+    "%s: under a procedural script grammar on an engine whose statements take no terminator",
+    (_id, c) => {
+      const { engine, capabilities } = proceduralEngine();
+      expect(
+        analyzeStatement({
+          text: c.text,
+          selection: c.selection,
+          cursor: c.cursor,
+          reading: readingOfEngine(engine),
+          capabilities,
+          editorLanguage: SQL_EDITOR,
+          connectionName: c.name ?? "census",
+        }),
+      ).toStrictEqual(c.expected);
+    },
+  );
+
   test("W15: a trigger body is one statement to run", () => {
     // The engine's grammar reads a trigger body, so the `;` inside it ends no statement and the caret after the
     // trigger's own `;` targets the whole trigger, whose inner DELETE is the body's, not a statement of its own.
@@ -940,14 +1082,56 @@ describe("analyzeStatement of a package engine's reading", () => {
         ...at(61),
         reading: readingOfEngine(engine),
         capabilities,
-        editorLanguage: editorLanguageOf(capabilities),
+        editorLanguage: SQL_EDITOR,
         connectionName: "census",
       }),
     ).toStrictEqual(run("CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM u; END", 0, 60));
   });
+
+  test("a package engine's stated terminator has a one-statement selection read through the splitter", () => {
+    const analysed = (edit: PlantedSqlEngineOptions["edit"]) => {
+      const { engine, capabilities } = plantedSqlEngine({ edit });
+      const text = "SELECT 1;";
+      // The selection rule the web editor applies first (`getEffectiveQuery` in QueryEditor.tsx), then the gate.
+      const rule = {
+        editorLanguage: SQL_EDITOR,
+        statementTerminator: capabilities.statementTerminator,
+        grammar: readingOfEngine(engine).grammar,
+      };
+      return {
+        selected: selectionTarget(text, rule),
+        analysis: analyzeStatement({
+          text,
+          ...selected(0, text.length),
+          reading: readingOfEngine(engine),
+          capabilities,
+          editorLanguage: SQL_EDITOR,
+          connectionName: "census",
+        }),
+      };
+    };
+    const unterminated = analysed((engine) => {
+      engine.sqlStatements = {
+        identifierQuoting: null,
+        terminator: "none",
+        previewTimeWindow: null,
+        selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
+        countExpression: "COUNT(*)",
+        requestFunctions: null,
+      };
+    });
+    expect(unterminated.selected).toBe("SELECT 1");
+    expect(unterminated.analysis).toStrictEqual(run("SELECT 1", 0, 9));
+    // An engine stating none sends the selection as selected.
+    const stating = analysed(undefined);
+    expect(stating.selected).toBe("SELECT 1;");
+    expect(stating.analysis).toStrictEqual(run("SELECT 1;", 0, 9));
+  });
 });
 
-describe("confirmationVerdict of a package engine's reading", () => {
+describe("control 3.47: confirmationVerdict of a package engine's reading", () => {
   /** The engine whose record the gate reads, by its id. */
   const ENGINE = "acmeverdict";
   /** The grammar the minimal manifest declares, composed as the server catalog composes a package engine's. */
@@ -1192,7 +1376,7 @@ describe("confirmationVerdict of a package engine's reading", () => {
   });
 });
 
-describe("the browser's reading of an engine whose confirmation reader is its package's", () => {
+describe("control 3.47: the browser's reading of an engine whose confirmation reader is its package's", () => {
   test("the browser's row of a package-function engine asks about every statement and states no ask and no refusal", () => {
     // The server's reader names nothing for any text, so every difference below is the browser's row asking.
     const counted = counting(answering({ kind: "operations", operations: [] }) as ProviderFunction);
@@ -1266,9 +1450,9 @@ describe("the browser's reading of an engine whose confirmation reader is its pa
   test("no engine but one whose reader is its package's takes its verdict from the server", () => {
     expect(confirmationReadByServer(undefined)).toBe(false);
     const planted = plantedGateCatalog();
-    // Every bundled engine and every planted engine stating another reader, or no language at all.
+    // Every planted engine stating another reader, or no language at all; no bundled engine is left (#3182).
     expect(planted.client.engines.map((engine) => engine.id)).toEqual(
-      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "redis"]),
+      expect.arrayContaining(Object.values(PLANTED_GATE_IDS)),
     );
     for (const engine of planted.client.engines)
       expect([engine.id, confirmationReadByServer(engine)]).toEqual([engine.id, false]);

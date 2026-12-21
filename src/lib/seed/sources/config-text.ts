@@ -2,9 +2,9 @@
  * One seed config text, from a file or a variable, parsed, validated and turned into operator entries. The origin
  * (a file path or a variable name) is in every message; the text never is.
  */
-import { parseDocument, YAMLError } from "yaml";
 import type { ZodError } from "zod";
 import { authProvider } from "@/lib/config/auth-provider";
+import { parseYamlDocument, YAMLError } from "@/lib/yaml/parse";
 import { mergeDefaults } from "../connection-filter";
 import { LiteralSeedConfigSchema, SeedConfigSchema, type SeedConfig } from "../types";
 import { OperatorSourceError, type OperatorEntry, type OperatorUnavailableEntry } from "./types";
@@ -41,10 +41,10 @@ function parseFailure(err: unknown, format: SeedConfigFormat): string {
  * YAML text to a value, with a warning treated as a failure. `parse` from `yaml` hands every warning to
  * process.emitWarning, which prints it to stderr outside the logger, quoting the source line: an unquoted
  * `password: !TEST_PASSWORD` is an unresolved tag, its warning names the password, and the value silently becomes "".
- * `logLevel: "error"` keeps the warnings in `doc.warnings` and prints none.
+ * The text is parsed through src/lib/yaml/parse.ts, which keeps the warnings in `doc.warnings` and prints none.
  */
 function parseYAMLText(text: string): unknown {
-  const doc = parseDocument(text, { logLevel: "error" });
+  const doc = parseYamlDocument(text);
   const problem = doc.errors[0] ?? doc.warnings[0];
   if (problem !== undefined) throw problem;
   return doc.toJS();

@@ -4,8 +4,7 @@
  * provider package's own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { countLabel } from "@/lib/db/vector/count";
-import { isFiniteFloat32 } from "@/lib/db/vector/float32";
+import { countLabel, isFiniteFloat32 } from "@libredb/provider-sdk/vector";
 import {
   type CountKind,
   type ScoreKind,
@@ -13,7 +12,7 @@ import {
   type SparseEncoding,
   VECTOR_DTYPES,
   type VectorDType,
-} from "@/lib/db/vector/types";
+} from "@libredb/provider-sdk/vector";
 
 // A Record keyed by VectorDType has to name every member, so a renderer or a range table cannot miss one.
 // @ts-expect-error binary is missing, which is exactly what this line proves the type refuses

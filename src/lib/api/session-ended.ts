@@ -21,7 +21,7 @@ export const RETURN_PATH_PARAM = "next";
  * 4 KB limit, which drops it and fails the sign-in.
  */
 const MAX_RETURN_PATH_BYTES = 1024;
-// oxlint-disable-next-line no-control-regex -- control characters are exactly what a return path may not hold
+// Control characters are exactly what a return path may not hold.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 const PROBE_ORIGIN = "https://studio.invalid";
 

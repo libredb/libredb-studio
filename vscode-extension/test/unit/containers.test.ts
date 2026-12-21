@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import { composeService, dockerRunArgs, ENGINE_LIMITS, RUN_LABEL, waitForTcp } from "../integration/containers";
 
 const compose = readFileSync(join(__dirname, "..", "..", "..", "database-compose.yml"), "utf8");
@@ -89,8 +90,8 @@ describe("the integration leg's containers", () => {
     const { port } = server.address() as { port: number };
     await waitForTcp("127.0.0.1", port, 2000);
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await assert.rejects(waitForTcp("127.0.0.1", port, 300), {
-      message: `Nothing accepted a TCP connection on 127.0.0.1:${port} within 300 ms.`,
+    await assert.rejects(waitForTcp("127.0.0.1", REFUSED_LOOPBACK_PORT, 300), {
+      message: `Nothing accepted a TCP connection on 127.0.0.1:${REFUSED_LOOPBACK_PORT} within 300 ms.`,
     });
   });
 });

@@ -1,12 +1,14 @@
-# The VS Code extension's release (docs/DISTRIBUTION.md, "VS Code extension (Marketplace)").
+# The VS Code extension's release (vscode-extension/RELEASING.md).
 # It runs on a pushed vscode-extension-<version> tag, its own namespace: product
 # tags stay bare semver and chart tags libredb-studio-<chart version>, so
 # release-artifacts.yml and the chart's workflows never see these tags.
 #
 # verify refuses the tag unless it names vscode-extension/package.json's version
 # and its commit is on main; gates then run the same reusable workflow as every
-# pull request, smoke matrix included, and upload the tested VSIX as the
-# vscode-extension-vsix artifact.
+# push to main, with the smoke on Windows, as on main, and upload the tested
+# VSIX as the vscode-extension-vsix artifact. The macOS smoke runs once a day
+# in macos-daily.yml: a hosted macOS runner can stay unacquired for over an
+# hour, which twice cancelled 0.6.0's smoke and held its publish (#3368).
 #
 # publish then uploads that same VSIX to the Visual Studio Marketplace, from
 # the vscode-marketplace environment, which only vscode-extension-* tags can
@@ -38,7 +40,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -58,6 +60,8 @@ jobs:
     name: Gates
     needs: verify
     uses: ./.github/workflows/vscode-extension.yml
+    with:
+      smoke-os: '["windows-latest"]'
 
   publish:
     name: Publish to the Visual Studio Marketplace
@@ -74,7 +78,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm

@@ -84,7 +84,7 @@ for (const tab of [
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { mockToastError } from "../../helpers/mock-sonner";
 import { randomUUID } from "node:crypto";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -92,7 +92,7 @@ import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
 // Imported after the mocks, as `MonitoringDashboard.test.tsx` does.
 const { MonitoringDashboard } = await import("@/components/monitoring/MonitoringDashboard");
-const { PLANTED_REFUSAL_CODE, plantedClientCatalog } = await import("../../helpers/planted-client-catalog");
+const { PLANTED_REFUSAL_CODE, publishedPlantedClientCatalog } = await import("../../helpers/planted-client-catalog");
 
 const P: DatabaseConnection = {
   id: "p",
@@ -280,7 +280,8 @@ describe("the monitoring dashboard and a connection whose type names no provider
   });
 
   test("a pick of a connection whose engine only refused packages name is refused with the server's sentence, never that no provider is installed", () => {
-    const catalog = plantedClientCatalog([], [GONE]).client;
+    // Refused beside the published engines, so the PostgreSQL connection the tab holds is one the catalog serves.
+    const catalog = publishedPlantedClientCatalog([], [GONE]).client;
     const name = `Acme ${randomUUID()}`;
     const gone = { ...P, id: "g", name, type: GONE } as unknown as DatabaseConnection;
     const { openConnections, getByRole, connectionTrigger } = renderDashboard([gone, P], null, catalog);

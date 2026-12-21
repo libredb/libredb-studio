@@ -24,7 +24,12 @@
  *
  * The database is scripted rather than real: these scenarios measure the MODEL's
  * strategy, and a real engine would make the same scenario answer differently on
- * two machines. `tests/isolated/agent-investigation-e2e.test.ts` is where the
+ * two machines. PostgreSQL is served from its provider package (#3177), so a run on
+ * it reads the package's record and runs the package's own agent functions (its
+ * catalog composers, capture and statistics builders), over sessions stood in for by
+ * fake session entries whose one execute answers the scripted engine
+ * (tests/helpers/planted-sql-overlay.ts `packageEngineSessions`): the package's own
+ * open would dial a database. `tests/isolated/agent-investigation-e2e.test.ts` is where the
  * whole investigation is driven through a real provider under the read-only profile
  * and through a provider package's sessions, and it stays that way.
  *
@@ -33,10 +38,6 @@
  * `@/lib/agent/provider-registry`.
  */
 
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { type AgentGoalVerdict, verifyRunGoal } from "@/lib/agent/goal-verifier";
@@ -64,28 +65,40 @@ import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { type ScriptedTurn, modelOver, scriptedModel } from "./agent-scripted-model";
-import { LEGACY_RUN_SESSIONS } from "../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../helpers/agent-engine-sessions";
 import { BUNDLED_CLIENT_PACKS } from "../../helpers/bundled-agent-registry";
 import type { AgentEngineCapabilities, AgentEngineLabels } from "@/lib/agent/engine-view";
 import type { AgentEngineSessions } from "@/lib/agent/tools";
 import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
-import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import {
+  type EngineConnection,
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  serverEngine,
+} from "@/lib/db/server-catalog";
+import { type PanelReads, readPanel } from "@/lib/db/engine-facets/monitoring";
+import type { HealthInfo, TreeAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
+import { servingCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
+import { packageEngineSessions } from "../../helpers/planted-sql-overlay";
 import {
   admittedEvalPackageEngine,
+  asExecuteAnswer,
   EVAL_PACKAGE_CAPTURE_KINDS,
   EVAL_PACKAGE_CATALOG,
   EVAL_PACKAGE_CONNECTION,
   EVAL_PACKAGE_STATISTICS_PROBE,
   installEvalPackageHooks,
 } from "./agent-eval-package";
+import { ledgerFolder, localWorldAt, releaseLedgerFolder } from "../../helpers/local-world";
 
 // ─── the two reference engines ──────────────────────────────────────────────
 
 /**
- * The engines an eval opens a run on: PostgreSQL's legacy provider, an engine a provider package serves
- * (`./agent-eval-package`), and a legacy engine whose grants hold no agent execution.
+ * The engines an eval opens a run on: PostgreSQL, served from its committed provider package, a planted engine a
+ * provider package serves (`./agent-eval-package`), and a legacy engine whose grants hold no agent execution.
  */
-export type EvalEngine = "postgres" | "package" | "mysql";
+export type EvalEngine = "postgres" | "package" | "libredb";
 
 export interface EvalEnginePreset {
   readonly connection: EngineConnection;
@@ -137,12 +150,19 @@ export interface EvalEnginePreset {
    */
   readonly servesReadOnlyStatements: boolean;
   /**
-   * The admitted record of the engine a provider package serves, which marks the package preset.
+   * The admitted record of the engine a provider package serves, which marks a package preset.
    *
-   * A run on it reads the package's own sessions (`readOnlyMetadataSession`, `readOnlyStatementSession`) and
-   * acquires no provider; absent on a legacy preset, whose run acquires the stub provider and opens no session.
+   * A run on it reads the package's sessions and acquires no provider; absent on a legacy preset, whose run acquires
+   * the stub provider and opens no session.
    */
   readonly packageEngine?: EngineRecord;
+  /**
+   * How a package preset's sessions are opened: `"opened"`, by Studio's own read-only session openers over the planted
+   * package's hooks (`installEvalPackageHooks`); `"stood-in"`, by fake session entries over the package's calls whose
+   * execute answers the scripted engine and whose monitoring answers the curated readings
+   * (`packageEngineSessions`), for a committed package whose own open would dial a database.
+   */
+  readonly packageSessions?: "opened" | "stood-in";
 }
 
 const POSTGRES_CAPABILITIES: ProviderCapabilities = {
@@ -280,16 +300,62 @@ function packagePreset(): EvalEnginePreset {
     },
     servesReadOnlyStatements: true,
     packageEngine: admitted.engine,
+    packageSessions: "opened",
   };
 }
 
-/** The preset an eval's run on `engine` opens with; the package preset only once this process admitted it. */
-export function evalEnginePreset(engine: EvalEngine): EvalEnginePreset {
-  return engine === "package" ? packagePreset() : EVAL_ENGINES[engine];
+/**
+ * PostgreSQL's preset, on the record of its committed provider package that the installed catalog serves.
+ *
+ * @throws {Error} Naming `serveEvalPostgres`, when no catalog serving PostgreSQL is installed.
+ */
+function postgresPreset(): EvalEnginePreset {
+  const served = serverEngine("postgres");
+  if (served.kind !== "served") {
+    throw new Error(
+      "PostgreSQL is not served: call serveEvalPostgres() (or admitEvalPackageEngine()) before opening its run",
+    );
+  }
+  return { ...EVAL_ENGINES.postgres, packageEngine: served.engine, packageSessions: "stood-in" };
 }
 
-/** The two legacy presets. */
-export const EVAL_ENGINES: Readonly<Record<Exclude<EvalEngine, "package">, EvalEnginePreset>> = Object.freeze({
+/**
+ * LibreDB's preset, on the record of its committed provider package that the installed catalog serves, its sessions
+ * stood in for as PostgreSQL's are: the engine moved into its provider package with #3182, so a run on it reads the
+ * package's sessions, whose tree reads the drive's provider double refuses.
+ *
+ * @throws {Error} Naming `admitEvalPackageEngine`, when no catalog serving LibreDB is installed.
+ */
+function libredbPreset(): EvalEnginePreset {
+  const served = serverEngine("libredb");
+  if (served.kind !== "served") {
+    throw new Error("LibreDB is not served: call admitEvalPackageEngine() before opening its run");
+  }
+  return { ...EVAL_ENGINES.libredb, packageEngine: served.engine, packageSessions: "stood-in" };
+}
+
+/**
+ * Installs the catalog serving PostgreSQL's committed provider package with its function table, so a run on the
+ * `"postgres"` preset reads its record and runs its agent functions. A file that also runs on the planted package
+ * engine calls `admitEvalPackageEngine` instead, whose catalog serves both; `forgetEvalPostgres` forgets it.
+ */
+export async function serveEvalPostgres(): Promise<void> {
+  installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres"));
+}
+
+/** Forgets the catalog `serveEvalPostgres` installed. */
+export function forgetEvalPostgres(): void {
+  forgetServerCatalog();
+}
+
+/** The preset an eval's run on `engine` opens with; a package preset only once this process serves its engine. */
+export function evalEnginePreset(engine: EvalEngine): EvalEnginePreset {
+  if (engine === "package") return packagePreset();
+  return engine === "postgres" ? postgresPreset() : libredbPreset();
+}
+
+/** The presets' stated facts: PostgreSQL's, read beside its served record by `postgresPreset`, and DuckDB's. */
+const EVAL_ENGINES: Readonly<Record<Exclude<EvalEngine, "package">, EvalEnginePreset>> = Object.freeze({
   postgres: {
     connection: { id: "conn_eval", name: "Company (PostgreSQL)", type: "postgres", createdAt: new Date(0) },
     capabilities: POSTGRES_CAPABILITIES,
@@ -325,24 +391,23 @@ export const EVAL_ENGINES: Readonly<Record<Exclude<EvalEngine, "package">, EvalE
    * workflow is offered on engines with no read-only statement path, and until this
    * preset the harness could not express one.
    *
-   * It carries NO `queryReadOnly`, so it stands for an engine whose grants hold no agent execution, under MySQL's
-   * name and capabilities: the real MySQL
-   * provider has implemented `queryReadOnly` since #1629. It can answer neither a
+   * It carries NO `queryReadOnly`, so it stands for an engine whose grants hold no agent execution, under LibreDB's
+   * name and on its provider package's record since #3182 (`libredbPreset`): the real LibreDB package answers a
+   * read-only execute. It can answer neither a
    * catalog read nor a statement: a run that sent one dies visibly here instead of
    * being quietly answered by PostgreSQL's default fixture row. That is the difference
    * between a fixture that observes the workflow's central property and one that
    * enforces it.
    */
-  mysql: {
-    connection: { id: "conn_eval", name: "Company (MySQL)", type: "mysql", createdAt: new Date(0) },
+  libredb: {
+    connection: { id: "conn_eval", name: "Company (LibreDB)", type: "libredb", createdAt: new Date(0) },
     // The kind is DECLARED so the grounding walk reaches the provider and is refused by
     // it, which is the state this preset exists to express. A preset declaring no kind
     // would be refused one step earlier, by this server rather than by the database, and
     // the run would be told something true about the declaration instead of the engine.
     capabilities: {
       ...POSTGRES_CAPABILITIES,
-      explainFormat: "mysql-json",
-      defaultPort: 3306,
+      defaultPort: null,
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
     },
     catalogReads: [],
@@ -519,7 +584,8 @@ export interface EvalRun {
   events(): Promise<readonly AgentRunEvent[]>;
   /** The whole folded record, so a follow-up can be derived from it the way the route does. */
   record(): Promise<AgentRunRecord>;
-  dispose(): void;
+  /** Closes the run's worlds and removes its data directory, throwing if a file there is still open. */
+  dispose(): Promise<void>;
 }
 
 export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun> {
@@ -527,14 +593,14 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
   const mode = options.mode ?? "agent";
   const actor = options.actor ?? DEFAULT_ACTOR;
   const objective = options.objective ?? "Which department has the most employees?";
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-eval-"));
+  const dataDir = ledgerFolder("agent-eval-");
 
   const answer =
     options.answer ?? (async () => result([{ department: "engineering", headcount: 41 }], ["department", "headcount"]));
   const statements: string[] = [];
 
   const boot = () => {
-    const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+    const store = new AgentRunStore({ world: localWorldAt(dataDir) });
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 64 });
     return { store, service: new AgentRunService({ store, resources: { tracker, artifacts } }), tracker, artifacts };
@@ -566,7 +632,8 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
     // A package engine's run reaches the database through the package's own functions, whose hooks this drive sets
     // over its seams: its statements through the same scripted answers, its one reading through the curated storage.
     const packageEngine = engine.packageEngine;
-    if (packageEngine !== undefined) {
+    const curated = { ...DEFAULT_CURATED, ...options.curated } as EvalCuratedReadings;
+    if (packageEngine !== undefined && engine.packageSessions === "opened") {
       const storage = (options.curated?.getStorageStats ?? DEFAULT_CURATED.getStorageStats) as () => Promise<unknown[]>;
       await installEvalPackageHooks({ execute: queryReadOnly, storage });
     }
@@ -649,14 +716,17 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       repairs: new AgentRepairLedger(),
       sessions:
         packageEngine === undefined
-          ? LEGACY_RUN_SESSIONS
-          : packageSessions(actor, connectionOf(engine, options), packageEngine),
-      acquireProvider: async () => {
-        if (packageEngine !== undefined) throw new Error("a package engine's run acquires no provider: a test defect");
-        const failure = options.acquireFails?.();
-        if (failure) throw failure;
-        return provider;
-      },
+          ? REFUSED_RUN_SESSIONS
+          : engine.packageSessions === "stood-in"
+            ? stoodInSessions(
+                packageEngine,
+                connectionOf(engine, options),
+                queryReadOnly,
+                curated,
+                options,
+                (request) => providerTree(provider, request),
+              )
+            : packageSessions(actor, connectionOf(engine, options), packageEngine),
     };
 
     const outcome = await runInvestigation(record.runId, {
@@ -721,7 +791,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       return view.record;
     },
     dispose() {
-      fs.rmSync(dataDir, { recursive: true, force: true });
+      return releaseLedgerFolder(dataDir);
     },
   };
 }
@@ -746,6 +816,89 @@ function packageSessions(
     monitoring: async () => (await readOnlyMetadataSession(role, connection, engine)).monitoring,
     readOnlyStatements: () => readOnlyStatementSession(role, connection, engine),
     composedStatements: async () => (await readOnlyMetadataSession(role, connection, engine)).composed,
+  };
+}
+
+/** What `provider`'s object member for `request`'s action answers, as a package's `objects.tree` would answer it. */
+async function providerTree(provider: DatabaseProvider, request: TreeRequest): Promise<TreeAnswer> {
+  switch (request.action) {
+    case "containers":
+      return { containers: await provider.listContainers(request.parent) };
+    case "count":
+      return { counts: await provider.countObjects(request.container) };
+    case "list":
+      return { objects: await provider.listObjects(request.container, request.kind) };
+    case "describe":
+      return { detail: await provider.describeObject(request.path, request.kind) };
+    case "describeMany":
+      return await provider.describeObjects(request.container, request.kind, request.limit);
+  }
+}
+
+/** The member of the curated readings each monitoring panel is read through, as `readPanel` reads it. */
+const PANEL_MEMBER = Object.freeze({
+  overview: "getOverview",
+  performance: "getPerformanceMetrics",
+  slowQueries: "getSlowQueries",
+  activeSessions: "getActiveSessions",
+  tables: "getTableStats",
+  indexes: "getIndexStats",
+  storage: "getStorageStats",
+} as const);
+
+/**
+ * A committed package engine run's sessions, stood in for by fake session entries over the package's calls
+ * (`packageEngineSessions`): their execute answers each statement through `queryReadOnly`, the drive's scripted
+ * engine, and their monitoring answers each panel and the health from `curated`, by the member each panel is read
+ * through (`readPanel`), a panel the package offers being offered only where `curated` holds its member, as the
+ * legacy bridge offers a provider's panels, and their tree reads answer what the drive's provider double's object
+ * members answer (`tree`), each of which refuses, as the bridge read a legacy provider's. Each session open first asks
+ * `options.acquireFails`, a reach that dies before any statement is sent, as the legacy preset's acquisition does.
+ */
+function stoodInSessions(
+  engine: EngineRecord,
+  connection: EngineConnection,
+  queryReadOnly: (sql: string) => Promise<QueryResult>,
+  curated: EvalCuratedReadings,
+  options: EvalRunOptions,
+  tree: (request: TreeRequest) => Promise<TreeAnswer>,
+): AgentEngineSessions {
+  const { type: _type, ...fields } = connection;
+  const declared = engine.source.package?.session.panels;
+  if (declared === undefined) throw new Error("the stood-in engine's package declares no monitoring panels");
+  const reads = curated as unknown as Partial<Record<string, unknown>>;
+  const panels = Object.freeze(
+    Object.fromEntries(
+      Object.entries(declared).map(([panel, offer]) => [
+        panel,
+        offer === "offered" && typeof reads[PANEL_MEMBER[panel as keyof typeof PANEL_MEMBER]] !== "function"
+          ? "not-offered"
+          : offer,
+      ]),
+    ),
+  ) as typeof declared;
+  const { sessions } = packageEngineSessions(engine, {
+    connection: fields,
+    answer: async (request) => asExecuteAnswer(await queryReadOnly(request.statement)),
+    tree,
+    monitoring: {
+      panels,
+      panel: (request) => readPanel(curated as unknown as PanelReads, request),
+      health: async () => (await curated.getHealth()) as HealthInfo,
+    },
+  });
+  const reached =
+    <T>(open: () => Promise<T>) =>
+    async (): Promise<T> => {
+      const failure = options.acquireFails?.();
+      if (failure) throw failure;
+      return open();
+    };
+  return {
+    metadataTree: reached(sessions.metadataTree),
+    monitoring: reached(sessions.monitoring),
+    readOnlyStatements: reached(sessions.readOnlyStatements),
+    composedStatements: reached(sessions.composedStatements),
   };
 }
 

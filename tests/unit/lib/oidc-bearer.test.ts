@@ -66,7 +66,7 @@ describe("bearerTokenFrom", () => {
   });
 });
 
-describe("readBearerAudience", () => {
+describe("control 1.11: readBearerAudience", () => {
   test("is null while OIDC_BEARER_AUDIENCE is unset or blank", () => {
     delete process.env.OIDC_BEARER_AUDIENCE;
     expect(readBearerAudience()).toBeNull();
@@ -102,7 +102,7 @@ describe("readBearerAudience", () => {
   });
 });
 
-describe("authenticateBearer", () => {
+describe("control 1.11: authenticateBearer", () => {
   test("is absent without a Bearer header, whatever the configuration", async () => {
     expect(await authenticateBearer(null)).toEqual({ kind: "absent" });
     expect(await authenticateBearer("Basic dXNlcjpwYXNz")).toEqual({ kind: "absent" });

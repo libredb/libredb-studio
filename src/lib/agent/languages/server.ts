@@ -7,9 +7,7 @@
  * the repair ledger's identity of one call, and the advice a refused read carries back. The adapters reach
  * `node:crypto`, which is why they are separate modules and why nothing a client component imports may reach them.
  *
- * The record holds every module language (`AgentModuleLanguageId`): SQL's pack, and every other module language's from
- * the generated server facets index, whose rows `bun run engines:generate` writes from the declarations and each
- * language's own `server.ts`, so a module language's move edits nothing here; and then every language the installed
+ * The record holds every module language (`AgentModuleLanguageId`): SQL's pack; and then every language the installed
  * server catalog grants a served engine as data
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in
  * `declared-registry.ts`), composed from its data by `declared-server.ts`; a declared language contributes nothing to the merged
@@ -26,10 +24,28 @@
  * engine's granted language and client facet, MCP's arms) comes from this registry, composed by `clientPacksOf` in
  * `declared-registry.ts` from the languages the installed catalog grants, so a language only a provider package declares
  * is known on the server.
+ *
+ * It is also the core's entry to the readings a provider package's statement language states
+ * (`./declared-readings.ts`), each read from the same installed catalog: what a resumed run is told of an event a
+ * reading wrote, `declaredPriorProgress`, and the notice a report held for a declared shortfall is answered in,
+ * `declaredShortfallNotice`, both read by the run's language; and the run store's read of a stored event in the flat
+ * form a module language wrote before its language moved into a package, `readFlatDeclaredEvidence`. A served declared
+ * language's recommendation card is composed here (`composeDeclaredCard` in `./declared-card.ts`) and handed to its
+ * server facet, as is its inventory check where its text request form states one (`composeDeclaredInventoryCheck` in
+ * `./declared-inventory-check.ts`, over `servedLanguageInventoryCheck`), and what a resumed run is told of a stored
+ * card is `declaredCardPriorProgress`, read by the run's language.
+ *
+ * And it answers the server facet one run reads, `runServerPack`: the family pack of the run's language, with the
+ * planning a provider package engine's overlay states as data (`packageServerFacet` in ../package-dialect.ts) where the
+ * engine speaks that family.
  */
-import { packageServerDialect } from "../package-dialect";
-import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
-import { servedEngines } from "@/lib/db/server-catalog";
+import { packageServerDialect, packageServerFacet } from "../package-dialect";
+import {
+  servedLanguageAdmission,
+  servedLanguageData,
+  servedLanguageInventoryCheck,
+} from "@/lib/db/operations/served-language-data";
+import { servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import {
   AGENT_REQUIREMENT_ENGINES,
   type AgentAvailabilityTables,
@@ -37,22 +53,22 @@ import {
   type AgentStatementLanguageId,
 } from "../agent-manifest";
 import { mergeDisjointMembers } from "../disjoint-merge";
-import { UNAVAILABLE_TEXT } from "../tool-contracts";
+import { AGENT_ANSWER_CONTRACT, UNAVAILABLE_TEXT } from "../tool-contracts";
 import type { AgentRunWorkflowType } from "../types";
-import type { AgentClientPacks } from "./client";
+import { type AgentClientPacks, grantedAgentStatementLanguage, MODULE_CLIENT_PACKS, statementFamilyOf } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
+import { composeDeclaredCard } from "./declared-card";
+import { composeDeclaredInventoryCheck } from "./declared-inventory-check";
 import { composeDeclaredServerPack } from "./declared-server";
-import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
-import type {
-  AgentLanguageClientPack,
-  AgentLanguageServerAdapter,
-  AgentLanguageServerPack,
-  EvidenceToolName,
-} from "./pack";
+import type { AgentLanguageClientPack, AgentLanguageServerAdapter, AgentLanguageServerPack } from "./pack";
+import type { AgentCoreToolName } from "../tools";
 import { SQL_STATEMENT_DEFINITIONS } from "./sql/definitions";
 import { SQL_RECOMMEND_CHANGE } from "./sql/recommendation";
 import { SQL_SERVER_PACK } from "./sql/server";
+
+export { declaredCardPriorProgress } from "./declared-card";
+export { declaredPriorProgress, declaredShortfallNotice, readFlatDeclaredEvidence } from "./declared-readings";
 
 /**
  * The language a curated call is fingerprinted and refused in. Its `operations:` or `objects:` key is no statement in
@@ -60,9 +76,18 @@ import { SQL_SERVER_PACK } from "./sql/server";
  */
 export const CURATED_CALL_LANGUAGE = "sql" as const satisfies AgentStatementLanguageId;
 
-const MODULE_SERVER_PACKS = Object.freeze({
-  sql: SQL_SERVER_PACK,
-  ...LEGACY_LANGUAGE_SERVER_PACKS,
+/**
+ * The tools each workflow of a module language offers, as its server facet lists them: its client variants' own arrays,
+ * frozen, in their order, since every tool a module language offers is Studio's own, resolved by its name.
+ */
+function moduleWorkflowTools(
+  variants: Readonly<Record<string, { readonly tools: readonly AgentCoreToolName[] }>>,
+): AgentLanguageServerPack["workflowTools"] {
+  return Object.freeze(Object.fromEntries(Object.entries(variants).map(([workflow, { tools }]) => [workflow, tools])));
+}
+
+export const MODULE_SERVER_PACKS = Object.freeze({
+  sql: Object.freeze({ ...SQL_SERVER_PACK, workflowTools: moduleWorkflowTools(MODULE_CLIENT_PACKS.sql.variants) }),
 } satisfies Record<AgentModuleLanguageId, AgentLanguageServerPack>);
 
 /**
@@ -97,10 +122,21 @@ function servedServerPacks(): ServedServerPacks {
   let served = SERVED_SERVER_PACKS.get(declared);
   if (served === undefined) {
     const packs: Readonly<Record<string, AgentLanguageServerPack>> = Object.fromEntries(
-      declared.map(({ id, agent }) => [
-        id,
-        composeDeclaredServerPack(id, agent, UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ, servedLanguageAdmission(id)),
-      ]),
+      declared.map(({ id, agent }) => {
+        const inventoryCheck = servedLanguageInventoryCheck(id);
+        return [
+          id,
+          composeDeclaredServerPack(
+            id,
+            agent,
+            UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ,
+            AGENT_ANSWER_CONTRACT,
+            servedLanguageAdmission(id),
+            agent.card === undefined ? undefined : composeDeclaredCard(agent.card),
+            inventoryCheck === null ? undefined : composeDeclaredInventoryCheck(inventoryCheck),
+          ),
+        ];
+      }),
     );
     const clientPacks = clientPacksOf(declared);
     served = Object.freeze({
@@ -125,8 +161,7 @@ function servedServerPacks(): ServedServerPacks {
  * The engines each listed requirement holds on, over the installed catalog: `AGENT_REQUIREMENT_ENGINES`, each list as it
  * is, with each served provider package engine that has a dialect (`packageServerDialect`, one whose register row grants
  * the SQL language) appended, in catalog order, to the SQL requirements its dialect supplies: `sql-catalog` where it
- * composes a catalog read, and `sql-composers` where it composes an estimating plan too, as the client dialects answer a
- * bundled engine's (`enginesSupporting`). Where no served package engine has a dialect it is `AGENT_REQUIREMENT_ENGINES`
+ * composes a catalog read, and `sql-composers` where it composes an estimating plan too. Where no served package engine has a dialect it is `AGENT_REQUIREMENT_ENGINES`
  * itself, by reference. No function of a package is called to decide it.
  */
 function servedRequirementEngines(): AgentAvailabilityTables["requirementEngines"] {
@@ -158,6 +193,25 @@ export function languageServerPack(language: AgentStatementLanguageId): AgentLan
   const pack = Object.hasOwn(packs, language) ? packs[language] : undefined;
   if (pack === undefined) throw new Error(`no server adapter for ${language}`);
   return pack;
+}
+
+/**
+ * The server facet one run reads: the family its persisted `language` names (`statementFamilyOf`), with the planning
+ * the overlay of engine `id` states as data (`packageServerFacet`) where the engine's granted language is that family,
+ * so a re-typed connection reads the family pack. Every engine is a provider package's, so no other overlay exists. An
+ * unknown language is `languageServerPack`'s named error.
+ *
+ * @throws {UnknownProviderError | ProviderUnavailableError} For an id the server's engine catalog serves no record of.
+ * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
+ * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
+ *   server's engine catalog.
+ */
+export function runServerPack(language: AgentStatementLanguageId | undefined, id: string): AgentLanguageServerPack {
+  const engine = servedEngineRecord(id);
+  const family = statementFamilyOf(language);
+  const base = languageServerPack(family);
+  if (grantedAgentStatementLanguage(engine, servedClientPacks()) !== family) return base;
+  return packageServerFacet(engine, base);
 }
 
 /**
@@ -225,12 +279,11 @@ export function serverLanguageClientPack(language: AgentStatementLanguageId): Ag
 export const REFERENCE_STATEMENT_DEFINITIONS = SQL_STATEMENT_DEFINITIONS;
 
 /**
- * The default family's `recommend_change` definition and the statement card it offers. `AGENT_TOOL_DEFINITIONS` holds
- * the definition, and `recommendChangeTool` reads a call with the card wherever the offered definition is this one:
- * every workflow whose family's `toolOverrides` leave `recommend_change` alone.
+ * The default family's `recommend_change` definition, carrying the statement card. `AGENT_TOOL_DEFINITIONS` holds it,
+ * and `recommendChangeTool` reads a call with its card wherever it is the offered definition: every workflow whose
+ * family's `toolOverrides` leave `recommend_change` alone.
  */
 export const REFERENCE_RECOMMEND_CHANGE = SQL_RECOMMEND_CHANGE;
-export const REFERENCE_RECOMMENDATION_CARD = SQL_SERVER_PACK.recommendationCard;
 
 /**
  * Every pack's base definitions, the tools only one language offers. Global by tool name, because
@@ -279,36 +332,3 @@ export const LANGUAGE_SHORTFALL_NOTICES = mergeDisjointMembers(
   "shortfallNotices",
   "LANGUAGE_SHORTFALL_NOTICES",
 );
-
-/**
- * The usage bar of the one module language whose server facet supplies it, its notice and its trigger, which
- * `tests/unit/lib/agent/languages.test.ts` holds: read over the module languages' server facets, so the run loop names
- * no language for it.
- *
- * @throws {Error} Naming the languages, where no module language or more than one supplies the notice; naming the
- *   language, where the one that supplies the notice supplies no trigger.
- */
-function moduleUsageBar(): { readonly notice: string; readonly tool: EvidenceToolName } {
-  const packs: Readonly<Record<string, AgentLanguageServerPack>> = MODULE_SERVER_PACKS;
-  const supplying = Object.entries(packs).flatMap(([language, pack]) =>
-    pack.usageBarNotice === undefined ? [] : [{ language, notice: pack.usageBarNotice, tool: pack.usageBarTool }],
-  );
-  const [bar, ...more] = supplying;
-  if (bar === undefined || more.length > 0) {
-    const named = supplying.length === 0 ? "none" : supplying.map(({ language }) => language).join(" and ");
-    throw new Error(`exactly one module language supplies the usage bar, and ${named} does`);
-  }
-  if (bar.tool === undefined) throw new Error(`${bar.language} supplies the usage bar's notice and no trigger for it`);
-  return { notice: bar.notice, tool: bar.tool };
-}
-
-const MODULE_USAGE_BAR = moduleUsageBar();
-
-/** What a run is told the moment it holds a usage reading, from the one pack that supplies it. */
-export const LANGUAGE_USAGE_BAR_NOTICE: string = MODULE_USAGE_BAR.notice;
-
-/**
- * The bar's trigger: the evidence tool whose reading, once it lands as that tool's event, makes the bar due. Supplied
- * by the pack that supplies the notice, so the run loop names no tool of its own for it.
- */
-export const LANGUAGE_USAGE_BAR_TOOL: EvidenceToolName = MODULE_USAGE_BAR.tool;

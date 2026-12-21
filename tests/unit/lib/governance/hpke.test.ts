@@ -72,7 +72,7 @@ const codeOf = (run: () => unknown): string => {
   throw new Error("expected the call to throw");
 };
 
-describe("HPKE base mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM", () => {
+describe("control 3.23: HPKE base mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM", () => {
   test("the fixture is the CFRG suite of lsb1, with its source URL and the upstream file's SHA-256", () => {
     expect(FIXTURE.header.source).toBe(
       "https://raw.githubusercontent.com/cfrg/draft-irtf-cfrg-hpke/master/test-vectors.json",

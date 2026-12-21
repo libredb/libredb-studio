@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { bundledPackage } from "../scripts/bundled-set.mjs";
 import { expect, test } from "@playwright/test";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
 import { openConnectionDialog } from "./helpers/connection-dialog";
@@ -21,9 +21,7 @@ interface CredentialWarning {
   readonly kind: string;
   readonly message: string;
 }
-const manifest = JSON.parse(
-  readFileSync(path.join(process.cwd(), "packages/provider-qdrant/libredb-provider.json"), "utf8"),
-) as {
+const manifest = JSON.parse(readFileSync(bundledPackage(process.cwd(), "provider-qdrant").manifestFile, "utf8")) as {
   readonly engines: readonly { readonly connection: { readonly credentialWarnings: readonly CredentialWarning[] } }[];
 };
 const jwt = manifest.engines[0]?.connection.credentialWarnings.find((entry) => entry.kind === "jwt");

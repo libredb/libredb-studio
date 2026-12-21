@@ -10,6 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { CONTROL_KINDS, NOT_GOVERNABLE_REASONS } from "@/lib/governance/engine-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
@@ -28,6 +29,7 @@ interface Manifest {
   readiness: { examples: { status: string }[] };
   definitionAllowlist: { path: string }[];
   plaintext: { keys: string[] };
+  engines: Record<string, unknown>[];
 }
 const MANIFEST = JSON.parse(read("tests/fixtures/governance/contract-v1.json")) as Manifest;
 
@@ -65,6 +67,82 @@ describe("docs/GOVERNANCE.md", () => {
       ...MANIFEST.plaintext.keys.filter((key) => !named(key)),
     ];
     expect(missing).toEqual([]);
+  });
+
+  test("it describes the engine catalog: every member of an entry and of a key, every control kind and every reason an engine is not governable", () => {
+    expect(DOC).toContain("- [Engine catalog](#engine-catalog)");
+    expect(DOC).toContain("\n## Engine catalog\n");
+    const definitionKey = (MANIFEST.engines.find((engine) => engine.governable === true)?.definition ?? []) as Record<
+      string,
+      unknown
+    >[];
+    const members = [
+      "engines",
+      ...Object.keys(MANIFEST.engines[0]),
+      ...Object.keys(definitionKey[0] ?? {}),
+      "key",
+      "kind",
+      "label",
+      "choices",
+      "default",
+      "shownWhen",
+    ];
+    const missing = [
+      ...members.filter((member) => !named(member)),
+      ...CONTROL_KINDS.filter((kind) => !named(kind)),
+      ...NOT_GOVERNABLE_REASONS.filter((reason) => !named(reason)),
+    ];
+    expect(missing).toEqual([]);
+    // Non-vacuity: eight entry members, three of a definition key.
+    expect(Object.keys(MANIFEST.engines[0])).toHaveLength(8);
+    expect(Object.keys(definitionKey[0] ?? {})).toEqual(["path", "domain", "control"]);
+  });
+
+  test("it describes every member and value of a key's rules the manifest publishes, and says a seed check is never published", () => {
+    const names = new Set<string>();
+    const collect = (value: unknown, key?: string): void => {
+      if (Array.isArray(value)) for (const item of value) collect(item);
+      else if (typeof value === "object" && value !== null) {
+        for (const [member, inner] of Object.entries(value)) {
+          names.add(member);
+          collect(inner, member);
+        }
+      } else if (key === "required" || key === "form") names.add(String(value));
+    };
+    for (const engine of MANIFEST.engines) {
+      for (const key of [...(engine.definition as object[]), ...(engine.credentials as object[])]) {
+        if ("rules" in key) {
+          names.add("rules");
+          collect(key.rules);
+        }
+      }
+    }
+    // Non-vacuity: every member and value a rule takes appears in the bundled engines' rules.
+    expect([...names].sort()).toEqual(
+      [
+        "rules",
+        "required",
+        "nonEmpty",
+        "nonBlank",
+        "format",
+        "pattern",
+        "flags",
+        "length",
+        "min",
+        "max",
+        "host",
+        "form",
+        "bare",
+        "endpoint",
+        "reading",
+        "schemes",
+        "scheme",
+        "defaultPort",
+        "forms",
+      ].sort(),
+    );
+    expect([...names].filter((name) => !named(name))).toEqual([]);
+    expect(DOC).toContain("seed check");
   });
 
   test("it speaks of a governance source and a control plane", () => {

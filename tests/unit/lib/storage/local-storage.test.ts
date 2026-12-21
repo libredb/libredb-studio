@@ -29,6 +29,7 @@ import {
 } from "@/lib/storage/local-storage";
 import { STORAGE_COLLECTIONS } from "@/lib/storage/types";
 import { heldWorkspaceOwner, holdWorkspaceOwner } from "@/lib/config/base-path";
+import { SINGLE_ENGINE_TYPES, singleEngineConnection } from "../../../helpers/single-engine-fields";
 
 describe("local-storage: getKey", () => {
   test("maps known collection names to libredb_ prefix keys", () => {
@@ -384,5 +385,20 @@ describe("local-storage: claimAccountWorkspace", () => {
 
     expect(localStorage.getItem(getKey("history"))).toBeNull();
     expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("user@libredb.org");
+  });
+});
+
+// The eleven connection field names one engine states (#3309): the browser's copy holds each connection as the dialog
+// saved it, each field under its own top-level member, whichever classifies it, so a cached connection reads back as
+// written.
+describe("local-storage: a cached connection of each engine that states a field alone", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  test("reads back deep-equal, each field the engine states alone under its own member", () => {
+    const connections = SINGLE_ENGINE_TYPES.map((type) => singleEngineConnection(type));
+    expect(writeJSON("connections", connections)).toBe(true);
+    expect(readJSON("connections")).toEqual(connections);
   });
 });

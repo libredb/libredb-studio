@@ -241,16 +241,6 @@ function fingerprintOf(hostKey: Buffer): string {
   return `SHA256:${digest.replace(/=+$/, "")}`;
 }
 
-/**
- * Forget the remembered host key for a bastion, so the next contact is a first contact.
- *
- * The remedy for a key that legitimately changed (a rebuilt bastion). Deliberately NOT an
- * "accept the new key?" prompt: whether to offer that, and where, is a separate decision.
- */
-export function clearSSHHostKeyPin(host: string, port?: number): void {
-  hostKeyPins.delete(pinAddress(host, port));
-}
-
 export interface CreateSSHTunnelOptions {
   /**
    * Whether the tunnel joins the by-connection-id pool every other provider for that
@@ -354,12 +344,12 @@ export async function createSSHTunnel(
           connectionId,
         });
       }
-      cleanup();
+      void cleanup();
     };
 
     // ssh2 (1.17.0) dials the bastion with Nagle left on, so under Node every small request
     // through the tunnel waited out the peer's delayed ACK: measured through POST /api/db/query
-    // against PostgreSQL behind OpenSSH, SELECT 1 took a median 46 ms tunnelled and 3 ms direct.
+    // against a database behind OpenSSH, SELECT 1 took a median 46 ms tunnelled and 3 ms direct.
     // Bun was unaffected. 'connect' is ssh2's own event for the socket being up.
     sshClient.on("connect", () => {
       sshClient.setNoDelay(true);
@@ -411,7 +401,7 @@ export async function createSSHTunnel(
 
       // Attach error handler before listen to catch bind/listen errors
       localServer.on("error", (err) => {
-        cleanup();
+        void cleanup();
         reject(new Error(`SSH tunnel local server error: ${err.message}`));
       });
 

@@ -45,7 +45,7 @@ describe("data-dir getDataDir()", () => {
   });
 });
 
-describe("data-dir reserved storage paths", () => {
+describe("control 3.45: data-dir reserved storage paths", () => {
   let origStoragePath: string | undefined;
 
   // Each test sets STORAGE_SQLITE_PATH before its first check, so the location this process keeps is forgotten around
@@ -198,7 +198,7 @@ describe("data-dir reserved storage paths", () => {
   });
 });
 
-describe("data-dir foldPathKey()", () => {
+describe("control 3.45: data-dir foldPathKey()", () => {
   test("folds letter case and Unicode normalization to one key", () => {
     expect(foldPathKey("/Data/LibreDB-Storage.DB")).toBe(foldPathKey("/data/libredb-storage.db"));
     expect(foldPathKey("/data/d\u00fcsseldorf")).toBe(foldPathKey("/DATA/Du\u0308sseldorf"));
@@ -218,7 +218,7 @@ describe("data-dir foldPathKey()", () => {
  * working directory when the location is first read, and the directory that holds it. The reserved set is derived from
  * it, so a later setting or working directory moves neither.
  */
-describe("Studio's storage location is taken once per process (FND-2 slice 3)", () => {
+describe("control 3.45: Studio's storage location is taken once per process (FND-2 slice 3)", () => {
   const originalPath = process.env.STORAGE_SQLITE_PATH;
   const originalDirectory = process.cwd();
   let info: ReturnType<typeof spyOn>;
@@ -320,7 +320,7 @@ describe("Studio's storage location is taken once per process (FND-2 slice 3)", 
  * answers EACCES to the real-path read of a file without read permission, where Linux needs only search permission on
  * its directories, so the read is replaced here for the named paths and the case runs the same on every OS.
  */
-describe("data-dir canonicalPath() on a path whose last component the process cannot read", () => {
+describe("control 3.45: data-dir canonicalPath() on a path whose last component the process cannot read", () => {
   const originalPath = process.env.STORAGE_SQLITE_PATH;
   const realpath = fs.realpathSync;
   let scratch: string;
@@ -413,7 +413,7 @@ describe("data-dir canonicalPath() on a path whose last component the process ca
  * read of every path under the chain's directory answers "no such file" here, so the walk follows each link itself and
  * the kernel's own link limit never decides; the chain's directory itself reads as before.
  */
-describe("data-dir canonicalPath() follows at most LINKS_FOLLOWED_LIMIT links", () => {
+describe("control 3.45: data-dir canonicalPath() follows at most LINKS_FOLLOWED_LIMIT links", () => {
   const originalPath = process.env.STORAGE_SQLITE_PATH;
   const realpath = fs.realpathSync;
   let scratch: string;

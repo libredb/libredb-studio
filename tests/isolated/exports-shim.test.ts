@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 // tests/runner/discover.ts, which carries the measurement) and the shim is
 // excluded from Sonar coverage — this test guards the npm entry point
 // functionally, not for lcov.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// oxlint-disable-next-line typescript/no-require-imports
 const studioExports = require("../../src/exports/index.js");
 
 describe("exports/index.js CJS shim", () => {

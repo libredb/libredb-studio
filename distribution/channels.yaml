@@ -2,10 +2,9 @@
 #
 # One entry per place users can obtain LibreDB Studio. Human-maintained:
 # scripts/distribution-check.mjs READS this file and reports drift against
-# package.json - it never writes version numbers into it. Schema, tier and
-# SLA definitions, and maintenance rules (including when to update
-# last_bump_pr) live in docs/DISTRIBUTION.md ("Channel inventory and drift
-# check").
+# package.json - it never writes version numbers into it. Tiers, pins,
+# probes and maintenance rules (including when to update last_bump_pr) live
+# in distribution/README.md ("Channel inventory and drift check").
 #
 # Field summary:
 #   id/name/status/tier       identity; status: live | pending | deprecated
@@ -16,12 +15,12 @@
 #                             package-manager | os-package | one-click-template |
 #                             paas-template | deploy-button | operator-catalog |
 #                             partner-catalog | curated-catalog | marketplace
-#   category                  business bucket for docs/CHANNELS.md:
+#   category                  business bucket for distribution/CHANNELS.md:
 #                             registries-releases | containers | kubernetes-operators |
 #                             package-managers | os-desktop | paas-catalogs |
 #                             deploy-recipes | cloud-marketplaces
 #   platforms                 REQUIRED, non-empty list. Rendered and counted in
-#                             this canonical order in docs/CHANNELS.md:
+#                             this canonical order in distribution/CHANNELS.md:
 #                             linux | macos | windows | container | kubernetes | cloud
 #   runtime                   REQUIRED. Who provides the Node.js the server runs
 #                             on, which is what decides whether raising
@@ -37,7 +36,7 @@
 #                             Not derivable from `kind`: deb/rpm are os-package
 #                             and bundle a private Node, npm is package-registry
 #                             and does not.
-#   short_name                optional; the display name docs/CHANNELS.md uses when
+#   short_name                optional; the display name distribution/CHANNELS.md uses when
 #                             `name` is too long to scan. Falls back to `name`.
 #   update.method             ci_publish | commit | upstream_pr | manual_ui
 #   update.sla                every_release | minor_plus | major_only | on_demand
@@ -71,7 +70,7 @@
 #   links                     tracking_issue / first_pr / last_bump_pr (nullable
 #                             until the first post-listing bump) / catalog /
 #                             upstream_repo / docs / get (user-facing "where do I
-#                             get it"; docs/CHANNELS.md resolves it as
+#                             get it"; distribution/CHANNELS.md resolves it as
 #                             get > catalog > upstream_repo, except a deprecated
 #                             channel renders no link at all, whatever these
 #                             fields hold)
@@ -229,7 +228,7 @@ channels:
       note: Confirms the release-CI tap push actually landed.
 
   - id: snap
-    name: Snap Store (stable channel, amd64+arm64)
+    name: Snap Store (stable and candidate channels, amd64+arm64)
     short_name: Snap Store
     status: live
     category: package-managers
@@ -254,7 +253,8 @@ channels:
       urls:
         info: https://api.snapcraft.io/v2/snaps/info/libredb-studio
       note: Reads the stable channel of each architecture separately, so one lagging build is drift rather
-        than a pass. Edge may legitimately differ from stable and is ignored.
+        than a pass. A release is published to stable and candidate, a release candidate to candidate
+        only, which this row does not read. Edge may legitimately differ from stable and is ignored.
 
   - id: linux-deb-rpm
     name: Linux .deb / .rpm packages (release assets)
@@ -424,7 +424,7 @@ channels:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/218
       first_pr: https://github.com/libredb/libredb-studio/pull/219
       get: https://github.com/libredb/libredb-studio/blob/main/fly.toml
-      docs: docs/FLY.md
+      docs: docs/DISTRIBUTION.md
     pin:
       strategy: local_file
       files:
@@ -534,7 +534,7 @@ channels:
       docs: deploy/caprover/README.md
     pin:
       strategy: remote_file
-      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v4/apps/libredb-studio.yml
+      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v5/apps/libredb-studio.yml
       extract: "defaultValue:\\s*[\"']?(\\d+\\.\\d+\\.\\d+)"
       note: The plain CapRover entry; caprover-autoconnect below is the second. A LibreDB-owned
         3rd-party repo served the app while this submission was in review and was retired once it
@@ -563,7 +563,7 @@ channels:
       docs: deploy/caprover/README.md
     pin:
       strategy: remote_file
-      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v4/apps/libredb-studio-autoconnect.yml
+      url: https://raw.githubusercontent.com/caprover/one-click-apps/master/public/v5/apps/libredb-studio-autoconnect.yml
       extract: "defaultValue:\\s*[\"']?(\\d+\\.\\d+\\.\\d+)"
       note: The opt-in second CapRover entry. It installs Studio with a discovery companion that reads
         the Docker socket and connects Studio to the databases CapRover runs, so the libredb-studio entry
@@ -614,7 +614,7 @@ channels:
     links:
       catalog: https://pethost.dev/templates/libredb-studio/
       upstream_repo: https://github.com/pethost-dev/templates
-      docs: README.md
+      docs: docs/DISTRIBUTION.md
     pin:
       strategy: remote_file
       url: https://raw.githubusercontent.com/pethost-dev/templates/main/libredb-studio/compose.yaml
@@ -890,8 +890,8 @@ channels:
         the copy at this repository's root is now the source and the local copy goes in the same
         upstream PR. There is no version to pin, by design, because the template names
         ghcr.io/libredb/libredb-studio:latest, which their guide allows for a tag we keep publishing,
-        so it needs no release-time bump. What can go stale instead is the copy, whose engine
-        numerals no test gates while the documents are parked (until M18b, owner 2026-12-04).
+        so it needs no release-time bump. What could go stale instead is the copy, which now names a
+        few engines and no count, so a new engine leaves it true.
 
   - id: operatorhub-community
     name: OperatorHub / OpenShift community operator catalogs
@@ -1071,7 +1071,7 @@ channels:
 
   - id: digitalocean
     name: DigitalOcean Marketplace
-    status: live
+    status: pending
     category: cloud-marketplaces
     platforms: [cloud]
     runtime: channel_supplied
@@ -1083,7 +1083,6 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/72
       first_pr: https://github.com/libredb/libredb-studio/pull/210
-      catalog: https://marketplace.digitalocean.com/apps/libredb-studio
       docs: deploy/digitalocean/README.md
     pin:
       strategy: remote_file
@@ -1093,6 +1092,8 @@ channels:
       extract: 'custom_data(?:\\)?"\s*:\s*\{\s*(?:\\)?"version(?:\\)?"\s*:\s*(?:\\)?"(\d+\.\d+\.\d+)(?:\\)?"'
       note: Measures the published Marketplace image, not the local Packer input. Builds and Vendor
         Portal submissions remain manual; each release summary carries the handoff checklist.
+        Pending since 2026-12-21, when the listing answered 404 and the Marketplace sitemap no longer
+        listed it; the pin stays so the channel goes back to live once DigitalOcean lists the app again.
 
   - id: gcp-marketplace
     name: Google Cloud Marketplace
@@ -1117,6 +1118,12 @@ channels:
       # live in a private Artifact Registry, so there is no public file to read a
       # version out of. It is checked by hand against the portal.
       strategy: none
+      note: Google requires a Terraform Kubernetes app's chart and image tags to share a
+        MAJOR.MINOR, which the repository's chart version and the application version do
+        not, so the published copy is packaged with a version of its own at submission
+        (`helm package --version <n> --app-version <n>`), leaving the repository's chart
+        untouched. The chart and the image are served from a private Artifact Registry
+        under the `libredb-public` project.
 
   - id: azure-marketplace
     name: Microsoft Azure Marketplace
@@ -1384,7 +1391,9 @@ channels:
         current - worker.sh resolves the releases API only when the URL has no "download" in it, so a
         direct asset URL freezes the listing at the version it names, which 47 of those 51 do (the
         Arduino IDE entry still points at 2.0.0-rc6). One consequence of the resolving form to keep
-        in mind - the worker takes the newest release carrying a matching AppImage asset, prereleases
-        included, so a prerelease with a desktop asset would become the listed download. Drafts
+        in mind - the worker (code/find-appimage.sh, read 2026-12-09) takes the newest release that is
+        neither a draft nor a prerelease and carries a matching AppImage asset, and a newer prerelease
+        wins only over a release more than 180 days older than it, so a release candidate becomes the
+        listed download only when it comes more than 180 days after the last release. Drafts
         cannot - their token has no read on this repository. Chart releases are skipped because they
         carry no AppImage, and linux-arm64 matches none of the asset patterns.

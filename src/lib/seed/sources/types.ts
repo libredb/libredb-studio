@@ -10,11 +10,7 @@ import type { SeedFileConnection, UnavailableSeedEntry } from "../types";
 
 /** The variable that turns a source on, which is also its name in the admin status. */
 export type OperatorSourceName =
-  | "SEED_CONFIG_PATH"
-  | "SEED_CONFIG_DIR"
-  | "SEED_CONFIG_INLINE"
-  | "SEED_CONFIG_BASE64"
-  | "SEED_CONNECTION";
+  "SEED_CONFIG_PATH" | "SEED_CONFIG_DIR" | "SEED_CONFIG_INLINE" | "SEED_CONFIG_BASE64" | "SEED_CONNECTION";
 
 export type OperatorSourceState = "ok" | "empty" | "missing" | "error";
 
@@ -31,8 +27,8 @@ export interface OperatorSource {
 
 export interface OperatorEntry {
   /**
-   * Validated, with its own file's `defaults` merged; ${ENV} not yet resolved. A bundled engine's connection or one of an
-   * engine an admitted provider package serves.
+   * Validated, with its own file's `defaults` merged; ${ENV} not yet resolved. A connection of an engine an admitted
+   * provider package serves.
    */
   connection: SeedFileConnection;
   /** true: no ${ENV} or ${vault:...} resolution and no plaintext warning. */
@@ -52,8 +48,7 @@ export interface OperatorUnavailableEntry {
 }
 
 export type SourceNote =
-  | { kind: "ignored-variable"; name: string }
-  | { kind: "ignored-parameter"; origin: string; name: string };
+  { kind: "ignored-variable"; name: string } | { kind: "ignored-parameter"; origin: string; name: string };
 
 /** A connection a source or the fill dropped without failing the list. Names only, never a value. */
 export interface OperatorSkip {
@@ -93,7 +88,7 @@ export interface OperatorSourceReport {
   state: OperatorSourceState;
   checkedAt: string;
   error: { code: OperatorSourceErrorCode; message: string } | null;
-  /** Each connection kept, with its type: a bundled type id or the id of an engine an admitted provider package serves. */
+  /** Each connection kept, with its type: the id of an engine an admitted provider package serves. */
   connected: { id: string; name: string; type: string }[];
   skipped: OperatorSkip[];
   notes: SourceNote[];

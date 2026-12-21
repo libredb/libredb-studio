@@ -46,17 +46,10 @@ const child = boundedChild({
       role: "config",
       label: "entry",
       labelPlural: "entries",
-      hasSource: true,
       sourceLanguage: "plaintext",
-      hasColumns: false,
       acceptsSourceEdits: true,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: null,
-      countIsListing: false,
       machineNames: null,
-      group: null,
     };
     // A session offering the object edit, whose apply never settles; no container level and one editable kind.
     const session = {
@@ -76,13 +69,10 @@ const child = boundedChild({
         containerPathShapes: "exact",
         containerNameSpelling: null,
         objectKinds: [entry],
-        rowActions: [],
         containersNameKinds: false,
-        tablesNeedContainer: false,
         tablesAreDerivedGroupings: false,
         agentWalkScope: null,
         schemaDiffScope: null,
-        maskedNameKinds: [],
       },
       edit: () => new Promise<never>(() => {}),
     };

@@ -19,14 +19,16 @@ import { namingPattern } from "../../../scripts/isolation-ratchet";
 import { buildLockModule } from "../../../scripts/build-lock-module.mjs";
 import { USAGE } from "../../../scripts/providers-lock";
 
+import { shippedEngineIds } from "../../helpers/shipped-engines";
+
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const scratch = scratchDirectory("libredb-build-lock-module-");
 
-/** The engine ids the isolation ratchet judges a core file by: one per committed engine declaration. */
-const ENGINE_IDS = fs
-  .readdirSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations"))
-  .filter((file) => file.endsWith(".json"))
-  .map((file) => file.slice(0, -".json".length));
+/**
+ * The engine ids a core file is judged by: every shipped engine's, a provider package's included. The committed engine
+ * declarations named them until LibreDB, the last, moved into its provider package (#3182), and none is committed since.
+ */
+const ENGINE_IDS = [...shippedEngineIds()];
 
 /** The engine ids `text` names by the isolation ratchet's naming rule. */
 function namedEngineIds(text: string): string[] {
@@ -54,10 +56,10 @@ function runNode(source: string): { status: number | null; out: string[]; err: s
 }
 
 describe("the lock command's module", () => {
-  test("the built lock module imports only node: built-ins, bundles acorn alone and names no engine id, and a planted import of the engine catalog is named", async () => {
+  test("the built lock module imports only node: built-ins, bundles acorn alone and names no engine id, and a planted module naming one is named", async () => {
     const text = fs.readFileSync(built.outfile, "utf8");
     const { specifiers, computed } = moduleSpecifiers(text, "providers-lock.mjs");
-    expect(computed).toBe(0);
+    expect(computed).toEqual([]);
     expect([...new Set(specifiers)].sort()).toEqual(["node:crypto", "node:fs", "node:path"]);
     expect(built.imports).toEqual(["node:crypto", "node:fs", "node:path"]);
     const packages = built.inputs.filter((input) => input.includes("node_modules"));
@@ -68,21 +70,23 @@ describe("the lock command's module", () => {
     expect(ENGINE_IDS.length).toBeGreaterThan(0);
     expect(namedEngineIds(text)).toEqual([]);
 
-    // Control: the same build of the type-id module, which imports the engine catalog, names engine ids.
+    // Control: the same build of a planted module that names a shipped engine's id names it. The type-id module, which
+    // imports the engine catalog, was the control until LibreDB, the last bundled engine, moved into its provider package
+    // (#3182): the generated catalog names no engine since.
     const control = await buildLockModule({
       root: REPOSITORY_ROOT,
-      outfile: path.join(scratch, "control", "type-id.mjs"),
-      entry: `export * from ${JSON.stringify(path.join(REPOSITORY_ROOT, "src", "lib", "db", "type-id.ts"))};\n`,
+      outfile: path.join(scratch, "control", "planted.mjs"),
+      entry: `export const planted = ${JSON.stringify(ENGINE_IDS[0])};\n`,
     });
     expect(namedEngineIds(fs.readFileSync(control.outfile, "utf8")).length).toBeGreaterThan(0);
   });
 
   test("the lock module bundles the grant row schema and reader and never the committed register", () => {
-    const register = built.inputs.filter((input) => input.startsWith("packages/grant-register/"));
-    expect(register).toContain("packages/grant-register/src/parse.ts");
-    expect(register).toContain("packages/grant-register/src/register.schema.json");
-    expect(register).not.toContain("packages/grant-register/src/register.json");
-    expect(register).not.toContain("packages/grant-register/src/index.ts");
+    const register = built.inputs.filter((input) => input.startsWith("src/lib/grant-register/"));
+    expect(register).toContain("src/lib/grant-register/parse.ts");
+    expect(register).toContain("src/lib/grant-register/register.schema.json");
+    expect(register).not.toContain("src/lib/grant-register/register.json");
+    expect(register).not.toContain("src/lib/grant-register/index.ts");
   });
 
   test("the built lock module begins with acorn's license text as the installed package states it", () => {
@@ -194,7 +198,7 @@ describe("the lock command's module", () => {
     expect(fs.readFileSync(lockFile).equals(nodeBytes)).toBe(true);
   });
 
-  test("the built module refuses a package by the C-114 rule under Node.js", () => {
+  test("the built module refuses a package that names a runtime load under Node.js", () => {
     const providers = path.join(scratch, "refused-providers");
     writeArtifact(providers, { name: "acme-probe", version: "1.0.0", engines: ["acmeprobe"] });
     writeArtifact(providers, {
@@ -229,14 +233,18 @@ describe("the lock command's module", () => {
     expect(fs.existsSync(lockFile)).toBe(false);
   });
 
-  test("build:lib writes the lock module after tsup and the theme copy", () => {
+  test("build:lib writes the lock module after tsup, the declarations and the theme copy, then the installer's two modules", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
-    // The library's stage step runs before tsup, and its place step last (scripts/library-providers.ts).
+    // The library's stage step runs before tsup, and its place step last (scripts/library-providers.ts). The installer
+    // runs its child admission from beside itself, so the package carries both (scripts/build-install-module.mjs).
     expect(manifest.scripts["build:lib"].split(" && ")).toEqual([
       "bun scripts/library-providers.ts stage",
       "tsup",
+      "bun scripts/build-lib-declarations.ts",
       "node scripts/copy-theme.mjs",
       "node scripts/build-lock-module.mjs",
+      "node scripts/build-admit-module.mjs",
+      "node scripts/build-install-module.mjs",
       "bun scripts/library-providers.ts place",
     ]);
   });

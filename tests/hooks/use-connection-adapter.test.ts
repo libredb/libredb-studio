@@ -3,8 +3,8 @@ import "../setup-dom";
 import { describe, test, expect, mock } from "bun:test";
 import { DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import { act } from "@testing-library/react";
-import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { PLANTED_REFUSAL_CODE, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
@@ -18,10 +18,12 @@ import type {
   ObjectDetail,
   ObjectRequestInput,
   ProviderCapabilities,
+  SqlWritingAnswer,
+  SqlWritingInput,
 } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 
 // ── Test Data ───────────────────────────────────────────────────────────────
 
@@ -526,10 +528,14 @@ describe("useConnectionAdapter", () => {
 
   describe("provider metadata", () => {
     // A planted engine with a dialect of its own, its name generated at run time, served in the catalog each case renders
-    // in: the host declares the five members below for it.
+    // in beside the published catalog's engines (the other connection's PostgreSQL among them): the host declares the
+    // five members below for it.
     const planted = plantedEditorEngine();
     const plantedType = planted.engine.id as WorkspaceConnection["type"];
-    const catalog = { catalog: planted.catalog };
+    const published = defaultClientCatalog();
+    const catalog = {
+      catalog: { engines: [...published.engines, planted.engine], unavailable: published.unavailable },
+    };
     const plantedCapabilities = {
       queryLanguage: "json",
       queryDialect: planted.capabilities.queryDialect,
@@ -617,7 +623,7 @@ describe("useConnectionAdapter", () => {
   // ── The no-scan escape hatch, embedded (#765) ──────────────────────────────
   //
   // The two shells render different chrome and a change verified in one is not verified
-  // in the other (CLAUDE.md), so the deferral is asserted here on its own terms: this hook
+  // in the other (AGENTS.md), so the deferral is asserted here on its own terms: this hook
   // is the embedded shell's whole connection layer, and the host is the only party that
   // can declare the flag.
   describe("deferring the object scan", () => {
@@ -738,7 +744,7 @@ describe("useConnectionAdapter", () => {
 // This shell has NO object routes: it holds no credentials and calls back into its host for
 // every reading, so unlike the standalone app it cannot fetch an inventory and tag anything
 // itself. What it can do is stop flattening what the host already knows, which is what
-// `onSchemaFetch` returning `DetailedObject[]` buys. CLAUDE.md is explicit that the two
+// `onSchemaFetch` returning `DetailedObject[]` buys. AGENTS.md is explicit that the two
 // shells are different chrome and that a change verified in one is not verified in the
 // other, so the same property is asserted here rather than inferred from the other hook.
 describe("useConnectionAdapter and the object model", () => {
@@ -838,7 +844,7 @@ describe("useConnectionAdapter and a host connection whose type names no provide
       ({ connections }) => useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
       {
         initialProps: { connections: [G, S, P1] },
-        catalog: plantedClientCatalog(["acmebrowse"], ["acmegone"]).client,
+        catalog: publishedPlantedClientCatalog(["acmebrowse"], ["acmegone"]).client,
       },
     );
     expect(result.current.activeConnection?.id).toBe("s");
@@ -1412,6 +1418,15 @@ describe("useConnectionAdapter and the object request seam", () => {
     return renderHook(() => useConnectionAdapter({ connections, onSchemaFetch: async () => [], onObjectsFetch }));
   }
 
+  /** `input` as a tree click's or Generate Query's input; a row action's is a defect of the case that reads it so. */
+  function requestInput(
+    input: ObjectRequestInput | undefined,
+  ): Extract<ObjectRequestInput, { form: "table" | "select" | "count" }> {
+    if (input === undefined || input.form === "rowAction" || input.form === "insert")
+      throw new Error("the host was asked no request of a column form");
+    return input;
+  }
+
   /** What the seam answered for a `select` request of `["app", "orders"]`, or the error it rejected with. */
   async function outcome(host: WorkspaceObjectReader): Promise<{ text?: string; error?: unknown }> {
     const { result } = adapterFor(host);
@@ -1420,7 +1435,7 @@ describe("useConnectionAdapter and the object request seam", () => {
     try {
       // A row of the tree's own, holding more members than a request reads.
       const row: ColumnSchema = { name: "id", type: "text", nullable: false, isPrimary: true };
-      const columns: ObjectRequestInput["columns"] = [row];
+      const columns: Extract<ObjectRequestInput, { form: "table" | "select" | "count" }>["columns"] = [row];
       return {
         text: await writer(result.current.connections[0], { form: "select", path: ["app", "orders"], columns }),
       };
@@ -1445,10 +1460,11 @@ describe("useConnectionAdapter and the object request seam", () => {
     expect(asked.connectionId).toBe("host-conn-1");
     // Each column reaches the host as its name and type alone, whatever else the shell's row held.
     expect(asked.input).toEqual({ form: "select", path: ["app", "orders"], columns: [{ name: "id", type: "text" }] });
-    expect(Object.keys(asked.input.columns[0] ?? {})).toEqual(["name", "type"]);
+    const { columns } = requestInput(asked.input);
+    expect(Object.keys(columns[0] ?? {})).toEqual(["name", "type"]);
     expect(Object.isFrozen(asked.input)).toBe(true);
     expect(Object.isFrozen(asked.input.path)).toBe(true);
-    expect([asked.input.columns, ...asked.input.columns].every((value) => Object.isFrozen(value))).toBe(true);
+    expect([columns, ...columns].every((value) => Object.isFrozen(value))).toBe(true);
     expect(asked.receiver).toBe(host);
   });
 
@@ -1482,14 +1498,33 @@ describe("useConnectionAdapter and the object request seam", () => {
     await writer(connection, { form: "table", path: ["0", "app/"], columns: [], readRanges });
     await writer(connection, { form: "select", path: ["0", "app/"], columns: [], readRanges: [] });
     await writer(connection, { form: "table", path: ["0", "app/"], columns: [] });
-    expect(host.asked.map(({ input }) => input.readRanges)).toEqual([readRanges, [], undefined]);
-    const [stated] = host.asked;
-    expect(stated?.input.readRanges).not.toBe(readRanges);
-    expect(
-      [stated?.input.readRanges, ...(stated?.input.readRanges ?? [])].every((value) => Object.isFrozen(value)),
-    ).toBe(true);
-    expect(stated?.input.readRanges?.[0]).not.toBe(readRanges[0]);
+    expect(host.asked.map(({ input }) => requestInput(input).readRanges)).toEqual([readRanges, [], undefined]);
+    const stated = requestInput(host.asked[0]?.input);
+    expect(stated.readRanges).not.toBe(readRanges);
+    expect([stated.readRanges, ...(stated.readRanges ?? [])].every((value) => Object.isFrozen(value))).toBe(true);
+    expect(stated.readRanges?.[0]).not.toBe(readRanges[0]);
     expect(Object.hasOwn(host.asked[2]?.input ?? {}, "readRanges")).toBe(false);
+  });
+
+  test("a row action's input reaches the host as a frozen copy of its form, path, action and kind alone", async () => {
+    const text = `inspect ${crypto.randomUUID()}`;
+    const host = new HostWritingRequests(async () => text);
+    const { result } = adapterFor(host);
+    const writer = result.current.requestWriter;
+    if (writer === undefined) throw new Error("the host declared a request writer and the seam holds none");
+    const path = ["app", "gear"];
+    // An input carrying a member of the other form too, as a caller outside the type could: it is not handed on.
+    const input = { form: "rowAction", path, action: "inspect", kind: "widgets", columns: [] } as ObjectRequestInput;
+
+    expect(await writer(result.current.connections[0], input)).toBe(text);
+    expect(host.asked).toHaveLength(1);
+    const [asked] = host.asked;
+    expect(asked?.connectionId).toBe("host-conn-1");
+    expect(asked?.input).toEqual({ form: "rowAction", path, action: "inspect", kind: "widgets" });
+    expect(Object.keys(asked?.input ?? {})).toEqual(["form", "path", "action", "kind"]);
+    expect(asked?.input.path).not.toBe(path);
+    expect([asked?.input, asked?.input.path].every((value) => Object.isFrozen(value))).toBe(true);
+    expect(asked?.receiver).toBe(host);
   });
 
   test("a rejection with an Error keeps its sentence, and any other rejection is the seam's own sentence", async () => {
@@ -1526,6 +1561,108 @@ describe("useConnectionAdapter and the object request seam", () => {
     ];
     for (const answer of answers) {
       const { error } = await outcome(new HostWritingRequests(async () => answer));
+      expect({ answer, message: (error as Error | undefined)?.message }).toEqual({ answer, message: UNREADABLE });
+    }
+  });
+});
+
+describe("useConnectionAdapter and the SQL writing seam", () => {
+  /**
+   * A host as a CLASS whose `writeEngineSql` reaches its answer through `this`, so a seam that called it with no
+   * receiver gets a TypeError rather than the SQL.
+   */
+  class HostWritingSql implements WorkspaceObjectReader {
+    public readonly asked: { connectionId: string; input: SqlWritingInput; receiver: unknown }[] = [];
+    constructor(private readonly answer: () => Promise<unknown>) {}
+    async listContainers(): Promise<readonly Container[]> {
+      return [];
+    }
+    async countObjects(): Promise<Record<string, KindCount>> {
+      return {};
+    }
+    async listObjects(): Promise<readonly DatabaseObject[]> {
+      return [];
+    }
+    writeEngineSql(connectionId: string, input: SqlWritingInput): Promise<SqlWritingAnswer> {
+      this.asked.push({ connectionId, input, receiver: this });
+      return this.answer() as Promise<SqlWritingAnswer>;
+    }
+  }
+
+  const EXPORT_INPUT: SqlWritingInput = {
+    form: "export",
+    format: "sql-insert",
+    fields: ["id"],
+    rows: [{ id: 1 }],
+    firstRow: 0,
+    tabName: "orders",
+  };
+  const BOUND_EDIT_INPUT: SqlWritingInput = { form: "bound-edit", edits: [{ text: "x", declaredType: null }] };
+  const UNREADABLE = "This host answered no SQL this workspace can read.";
+  const WITHOUT_SENTENCE = "This host's SQL writer failed without a sentence.";
+
+  function writerOf(onObjectsFetch: WorkspaceObjectReader) {
+    const connections = [makeWorkspaceConnection({ id: "host-conn-1" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch: async () => [], onObjectsFetch }),
+    );
+    const writer = result.current.sqlWriter;
+    if (writer === undefined) throw new Error("the host declared an SQL writer and the seam holds none");
+    return (input: SqlWritingInput) => writer(result.current.connections[0], input);
+  }
+
+  /** What the seam answered for `input`, or the error it rejected with. */
+  async function outcome(
+    host: WorkspaceObjectReader,
+    input: SqlWritingInput,
+  ): Promise<{ answer?: unknown; error?: unknown }> {
+    try {
+      return { answer: await writerOf(host)(input) };
+    } catch (error) {
+      return { error };
+    }
+  }
+
+  test("a host that declares no SQL writer gives the seam none", () => {
+    const connections = [makeWorkspaceConnection({ id: "host-conn-1" })];
+    const { result } = renderHook(() =>
+      useConnectionAdapter({ connections, onSchemaFetch: async () => [], onObjectsFetch: noObjectReads }),
+    );
+    expect(result.current.sqlWriter).toBeUndefined();
+  });
+
+  test("an input reaches the host's method, bound, with the connection id, and a text answer is read as the text", async () => {
+    const text = `INSERT ${crypto.randomUUID()}`;
+    const host = new HostWritingSql(async () => ({ text, extra: "dropped" }));
+    expect(await outcome(host, EXPORT_INPUT)).toEqual({ answer: { text } });
+    expect(host.asked).toEqual([{ connectionId: "host-conn-1", input: EXPORT_INPUT, receiver: host }]);
+  });
+
+  test("a values and binds answer is read as frozen copies of its two lists", async () => {
+    const values = [`ACME(?) ${crypto.randomUUID()}`];
+    const binds = [crypto.randomUUID()];
+    const { answer } = await outcome(new HostWritingSql(async () => ({ values, binds })), BOUND_EDIT_INPUT);
+    expect(answer).toEqual({ values, binds });
+    const read = answer as { values: readonly string[]; binds: readonly string[] };
+    expect(read.values).not.toBe(values);
+    expect([read, read.values, read.binds].every((value) => Object.isFrozen(value))).toBe(true);
+  });
+
+  test("a rejection with an Error keeps its sentence, and any other rejection is the seam's own sentence", async () => {
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const withError = await outcome(new HostWritingSql(() => Promise.reject(new Error(sentence))), EXPORT_INPUT);
+    expect((withError.error as Error).message).toBe(sentence);
+    for (const reason of ["a string", { sentence }, new Error("")]) {
+      const { error } = await outcome(new HostWritingSql(() => Promise.reject(reason)), EXPORT_INPUT);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(WITHOUT_SENTENCE);
+    }
+  });
+
+  test("an answer that is neither a text nor values and binds of texts is refused in the seam's own sentence", async () => {
+    const answers: unknown[] = [42, null, "INSERT", {}, { text: 7 }, { values: ["v"] }, { values: ["v"], binds: [1] }];
+    for (const answer of answers) {
+      const { error } = await outcome(new HostWritingSql(async () => answer), EXPORT_INPUT);
       expect({ answer, message: (error as Error | undefined)?.message }).toEqual({ answer, message: UNREADABLE });
     }
   });

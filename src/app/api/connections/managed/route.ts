@@ -104,7 +104,7 @@ export async function GET() {
 
     // A managed connection is opened by id (`buildConnectionPayload` sends `seed:<id>`), so the
     // browser needs none of its credentials: every field the storage layer classifies as secret
-    // stays here, the API key pair and the TLS client key as well as the password. An editable
+    // stays here, the TLS client key as well as the password. An editable
     // one is copied into the browser to be edited, so it keeps them. Every governed connection is
     // managed, so it never leaves with a credential.
     // A bearer session is a native client (src/lib/oidc-bearer.ts), which edits no connection and holds no database

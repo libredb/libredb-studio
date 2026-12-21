@@ -1,15 +1,15 @@
-# Two-Factor Authentication (TOTP) — LibreDB Studio
+# Two-Factor Authentication (TOTP) in LibreDB Studio
 
 LibreDB Studio can require a time-based one-time password (TOTP) after the password on the **local**
 auth provider. It is opt-in per account, configured entirely through environment variables, and
-verified against RFC 6238 — so any standard authenticator app works: Google Authenticator, Authy,
+verified against RFC 6238 - so any standard authenticator app works: Google Authenticator, Authy,
 1Password, Bitwarden, Aegis, KeePassXC, and the rest.
 
 > **Using SSO instead?** For most teams that is the better answer: under
 > `NEXT_PUBLIC_AUTH_PROVIDER=oidc` the login page shows no password form, and your identity
-> provider already enforces MFA, passkeys, device trust and conditional access — Studio consumes
-> the result. See [`docs/OIDC.md`](OIDC.md). Note that switching to OIDC does not *disable*
-> `POST /api/auth/login`; see [Running both](#running-both) below.
+> provider already enforces MFA, passkeys, device trust and conditional access - Studio consumes
+> the result. See [`docs/OIDC.md`](OIDC.md). Password sign-in is off in that mode; see
+> [With OIDC](#with-oidc) below.
 
 ---
 
@@ -17,7 +17,7 @@ verified against RFC 6238 — so any standard authenticator app works: Google Au
 
 - [Quick Start](#quick-start)
 - [Configuration Reference](#configuration-reference)
-  - [Running both](#running-both)
+  - [With OIDC](#with-oidc)
 - [Deploying with Docker](#deploying-with-docker)
 - [Deploying with Helm](#deploying-with-helm)
 - [How it works](#how-it-works)
@@ -31,7 +31,7 @@ verified against RFC 6238 — so any standard authenticator app works: Google Au
 
 ### 1. Generate a secret
 
-A TOTP secret is base32 (RFC 4648: the letters `A`–`Z` and the digits `2`–`7`). 160 bits is what
+A TOTP secret is base32 (RFC 4648: the letters `A` to `Z` and the digits `2` to `7`). 160 bits is what
 RFC 4226 recommends:
 
 ```bash
@@ -45,7 +45,7 @@ one invites being copied and left in place, and a second factor whose secret is 
 than none: every screen still says the account is protected while anyone can generate its codes.
 
 `base32` comes with GNU coreutils. On a machine without it, any authenticator app can generate a
-secret for you — create a manual entry and copy the key it shows.
+secret for you - create a manual entry and copy the key it shows.
 
 ### 2. Set it on the account
 
@@ -96,7 +96,7 @@ created only once that code verifies.
 | Variable | Required | Description |
 |---|---|---|
 | `ADMIN_TOTP_SECRET` | No | Base32 secret for the admin account. Absent or empty = no second factor. |
-| `USER_TOTP_SECRET` | No | Base32 secret for the optional non-admin account. Inert unless `USER_PASSWORD` is also set — with no password there is no user account to protect. |
+| `USER_TOTP_SECRET` | No | Base32 secret for the optional non-admin account. Inert unless `USER_PASSWORD` is also set - with no password there is no user account to protect. |
 
 **Formatting is forgiving, content is not.** Lowercase, spaces, hyphens and `=` padding are all
 normalized away, so you can paste a secret exactly as your password manager displays it. Two things
@@ -107,7 +107,7 @@ Either one stops login with a `503` naming the offending variable, rather than s
 password through, rejecting every correct code, or leaving a second factor too small to be worth
 having. To turn MFA off, blank or unset the variable.
 
-Each account is independent — protect the admin and leave an automation-owned user account on a
+Each account is independent - protect the admin and leave an automation-owned user account on a
 password alone if that is what you need.
 
 ### When accounts live in the server store
@@ -124,7 +124,7 @@ An admin clears someone else's factor with `PATCH /api/admin/accounts/<email>` `
 The API is `POST /api/auth/totp` with `{"action":"begin","password":"..."}`, then `{"action":"confirm","code":"123456"}`, and `{"action":"disable","password":"...","code":"123456"}`; `GET /api/auth/totp` says whether the signed-in account has a factor.
 
 The stored secrets are sealed with the storage encryption key, as connection passwords are.
-Rotating `JWT_SECRET` or `STORAGE_ENCRYPTION_KEY` therefore makes every stored factor unreadable, and an account whose factor cannot be opened cannot sign in until an admin clears it (or `ADMIN_PASSWORD_RESET` does, for the env admin): the factor is locked, never silently turned off.
+Rotating `JWT_SECRET` or `STORAGE_ENCRYPTION_KEY` therefore makes every stored factor unreadable, and an account whose factor cannot be opened cannot sign in with its password until an admin clears it (or `ADMIN_PASSWORD_RESET` does, for the env admin): the factor is locked, never silently turned off.
 
 `STORAGE_PROVIDER=local` has no row to write, so the environment variables stay the only switch, including blanking one and restarting.
 OIDC mode does not enrol here.
@@ -132,17 +132,11 @@ OIDC mode does not enrol here.
 In the server store an account can also sign in with a passkey, which never asks for the code: a passkey requires user verification on the device, so it replaces both the password and the code.
 An account with both keeps its code for password sign-in only; see [PASSKEYS.md](./PASSKEYS.md).
 
-### Running both
+### With OIDC
 
-`NEXT_PUBLIC_AUTH_PROVIDER=oidc` changes what the login page renders; it does not disable
-`POST /api/auth/login`. If a deployment sets `ADMIN_PASSWORD` *and* runs OIDC, that route remains a
-working way in — one that never touches your identity provider, and so never meets the MFA policy
-you configured there. Two ways to close it, and they compose:
-
-- Leave `ADMIN_PASSWORD` unset under OIDC. Nothing generates it in OIDC mode, and with no password
-  the route can only answer `503`.
-- Set `ADMIN_TOTP_SECRET` anyway. These variables are honoured in every mode, so the local route
-  keeps a second factor even when the intended path is SSO.
+Under `NEXT_PUBLIC_AUTH_PROVIDER=oidc` the identity provider is the only sign-in.
+`POST /api/auth/login` answers `403` before it reads the body, whether or not `ADMIN_PASSWORD` is set, so `ADMIN_TOTP_SECRET` and `USER_TOTP_SECRET` are not read.
+Require the second factor at the identity provider.
 
 ---
 
@@ -171,13 +165,13 @@ helm install libredb-studio oci://ghcr.io/libredb/charts/libredb-studio \
   --set secrets.adminTotpSecret="$ADMIN_TOTP_SECRET"
 ```
 
-Bringing your own Secret works too — add the keys `admin-totp-secret` and `user-totp-secret`
+Bringing your own Secret works too - add the keys `admin-totp-secret` and `user-totp-secret`
 (rename them through `secrets.existingSecretKeys`) to the Secret named by `secrets.existingSecret`.
 Both references are optional, so an existing Secret that predates this feature keeps working
 untouched.
 
 Do not use `extraEnv` for this. It writes the literal secret into the Deployment's pod spec, where
-anyone with `get deployments` can read it — a wider audience than the password it protects.
+anyone with `get deployments` can read it - a wider audience than the password it protects.
 
 ---
 
@@ -211,7 +205,7 @@ authenticator app.
 
 ## Rate limiting and lockout
 
-Being **asked** for a code costs nothing — it is the first half of a two-request flow, not a failed
+Being **asked** for a code costs nothing - it is the first half of a two-request flow, not a failed
 attempt, so ordinary logins never eat into your budget.
 
 Submitting a **wrong** code does count, against both login buckets: `RATE_LIMIT_LOGIN_MAX` (5 per
@@ -229,7 +223,7 @@ egress address, or raise `RATE_LIMIT_LOGIN_MAX`, if that coupling is unacceptabl
 
 Locked out of your own account? The secret is an environment variable, so recovery is the same as
 for a lost password: blank `ADMIN_TOTP_SECRET` and restart. There are no recovery codes, and none
-are needed — whoever can restart the server already holds the stronger credential.
+are needed - whoever can restart the server already holds the stronger credential.
 
 ---
 
@@ -248,9 +242,7 @@ short" means the value decodes to fewer than the 128 bits RFC 4226 requires; gen
 with the command in step 1 rather than padding the old one out.
 
 **The code field never appears.** The account has no secret configured, or the deployment runs
-`NEXT_PUBLIC_AUTH_PROVIDER=oidc`, where the login page renders no password form for the field to
-follow. The variables are still honoured in that mode: `POST /api/auth/login` stays guarded, there
-is simply no page step to show. See [Running both](#running-both).
+`NEXT_PUBLIC_AUTH_PROVIDER=oidc`, where password sign-in is off. See [With OIDC](#with-oidc).
 
 **Nothing happens after a correct code.** Check for a `429`: the client bucket may have tripped from
 earlier wrong codes. It clears on its own within the window.
@@ -259,7 +251,7 @@ earlier wrong codes. It clears on its own within the window.
 
 ## What this does and does not protect
 
-It defeats a password that leaked on its own — reused from another breach, read out of a
+It defeats a password that leaked on its own - reused from another breach, read out of a
 `docker inspect`, or shoulder-surfed. That is the threat this control exists for, and it is the
 common one.
 
@@ -273,4 +265,4 @@ counters. Above one replica each process enforces its own view, so a captured co
 once per replica inside its 90-second window. The chart defaults to `replicaCount: 1`.
 
 Stated as a control, with its verifying test, in
-[`docs/SECURITY.md`](SECURITY.md#controls) (row 1.6).
+[`docs/SECURITY_CONTROLS.md`](SECURITY_CONTROLS.md#controls) (row 1.6).

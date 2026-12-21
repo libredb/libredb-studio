@@ -102,6 +102,18 @@ describe("renderWindowsPackagingTemplate", () => {
     }
   });
 
+  test("refuses a release candidate: winget and Chocolatey have no channel a person opts into", () => {
+    expect(() => renderWindowsPackagingTemplate("{{VERSION}}", fixtureSums("2.0.0-rc.1"), "2.0.0-rc.1")).toThrow(
+      /Version '2\.0\.0-rc\.1' is a release candidate: winget and Chocolatey get releases only/,
+    );
+  });
+
+  test("refuses a version shape the release chain does not publish", () => {
+    expect(() => renderWindowsPackagingTemplate("{{VERSION}}", fixtureSums("2.0.0-beta.1"), "2.0.0-beta.1")).toThrow(
+      /neither a release \(x\.y\.z\) nor a release candidate/,
+    );
+  });
+
   test("throws when a placeholder survives rendering", () => {
     expect(() =>
       renderWindowsPackagingTemplate("{{VERSION}} {{NOT_A_KNOWN_PLACEHOLDER}}", fixtureSums(), VERSION),

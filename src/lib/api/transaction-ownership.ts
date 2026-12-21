@@ -1,12 +1,11 @@
 /**
  * Who opened the transaction that `POST /api/db/transaction` is holding open on a connection.
  *
- * The provider's transaction state (`txActive` / `txClient` in
- * `src/lib/db/providers/sql/postgres.ts`, and the equivalents in the mysql, mssql and oracle
- * providers) lives on the provider instance, and `getOrCreateProvider` caches one instance per
+ * The provider's transaction state (the open transaction each package session that offers one keeps) lives on the
+ * provider instance, and `getOrCreateProvider` caches one instance per
  * connection, server and credentials (`providerCacheKey`), not per user. Every Studio user who
  * reaches a connection with the same credentials therefore drives ONE transaction. Measured on
- * PostgreSQL 18.4 on 2026-09-13, through the product's own route, two
+ * one shipped engine on 2026-09-13, through the product's own route, two
  * sessions on one connection id: `user` opened a transaction and inserted a row, `admin` was
  * refused its own `begin` with HTTP 400 "Transaction already active", and was then allowed to
  * `rollback` with HTTP 200. The engine had zero rows afterwards and `user`'s own `commit` came
@@ -30,11 +29,10 @@
  * Without that, the reconcile below would drop the record because the NEW provider holds no transaction, and the old
  * one would stay open under a credential its owner no longer holds, on a provider their requests no longer reach.
  *
- * SESSION means the authenticated account, `UserPayload.username` from the JWT the route already
- * has through `guardRoute`. That is the only stable identity field in the payload - the comment in
- * `require-session.ts` says so, and the rate limiter is keyed on it for the same reason. Under
- * governance it is the identity provider subject instead, which the record keeps beside the
- * username, because there the username is a display label that can change (docs/GOVERNANCE.md#row-semantics). There is
+ * SESSION means the authenticated person, the principal of the session the route already has through `guardRoute`
+ * (src/lib/session-principal.ts), which the rate limiter is keyed on too: the identity provider's subject at its issuer
+ * where the session carries one, because there the username is a display label that can change and that two people can
+ * share, and the account's username otherwise. There is
  * no per-tab or per-browser identifier anywhere in the token or the cookie, so two tabs of ONE
  * account share a transaction, deliberately: that is the same person, and the alternative would be
  * inventing an id the product does not have.
@@ -43,17 +41,14 @@
  * refusal that never lifts is a second defect: it would leave a connection unusable to everyone
  * else for as long as one abandoned tab holds it. Two independent releases apply.
  *
- *  1. The route reconciles against the provider on every call. `PostgresProvider` and
- *     `MySQLProvider` auto-roll back after their own `TX_TIMEOUT_MS` (5 minutes from BEGIN, not
- *     refreshed by activity) with no session behind that rollback at all, so a record can outlive
- *     the transaction it names. `MSSQLProvider` and `OracleProvider` do the same, but ONLY when
- *     they are owned, that is created with the `owner` of a per-user provider, which only
- *     governance sets (docs/GOVERNANCE.md#per-user-providers). When the provider reports no open transaction, the
+ *  1. The route reconciles against the provider on every call. A package session may roll a transaction back on a
+ *     timer of its own, as two do five minutes after its BEGIN, as their legacy providers did; every session that
+ *     offers a transaction ends it at its commit, its rollback or the session's close, and a session the server ends
+ *     ends its transaction. When the provider reports no open transaction, the
  *     record is dropped and the connection is free.
  *  2. This lease expires after `OWNERSHIP_IDLE_MS` with no action from the owner. That is the
- *     release that matters for `MSSQLProvider` and `OracleProvider` without an owner, every
- *     install without governance, where they have no timeout of their own: without it an abandoned
- *     transaction there would hold the connection for the life of the process. An open
+ *     release that matters for the package sessions that have no timeout of their own:
+ *     without it an abandoned transaction there would hold the connection for the life of the process. An open
  *     transaction with no live record is treated as unowned and any session may commit or roll it
  *     back, which is the escape hatch that makes the refusal safe.
  *
@@ -65,7 +60,9 @@
  * Process-local, like the provider cache it shadows. A restart drops every record, which lands on
  * the unowned case above rather than on a lockout. The records live in a global under a registered
  * symbol, one map per process, because the governance loader that tears down a revoked user's
- * providers runs in another bundle than the route that claims them (src/lib/db/owner-removal.ts).
+ * providers runs in another bundle than the route that claims them (src/lib/db/owner-removal.ts). Its key, the lease
+ * and the owner key are ./transaction-records, which reads the store without reaching query events, for the provider
+ * factory.
  *
  * TRANSACTION EVENTS, under governance (docs/GOVERNANCE.md#query-events). Every record carries a `transactionId` from
  * `randomUUID()`, and under governance the scope its query events need: who opened it, and the
@@ -76,7 +73,7 @@
  * took away), and `timed-out` from whichever of three paths sees the provider's own timeout first:
  * the timer `watchTransactionTimeout` arms at claim, the route's reconcile, or the lapsed lease.
  *
- * AN UNKNOWN SESSION STATE IS NEVER READ AS CLOSED (docs/providers/CONTRACT.md, clause C-58). The route reads the
+ * AN UNKNOWN SESSION STATE IS NEVER READ AS CLOSED. The route reads the
  * session state through the provider host on every request and after every call, and keeps no copy of it here. A call
  * of the owner's that answered `unknown`, because Studio stopped waiting for it or could not read its answer, keeps the
  * record and marks it `unresolved`, the route's note of what its own answer said, never read as a state: the next
@@ -98,6 +95,7 @@
 import { randomUUID } from "node:crypto";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
+import { leaseLapsed, OWNERSHIP_IDLE_MS, TRANSACTION_RECORDS_KEY, transactionKey } from "./transaction-records";
 import { queryEventStart } from "@/lib/query-events/build";
 import { recordQueryEvent } from "@/lib/query-events/sink";
 import type {
@@ -121,13 +119,9 @@ export interface TransactionEventScope {
 export type TransactionEnd = Exclude<TransactionOutcome, "open">;
 
 export interface TransactionOwner {
-  /** `UserPayload.username` of the session that ran the successful `begin`. */
-  username: string;
-  /**
-   * Under governance, the identity provider subject of that session, the owner its key frames: the
-   * identity the route compares, since a username is only a display label there. Absent without
-   * governance.
-   */
+  /** The principal of the session that ran the successful `begin`, the identity the route compares. */
+  principal: string;
+  /** Under governance, the identity provider subject of that session, the owner its key frames. Absent without it. */
   subject?: string;
   /**
    * Under governance, the cache key of the provider that `begin` ran on, which frames the credential of the owner's
@@ -183,24 +177,24 @@ export interface TransactionMark {
   readonly generation: number;
 }
 
-/** See the "owner never comes back" note above: this is `TX_TIMEOUT_MS`, measured. */
-export const OWNERSHIP_IDLE_MS = 5 * 60 * 1000;
+// The lease and the owner key live in ./transaction-records, which reads the records' store without reaching query
+// events; they are re-exported for this module's callers.
+export { OWNERSHIP_IDLE_MS, transactionKey };
+
+type OwnersHolder = { [TRANSACTION_RECORDS_KEY]?: Map<string, TransactionOwner> };
+
+/** The process's store of transaction records, by owner key, which ./transaction-records reads too. */
+function owners(): Map<string, TransactionOwner> {
+  const holder = globalThis as OwnersHolder;
+  holder[TRANSACTION_RECORDS_KEY] ??= new Map();
+  return holder[TRANSACTION_RECORDS_KEY];
+}
 
 /**
  * How long after its begin the timer of `watchTransactionTimeout` looks for a transaction the provider ended on its own:
  * the providers' `TX_TIMEOUT_MS`, which `OWNERSHIP_IDLE_MS` measures, plus a second for the provider's own timer to run.
  */
 export const TRANSACTION_TIMEOUT_CHECK_MS = OWNERSHIP_IDLE_MS + 1000;
-
-const OWNERS_KEY = Symbol.for("libredb-studio.transaction-owners");
-
-type OwnersHolder = { [OWNERS_KEY]?: Map<string, TransactionOwner> };
-
-function owners(): Map<string, TransactionOwner> {
-  const holder = globalThis as OwnersHolder;
-  holder[OWNERS_KEY] ??= new Map();
-  return holder[OWNERS_KEY];
-}
 
 /** What a transaction event says beyond its scope: the statement, how it ended, and when it started. */
 export interface TransactionEventDetail {
@@ -284,13 +278,8 @@ export function transactionOwner(connectionId: string): TransactionOwner | null 
   return owner;
 }
 
-/** Whether `owner`'s lease has lapsed: `OWNERSHIP_IDLE_MS` since the owner last acted. */
-function leaseLapsed(owner: TransactionOwner): boolean {
-  return Date.now() - owner.lastActiveAt >= OWNERSHIP_IDLE_MS;
-}
-
 /**
- * Record `username`, and under governance its identity provider `subject`, the `providerKey` of the provider the
+ * Record `principal`, and under governance its identity provider `subject`, the `providerKey` of the provider the
  * transaction runs on, the scope of its query `events` and the `providerScrub` of that provider's credential, as the
  * owner, with a new `transactionId`. Called only after `beginTransaction()` has actually succeeded. Returns the record.
  *
@@ -300,7 +289,7 @@ function leaseLapsed(owner: TransactionOwner): boolean {
  */
 export function claimTransaction(
   connectionId: string,
-  username: string,
+  principal: string,
   subject?: string,
   providerKey?: string,
   events?: TransactionEventScope,
@@ -312,7 +301,7 @@ export function claimTransaction(
   }
   const now = Date.now();
   const owner: TransactionOwner = {
-    username,
+    principal,
     subject,
     providerKey,
     providerScrub,
@@ -581,14 +570,4 @@ export function resolveTransaction(
 /** Forget the owner: the transaction ended, or the provider ended it without a session. */
 export function releaseTransaction(connectionId: string): void {
   owners().delete(connectionId);
-}
-
-/**
- * A transaction's owner key: per database on a server-level connection, whose databases each hold one (#1530), and
- * under governance per owner, the identity provider subject whose own provider holds it
- * (docs/GOVERNANCE.md#per-user-providers). Without an owner the key is byte-identical to the key before owners existed.
- */
-export function transactionKey(connectionId: string, catalog?: string, owner?: string): string {
-  if (owner !== undefined) return JSON.stringify([connectionId, catalog ?? null, owner]);
-  return catalog === undefined ? connectionId : JSON.stringify([connectionId, catalog]);
 }

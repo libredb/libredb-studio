@@ -97,7 +97,7 @@ function outcome(decision: RunGateDecision): string {
   return decision.kind === "run" ? "run" : String(decision.status);
 }
 
-describe("a package language's confirmation reader at the server's run gate", () => {
+describe("control 3.47: a package language's confirmation reader at the server's run gate", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   let warn: ReturnType<typeof spyOn>;
   let error: ReturnType<typeof spyOn>;
@@ -261,7 +261,7 @@ describe("a package language's confirmation reader at the server's run gate", ()
       for (const environment of [undefined, "production"] as const) {
         for (const route of ROUTES) {
           for (const confirmation of [undefined, "ask", { token }, { token, typed: "Keys" }]) {
-            for (const explain of [false, true]) {
+            for (const explain of [false, "built", "by-request"] as const) {
               const answer = await gateRun(
                 request(record, "read a\nread b", {
                   route,

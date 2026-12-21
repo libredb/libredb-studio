@@ -129,7 +129,7 @@ async function listed(): Promise<Record<string, unknown>[]> {
   return ((await response.json()) as { connections: Record<string, unknown>[] }).connections;
 }
 
-describe("GET /api/connections/managed under the access review", () => {
+describe("control 0.10, 3.28: GET /api/connections/managed under the access review", () => {
   test("lists a reviewed connection only where the review allows its Secret, beside the ordinary seed", async () => {
     expect((await listed()).map((connection) => connection.id)).toEqual(["seed:shared-pg", "seed:k8s-cnpg-orders"]);
   });

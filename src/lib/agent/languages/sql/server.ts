@@ -4,9 +4,8 @@
 import { fingerprintStatement } from "../../repair-ledger";
 import { AGENT_ANSWER_CONTRACT, UNAVAILABLE_TEXT } from "../../tool-contracts";
 import type { AgentRunWorkflowType } from "../../types";
-import type { AgentLanguageGrounding, AgentLanguageServerPack } from "../pack";
+import type { AgentLanguageGrounding, AgentModuleServerPack } from "../pack";
 import { canonicalText, OPERATIONS_TOOL_RULE } from "../shared";
-import { SQL_STATEMENT_CARD } from "./recommendation";
 
 const SQL_ROW_CAP_ADVICE = (_statement: string, allowed: string) =>
   `Ask for fewer rows: add LIMIT ${allowed} (or an aggregate that returns one row) and run it again.`;
@@ -144,8 +143,7 @@ export const SQL_SERVER_PACK = Object.freeze({
   baseDefinitions: Object.freeze({}),
   answerNotADataRead: UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ,
   catalogAdvice: sqlCatalogAdvice,
-  recommendationCard: SQL_STATEMENT_CARD,
   grounding: SQL_GROUNDING,
   workflowToolRules: SQL_WORKFLOW_TOOL_RULES,
   shortfallNotices: Object.freeze({}),
-} satisfies AgentLanguageServerPack);
+} satisfies AgentModuleServerPack);

@@ -1,11 +1,17 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import * as realAuth from "@/lib/auth";
-import { FakeLegacyProvider, fakeLegacyModule, LEGACY_STAND_IN } from "../helpers/fake-legacy-provider";
+import {
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
 import { discoverRoutes } from "./helpers/discover-routes";
 
 /**
@@ -30,7 +36,7 @@ import { discoverRoutes } from "./helpers/discover-routes";
  * every provider it builds, and `getOrCreateProvider`, `getOrCreateMetadataProvider` and
  * `acquireExecutionProfileProvider` all build through it. The control at the bottom proves the detector sees a build,
  * so a zero above it is a measurement and not a blind spot. The connection is of a legacy engine the fake legacy
- * provider of tests/helpers/fake-legacy-provider.ts is mounted on, so a build is a real factory build of a provider
+ * provider of tests/helpers/fake-package-provider.ts is mounted on, so a build is a real factory build of a provider
  * that connects without a network, and the databases it connected to are a second witness.
  *
  * The agent runtime and the MCP endpoint are not sent a connection here because neither accepts
@@ -45,7 +51,8 @@ const mockGetSession = mock(
 );
 
 // Before any route loads the factory, so a provider it builds for the stand-in's type is the fake.
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 // Spread over the real module: a partial replacement stays installed process-wide and breaks the
 // next importer of an export this one forgot. An admin session, so the admin-only routes reach
@@ -90,10 +97,6 @@ const PROVIDER_ROUTES = DB_ROUTES.filter(([key]) => !(key in ROUTES_THAT_BUILD_N
 const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
   "admin/fleet-health":
     "resolves every item through resolveServedConnection before the factory sees it; the fleet health case below sends it a caller's connection",
-  "agent/runs/[runId]/handover":
-    "opens only the run's recorded connectionId, resolved as a seed id under the run's own actor; the request carries no connection (tests/api/agent/handover.test.ts)",
-  "agent/runs":
-    "reads the declaration of the connectionId it resolved through resolveServedConnection, and opens it only to admit the run's catalog (#1530); an inline connection is refused before that (tests/api/agent/runs.test.ts)",
 };
 
 /**
@@ -101,14 +104,8 @@ const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
  * its connection comes from. Paths are relative to src/lib.
  */
 const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
-  "agent/runtime.ts":
-    "drives an agent run on the seed its recorded connectionId resolves to through resolveServedConnection",
   "api/editor-provider.ts":
-    "editorProvider, editorTarget, metadataTreeTarget, metadataMonitoringTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget, editorMaintenanceOpening and metadataMaintenanceOpening build for the connection their caller hands them, and every caller is a route this census reaches or the maintenance route helper, handleMaintenanceRequest, which every maintenance route reaches, each having resolved it through resolveServedConnection first",
-  "api/object-route.ts":
-    "handleObjectRequest resolves through resolveServedConnection before it builds; every db/objects route and db/keys/scan reach it, and the census sends each of them a caller's connection",
-  "mcp/context.ts":
-    "opens only seeds that opted in with mcp: true, read from getManagedConnections, through acquireExecutionProfileProvider, a provider package's readOnlyMetadataSession or its readOnlyStatementSession",
+    "editorProvider, editorTarget, metadataTreeTarget, metadataMonitoringTarget, editorMonitoringTarget, editorCancelTargets, editorSourceTarget, editorMaintenanceOpening and metadataMaintenanceOpening build for the connection their caller hands them, and every caller is a route this census reaches or the maintenance route helper, handleMaintenanceRequest, which every maintenance route reaches, each having resolved it through resolveServedConnection first",
   "api/test-connection.ts":
     "testConnection opens the connection its caller hands it, and its one caller in src is POST /api/db/test-connection (pinned by the caller test below), which resolved it through resolveServedConnection first",
   "provider-host/session-backed-provider.ts":
@@ -131,7 +128,7 @@ const PROVIDER_BUILDERS = [
  * which every editor route but the query, multi-query, transaction and profile routes opens its provider through
  * (#1530), `editorTarget`, which the query, multi-query, transaction and profile routes open every engine through,
  * `metadataMonitoringTarget` and `editorMonitoringTarget`, which the monitoring, health and fleet health routes open
- * every engine's metadata session through and the pool statistics route its editor session, `editorConsoleTarget`,
+ * every engine's metadata session through and the pool statistics route its editor session, `editorCancelTargets`,
  * which the cancel route opens every engine's editor session through, `handleMaintenanceRequest`, the shared path the
  * maintenance and preview routes open every engine's editor session through, and a kill its metadata session, by
  * `editorMaintenanceOpening` and `metadataMaintenanceOpening`, and so does `testConnection`, the Test Connection core,
@@ -146,7 +143,7 @@ const ROUTE_BUILDS = new RegExp(
     "editorTarget",
     "metadataMonitoringTarget",
     "editorMonitoringTarget",
-    "editorConsoleTarget",
+    "editorCancelTargets",
     "editorMaintenanceOpening",
     "metadataMaintenanceOpening",
     "testConnection",
@@ -170,23 +167,22 @@ function calls(file: string, pattern: RegExp): boolean {
 const scratch = mkdtempSync(join(tmpdir(), "libredb-custom-connections-"));
 
 /**
- * A connection that would really open if anything let it through: the factory builds the fake legacy provider for it,
+ * A connection that would really open if anything let it through: the factory opens the fake package session for it,
  * and a refused request that reached a provider would leave its database among the ones the fake connected to.
  */
 const CUSTOM_CONNECTION = {
   id: "custom-target",
   name: "Custom target",
-  type: LEGACY_STAND_IN.type,
-  host: "db.example.test",
+  type: PACKAGE_STAND_IN.type,
   database: "refused",
   createdAt: "2026-10-04T00:00:00.000Z",
 };
 
-/** The database of every fake legacy provider that connected, in order. */
+/** The database of every fake package session that connected, in order. */
 const connectedDatabases: string[] = [];
-const fakeConnect = FakeLegacyProvider.prototype.connect;
-FakeLegacyProvider.prototype.connect = async function (this: FakeLegacyProvider) {
-  connectedDatabases.push(this.config.database ?? "");
+const fakeConnect = FakePackageProvider.prototype.connect;
+FakePackageProvider.prototype.connect = async function (this: FakePackageProvider) {
+  connectedDatabases.push(this.database);
   return fakeConnect.call(this);
 };
 
@@ -198,10 +194,11 @@ function post(path: string, body: unknown): Request {
   });
 }
 
-/** How many providers the factory announced while `log` was installed. */
-function providersBuilt(log: { mock: { calls: unknown[][] } }): number {
-  return log.mock.calls.filter((call) => typeof call[0] === "string" && call[0].startsWith("[DB] Creating ")).length;
+/** How many sessions the fake package opened since the case began: the file forgets them before each case. */
+function sessionsOpened(): number {
+  return FakePackageProvider.opened.length;
 }
+beforeEach(resetFakePackage);
 
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
@@ -212,7 +209,7 @@ afterAll(() => {
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a connection the caller supplied", () => {
+describe("control 0.7: with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a connection the caller supplied", () => {
   beforeEach(() => {
     clearRateLimitState();
     process.env.ALLOW_CUSTOM_CONNECTIONS = "false";
@@ -251,7 +248,7 @@ describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a
         expect(answers.map((res) => res.status)).toEqual(bodies.map(() => 403));
         // The code is what a client tells this refusal apart by: the role filter's 403 says AUTH_ERROR.
         expect(refusals).toEqual(bodies.map(() => expect.objectContaining(REFUSAL)));
-        expect(providersBuilt(log)).toBe(0);
+        expect(sessionsOpened()).toBe(0);
       } finally {
         log.mockRestore();
       }
@@ -273,7 +270,7 @@ describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a
           error: CUSTOM_CONNECTIONS_DISABLED_MESSAGE,
         }),
       ]);
-      expect(providersBuilt(log)).toBe(0);
+      expect(sessionsOpened()).toBe(0);
     } finally {
       log.mockRestore();
     }
@@ -284,7 +281,7 @@ describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a
   });
 });
 
-describe("the census reaches the whole API tree, not only src/app/api/db", () => {
+describe("control 0.7: the census reaches the whole API tree, not only src/app/api/db", () => {
   test("a route outside src/app/api/db builds a provider only with a recorded reason, and the db exemptions build none", () => {
     const problems: string[] = [];
     const builders = discoverRoutes(API_DIR)
@@ -385,7 +382,7 @@ describe("the controls: the detector sees a build, and a seed still opens", () =
         message: "Connection successful",
         latency: expect.any(Number),
       });
-      expect(providersBuilt(log)).toBe(1);
+      expect(sessionsOpened()).toBe(1);
       expect(connectedDatabases).toEqual(["allowed"]);
     } finally {
       log.mockRestore();
@@ -401,8 +398,7 @@ describe("the controls: the detector sees a build, and a seed still opens", () =
           {
             id: "shop",
             name: "Shop",
-            type: LEGACY_STAND_IN.type,
-            host: "db.example.test",
+            type: PACKAGE_STAND_IN.type,
             database: "shop",
             roles: ["admin"],
             managed: false,

@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as vscode from "vscode";
 import { setImmediate } from "node:timers/promises";
 import { PassThrough } from "node:stream";
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { committedPackageCatalog } from "../fakes/package-catalog";
 import { engineCatalog } from "../../src/backend/engine-catalog";
-import type { BackendCrash, BackendSupervisor } from "../../src/host/backend-supervisor";
+import type { BackendCrash, BackendSupervisor, SupervisorDeps } from "../../src/host/backend-supervisor";
+import { ADOPTION_MARKER } from "../../src/host/data-directory";
 import { activate, deactivate } from "../../src/host/extension";
 import { ResultsViewProvider } from "../../src/host/results/results-view-provider";
 import { ConnectionsTree } from "../../src/host/tree/connections-tree";
@@ -292,6 +293,17 @@ describe("activate's editors", () => {
     assert.equal(supervisorOf().state, "stopped");
   });
 
+  it("hands the supervisor a data directory under the extension's global storage, prepared at each start", () => {
+    const context = fakeExtensionContext();
+    activate(context as vscode.ExtensionContext);
+    const { deps } = supervisorOf() as unknown as { deps: SupervisorDeps };
+    const data = deps.dataDirectory();
+    assert.equal(data, join(context.globalStorageUri.fsPath, "data"));
+    assert.equal(statSync(data).isDirectory(), true);
+    // Adoption ran once, beside the data directory, and found no earlier version beside this test's folder.
+    assert.equal(existsSync(join(context.globalStorageUri.fsPath, ADOPTION_MARKER)), true);
+  });
+
   it("forgets every run when the backend crashes, which republishes libredb.runningQueries empty", async () => {
     settings.set("libredb.connections", [PG]);
     settings.set("libredb.query.rowLimit", 500);
@@ -375,7 +387,10 @@ function serveBackend(): RunQueryParams[] {
   const host = createMessageConnection(new StreamMessageReader(down), new StreamMessageWriter(up));
   const child = createMessageConnection(new StreamMessageReader(up), new StreamMessageWriter(down));
   const runs: RunQueryParams[] = [];
-  child.onRequest(METHODS.listEngines, () => engineCatalog(LEGACY_ENGINES, INITIALIZED.enabledProviders ?? null));
+  // The child's catalog: the legacy records and PostgreSQL's committed package, the engine of the stored connection.
+  child.onRequest(METHODS.listEngines, () =>
+    engineCatalog(committedPackageCatalog("provider-postgres").engines, INITIALIZED.enabledProviders ?? null),
+  );
   child.onRequest(METHODS.openConnection, () => ({ description: ZERO_LEVELS }));
   child.onRequest(METHODS.runTarget, (params: RunTargetParams) => ({ statement: params.text, confirmation: null }));
   child.onRequest(METHODS.runQuery, (params: RunQueryParams) => {

@@ -143,7 +143,7 @@ mock.module("@/lib/llm/types", () => ({
 const { guardRoute } = await import("@/lib/api/require-session");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 
-describe("guardRoute", () => {
+describe("control 0.3: guardRoute", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetSession.mockClear();
@@ -227,7 +227,7 @@ describe("guardRoute", () => {
  */
 const ROUTES_OUTSIDE_API = ["health"];
 
-describe("routes that reach a provider require a session", () => {
+describe("control 0.3: routes that reach a provider require a session", () => {
   beforeEach(() => {
     mockGetSession.mockClear();
     mockGetSession.mockImplementation(async () => null);
@@ -311,11 +311,11 @@ describe("routes that reach a provider require a session", () => {
     { label: "a handleSchemaRequest() call", pattern: /\bhandleSchemaRequest\s*\(/ },
   ];
 
-  // The two allowlist entries whose reasons do NOT claim to be provider-free (see the doc comment
-  // on ROUTES_WITHOUT_A_PROVIDER). Skipping them is itself verified below - the assertion requires
-  // each entry's reason to still say so, so this set cannot quietly grow into a second unchecked
+  // The allowlist entry whose reason does NOT claim to be provider-free (see the doc comment
+  // on ROUTES_WITHOUT_A_PROVIDER). Skipping it is itself verified below - the assertion requires
+  // its reason to still say so, so this set cannot quietly grow into a second unchecked
   // allowlist.
-  const ALLOWLISTED_BUT_REACHES_A_PROVIDER = ["agent/drive", "mcp"];
+  const ALLOWLISTED_BUT_REACHES_A_PROVIDER = ["mcp"];
 
   /** Blanks out comments while preserving line numbering, so a mention in prose is not a hit. */
   function withoutComments(source: string): string {
@@ -404,6 +404,7 @@ describe("routes that reach a provider require a session", () => {
       "reads the request's scheme and host for a display-only plain-HTTP warning; opens nothing",
     "@/lib/api/session-ended":
       "the session-required 401 body and the return-path check for sign-in; data and string checks only",
+    "@/lib/api/json-object-body": "reads a request body as one JSON object; parsing only, opens nothing",
     "@/lib/api/require-session": "guardRoute itself",
     "@/lib/audit": "the in-process audit ring buffer",
     "@/lib/auth": "session cookie minting and reading",
@@ -450,6 +451,12 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/passkey/management":
       "passkey registration and management on the caller's own stored account in the app's storage backend; no user database or LLM provider",
     "@/lib/passkey/policy": "passkey limits and constants; data only",
+    "@/lib/provider-install/screen":
+      "the provider install screen's answers: the desired provider set and its plans in the app's storage backend, the catalog and the trial through the installer run as a child process; imports no package code and opens no database or LLM provider",
+    "@/lib/provider-install/screen-dependencies":
+      "the install screen's production dependencies: the app's storage backend, the process environment and the installer child process; imports no package code and opens no database or LLM provider",
+    "@/lib/provider-host/package-states":
+      "the provider package states boot recorded, held in a process global; imports nothing at run time and runs no package code",
     "@/lib/passkey/sign-in": "passkey sign-in against the app's own account store; no user database or LLM provider",
     "@/lib/passkey/webauthn": "WebAuthn verification through @simplewebauthn/server; computation only",
     "@/lib/openshift-auth/config":
@@ -470,9 +477,12 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/openshift-auth/state": "signs and verifies the OpenShift sign-in state cookie with jose; computation only",
     "@/lib/openshift-auth/token-store":
       "the in-process store of the OpenShift users' access tokens; data only, opens nothing",
+    "@/lib/own-connections/availability":
+      "reads the switches and settings that decide whether Agent, Plan and MCP may use a user's own connections from process.env; opens nothing",
     "@/lib/password-hash": "scrypt for stored account passwords; no provider",
     "@/lib/logger": "structured logging",
     "@/lib/non-finite": "writes NaN and the infinities in held rows as words; pure, imports nothing",
+    "@/lib/plan/server-plan": `draws a plan from rows Studio already holds, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/client-capabilities, @/lib/db/server-catalog) for an engine's record and its declared plan format alone - the artifacts route calls only storedPlanOf, which reads the run's engine record and draws the plan of the rows the run stored, opening no session or provider and sending nothing; where the run's engine declares a renderer, the plan is drawn by the function its package declares (@/lib/provider-host/package-functions), package code that is handed the stored rows and reaches no connection`,
     "@/lib/oidc": "the OIDC discovery and PKCE exchange",
     "@/lib/oidc-identity":
       "the issuer comparison and the username rule for identity provider claims; pure, imports nothing",
@@ -484,8 +494,14 @@ describe("routes that reach a provider require a session", () => {
       "reads the Kubernetes discovery export file the kubelet projects from the exporter's Secret and builds its status; opens nothing, never a database or LLM provider",
     "@/lib/seed/operator-loader": `reads the operator seed sources (seed files on disk and the process environment), resolves \${ENV} references and keeps the result and its status in process memory, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/type-id) for quoteTypeId and unknownTypeSentence alone, string helpers that open nothing; never a database or LLM provider`,
     "@/lib/storage/factory": "the app's own storage backend (STORAGE_PROVIDER), not a user database",
+    "@/lib/storage/legacy-owner":
+      "offers for and moves the rows earlier releases filed under an ID token's claims, in the app's own storage backend",
+    "@/lib/storage/owner-decisions":
+      "reads and decides the claims on earlier storage keys through the storage provider it is handed, the app's own backend",
     "@/lib/storage/owner-key":
-      "derives the storage row key from the session, the username or under governance sub: and the identity provider's subject, reading GOVERNANCE_SOURCE through @/lib/governance/config; opens nothing",
+      "derives the storage row key from the session and reads whether earlier keys are decided here, both from the environment; opens nothing",
+    "@/lib/storage/session-owner":
+      "derives the storage row key and reads the caller's own claims through the storage provider it is handed",
     "@/lib/storage/types": "the storage backend's interfaces",
     "@/lib/studio-cookie": "reads the request's Host and x-forwarded-proto headers to scope a cookie; opens nothing",
     "@/lib/totp": "second-factor verification: an HMAC over the submitted code and an in-process spent-step map",

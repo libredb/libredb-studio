@@ -1,11 +1,11 @@
 /**
  * The providers directories: where an operator puts the provider packages Studio may take in, each as
- * `<name>/<version>/` (a scoped name as `@scope/<name>/<version>/`), beside their lock, `providers.lock.json`
- * (docs/providers/CONTRACT.md, clause C-91). `LIBREDB_PROVIDERS_DIR` names the operator's. The lock's file name,
+ * `<name>/<version>/` (a scoped name as `@scope/<name>/<version>/`), beside their lock, `providers.lock.json`.
+ * `LIBREDB_PROVIDERS_DIR` names the operator's. The lock's file name,
  * `LOCK_FILE_NAME`, is the lock format's (`./providers-lock-format`).
  *
  * Studio's bundled providers directory has the same layout and holds the packages a distribution ships
- * (`distribution/bundled-providers.json`, packed and locked by `scripts/bundled-providers.ts`).
+ * (`distribution/bundled/package.json`, installed and locked by `scripts/bundled-providers.ts`).
  * `LIBREDB_BUNDLED_PROVIDERS_DIR` names it; it is Studio's own, set by the launcher of each channel to its payload's
  * `providers/`, not an operator setting (docs/DISTRIBUTION.md, "Bundled providers directory"). Boot admits its packages
  * before the operator's (`./boot`).
@@ -24,8 +24,14 @@
  * symbol, not in a module-level variable, because Next.js bundles the instrumentation apart from the route handlers, so
  * one server process holds this module twice (`src/lib/data-dir.ts` keeps the storage location the same way).
  *
+ * In provider install store mode (`src/lib/provider-install/install-mode.ts`), the boot install takes the install
+ * directory (`takeProviderInstallDirectory`) and, when it installed or found a set, adopts that set's directory as the
+ * operator's (`adoptInstalledProvidersDirectory`), before boot admission reads it; the preflight refuses store mode with
+ * `LIBREDB_PROVIDERS_DIR` set, so the operator directory has one source.
+ *
  * Each directory, everything in it and its lock are reserved: no connection's database file or host path may name them
- * (`providersDirectoryCheck`, read by `src/lib/db/provider-files.ts`), as Studio's own storage files are reserved.
+ * (`providersDirectoryCheck`, read by `src/lib/db/provider-files.ts`), as Studio's own storage files are reserved; so
+ * is the install directory, every set in it included.
  */
 import * as path from "node:path";
 import { canonicalPath, directoryTreeCheck, foldPathKey, identityOf, sameFile } from "@/lib/data-dir";
@@ -34,10 +40,12 @@ import { LOCK_FILE_NAME } from "./providers-lock-format";
 
 const DIRECTORY_KEY = Symbol.for("libredb-studio.providers-directory");
 const BUNDLED_DIRECTORY_KEY = Symbol.for("libredb-studio.bundled-providers-directory");
+const INSTALL_DIRECTORY_KEY = Symbol.for("libredb-studio.provider-install-directory");
 
 type DirectoryHolder = {
   [DIRECTORY_KEY]?: { readonly directory: string | null };
   [BUNDLED_DIRECTORY_KEY]?: { readonly directory: string | null };
+  [INSTALL_DIRECTORY_KEY]?: { readonly directory: string };
 };
 
 /** A variable's value trimmed and resolved against the working directory, or null when it is unset, empty or blank. */
@@ -94,17 +102,45 @@ export function bundledProvidersDirectory(): string | null {
 }
 
 /**
- * Test seam: forgets this process's providers directory and bundled providers directory, so the next read of each
- * takes it as a new process would.
+ * Takes the provider install directory `directory`, an absolute path, for the life of the process, so it and every set
+ * in it are reserved; the boot install calls it in store mode before it writes there.
+ */
+export function takeProviderInstallDirectory(directory: string): void {
+  (globalThis as DirectoryHolder)[INSTALL_DIRECTORY_KEY] = Object.freeze({ directory });
+}
+
+/**
+ * Makes `directory`, the installed provider set's, the operator providers directory for the life of the process, and
+ * logs it once at info. Throws when the operator directory is already one, set by `LIBREDB_PROVIDERS_DIR` or adopted
+ * before, so a process has one operator directory from one source.
+ */
+export function adoptInstalledProvidersDirectory(directory: string): void {
+  const taken = providersDirectory();
+  if (taken !== null) {
+    throw new Error(
+      `The operator providers directory is already ${taken}, so the installed provider set ${directory} cannot be adopted`,
+    );
+  }
+  (globalThis as DirectoryHolder)[DIRECTORY_KEY] = Object.freeze({ directory });
+  logger.info("Studio's installed provider set is taken as this process's operator providers directory", {
+    route: "providers-directory",
+    providersDirectory: directory,
+  });
+}
+
+/**
+ * Test seam: forgets this process's providers directory, bundled providers directory and install directory, so the next
+ * read of each takes it as a new process would.
  */
 export function forgetProvidersDirectory(): void {
   delete (globalThis as DirectoryHolder)[DIRECTORY_KEY];
   delete (globalThis as DirectoryHolder)[BUNDLED_DIRECTORY_KEY];
+  delete (globalThis as DirectoryHolder)[INSTALL_DIRECTORY_KEY];
 }
 
 /**
- * The check of a connection's path against the providers directory and the bundled providers directory: with neither,
- * nothing is reserved. Otherwise `candidate`, resolved
+ * The check of a connection's path against the providers directory, the bundled providers directory and the provider
+ * install directory: with none, nothing is reserved. Otherwise `candidate`, resolved
  * against the working directory and canonicalized (`canonicalize`, `canonicalPath` by default), is reserved when, for
  * any of them:
  *
@@ -127,7 +163,8 @@ export function forgetProvidersDirectory(): void {
 export function providersDirectoryCheck(
   canonicalize: (file: string) => string = canonicalPath,
 ): (candidate: string) => boolean {
-  const checks = [bundledProvidersDirectory(), providersDirectory()]
+  const install = (globalThis as DirectoryHolder)[INSTALL_DIRECTORY_KEY]?.directory ?? null;
+  const checks = [bundledProvidersDirectory(), providersDirectory(), install]
     .filter((directory): directory is string => directory !== null)
     .map((directory) => directoryCheck(directory, canonicalize));
   return (candidate) => checks.some((isReserved) => isReserved(candidate));

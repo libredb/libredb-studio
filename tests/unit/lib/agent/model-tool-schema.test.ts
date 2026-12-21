@@ -11,7 +11,7 @@ import { asSchema } from "ai";
 import { z } from "zod";
 import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { closeObjects, modelToolJsonSchema, modelToolSchema } from "@/lib/agent/model-tool-schema";
-import { agentToolDefinition } from "@/lib/agent/tools";
+import { type AgentToolDefinition, selectAgentTools } from "@/lib/agent/tools";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
@@ -19,13 +19,17 @@ const LANGUAGES = Object.keys(AGENT_LANGUAGE_COPY) as AgentStatementLanguageId[]
 
 /** Every tool any variant of any language offers, once per language and name. */
 function offeredDefinitions() {
-  const seen = new Map<string, ReturnType<typeof agentToolDefinition>>();
+  const seen = new Map<string, AgentToolDefinition>();
   for (const language of LANGUAGES) {
     for (const [workflow, variant] of Object.entries(AGENT_WORKFLOW_VARIANTS[language])) {
       if (variant === undefined) continue;
-      for (const name of variant.tools) {
-        const definition = agentToolDefinition(language, workflow as AgentRunWorkflowType, name);
-        seen.set(`${language}:${name}:${definition.description.length}`, definition);
+      const run = {
+        mode: "agent",
+        workflowType: workflow as AgentRunWorkflowType,
+        statementLanguage: language,
+      } as const;
+      for (const definition of selectAgentTools(run)) {
+        seen.set(`${language}:${definition.name}:${definition.description.length}`, definition);
       }
     }
   }
@@ -74,20 +78,8 @@ describe("the schema a model is shown for a tool", () => {
       expect({ key, schema: JSON.stringify(ours) }).toEqual({ key, schema: JSON.stringify(sdk) });
       compared += 1;
     }
-    expect(compared).toBeGreaterThan(10);
-  });
-
-  test("leaves the MongoDB command, index keys and index options open to any key", () => {
-    const open = (language: AgentStatementLanguageId, workflow: AgentRunWorkflowType, name: string, path: string[]) => {
-      const definition = agentToolDefinition(language, workflow, name as never);
-      let node: unknown = modelToolJsonSchema(definition.inputSchema);
-      for (const step of path) node = (node as Record<string, Record<string, unknown>>).properties[step];
-      return (node as Record<string, unknown>).additionalProperties;
-    };
-    expect(open("mongo", "investigation", "run_read_query", ["command"])).toEqual({});
-    expect(open("mongo", "query-optimization", "inspect_plan", ["command"])).toEqual({});
-    expect(open("mongo", "query-optimization", "recommend_change", ["keys"])).toEqual({ type: ["number", "string"] });
-    expect(open("mongo", "query-optimization", "recommend_change", ["options"])).toEqual({});
+    // SQL's tools alone since LibreDB's libredbkv tools left with its provider package (#3182): nine measured.
+    expect(compared).toBeGreaterThan(5);
   });
 
   test("closes the object a record holds, as the SDK closes every declared object", () => {

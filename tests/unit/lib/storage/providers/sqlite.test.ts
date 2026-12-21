@@ -3,7 +3,7 @@ import type { ServerStorageProvider } from "@/lib/storage/types";
 
 // ── Mock better-sqlite3 ─────────────────────────────────────────────────────
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/* oxlint-disable typescript/no-explicit-any */
 const emptyStatement = (): any => ({
   all: mock((): any[] => []),
   get: mock((): any => undefined),
@@ -51,7 +51,7 @@ mock.module("fs", () => ({
 mock.module("path", () => ({
   dirname: mock((p: string) => p.replace(/\/[^/]*$/, "")),
 }));
-/* eslint-enable @typescript-eslint/no-explicit-any */
+/* oxlint-enable typescript/no-explicit-any */
 
 import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
 

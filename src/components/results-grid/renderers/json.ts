@@ -1,3 +1,4 @@
+import { exactJson } from "@/lib/results/json-texts";
 import type { ValueRenderer } from "./types";
 
 // Drops JSON's insignificant whitespace (space, tab, newline, CR) outside
@@ -35,7 +36,7 @@ export const jsonRenderer: ValueRenderer = {
     if (typeof value === "string") {
       return { display: value, className: "text-fg-secondary" };
     }
-    return { display: JSON.stringify(value), className: "text-hue-blue/80 italic font-light" };
+    return { display: exactJson(value) ?? JSON.stringify(value), className: "text-hue-blue/80 italic font-light" };
   },
   renderDetail(value) {
     // classifyValue routes a string here when its trimmed text parses to a
@@ -55,6 +56,7 @@ export const jsonRenderer: ValueRenderer = {
       }
       return { text: value, className: "text-fg-secondary", preserveWhitespace: true };
     }
-    return { text: JSON.stringify(value, null, 2), className: "text-fg-secondary", preserveWhitespace: true };
+    const text = exactJson(value, 2) ?? JSON.stringify(value, null, 2);
+    return { text, className: "text-fg-secondary", preserveWhitespace: true };
   },
 };

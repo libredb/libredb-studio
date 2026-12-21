@@ -10,17 +10,14 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import path from "node:path";
 import type { GovernedConnection } from "@/lib/governance/visible";
 import { CONNECTION_FIELDS } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
 
-const SCHEMA = JSON.parse(
-  readFileSync(
-    path.resolve(import.meta.dir, "../../../packages/provider-sdk/src/manifest/manifest.schema.json"),
-    "utf8",
-  ),
-) as { readonly $defs: Readonly<Record<string, { readonly enum?: readonly string[] }>> };
+const SCHEMA = JSON.parse(readFileSync(sdkSchemaFile(), "utf8")) as {
+  readonly $defs: Readonly<Record<string, { readonly enum?: readonly string[] }>>;
+};
 
 const enumOf = (name: string): readonly string[] => SCHEMA.$defs[name]?.enum ?? [];
 
@@ -36,7 +33,6 @@ const LISTED_CONNECTION_MEMBERS: Record<
   true
 > = {
   roles: true,
-  mcp: true,
   literal: true,
   kubernetesSecret: true,
   sharedWithNonAdminRoles: true,
@@ -54,7 +50,7 @@ describe("the names of a stored connection", () => {
     expect(enumOf("connectionRecordMember").filter((member) => fields.has(member))).toEqual([]);
     // Read roots are a member core reads itself, as the agent credential is, and no field.
     expect(enumOf("connectionRecordMember")).toEqual(expect.arrayContaining(["agentUser", "agentReadRoots"]));
-    // The managed payload's two members outside the record type are named too.
+    // The managed payload's member outside the record type is named too, and so is the MCP tick the record carries.
     expect(enumOf("connectionRecordMember")).toEqual(expect.arrayContaining(["roles", "mcp"]));
   });
 

@@ -106,7 +106,7 @@ placeholder pin below - and passes cleanly once a real published digest and size
 ## Two deliberate deviations, both worth raising in the PR
 
 **The file set follows the playbook, not the contributing page.** `flatpark.org/contributing/` lists
-five files and names an `<app-id>.svg`; `docs/packaging-playbook.md` lists the eight files shipped
+five files and names an `<app-id>.svg`; `flatpark/flatpark:docs/packaging-playbook.md` lists the eight files shipped
 here and names an `<app-id>.png`. The playbook wins: 43 of the 47 catalog entries ship a PNG and
 only 4 ship an SVG. Do not "fix" the icon to SVG.
 
@@ -120,7 +120,7 @@ recorded upstream as "approved by construction - submitted and maintained by its
 
 Merged as **[flatpark/flatpark#158](https://github.com/flatpark/flatpark/pull/158)** on 2026-07-30
 and serving from `dl.flatpark.org` since 0.9.62, with the developer-approved badge
-(`catalog.upstream_approved: true` plus its row in their `docs/upstream-approvals.md`).
+(`catalog.upstream_approved: true` plus its row in their `flatpark/flatpark:docs/upstream-approvals.md`).
 
 Verified on the published path, not just locally: installed from the `flatpark` remote, version
 `0.9.62`, and the enforced sandbox has no `filesystems=` line at all. The maintainer independently
@@ -145,7 +145,7 @@ this one.
    self-merge.
 4. **Claim the developer-approved badge.** LibreDB packages its own app, which is FlatPark's
    "approved by construction" case. Set `catalog.upstream_approved: true` in `flatpark.yml` **and**
-   add a row to their `docs/upstream-approvals.md` citing this submission PR, in the same PR - their
+   add a row to their `flatpark/flatpark:docs/upstream-approvals.md` citing this submission PR, in the same PR - their
    `scripts/check-approvals.sh` fails a `true` flag with no matching row. The PR link is the
    evidence, so this lands as a follow-up commit once the PR number exists.
 5. Record in the PR body what was exercised and what was not - they ask for this explicitly. The
@@ -153,7 +153,7 @@ this one.
    a PostgreSQL TCP connection returning rows.
 6. Disclose the pending Flathub submission (flathub/flathub#9538) in the PR body. Their gate is
    "not *already* on Flathub", which we satisfy (`flathub.org/api/v2/appstream/org.libredb.Studio`
-   404s), and `docs/discovery-pipeline.md` treats a stalled Flathub PR as FlatPark's opening - but
+   404s), and `flatpark/flatpark:docs/discovery-pipeline.md` treats a stalled Flathub PR as FlatPark's opening - but
    say so plainly and let the maintainer judge. Moot since 2026-07-30: #9538 was declined, so there
    is no Flathub listing to disclose against.
 

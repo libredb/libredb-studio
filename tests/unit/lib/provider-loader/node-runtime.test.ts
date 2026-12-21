@@ -1,6 +1,5 @@
 /**
- * The provider loader under Node.js, each case in a fresh bounded child (docs/providers/CONTRACT.md, clauses C-87 to
- * C-89).
+ * The provider loader under Node.js, each case in a fresh bounded child.
  *
  * Studio's server and the VS Code extension's backend child run the loader under Node, which reads a CommonJS entry's
  * interop wrapper differently from Bun, and a case whose regression would hang must never run in the test process.

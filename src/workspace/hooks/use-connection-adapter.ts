@@ -2,7 +2,8 @@
 
 import { useState, useCallback, useMemo } from "react";
 import type { DatabaseConnection } from "@/lib/types";
-import type { ObjectRequestInput } from "@/lib/db/types";
+import type { ObjectRequestInput, SqlWritingAnswer, SqlWritingAnswerOf, SqlWritingInput } from "@/lib/db/types";
+import { answerOfForm } from "@/lib/db/sql-writing-answer";
 import { schemaContextOf, type DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ObjectSource } from "@/components/object-tree";
@@ -79,6 +80,22 @@ const UNREADABLE_REQUEST_ANSWER = "This host answered no request this workspace 
 
 /** OURS: the host's request writer rejected with no `Error` sentence of its own to draw. */
 const REQUEST_WRITER_FAILED = "This host's request writer failed without a sentence.";
+
+/** OURS: the host answered SQL of neither form a `SqlWritingAnswer` takes, so nothing is written and nothing quoted. */
+const UNREADABLE_SQL_ANSWER = "This host answered no SQL this workspace can read.";
+
+/** OURS: the host's SQL writer rejected with no `Error` sentence of its own to draw. */
+const SQL_WRITER_FAILED = "This host's SQL writer failed without a sentence.";
+
+/**
+ * Asks the host for the SQL Studio's server writes with a provider package engine's own functions: what its
+ * `writeEngineSql` answered for `connection` and `input`. Always rejects with an `Error` whose message is a sentence the
+ * user reads.
+ */
+type EngineSqlWriter = <I extends SqlWritingInput>(
+  connection: DatabaseConnection,
+  input: I,
+) => Promise<SqlWritingAnswerOf<I["form"]>>;
 
 /**
  * Asks the host for the request of a provider package engine's object: the text its `writeObjectRequest` answered for
@@ -539,9 +556,9 @@ export function useConnectionAdapter({
   }, [onObjectsFetch]);
 
   /**
-   * The REQUEST seam, built beside `sourceReader` and for its reasons: what the shell asks for the text of a tree click
-   * or of Generate Query on an engine whose provider package writes its own requests (`WorkspaceObjectReader`'s
-   * `writeObjectRequest`).
+   * The REQUEST seam, built beside `sourceReader` and for its reasons: what the shell asks for the text of a tree
+   * click, of Generate Query, of Generate Test Data or of a row action on an engine whose provider package writes its own requests
+   * (`WorkspaceObjectReader`'s `writeObjectRequest`).
    *
    * `undefined` when the host declared no `writeObjectRequest`, which is B76's answer: the shell then offers no such
    * request and says why, rather than asking a method that is not there.
@@ -552,7 +569,10 @@ export function useConnectionAdapter({
    * refuses. The host is handed a frozen input whose path is a frozen copy and whose columns are frozen records of each
    * column's name and type alone, so it cannot write into the shell's own and reads no other member of a column row,
    * with `namesKey: true` where the path names one key and no such member otherwise, and the object's readable pieces as
-   * a frozen list of frozen copies where the input states them and no such member otherwise.
+   * a frozen list of frozen copies where the input states them and no such member otherwise. A row action's input is
+   * handed as a frozen record of its form, a frozen copy of its path, its action and its kind alone, and Generate Test
+   * Data's as a frozen record of its form, a frozen copy of its path, its columns as above, its row count and a frozen
+   * copy of its unique columns alone.
    *
    * The answer is held to the request form with the SDK's own check, the one the server holds a package's answer to
    * (`checkFunctionAnswer` at a request slot), whatever backend the host has; a decline (null) is not a text either.
@@ -563,15 +583,31 @@ export function useConnectionAdapter({
     const write = onObjectsFetch.writeObjectRequest;
     if (write === undefined) return undefined;
     return async (connection, input) => {
-      const handed: ObjectRequestInput = Object.freeze({
-        form: input.form,
-        path: Object.freeze([...input.path]),
-        columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
-        ...(input.namesKey === true ? { namesKey: true as const } : {}),
-        ...(input.readRanges === undefined
-          ? {}
-          : { readRanges: Object.freeze(input.readRanges.map((piece) => Object.freeze({ ...piece }))) }),
-      });
+      const handed: ObjectRequestInput =
+        input.form === "rowAction"
+          ? Object.freeze({
+              form: input.form,
+              path: Object.freeze([...input.path]),
+              action: input.action,
+              kind: input.kind,
+            })
+          : input.form === "insert"
+            ? Object.freeze({
+                form: input.form,
+                path: Object.freeze([...input.path]),
+                columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+                rows: input.rows,
+                unique: Object.freeze([...input.unique]),
+              })
+            : Object.freeze({
+                form: input.form,
+                path: Object.freeze([...input.path]),
+                columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+                ...(input.namesKey === true ? { namesKey: true as const } : {}),
+                ...(input.readRanges === undefined
+                  ? {}
+                  : { readRanges: Object.freeze(input.readRanges.map((piece) => Object.freeze({ ...piece }))) }),
+              });
       let answer: unknown;
       try {
         answer = await write.call(onObjectsFetch, connection.id, handed);
@@ -581,6 +617,43 @@ export function useConnectionAdapter({
       const check = checkFunctionAnswer("/editor/dialect/requestFunctions/table", answer, []);
       if (check.kind === "refused" || check.answer === null) throw new Error(UNREADABLE_REQUEST_ANSWER);
       return check.answer;
+    };
+  }, [onObjectsFetch]);
+
+  /**
+   * The SQL WRITING seam, built beside `requestWriter` and for its reasons: what the shell asks for the SQL Studio's
+   * server writes with a provider package engine's own SQL writing functions (`WorkspaceObjectReader`'s
+   * `writeEngineSql`), an export's chunks among them.
+   *
+   * `undefined` when the host declared no `writeEngineSql`, which is B76's answer: the shell then refuses those forms
+   * with its own sentence and writes nothing (src/lib/export/sql-export-chunks.ts).
+   *
+   * BOUND, and `async`, for `requestWriter`'s reasons. The answer is copied as its form: a text, or values and binds,
+   * each a list of texts; anything else rejects with `UNREADABLE_SQL_ANSWER`, quoting nothing, and the arm the input's
+   * form does not ask for with that form's sentence (`answerOfForm`). A rejection is the host's
+   * own `Error` where it carries a sentence, else `SQL_WRITER_FAILED`.
+   */
+  const sqlWriter = useMemo<EngineSqlWriter | undefined>(() => {
+    const write = onObjectsFetch.writeEngineSql;
+    if (write === undefined) return undefined;
+    return async <I extends SqlWritingInput>(connection: DatabaseConnection, input: I) => {
+      const read = (written: SqlWritingAnswer) => answerOfForm(input.form as I["form"], written);
+      let answer: unknown;
+      try {
+        answer = await write.call(onObjectsFetch, connection.id, input);
+      } catch (error) {
+        throw error instanceof Error && error.message !== "" ? error : new Error(SQL_WRITER_FAILED);
+      }
+      const record = typeof answer === "object" && answer !== null ? (answer as Record<string, unknown>) : {};
+      if (typeof record.text === "string") return read(Object.freeze({ text: record.text }));
+      const texts = (value: unknown): value is string[] =>
+        Array.isArray(value) && value.every((item) => typeof item === "string");
+      if (texts(record.values) && texts(record.binds)) {
+        return read(
+          Object.freeze({ values: Object.freeze([...record.values]), binds: Object.freeze([...record.binds]) }),
+        );
+      }
+      throw new Error(UNREADABLE_SQL_ANSWER);
     };
   }, [onObjectsFetch]);
 
@@ -628,7 +701,7 @@ export function useConnectionAdapter({
   }, [onObjectsFetch]);
 
   // The same derivation as the standalone shell's, so a host's `readRanges` reaches the
-  // generators and never the AI panels (etcd spec E13).
+  // generators and never the AI panels (spec E13).
   const schemaContext = useMemo(() => schemaContextOf(schema), [schema]);
 
   // The embedded shell's stand-in for `useProviderMetadata`: it has no
@@ -672,6 +745,8 @@ export function useConnectionAdapter({
     sourceApplier,
     /** The host's own request writer, held to the request form, or `undefined` where it declared none. */
     requestWriter,
+    /** The host's own SQL writer, its answer held to its form, or `undefined` where it declared none. */
+    sqlWriter,
     schemaContext,
     clearSchema,
     /**

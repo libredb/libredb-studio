@@ -1,16 +1,15 @@
 /**
  * A provider package's read-only statement session in the provider factory's profiled cache (src/lib/db/factory.ts,
- * `getOrCreateReadOnlyStatementSession`; docs/providers/CONTRACT.md, clauses C-78 and C-109): opened through the
- * package's own `open` under the read-only statement policy, once per package and frame, beside the editor's session,
- * swept, removed and torn down with every other profiled entry, and refused by name before the package opens for every
- * engine the factory opens none for, in the gates' order. A provider package's read-only metadata session
- * (`getOrCreateReadOnlyMetadataSession`; clause C-66) in the same cache: opened under the read-only policy that sends
- * no statement, once per key, beside the editor's, the metadata and the read-only statement sessions on a connection of
- * either session capacity class, and refused by name for a legacy record. Both read-only sessions open as the seed's
- * agent credential where the connection states one, in the form the engine's grant takes, through an SSH tunnel too,
- * and core's open check reads that credential, not the connection's own; they refuse by name, before the package
- * opens, one the grant does not take, one beside a connection string and one with a half the declaration names no
- * field for; the editor's sessions open as the connection's own login.
+ * `getOrCreateReadOnlyStatementSession`): opened through the package's own `open` under the read-only statement policy,
+ * once per package and frame, beside the editor's session, swept, removed and torn down with every other profiled
+ * entry, and refused by name before the package opens for every engine the factory opens none for, in the gates' order.
+ * A provider package's read-only metadata session (`getOrCreateReadOnlyMetadataSession`) in the same cache: opened
+ * under the read-only policy that sends no statement, once per key, beside the editor's, the metadata and the read-only
+ * statement sessions on a connection of either session capacity class, and refused by name for a legacy record. Both
+ * read-only sessions open as the seed's agent credential where the connection states one, in the form the engine's
+ * grant takes, through an SSH tunnel too, and core's open check reads that credential, not the connection's own; they
+ * refuse by name, before the package opens, one the grant does not take, one beside a connection string and one with a
+ * half the declaration names no field for; the editor's sessions open as the connection's own login.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each with a register row the case states; each function of a package
@@ -25,10 +24,11 @@
  * filesystem reports it absent.
  */
 // oxlint-disable no-await-in-loop -- each refusal is read after the one before, so its hooks read one open at a time.
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { OpenContext } from "@libredb/provider-sdk/calls";
 import {
+  type CachedSession,
   clearProviderCache,
   evictIdleProviders,
   getExecutionProfileCacheStats,
@@ -44,9 +44,13 @@ import { agentCredentialStandIn } from "@/lib/db/connection-field-rules";
 import { IDLE_TIMEOUT_MS } from "@/lib/db/idle-sweep";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
-import { type EngineConnection, type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
+import { QUERY_TIMEOUT_REFUSAL } from "@/lib/db/statement-timeout";
+import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
+import { logger } from "@/lib/logger";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import { PROVIDER_TEXT_WITHHELD, scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -80,6 +84,10 @@ const ONE_PANEL = "acmerosonepanel";
 const PAIR = "acmerospair";
 /** One that honours readOnly, granted agent execution and an agent token alone. */
 const TOKEN = "acmerostoken";
+/** One that honours readOnly, granted agent execution and a service-account key alone. */
+const KEY_ACCOUNT = "acmeroskeyaccount";
+/** One that honours readOnly, granted agent execution and an agent user of its own with its password. */
+const DEDICATED = "acmerosdedicated";
 /** PAIR's grant on a declaration that names neither a user nor a password field. */
 const NO_FIELD = "acmerosnofield";
 /** PAIR's grant on a declaration that names a password field and no user field, and refuses none. */
@@ -94,6 +102,8 @@ const FILED = "acmerosfiled";
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
 const PAIR_FORM = plantedAgentCredential("pair");
 const TOKEN_FORM = plantedAgentCredential("token");
+const KEY_ACCOUNT_FORM = plantedAgentCredential("service-account-key");
+const DEDICATED_FORM = plantedAgentCredential("dedicated-user");
 
 /** PAIR's declaration edit, then its connection fields replaced by `fields`. */
 const pairWithFields =
@@ -101,7 +111,8 @@ const pairWithFields =
   (engine: EditableEngine) => {
     PAIR_FORM.edit(engine);
     engine.connection.fields = [...fields];
-    engine.connection.refused = [...refused];
+    // A declaration that refuses no field leaves the member out (#3252).
+    if (refused.length > 0) engine.connection.refused = [...refused];
   };
 
 /**
@@ -150,6 +161,8 @@ beforeAll(async () => {
       { name: "acme-ros-onepanel", engine: ONE_PANEL, honours: ["readOnly"], offered: ["monitoring.panel"] },
       { name: "acme-ros-pair", engine: PAIR, honours: ["readOnly"], edit: PAIR_FORM.edit },
       { name: "acme-ros-token", engine: TOKEN, honours: ["readOnly"], edit: TOKEN_FORM.edit },
+      { name: "acme-ros-keyaccount", engine: KEY_ACCOUNT, honours: ["readOnly"], edit: KEY_ACCOUNT_FORM.edit },
+      { name: "acme-ros-dedicated", engine: DEDICATED, honours: ["readOnly"], edit: DEDICATED_FORM.edit },
       {
         name: "acme-ros-nofield",
         engine: NO_FIELD,
@@ -185,6 +198,8 @@ beforeAll(async () => {
       [ONE_PANEL]: { ...REVIEWED, servesOneSession: "The engine answers one session per connection." },
       [PAIR]: { ...REVIEWED, ...PAIR_FORM.row },
       [TOKEN]: { ...REVIEWED, ...TOKEN_FORM.row },
+      [KEY_ACCOUNT]: { ...REVIEWED, ...KEY_ACCOUNT_FORM.row },
+      [DEDICATED]: { ...REVIEWED, ...DEDICATED_FORM.row },
       [NO_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
       [NO_USER_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
       [REFUSES_USER]: { ...REVIEWED, ...PAIR_FORM.row },
@@ -268,13 +283,43 @@ const names = (recorder: Recorder) => recorder.calls.map(({ name }) => name);
 const openContexts = (recorder: Recorder) =>
   recorder.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
 
-/** The refusal of an agent credential on connection `id` of an engine whose grant takes none (clause M-58). */
+/** The refusal of an agent credential on connection `id` of an engine whose grant takes none. */
 const TAKES_NONE = (id: string) =>
   `Connection "${id}" configures an agent credential, and this engine takes none: it has no user for the agent to sign in as, so clear the agent user and password`;
 
 /** The refusal of an agent credential on connection `id` whose `field` half the engine's declaration names no field for. */
 const UNDECLARED = (id: string, field: string) =>
   `Connection "${id}" configures an agent credential, and this engine's provider package declares no ${field} field to receive the agent's ${field}, so no session opens as the agent: clear the agent credential`;
+
+/** Resolves after `count` turns of the event loop, each a `setImmediate`, never a timer. */
+const turns = (count: number): Promise<void> =>
+  count === 0 ? Promise.resolve() : new Promise<void>((resolve) => setImmediate(resolve)).then(() => turns(count - 1));
+
+/**
+ * Every `crypto.subtle.digest` the code under test starts. A call computes its cache key with digests that settle off
+ * the event loop, so a concurrent caller reaches the open in flight only after its digests settle; `settled` resolves
+ * once every digest started so far has settled and a turn passed with none started, as tests/isolated/factory.test.ts
+ * reads a legacy joiner.
+ */
+function trackDigests(): { settled(): Promise<void>; restore(): void } {
+  const started: Promise<ArrayBuffer>[] = [];
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const spy = spyOn(crypto.subtle, "digest").mockImplementation((...args: Parameters<SubtleCrypto["digest"]>) => {
+    const pending = digest(...args);
+    started.push(pending);
+    return pending;
+  });
+  return {
+    async settled() {
+      for (let seen = -1; seen !== started.length; ) {
+        seen = started.length;
+        await Promise.allSettled(started);
+        await turns(1);
+      }
+    },
+    restore: () => spy.mockRestore(),
+  };
+}
 
 /** What `work` rejected with. */
 async function rejection(work: Promise<unknown>): Promise<unknown> {
@@ -301,8 +346,6 @@ describe("a provider package's read-only statement session", () => {
     expect(names(hooks)).toEqual(["open"]);
     const [ctx] = openContexts(hooks);
     expect(ctx?.policy).toMatchObject({ readOnly: true, sendsStatements: true, allowExternalFileAccess: true });
-    expect(a.opened.form).toBe("session");
-    if (a.opened.form !== "session") throw new Error("not a session");
     expect(a.opened.session.readOnlyStatements).toBe(true);
     expect(a.engine).toBe(engineOf(MAIN));
     // A later call reads the cache.
@@ -313,7 +356,7 @@ describe("a provider package's read-only statement session", () => {
     expect(getProviderCacheStats().size).toBe(0);
 
     // The editor's and the metadata session of the same connection are other entries, each opened with the editor's
-    // policy, which is no read-only statement session (clause C-78).
+    // policy, which is no read-only statement session.
     const editor = await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
     const metadata = await getOrCreateMetadataSession(connection, engineOf(MAIN), ADMIN);
     expect(new Set([a, editor, metadata]).size).toBe(3);
@@ -321,7 +364,6 @@ describe("a provider package's read-only statement session", () => {
     for (const opened of openContexts(hooks).slice(1)) {
       expect(opened.policy).toMatchObject({ readOnly: false, sendsStatements: false });
     }
-    if (editor.opened.form !== "session") throw new Error("not a session");
     expect(editor.opened.session.readOnlyStatements).toBe(false);
     // Its frame is the editor's key, by which a removal's key scope names it.
     expect(a.frame).toBe(editor.frame);
@@ -408,7 +450,6 @@ describe("a provider package's read-only statement session", () => {
     const hooks = record(MAIN);
     const connection = connectionOf(MAIN);
     const { statements, tree } = await readOnlyStatementSession({ role: "admin" }, connection, engineOf(MAIN));
-    if (statements.form !== "session") throw new Error("not a session target");
     expect(statements.engine).toBe(engineOf(MAIN));
     expect(tree.session).toBe(statements.session);
     expect(tree.wholeServer()).toBeNull();
@@ -446,20 +487,6 @@ describe("a provider package's read-only statement session", () => {
     };
     const label = (id: string) => engineOf(id).displayName;
 
-    // A legacy record's statements go through the execution-profile acquisition: a host defect here.
-    const legacy = servedEngineRecord("postgres");
-    const defect = await rejection(
-      getOrCreateReadOnlyStatementSession(
-        { id: "conn-legacy", name: "L", type: "postgres", host: "h" } as EngineConnection,
-        legacy,
-        ADMIN,
-      ),
-    );
-    expect(defect).not.toBeInstanceOf(StudioProfileRefusal);
-    expect((defect as Error).message).toBe(
-      "The factory opens a read-only statement session only through a provider package, and this caller handed it a legacy engine's record, whose statements go through the execution-profile acquisition: a host defect.",
-    );
-
     const unoffered = `The provider package of ${label(BARE)} takes no read-only execute (it does not list readOnly among the request fields it honours), so Studio opens no read-only statement session on it.`;
     expect(profileRefusal(await refusalOf(BARE))).toEqual(["PROFILE_UNSUPPORTED_BY_PROVIDER", unoffered]);
     const unreviewed = (id: string) =>
@@ -471,7 +498,7 @@ describe("a provider package's read-only statement session", () => {
     expect(profileRefusal(await refusalOf(ROOTS))).toEqual(["READ_ROOTS_REQUIRED", READ_ROOTS_REQUIRED_SENTENCE]);
     for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
       const error = await refusalOf(MAIN, { id: "conn-agent", ...credential });
-      // The row grants no agent credential form, so the credential is refused by the form's rule (clause M-58).
+      // The row grants no agent credential form, so the credential is refused by the form's rule.
       expect(profileRefusal(error)).toEqual(["AGENT_CREDENTIAL_UNRESOLVABLE", TAKES_NONE("conn-agent")]);
       if ("agentPassword" in credential) expect(error.message).not.toContain(credential.agentPassword);
     }
@@ -491,9 +518,9 @@ describe("a provider package's read-only statement session", () => {
 
   test("a one-session package engine's read-only statement session opens through its package beside its editor's session, as a legacy engine's agent profile opens its own", async () => {
     await clearProviderCache();
-    // Capacity class one names the session the editor's tree, monitoring and health reads run on (clause C-66); the
+    // Capacity class one names the session the editor's tree, monitoring and health reads run on; the
     // read-only statement session opens beside it, as the execution-profile acquisition opens a legacy one-session
-    // engine's own provider beside the editor's (clause C-118).
+    // engine's own provider beside the editor's.
     const hooks = record(ONE);
     const connection = connectionOf(ONE);
     const editor = await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN);
@@ -501,7 +528,6 @@ describe("a provider package's read-only statement session", () => {
     expect(statements).not.toBe(editor);
     expect(names(hooks)).toEqual(["open", "open"]);
     expect(openContexts(hooks)[1]?.policy).toMatchObject({ readOnly: true, sendsStatements: true });
-    if (statements.opened.form !== "session") throw new Error("not a session");
     expect(statements.opened.session.readOnlyStatements).toBe(true);
     // Once per key, in the profiled cache; the editor's entry stays cached beside it.
     expect(await getOrCreateReadOnlyStatementSession(connection, engineOf(ONE), ADMIN)).toBe(statements);
@@ -509,8 +535,7 @@ describe("a provider package's read-only statement session", () => {
     expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     expect(getProviderCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     expect(await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
-    // The editor's tree, monitoring and health reads of a one-session connection still run on the editor's session
-    // (clause C-66).
+    // The editor's tree, monitoring and health reads of a one-session connection still run on the editor's session.
     expect(await getOrCreateMetadataSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
     expect(names(hooks)).toEqual(["open", "open"]);
     await clearProviderCache();
@@ -525,7 +550,6 @@ describe("a provider package's read-only statement session", () => {
     const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(ROOTS), ADMIN);
     const metadata = await getOrCreateReadOnlyMetadataSession(connection, engineOf(ROOTS), ADMIN);
     expect(statements).not.toBe(metadata);
-    if (statements.opened.form !== "session") throw new Error("not a session");
     expect(statements.opened.session.readOnlyStatements).toBe(true);
     expect(
       openContexts(hooks).map(({ policy, agentReadRoots }) => [
@@ -667,9 +691,8 @@ describe("a provider package's read-only statement session", () => {
 
     // A refinement that keeps readOnly is admitted and cached.
     const kept = refining(["readOnly"]);
-    const entry = await getOrCreateReadOnlyStatementSession(connection, engineOf(MAIN), ADMIN);
+    await getOrCreateReadOnlyStatementSession(connection, engineOf(MAIN), ADMIN);
     expect(kept).toEqual(["open"]);
-    expect(entry.opened.form).toBe("session");
     expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     await clearProviderCache();
   });
@@ -692,7 +715,6 @@ describe("a provider package's read-only metadata session", () => {
       sendsStatements: false,
       allowExternalFileAccess: true,
     });
-    if (a.opened.form !== "session") throw new Error("not a session");
     // It takes no read-only execute: it is no read-only statement session.
     expect(a.opened.session.readOnlyStatements).toBe(false);
     expect(await getOrCreateReadOnlyMetadataSession(connection, engineOf(MAIN), ADMIN)).toBe(a);
@@ -752,7 +774,6 @@ describe("a provider package's read-only metadata session", () => {
       [true, false],
       [false, false],
     ]);
-    if (readOnly.opened.form !== "session" || metadata.opened.form !== "session") throw new Error("not a session");
     expect(readOnly.opened.session.calls.monitoring.panel).toBe("not-offered");
     // The control: the declaration offers the panel, and the editor's metadata session, opened with no refinement,
     // keeps it.
@@ -786,7 +807,6 @@ describe("a provider package's read-only metadata session", () => {
       [true, false],
       [false, false],
     ]);
-    if (readOnly.opened.form !== "session" || editor.opened.form !== "session") throw new Error("not a session");
     expect(readOnly.opened.session.calls.monitoring.panel).toBe("not-offered");
     expect(editor.opened.session.calls.monitoring.panel).toBe("offered");
     await clearProviderCache();
@@ -795,8 +815,7 @@ describe("a provider package's read-only metadata session", () => {
   test("a one-session package's agent and MCP reads that send no statement run on a read-only metadata session of their own, opened under the read-only policy beside its editor's session", async () => {
     await clearProviderCache();
     // Capacity class one names the session the editor's tree, monitoring and health reads run on; agent mode's and
-    // MCP's reads that send no statement open their own under readOnly without sendsStatements, as on class several
-    // (clause C-66).
+    // MCP's reads that send no statement open their own under readOnly without sendsStatements, as on class several.
     const one = record(ONE);
     const connection = connectionOf(ONE);
     const editor = await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN);
@@ -810,7 +829,6 @@ describe("a provider package's read-only metadata session", () => {
       [false, false],
       [true, false],
     ]);
-    if (entry.opened.form !== "session") throw new Error("not a session");
     expect(entry.opened.session.readOnlyStatements).toBe(false);
     // The read-only statement session is a third entry; the editor's tree reads still run on the editor's session.
     const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(ONE), ADMIN);
@@ -829,20 +847,7 @@ describe("a provider package's read-only metadata session", () => {
     expect(getExecutionProfileCacheStats().size).toBe(0);
     expect(getProviderCacheStats().size).toBe(0);
 
-    // A legacy record's agent and MCP reads go through the execution-profile acquisition: a host defect here.
-    const defect = await rejection(
-      getOrCreateReadOnlyMetadataSession(
-        { id: "conn-legacy", name: "L", type: "postgres", host: "h" } as EngineConnection,
-        servedEngineRecord("postgres"),
-        ADMIN,
-      ),
-    );
-    expect(defect).not.toBeInstanceOf(StudioProfileRefusal);
-    expect((defect as Error).message).toBe(
-      "The factory opens a read-only metadata session only through a provider package, and this caller handed it a legacy engine's record, whose agent and MCP reads go through the execution-profile acquisition: a host defect.",
-    );
-
-    // An agent credential in a form the record's grant does not take (clause M-58), on either capacity class.
+    // An agent credential in a form the record's grant does not take, on either capacity class.
     for (const [id, credential] of [MAIN, ONE].flatMap((id) =>
       [{ agentUser: "agent" }, { agentPassword: randomUUID() }].map((credential) => [id, credential] as const),
     )) {
@@ -1110,6 +1115,33 @@ describe("the seed's agent credential on a provider package's read-only sessions
           'Connection "conn-agent" configures an agent user, and this engine takes the agent\'s token alone: clear the agent user',
         ),
       ],
+      // A token form whose token is empty.
+      [
+        TOKEN,
+        { agentPassword: "" },
+        unresolvable(
+          'Connection "conn-agent" configures an incomplete agent credential: this engine takes the agent\'s token alone, and it is empty',
+        ),
+      ],
+      // A service-account key form whose secret is no service-account key: not JSON, or JSON of another type.
+      ...[agentPassword, JSON.stringify({ type: "authorized_user" })].map(
+        (secret) =>
+          [
+            KEY_ACCOUNT,
+            { agentPassword: secret },
+            unresolvable(
+              'Connection "conn-agent" configures an agent password that is not a service-account key, and this engine takes only a service-account key, whose access scope Studio requests itself',
+            ),
+          ] as [string, Record<string, unknown>, readonly [string, string]],
+      ),
+      // A dedicated-user form naming the connection's own user, in another case and with surrounding space.
+      [
+        DEDICATED,
+        { user: "owner", agentUser: " Owner ", agentPassword },
+        unresolvable(
+          'Connection "conn-agent" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
+        ),
+      ],
       // A pair with one half.
       [
         PAIR,
@@ -1199,6 +1231,170 @@ describe("the local file of a provider package's read-only sessions", () => {
         if (answer !== `${sentence} | not-sent | undefined`) found.push(`${label}, ${kind}: ${answer}`);
         if (names(recorder).length > 0) found.push(`${label}, ${kind}: the package saw ${names(recorder).join(", ")}`);
         if (getExecutionProfileCacheStats().size > 0) found.push(`${label}, ${kind}: an entry was cached`);
+      }
+    }
+    expect(found).toEqual([]);
+    await clearProviderCache();
+  });
+});
+
+describe("the statement timeout of a provider package's cached sessions", () => {
+  /** Every place of the factory that caches a package's session. */
+  const PLACES = [
+    ["the editor's session", getOrCreateEditorSession],
+    ["the metadata session", getOrCreateMetadataSession],
+    ["the read-only statement session", getOrCreateReadOnlyStatementSession],
+    ["the read-only metadata session", getOrCreateReadOnlyMetadataSession],
+  ] as const;
+
+  test("every cached session of a package engine is handed the connection's statement timeout, or Studio's default where it states none, and still waits the engine's connect budget", async () => {
+    const budget = packageConnectBudget(engineOf(MAIN));
+    const found: string[] = [];
+    for (const [stated, handed] of [
+      [5_000, 5_000],
+      [undefined, DEFAULT_QUERY_TIMEOUT],
+    ] as const) {
+      for (const [place, open] of PLACES) {
+        await clearProviderCache();
+        const hooks = record(MAIN);
+        const start = Date.now();
+        await open(connectionOf(MAIN, { queryTimeout: stated }), engineOf(MAIN), ADMIN);
+        const [ctx] = openContexts(hooks);
+        if (ctx?.statementTimeoutMs !== handed) found.push(`${place}, ${stated}: handed ${ctx?.statementTimeoutMs}`);
+        if ((ctx?.deadline ?? 0) < start + budget - 1_000)
+          found.push(`${place}, ${stated}: a deadline short of the budget`);
+        if (ctx?.signal.aborted !== false) found.push(`${place}, ${stated}: a signal aborted at the open`);
+      }
+    }
+    expect(found).toEqual([]);
+    await clearProviderCache();
+  });
+
+  test("a saved query timeout change closes a cached package session and opens one handed the new statement timeout, on every place", async () => {
+    const found: string[] = [];
+    for (const [place, open] of PLACES) {
+      await clearProviderCache();
+      const hooks = record(MAIN);
+      const connection = connectionOf(MAIN, { queryTimeout: 5_000 });
+      const changed = { ...connection, queryTimeout: 7_000 } as EngineConnection;
+      const first = await open(connection, engineOf(MAIN), ADMIN);
+      const second = await open(changed, engineOf(MAIN), ADMIN);
+      const again = await open(changed, engineOf(MAIN), ADMIN);
+      const back = await open(connection, engineOf(MAIN), ADMIN);
+      const answer = {
+        calls: names(hooks),
+        handed: openContexts(hooks).map((ctx) => ctx.statementTimeoutMs),
+        fresh: first !== second && again === second && back !== second,
+      };
+      const expected = {
+        calls: ["open", "close", "open", "close", "open"],
+        handed: [5_000, 7_000, 5_000],
+        fresh: true,
+      };
+      if (JSON.stringify(answer) !== JSON.stringify(expected)) found.push(`${place}: ${JSON.stringify(answer)}`);
+    }
+    expect(found).toEqual([]);
+    await clearProviderCache();
+  });
+
+  test("a cached package session whose close fails on a query timeout change is still replaced, and the failure is logged by kind and code", async () => {
+    await clearProviderCache();
+    const hooks = record(MAIN);
+    const connection = connectionOf(MAIN, { queryTimeout: 5_000 });
+    const first = await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
+    const words = `the close failed ${randomUUID()}`;
+    setHooks(MAIN, {
+      open: () => Promise.resolve({ handle: { session: randomUUID() } }),
+      close: () => Promise.reject(new Error(words)),
+    });
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const second = await getOrCreateEditorSession(
+        { ...connection, queryTimeout: 7_000 } as EngineConnection,
+        engineOf(MAIN),
+        ADMIN,
+      );
+      expect(second).not.toBe(first);
+      const lines = warn.mock.calls.filter(([line]) => String(line).includes("failed to close"));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.[1]).toMatchObject({ connectionId: connection.id, kind: expect.any(String) });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(words);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(names(hooks)).toEqual(["open"]);
+    await clearProviderCache();
+  });
+
+  test("a joiner naming another query timeout is answered a package session opened under its own after the shared open", async () => {
+    await clearProviderCache();
+    const hooks = record(MAIN, { hold: true });
+    const connection = connectionOf(MAIN, { queryTimeout: 5_000 });
+    const digests = trackDigests();
+    let shared: CachedSession | undefined;
+    let own: CachedSession | undefined;
+    try {
+      const first = getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
+      // The joiner starts only once the first caller's open is in flight, so that open is the shared one whichever
+      // caller's digests would settle first, and it reaches that open once its own key's digests settle.
+      await hooks.opened;
+      const joiner = getOrCreateEditorSession(
+        { ...connection, queryTimeout: 7_000 } as EngineConnection,
+        engineOf(MAIN),
+        ADMIN,
+      );
+      await digests.settled();
+      hooks.answer({ handle: { session: randomUUID() } });
+      [shared, own] = await Promise.all([first, joiner]);
+    } finally {
+      digests.restore();
+    }
+    expect(own).not.toBe(shared);
+    expect(names(hooks)).toEqual(["open", "close", "open"]);
+    expect(openContexts(hooks).map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000, 7_000]);
+    expect(
+      await getOrCreateEditorSession({ ...connection, queryTimeout: 7_000 } as EngineConnection, engineOf(MAIN), ADMIN),
+    ).toBe(own);
+    await clearProviderCache();
+  });
+
+  test("a query timeout cleared to Studio's default keeps the cached package session", async () => {
+    await clearProviderCache();
+    const hooks = record(MAIN);
+    const connection = connectionOf(MAIN);
+    const first = await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
+    const stated = { ...connection, queryTimeout: DEFAULT_QUERY_TIMEOUT } as EngineConnection;
+    expect(await getOrCreateEditorSession(stated, engineOf(MAIN), ADMIN)).toBe(first);
+    expect(await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN)).toBe(first);
+    expect(names(hooks)).toEqual(["open"]);
+    await clearProviderCache();
+  });
+
+  test("a package connection whose query timeout is no whole number of milliseconds is refused by name, not-sent, before the cache, the tunnel and the open", async () => {
+    const found: string[] = [];
+    for (const malformed of [0, "5000"]) {
+      for (const [place, open] of PLACES) {
+        await clearProviderCache();
+        tunnelDials.length = 0;
+        const hooks = record(ROOTS);
+        const connection = connectionOf(ROOTS, {
+          port: 7001,
+          queryTimeout: 5_000,
+          agentReadRoots: ["root"],
+          sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
+        });
+        // The well-formed twin is cached under the same key: the key leaves the query timeout out.
+        await open(connection, engineOf(ROOTS), ADMIN);
+        hooks.calls.length = 0;
+        tunnelDials.length = 0;
+        const error = await rejection(
+          open({ ...connection, queryTimeout: malformed } as EngineConnection, engineOf(ROOTS), ADMIN),
+        );
+        const answer =
+          error instanceof DatabaseConfigError ? `${error.message} | ${errorOutcome(error)}` : String(error);
+        if (answer !== `${QUERY_TIMEOUT_REFUSAL} | not-sent`) found.push(`${place}, ${malformed}: ${answer}`);
+        if (names(hooks).length > 0) found.push(`${place}, ${malformed}: the package saw ${names(hooks).join(", ")}`);
+        if (tunnelDials.length > 0) found.push(`${place}, ${malformed}: a tunnel was dialled`);
       }
     }
     expect(found).toEqual([]);

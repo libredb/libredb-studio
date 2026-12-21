@@ -1,5 +1,5 @@
 /**
- * Kubernetes discovery exposure (docs/SECURITY.md rows 3.32 to 3.35).
+ * Kubernetes discovery exposure (docs/SECURITY_CONTROLS.md rows 3.32 to 3.35).
  *
  * The discovery exporter's token can get every Secret of the namespaces it discovers, and the editors of those
  * namespaces choose the resources it reads, their user names and their Services. One adversarial fake cluster holds
@@ -18,6 +18,8 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingBundledCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 
 const logged: unknown[] = [];
 const record = mock((...args: unknown[]) => {
@@ -211,6 +213,9 @@ function exportedSecret(name: string): unknown {
 }
 
 beforeAll(async () => {
+  // The MongoDB Community kind is declared by the MongoDB provider package, and the PostgreSQL operators' kinds by the
+  // PostgreSQL provider package (#3177), each mapped by its package's function, as a deployment bundles them.
+  installServerCatalog(await servingBundledCommittedPackagesWithFunctions("provider-mongodb", "provider-postgres"));
   api = await startFakeDiscoveryApi();
   for (const c of GOLDEN_CASES) api.addGoldenCase(c);
   seedAdversaries();
@@ -232,6 +237,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  forgetServerCatalog();
   delete process.env.SEED_KUBERNETES_DISCOVERY_PATH;
   rmSync(dir, { recursive: true, force: true });
   await api.close();
@@ -239,7 +245,7 @@ afterAll(async () => {
 
 const deps = { now: () => T0, fileSeedIds: async () => new Set<string>() };
 
-describe("Kubernetes discovery exposure", () => {
+describe("control 3.32, 3.33, 3.34, 3.35: Kubernetes discovery exposure", () => {
   test("no reserved or key-bearing Secret is requested, whatever the resource says (row 3.32)", () => {
     const requested = api.seen
       .map((seen) => seen.path)

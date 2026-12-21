@@ -9,7 +9,7 @@ import { setEgressFlag } from "../../../helpers/egress-flag";
  * non-public destinations. Core reads it once per process and keeps the outcome, so the decision logged is the one
  * every guard keeps; a later write of the variable moves nothing until the process restarts.
  */
-describe("the egress decision, taken once per process (FND-2 slice 2a)", () => {
+describe("control 0.6: the egress decision, taken once per process (FND-2 slice 2a)", () => {
   const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
   const slot = Symbol.for("libredb-studio.egress-decision");
   let info: ReturnType<typeof spyOn>;

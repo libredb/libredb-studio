@@ -1467,12 +1467,10 @@ describe("install notes in openshift mode", () => {
   });
 });
 
-describe("the chart README documents openshift mode", () => {
+describe("docs/OPENSHIFT.md documents the chart's openshift mode, and the chart README lists its values", () => {
   const readme = readFileSync(join(CHART_DIR, "README.md"), "utf8");
-  const section = readme.slice(
-    readme.indexOf("### OpenShift sign-in"),
-    readme.indexOf("### The cluster's trusted CA bundle"),
-  );
+  const doc = readFileSync(join(import.meta.dir, "../../docs/OPENSHIFT.md"), "utf8");
+  const section = doc.slice(doc.indexOf("\n## Install with Helm\n"), doc.indexOf("\n## Links from the web console\n"));
 
   test.each([
     "authProvider=openshift",

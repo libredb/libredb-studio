@@ -1,38 +1,38 @@
 /**
- * The composition of the server's engine catalog (./server-catalog; docs/providers/CONTRACT.md, clause C-106) from the
+ * The composition of the server's engine catalog (./server-catalog) from the
  * provider packages boot admitted and the ones it refused. The boot (src/lib/provider-host/boot.ts), the published
  * library's admission of the packages its build composed (src/lib/provider-host/composed-admission.ts and
  * library-admission.ts) and tests import it; the VS Code backend carries it through that boot, which its start runs
  * over Studio's bundled providers directory.
  *
  * `catalogConflicts(admitted, register)` reads the rules across the whole set that admitting each package on its own
- * cannot see, over Studio's bundled catalog, every admitted declaration and each one's row of `register`, which boot
+ * cannot see, over Studio's held editor languages, every admitted declaration and each one's row of `register`, which boot
  * reads as Studio's grant register with the admitted packages' grants (an operator package's lock grants, a bundled
  * package's manifest grants), at once, and answers every admitted
  * claimant of each rule, so the answer is the same for every order of the packages:
- * - `engine-id`: an engine id the legacy adapter serves (`LEGACY_ENGINES`) or the bundled catalog states as a fence
- *   alias, or another admitted package serves;
- * - `fence-alias`: a fence alias that is a bundled alias or engine id, another admitted package's alias, or another
+ * - `engine-id`: an engine id another admitted package serves;
+ * - `fence-alias`: a fence alias that is another admitted package's alias, or another
  *   admitted package's engine id, the package serving that engine a claimant too;
  * - `query-dialect`, `tab-type` and `editor-language`: a query dialect row, a tab type's editor language or an editor
- *   language's accent, console and console data stated otherwise than Studio's bundled catalog states it; a key the bundled catalog
- *   does not state refuses every admitted claimant of it unless they all state it alike;
+ *   language's accent, console, console data, tokenizer data or completion data stated otherwise than Studio holds it
+ *   (`HELD_DIALECT_EDITORS` and `HELD_EDITOR_LANGUAGES`; Studio holds no query dialect row); a key Studio does not
+ *   hold refuses every admitted claimant of it unless they all state it alike. A tokenizer
+ *   and completion table an engine states together beside a held editor language are its own, read for its editors'
+ *   completion alone, so the projection leaves them out of that language's facts (`HELD_LANGUAGE_IDS`);
  * - `statement-language`: a statement language an admitted engine is granted as its own data's name (its register row
- *   reviewing that data) that a legacy engine of Studio's bundled catalog is granted or states as data, the module
- *   languages agent mode holds among them, or that another admitted engine is granted; a name no row grants is not
- *   read, since no registry composes it;
+ *   reviewing that data) that another admitted engine is granted; a name no row grants is not read, since no registry
+ *   composes it;
  * - `mcp-tool`: the MCP statement tool of a statement language an admitted engine is granted as its own data's name
- *   that a bundled declared language states or another admitted engine's granted language states; the module
- *   languages' tools, which only the agent holds, are read by `moduleMcpToolConflicts` from the list boot's caller
- *   hands it;
- * - `paste-scheme`: a scheme an admitted engine's paste URL form lists that a paste reader bundled with Studio claims
- *   (`bundledReaderClaimsScheme` in ./connection-string), or that another admitted package's URL form lists. Bundled
- *   readers are walked first, but a form that is no catch-all is walked before the bundled catch-all and would take
- *   its pastes, and a form the walk never reached would still put its format in the Paste URL box and its scheme on the
- *   login page; a paste that names a reader is not read, since no package reader runs.
+ *   that another admitted engine's granted language states; the module languages' tools, which only the agent holds,
+ *   are read by `moduleMcpToolConflicts` from the list boot's caller hands it;
+ * - `paste-scheme`: a scheme an admitted engine's paste URL form lists that another admitted package's URL form lists;
+ *   and, for an engine whose paste is no catch-all, a prefix it claims (its named reader's declared claims, or its URL
+ *   form's schemes written `<scheme>://`) that is a prefix of, or starts with, a prefix another admitted package's
+ *   engine that is no catch-all claims, so two such rows never claim one text. A row the walk never reached would
+ *   still put its format in the Paste URL box and its scheme on the login page; a catch-all's claims are not compared,
+ *   since it is offered a text only after every other row.
  * - `state-directory`: a state directory name or variable an admitted package's manifest states
- *   (`runtime.stateDirectory`) that a legacy record declares (`EngineRecord.stateDirectory`) or another admitted
- *   package states, names compared as written; every admitted package that states one is a claimant, whether or not
+ *   (`runtime.stateDirectory`) that another admitted package states, names compared as written; every admitted package that states one is a claimant, whether or not
  *   Studio's distribution ships it and so hands it the directory.
  * A conflict carries the package's name, version and rule, never an alias, dialect, language, tool, scheme, id, or
  * state directory name or variable.
@@ -44,8 +44,7 @@
  * fails MCP's composition by name (`declaredMcpFacets` in src/lib/agent/languages/declared-mcp.ts), the host defect it
  * always was.
  *
- * `composeServerCatalog(admitted, refused, register)` starts from the legacy adapter's records
- * (src/lib/provider-host/legacy-adapter/records.ts), every one by identity, and adds one record per admitted engine
+ * `composeServerCatalog(admitted, refused, register)` composes one record per admitted engine
  * (`EngineRecord` in ./server-catalog): it projects the admitted declarations with the same projections Studio's
  * generator projects its own declarations with (./engine-catalog/projection), composes each engine's field rules
  * (`packageFieldRules` in ./connection-form), grants each engine's claims through Studio's grant reader
@@ -53,16 +52,18 @@
  * of `register`, the row keyed by its package's name, version and
  * digest, or with none where the register holds none, so each claim is granted at its restrictive value, its SQL text
  * claims with the digest of the grammar it declares (`declaredSqlTextRequest`), so a row grants them only for the
- * grammar it reviewed, or, for an engine whose `sqlText` is null, with the restrictive request, which holds no digest,
- * so no row reviews a grammar for it and its record holds no statement grammar (a row reviewing no grammar may still
- * grant it `readsSqlText: false` and `decidesAlone` under its language data), and its statement language and the
+ * grammar it reviewed, or, for an engine that leaves its `sqlText` out, with the restrictive request, which holds no
+ * digest, so no row reviews a grammar for it and its record holds no statement grammar (a row reviewing no grammar may
+ * still grant it `readsSqlText: false` and `decidesAlone` under its language data), and its statement language and the
  * claims that loosen the confirmation gate with the digest of the statement language data it declares
  * (`declaredLanguageDataRequest`), so a row grants them only for the data it reviewed, compiles its statement language
- * row from that data (`statementLanguageRow` in ./statement-language-row; none where it declares none) and holds the
- * data itself by reference, reads its
+ * row from that data, composed once by the SDK (`composeStatementLanguageData`: none where it leaves it out), with
+ * `statementLanguageRow` in ./statement-language-row, and holds the composed data itself by reference, reads its
  * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
- * projection (`projectClientFacts`), whose composer (`clientFactsOf`) composes a legacy record's too, composes its SQL
- * writing from the shared SQL writing functions its declaration names (`composeSharedSqlWriting` in ./sql-writing),
+ * projection (`projectClientFacts`, through its composer `clientFactsOf`), how its plan is asked read of its declared
+ * plan (`declaredPlanOffer`), composes its SQL
+ * writing from the shared SQL writing functions its declaration names, or Studio's standard row where it takes that by
+ * name (`composeSharedSqlWriting` in ./sql-writing),
  * takes each its relatives, the compatibility entries for it whose product is not its display name
  * (`declaredRelatives`), and gives each the
  * package's source, its digest and the session its declaration states, the state directory its manifest states
@@ -82,18 +83,31 @@
  * the grammar it declares and its grants read its text as SQL), logging once that it does not where the engine states
  * paging under a grammar no register row reviewed (`PAGING_NOT_HONOURED`), and composes once the read query forms
  * `run_read_query` reads (`composeReadQueryForms` in src/lib/sql/read-query-forms.ts: where its declaration states
- * `sqlText.readQueryForms` and Studio writes its pages), logging once that the tool does not serve forms it states
- * where Studio does not write its pages (`READ_QUERY_FORMS_NOT_SERVED`). The
+ * `sqlText.readQueryForms` under a grammar its row reviewed and whose text its grants read as SQL, and Studio writes its
+ * pages or the forms state the session's own), logging once that the tool does not serve forms it states otherwise
+ * (`READ_QUERY_FORMS_NOT_SERVED`). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
- * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
+ * refused package's lock entry names to the codes it was refused with. Every table keyed by engine
  * id is transposed into each engine's own frozen record and the engines are kept in Maps, so no engine-keyed plain
  * object is read by a client's value.
  */
-import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
-import type { Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
+import type { GrantRegister, RegisterRow } from "@/lib/grant-register";
+import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
+import {
+  absentReading,
+  type Calls,
+  type ComposedAgentCuratedReading,
+  type ComposedCalls,
+  composeCalls,
+  composeMaintenance,
+  composeObjectModel,
+  type ComposedStatementLanguageData,
+  composeStatementLanguageData,
+  type EngineDeclaration,
+  type ProviderManifest,
+} from "@libredb/provider-sdk/manifest";
 import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider-host/provider-refusals";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { readPackageConfirmation } from "@/lib/provider-host/package-functions";
 import {
   type ConnectionFieldRequest,
@@ -103,32 +117,34 @@ import {
   type LanguageDataRequest,
   type SqlTextRequest,
 } from "./claim-grants";
+import { composeConnection, composeFormEntry, composeStringEntry } from "./connection-compose";
+import { composeSqlSegments } from "./sql-segments-compose";
 import { packageFieldRules } from "./connection-form";
-import { bundledReaderClaimsScheme } from "./connection-string";
 import { grammarSha256 } from "./grammar-digest";
 import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
 import { composeHostPaging } from "./host-paging";
+import { compileHostReading } from "./connection-field-rules";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { composeReadQueryForms } from "@/lib/sql/read-query-forms";
-import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
 import { statedConsole, statementLanguageRow } from "./statement-language-row";
 import { composeDeclaredFieldRoles } from "./declared-field-roles";
-import { BUNDLED_FENCE_ALIASES } from "./engine-catalog/editor.generated";
 import {
+  type ComposedEditorPlan,
+  composeEditorFacts,
+  declaredPlanOffer,
+  dialectEntryOf,
   projectCatalog,
   projectClaimRequests,
   projectClientFacts,
   projectConnectionForms,
   projectConnectionTables,
   projectQueryEditorFacts,
+  type QueryDialectEntry,
 } from "./engine-catalog/projection";
-import {
-  BUNDLED_DIALECT_EDITORS,
-  BUNDLED_EDITOR_LANGUAGES,
-  BUNDLED_QUERY_DIALECTS,
-} from "./engine-catalog/query-editor.generated";
+import { HELD_DIALECT_EDITORS, HELD_EDITOR_LANGUAGES } from "./held-editor-languages";
 import type {
   DeclaredRelative,
   EngineConnectionTables,
@@ -136,6 +152,7 @@ import type {
   EngineOffers,
   EngineRecord,
   ServerCatalog,
+  ServerPlanOffer,
   ServingPackage,
 } from "./server-catalog";
 
@@ -147,19 +164,15 @@ import type {
  * offers it no plan and no column profile: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
-  legacyProvider: false,
   explain: false,
   database: false,
-  catalog: false,
   unboundedPage: false,
   sshTunnel: false,
   hostFiles: false,
   testCautions: false,
   columnProfile: false,
-  executionProfiles: false,
   objectEdit: false,
   keyScan: false,
-  connectionDeclarations: false,
   readOnlyStatements: false,
   editorStatements: false,
 });
@@ -217,90 +230,105 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
 
 /**
  * Why Studio offers a package engine that declares an explain format no plan, as the composition's log line names it:
- * no register row reviewed the grammar it declares, Studio reads its text as not SQL, or the format's strategy states
- * that its statement is read only by the engine's own bundled provider (`ExplainStrategy.providerMarker`).
+ * no register row reviewed the grammar it declares, Studio reads its text as not SQL, or its plan is asked by request
+ * (`PlanOffer.asked`: it names no plan statement function) and its console execute does not honour the request field
+ * `plan`.
  */
 const PLAN_WITHHELD_REASONS = Object.freeze({
   unreviewed: "no register row reviewed the grammar it declares",
   notSql: "Studio reads its text as not SQL",
-  providerMarker: "the format's statement is read only by a provider bundled with Studio",
+  planNotHonoured: "its format is planned by request and its console execute does not honour plan",
 } as const);
 
 /**
- * Whether Studio offers a plan of a package engine's statement (docs/providers/CONTRACT.md, clause M-48), and where an
- * engine that declares a format is withheld one for a reason an operator can read, that reason: offered exactly where
- * `explainFormat`, the engine's declared format, is stated, its strategy builds a statement of the engine's own language
- * (no `providerMarker`), `grants` say a register row reviewed the grammar it declares and that Studio reads its text as
- * SQL, and `editorStatements`, its execute serving the editor's session (clause C-118). An engine that declares no
- * format, or whose execute serves only the read-only statement session, is withheld one with no reason to log: the
- * first states none, and the second's editor statements are refused by name before any open.
+ * Whether Studio offers a plan of a package engine's statement, and where an
+ * engine that declares a format is withheld one for a reason an operator can read, that reason. `formats` are the
+ * explain formats the engine declares (`declaredExplainFormats`: its explain format, then the other formats a session may
+ * state it measured), each planned as `plan`, the engine's one composed declaration, states, whatever its name: by a
+ * built statement where it names a plan statement function (`editor.plan.statement`), and by request where it names
+ * none. An engine that declares none, or whose execute serves only the read-only statement session
+ * (`editorStatements` false), is withheld one with no reason to log: the first states none, and the
+ * second's editor statements are refused by name before any open.
  *
- * The statement the route sends is the format's strategy's, built under the engine's statement grammar and counted as
- * one statement under it (`POST /api/db/query`), so the grammar a register row reviewed is the one every plan of the
- * engine is read under.
+ * A format whose plan is a built statement is offered, with `reviewedGrammar`, the statement grammar a register row
+ * reviewed (`grants.reviewedStatementGrammar`), where a row reviewed one and `grants` say Studio reads its text as SQL: the statement the route sends is the engine's plan statement
+ * function's, built under the engine's statement grammar and counted as one statement under it (`POST /api/db/query`),
+ * so the grammar a register row reviewed is the one every plan of the engine is read under.
  *
- * @throws {Error} A host defect, naming the engine, for a declared format Studio holds no explain strategy for, which
- * admission refuses.
+ * A format planned by request is offered where `honoursPlan`, its console execute honouring the
+ * request field `plan`, and where a register row reviewed the grammar or the statement language data the run gate reads
+ * the statement under (`grants.reviewedGrammar` or `grants.reviewedLanguage`), whatever Studio reads of its text: the
+ * route sends the editor's statement unchanged with `plan`, and only one the run gate admits without asking
+ * (`gateRun`'s plan rule in src/lib/api/run-confirmation.ts), which no statement is under a reading no row reviewed.
  */
 function packagePlanOffer(
-  id: string,
-  explainFormat: string | null,
+  formats: readonly string[],
+  plan: ComposedEditorPlan,
   grants: EngineGrants,
+  reviewedGrammar: SqlGrammar | null,
   editorStatements: boolean,
-): { readonly offered: boolean; readonly withheld: string | null } {
-  if (explainFormat === null || !editorStatements) return { offered: false, withheld: null };
-  const held = EXPLAIN_FORMATS.find((candidate) => candidate === explainFormat);
-  if (held === undefined) {
-    throw new Error(
-      `composeServerCatalog: the engine ${id} declares an explain format Studio holds no explain strategy for, which admission refuses`,
-    );
+  honoursPlan: boolean,
+): { readonly offer: ServerPlanOffer | null; readonly withheld: string | null } {
+  if (formats.length === 0 || !editorStatements) return { offer: null, withheld: null };
+  const declared = declaredPlanOffer(plan);
+  if (plan.statement === null) {
+    if (!honoursPlan) return { offer: null, withheld: PLAN_WITHHELD_REASONS.planNotHonoured };
+    if (!grants.reviewedGrammar && !grants.reviewedLanguage) {
+      return { offer: null, withheld: PLAN_WITHHELD_REASONS.unreviewed };
+    }
+    return { offer: Object.freeze({ ...declared, asked: "request" }), withheld: null };
   }
-  if (!grants.reviewedGrammar) return { offered: false, withheld: PLAN_WITHHELD_REASONS.unreviewed };
-  if (!grants.readsSqlText) return { offered: false, withheld: PLAN_WITHHELD_REASONS.notSql };
-  if (getExplainStrategy(held)?.providerMarker === true) {
-    return { offered: false, withheld: PLAN_WITHHELD_REASONS.providerMarker };
-  }
-  return { offered: true, withheld: null };
+  if (reviewedGrammar === null) return { offer: null, withheld: PLAN_WITHHELD_REASONS.unreviewed };
+  if (!grants.readsSqlText) return { offer: null, withheld: PLAN_WITHHELD_REASONS.notSql };
+  return { offer: Object.freeze({ ...declared, asked: "statement", grammar: reviewedGrammar }), withheld: null };
 }
 
 /**
  * Whether Studio offers the column profile of a package engine (`POST /api/db/profile`): exactly where `queryLanguage`,
  * its declaration's query language, is SQL, the one language the route writes a package's statements in,
- * `editorStatements`, its execute serving the editor's session, which the route runs its reads on (clause C-118), and
- * `generatorForms`, the SQL generator forms its declaration states, is null, so the route writes its names with
- * Studio's own forms: a stated forms object always names a quote function of the package's, which Studio does not run
- * for a package (`sqlFormsOf` in ./query-generators refuses it). The conditions are declared data, read with no
- * function table; an engine that misses one of them has stated the reason itself, so nothing is logged.
+ * where it writes its names with Studio's own SQL forms, `editorStatements`, its execute serving the editor's session,
+ * which the route runs its reads on, and `withholds`, its declaration's
+ * `editor.withholdsColumnProfile`, is absent, so an engine whose profile's full-column scans cost what a click should
+ * not keeps the profile off its tables. An engine whose `dialect` row, composed once (`dialectEntryOf` in
+ * ./engine-catalog/projection), offers the profile and names its package's
+ * request functions with a count among them is offered it too, under the same execute and withholding: the route then
+ * reads the documents its Generate Query request reads and the total its count request answers, both written by the
+ * package's functions on Studio's server, and composes no statement of its own. The conditions are declared data, read
+ * with no function table; an engine that misses one of them has stated the reason itself, so nothing is logged.
  */
 function packageProfileOffer(
   queryLanguage: string,
   editorStatements: boolean,
-  generatorForms: EngineDeclaration["sqlGenerators"],
+  withholds: EngineDeclaration["editor"]["withholdsColumnProfile"],
+  dialect: QueryDialectEntry | null,
 ): boolean {
-  return queryLanguage === "sql" && editorStatements && generatorForms === null;
+  if (!editorStatements || withholds !== undefined) return false;
+  if (queryLanguage === "sql") return true;
+  return dialect !== null && dialect.offersColumnProfiling && dialect.requestFunctions?.count !== undefined;
 }
 
 /**
- * The offers of an engine of a package whose calls are `calls`: a read-only statement session where its console execute
- * honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), an SSH tunnel where `tunnelGranted`, the engine's
+ * The offers of an engine of a package whose composed calls are `calls` (`composeCalls`): a read-only statement session
+ * where its console execute honours `readOnly`, an execute that leaves its
+ * honours out honouring none, an SSH tunnel where `tunnelGranted`, the engine's
  * composed grant taking one (`grants.sshTunnel` null, which holds only where its declaration offers one), so a record
- * offers a tunnel exactly where its grant takes it, whatever the grant's source (clause C-109), and the key scan where
- * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, the
+ * offers a tunnel exactly where its grant takes it, whatever the grant's source, and the key scan where
+ * its package offers `objects.keyScan`, a calls object that leaves the facet out offering none, the
  * object edit where it offers `objects.edit`, a calls object that leaves the facet out offering none, and the editor
  * statement where its console execute serves the editor's session, an execute that states no statement sessions
- * serving it (clause C-118), Test Connection's cautions where `testCautions`, its engine's declaration stating
- * `cautions` (clause C-120) or its package offering `testConnection.check`, and the unbounded page where `hostPaged`,
+ * serving it, Test Connection's cautions where `testCautions`, its engine's declaration stating
+ * `cautions` or its package offering `testConnection.check`, and the unbounded page where `hostPaged`,
  * its record stating that Studio writes its pages
- * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session, the plan where `planOffered`
+ * (`EngineRecord.paging`), and its execute serves the editor's session, the plan where `planOffered`
  * (`packagePlanOffer`), the column profile where `profileOffered` (`packageProfileOffer`), and host files where
  * `hostFiles`, its declaration naming a host path field and its register row every one its grant holds
- * (`hostFilesGranted` in ./claim-grants), so core admits each file a connection's host path field names as it admits a
- * legacy engine's, and the `database` field of an editor statement where `database` (`packageDatabaseOffer`). Each
+ * (`hostFilesGranted` in ./claim-grants), so core admits each file a connection's host path field names, and the
+ * `database` field of an editor statement where `database` (`packageDatabaseOffer`). Each
  * answer is one of two thousand and forty-eight frozen objects, so the engines with the same facets share one offers
  * object.
  */
 function packageOffers(
-  calls: Calls,
+  calls: ComposedCalls,
   tunnelGranted: boolean,
   testCautions: boolean,
   hostPaged: boolean,
@@ -344,7 +372,24 @@ function packageDatabaseOffer(
   return { offered: true, withheld: false };
 }
 
-/** Whether a package's console execute serves the editor's session: one that states no statement sessions does (C-118). */
+/**
+ * The curated readings a package engine's declared session holds its agent reading call to
+ * (src/lib/provider-host/core/curated-reading.ts): the ones its statement language data, `data` as composed (null
+ * where the engine leaves it out), states (`statementLanguageData.agent.readings`), only where `grants` name that data, `grants.statementLanguage` equal to its
+ * name, which a register row grants only for the data it reviewed by its digest; none otherwise, so a reading the row
+ * did not review is refused `request-reading-not-stated` at the host core, whatever the package offers. The same rule
+ * as the agent's served languages (`servedLanguageData` in ./operations/served-language-data).
+ */
+function grantedReadings(
+  data: ComposedStatementLanguageData | null,
+  grants: EngineGrants,
+): { readonly readings?: readonly ComposedAgentCuratedReading[] } {
+  const readings = data?.agent?.readings;
+  if (data === null || readings === undefined || grants.statementLanguage !== data.name) return {};
+  return { readings };
+}
+
+/** Whether a package's console execute serves the editor's session: one that states no statement sessions does. */
 function executeServesEditor(calls: Calls): boolean {
   const { sessions } = calls.console.execute;
   return sessions === undefined || sessions.includes("editor");
@@ -376,21 +421,56 @@ interface Claim {
 }
 
 /**
+ * A package as its grants are read: the key its register row has, whether Studio's own distribution ships it, and its
+ * validated manifest. An admitted package is one; the install screen reads a package a trial verified as one too
+ * (src/lib/provider-install/grant-claims.ts).
+ */
+export type GrantedPackage = Pick<AdmittedForCatalog, "name" | "version" | "digest" | "bundled" | "manifest">;
+
+/** A claim and the package whose grants are read for it. */
+interface GrantClaim {
+  readonly pkg: GrantedPackage;
+  readonly engine: EngineDeclaration;
+}
+
+/**
  * The record's host endpoint (`EngineConnectionTables.hostEndpoint`): a frozen copy of the declaration's
- * `connection.hostEndpoint`, each scheme copied, or null where the declaration states none. A form fact like the TLS
- * modes, no claim: it loosens no gate, since the URL's host and port are held to the same rules as a bare host's.
+ * `connection.hostEndpoint`, each scheme copied as authored, a left-out default port left out, since the SDK's
+ * `readHostEndpoint` is the one reader of the scheme, or null where the declaration states none. A form fact like the
+ * TLS modes, no claim: it loosens no gate, since the URL's host and port are held to the same rules as a bare host's.
  */
 function composedHostEndpoint(
   stated: EngineDeclaration["connection"]["hostEndpoint"],
 ): EngineConnectionTables["hostEndpoint"] {
   if (stated === undefined) return null;
   return Object.freeze({
-    schemes: Object.freeze(stated.schemes.map(({ scheme, defaultPort }) => Object.freeze({ scheme, defaultPort }))),
+    schemes: Object.freeze(
+      stated.schemes.map(({ scheme, defaultPort }) =>
+        Object.freeze({ scheme, ...(defaultPort === undefined ? {} : { defaultPort }) }),
+      ),
+    ),
   });
 }
 
 /**
- * The relatives `manifest` declares for `engine` (docs/providers/CONTRACT.md, clause M-14): each compatibility entry for
+ * The record's billed compute (`EngineConnectionTables.billedCompute`): a frozen copy of the declaration's
+ * `connection.billedCompute`, each list copied, or null where the declaration states none. It loosens no gate: a
+ * connection it names is sent fewer background requests, never more.
+ */
+function composedBilledCompute(
+  stated: EngineDeclaration["connection"]["billedCompute"],
+): EngineConnectionTables["billedCompute"] {
+  if (stated === undefined) return null;
+  if (stated.resumedWhen === "always") return Object.freeze({ resumedWhen: "always" });
+  return Object.freeze({
+    resumedWhen: "named",
+    fields: Object.freeze([...stated.fields]),
+    hostDomains: Object.freeze([...stated.hostDomains]),
+  });
+}
+
+/**
+ * The relatives `manifest` declares for `engine`: each compatibility entry for
  * the engine whose product is not the engine's display name, in manifest order, frozen. An entry naming the engine's
  * own product is its own claim, never a relative; one whose product differs is a compatible product, whatever its
  * versions, since the contract makes that the rule.
@@ -403,7 +483,7 @@ function declaredRelatives(manifest: ProviderManifest, engine: EngineDeclaration
         Object.freeze({
           product: entry.product,
           tested: Object.freeze(entry.tested.map(({ version }) => version)),
-          notes: Object.freeze([...(entry.notes ?? [])]),
+          notes: Object.freeze([...(entry.notes ?? absentReading("compatibility[].notes"))]),
         }),
       ),
   );
@@ -434,8 +514,47 @@ function statedBy(claims: readonly Claim[], read: (engine: EngineDeclaration) =>
 
 /** The schemes `engine`'s paste URL form lists; none where its paste states no URL form. */
 function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
-  return engine.connection.connectionString.paste?.urlForm?.schemes.map(({ scheme }) => scheme) ?? [];
+  const { paste } = composeStringEntry(engine.connection.connectionString);
+  return paste !== null && "urlForm" in paste ? paste.urlForm.schemes.map(({ scheme }) => scheme) : [];
 }
+
+/**
+ * The prefixes `engine`'s paste claims where it is no catch-all (`composeStringEntry`): its named reader's declared
+ * claims, or its URL form's schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no
+ * paste.
+ */
+function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
+  const { paste } = composeStringEntry(engine.connection.connectionString);
+  if (paste === null || paste.catchAll) return [];
+  return "urlForm" in paste ? paste.urlForm.schemes.map(({ scheme }) => `${scheme}://`) : paste.claims;
+}
+
+/**
+ * The packages of `claims` whose engine claims, where its paste is no catch-all (`claimedPrefixes`), a prefix that is a
+ * prefix of, or starts with, a prefix an engine of another package claims: both packages of such a pair.
+ */
+function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<AdmittedForCatalog> {
+  const stated = claims.flatMap(({ pkg, engine }) =>
+    claimedPrefixes(engine).map((prefix) => ({ pkg, engine, prefix })),
+  );
+  const found = new Set<AdmittedForCatalog>();
+  for (const { pkg, prefix } of stated) {
+    for (const other of stated) {
+      if (other.pkg !== pkg && (other.prefix.startsWith(prefix) || prefix.startsWith(other.prefix))) {
+        found.add(pkg);
+        found.add(other.pkg);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The editor languages Studio holds, the keys of `HELD_EDITOR_LANGUAGES`: a tokenizer and completion table an engine
+ * states together beside one of them are its own, read for its editors' completion alone, so the projections leave
+ * them out of the language's shared facts and compose them into that engine's client facts alone.
+ */
+const HELD_LANGUAGE_IDS: readonly string[] = Object.freeze(Object.keys(HELD_EDITOR_LANGUAGES));
 
 /** Whether `packages` holds a package other than `pkg`. */
 function another(packages: ReadonlySet<AdmittedForCatalog> | undefined, pkg: AdmittedForCatalog): boolean {
@@ -443,24 +562,30 @@ function another(packages: ReadonlySet<AdmittedForCatalog> | undefined, pkg: Adm
 }
 
 /**
- * The editor facts `claims` state under each key, read by `read` from each engine's own projection, with the bundled
- * record `bundled` as the reference: each claimant whose fact differs from the reference, or, for a key the reference
+ * The query dialect rows Studio holds of its own: none, so every admitted claimant of a dialect key is compared with the
+ * other claimants of it alone.
+ */
+const NO_HELD_QUERY_DIALECTS: Readonly<Record<string, unknown>> = Object.freeze({});
+
+/**
+ * The editor facts `claims` state under each key, read by `read` from each engine's own projection, with Studio's held
+ * record `held` as the reference: each claimant whose fact differs from the reference, or, for a key the reference
  * does not state, each claimant of a key not every claimant states alike.
  */
 function editorFactClaimants(
   claims: readonly Claim[],
   read: (facts: ReturnType<typeof projectQueryEditorFacts>) => Readonly<Record<string, unknown>>,
-  bundled: Readonly<Record<string, unknown>>,
+  held: Readonly<Record<string, unknown>>,
 ): AdmittedForCatalog[] {
   const stated = new Map<string, { pkg: AdmittedForCatalog; text: string }[]>();
   for (const { pkg, engine } of claims) {
-    for (const [key, value] of Object.entries(read(projectQueryEditorFacts([engine])))) {
+    for (const [key, value] of Object.entries(read(projectQueryEditorFacts(engine, HELD_LANGUAGE_IDS)))) {
       stated.set(key, [...(stated.get(key) ?? []), { pkg, text: JSON.stringify(value) }]);
     }
   }
   const refused: AdmittedForCatalog[] = [];
   for (const [key, claimants] of stated) {
-    const reference = Object.hasOwn(bundled, key) ? JSON.stringify(bundled[key]) : undefined;
+    const reference = Object.hasOwn(held, key) ? JSON.stringify(held[key]) : undefined;
     const texts = new Set(claimants.map(({ text }) => text));
     for (const { pkg, text } of claimants) {
       if (reference === undefined ? texts.size > 1 : text !== reference) refused.push(pkg);
@@ -476,34 +601,37 @@ function editorFactClaimants(
  * read (the projections refuse a repeated id), so it grants exactly what a projection over the whole set grants.
  */
 function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrants {
-  return grantsUnderRow(claim, claimRow(claim, register));
+  return grantsUnderRow(claim, claimRow(claim, register), declaredSqlTextRequest(claim.engine));
 }
 
 /** The row of `register` for engine `engine` of admitted package `pkg`, keyed by its name, version and digest. */
-function claimRow({ pkg, engine }: Claim, register: GrantRegister): RegisterRow | null {
+function claimRow({ pkg, engine }: GrantClaim, register: GrantRegister): RegisterRow | null {
   return register.rowFor({ package: { name: pkg.name, version: pkg.version, digest: pkg.digest }, engine: engine.id });
 }
 
 /**
  * The grants of admitted engine `engine` of package `pkg` under `row`, or at every claim's restrictive value where
- * `row` is null, with its package's state directory claim: whether its manifest states one, and whether Studio's own
- * distribution ships the package.
+ * `row` is null, for `sqlText`, its declared SQL text request (`declaredSqlTextRequest`), with its package's state
+ * directory claim: whether its manifest states one, and whether Studio's own distribution ships the package; and
+ * whether its manifest states a metadata endpoint.
  */
-function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null): EngineGrants {
+function grantsUnderRow({ pkg, engine }: GrantClaim, row: RegisterRow | null, sqlText: SqlTextRequest): EngineGrants {
   return grantEngineClaims(
     engine.id,
     projectClaimRequests([engine])[engine.id],
-    declaredSqlTextRequest(engine),
+    sqlText,
     declaredLanguageDataRequest(engine),
     declaredConnectionFieldRequest(engine),
     row,
     { stated: pkg.manifest.runtime.stateDirectory !== undefined, shipped: pkg.bundled },
+    pkg.manifest.runtime.metadataEndpoint !== undefined,
   );
 }
 
 /** The members of `EngineGrants` that grant nothing: what the row reviewed, and what the declaration requests. */
 const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set([
   "reviewedGrammar",
+  "reviewedStatementGrammar",
   "reviewedLanguage",
   "requestsStatementLanguage",
 ]);
@@ -511,7 +639,8 @@ const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set([
 /**
  * The claims of engine `engineId` of admitted package `pkg` that its row of `register` loosens: each member of its
  * grants, `packageEngineGrants`' reading, whose value differs, compared as JSON, from the value it reads with no row,
- * the three members that grant nothing (`reviewedGrammar`, `reviewedLanguage`, `requestsStatementLanguage`) left out, and `hostPathFields`
+ * the four members that grant nothing (`reviewedGrammar`, `reviewedStatementGrammar`, `reviewedLanguage`,
+ * `requestsStatementLanguage`) left out, and `hostPathFields`
  * where the row grants the engine host files (`hostFilesGranted` in ./claim-grants), which the comparison cannot see,
  * since the grant is the same union with the row and without it; by name in code-unit order, each name once. Boot names
  * each claim an operator's lock grant loosens by it (src/lib/provider-host/boot.ts); it answers names only, never a
@@ -519,14 +648,37 @@ const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set([
  *
  * @throws {Error} When `pkg` declares no engine `engineId`.
  */
-export function loosenedClaims(pkg: AdmittedForCatalog, engineId: string, register: GrantRegister): readonly string[] {
+export function loosenedClaims(pkg: GrantedPackage, engineId: string, register: GrantRegister): readonly string[] {
+  return loosenedClaimValues(pkg, engineId, register).map(({ member }) => member);
+}
+
+/** A claim a row loosens: its member, its value under the row, and its value where no row exists, its restrictive one. */
+export interface LoosenedClaim {
+  readonly member: string;
+  readonly granted: unknown;
+  readonly restrictive: unknown;
+}
+
+/**
+ * The claims `loosenedClaims` names, in its order, each with its value under the engine's row of `register` and its
+ * restrictive value, read with no row. `hostPathFields`, named where the row grants the engine host files, has one
+ * value both ways, the union the gate admits.
+ *
+ * @throws {Error} When `pkg` declares no engine `engineId`.
+ */
+export function loosenedClaimValues(
+  pkg: GrantedPackage,
+  engineId: string,
+  register: GrantRegister,
+): readonly LoosenedClaim[] {
   const engine = pkg.manifest.engines.find(({ id }) => id === engineId);
   if (engine === undefined) throw new Error(`${pkg.name} ${pkg.version} declares no engine ${engineId}`);
   const claim = { pkg, engine };
   const row = claimRow(claim, register);
-  const grants = grantsUnderRow(claim, row);
+  const sqlText = declaredSqlTextRequest(engine);
+  const grants = grantsUnderRow(claim, row, sqlText);
   const granted: Readonly<Record<string, unknown>> = grants;
-  const restrictive: Readonly<Record<string, unknown>> = grantsUnderRow(claim, null);
+  const restrictive: Readonly<Record<string, unknown>> = grantsUnderRow(claim, null, sqlText);
   const loosened = new Set(
     Object.keys(granted).filter(
       (member) =>
@@ -534,35 +686,11 @@ export function loosenedClaims(pkg: AdmittedForCatalog, engineId: string, regist
     ),
   );
   if (hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row)) loosened.add("hostPathFields");
-  return Object.freeze([...loosened].sort(byText));
-}
-
-/**
- * The statement language names Studio's bundled catalog holds: each legacy engine's granted statement language, which
- * is its request, so the module languages agent mode holds and the bundled declared ones are all here, and the name of
- * the statement language data it states, which is bundled in Studio whatever its grant.
- */
-function bundledLanguageNames(): Set<string> {
-  const names = new Set<string>();
-  for (const record of LEGACY_ENGINES.values()) {
-    if (record.grants.statementLanguage !== null) names.add(record.grants.statementLanguage);
-    if (record.statementLanguageData !== null) names.add(record.statementLanguageData.name);
-  }
-  return names;
-}
-
-/**
- * The MCP statement tools Studio's bundled catalog holds as data: each legacy engine's statement language data's tool,
- * read whatever its grant, as `bundledLanguageNames` reads the data's name. The module languages' tools are not here:
- * only the agent holds them (`moduleMcpToolConflicts`).
- */
-function bundledMcpTools(): Set<string> {
-  const tools = new Set<string>();
-  for (const record of LEGACY_ENGINES.values()) {
-    const tool = record.statementLanguageData?.agent?.mcp?.tool;
-    if (tool !== undefined) tools.add(tool);
-  }
-  return tools;
+  return Object.freeze(
+    [...loosened]
+      .sort(byText)
+      .map((member) => Object.freeze({ member, granted: granted[member], restrictive: restrictive[member] })),
+  );
 }
 
 /** An admitted engine granted its own data's statement language: the language's name and its MCP tool, or null. */
@@ -580,7 +708,7 @@ interface GrantedLanguage {
 function grantedLanguages(claims: readonly Claim[], register: GrantRegister): GrantedLanguage[] {
   const granted: GrantedLanguage[] = [];
   for (const claim of claims) {
-    const data = claim.engine.statementLanguageData;
+    const data = composeStatementLanguageData(claim.engine.statementLanguageData);
     if (data !== null && packageEngineGrants(claim, register).statementLanguage === data.name) {
       granted.push({ claim, name: data.name, tool: data.agent?.mcp?.tool ?? null });
     }
@@ -602,20 +730,17 @@ export function sortedConflicts(conflicts: Iterable<CatalogConflict>): readonly 
 }
 
 /**
- * Each admitted package of `admitted` whose manifest states a state directory name or variable that a legacy record
- * declares or another admitted package states, in `admitted`'s order.
+ * Each admitted package of `admitted` whose manifest states a state directory name or variable that another admitted
+ * package states, in `admitted`'s order.
  */
 function stateDirectoryClaimants(admitted: readonly AdmittedForCatalog[]): AdmittedForCatalog[] {
-  const legacy = [...LEGACY_ENGINES.values()].flatMap(({ stateDirectory }) =>
-    stateDirectory === null ? [] : [stateDirectory],
-  );
   const stating = admitted.flatMap((pkg) => {
     const declared = pkg.manifest.runtime.stateDirectory;
     return declared === undefined ? [] : [{ pkg, declared }];
   });
   return stating
     .filter(({ pkg, declared }) =>
-      [...legacy, ...stating.filter((other) => other.pkg !== pkg).map((other) => other.declared)].some(
+      [...stating.filter((other) => other.pkg !== pkg).map((other) => other.declared)].some(
         (other) => other.name === declared.name || other.environment === declared.environment,
       ),
     )
@@ -630,7 +755,7 @@ function refuseInto(found: Map<string, CatalogConflict>, pkg: AdmittedForCatalog
 /**
  * Every admitted package a set rule refuses, by each rule it breaks, sorted by name and then rule, each once. Pure: it
  * reads `admitted`, `register`, the grant register each admitted engine's statement language grant is read from, and
- * Studio's bundled catalog only.
+ * Studio's held editor tables only.
  */
 export function catalogConflicts(
   admitted: readonly AdmittedForCatalog[],
@@ -638,45 +763,41 @@ export function catalogConflicts(
 ): readonly CatalogConflict[] {
   const claims = claimsOf(admitted);
   const ids = statedBy(claims, (engine) => [engine.id]);
-  const aliases = statedBy(claims, (engine) => engine.editor.fenceAliases);
+  const aliases = statedBy(claims, (engine) => composeEditorFacts(engine.editor).fenceAliases);
   const pasteSchemes = statedBy(claims, urlFormSchemes);
   const found = new Map<string, CatalogConflict>();
   const refuse = (pkg: AdmittedForCatalog, rule: CatalogConflictRule) => refuseInto(found, pkg, rule);
   for (const { pkg, engine } of claims) {
-    // A bundled fence alias is refused as an engine id too, so no fence tag names a bundled engine and a package's.
-    const bundledId = LEGACY_ENGINES.has(engine.id) || Object.hasOwn(BUNDLED_FENCE_ALIASES, engine.id);
-    if (bundledId || another(ids.get(engine.id), pkg)) refuse(pkg, "engine-id");
-    for (const alias of engine.editor.fenceAliases) {
-      const bundled = Object.hasOwn(BUNDLED_FENCE_ALIASES, alias) || LEGACY_ENGINES.has(alias);
+    if (another(ids.get(engine.id), pkg)) refuse(pkg, "engine-id");
+    for (const alias of composeEditorFacts(engine.editor).fenceAliases) {
       const servedElsewhere = ids.get(alias);
-      if (bundled || another(aliases.get(alias), pkg) || another(servedElsewhere, pkg)) refuse(pkg, "fence-alias");
+      if (another(aliases.get(alias), pkg) || another(servedElsewhere, pkg)) refuse(pkg, "fence-alias");
       for (const other of servedElsewhere ?? []) if (other !== pkg) refuse(other, "fence-alias");
     }
     for (const scheme of urlFormSchemes(engine)) {
-      if (bundledReaderClaimsScheme(scheme) || another(pasteSchemes.get(scheme), pkg)) refuse(pkg, "paste-scheme");
+      if (another(pasteSchemes.get(scheme), pkg)) refuse(pkg, "paste-scheme");
     }
   }
+  for (const pkg of overlappingClaimants(claims)) refuse(pkg, "paste-scheme");
   const editorRules = [
-    ["query-dialect", (facts) => facts.queryDialects, BUNDLED_QUERY_DIALECTS],
-    ["tab-type", (facts) => facts.dialectEditors, BUNDLED_DIALECT_EDITORS],
-    ["editor-language", (facts) => facts.editorLanguages, BUNDLED_EDITOR_LANGUAGES],
+    ["query-dialect", (facts) => facts.queryDialects, NO_HELD_QUERY_DIALECTS],
+    ["tab-type", (facts) => facts.dialectEditors, HELD_DIALECT_EDITORS],
+    ["editor-language", (facts) => facts.editorLanguages, HELD_EDITOR_LANGUAGES],
   ] as const satisfies readonly (readonly [
     CatalogConflictRule,
     (facts: ReturnType<typeof projectQueryEditorFacts>) => Readonly<Record<string, unknown>>,
     Readonly<Record<string, unknown>>,
   ])[];
-  for (const [rule, read, bundled] of editorRules) {
-    for (const pkg of editorFactClaimants(claims, read, bundled)) refuse(pkg, rule);
+  for (const [rule, read, held] of editorRules) {
+    for (const pkg of editorFactClaimants(claims, read, held)) refuse(pkg, rule);
   }
   const granted = grantedLanguages(claims, register);
-  const bundledLanguages = bundledLanguageNames();
-  const bundledTools = bundledMcpTools();
   for (const { claim, name, tool } of granted) {
     const grantedElsewhere = granted.some((other) => other.claim !== claim && other.name === name);
-    if (bundledLanguages.has(name) || grantedElsewhere) refuse(claim.pkg, "statement-language");
+    if (grantedElsewhere) refuse(claim.pkg, "statement-language");
     if (tool === null) continue;
     const statedElsewhere = granted.some((other) => other.claim !== claim && other.tool === tool);
-    if (bundledTools.has(tool) || statedElsewhere) refuse(claim.pkg, "mcp-tool");
+    if (statedElsewhere) refuse(claim.pkg, "mcp-tool");
   }
   for (const pkg of stateDirectoryClaimants(admitted)) refuse(pkg, "state-directory");
   return sortedConflicts(found.values());
@@ -700,7 +821,7 @@ export function moduleMcpToolConflicts(
 }
 
 /**
- * The SQL text request of an engine whose `sqlText` is null: the restrictive value of every SQL text claim and no
+ * The SQL text request of an engine that leaves its `sqlText` out: the restrictive value of every SQL text claim and no
  * grammar digest, so no register row reviews a grammar of it and the grant reader grants the redaction and the exempt
  * forms at their restrictive values whatever the row holds; `readsSqlText` and `decidesAlone` it grants as a row that
  * reviews no grammar grants them, under the statement language data the engine states and the row reviewed alone, and
@@ -710,29 +831,33 @@ const NO_SQL_TEXT_REQUEST: SqlTextRequest = Object.freeze({
   readsSqlText: true,
   confirmExemptForms: Object.freeze([]),
   redaction: Object.freeze({ kind: "none" }),
-  grammarSha256: null,
+  grammar: null,
 });
 
 /**
  * The SQL text request of admitted declaration `engine` as the grant reader reads it: its `readsSqlText`, exempt forms
- * and redaction as declared, and the digest of the grammar it declares, computed here on the server
- * (./grammar-digest), so no module the browser loads hashes a grammar; or `NO_SQL_TEXT_REQUEST` where its `sqlText` is
- * null.
+ * and redaction as declared, none of the exempt forms where its grammar leaves them out, and the grammar it declares,
+ * compiled (`grammarFromFacts`, the record's statement grammar), with its digest computed here on the server
+ * (./grammar-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes a grammar; or
+ * `NO_SQL_TEXT_REQUEST` where it leaves its `sqlText` out (`composeSqlSegments` in ./sql-segments-compose).
  */
 export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextRequest {
-  if (engine.sqlText === null) return NO_SQL_TEXT_REQUEST;
+  const { sqlText } = composeSqlSegments(engine);
+  if (sqlText === null) return NO_SQL_TEXT_REQUEST;
   return {
-    readsSqlText: engine.sqlText.readsSqlText,
-    confirmExemptForms: engine.sqlText.grammar.confirmExemptForms,
-    redaction: engine.sqlText.redaction,
-    grammarSha256: grammarSha256(engine.sqlText.grammar),
+    readsSqlText: sqlText.readsSqlText,
+    confirmExemptForms:
+      sqlText.grammar.confirmExemptForms ?? absentReading("engines[].sqlText.grammar.confirmExemptForms"),
+    redaction: sqlText.redaction,
+    grammar: Object.freeze({ sha256: grammarSha256(sqlText.grammar), compiled: grammarFromFacts(sqlText.grammar) }),
   };
 }
 
 /**
  * The statement language data request of admitted declaration `engine` as the grant reader reads it: the digest of the
  * data it declares, and of the console it states as data beside it (`engineLanguageSha256`), computed here on the
- * server (./language-digest), so no module the browser loads hashes it, or null where it declares none.
+ * server (./language-digest, which re-exports the provider SDK's digest), so no module the browser loads hashes it, or
+ * null where it declares none.
  */
 export function declaredLanguageDataRequest(engine: EngineDeclaration): LanguageDataRequest {
   return {
@@ -745,7 +870,7 @@ export function declaredLanguageDataRequest(engine: EngineDeclaration): Language
  * for itself, `connection.declaredFields`, each its name and the class it asks to be stored as.
  */
 function declaredConnectionFieldRequest(engine: EngineDeclaration): ConnectionFieldRequest {
-  return { declaredFields: engine.connection.declaredFields };
+  return { declaredFields: composeConnection(engine.connection).declaredFields };
 }
 
 /** The route the composition's log lines name. */
@@ -753,20 +878,20 @@ const COMPOSE_ROUTE = "server-catalog";
 
 /**
  * The line an engine that states `sqlText.paging` under a grammar no register row reviewed is logged with, once per
- * engine record, when its record is composed: its session is still sent bounded pages, and applies or refuses each
- * (docs/providers/CONTRACT.md, clauses S-25 and C-85). It names the package and the engine, never a text the package
+ * engine record, when its record is composed: its session is still sent bounded pages, and applies or refuses each.
+ * It names the package and the engine, never a text the package
  * declares.
  */
 const PAGING_NOT_HONOURED =
   "A provider package's engine states sqlText.paging, and Studio does not write its pages: no register row reviewed the grammar it declares, so its session is sent bounded pages to apply or refuse";
 
 /**
- * The line an engine that states `sqlText.readQueryForms` and whose pages Studio does not write is logged with, once per
- * engine record, when its record is composed: `run_read_query` does not serve it (docs/providers/CONTRACT.md, clause
- * S-27). It names the package and the engine, never a text the package declares.
+ * The line an engine that states `sqlText.readQueryForms` and is composed no read query forms is logged with, once per
+ * engine record, when its record is composed: `run_read_query` does not serve it.
+ * It names the package and the engine, never a text the package declares.
  */
 const READ_QUERY_FORMS_NOT_SERVED =
-  "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: Studio does not write its pages";
+  "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: no register row reviewed the grammar it declares, Studio does not read its text as SQL, or Studio does not write the pages it states sqlText.paging for";
 
 /**
  * The line an engine that states `editor.explainFormat` and is withheld a plan for a reason an operator can read is
@@ -809,36 +934,59 @@ export function composeServerCatalog(
   const catalog = projectCatalog(declarations);
   const tables = projectConnectionTables(declarations);
   const forms = projectConnectionForms(declarations);
-  const clientFacts = projectClientFacts(declarations);
-  const engines = new Map<string, EngineRecord>(LEGACY_ENGINES);
+  const clientFacts = projectClientFacts(declarations, HELD_LANGUAGE_IDS);
+  const engines = new Map<string, EngineRecord>();
   for (const claim of claims) {
     const { pkg, engine } = claim;
     const { id } = engine;
+    // The package's calls composed once for the engine: its declared session and its record's offers read them.
+    const calls = composeCalls(pkg.manifest.calls);
     const fields = tables.fields[id];
     // Read once: the engine's register row, the record's grants under it, its tunnel offer, which follows the tunnel
     // grant, and its host files offer, which follows the row's review of the host path fields the grant names.
     const row = claimRow(claim, register);
-    const grants = grantsUnderRow(claim, row);
+    // The engine's SQL text request, read once: its grants read it, and the record's statement grammar is the grammar
+    // it carries, so the grammar a register row reviewed is the record's own.
+    const sqlTextRequest = declaredSqlTextRequest(engine);
+    const grants = grantsUnderRow(claim, row, sqlTextRequest);
+    // The engine's connection with each member its declaration may leave out composed, read once.
+    const connection = composeConnection(engine.connection);
+    // The engine's SQL text, SQL writing and migration DDL, each composed at its none where the declaration leaves it
+    // out, read once.
+    const { sqlText, sqlWriting } = composeSqlSegments(engine);
     // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
-    // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
-    // clause S-8). An engine that states no SQL text has none (clause S-3).
-    const statementGrammar = engine.sqlText === null ? null : grammarFromFacts(engine.sqlText.grammar);
+    // compiled once, in its SQL text request; the gate counts only the exempt forms its record grants.
+    // An engine that states no SQL text has none.
+    const statementGrammar = sqlTextRequest.grammar === null ? null : sqlTextRequest.grammar.compiled;
+    // The grammar a register row reviewed, null where none did: the plan offer and the read query forms read only
+    // under it.
+    const reviewedGrammar = grants.reviewedStatementGrammar;
     // Read once: that Studio writes the engine's pages, and its unbounded page offer, which follows it.
-    const paging = composeHostPaging(engine.sqlText?.paging, statementGrammar, grants);
-    if (engine.sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
+    const paging = composeHostPaging(sqlText?.paging, statementGrammar, grants);
+    if (sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
       logger.warn(PAGING_NOT_HONOURED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
     }
-    // Read once: the words run_read_query says about the engine, which hold only where Studio writes its pages.
-    const readQueryForms = composeReadQueryForms(engine.sqlText?.readQueryForms, paging);
-    if (engine.sqlText?.readQueryForms !== undefined && readQueryForms === null) {
+    // Read once: the words run_read_query says about the engine, which hold only under a grammar a register row
+    // reviewed and whose text Studio reads as SQL, and only where Studio writes its pages or its session writes its own.
+    const readQueryForms = composeReadQueryForms(sqlText?.readQueryForms, paging, reviewedGrammar, grants);
+    if (sqlText?.readQueryForms !== undefined && readQueryForms === null) {
       logger.warn(READ_QUERY_FORMS_NOT_SERVED, {
         route: COMPOSE_ROUTE,
         package: `${pkg.name} ${pkg.version}`,
         engine: id,
       });
     }
-    // Read once: whether Studio offers the engine a plan, and why a declared format is withheld one.
-    const plan = packagePlanOffer(id, engine.editor.explainFormat, grants, executeServesEditor(pkg.manifest.calls));
+    // Read once: the explain formats the engine declares, whether Studio offers it a plan, and why a declared format is
+    // withheld one.
+    const explainFormats = declaredExplainFormats(engine.editor);
+    const plan = packagePlanOffer(
+      explainFormats,
+      composeEditorFacts(engine.editor).plan,
+      grants,
+      reviewedGrammar,
+      executeServesEditor(calls),
+      calls.console.execute.honours.includes("plan"),
+    );
     if (plan.withheld !== null) {
       logger.warn(PLAN_NOT_OFFERED, {
         route: COMPOSE_ROUTE,
@@ -849,10 +997,15 @@ export function composeServerCatalog(
     }
     // Read once: whether a key tab's statement runs in the numbered database its walk names, and whether a stated one
     // is withheld for the connection's local file.
-    const database = packageDatabaseOffer(pkg.manifest.calls, engine.objects, grants);
+    const database = packageDatabaseOffer(calls, engine.objects, grants);
     if (database.withheld) {
       logger.warn(DATABASE_NOT_OFFERED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
     }
+    // The engine's maintenance composed once: the session's declared maintenance and the record's list read it.
+    const maintenance = composeMaintenance(engine.facets);
+    // The engine's statement language data composed once, null where it leaves it out: the session's granted readings,
+    // the package's confirmation reader, the record's statement language row and the record's data read it.
+    const statementLanguageData = composeStatementLanguageData(engine.statementLanguageData);
     const source: EngineRecord["source"] = Object.freeze({
       name: pkg.name,
       version: pkg.version,
@@ -868,25 +1021,28 @@ export function composeServerCatalog(
         // What the host core checks each call of the engine's sessions against
         // (src/lib/provider-host/core/contract-session.ts).
         session: Object.freeze({
-          calls: pkg.manifest.calls,
-          maintenance: Object.freeze({
-            maintenance: engine.facets.maintenance,
-            maintenanceSpecs: engine.facets.maintenanceSpecs,
-          }),
+          calls,
+          maintenance,
           panels: engine.facets.monitoring,
-          ...(engine.objects === undefined ? {} : { objectModel: engine.objects }),
+          ...(engine.objects === undefined ? {} : { objectModel: composeObjectModel(engine.objects) }),
           ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
           ...(engine.cautions === undefined ? {} : { cautions: engine.cautions }),
+          ...grantedReadings(statementLanguageData, grants),
+          // The explain formats a session's open may state it measured, which the host core reads its refinement against.
+          ...(explainFormats.length === 0 ? {} : { explainFormats }),
         }),
       }),
     });
     // The package's confirmation reader, bound only where its language data names one and the engine's register row
     // reviewed that data (`grants.reviewedLanguage`); otherwise none, and the row compiled below asks about every
     // statement (src/lib/db/statement-language-row.ts).
-    const statementLanguageData = engine.statementLanguageData;
     const confirmationReader =
       statementLanguageData?.confirmation.reader === "package-function" && grants.reviewedLanguage
-        ? (text: string) => readPackageConfirmation({ id: id as EngineId, source, grants, statementLanguageData }, text)
+        ? (text: string) =>
+            readPackageConfirmation(
+              { id: id as EngineId, source, declaration: engine, grants, statementLanguageData },
+              text,
+            )
         : null;
     engines.set(
       id,
@@ -894,6 +1050,7 @@ export function composeServerCatalog(
         id: id as EngineId,
         displayName: engine.displayName,
         source,
+        declaration: engine,
         catalog: catalog[id],
         connection: Object.freeze({
           fields,
@@ -906,49 +1063,60 @@ export function composeServerCatalog(
           connectionStringAccepted: tables.connectionStringAccepted[id],
           dialogOffersUri: tables.dialogOffersUri[id],
           hostEndpoint: composedHostEndpoint(engine.connection.hostEndpoint),
-          ...composeDeclaredFieldRoles(engine.connection.declaredFields, grants.connectionFieldClasses),
+          // A form fact like the host endpoint, no claim: the host it reads is held to the host rule (`validateHost`).
+          hostReading: compileHostReading(composeFormEntry(forms[id]).hostReading),
+          billedCompute: composedBilledCompute(engine.connection.billedCompute),
+          ...composeDeclaredFieldRoles(connection.declaredFields, grants.connectionFieldClasses),
         }),
-        fieldRules: packageFieldRules(id, forms[id], fields, grants.connectionFieldClasses),
+        fieldRules: packageFieldRules(id, composeFormEntry(forms[id]), fields, grants.connectionFieldClasses),
         grants,
         statementGrammar,
         // The declared SQL text but its redaction, a claim, each member by reference: what the client catalog serves
-        // the browser where the grants above say a register row reviewed its grammar (clause C-116).
+        // the browser where the grants above say a register row reviewed its grammar.
         sqlText:
-          engine.sqlText === null
+          sqlText === null
             ? null
             : Object.freeze({
-                readsSqlText: engine.sqlText.readsSqlText,
-                grammar: engine.sqlText.grammar,
-                updateTarget: engine.sqlText.updateTarget,
-                completion: engine.sqlText.completion,
+                readsSqlText: sqlText.readsSqlText,
+                grammar: sqlText.grammar,
+                updateTarget: sqlText.updateTarget,
+                completion: sqlText.completion,
               }),
         // That Studio writes the engine's pages, under the grammar above and only where the grants above say a register row
-        // reviewed it and read its text as SQL (clause S-25).
+        // reviewed it and read its text as SQL.
         paging,
-        // run_read_query's words: the declared statements and the paging words of the clause above (clause S-27).
+        // run_read_query's words: the declared statements and the paging words of the clause above.
         readQueryForms,
-        // The pattern a statement re-reads the engine's object tree by, tested in any case (clause M-96).
+        // The pattern a statement re-reads the engine's object tree by, tested in any case.
         schemaRefreshPattern: engine.editor.schemaRefresh?.source ?? null,
-        // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
+        // The statements that end an open transaction implicitly and their exceptions, by reference: SANDBOX refuses them.
+        implicitCommit: engine.editor.implicitCommit ?? null,
+        // The SQL statement facts as declared, by reference: their readers compose them (`recordCapabilities`,
+        // `agentEngineDeclarations`).
+        sqlStatements: engine.sqlStatements ?? null,
+        // The SQL writing its declaration names in Studio's shared functions, composed once here;
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
-        sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),
+        sqlWriting: sqlWriting === null ? null : composeSharedSqlWriting(engine.id, sqlWriting),
         // The row compiled from the statement language data the declaration states, beside the console it states as
         // data and with the package's confirmation reader bound above, which the gate counts only as the grants above
-        // grant it, under the digest that covers all three; Studio holds no code row of a package's engine, whose id is
-        // never a legacy id.
+        // grant it, under the digest that covers all three.
         statementLanguageRow: statementLanguageRow(
           id,
           statementLanguageData,
           statedConsole(engine.editor.language.monacoId, engine.editor.language.consoleData),
-          null,
           confirmationReader,
         ),
-        // The data itself, by reference, which the agent's registries compose only where the grants above name it.
-        statementLanguageData: engine.statementLanguageData,
-        // Neither explain value is the restrictive one, so the gate reads a package's statements under both (S-8).
-        explainReading: "either",
-        // The frozen manifest's list, the one the session's declared maintenance above holds by reference.
-        maintenance: engine.facets.maintenance,
+        // The composed data itself, by reference, which the agent's registries compose only where the grants above name
+        // it.
+        statementLanguageData,
+        // The grammar's explain claim as declared only where its register row reviewed the grammar, whose digest covers
+        // the claim, and the claim is true: then an analyzed write still asks and only a plan runs, as the legacy records
+        // read it. A false or absent claim is read under both values, since an engine that states it may still run what
+        // EXPLAIN ANALYZE explains (an analyzed DELETE that deletes its rows), and neither value is the restrictive one.
+        explainReading:
+          grants.reviewedGrammar && statementGrammar?.explainExecutesWithAnalyze === true ? "declared" : "either",
+        // The composed list, the one the session's declared maintenance above holds by reference.
+        maintenance: maintenance.maintenance,
         // The state directory its manifest states, only where Studio's own distribution ships the package; any other
         // package that states one is refused at every open by the grants above.
         stateDirectory:
@@ -957,19 +1125,21 @@ export function composeServerCatalog(
             : null,
         client: clientFacts[id],
         relatives: declaredRelatives(pkg.manifest, engine),
-        // The declaration's presentation by reference, frozen with the admitted manifest (clause M-92).
+        // The declaration's presentation by reference, frozen with the admitted manifest.
         presentation: engine.presentation ?? null,
+        plan: plan.offer,
         offers: packageOffers(
-          pkg.manifest.calls,
+          calls,
           grants.sshTunnel === null,
-          // Test Connection's cautions: the declared ones its open names (clause C-120), or its package's check.
-          engine.cautions !== undefined || pkg.manifest.calls.testConnection?.check === "offered",
+          // Test Connection's cautions: the declared ones its open names, or its package's check.
+          engine.cautions !== undefined || calls.testConnection?.check === "offered",
           paging !== null,
-          plan.offered,
+          plan.offer !== null,
           packageProfileOffer(
             engine.editor.language.queryLanguage,
-            executeServesEditor(pkg.manifest.calls),
-            engine.sqlGenerators,
+            executeServesEditor(calls),
+            engine.editor.withholdsColumnProfile,
+            engine.editor.dialect === null ? null : dialectEntryOf(engine.editor.dialect),
           ),
           hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row),
           database.offered,
@@ -980,7 +1150,6 @@ export function composeServerCatalog(
   const unavailable = new Map<string, Set<string>>();
   for (const pkg of refused) {
     for (const id of pkg.engines) {
-      if (LEGACY_ENGINES.has(id)) continue;
       if (engines.has(id)) {
         throw new Error(
           "composeServerCatalog: an engine of an admitted package is also named by a refused package's lock entry, which the lock refuses as a shared engine",

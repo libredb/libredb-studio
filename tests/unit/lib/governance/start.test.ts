@@ -11,10 +11,12 @@
  * replaced by counters here, because its beats would share the pool whose connections these cases count;
  * tests/unit/lib/governance/heartbeat.test.ts drives the heartbeat itself.
  */
-import { afterAll, afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { keyringFileOf, removeKeyringFiles, testKey } from "../../../helpers/governance/keyring-file";
+import { removeScratch, scratchDirectory, writeLock } from "../../../helpers/provider-artifacts";
 import { shutdownStandIn } from "../../../helpers/shutdown-stand-in";
 import { standInProcess } from "../../../helpers/uncaught-exception-stand-in";
+import { GOVERNED_ENGINE, governedCatalog } from "../../../helpers/governance/planted-engine";
 import {
   answerSnapshot,
   EMPTY_SOURCE,
@@ -48,11 +50,15 @@ const { governanceState, resetGovernanceState } = await import("@/lib/governance
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
 const { resetShutdownHooks, runShutdownHooks } = await import("@/lib/shutdown");
 const { register } = await import("@/instrumentation");
+const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { logger } = await import("@/lib/logger");
 const { installUncaughtExceptionExit, resetUncaughtExceptionExit } = await import("@/lib/uncaught-exception");
 const { installShutdownHandler, resetShutdownHandler } = await import("@/lib/shutdown-handler");
 
 const KEYRING_FILE = keyringFileOf(testKey());
+
+// register() checks GOVERNANCE_ALLOWED_ENGINES against the installed catalog, so one that serves the engine it names.
+beforeAll(() => installServerCatalog(governedCatalog()));
 
 /** A governance install that passes the boot preflight, as docs/GOVERNANCE.md#studio-configuration describes it. */
 const GOVERNED: Readonly<Record<string, string | undefined>> = {
@@ -70,7 +76,7 @@ const GOVERNED: Readonly<Record<string, string | undefined>> = {
   GOVERNANCE_POSTGRES_SCHEMA: undefined,
   GOVERNANCE_REFRESH_MS: undefined,
   GOVERNANCE_MAX_STALENESS_MS: undefined,
-  GOVERNANCE_ALLOWED_ENGINES: undefined,
+  GOVERNANCE_ALLOWED_ENGINES: GOVERNED_ENGINE,
   NEXT_RUNTIME: undefined,
   AUTH_BOOTSTRAP: undefined,
   LIBREDB_NO_BANNER: undefined,
@@ -128,6 +134,7 @@ afterEach(async () => {
 });
 
 afterAll(() => {
+  forgetServerCatalog();
   removeKeyringFiles();
 });
 
@@ -431,15 +438,25 @@ describe("the listener", () => {
 });
 
 describe("register()", () => {
+  // A boot with no providers directory set is refused with exit 1, so register() reads a bundled providers directory
+  // whose lock lists no package.
+  let bundled: string;
+  let savedBundled: string | undefined;
   // register() installs the uncaught-exception exit and the shutdown handler once per process; installed on stand-ins
   // first, its own installs attach nothing, so these tests never bind the real process.exit or a real signal listener.
   beforeEach(() => {
     installUncaughtExceptionExit(standInProcess());
     installShutdownHandler(shutdownStandIn(), "nextjs");
+    bundled = scratchDirectory("libredb-governance-bundled-");
+    writeLock(bundled, []);
+    savedBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
   });
   afterEach(() => {
     resetUncaughtExceptionExit();
     resetShutdownHandler();
+    setEnv("LIBREDB_BUNDLED_PROVIDERS_DIR", savedBundled);
+    removeScratch(bundled);
   });
 
   test("register() starts the refresher under governance without waiting for its first load", async () => {

@@ -1,15 +1,15 @@
 #!/usr/bin/env bun
 /**
- * Packs in-repository provider packages into artifacts a providers directory holds (docs/TOOLCHAIN.md, "The provider
- * pack step (`providers:pack`)"): for each package it runs the package's own `build` script, judges what the build
- * wrote with the lock command's artifact sequence and admission's own checks, and places the artifact as
- * `<out>/<name>/<version>/`. It writes no lock: the lock command (scripts/providers-lock.ts, C-91) locks what it
+ * Packs the provider package directories it is given into artifacts a providers directory holds (docs/TOOLCHAIN.md,
+ * "The provider pack step (`providers:pack`)"): for each package it runs the package's own `build` script, judges what
+ * the build wrote with the lock command's artifact sequence and admission's own checks, and places the artifact as
+ * `<out>/<name>/<version>/`. It writes no lock: the lock command (scripts/providers-lock.ts) locks what it
  * placed.
  * Studio holds no bundler configuration of any package and names no engine: what a build needs, a driver's optional
  * requires or its WebAssembly entry, stays in the package's `build` script.
  *
- * The packages are the directories named on the command line, or, when none is named, every provider package of the
- * repository (`providerPackageDirectories` in scripts/workspace-packages.mjs: `packages/provider-*` but the SDK).
+ * The packages are the directories named on the command line, at least one: the step has no default set, since the
+ * provider packages live in libredb/libredb-studio-plugins.
  * Before any package, the output directory and the temporary directory must each exist, be a directory and lie
  * outside the repository's real path; each failure is one sentence, and nothing is built. Then, one package after
  * another, each failure a sentence on its own, the package's later steps skipped and a closing sentence that nothing
@@ -35,9 +35,11 @@
  * 6. the artifact passes the lock command's walk, identity and import record over one directory (`artifactRecord`),
  *    refused with the sentence the lock command prints;
  * 7. every finding of admission's checks before import, each named: an import its closure judges outside the package
- *    (`closureOutside`, Node.js's built-in list), a TypeScript file, a native addon, a manifest declaring
- *    `runtime.native`;
- * 8. no module file makes a runtime load the lock's record cannot hold (C-114), each named by file, line and form, as
+ *    (`closureOutside`, Node.js's built-in list), a TypeScript file, and a native addon, a `.node` file, other than one
+ *    its manifest declares as a target's `file` under `runtime.native` (`declaredNativeFiles`). A declared addon passes
+ *    here because admission admits it in Studio's bundled providers directory; in the operator's, admission still
+ *    refuses every `.node` file and every manifest declaring `runtime.native` (admission's step 8);
+ * 8. no module file makes a runtime load the lock's record cannot hold, each named by file, line and form, as
  *    the lock's one scan of each module file found them (`runtimeLoads` in scripts/providers-lock.ts, over each reading
  *    of the lock's own parse): it names `createRequire` (an identifier in any position, or a string or a template
  *    without substitution equal to it, so a computed member is named too); it reads `require` other than as the callee
@@ -47,7 +49,7 @@
  *    key, a label, an imported or exported name, the name a namespace is re-exported under, and the local name of a
  *    re-export with a source. Not refused: a member named `require` read without a call, `process.getBuiltinModule`,
  *    which loads built-ins only, and code built at run time by `new Function` or `eval`, which no rule over the source
- *    can follow; an admitted package is not sandboxed (C-102). The lock and key commands refuse the same loads by the
+ *    can follow; an admitted package is not sandboxed. The lock and key commands refuse the same loads by the
  *    same rule; admission does not repeat it. A line is 1 plus the count of line feeds before the node;
  * 9. `<out>/<name>/<version>`, its existing part resolved through any link, lies outside the repository's real path,
  *    since `--out` may be an ancestor of the repository or hold a link into it, and does not exist yet; the artifact
@@ -68,7 +70,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
-import { declaresNativePackages, isNativeAddonFile, isTypeScriptFile } from "../src/lib/provider-host/admission";
+import { declaredNativeFiles, isNativeAddonFile, isTypeScriptFile } from "../src/lib/provider-host/admission";
 import {
   decodeJson,
   MANIFEST_BYTE_CAP,
@@ -85,9 +87,8 @@ import {
   type StringForm,
 } from "../src/lib/provider-host/providers-lock-format";
 import { artifactRecord, type RuntimeLoad, runtimeLoadRefusals } from "./providers-lock";
-import { PACKAGES_DIRECTORY, providerPackageDirectories } from "./workspace-packages.mjs";
 
-const USAGE = "Usage: bun run providers:pack -- --out <absolute directory> [<absolute package directory> ...]";
+const USAGE = "Usage: bun run providers:pack -- --out <absolute directory> <absolute package directory> ...";
 const PREFIX = "providers:pack";
 
 /** The caller's variables a build sees, by name in lower case; `HOME` and `USERPROFILE` are set by the step. */
@@ -104,11 +105,11 @@ const PASSED_VARIABLES: ReadonlySet<string> = new Set([
 
 /** What the pack step needs. */
 export interface PackOptions {
-  /** The repository's real path: its provider packages are the default set, and nothing is written inside it. */
+  /** The repository's real path: nothing is written inside it, so the output and temporary directories lie outside. */
   readonly repositoryRoot: string;
   /** An existing directory outside the repository, where each artifact is placed as `<name>/<version>/`. */
   readonly out: string;
-  /** Absolute package directories; empty means every provider package of the repository. */
+  /** Absolute package directories, at least one; an empty list is refused by name. */
   readonly packageDirectories: readonly string[];
   /** An existing directory outside the repository, where each package's temporary directory is made. */
   readonly temporaryRoot: string;
@@ -248,11 +249,6 @@ function admissionFindings(
       );
     }
   }
-  for (const file of walked.files) {
-    if (isNativeAddonFile(file.path)) {
-      findings.push(`${PREFIX}: ${label}: ${file.path} is a native addon, which this Studio does not admit yet`);
-    }
-  }
   const manifest = readBoundedFile(path.join(artifact, MANIFEST_FILE_NAME), MANIFEST_BYTE_CAP);
   const runtime = manifest.ok
     ? (decodeJson(manifest.bytes)?.value as { runtime?: unknown } | undefined)?.runtime
@@ -260,8 +256,14 @@ function admissionFindings(
   if (!isObject(runtime)) {
     throw new Error(`${PREFIX}: ${artifact}: the manifest changed after the lock's sequence read its runtime`);
   }
-  if (declaresNativePackages(runtime)) {
-    findings.push(`${PREFIX}: ${label}: its manifest declares runtime.native, which this Studio does not admit yet`);
+  const declared = declaredNativeFiles(runtime);
+  for (const file of walked.files) {
+    if (!isNativeAddonFile(file.path) || declared.has(file.path)) continue;
+    findings.push(
+      declared.size === 0
+        ? `${PREFIX}: ${label}: ${file.path} is a native addon, which this Studio does not admit yet`
+        : `${PREFIX}: ${label}: ${file.path} is a native addon its manifest does not declare under runtime.native`,
+    );
   }
   findings.push(...runtimeLoadRefusals(PREFIX, pkg, loads));
   return findings;
@@ -357,16 +359,8 @@ export function packProviders(options: PackOptions): PackResult {
   if (typeof temporaryRoot === "string") refusals.push(temporaryRoot);
   if (typeof out === "string" || typeof temporaryRoot === "string") return { packed: [], refusals };
 
-  const directories =
-    options.packageDirectories.length > 0
-      ? options.packageDirectories
-      : providerPackageDirectories(repositoryRoot).map((directory: string) =>
-          path.join(repositoryRoot, ...directory.split("/")),
-        );
-  if (directories.length === 0) {
-    const packages = path.join(repositoryRoot, PACKAGES_DIRECTORY);
-    return { packed: [], refusals: [`${PREFIX}: ${packages} holds no provider package, and none was named`] };
-  }
+  const directories = options.packageDirectories;
+  if (directories.length === 0) return { packed: [], refusals: [`${PREFIX}: no package directory was named`] };
   const packed: PackedPackage[] = [];
   for (const directory of directories) {
     const result = packOne(directory, options, out.real, temporaryRoot.real);
@@ -379,7 +373,7 @@ export function packProviders(options: PackOptions): PackResult {
 /** The output directory and package directories the arguments name, or null when the command line is not the usage. */
 function commandLine(argv: readonly string[]): { out: string; packageDirectories: string[] } | null {
   const [flag, out, ...packageDirectories] = argv;
-  if (flag !== "--out" || out === undefined) return null;
+  if (flag !== "--out" || out === undefined || packageDirectories.length === 0) return null;
   if (![out, ...packageDirectories].every((value) => path.isAbsolute(value))) return null;
   return { out, packageDirectories };
 }

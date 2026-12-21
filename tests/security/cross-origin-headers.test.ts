@@ -94,7 +94,7 @@ async function bakedHeaderNames(): Promise<string[]> {
   return rules.flatMap((rule) => rule.headers).map(({ key }) => key);
 }
 
-describe("#512: every header securityHeaders() sends is classified, and the class is measured", () => {
+describe("control 1.1: #512: every header securityHeaders() sends is classified, and the class is measured", () => {
   test("a header with no declared class fails here, which is what the exclusion form cannot do alone", () => {
     // The fail-open guard. Adding a header to securityHeaders() and nothing else leaves it BAKED
     // by default - onto /logo.svg and every _next/static chunk - with no decision recorded.
@@ -206,7 +206,7 @@ describe("#512: Cross-Origin-Resource-Policy is refused, not forgotten", () => {
     // TOPOLOGY rather than of the application. That half rests on securityHeaders() having no way
     // to be TOLD a topology: whatever value it carried would be one constant for every caller, and
     // its callers are unbounded because `./security` is a published npm subpath. It is deliberately
-    // no longer stated as "libredb-platform adopts this policy" - CLAUDE.md records that platform
+    // no longer stated as "libredb-platform adopts this policy" - AGENTS.md records that platform
     // stopped embedding Studio on 2026-08-14, and a self-hoster's own arrangement of origins varies
     // whether or not anyone embeds the package.
     //

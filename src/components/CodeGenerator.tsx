@@ -35,7 +35,7 @@ export function toPascalCase(str: string): string {
 
 /**
  * A legal type identifier for every target language. Table names are not always
- * identifiers: Redis "tables" are key-prefix groupings like `user:*` (#427), so
+ * identifiers: a key-value engine's "tables" are key-prefix groupings like `user:*` (#427), so
  * `export interface User:*` was being emitted for every language. Punctuation
  * runs become word boundaries, the segments PascalCase, and anything that cannot
  * start an identifier is replaced rather than prefixed with `_`, because Prisma
@@ -89,7 +89,7 @@ export function toSnakeCase(str: string): string {
  * The mappers below used to test substrings in their own order, which is how the
  * defects came in: `Array(Int32)` and `Map(String, Int32)` contain `int`, so the int
  * test won before any container was considered and a list of numbers was typed as
- * one number; a type spelled `number` (LibreDB) or `NUMBER` (Oracle) matched no arm
+ * one number; a type spelled `number` or `NUMBER` matched no arm
  * at all and fell to the string default. One classification, decided here, ends the
  * divergence: every mapper below maps a class, so a new type family has to be added
  * once rather than six times in the same order.
@@ -110,18 +110,18 @@ type TypeClass =
 const classifySqlType = (sqlType: string): TypeClass => {
   // The original spelling is kept beside the lowercased one: the width-explicit
   // integer family below is read case-sensitively, because `Int8` and `int8` are
-  // different types - ClickHouse's 8-bit integer and PostgreSQL's 64-bit one -
+  // different types - one engine's 8-bit integer and another engine's 64-bit one -
   // and the two readings agree on no language's type.
   let original = sqlType.trim();
   let t = original.toLowerCase();
-  // ClickHouse's `Nullable(...)` wrapper names nullability, which the column's own
+  // A `Nullable(...)` wrapper names nullability, which the column's own
   // `nullable` flag carries; unwrapping it keeps the inner type visible to the
   // container test below, so `Nullable(Array(String))` is a list of strings.
   while (t.startsWith("nullable(") && t.endsWith(")")) {
     original = original.slice(9, -1);
     t = t.slice(9, -1);
   }
-  // PostgreSQL's own array spelling, from `format_type`: a trailing `[]` makes the
+  // The bracket array spelling a type formatter writes: a trailing `[]` makes the
   // type an array of whatever precedes it (`integer[]`, `timestamp with time
   // zone[]`), and a second `[]` nests. The internal `_text` spelling and the word
   // `ARRAY` name no element, so those keep the bare-array treatment below.
@@ -129,10 +129,10 @@ const classifySqlType = (sqlType: string): TypeClass => {
   // Containers FIRST, before any numeric word: an `Array(Int32)` contains `int`,
   // and the int test used to win. The element sits between the first `(` and the
   // last `)` of the whole spelling, which also holds for one nested level
-  // (`Array(Nullable(String))`). A spelling with no parentheses (PostgreSQL's
-  // `_text ARRAY`, Cassandra's `list<timestamp>`) names no element, and a tuple
+  // (`Array(Nullable(String))`). A spelling with no parentheses (an internal
+  // `_text`, `ARRAY`, `list<timestamp>`) names no element, and a tuple
   // names several, so all of them stay bare.
-  // The element is sliced from the ORIGINAL spelling, so a ClickHouse `Int32`
+  // The element is sliced from the ORIGINAL spelling, so an `Int32`
   // inside `Array(Int32)` reaches the case-sensitive width test below as `Int32`
   // and not as the lowercased `int32`, which is a different type's spelling.
   const container = /\b(array|list|map|tuple)\b/.exec(t);
@@ -154,17 +154,17 @@ const classifySqlType = (sqlType: string): TypeClass => {
     if (container[1] !== "tuple" && inner !== null) return { kind: "array", element: classifySqlType(inner) };
     return { kind: "array" };
   }
-  // ClickHouse's width-explicit family, spelled CamelCase and read
+  // The width-explicit family, spelled CamelCase and read
   // case-sensitively: `Int8`, `Int16` and `Int32` are 8/16/32-bit integers, while
   // `Int64`, `UInt64` and the wider ones are the 64-bit class. A lowercase `int8`
-  // is PostgreSQL's spelling of BIGINT and is read by the token test below, which
+  // is another engine's spelling of BIGINT and is read by the token test below, which
   // is why the two are not one rule.
   const width = /\bU?Int(\d+)\b/.exec(original);
   if (width !== null) return Number(width[1]) >= 64 ? { kind: "int64" } : { kind: "integer" };
   // Integer spellings are WHOLE TOKENS, never a substring: `point`, `interval`
   // and `geo_point` each carry `int` as characters and none is an integer type,
   // and the substring test typed them `int`/`Integer`/`Int` in three languages
-  // (#1446 review). DuckDB's unsigned and 128-bit spellings (`UINTEGER`, `UBIGINT`,
+  // (#1446 review). The unsigned and 128-bit spellings (`UINTEGER`, `UBIGINT`,
   // `HUGEINT`) are whole tokens of their own and join the family they widen.
   if (/\b(u?bigint|u?hugeint|int8|int64|uint64|bigserial|serial8)\b/.test(t)) return { kind: "int64" };
   if (
@@ -174,7 +174,7 @@ const classifySqlType = (sqlType: string): TypeClass => {
   }
   // Two numeric families, because Go and Java spell them differently: the
   // single-precision family (float, real) and the wide one (double, decimal,
-  // numeric, and a type spelled `number`, which is LibreDB's and Oracle's word).
+  // numeric, and a type spelled `number`, the word two shipped engines use).
   if (t.includes("float") || t.includes("real")) return { kind: "float" };
   if (t.includes("double") || t.includes("decimal") || t.includes("numeric") || /\bnumber\b/.test(t)) {
     return { kind: "double" };
@@ -237,7 +237,7 @@ const zodType = (type: TypeClass): string => {
 
 const prismaType = (type: TypeClass): string => {
   switch (type.kind) {
-    // Prisma's scalar lists are a connector conditional (PostgreSQL and CockroachDB
+    // Prisma's scalar lists are a connector conditional (two of its connectors
     // alone) and it has no map type at all, and this generator serves every engine,
     // so a container is Json there rather than a list only one connector accepts.
     case "array":
@@ -369,7 +369,7 @@ export function mapSqlTypeToJava(sqlType: string): string {
  * The type these mappers decide on, which is not always the one the browser shows.
  *
  * Every mapper below matches a type FAMILY - by `===` for the integer arms, by substring for
- * the rest - and a DECLARED type is not one. MySQL and MariaDB report `int unsigned`,
+ * the rest - and a DECLARED type is not one. Engines report declared types such as `int unsigned`,
  * `varchar(20)` and `enum('x','y')` (#1033), so `t === "int"` matches none of them and the
  * column falls through to the string default, while `enum('int','text')` matches the
  * substring test for `int` and is typed a number. `baseType` is the provider's own answer to
@@ -403,7 +403,7 @@ const fieldIdentifier = (str: string): string => {
 /**
  * A field key as TypeScript and Zod write it (#1446): the styled name when that is an
  * identifier, and the column's own name quoted when it is not — `toCamelCase` kept
- * every non-`_`/`-` character, so a nested Elasticsearch field emitted
+ * every non-`_`/`-` character, so a nested document field emitted
  * `address.city: string | null;`, which does not parse. The quoted key is the
  * column's own name, because that is the key the row carries.
  */
@@ -481,7 +481,7 @@ export function generateCode(lang: Language, table: DetailedObject): string {
         return `\t${goFieldName(c.name)} ${nullable}${goType} \`json:"${c.name}" db:"${c.name}"\``;
       });
       // The import follows the MAPPED type, not the declared string: a container
-      // the classifier cannot see into (Cassandra's `list<timestamp>`, ClickHouse's
+      // the classifier cannot see into (a `list<timestamp>`, a
       // `Tuple(DateTime, Int32)`) maps to `[]interface{}` and `map[string]interface{}`,
       // and an import decided from the raw text was emitted beside a type that never
       // uses it, which `go build` refuses (#1446 review).

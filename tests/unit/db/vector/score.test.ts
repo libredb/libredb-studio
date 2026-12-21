@@ -4,8 +4,8 @@
  * by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
-import { nonFiniteScoreWarning, scoreCell, scoreColumnType } from "@/lib/db/vector/score";
-import type { ScoreSemantics } from "@/lib/db/vector/types";
+import { nonFiniteScoreWarning, scoreCell, scoreColumnType } from "@libredb/provider-sdk/vector";
+import type { ScoreSemantics } from "@libredb/provider-sdk/vector";
 
 /**
  * Native metrics as a provider's score table describes them, and the text the column shows: the score tables are

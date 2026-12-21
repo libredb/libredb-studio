@@ -1,16 +1,16 @@
 /**
  * Studio's review of each policy, MCP, connection and agent mode claim is read only by Studio's grant reader,
- * `src/lib/db/claim-grants.ts` (docs/providers/CONTRACT.md, clauses M-54, M-82 and M-83): every gate reads the grant,
- * the more restrictive of the engine's request and the review, so a gate that read the review again would read a claim
- * no grant covers once a loader admits a package's declaration.
+ * `src/lib/db/claim-grants.ts`: every gate reads the grant, the more restrictive of the engine's request and the
+ * review, so a gate that read the review again would read a claim no grant covers once a loader admits a package's
+ * declaration.
  *
  * Studio's review of each policy, MCP and connection claim and of the statement language claim, and the two host review
- * records, is the grant register, `@libredb/grant-register`, and no longer a record of core: no module but the grant
- * reader loads the register, by an import declaration, a side-effect import, a re-export, an `export *`, a dynamic
- * `import()` or a `require()` of its package name, a subpath of it or a relative path into packages/grant-register/,
- * while a type-only import or export, which loads nothing, passes. One module is listed by path with the two subpaths
+ * records, is the grant register, `@/lib/grant-register`, and no longer a record of core: no module but the grant
+ * reader and the register's own loads the register, by an import declaration, a side-effect import, a re-export, an
+ * `export *`, a dynamic `import()` or a `require()` of its module path, a subpath of it or a relative path into
+ * src/lib/grant-register/, while a type-only import or export, which loads nothing, passes. One module is listed by path with the two subpaths
  * it may load, `REGISTER_FORM_READERS`: the providers lock format, which reads a lock entry's grant by the register's
- * schema and row reader (`@libredb/grant-register/parse` and its `register.schema.json`), neither of which holds a row. The grant reader imports none of the records whose
+ * schema and row reader (`@/lib/grant-register/parse` and its `register.schema.json`), neither of which holds a row. The grant reader imports none of the records whose
  * rows moved there, `MOVED_TO_REGISTER`, and no module of `MOVED_FROM_MODULES` exports one; `STUDIO_CLAIM_RECORDS`, the
  * table form the grant reader once composed from the register's legacy rows, is among them, since every engine is now
  * granted against its own row by one call.
@@ -36,7 +36,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -80,9 +80,9 @@ const MOVED_FROM_MODULES: readonly string[] = [
   "src/lib/db/claim-grants",
 ];
 
-/** The grant register's package name, and its directory in this repository. */
-const GRANT_REGISTER_PACKAGE = "@libredb/grant-register";
-const GRANT_REGISTER_DIRECTORY = "packages/grant-register";
+/** The grant register's module path, and its directory in this repository. */
+const GRANT_REGISTER_MODULE = "@/lib/grant-register";
+const GRANT_REGISTER_DIRECTORY = "src/lib/grant-register";
 
 /**
  * The modules that load the register's form but no row of it, each with the subpaths it may load and the reason; any
@@ -92,9 +92,9 @@ const REGISTER_FORM_READERS: Readonly<
   Record<string, { readonly subpaths: readonly string[]; readonly reason: string }>
 > = {
   "src/lib/provider-host/providers-lock-format.ts": {
-    subpaths: [`${GRANT_REGISTER_PACKAGE}/parse`, `${GRANT_REGISTER_PACKAGE}/register.schema.json`],
+    subpaths: [`${GRANT_REGISTER_MODULE}/parse`, `${GRANT_REGISTER_MODULE}/register.schema.json`],
     reason:
-      "reads a lock entry's grant by the register's row schema and reader, which hold no row (clause M-84: an operator package's grant is its lock entry's)",
+      "reads a lock entry's grant by the register's row schema and reader, which hold no row (an operator package's grant is its lock entry's)",
   },
 };
 
@@ -119,7 +119,7 @@ const AGENT_READINGS = "agentReadings";
 const AGENT_READINGS_READERS: Readonly<Record<string, string>> = {
   [GRANT_READER]: "the grant reader, which grants each engine's request against its legacy row in the grant register",
   "src/lib/db/engine-catalog/projection.ts":
-    "the claim projection, which reads each declaration's request and never Studio's row, a CLAIM_READERS entry of tests/unit/db/engine-declaration-readers.test.ts",
+    "the claim projection, which reads each declaration's request and never Studio's row",
   "src/lib/agent/agent-manifest.ts":
     "reads an agent engine's grant, `grants.agentReadings`, an engine record's or a catalog entry's, which the grant reader answers",
   "src/lib/catalog/client-catalog-of.ts":
@@ -194,12 +194,12 @@ function agentReadingsReaders(files: readonly SourceText[]): string[] {
 }
 
 /**
- * Whether `specifier`, written in `file`, names the grant register: its package name or a subpath of it, or a relative
+ * Whether `specifier`, written in `file`, names the grant register: its module path or a subpath of it, or a relative
  * specifier resolving into its directory; a subpath `REGISTER_FORM_READERS` lists for `file` is passed over.
  */
 function namesGrantRegister(file: string, specifier: string): boolean {
   if (REGISTER_FORM_READERS[file]?.subpaths.includes(specifier) === true) return false;
-  if (specifier === GRANT_REGISTER_PACKAGE || specifier.startsWith(`${GRANT_REGISTER_PACKAGE}/`)) return true;
+  if (specifier === GRANT_REGISTER_MODULE || specifier.startsWith(`${GRANT_REGISTER_MODULE}/`)) return true;
   if (!specifier.startsWith(".")) return false;
   const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
   return resolved === GRANT_REGISTER_DIRECTORY || resolved.startsWith(`${GRANT_REGISTER_DIRECTORY}/`);
@@ -256,10 +256,18 @@ function importsGrantRegister(file: SourceText): boolean {
   return imports;
 }
 
-/** Each module of `files` but the grant reader that loads the grant register, as `<file> imports the grant register`. */
+/**
+ * Each module of `files` but the grant reader and the register's own that loads the grant register, as
+ * `<file> imports the grant register`.
+ */
 function grantRegisterImporters(files: readonly SourceText[]): string[] {
   return files
-    .filter((file) => file.path !== GRANT_READER && importsGrantRegister(file))
+    .filter(
+      (file) =>
+        file.path !== GRANT_READER &&
+        !file.path.startsWith(`${GRANT_REGISTER_DIRECTORY}/`) &&
+        importsGrantRegister(file),
+    )
     .map((file) => `${file.path} imports the grant register`);
 }
 
@@ -284,7 +292,7 @@ function importedNames(file: SourceText): string[] {
   });
 }
 
-describe("the claim record readers", () => {
+describe("control 3.49: the claim record readers", () => {
   test("only the grant reader imports the grant register, and the scan finds each way a module could import it", () => {
     const files = [...sourceFiles("src"), ...sourceFiles("vscode-extension/src")];
 
@@ -297,69 +305,70 @@ describe("the claim record readers", () => {
     const planted = (file: string, text: string) => grantRegisterImporters([{ path: file, text }]);
     const imports = (file: string) => [`${file} imports the grant register`];
     // An import declaration, a side-effect import, a re-export, an export *, a dynamic import and a require, by the
-    // package's name, a subpath of it or a relative path into its directory.
-    expect(planted("src/lib/a.ts", 'import { readGrantRegister } from "@libredb/grant-register";')).toEqual(
+    // module path, a subpath of it or a relative path into its directory.
+    expect(planted("src/lib/a.ts", 'import { readGrantRegister } from "@/lib/grant-register";')).toEqual(
       imports("src/lib/a.ts"),
     );
-    expect(planted("src/lib/a.ts", 'import register from "@libredb/grant-register";')).toEqual(imports("src/lib/a.ts"));
-    expect(planted("src/lib/a.ts", 'import * as register from "@libredb/grant-register";')).toEqual(
+    expect(planted("src/lib/a.ts", 'import register from "@/lib/grant-register";')).toEqual(imports("src/lib/a.ts"));
+    expect(planted("src/lib/a.ts", 'import * as register from "@/lib/grant-register";')).toEqual(
       imports("src/lib/a.ts"),
     );
-    expect(planted("src/lib/a.ts", 'import "@libredb/grant-register";')).toEqual(imports("src/lib/a.ts"));
+    expect(planted("src/lib/a.ts", 'import "@/lib/grant-register";')).toEqual(imports("src/lib/a.ts"));
+    expect(planted("src/lib/a.ts", 'import { type GrantRegister, LEGACY_KEY } from "@/lib/grant-register";')).toEqual(
+      imports("src/lib/a.ts"),
+    );
+    expect(planted("src/lib/a.ts", 'import schema from "@/lib/grant-register/register.schema.json";')).toEqual(
+      imports("src/lib/a.ts"),
+    );
+    expect(planted("src/lib/a.ts", 'export { LEGACY_KEY } from "@/lib/grant-register";')).toEqual(
+      imports("src/lib/a.ts"),
+    );
+    expect(planted("src/lib/a.ts", 'export * from "@/lib/grant-register";')).toEqual(imports("src/lib/a.ts"));
+    expect(planted("src/lib/a.ts", 'export * as register from "@/lib/grant-register";')).toEqual(
+      imports("src/lib/a.ts"),
+    );
+    expect(planted("src/lib/a.ts", 'const register = await import("@/lib/grant-register");')).toEqual(
+      imports("src/lib/a.ts"),
+    );
+    expect(planted("src/lib/a.ts", 'const register = require("@/lib/grant-register");')).toEqual(
+      imports("src/lib/a.ts"),
+    );
+    expect(planted("src/lib/db/a.ts", 'import rows from "../grant-register/register.json";')).toEqual(
+      imports("src/lib/db/a.ts"),
+    );
     expect(
-      planted("src/lib/a.ts", 'import { type GrantRegister, LEGACY_KEY } from "@libredb/grant-register";'),
-    ).toEqual(imports("src/lib/a.ts"));
-    expect(planted("src/lib/a.ts", 'import schema from "@libredb/grant-register/register.schema.json";')).toEqual(
-      imports("src/lib/a.ts"),
-    );
-    expect(planted("src/lib/a.ts", 'export { LEGACY_KEY } from "@libredb/grant-register";')).toEqual(
-      imports("src/lib/a.ts"),
-    );
-    expect(planted("src/lib/a.ts", 'export * from "@libredb/grant-register";')).toEqual(imports("src/lib/a.ts"));
-    expect(planted("src/lib/a.ts", 'export * as register from "@libredb/grant-register";')).toEqual(
-      imports("src/lib/a.ts"),
-    );
-    expect(planted("src/lib/a.ts", 'const register = await import("@libredb/grant-register");')).toEqual(
-      imports("src/lib/a.ts"),
-    );
-    expect(planted("src/lib/a.ts", 'const register = require("@libredb/grant-register");')).toEqual(
-      imports("src/lib/a.ts"),
-    );
-    expect(
-      planted("src/lib/db/a.ts", 'import rows from "../../../packages/grant-register/src/register.json";'),
-    ).toEqual(imports("src/lib/db/a.ts"));
-    expect(
-      planted("vscode-extension/src/backend/a.ts", 'import { readGrantRegister } from "@libredb/grant-register";'),
+      planted("vscode-extension/src/backend/a.ts", 'import { readGrantRegister } from "@/lib/grant-register";'),
     ).toEqual(imports("vscode-extension/src/backend/a.ts"));
 
-    // Not imports: a type-only import or export in every form, another package whose name begins the same, a relative
-    // path outside the directory, a string that is no specifier, a comment, and the grant reader itself.
+    // Not imports: a type-only import or export in every form, another module whose path begins the same, a relative
+    // path outside the directory, a string that is no specifier, a comment, the grant reader itself and the register's own modules.
     expect(
       planted(
         "src/lib/a.ts",
         [
-          'import type { GrantRegister } from "@libredb/grant-register";',
-          'import type * as register from "@libredb/grant-register";',
-          'import { type GrantRegister as G, type RegisterGrants } from "@libredb/grant-register";',
-          'export type { GrantRegister } from "@libredb/grant-register";',
-          'export { type RegisterGrants } from "@libredb/grant-register";',
-          'import { readGrantRegisterFake } from "@libredb/grant-register-elsewhere";',
-          'import { other } from "../../packages/grant-register-elsewhere/src/index";',
-          'const name = "@libredb/grant-register";',
-          '// import { readGrantRegister } from "@libredb/grant-register";',
+          'import type { GrantRegister } from "@/lib/grant-register";',
+          'import type * as register from "@/lib/grant-register";',
+          'import { type GrantRegister as G, type RegisterGrants } from "@/lib/grant-register";',
+          'export type { GrantRegister } from "@/lib/grant-register";',
+          'export { type RegisterGrants } from "@/lib/grant-register";',
+          'import { readGrantRegisterFake } from "@/lib/grant-register-elsewhere";',
+          'import { other } from "./grant-register-elsewhere/index";',
+          'const name = "@/lib/grant-register";',
+          '// import { readGrantRegister } from "@/lib/grant-register";',
         ].join("\n"),
       ),
     ).toEqual([]);
-    expect(planted(GRANT_READER, 'import { readGrantRegister } from "@libredb/grant-register";')).toEqual([]);
+    expect(planted(GRANT_READER, 'import { readGrantRegister } from "@/lib/grant-register";')).toEqual([]);
+    expect(planted(`${GRANT_REGISTER_DIRECTORY}/index.ts`, 'import committed from "./register.json";')).toEqual([]);
 
     // A listed form reader loads its subpaths and nothing else of the register; another module loading them counts.
     const [formReader] = Object.keys(REGISTER_FORM_READERS);
     if (formReader === undefined) throw new Error("REGISTER_FORM_READERS lists no module");
-    expect(planted(formReader, 'import { registerRefusals } from "@libredb/grant-register/parse";')).toEqual([]);
-    expect(planted(formReader, 'import { readGrantRegister } from "@libredb/grant-register";')).toEqual(
+    expect(planted(formReader, 'import { registerRefusals } from "@/lib/grant-register/parse";')).toEqual([]);
+    expect(planted(formReader, 'import { readGrantRegister } from "@/lib/grant-register";')).toEqual(
       imports(formReader),
     );
-    expect(planted("src/lib/a.ts", 'import { registerRefusals } from "@libredb/grant-register/parse";')).toEqual(
+    expect(planted("src/lib/a.ts", 'import { registerRefusals } from "@/lib/grant-register/parse";')).toEqual(
       imports("src/lib/a.ts"),
     );
   }, 60_000);
@@ -378,9 +387,9 @@ describe("the claim record readers", () => {
         MOVED_TO_REGISTER.filter((name) => exportsName(file, name)).map((name) => `${file.path} exports ${name}`),
       ),
     ).toEqual([]);
-    // Vacuity: the parse reads the grant reader's named imports, the generated claim requests among them, and each
+    // Vacuity: the parse reads the grant reader's named imports, the body connection fields among them, and each
     // module's exported names, the grant reader's own register among them.
-    expect(imported).toContain("BUNDLED_CLAIM_REQUESTS");
+    expect(imported).toContain("BODY_CONNECTION_FIELDS");
     const grantReaderModule = modules.find((file) => file.path === GRANT_READER);
     if (grantReaderModule === undefined) throw new Error(`${GRANT_READER} is not among the modules read`);
     expect(exportsName(grantReaderModule, "STUDIO_GRANT_REGISTER")).toBe(true);
@@ -396,17 +405,14 @@ describe("the claim record readers", () => {
     const files = [...sourceFiles("src"), ...sourceFiles("vscode-extension/src")];
 
     expect(agentReadingsReaders(files)).toEqual([]);
-    // Vacuity: each listed reader reads the member, and the generated claim requests module declares it.
+    // Vacuity: each listed reader reads the member. The generated claim requests module declared it too until LibreDB,
+    // the last engine with a declaration, moved into its provider package (#3182): it declares no engine's request
+    // since, and goes with the legacy machinery in M18a (backlog PP398).
     for (const reader of Object.keys(AGENT_READINGS_READERS)) {
       const file = files.find((candidate) => candidate.path === reader);
       if (file === undefined) throw new Error(`${reader} is not in the source read`);
       expect(memberReads(file, AGENT_READINGS)).toEqual([`${reader} reads ${AGENT_READINGS}`]);
     }
-    expect(
-      files
-        .find((file) => file.path === "src/lib/db/engine-catalog/claims.generated.ts")
-        ?.text.includes(AGENT_READINGS),
-    ).toBe(true);
 
     const planted = (text: string) => agentReadingsReaders([{ path: "src/lib/agent/a.ts", text }]);
     const read = [`src/lib/agent/a.ts reads ${AGENT_READINGS}`];
@@ -458,15 +464,13 @@ describe("the claim record readers", () => {
         expect(memberReads(file, member)).toEqual([`${reader} reads ${member}`]);
       }
     }
-    // Vacuity: the two overlays that request the claim are in the source read.
+    // No overlay of the source read requests the claim since Elasticsearch's and OpenSearch's, the two that did, moved
+    // into their provider package, whose manifest states the request as data; each listed reader is held above.
     expect(
       files
         .filter((file) => file.path.endsWith(".ts") && file.text.includes(`${COMMAND_SHAPED}: true`))
         .map((file) => file.path),
-    ).toEqual([
-      "src/lib/agent/languages/sql/engines/elasticsearch.ts",
-      "src/lib/agent/languages/sql/engines/opensearch.ts",
-    ]);
+    ).toEqual([]);
 
     for (const [member, readers] of scans) {
       const planted = (text: string) =>

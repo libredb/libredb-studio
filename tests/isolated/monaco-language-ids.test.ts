@@ -55,38 +55,22 @@
  * Measured on monaco-editor 0.57.0, 2026-09-28: 89 basic ids, 4 rich ids, and exactly one of the
  * four rich ids (`json`) absent from the 89, the same counts 0.56.0 gave on 2026-09-13; and on
  * 2026-09-30 one core id, `plaintext`, in the one `min/vs/editor-*.js` file the package ships.
+ * Measured again on monaco-editor 0.58.0, 2026-12-12: the same 89 basic ids, 4 rich ids, `json` the one
+ * rich id absent from the basic ones, and `plaintext` the one core id.
  *
- * WHAT THIS FILE CANNOT SHARE A PROCESS WITH (#789). It builds providers through the REAL
- * `createDatabaseProvider`, which is the whole point: a declaration census that read a double
- * would certify the double. Every file under `tests/api/` mocks `@/lib/db` with a
- * `createDatabaseProvider: mock()` answering undefined, and that mock reaches
- * `@/lib/db/factory` through the index re-export, so in a shared process this file reads
- * `provider.getCapabilities` off undefined. Measured 2026-09-13: alone it is green; beside
- * `tests/api/db-objects.test.ts` it is not. Nothing this file can do prevents it, because
- * mocking the factory is what the api layer is for. The runner gives every test file a bun
- * process of its own, so that isolation is already in force and this paragraph, rather than a
- * directory or an entry in a runner script, is where the requirement is written down.
+ * THE FLEET IT READS. It built every legacy provider through the REAL `createDatabaseProvider` and read the kinds each
+ * declared, which is why it lives under `tests/isolated/`: every file under `tests/api/` mocks the factory. No legacy
+ * engine is left since LibreDB moved into its provider package (#3182), so the fleet is every shipped engine's committed
+ * declaration (tests/helpers/shipped-engines.ts), whose object model states each kind's `sourceLanguage` as the browser
+ * is handed it.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import { declaredKinds } from "@/lib/db/object-kinds";
-import type { DatabaseConnection } from "@/lib/db/types";
-import { CYPHER_LANGUAGE_ID } from "@/lib/db/providers/graph/neo4j/editor-syntax";
-import { FIRESTORE_LANGUAGE_ID } from "@/lib/db/providers/document/firestore/editor-syntax";
-import { INFLUXQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-syntax";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
-import { KUBECTL_LANGUAGE_ID } from "@/lib/db/providers/platform/kubernetes/editor-syntax";
-import { PROMQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/prometheus/editor-syntax";
-import type { DatabaseType } from "@/lib/types";
-import { censusOf } from "../helpers/engine-census";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
-import { legacyEngineIds } from "../helpers/shipped-engines";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { shippedEngines } from "../helpers/shipped-engines";
 
 /**
  * The installed package, located through the resolver rather than by spelling out a path.
@@ -114,7 +98,7 @@ const EDITOR_CORE_DIR = join(MONACO_ROOT, "min/vs");
  * re-measure rather than to edit the digit. Read from the installed package so a dependency bump
  * fails here first, with the old and the new version both on screen.
  */
-const MONACO_VERSION = "0.57.0";
+const MONACO_VERSION = "0.58.0";
 const BASIC_LANGUAGE_COUNT = 89;
 
 /**
@@ -164,96 +148,15 @@ const core = extractCoreLanguageIds(
 );
 
 /**
- * The unconnected connection shape the census uses, for the same reason: nothing here dials. Each field the engine
- * refuses by name is left undefined, since core refuses a connection that sets one before the build.
+ * Every `sourceLanguage` a shipped engine's committed declaration states for a kind of its object model, with the kind
+ * it came from.
  */
-const unconnected = (type: BundledEngineId): DatabaseConnection =>
-  ({
-    id: "language-guard",
-    name: "language-guard",
-    type,
-    host: "127.0.0.1",
-    port: 1,
-    database: "language_guard",
-    user: "language_guard",
-    password: "language_guard",
-    filePath: ":memory:",
-    url: "http://127.0.0.1:1",
-    connectionString: "mongodb://127.0.0.1:1/language_guard",
-    localDataCenter: "datacenter1",
-    createdAt: new Date(0),
-    ...Object.fromEntries(Object.keys(REFUSED_CONNECTION_FIELDS[type]).map((field) => [field, undefined])),
-  }) as DatabaseConnection;
-
-/**
- * The flavour a MariaDB server is measured as, which is the derived fact the provider stores
- * once it has read `SELECT VERSION()`.
- *
- * SECOND OWNER, DISCLOSED RATHER THAN HOISTED. `tests/isolated/object-source-declarations.test.ts`
- * carries the same constant and the same private-field write, because the census needs the MariaDB
- * branch for the same structural reason this file does. Standing ruling 5h says to report a helper
- * about to be written again rather than hoist it while another implementer holds the checkout, and
- * a shared module for it would be a third file this task does not own, so the two copies stay and
- * this note is the pointer between them.
- *
- * The duplication cannot drift in SILENCE, which is the part that matters and which was measured
- * in fix round 1: a flavour the provider no longer knows is a type error at the write, and a write
- * that lands on nothing leaves the MySQL default answering. Here that is `toContain("mysql/package")`
- * in the membership test; in the census it is the named throw plus the MariaDB triple set. So a
- * rename applied in one file only fails the other rather than quietly censusing six kinds.
- */
-const MARIADB_FLAVOUR = "mariadb";
-
-/** The source-bearing kinds the MariaDB branch adds to the MySQL ones: `package` and `sequence`. */
-const MARIADB_EXTRA_KINDS = 2;
-
-/**
- * The mysql provider with a MariaDB server's flavour already measured onto it.
- *
- * Isolated here rather than written inline inside the fleet loop, so this file holds ONE place
- * that knows about MariaDB instead of a type-id branch in the middle of a population walk. The
- * private `measuredFlavour` is written directly rather than stubbing `getCapabilities`,
- * because a stub would answer a kind list this test typed and the point of the guard is that the
- * code produces it. If the field is ever renamed the write lands on nothing, the MySQL six answer,
- * and the membership test's `mysql/package` control fails by name.
- */
-const MARIADB_CAPABLE_TYPE: DatabaseType = "mysql";
-
-const withMeasuredMariaDBFlavour = <T>(provider: T): T => {
-  (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
-  return provider;
-};
-
-/**
- * Every `sourceLanguage` any provider in the fleet declares, with the kind it came from.
- *
- * The MariaDB branch is included, because `createDatabaseProvider("mysql")` is unconnected and
- * `objectKindsFor(undefined)` answers the MySQL six: MariaDB's `package` and `sequence` would
- * otherwise never be language-checked at all. `withMeasuredMariaDBFlavour` above is the only place
- * in this file that knows which type-id that is.
- */
-async function everyDeclaredSourceLanguage(): Promise<
-  readonly { readonly where: string; readonly language: string }[]
-> {
-  const found: { readonly where: string; readonly language: string }[] = [];
-  for (const type of [...EXTERNAL_DATABASE_TYPES, "libredb"] as readonly BundledEngineId[]) {
-    // Db2 reads a stored connection string at construction and refuses one that is not db2://
-    // (#786), so it is built without the shared MongoDB string.
-    // Snowflake is built with a programmatic access token, so the shared password is its token: a key-pair connection
-    // without a key is refused before the build.
-    const built = await createDatabaseProvider(
-      type === "db2"
-        ? { ...unconnected(type), connectionString: undefined }
-        : type === "snowflake"
-          ? { ...unconnected(type), authMethod: "pat" }
-          : unconnected(type),
-    );
-    const provider = type === MARIADB_CAPABLE_TYPE ? withMeasuredMariaDBFlavour(built) : built;
-    for (const kind of declaredKinds(provider.getCapabilities())) {
-      if (kind.sourceLanguage !== undefined) found.push({ where: `${type}/${kind.id}`, language: kind.sourceLanguage });
-    }
-  }
-  return found;
+function everyDeclaredSourceLanguage(): readonly { readonly where: string; readonly language: string }[] {
+  return shippedEngines().flatMap(({ id, declaration }) =>
+    (declaration.objects?.objectKinds ?? []).flatMap((kind) =>
+      typeof kind.sourceLanguage === "string" ? [{ where: `${id}/${kind.id}`, language: kind.sourceLanguage }] : [],
+    ),
+  );
 }
 
 describe("the installed editor's language ids", () => {
@@ -298,53 +201,10 @@ describe("the installed editor's language ids", () => {
     expect(core.has(SOURCE_PART_FALLBACK_LANGUAGE)).toBe(true);
   });
 
-  test("a language id this repository registers itself is not one the installed editor registers (#1085)", () => {
-    // `registerPromqlLanguage` returns early when its id is already registered, and the basic
-    // contribution registers every id it ships at load time, before any `beforeMount` runs. An id
-    // the bundle already had would leave Monaco's own tokenizer in charge, or none, and nothing on
-    // screen would say so. The control is an id the bundle does ship, read through the same set.
-    expect(basic.has(PROMQL_LANGUAGE_ID)).toBe(false);
-    expect(rich).not.toContain(PROMQL_LANGUAGE_ID);
-    expect(basic.has("lua")).toBe(true);
-    expect(basic.has("pgsql")).toBe(true);
-  });
-
-  test("no id the installed editor registers is graph-cypher, so the Cypher language's tokens provider is the one in charge (Neo4j spec 6.5)", () => {
-    // `registerCypherLanguage` returns early when its id is already registered, as `registerPromqlLanguage`
-    // does. The control is why the id is not `cypher`: the basic contribution ships a `cypher` of its own,
-    // and registering under that id would leave Monaco's tokenizer in charge of every Cypher tab.
-    expect(basic.has(CYPHER_LANGUAGE_ID)).toBe(false);
-    expect(rich).not.toContain(CYPHER_LANGUAGE_ID);
-    expect(core.has(CYPHER_LANGUAGE_ID)).toBe(false);
-    expect(basic.has("cypher")).toBe(true);
-  });
-
-  test("no id the installed editor registers is influxql, so the InfluxQL language's tokens provider is the one in charge (InfluxDB spec 6.7)", () => {
-    // `registerInfluxqlLanguage` returns early when its id is already registered, as `registerCypherLanguage`
-    // does. MEASURED on 0.57.0, 2026-10-04: `grep -rl -i influxql node_modules/monaco-editor/min` finds 0 files.
-    // The control is an id the same extraction does find.
-    expect(INFLUXQL_LANGUAGE_ID).toBe("influxql");
-    expect(basic.has(INFLUXQL_LANGUAGE_ID)).toBe(false);
-    expect(rich).not.toContain(INFLUXQL_LANGUAGE_ID);
-    expect(core.has(INFLUXQL_LANGUAGE_ID)).toBe(false);
-    expect(basic.has("sql")).toBe(true);
-  });
-
-  test("no id the installed editor registers is a console language an engine's census states, nor named s3, kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
-    // registerConsoleLanguage, registerS3Language, registerKubectlLanguage and
-    // registerFirestoreLanguage return early when their id is already registered, as registerPromqlLanguage does, so a built-in id of any of these names would leave
-    // the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
-    const consoles = legacyEngineIds().flatMap((id) => {
-      const language = censusOf(id).editorLanguage;
-      return language?.console === true ? [language.id] : [];
-    });
-    // None since the last console engine moved into its provider package; the three named ids are held either way.
-    for (const id of [...consoles, "s3", KUBECTL_LANGUAGE_ID, FIRESTORE_LANGUAGE_ID]) {
-      expect(basic.has(id)).toBe(false);
-      expect(rich).not.toContain(id);
-      expect(core.has(id)).toBe(false);
-    }
-  });
+  // The census of the console languages legacy engines stated (none since the last console engine moved into its
+  // provider package) left with the census modules when LibreDB, the last legacy engine, moved into its provider package
+  // (#3182, PP398): a language a package states as data under one of the editor's own ids is refused at admission
+  // instead, held by the test after this comment.
 
   test("the generated list of the editor's own languages is every id the served bundle registers", () => {
     // Admission refuses a language stated as data under one of these ids (`HeldNames.editorOwnLanguages`). The
@@ -353,33 +213,24 @@ describe("the installed editor's language ids", () => {
     expect([...MONACO_OWN_LANGUAGES]).toEqual([...new Set([...basic, ...rich, ...core])].sort());
   });
 
-  describe("over the built fleet", () => {
-    let declared: Awaited<ReturnType<typeof everyDeclaredSourceLanguage>> = [];
+  describe("over the shipped fleet", () => {
+    let declared: ReturnType<typeof everyDeclaredSourceLanguage> = [];
 
-    // Setup with its own budget: building the fleet imports every provider module, 407 ms here and 2.9 s on one busy
-    // core, which the membership test below paid inside its 5000 ms default. It sits in this describe so a failed
-    // build stops only the test that reads it.
-    beforeAll(async () => {
-      declared = await everyDeclaredSourceLanguage();
-    }, 60_000);
+    // It sits in this describe so a declaration that cannot be read stops only the test that reads it.
+    beforeAll(() => {
+      declared = everyDeclaredSourceLanguage();
+    });
 
     test("every declared sourceLanguage is an id the installed editor registers", () => {
       const registered = new Set([...basic, ...rich, ...core]);
 
-      // The zero-iteration case of the loop below certifies NOTHING about the fleet, and a provider
-      // set that failed to build would produce exactly that, so it is refused by name.
+      // The zero-iteration case of the loop below certifies NOTHING about the fleet, and a fleet
+      // read that reached no declaration would produce exactly that, so it is refused by name. This is what makes the
+      // membership assertion below non-vacuous, so it comes first. The count the legacy census modules stated left with
+      // the last legacy engine (#3182): the declarations read here are the population itself.
       if (declared.length === 0) {
         throw new Error("the language guard inspected 0 declared languages, so it certifies nothing about the fleet");
       }
-      // MariaDB's two kinds are inside the population, which no unconnected read would show. This
-      // and the throw above are what make the membership assertion below non-vacuous, so both come
-      // first.
-      expect(declared.map((entry) => entry.where)).toContain("mysql/package");
-      expect(declared.map((entry) => entry.where)).toContain("mysql/sequence");
-      // Every source-bearing kind the census modules state (each declares a sourceLanguage, which
-      // tests/isolated/object-source-declarations.test.ts holds), plus MariaDB's `package` and `sequence`.
-      const stated = legacyEngineIds().reduce((sum, type) => sum + censusOf(type).sourceDeclarations.length, 0);
-      expect(declared).toHaveLength(stated + MARIADB_EXTRA_KINDS);
 
       const unregistered = declared.filter((entry) => !registered.has(entry.language));
       // Named, so a failure says which kind on which engine declared what, rather than false. This
@@ -389,22 +240,15 @@ describe("the installed editor's language ids", () => {
       // guard that had not executed.
       expect(unregistered.map((entry) => `${entry.where}: ${entry.language}`)).toEqual([]);
 
-      // Non-vacuous in CONTENT and not only in count: these are the distinct languages the census
-      // modules state for the fleet's source-bearing kinds (each entry is `kind/language`), so a
-      // population that reached only the SQL engines fails here rather than passing a membership loop
-      // that never saw `json`. `xml` is declared by the kinds whose object IS an XML document, which is
-      // why the Source tab shows the provider's own bytes rather than a re-encoding of them. And a
-      // kind whose text is in a language the bundle registers no grammar for declares an ABSENCE
-      // rather than a language: `plaintext` says so instead of pretending. The editor CORE registers
-      // it, which is why it passes the membership check above (#1724). MariaDB's two kinds declare
-      // languages the census already states.
-      const statedLanguages = new Set(
-        legacyEngineIds().flatMap((type) =>
-          censusOf(type).sourceDeclarations.map((declaration) => declaration.slice(declaration.indexOf("/") + 1)),
-        ),
-      );
-      expect(statedLanguages).toContain("json");
-      expect([...new Set(declared.map((entry) => entry.language))].sort()).toEqual([...statedLanguages].sort());
+      // Non-vacuous in CONTENT and not only in count: a population that reached only the SQL engines fails here rather
+      // than passing a membership loop that never saw `json`, the one rich id the basic set lacks. `xml` is declared by
+      // the kinds whose object IS an XML document, which is why the Source tab shows the provider's own bytes rather than
+      // a re-encoding of them. And a kind whose text is in a language the bundle registers no grammar for declares an
+      // ABSENCE rather than a language: `plaintext` says so instead of pretending. The editor CORE registers it, which is
+      // why it passes the membership check above (#1724). The census modules' stated languages were this control's
+      // other side until the last legacy engine left (#3182).
+      const languages = new Set(declared.map((entry) => entry.language));
+      for (const language of ["sql", "json", "xml", "plaintext"]) expect([...languages]).toContain(language);
     });
   });
 });

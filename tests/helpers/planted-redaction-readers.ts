@@ -13,13 +13,12 @@
  * otherwise, one register row keyed by that package's name, version and digest that reviews the grammar the manifest
  * declares and grants the command redaction it names, every other member at its claim's restrictive value.
  */
-import { type RegisterGrants, parseGrantRegister } from "@libredb/grant-register";
+import { type RegisterGrants, parseGrantRegister } from "@/lib/grant-register";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { admittedFor, admittedManifest, type EditableEngine, generatedDigest, packageRow } from "./package-catalog";
 
 /** The name the planted engine's manifest states as its command redaction's reader. */
@@ -81,7 +80,7 @@ export function commandRedactionRecord(
             ...(typeof options.grants === "function" ? options.grants(manifest) : options.grants),
           }),
         ];
-  const catalog = composeServerCatalog([pkg], [], parseGrantRegister(rows, LEGACY_ENGINE_IDS));
+  const catalog = composeServerCatalog([pkg], [], parseGrantRegister(rows, []));
   const record = catalog.engines.get(id);
   if (record === undefined) throw new Error(`the planted catalog composed no record of ${id}`);
   return record;

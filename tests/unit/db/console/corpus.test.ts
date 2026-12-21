@@ -15,12 +15,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  type ConsoleRefusal,
+  isTaggedFloat,
+  isTaggedInt,
+  parseConsole,
+  type TaggedJson,
+} from "@libredb/provider-sdk/console";
 import type { RouteSpec } from "@/lib/db/console/dialect";
-import { classifyConsole } from "@/lib/db/console/guard";
-import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
-import { isTaggedFloat, isTaggedInt, type TaggedJson } from "@/lib/db/console/tagged-json";
 import { type CorpusCase, type CorpusOutcome, type CorpusTable, corpusOutcomes } from "../../../helpers/console-corpus";
-import { CONSOLE_ROUTE_ROUTES, CONSOLE_ROUTE_SPEC } from "../../../helpers/console-route-engine";
 import {
   GET_POST_STAND_IN,
   GET_POST_STAND_IN_ROUTES,
@@ -450,59 +453,5 @@ describe("tag-shaped objects", () => {
       [false, false],
       [true, false],
     ]);
-  });
-});
-
-/** A request for a route: its template with every placeholder filled, and an empty body where it takes one. */
-function requestFor(table: CorpusTable, route: RouteSpec): string {
-  const path = route.template
-    .replace(/\{collection_name\}/g, "docs")
-    .replace(/\{id\}/g, "42")
-    .replace(/\{[a-z_]+\}/g, "x");
-  return `${route.method} ${table.spec.pathPrefix}${path}${route.body === "none" ? "" : "\n{}"}`;
-}
-
-describe("classifyConsole over both tables", () => {
-  // The two stand-in tables declare every route a read. What this holds is that each route's own request parses and
-  // is classified by the class its table declares; that an engine's own route table declares each of its routes a
-  // read is held beside that table, by the engine's own test.
-  test("every v1 route of both tables parses and classifies as the read its table declares", () => {
-    for (const [name, table] of [
-      ["post", TABLES.post],
-      ["get-post", TABLES["get-post"]],
-    ] as const) {
-      for (const route of table.routes) {
-        expect(route.class, `${name} ${route.op}`).toBe("read");
-        expect(classifyConsole(table.spec, table.routes, requestFor(table, route)), `${name} ${route.op}`).toBe("read");
-      }
-    }
-  });
-
-  test("the class is the matched route's own: over the planted console's table, each route answers the class it declares", () => {
-    const table: CorpusTable = { spec: CONSOLE_ROUTE_SPEC, routes: CONSOLE_ROUTE_ROUTES };
-    const classes = new Set<string>();
-    for (const route of table.routes) {
-      classes.add(route.class);
-      expect(classifyConsole(table.spec, table.routes, requestFor(table, route)), route.op).toBe(route.class);
-    }
-    expect([...classes].sort()).toEqual(["admin", "destructive", "read", "write"]);
-  });
-
-  test("a write route in a synthetic table classifies as write", () => {
-    const routes: readonly RouteSpec[] = [
-      ...TABLES["get-post"].routes,
-      {
-        method: "POST",
-        template: "collections/{collection_name}/points/delete",
-        op: "delete_points",
-        class: "write",
-        params: { collection_name: "name" },
-        query: {},
-        body: "required",
-      },
-    ];
-    expect(classifyConsole(GET_POST_STAND_IN, routes, 'POST /collections/docs/points/delete\n{"points": [1]}')).toBe(
-      "write",
-    );
   });
 });

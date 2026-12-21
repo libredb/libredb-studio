@@ -7,7 +7,6 @@ import type { PlanDraftConnection } from "@/lib/agent/plan-draft";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { FenceTags } from "@/lib/sql/fence-tags";
-import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "./engine-catalog";
 
 /** The bundled catalog's fence tags. */
@@ -19,7 +18,7 @@ export const BUNDLED_FENCE_TAGS: FenceTags = clientFenceTags(bundledClientCatalo
  *
  * @throws {Error} Naming the engine, for a record that holds no grammar.
  */
-export function bundledDraftConnection(id: DatabaseType): PlanDraftConnection {
+export function bundledDraftConnection(id: string): PlanDraftConnection {
   const grammar = servedEngineRecord(id).statementGrammar;
   if (grammar === null) throw new Error(`the bundled record of ${id} holds no statement grammar`);
   return { engine: id, grammar };

@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { SignJWT } from "jose";
 import { config, proxy } from "@/proxy";
-import { AGENT_DRIVE_HEADER, AGENT_DRIVE_PATH, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { resetLaunchConfigWarning } from "@/lib/launch/config";
 
 // ─── JWT helpers ────────────────────────────────────────────────────────────
@@ -493,6 +493,27 @@ describe("proxy", () => {
       }
     });
 
+    test("the redirects of one subject do not use up the audit lines of another with the same display name", async () => {
+      const tokenOf = (idpSubject: string) =>
+        new SignJWT({ role: "user", username: "chef", idpSubject, idpIssuer: "https://idp.example.test" })
+          .setProtectedHeader({ alg: "HS256" })
+          .setIssuedAt()
+          .setExpirationTime("1h")
+          .sign(JWT_SECRET);
+      const [first, second] = [await tokenOf("s-1"), await tokenOf("s-2")];
+      const spy = spyOn(console, "log").mockImplementation(() => {});
+      try {
+        for (let i = 0; i < 8; i++) await proxy(createNextRequest("/admin", first));
+        expect(spy.mock.calls).toHaveLength(6);
+        await proxy(createNextRequest("/admin", second));
+        expect(spy.mock.calls).toHaveLength(7);
+        expect(JSON.parse(spy.mock.calls[6][0] as string)).toMatchObject({ actor: "chef" });
+      } finally {
+        spy.mockRestore();
+        clearRateLimitState();
+      }
+    });
+
     test("a broken audit sink still redirects rather than failing the request", async () => {
       const token = await createToken("user");
       const logSpy = spyOn(console, "log").mockImplementation(() => {
@@ -618,6 +639,22 @@ describe("proxy", () => {
       await expectOwnerMismatch(await proxy(request("/api/storage", token, encodeURIComponent("ana@libredb.org"))));
     });
 
+    test("the owner of a session with a provider subject is that subject, never the display name", async () => {
+      const identity = { idpSubject: "s-1", idpIssuer: "https://idp.example.test" };
+      const token = await new SignJWT({ role: "user", username: "chef", ...identity })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuedAt()
+        .setExpirationTime("1h")
+        .sign(JWT_SECRET);
+      const naming = (owner: string) => proxy(request("/api/storage", token, encodeURIComponent(owner)));
+
+      expect(reachesRoute(await naming(sessionPrincipal({ username: "chef", ...identity })))).toBe(true);
+      const other = sessionPrincipal({ username: "chef", ...identity, idpSubject: "s-2" });
+      await expectOwnerMismatch(await naming(other));
+      // A tab an earlier release opened names the display name: it reloads and claims the copy again.
+      await expectOwnerMismatch(await naming("chef"));
+    });
+
     test("an owner that does not decode is not the signed-in account", async () => {
       const token = await tokenFor("ana@libredb.org");
 
@@ -659,15 +696,13 @@ describe("proxy", () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // The agent drive path (#329 T9)
+  // The public paths
   //
-  // The milestone's constraint is that wiring the durable transport must not open
-  // an unauthenticated path past this middleware. The path is therefore guarded by
-  // a credential, and the exemption list is pinned so a later edit cannot quietly
-  // turn the credential into an exemption.
+  // The exemption list is pinned so a later edit cannot quietly open an
+  // unauthenticated path past this middleware.
   // ───────────────────────────────────────────────────────────────────────────
 
-  describe("agent drive path", () => {
+  describe("public paths", () => {
     test("the public-path list is exactly the nine it names", () => {
       const source = readFileSync(new URL("../../src/proxy.ts", import.meta.url), "utf8");
       const block = source.slice(source.indexOf("// Allow public routes"), source.indexOf("if (!token)"));
@@ -691,7 +726,7 @@ describe("proxy", () => {
       // (`isStaticAsset` already is one), so this is the behavioural half. Every
       // path here is one the matcher genuinely routes through proxy() - see the
       // test below for the ones it does not.
-      const unlistedApis = ["/api/agent/runs", "/api/agent/drive", "/api/db/query", "/api"];
+      const unlistedApis = ["/api/agent/runs", "/api/db/query", "/api"];
       const unlistedPages = ["/admin", "/"];
 
       return Promise.all([
@@ -710,13 +745,11 @@ describe("proxy", () => {
       // `.well-known` contains one - so the exclusion the runtime's setup guide
       // asks for is already in force, and adopting that integration would put an
       // unauthenticated route past this middleware with NO matcher edit at all.
-      // That is why the drive path this task added is one the matcher DOES route
-      // (asserted above), guarded by a credential rather than by a path rule.
       // The repo records the same dot-rule consequence in backlog A2.
       const matcher = new RegExp(`^${config.matcher[0]}$`);
 
       expect(matcher.test("/.well-known/workflow/v1/flow")).toBe(false);
-      expect(matcher.test(AGENT_DRIVE_PATH)).toBe(true);
+      expect(matcher.test("/api/agent/runs")).toBe(true);
     });
 
     test("the matcher routes both MCP paths through proxy(), so an edit that drops them fails here", () => {
@@ -725,37 +758,6 @@ describe("proxy", () => {
       expect(matcher.test("/api/mcp/token")).toBe(true);
       // The control: the same compiled matcher skips a dotted path.
       expect(matcher.test("/.well-known/oauth-protected-resource")).toBe(false);
-    });
-
-    test("the drive path is not public: no credential answers 401", async () => {
-      const res = await proxy(createNextRequest(AGENT_DRIVE_PATH));
-
-      await expectSessionRequired(res, "Authentication required");
-    });
-
-    test("a valid drive token passes the drive path through", async () => {
-      const req = createNextRequest(AGENT_DRIVE_PATH);
-      req.headers.set(AGENT_DRIVE_HEADER, await mintAgentDriveToken("arun_0123456789abcdef"));
-
-      expect(isRedirect(await proxy(req))).toBe(false);
-    });
-
-    test("a forged drive token does not pass", async () => {
-      const req = createNextRequest(AGENT_DRIVE_PATH);
-      req.headers.set(AGENT_DRIVE_HEADER, await createToken("admin"));
-
-      expect((await proxy(req)).status).toBe(401);
-    });
-
-    test("a drive token opens the drive path and nothing else", async () => {
-      const token = await mintAgentDriveToken("arun_0123456789abcdef");
-      for (const pathname of ["/api/db/query", "/admin", "/api/agent/runs"]) {
-        const req = createNextRequest(pathname);
-        req.headers.set(AGENT_DRIVE_HEADER, token);
-
-        const res = await proxy(req);
-        expect(pathname === "/admin" ? isRedirect(res) : res.status === 401).toBe(true);
-      }
     });
   });
 });
@@ -933,7 +935,7 @@ describe("proxy in openshift sign-in mode", () => {
 
 // Whenever the auth cookies are Secure the session cookie is __Host-auth-token, and the proxy reads that name alone,
 // decided from the request's own Host and x-forwarded-proto exactly as the route handlers decide it.
-describe("proxy with host-prefixed cookie names", () => {
+describe("control 1.13: proxy with host-prefixed cookie names", () => {
   const setNodeEnv = (value: string | undefined) => {
     if (value === undefined) delete (process.env as Record<string, string>).NODE_ENV;
     else (process.env as Record<string, string>).NODE_ENV = value;

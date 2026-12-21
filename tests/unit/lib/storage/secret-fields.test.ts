@@ -29,8 +29,6 @@ const everySecret: SecretFieldRecord = {
   privateKey: "pk",
   privateKeyPassphrase: "pkp",
   agentPassword: "ap",
-  apiKeyId: "kid",
-  apiKeySecret: "ksec",
   ssl: { mode: "require", caCert: "ca", clientKey: "ck" },
   sshTunnel: {
     enabled: true,
@@ -50,8 +48,6 @@ const EVERY_VALUE = {
   privateKey: "pk",
   privateKeyPassphrase: "pkp",
   agentPassword: "ap",
-  apiKeyId: "kid",
-  apiKeySecret: "ksec",
   "ssl.clientKey": "ck",
   "sshTunnel.password": "tp",
   "sshTunnel.privateKey": "tk",
@@ -131,6 +127,16 @@ describe("the classes of a record's engine", () => {
     expect(secretFields.unclassifiedFields(withOthers, null)).toEqual(["routeNote"]);
     expect(secretFields.unclassifiedFields(everySecret, null)).toEqual([]);
     expect(secretFields.unclassifiedFields(withOthers, [])).toEqual([]);
+  });
+
+  test("a connection's MCP tick is a core field read as public: never sealed, never part of the identity", () => {
+    const ticked = { ...everySecret, mcp: true } as SecretFieldRecord;
+
+    expect(CONNECTION_FIELDS.mcp).toBe("public");
+    expect(secretFields.identityFields(ticked, null)).toEqual(secretFields.identityFields(everySecret, null));
+    expect(Object.hasOwn(secretFieldValues(ticked, null), "mcp")).toBe(false);
+    expect(withoutSecretFields(ticked, null)).toMatchObject({ mcp: true });
+    expect(secretFields.unclassifiedFields(ticked, null)).toEqual([]);
   });
 
   test("with classes, a declared field is read at its class, and a stored record's other text key as secret, a list left as it is", () => {
@@ -315,16 +321,12 @@ describe("one classification, reached through connection-secrets too", () => {
     );
   };
 
-  test("the leaf's classification maps are exactly SECRET_FIELD_MAPS, and connection-secrets re-exports each", () => {
+  test("the leaf's classification maps are exactly SECRET_FIELD_MAPS, and connection-secrets re-exports SECRET_FIELD_MAPS", () => {
     const maps = Object.entries(secretFields).filter(([, value]) => isClassificationMap(value));
     expect(maps.map(([, value]) => value)).toEqual(expect.arrayContaining([...SECRET_FIELD_MAPS]));
     expect(maps).toHaveLength(SECRET_FIELD_MAPS.length);
     for (const [, value] of maps) expect(SECRET_FIELD_MAPS).toContain(value as never);
-    for (const [name, value] of maps) {
-      expect((connectionSecrets as Record<string, unknown>)[name]).toBe(value);
-    }
     expect(connectionSecrets.SECRET_FIELD_MAPS).toBe(SECRET_FIELD_MAPS);
-    expect(connectionSecrets.withoutSecretFields).toBe(withoutSecretFields);
   });
 
   const leafPath = join(import.meta.dir, "../../../../src/lib/storage/secret-fields.ts");

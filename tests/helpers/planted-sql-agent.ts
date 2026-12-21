@@ -1,9 +1,9 @@
 /**
- * The agent segment of a planted provider package SQL engine (docs/providers/CONTRACT.md, clauses M-67 and M-68): it
- * requests the SQL language and states a dialect of eight function names, an estimating prefix no bundled engine
- * states, a statistics probe and a limit note, and a catalog capture built by a ninth, `captureBuild`, where one is
- * stated. Data only, so a test that writes a package through boot admission
- * (tests/helpers/package-session-fixture.ts) states the dialect the in-memory plant (./planted-sql-overlay) states.
+ * The agent segment of a planted provider package SQL engine: it requests the SQL language and states a dialect of
+ * eight function names, an estimating prefix no bundled engine states, a statistics probe and a limit note, and a
+ * catalog capture built by a ninth, `captureBuild`, where one is stated. Data only, so a test that writes a package
+ * through boot admission (tests/helpers/package-session-fixture.ts) states the dialect the in-memory plant
+ * (./planted-sql-overlay) states.
  */
 
 /** The estimating prefix the plant declares: a prefix no bundled engine states. */
@@ -16,8 +16,9 @@ export interface PlantedCaptureDeclaration {
 }
 
 /**
- * The agent segment stating the planted dialect, with `probe` and `limitNote`, requesting the SQL language; its catalog
- * capture is `capture`, built by the function named `captureBuild`, and none where `capture` is null.
+ * The agent segment stating the planted dialect, with `probe`, left out where it is null, and `limitNote`, requesting
+ * the SQL language; its catalog read claims no command and states no row mapper, both left out, and its catalog capture
+ * is `capture`, built by the function named `captureBuild`, and none where `capture` is null.
  */
 export function plantedSqlAgent(
   probe: string | null,
@@ -36,17 +37,13 @@ export function plantedSqlAgent(
             statistics: "catalogStatistics",
           },
           declaredSchema: "declaredSchema",
-          retry: null,
-          commandShaped: false,
-          mapRows: null,
         },
         planEstimate: { kind: "prefix", prefix: PLANTED_ESTIMATE_PREFIX },
         profileComposition: {
           shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
           incomparableType: { source: "\\bacmeblob\\b", flags: "i" },
-          uncountableType: null,
         },
-        statistics: { probe, build: "statisticsBuild", limitNote },
+        statistics: { ...(probe === null ? {} : { probe }), build: "statisticsBuild", limitNote },
         catalogCapture:
           capture === null
             ? null
@@ -56,7 +53,6 @@ export function plantedSqlAgent(
                 kindWords: capture.kindWords.map(({ word, kind }) => ({ word, kind })),
               },
       },
-      grounding: null,
     },
   };
 }

@@ -3,11 +3,17 @@
  * the request form, the object's path and its columns' names and types to `POST /api/db/objects/request`, with
  * `namesKey: true` only where the path names one key and the object's readable pieces only where the scope states them,
  * never a read-only mode, answers the text the route wrote, and
- * rejects with the route's sentence where it refused. `fetch` is replaced per case; nothing awaits a timer.
+ * rejects with the route's sentence where it refused; its row action writer posts the row action form, the path, the
+ * action's id and the object's kind, and nothing else. `fetch` is replaced per case; nothing awaits a timer.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { httpServerRequestWriter } from "@/hooks/server-request";
+import {
+  httpServerRequestWriter,
+  httpServerRowActionWriter,
+  httpServerTestDataWriter,
+  httpSqlWriter,
+} from "@/hooks/server-request";
 import type { ColumnSchema, DatabaseConnection } from "@/lib/types";
 
 const connection: DatabaseConnection = {
@@ -99,6 +105,129 @@ describe("httpServerRequestWriter", () => {
     answering(200, { text: 7 });
     await expect(httpServerRequestWriter(connection)("table", ["u1"], [], NO_KEY)).rejects.toThrow(
       "The object request answered no text.",
+    );
+  });
+});
+
+describe("httpServerRowActionWriter", () => {
+  test("the row action writer posts the form, the path, the action's id and its kind, and no columns, key mark or mode", async () => {
+    const text = `inspect ${randomUUID()}`;
+    const seen = answering(200, { text });
+    const readOnlyConnection = { ...connection, readOnly: true };
+
+    expect(
+      await httpServerRowActionWriter(readOnlyConnection)(["shelf", "widget-1"], { id: "inspect", kind: "widgets" }),
+    ).toBe(text);
+    expect(seen.url.endsWith("/api/db/objects/request")).toBe(true);
+    expect(seen.body).toEqual({
+      connection: { ...readOnlyConnection, createdAt: connection.createdAt.toISOString() },
+      form: "rowAction",
+      path: ["shelf", "widget-1"],
+      action: "inspect",
+      kind: "widgets",
+    });
+
+    const sentence = `refused ${randomUUID()}`;
+    answering(400, { error: sentence });
+    await expect(
+      httpServerRowActionWriter(connection)(["shelf", "w"], { id: "inspect", kind: "widgets" }),
+    ).rejects.toThrow(sentence);
+    answering(502, {});
+    await expect(
+      httpServerRowActionWriter(connection)(["shelf", "w"], { id: "inspect", kind: "widgets" }),
+    ).rejects.toThrow("The object request failed with HTTP 502");
+    answering(200, {});
+    await expect(
+      httpServerRowActionWriter(connection)(["shelf", "w"], { id: "inspect", kind: "widgets" }),
+    ).rejects.toThrow("The object request answered no text.");
+  });
+});
+
+describe("httpServerTestDataWriter", () => {
+  test("posts the insert form, the path, each column's name and type alone, the row count and the unique columns, and no mode", async () => {
+    const text = `insert ${randomUUID()}`;
+    const seen = answering(200, { text });
+    const readOnlyConnection = { ...connection, readOnly: true };
+    const row: ColumnSchema = { name: "email", type: "string", nullable: true, isPrimary: false };
+
+    expect(
+      await httpServerTestDataWriter(readOnlyConnection)(["shop", "users"], [row], { rows: 25, unique: ["email"] }),
+    ).toBe(text);
+    expect(seen.url.endsWith("/api/db/objects/request")).toBe(true);
+    expect(seen.body).toEqual({
+      connection: { ...readOnlyConnection, createdAt: connection.createdAt.toISOString() },
+      form: "insert",
+      path: ["shop", "users"],
+      columns: [{ name: "email", type: "string" }],
+      rows: 25,
+      unique: ["email"],
+    });
+
+    const sentence = `refused ${randomUUID()}`;
+    answering(400, { error: sentence });
+    await expect(httpServerTestDataWriter(connection)(["shop", "users"], [], { rows: 5, unique: [] })).rejects.toThrow(
+      sentence,
+    );
+  });
+});
+
+describe("httpSqlWriter", () => {
+  test("answers the arm the input's form asks for, and refuses the other arm with that form's sentence", async () => {
+    const text = `written ${randomUUID()}`;
+    const values = [`ACME(?) ${randomUUID()}`];
+    const binds = [randomUUID()];
+    const exportInput = {
+      form: "export",
+      format: "sql-insert",
+      fields: ["a"],
+      rows: [],
+      firstRow: 0,
+      tabName: "t",
+    } as const;
+    const migration = { form: "migration", diff: { hasChanges: false } } as never as { form: "migration"; diff: never };
+    const boundEdit = { form: "bound-edit", edits: [{ text: "x", declaredType: null }] } as const;
+
+    const seen = answering(200, { text });
+    expect(await httpSqlWriter(connection).write(exportInput)).toEqual({ text });
+    expect(seen.url).toEndWith("/api/db/sql-writing");
+    expect(await httpSqlWriter(connection).write(migration)).toEqual({ text });
+    answering(200, { values, binds });
+    expect(await httpSqlWriter(connection).write(boundEdit)).toEqual({ values, binds });
+
+    // The other arm, which Studio's server never answers for the form, is refused before any caller reads it.
+    await expect(httpSqlWriter(connection).write(exportInput)).rejects.toThrow(
+      "Studio's server answered an export with no text.",
+    );
+    await expect(httpSqlWriter(connection).write(migration)).rejects.toThrow(
+      "Studio's server answered this migration with no text.",
+    );
+    answering(200, { text });
+    await expect(httpSqlWriter(connection).write(boundEdit)).rejects.toThrow(
+      "Studio's server answered values that do not match these edits.",
+    );
+  });
+
+  test("rejects with the route's sentence where it refused, the status where it answered none, and a body of neither form", async () => {
+    const exportInput = {
+      form: "export",
+      format: "sql-insert",
+      fields: ["a"],
+      rows: [],
+      firstRow: 0,
+      tabName: "t",
+    } as const;
+    const sentence = `refused ${randomUUID()}`;
+    answering(422, { error: sentence });
+    await expect(httpSqlWriter(connection).write(exportInput)).rejects.toThrow(sentence);
+
+    answering(503, {});
+    await expect(httpSqlWriter(connection).write(exportInput)).rejects.toThrow(
+      "The SQL writing request failed with HTTP 503",
+    );
+
+    answering(200, { values: [randomUUID()], binds: [7] });
+    await expect(httpSqlWriter(connection).write(exportInput)).rejects.toThrow(
+      "The SQL writing request answered neither a text nor values and binds.",
     );
   });
 });

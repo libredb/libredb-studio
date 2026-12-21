@@ -41,7 +41,7 @@ let originalFetch: typeof globalThis.fetch;
 // ---- The cmdk primitive, mocked as tests/components/CommandPalette.test.tsx mocks it:
 //      a library that needs a real layout engine, not a decision of ours. ----
 mock.module("cmdk", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const Command = React.forwardRef(({ children, ...props }: Record<string, unknown>, ref: React.Ref<HTMLElement>) =>
     React.createElement("div", { ...props, ref, "data-testid": "command" }, children),
@@ -104,6 +104,7 @@ mock.module("@/hooks/use-connection-manager", () => ({
   useConnectionManager: mock(() => ({
     connections: [],
     servedSeeds: { loaded: true, seeds: [] },
+    ownConnections: { state: "pending" },
     activeConnection: null,
     schema: [],
     schemaContext: "[]",
@@ -159,11 +160,9 @@ mock.module("@/hooks/use-query-execution", () => ({
     executeQuery: mock(() => {}),
     cancelQuery: mock(() => {}),
     forceExecuteQuery: mock(() => {}),
+    proceedSafetyCheck: mock(() => {}),
     safetyCheckQuery: null,
     setSafetyCheckQuery: mock(() => {}),
-    unlimitedWarningOpen: false,
-    setUnlimitedWarningOpen: mock(() => {}),
-    handleUnlimitedQuery: mock(() => {}),
     handleLoadMore: mock(() => {}),
   })),
 }));
@@ -190,6 +189,10 @@ mock.module("@/hooks/use-storage-sync", () => ({
     isReady: true,
     lastSyncedAt: null,
     syncError: null,
+    hold: null,
+    refusedKeys: [],
+    checkHold: async () => {},
+    flush: async () => ({ ok: true }),
   })),
 }));
 
@@ -231,7 +234,7 @@ mock.module("@/lib/data-masking", () => ({
 // ---- Children this path does not involve ----
 
 mock.module("@/components/sidebar", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     Sidebar: () => React.createElement("div", { "data-testid": "sidebar" }),
@@ -244,7 +247,7 @@ mock.module("@/components/MobileNav", () => ({
 }));
 
 mock.module("@/components/schema-explorer", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return { SchemaExplorer: () => React.createElement("div", { "data-testid": "schema-explorer" }) };
 });
@@ -260,7 +263,7 @@ mock.module("@/components/CreateTableModal", () => ({ CreateTableModal: () => nu
 mock.module("@/components/SaveQueryModal", () => ({ SaveQueryModal: () => null }));
 
 mock.module("@/components/studio/index", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     StudioMobileHeader: () => React.createElement("div", { "data-testid": "mobile-header" }),
@@ -278,7 +281,7 @@ mock.module("@/components/studio/index", () => {
  * and the one this path reads the statement through.
  */
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   const QueryEditor = React.forwardRef((props: Record<string, unknown>, ref: unknown) => {
     capturedQueryEditorProps = props;
@@ -291,7 +294,7 @@ mock.module("@/components/QueryEditor", () => {
 /** The one child whose props are the assertion. */
 mock.module("@/components/agent/AgentRail", () => ({
   AgentRail: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     capturedAgentRailProps = props;
     return React.createElement("div", { "data-testid": "agent-rail" });
@@ -299,7 +302,7 @@ mock.module("@/components/agent/AgentRail", () => ({
 }));
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) =>

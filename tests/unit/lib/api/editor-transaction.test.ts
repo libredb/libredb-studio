@@ -1,12 +1,13 @@
 /**
- * The transaction facade (src/lib/api/editor-transaction.ts; docs/providers/CONTRACT.md, clauses C-58 and C-59): each
- * transaction call of `POST /api/db/transaction` runs on a console target's session, the legacy bridge's or a provider
- * package's own, through the host core under a deadline the host owns and the caller's signal, answers an outcome the
- * route acts on, and reads the session state at once after a provider's failure, never a state the facade kept.
+ * The transaction facade (src/lib/api/editor-transaction.ts): each transaction call of `POST /api/db/transaction` runs
+ * on a console target's session, a provider package's own, through the host core under a deadline the host owns and the
+ * caller's signal, answers an outcome the route acts on, and reads the session state at once after a provider's
+ * failure, never a state the facade kept.
  *
  * The real host core is installed for the file; a case that needs a deadline reached in process installs a core of its
  * own around the real one and restores it. Every double signals when the call reaches it, and no assertion follows a
- * timer. `editor-transaction-bounds.test.ts` holds the real short deadlines in a bounded Node child.
+ * timer. A bounded Node child held the real short deadlines over the legacy bridge's target until LibreDB, the last
+ * legacy engine, moved into its provider package (#3182); restating it on a package session's target is backlog PP398.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import {
@@ -18,8 +19,8 @@ import {
   type TransactionAnswer,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
-import type { Calls } from "@libredb/provider-sdk/manifest";
-import { EXECUTE_SLACK_MS, executeDeadline, runEditorQuery } from "@/lib/api/editor-query";
+import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
+import { EXECUTE_SLACK_MS, executeDeadlineFor, runEditorQuery } from "@/lib/api/editor-query";
 import {
   beginInTransaction,
   CREDENTIAL_CHANGE_ROLLBACK_MS,
@@ -31,9 +32,14 @@ import {
   transactionOffered,
   type UnansweredCall,
 } from "@/lib/api/editor-transaction";
-import { entryConsoleTarget, providerConsoleTarget } from "@/lib/api/session-target";
+import { entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
-import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import {
+  type EngineConnection,
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+} from "@/lib/db/server-catalog";
 import { errorOutcome } from "@/lib/db/error-record";
 import {
   QueryCancelledError,
@@ -52,13 +58,23 @@ import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { createMockProvider } from "../../../helpers/mock-provider";
+import type { DatabaseConnection, JsonCellText, QueryResult } from "@/lib/types";
+import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
 import { withHostPaging } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/**
+ * The sessions a transaction double is served by: PostgreSQL's committed package, its session the double
+ * (tests/helpers/mock-provider.ts `mockProviderSessions`), whose transaction calls are the double's. The cases ran on
+ * a legacy provider's bridged console target before LibreDB, the last legacy engine, moved into its provider package
+ * (#3182); the bridge goes with the legacy machinery in M18a (backlog PP398).
+ */
+const sessions = await mockProviderSessions();
+beforeAll(() => installServerCatalog(sessions.catalog));
+afterAll(forgetServerCatalog);
 
 const ROUTE = "transaction-test";
 const MIB = 1_048_576;
@@ -129,6 +145,14 @@ function transactional(queryTimeout?: number) {
 
 const callerOf = (signal: AbortSignal = new AbortController().signal) => ({ signal, route: ROUTE });
 
+/**
+ * The console target of a session over `provider` whose statement timeout puts every call's deadline a minute in the
+ * past: a connection's own timeout cannot, since it is checked to be at least a millisecond.
+ */
+async function pastDeadline(provider: DatabaseProvider) {
+  return { ...(await sessions.console(provider)), timeout: () => -EXECUTE_SLACK_MS - 60_000 };
+}
+
 /** A held promise and a signal that the call reached it. */
 function held<T>() {
   const answer = Promise.withResolvers<T>();
@@ -176,20 +200,20 @@ describe("the transaction facade's calls", () => {
         },
       }),
       async () => {
-        await beginInTransaction(providerConsoleTarget(fx.provider), false, callerOf(), now);
+        await beginInTransaction(await sessions.console(fx.provider), false, callerOf(), now);
         await runInTransaction(
-          providerConsoleTarget(fx.provider),
+          await sessions.console(fx.provider),
           { statement: "SELECT n FROM t", options: {}, scrub },
           callerOf(),
           now,
         );
-        await endTransaction(providerConsoleTarget(fx.provider), "commit", callerOf(), now);
-        await endTransaction(providerConsoleTarget(fx.provider), "rollback", callerOf(), now);
-        await readTransactionState(providerConsoleTarget(fx.provider), callerOf(), now);
+        await endTransaction(await sessions.console(fx.provider), "commit", callerOf(), now);
+        await endTransaction(await sessions.console(fx.provider), "rollback", callerOf(), now);
+        await readTransactionState(await sessions.console(fx.provider), callerOf(), now);
       },
     );
 
-    const execute = executeDeadline(fx.provider, now);
+    const execute = executeDeadlineFor(statementTimeoutOf(fx.provider), now);
     expect(execute).toBe(now + 2_000 + EXECUTE_SLACK_MS);
     expect(deadlines).toEqual([
       ["begin", execute],
@@ -208,8 +232,8 @@ describe("the transaction facade's calls", () => {
     });
     const silent = transactional();
 
-    const reported = await beginInTransaction(providerConsoleTarget(fx.provider), true, callerOf());
-    const plain = await beginInTransaction(providerConsoleTarget(silent.provider), false, callerOf());
+    const reported = await beginInTransaction(await sessions.console(fx.provider), true, callerOf());
+    const plain = await beginInTransaction(await sessions.console(silent.provider), false, callerOf());
 
     expect(reported).toEqual({ kind: "answered", sessionState: "in-transaction", stateReported: false });
     expect(plain).toEqual({ kind: "answered", sessionState: "in-transaction" });
@@ -218,9 +242,9 @@ describe("the transaction facade's calls", () => {
   });
 
   test("a begin past its deadline is refused before the provider is called, not-sent", async () => {
-    const fx = transactional(-EXECUTE_SLACK_MS - 60_000);
+    const fx = transactional();
 
-    const outcome = await beginInTransaction(providerConsoleTarget(fx.provider), false, callerOf());
+    const outcome = await beginInTransaction(await pastDeadline(fx.provider), false, callerOf());
 
     expect(outcome.kind).toBe("not-sent");
     const error = (outcome as { error: unknown }).error;
@@ -237,7 +261,7 @@ describe("the transaction facade's calls", () => {
     fx.provider.commitTransaction.mockImplementation(commit.call);
     const controller = new AbortController();
 
-    const running = endTransaction(providerConsoleTarget(fx.provider), "commit", callerOf(controller.signal));
+    const running = endTransaction(await sessions.console(fx.provider), "commit", callerOf(controller.signal));
     await commit.reached;
     controller.abort();
     const outcome = await running;
@@ -270,9 +294,9 @@ describe("the transaction facade's calls", () => {
         transactionCall: async () => ({ kind: "stopped", reason: TIMEOUT_REASON(), settled: Promise.resolve() }),
       }),
       async () => [
-        await beginInTransaction(providerConsoleTarget(fx.provider), false, callerOf()),
-        await endTransaction(providerConsoleTarget(fx.provider), "commit", callerOf()),
-        await endTransaction(providerConsoleTarget(fx.provider), "rollback", callerOf()),
+        await beginInTransaction(await sessions.console(fx.provider), false, callerOf()),
+        await endTransaction(await sessions.console(fx.provider), "commit", callerOf()),
+        await endTransaction(await sessions.console(fx.provider), "rollback", callerOf()),
       ],
     );
 
@@ -291,7 +315,7 @@ describe("the transaction facade's calls", () => {
   });
 
   test("a COMMIT or ROLLBACK the provider fails answers its error by reference and the state read at once after it", async () => {
-    const commitFailure = new QueryError(marker(), "postgres");
+    const commitFailure = new QueryError(marker(), "libredb");
     const rollbackFailure = new Error(marker());
     const committing = transactional();
     committing.open = true;
@@ -311,9 +335,9 @@ describe("the transaction facade's calls", () => {
       throw beginFailure;
     });
 
-    const commit = await endTransaction(providerConsoleTarget(committing.provider), "commit", callerOf());
-    const rollback = await endTransaction(providerConsoleTarget(rollingBack.provider), "rollback", callerOf());
-    const begin = await beginInTransaction(providerConsoleTarget(beginning.provider), false, callerOf());
+    const commit = await endTransaction(await sessions.console(committing.provider), "commit", callerOf());
+    const rollback = await endTransaction(await sessions.console(rollingBack.provider), "rollback", callerOf());
+    const begin = await beginInTransaction(await sessions.console(beginning.provider), false, callerOf());
 
     expect(commit).toEqual({ kind: "failed", error: commitFailure, sessionState: "not-in-transaction" });
     expect((commit as { error: unknown }).error).toBe(commitFailure);
@@ -335,7 +359,7 @@ describe("the transaction facade's calls", () => {
       throw new Error(marker());
     });
     failingRead.provider.isInTransaction.mockImplementation(() => {
-      throw new QueryError(`server closed the connection ${secret}`, "postgres");
+      throw new QueryError(`server closed the connection ${secret}`, "libredb");
     });
     const warned: unknown[][] = [];
     const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
@@ -350,9 +374,9 @@ describe("the transaction facade's calls", () => {
               ? { kind: "stopped", reason: TIMEOUT_REASON(), settled: Promise.resolve() }
               : real.transactionCall(session, request, ctx, ports),
         }),
-        () => endTransaction(providerConsoleTarget(stoppedRead.provider), "commit", callerOf()),
+        async () => endTransaction(await sessions.console(stoppedRead.provider), "commit", callerOf()),
       );
-      const failed = await endTransaction(providerConsoleTarget(failingRead.provider), "commit", callerOf());
+      const failed = await endTransaction(await sessions.console(failingRead.provider), "commit", callerOf());
 
       expect(stopped.kind).toBe("failed");
       expect((stopped as { sessionState: unknown }).sessionState).toBe("unknown");
@@ -387,11 +411,11 @@ describe("the transaction facade's calls", () => {
     const value = marker();
 
     const outcome = await runInTransaction(
-      providerConsoleTarget(fx.provider),
+      await sessions.console(fx.provider),
       { statement: "SELECT n FROM t", params: [value], options: { limit: 100 }, scrub },
       callerOf(),
     );
-    const editor = await runEditorQuery(providerConsoleTarget(plain), {
+    const editor = await runEditorQuery(await sessions.console(plain), {
       statement: "SELECT n FROM t",
       options: { limit: 100 },
       signal: new AbortController().signal,
@@ -404,7 +428,9 @@ describe("the transaction facade's calls", () => {
     expect(answered.body).toEqual(editor.body);
     expect(answered.sessionState).toBe("in-transaction");
     expect(editor.body.pagination.hasMore).toBe(true);
-    expect(callsOf(fx.provider.queryInTransaction)).toEqual([["SELECT n FROM t LIMIT 101 OFFSET 0", [value]]]);
+    // The bound is Studio's, as PostgreSQL's record states; the legacy provider's own prepare wrote it, with its
+    // offset, before LibreDB, the last legacy engine, moved into its provider package (#3182).
+    expect(callsOf(fx.provider.queryInTransaction)).toEqual([["SELECT n FROM t LIMIT 101", [value]]]);
   });
 
   test("a statement inside the transaction whose caller leaves answers a stop, state unknown, and its later failure is logged once", async () => {
@@ -421,14 +447,14 @@ describe("the transaction facade's calls", () => {
     try {
       const controller = new AbortController();
       const running = runInTransaction(
-        providerConsoleTarget(fx.provider),
+        await sessions.console(fx.provider),
         { statement: "UPDATE t SET n = 1", options: {}, scrub },
         callerOf(controller.signal),
       );
       await statement.reached;
       controller.abort();
       const outcome = await running;
-      statement.answer.reject(new QueryError(marker(), "postgres"));
+      statement.answer.reject(new QueryError(marker(), "libredb"));
       await logged.promise;
 
       expect(outcome.kind).toBe("unanswered");
@@ -447,29 +473,29 @@ describe("the transaction facade's calls", () => {
   });
 
   test("a statement inside the transaction the provider fails or the host refuses answers its error, not-sent before the call", async () => {
-    const failure = new QueryError(marker(), "postgres");
+    const failure = new QueryError(marker(), "libredb");
     const fx = transactional();
     fx.open = true;
     fx.provider.queryInTransaction.mockImplementation(async () => {
       fx.open = false;
       throw failure;
     });
-    const late = transactional(-EXECUTE_SLACK_MS - 60_000);
+    const late = transactional();
     const huge = transactional();
     huge.provider.queryInTransaction.mockImplementation(async () => resultOf([{ n: "x".repeat(33 * MIB) }]));
 
     const failed = await runInTransaction(
-      providerConsoleTarget(fx.provider),
+      await sessions.console(fx.provider),
       { statement: "UPDATE t SET n = 1", options: {}, scrub },
       callerOf(),
     );
     const notSent = await runInTransaction(
-      providerConsoleTarget(late.provider),
+      await pastDeadline(late.provider),
       { statement: "SELECT 1", options: {}, scrub },
       callerOf(),
     );
     const refused = await runInTransaction(
-      providerConsoleTarget(huge.provider),
+      await sessions.console(huge.provider),
       { statement: "SELECT n FROM t LIMIT 5", options: {}, scrub },
       callerOf(),
     );
@@ -497,16 +523,16 @@ describe("the transaction facade's calls", () => {
     let refused: unknown;
     let stopped: unknown;
     try {
-      open = await readTransactionState(providerConsoleTarget(fx.provider), callerOf());
+      open = await readTransactionState(await sessions.console(fx.provider), callerOf());
       fx.open = false;
-      closed = await readTransactionState(providerConsoleTarget(fx.provider), callerOf());
-      refused = await readTransactionState(providerConsoleTarget(fx.provider), callerOf(left.signal));
+      closed = await readTransactionState(await sessions.console(fx.provider), callerOf());
+      refused = await readTransactionState(await sessions.console(fx.provider), callerOf(left.signal));
       stopped = await withCore(
         (real) => ({
           ...real,
           transactionCall: async () => ({ kind: "stopped", reason: TIMEOUT_REASON(), settled: Promise.resolve() }),
         }),
-        () => readTransactionState(providerConsoleTarget(fx.provider), callerOf()),
+        async () => readTransactionState(await sessions.console(fx.provider), callerOf()),
       );
     } finally {
       warn.mockRestore();
@@ -523,7 +549,7 @@ describe("the transaction facade's calls", () => {
       throw thrown;
     });
 
-    const caught = await readTransactionState(providerConsoleTarget(fx.provider), callerOf()).catch(
+    const caught = await readTransactionState(await sessions.console(fx.provider), callerOf()).catch(
       (error: unknown) => error,
     );
     const defect = await withCore(
@@ -535,8 +561,8 @@ describe("the transaction facade's calls", () => {
           refusals: [{ rule: "transaction-answer-unreadable", pointer: "/sessionState" }],
         }),
       }),
-      () =>
-        readTransactionState(providerConsoleTarget(transactional().provider), callerOf()).catch(
+      async () =>
+        readTransactionState(await sessions.console(transactional().provider), callerOf()).catch(
           (error: unknown) => error,
         ),
     );
@@ -558,8 +584,8 @@ describe("the rollback after a credential change", () => {
     open.open = true;
     const closed = transactional();
 
-    const rolledBack = await rollBackAfterCredentialChange(providerConsoleTarget(open.provider), ROUTE);
-    const noneOpen = await rollBackAfterCredentialChange(providerConsoleTarget(closed.provider), ROUTE);
+    const rolledBack = await rollBackAfterCredentialChange(await sessions.console(open.provider), ROUTE);
+    const noneOpen = await rollBackAfterCredentialChange(await sessions.console(closed.provider), ROUTE);
     const unknownState = transactional();
     unknownState.open = true;
     const afterUnknown = await withCore(
@@ -570,7 +596,7 @@ describe("the rollback after a credential change", () => {
             ? { kind: "answered", sessionState: "unknown" }
             : real.transactionCall(session, request, ctx, ports),
       }),
-      () => rollBackAfterCredentialChange(providerConsoleTarget(unknownState.provider), ROUTE),
+      async () => rollBackAfterCredentialChange(await sessions.console(unknownState.provider), ROUTE),
     );
 
     expect(rolledBack).toEqual({ kind: "rolled-back" });
@@ -597,8 +623,8 @@ describe("the rollback after a credential change", () => {
     const stopped = transactional();
     stopped.open = true;
 
-    const failed = await rollBackAfterCredentialChange(providerConsoleTarget(failing.provider), ROUTE);
-    const notRead = await rollBackAfterCredentialChange(providerConsoleTarget(unreadable.provider), ROUTE);
+    const failed = await rollBackAfterCredentialChange(await sessions.console(failing.provider), ROUTE);
+    const notRead = await rollBackAfterCredentialChange(await sessions.console(unreadable.provider), ROUTE);
     const cut = await withCore(
       (real) => ({
         ...real,
@@ -607,10 +633,10 @@ describe("the rollback after a credential change", () => {
             ? real.transactionCall(session, request, ctx, ports)
             : { kind: "stopped", reason: TIMEOUT_REASON(), settled: Promise.resolve() },
       }),
-      () => rollBackAfterCredentialChange(providerConsoleTarget(stopped.provider), ROUTE),
+      async () => rollBackAfterCredentialChange(await sessions.console(stopped.provider), ROUTE),
     );
     const late = await rollBackAfterCredentialChange(
-      providerConsoleTarget(stopped.provider),
+      await sessions.console(stopped.provider),
       ROUTE,
       Date.now() - CREDENTIAL_CHANGE_ROLLBACK_MS,
     );
@@ -642,7 +668,7 @@ describe("the rollback after a credential change", () => {
           return real.transactionCall(session, request, ctx, ports);
         },
       }),
-      () => rollBackAfterCredentialChange(providerConsoleTarget(fx.provider), ROUTE, now),
+      async () => rollBackAfterCredentialChange(await sessions.console(fx.provider), ROUTE, now),
     );
 
     expect(CREDENTIAL_CHANGE_ROLLBACK_MS).toBe(5_000);
@@ -656,7 +682,7 @@ describe("the rollback after a credential change", () => {
 
 describe("the transaction facade on a provider package's session", () => {
   /** A session's calls: execute honouring `offset`, and the transaction facet. */
-  const CALLS: Calls = {
+  const CALLS: ComposedCalls = {
     console: {
       execute: { honours: ["offset"] },
       cancel: "not-offered",
@@ -685,6 +711,7 @@ describe("the transaction facade on a provider package's session", () => {
       seen: [] as { request: unknown; ctx: CallContext; running: number }[],
       hold: undefined as (() => Promise<TransactionAnswer>) | undefined,
       fail: undefined as Error | undefined,
+      jsonTexts: undefined as Iterable<JsonCellText> | undefined,
     };
     const env = envReader([], () => undefined);
     const socketEgress: SocketEgress = { lookup: () => () => undefined };
@@ -694,8 +721,9 @@ describe("the transaction facade on a provider package's session", () => {
       execute: async (request, ctx) => {
         fx.seen.push({ request, ctx, running: entry.running });
         if (fx.fail !== undefined) throw fx.fail;
+        const source = rowsSource([{ name: "n", type: "int4" }], [[1], [2], [3]], 3);
         return {
-          results: [rowsSource([{ name: "n", type: "int4" }], [[1], [2], [3]], 3)],
+          results: [{ ...source, ...(fx.jsonTexts && { jsonTexts: fx.jsonTexts }) }],
           warnings: [],
           executionTimeMs: 5,
           // The session honours offset and applies the page it is sent.
@@ -715,7 +743,7 @@ describe("the transaction facade on a provider package's session", () => {
       },
     };
     const entry = {
-      opened: { form: "session", session, env, socketEgress },
+      opened: { session, env, socketEgress },
       engine,
       running: 0,
       lastUsed: 0,
@@ -723,7 +751,7 @@ describe("the transaction facade on a provider package's session", () => {
     return { fx, env, socketEgress, entry, target: entryConsoleTarget(entry, connection) };
   }
 
-  test("transactionOffered answers whether the target's session offers console.transaction, a package's and the bridge's alike", () => {
+  test("transactionOffered answers whether the target's session offers console.transaction, a crafted package form's and an opened package session's alike", async () => {
     expect(transactionOffered(packageTransactional().target)).toBe(true);
     const { entry } = packageTransactional();
     const opened = entry.opened as unknown as { session: ConsoleSession; env: unknown };
@@ -734,9 +762,10 @@ describe("the transaction facade on a provider package's session", () => {
     } as unknown as CachedSession;
     expect(transactionOffered(entryConsoleTarget(bare, connection))).toBe(false);
 
-    // A legacy provider's bridged session offers it exactly where the provider holds a transaction session.
-    expect(transactionOffered(providerConsoleTarget(transactional().provider))).toBe(true);
-    expect(transactionOffered(providerConsoleTarget(createMockProvider()))).toBe(false);
+    // A package session opened over a double offers it exactly where the double holds a transaction session; the case
+    // read the legacy bridge's session before LibreDB, the last legacy engine, moved into its provider package (#3182).
+    expect(transactionOffered(await sessions.console(transactional().provider))).toBe(true);
+    expect(transactionOffered(await sessions.console(createMockProvider()))).toBe(false);
   });
 
   test("a begin, COMMIT, ROLLBACK and state read on a package entry's console target call the package's transaction with its declared environment, each counted on the entry until it answered", async () => {
@@ -894,6 +923,23 @@ describe("the transaction facade on a provider package's session", () => {
     );
     expect(asWritten.kind).toBe("failed");
     expect(((asWritten as { error: unknown }).error as Error).message).toBe(message);
+  });
+
+  test("a statement inside a package's transaction whose JSON texts fail while Studio walks them is a failed statement, with the session state read after it", async () => {
+    const { fx, target } = packageTransactional();
+    fx.state = "in-transaction";
+    const thrown = new Error(marker());
+    fx.jsonTexts = {
+      [Symbol.iterator](): never {
+        throw thrown;
+      },
+    };
+    const failed = await runInTransaction(
+      target,
+      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      callerOf(),
+    );
+    expect(failed).toEqual({ kind: "failed", error: thrown, sessionState: "in-transaction" });
   });
 
   test("a package transaction call Studio stopped waiting for stays counted on the entry until the call it stopped waiting for settled", async () => {

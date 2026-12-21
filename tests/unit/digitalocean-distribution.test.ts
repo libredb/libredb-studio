@@ -7,10 +7,16 @@ import { evaluateChannel, parseChannels, renderTable, strictFailures } from "../
 import { missingPosixShell, resolveUnixTool, testIf } from "../helpers/posix-tools";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const expected = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
-const channel = parseChannels(readFileSync(join(ROOT, "distribution/channels.yaml"), "utf8")).find(
+// The listing is a release-only channel: its extract reads x.y.z, and the release checklist runs
+// only for a version without a hyphen. So the test holds a release version of its own rather than
+// package.json's, which carries a release candidate such as 2.0.0-rc.1 while one is being prepared.
+const expected = "1.2.3";
+const inventoryChannel = parseChannels(readFileSync(join(ROOT, "distribution/channels.yaml"), "utf8")).find(
   (entry: { id: string }) => entry.id === "digitalocean",
 )!;
+// The listing answers 404 since it left the Marketplace, so the inventory holds the channel pending and
+// the check skips it. The pin is kept for the relisting, so these tests measure it as a live channel.
+const channel = { ...inventoryChannel, status: "live" };
 const release = parseYaml(readFileSync(join(ROOT, ".github/workflows/release-artifacts.yml"), "utf8"));
 const fixtureRoots: string[] = [];
 
@@ -40,6 +46,11 @@ function report(content: string | null) {
 }
 
 describe("DigitalOcean published listing pin (#910)", () => {
+  test("the inventory holds the listing pending, so the check skips it", () => {
+    expect(inventoryChannel.status).toBe("pending");
+    expect(evaluateChannel(inventoryChannel, expected, {}).status).toBe("skip");
+  });
+
   test("measures the public listing rather than local build inputs", () => {
     expect(channel.pin.strategy).toBe("remote_file");
     expect(channel.pin.url).toBe("https://marketplace.digitalocean.com/apps/libredb-studio");

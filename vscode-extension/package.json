@@ -3,7 +3,7 @@
   "publisher": "libredb",
   "displayName": "LibreDB Studio",
   "description": "Browse and query PostgreSQL, MySQL, SQL Server, MongoDB, Redis, ClickHouse, Elasticsearch, Kafka and many more databases with LibreDB Studio.",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -44,7 +44,7 @@
     "Milvus",
     "Qdrant",
     "InfluxDB (InfluxQL)",
-    "InfluxDB 3 (SQL)",
+    "Oracle",
     "Oxia",
     "Databend",
     "BigQuery",
@@ -335,26 +335,27 @@
     "test:e2e": "node esbuild.mjs --e2e-tests && node scripts/coexistence-extensions.mjs && vscode-test",
     "test:browser": "playwright test -c playwright.config.mjs",
     "test:vsix": "node scripts/vsix-install-check.mjs",
+    "test:upgrade": "node esbuild.mjs --e2e-tests && node scripts/upgrade-check.mjs",
     "package": "node scripts/package.mjs",
     "publish:marketplace": "node scripts/publish.mjs",
     "vscode:prepublish": "npm run build"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
-    "@playwright/test": "1.65.0",
-    "@sinonjs/fake-timers": "15.4.0",
+    "@playwright/test": "1.66.1",
+    "@sinonjs/fake-timers": "15.5.0",
     "@tailwindcss/cli": "4.3.5",
     "@types/mocha": "10.0.10",
-    "@types/node": "24.19.2",
+    "@types/node": "24.19.5",
     "@types/vscode": "1.120.0",
-    "@vscode/test-cli": "0.0.15",
-    "@vscode/test-electron": "3.1.0",
+    "@vscode/test-cli": "0.0.16",
+    "@vscode/test-electron": "4.0.0",
     "@vscode/vsce": "4.1.1",
     "c8": "12.0.0",
     "esbuild": "0.28.2",
     "mocha": "12.0.3",
-    "tsx": "4.23.15",
-    "typescript": "7.0.2",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
     "yaml": "2.9.1",
     "yauzl": "3.4.0"
   },
@@ -362,9 +363,11 @@
   "overrides": {
     "@vscode/test-cli": {
       "mocha": "$mocha"
-    }
+    },
+    "glob": "^14.0.9",
+    "minimatch": "^11.0.12"
   },
   "dependencies": {
-    "vscode-jsonrpc": "10.0.0"
+    "vscode-jsonrpc": "10.0.2"
   }
 }

@@ -1,6 +1,6 @@
 /**
  * The export's numeric wrapper is taken off a declared type only while its capture is a strictly shorter type, in a
- * bounded Node child (src/lib/export/result-export.ts, `unwrappedNumericType`; docs/providers/CONTRACT.md, clause S-15).
+ * bounded Node child (src/lib/export/result-export.ts, `unwrappedNumericType`).
  *
  * The schema admits any one-group pattern as an engine's `numericWrapper`, so the CSV writer cannot strip it while it
  * merely matches: a capture as long as the type, `^(.*)$`, matches its own capture forever, and a group that can be
@@ -23,6 +23,7 @@ import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { buildResultExport } from "@/lib/export/result-export";
 import { type BoundedChild, boundedChild } from "../../../helpers/bounded-node-child";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { withSqlWritingFacts } from "../../../helpers/package-catalog";
 
 /** The specifier of the module that holds the planted engine's served entry; no file has it, so only the stub does. */
 const PLANTED = "planted-numeric-wrapper-engine";
@@ -41,7 +42,7 @@ const NUMERIC_COLUMN_CSV = "x\n-Infinity";
 function plantedEngineModule(source: string): string {
   const { engine } = plantedSqlEngine({
     edit: (planted) => {
-      const exported = (planted.sqlWriting as { export: { typeVocabulary: Record<string, unknown> } }).export;
+      const exported = withSqlWritingFacts(planted).export;
       exported.typeVocabulary.numericWrapper = { source, flags: "" };
     },
   });

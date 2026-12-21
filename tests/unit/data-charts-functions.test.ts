@@ -12,6 +12,7 @@ import {
 } from "@/components/DataCharts";
 import path from "node:path";
 import { chartTheme } from "@/lib/charts/palette";
+import { keepJsonTexts } from "@/lib/results/json-texts";
 import { readFileSync } from "node:fs";
 
 // ---------------------------------------------------------------------------
@@ -471,6 +472,12 @@ describe("chartCategory", () => {
     expect(chartCategory(BigInt("9007199254740993"))).toBe("9007199254740993");
     expect(chartCategory({ a: 1 })).toBe('{"a":1}');
     expect(chartCategory([1, 2])).toBe("[1,2]");
+  });
+
+  test("labels a document with the numbers the grid shows, as the engine wrote them", () => {
+    const sent = { rows: [{ doc: { n: "9007199254740993" } }], fields: ["doc"], rowCount: 1, executionTime: 1 };
+    const { rows } = keepJsonTexts({ ...sent, jsonTexts: [{ row: 0, column: 0, text: '{"n": 9007199254740993}' }] });
+    expect(chartCategory(rows[0].doc)).toBe('{"n":9007199254740993}');
   });
 
   test("names a Date by its ISO text, and an invalid one by its own text", () => {

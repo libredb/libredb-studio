@@ -1,7 +1,9 @@
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
 import { AuthConfigError } from "@/lib/auth-errors";
 import { SignJWT, decodeProtectedHeader, decodeJwt, jwtVerify } from "jose";
 import { derivedSigningKey, getJwtSecret } from "@/lib/config/auth-env";
+import { resetOriginCheckWarnings } from "@/lib/api/origin-check";
+import { logger } from "@/lib/logger";
 import { resetSecurityConfigWarnings } from "@/lib/security/config";
 
 // ─── Mock openid-client before importing oidc.ts ────────────────────────────
@@ -12,12 +14,12 @@ const mockCalculatePKCECodeChallenge = mock(async () => "mock-code-challenge");
 const mockRandomState = mock(() => "mock-state-value");
 const mockRandomNonce = mock(() => "mock-nonce-value");
 const mockBuildAuthorizationUrl = mock(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   (_config: unknown, _params: Record<string, string>) =>
     new URL("https://provider.com/authorize?state=mock-state-value"),
 );
 const mockBuildEndSessionUrl = mock(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   (_config: unknown, _params: Record<string, string>) => new URL("https://provider.com/logout"),
 );
 const mockClaims = mock(() => ({ sub: "user-123", email: "user@test.com" }) as Record<string, unknown> | undefined);
@@ -54,6 +56,8 @@ const {
   exchangeCode,
   resetDiscoveryCache,
   getPublicOrigin,
+  readOidcPublicOrigin,
+  resetOidcOriginWarnings,
 } = await import("@/lib/oidc");
 import type { OIDCState } from "@/lib/oidc";
 
@@ -293,6 +297,11 @@ describe("mapOIDCClaimRoles", () => {
     const result = mapOIDCClaimRoles(values, "team-");
     expect(result.overflow).toBe(false);
     expect(result.roles).toEqual(["team-alpha", "team-beta", "team-zeta"]);
+  });
+
+  test("sorts claim roles by UTF-16 code unit, so a capital and an underscore come before lower case", () => {
+    const result = mapOIDCClaimRoles(["team-b", "team-_ops", "team-a", "team-B"], "team-");
+    expect(result.roles).toEqual(["team-B", "team-_ops", "team-a", "team-b"]);
   });
 
   test("accepts up to 20 claim roles without overflow", () => {
@@ -966,19 +975,78 @@ describe("exchangeCode", () => {
   });
 });
 
+describe("readOidcPublicOrigin", () => {
+  const keys = ["OIDC_PUBLIC_URL", "NEXT_PUBLIC_BASE_PATH"] as const;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const key of keys) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  test("treats unset and whitespace-only values as unset", () => {
+    expect(readOidcPublicOrigin()).toBeUndefined();
+    process.env.OIDC_PUBLIC_URL = "   ";
+    expect(readOidcPublicOrigin()).toBeUndefined();
+  });
+
+  test("trims whitespace and allows HTTP at the root", () => {
+    process.env.OIDC_PUBLIC_URL = "  http://studio.example:8080/  ";
+    expect(readOidcPublicOrigin()).toBe("http://studio.example:8080");
+  });
+
+  test("accepts the build base path with or without one trailing slash", () => {
+    process.env.NEXT_PUBLIC_BASE_PATH = "/tools";
+    for (const suffix of ["/tools", "/tools/"]) {
+      process.env.OIDC_PUBLIC_URL = `https://studio.example:8443${suffix}`;
+      expect(readOidcPublicOrigin()).toBe("https://studio.example:8443");
+    }
+  });
+
+  test.each([
+    "studio",
+    "ftp://studio/tools",
+    "https://user@studio/tools",
+    "https://:password@studio/tools",
+    "https://studio/tools?query=1",
+    "https://studio/tools?",
+    "https://studio/tools#fragment",
+    "https://studio/tools#",
+    "https://studio",
+    "https://studio/elsewhere",
+    "https://studio/tools//",
+  ])("refuses %s", (value) => {
+    process.env.NEXT_PUBLIC_BASE_PATH = "/tools";
+    process.env.OIDC_PUBLIC_URL = value;
+    expect(readOidcPublicOrigin).toThrow(AuthConfigError);
+  });
+});
+
 // ─── getPublicOrigin ────────────────────────────────────────────────────────
 
 describe("getPublicOrigin", () => {
   // The env-isolation pattern of tests/unit/lib/api/request-scheme.test.ts for the
   // same flag: snapshot and restore TRUST_PROXY_HEADERS around each case, and clear
   // readTrustProxyHeaders()'s warn-once latch so every case observes a fresh process.
-  const MUTATED = ["TRUST_PROXY_HEADERS"] as const;
+  const MUTATED = ["TRUST_PROXY_HEADERS", "ALLOWED_ORIGINS"] as const;
   const envSnapshot: Record<string, string | undefined> = {};
 
   beforeEach(() => {
     for (const key of MUTATED) envSnapshot[key] = process.env[key];
     delete process.env.TRUST_PROXY_HEADERS;
+    delete process.env.ALLOWED_ORIGINS;
     resetSecurityConfigWarnings();
+    resetOriginCheckWarnings();
+    resetOidcOriginWarnings?.();
   });
 
   afterEach(() => {
@@ -988,6 +1056,8 @@ describe("getPublicOrigin", () => {
       else process.env[key] = value;
     }
     resetSecurityConfigWarnings();
+    resetOriginCheckWarnings();
+    resetOidcOriginWarnings?.();
   });
 
   const forwardedRequest = (headers: Record<string, string> = {}) =>
@@ -1120,6 +1190,71 @@ describe("getPublicOrigin", () => {
         }),
       ),
     ).toBe("http://studio.example:3000");
+  });
+
+  test("warns once when ALLOWED_ORIGINS is set and x-forwarded-host is neither listed nor equal to Host", () => {
+    process.env.ALLOWED_ORIGINS = "https://studio.example.com";
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const req = forwardedRequest({
+        host: "internal:3000",
+        "x-forwarded-host": "other.example.com",
+        "x-forwarded-proto": "https",
+      });
+      expect(getPublicOrigin(req)).toBe("https://other.example.com");
+      expect(getPublicOrigin(req)).toBe("https://other.example.com");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain("OIDC_PUBLIC_URL");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("does not warn when x-forwarded-host is listed in ALLOWED_ORIGINS", () => {
+    process.env.ALLOWED_ORIGINS = "https://app.libredb.org";
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const req = forwardedRequest({
+        host: "internal:3000",
+        "x-forwarded-host": "App.LibreDB.org",
+        "x-forwarded-proto": "https",
+      });
+      expect(getPublicOrigin(req)).toBe("https://app.libredb.org");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("does not warn when x-forwarded-host equals Host", () => {
+    process.env.ALLOWED_ORIGINS = "https://extra.example.com";
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const req = forwardedRequest({
+        host: "Studio.Example.com",
+        "x-forwarded-host": "studio.example.com",
+        "x-forwarded-proto": "https",
+      });
+      expect(getPublicOrigin(req)).toBe("https://studio.example.com");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("does not warn when ALLOWED_ORIGINS is unset", () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const req = forwardedRequest({
+        host: "internal:3000",
+        "x-forwarded-host": "other.example.com",
+        "x-forwarded-proto": "https",
+      });
+      expect(getPublicOrigin(req)).toBe("https://other.example.com");
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

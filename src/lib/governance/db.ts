@@ -2,9 +2,9 @@
  * The governance pool (docs/GOVERNANCE.md#operating-notes): Studio's connections to the governance source, for the
  * snapshot loads.
  *
- * One `pg` Pool per process, built on first use from `GOVERNANCE_POSTGRES_URL` with the TLS setting the storage pool
- * gets for the same URL (`src/lib/pg-ssl.ts`), and bounded so that a governance source that hangs never holds a load
- * for long: at most 4 connections, 5 s to connect, a 10 s statement timeout on the server and a 15 s query timeout
+ * One `pg` Pool per process, built on first use from `GOVERNANCE_POSTGRES_URL` with the TLS setting Studio decides for
+ * it, as for the storage pool (`src/lib/pg-ssl.ts`), and bounded so that a governance source that hangs never holds a
+ * load for long: at most 4 connections, 5 s to connect, a 10 s statement timeout on the server and a 15 s query timeout
  * in the client. Each connection is named `libredb-studio-governance` in `pg_stat_activity`.
  *
  * A database outage must never stop the process. A connection the server drops while it sits idle makes `pg` emit
@@ -16,10 +16,10 @@
  */
 import { Pool, type PoolClient } from "pg";
 import { logger } from "@/lib/logger";
-import { pgSslConfig } from "@/lib/pg-ssl";
+import { pgConnection } from "@/lib/pg-ssl";
 import { governancePostgresUrl } from "./config";
 
-/** The pool options docs/GOVERNANCE.md#snapshot-protocol states, beside the URL and its TLS setting. */
+/** The pool options docs/GOVERNANCE.md#operating-notes states, beside the URL and its TLS setting. */
 const POOL_OPTIONS = {
   max: 4,
   connectionTimeoutMillis: 5000,
@@ -31,8 +31,9 @@ const POOL_OPTIONS = {
 
 /**
  * Where the pool lives. Next.js bundles instrumentation, which starts the loads, apart from each route handler that
- * may ask for one, so a module-level variable would open one pool per bundle; a global under a registered symbol
- * opens one per process (src/lib/governance/keyring.ts does the same).
+ * records a query event through it (src/lib/query-events/postgres-sink.ts), so a module-level variable would open one
+ * pool per bundle; a global under a registered symbol opens one per process (src/lib/governance/keyring.ts does the
+ * same).
  */
 const POOL_KEY = Symbol.for("libredb-studio.governance-pool");
 
@@ -42,8 +43,7 @@ function governancePool(): Pool {
   const holder = globalThis as PoolHolder;
   const open = holder[POOL_KEY];
   if (open !== undefined) return open;
-  const connectionString = governancePostgresUrl();
-  const pool = new Pool({ connectionString, ssl: pgSslConfig(connectionString), ...POOL_OPTIONS });
+  const pool = new Pool({ ...pgConnection("GOVERNANCE_POSTGRES_URL", governancePostgresUrl()), ...POOL_OPTIONS });
   pool.on("error", (error: Error) => {
     logger.error("Governance pool client error", error, { route: "governance/db" });
   });

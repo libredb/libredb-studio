@@ -80,7 +80,7 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
  * Server-side storage provider interface.
  * Implements the Strategy Pattern — SQLite and PostgreSQL both implement this.
  */
-export interface ServerStorageProvider extends PasskeyStore {
+export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, OwnerClaimStore {
   /** Create tables if they don't exist */
   initialize(): Promise<void>;
   /** Get all collections for a user */
@@ -154,6 +154,36 @@ export interface SealableStorageProvider extends ServerStorageProvider {
     data: Omit<Partial<StorageData>, "connections">,
     connections: (stored: string | null) => DatabaseConnection[],
   ): Promise<void>;
+  /**
+   * `SealedStorageProvider.moveOwnerRows`, with `reseal` called inside the transaction on the earlier key's
+   * `connections` row as stored, when it has one: its `data` replaces the row's, and its `reason` moves nothing and is
+   * recorded on the claim. A throw from it writes nothing and is rethrown. It is here, and not on
+   * `ServerStorageProvider`, because a row moved without the re-seal holds credentials that no longer open.
+   */
+  moveResealedOwnerRows(move: OwnerRowsMove, reseal: OwnerConnectionsReseal): Promise<StoredOwnerClaim>;
+}
+
+/**
+ * The store as the factory hands it out (./factory.ts): behind the credential decorator, which alone can move rows to
+ * another owner, since every sealed credential is bound to the owner it is stored under (./envelope-binding.ts).
+ */
+export interface SealedStorageProvider extends ServerStorageProvider {
+  /**
+   * The owner's connections opened, and every secret left out with its reason, reported to the log as `getCollection`
+   * does; `{ connections: [], omitted: [] }` for an owner with no row. A reader that opens a connection on the owner's
+   * behalf reads this, so a secret that does not open refuses the connection instead of opening it without the field.
+   */
+  readConnections(userId: string): Promise<ConnectionReadResult>;
+  /**
+   * File every `user_storage` row of `move.legacyKey` under `move.subject`'s key, its credentials sealed again for that
+   * key, in one transaction: the claim becomes `moved` and every undecided claim of another subject on the key becomes
+   * `refused`. When a credential does not open, or a connection cannot be bound, no row moves, the claim becomes
+   * `blocked` with the reason, and it can be moved again later. With `move.omitUnreadable` a credential that does not
+   * open is left out of its connection instead, and named in `omitted`; a connection that cannot be bound still blocks.
+   * The resolved claim's `state` says which of the two happened. Anything else that forbids the move is an
+   * `OwnerClaimConflict`, and nothing is written.
+   */
+  moveOwnerRows(move: OwnerRowsMove): Promise<OwnerRowsMoveResult>;
 }
 
 /**
@@ -161,6 +191,29 @@ export interface SealableStorageProvider extends ServerStorageProvider {
  * been re-sealed and refuses them by name (`v1-retired`).
  */
 export type CredentialEnvelopeState = "v1-accepted" | "v1-retired";
+
+/** Why a stored value was not handed back: it does not open here, or it is version 1 or unsealed after retirement. */
+export type RefusalReason = "unopenable" | "retired";
+
+/**
+ * Why a secret value was not handed back: the store's read rule (`RefusalReason`), or one of the rules of
+ * ./connection-secrets.ts.
+ */
+export type OmissionReason = RefusalReason | "mixed" | "not-text" | "unbindable" | "engine-unserved";
+
+/** A secret value a read or a re-seal did not open, named by its connection's id and its field path. */
+export interface OmittedSecret {
+  id: unknown;
+  path: string;
+  reason: OmissionReason;
+}
+
+/** A read of an owner's connections (`decryptConnections` in ./connection-secrets.ts). */
+export interface ConnectionReadResult {
+  connections: DatabaseConnection[];
+  /** Every secret that was not handed back, by connection and path. The caller reports them once, not per field. */
+  omitted: OmittedSecret[];
+}
 
 /** The `storage_meta` key whose row records the credential envelope state. */
 export const CREDENTIAL_ENVELOPE_KEY = "credential_envelope";
@@ -242,8 +295,9 @@ export class AccountWriteConflict extends Error {
 
 /**
  * A connections list a write refused, because one of its connections cannot be sealed for its place: a secret that is
- * not text, or a connection that has no binding. The message names the list index and never a value; the API answers it
- * as a 400, since the request, not the server, is at fault. Nothing was written.
+ * not text, a connection that has no binding, a sealed value the store does not hold at that connection and field, or a
+ * record of an engine the server does not serve with a value it cannot keep as given. The message names the list index
+ * and never a value; the API answers it as a 400, since the request, not the server, is at fault. Nothing was written.
  */
 export class ConnectionWriteRefused extends Error {
   constructor(message: string) {
@@ -252,10 +306,37 @@ export class ConnectionWriteRefused extends Error {
   }
 }
 
+/**
+ * What a write over stored connections that do not parse is refused with: the row, why the save was refused and how
+ * an operator repairs it. It names no user and holds nothing of the row, so the API answers it to the user as it is,
+ * and it is short enough for the browser to show whole (the sync hook cuts a refusal past 300 characters).
+ */
+export const STORED_CONNECTIONS_UNREADABLE_SENTENCE =
+  'The stored connections of this user do not parse as JSON, so this save was refused and the stored row was left as it is, since writing over it would lose it. An operator repairs or deletes that row, the "connections" collection of this user in Studio\'s storage, and the next save writes the list.';
+
+/**
+ * A write of a user's connection list refused because the user's stored `connections` row holds text that does not
+ * parse as JSON: the list as stored cannot be read, so the write would replace a row nobody can read back, and with it
+ * whatever the row held. The message is `STORED_CONNECTIONS_UNREADABLE_SENTENCE`, and `userId` names whose row it is,
+ * for the operator's log line. Nothing was written, and the row is as it was. The API answers it as a 409: the stored
+ * state, not the request and not a failing store, is what refuses the save, and sending it again changes nothing.
+ */
+export class StoredConnectionsUnreadable extends Error {
+  constructor(readonly userId: string) {
+    super(STORED_CONNECTIONS_UNREADABLE_SENTENCE);
+    this.name = "StoredConnectionsUnreadable";
+  }
+}
+
 export const PASSKEY_TRANSPORTS = ["ble", "cable", "hybrid", "internal", "nfc", "smart-card", "usb"] as const;
 export type PasskeyTransport = (typeof PASSKEY_TRANSPORTS)[number];
 
-/** One WebAuthn credential of a stored account. `id` is internal; `credentialId` never leaves the server. */
+/**
+ * One WebAuthn credential of a stored account. `id` is internal; `credentialId` never leaves the server.
+ *
+ * No field is sealed at rest: none of them signs anything, so a dump or backup of the store yields nothing to sign in
+ * with, and write access to the store already owns every account through its password hashes.
+ */
 export interface StoredPasskey {
   id: string;
   credentialId: string;
@@ -327,10 +408,7 @@ export type PasskeyRegistrationConflictReason =
   | "user_handle_changed"
   | "credential_registered";
 export type PasskeySignInConflictReason =
-  | "account_changed"
-  | "challenge_spent"
-  | "counter_not_increased"
-  | "credential_missing";
+  "account_changed" | "challenge_spent" | "counter_not_increased" | "credential_missing";
 export type PasskeyRemovalConflictReason = "session_changed" | "credential_missing";
 
 /** A registration the store refused on its own invariants. Nothing was written. */
@@ -424,4 +502,270 @@ export interface StorageConfigResponse {
 export interface StorageChangeDetail {
   collection: StorageCollection;
   data: unknown;
+}
+
+/** What a set version did, as the admin screen applied it. A row holding any other value is refused by name when read. */
+export const PROVIDER_SET_ACTIONS = ["install", "upgrade", "remove", "revert"] as const;
+export type ProviderSetAction = (typeof PROVIDER_SET_ACTIONS)[number];
+
+/**
+ * A replica's state: `serving` or `install-failed` while it runs, `stopped` once its shutdown hook marked the row. A row
+ * holding any other value is refused by name when read.
+ */
+export const REPLICA_STATES = ["serving", "install-failed", "stopped"] as const;
+export type ReplicaState = (typeof REPLICA_STATES)[number];
+
+/** One row of `provider_set_versions` without its document, for the history. Times are ISO-8601 text. */
+export interface ProviderSetVersionSummary {
+  /** 1 for the first set; each apply writes the version above the highest. */
+  version: number;
+  /** The lowercase hex sha256 of the document's canonical form (`providerSetDigest`), as the writer stated it. */
+  digest: string;
+  /** The username of the admin who applied the plan. */
+  author: string;
+  action: ProviderSetAction;
+  /** The package name and version the action was about. */
+  subject: string;
+  createdAt: string;
+}
+
+/**
+ * One row of `provider_set_versions`. `document` is the `libredb.provider-set/1` text as written, byte for byte, which
+ * the store never reads: `readStoredSet` (src/lib/provider-install/stored-set.ts) reads it strictly.
+ */
+export interface ProviderSetVersion extends ProviderSetVersionSummary {
+  document: string;
+}
+
+/** One row of `provider_set_plans`: a candidate set and the report of its trial, until applied or purged. */
+export interface StoredProviderPlan {
+  /** Random, from the caller. */
+  id: string;
+  /** The version the plan was made against, 0 when the store held no set. */
+  baseVersion: number;
+  document: string;
+  digest: string;
+  action: ProviderSetAction;
+  subject: string;
+  /** The trial's report, JSON text the store never reads. */
+  report: string;
+  /** The username of the admin who made the plan; the applier may be another admin. */
+  author: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** The apply of one stored plan: `author` is the applier's username, `now` the instant expiry is judged at. */
+export interface ProviderPlanApply {
+  id: string;
+  author: string;
+  now: string;
+}
+
+/** One row of `provider_replicas`: what one server process runs, as it last reported. */
+export interface StoredReplica {
+  /** The host name the process runs on. */
+  replica: string;
+  /** Both null while the replica runs no installed set. */
+  runningVersion: number | null;
+  runningDigest: string | null;
+  state: ReplicaState;
+  /**
+   * Text the store never reads: a failed install as JSON, the digest that failed, each refusal's rule and sentence and
+   * `serving: "bundled"` (src/lib/provider-install/replica-report.ts).
+   */
+  detail: string | null;
+  bootedAt: string;
+  seenAt: string;
+}
+
+/**
+ * One stored connection as the removal warning names it: the owner of its `connections` row and its three readable
+ * fields, each null when the record does not hold it as text. No other field is read, so no secret is touched.
+ */
+export interface StoredConnectionEngine {
+  owner: string;
+  id: string | null;
+  name: string | null;
+  type: string | null;
+}
+
+/** A `connections` row whose list cannot be read: its text does not parse as JSON, or parses as no list. */
+export interface UnreadableConnections {
+  owner: string;
+  reason: "not-json" | "not-a-list";
+}
+
+export interface StoredConnectionEngines {
+  connections: StoredConnectionEngine[];
+  unreadable: UnreadableConnections[];
+}
+
+export type ProviderSetConflictReason = "plan-missing" | "plan-expired" | "base-moved";
+
+/** An apply the store refused on its own invariants. Nothing was written and the plan, if any, is kept. */
+export class ProviderSetConflict extends Error {
+  constructor(readonly reason: ProviderSetConflictReason) {
+    super(`provider set apply refused: ${reason}`);
+    this.name = "ProviderSetConflict";
+  }
+}
+
+/**
+ * The deployment's provider set (docs/STORAGE.md, "The provider set tables"): its versions, the plans not yet applied
+ * and the replicas' reports. Rows of these tables are written by the admin routes and the boot step only, and carry no
+ * credential, so the credential decorator forwards every method unchanged.
+ */
+export interface ProviderSetStore {
+  /** The highest version, or null when the store holds no set. */
+  readDesiredProviderSet(): Promise<ProviderSetVersion | null>;
+  /** Every version, newest first, without its document. */
+  listProviderSetVersions(): Promise<ProviderSetVersionSummary[]>;
+  /** One version with its document, or null. */
+  readProviderSetVersion(version: number): Promise<ProviderSetVersion | null>;
+  /**
+   * In one transaction: delete the plans whose expiry is before `purgeExpiredBefore`, then insert `plan`. An id the
+   * store already holds fails the insert, and nothing is written.
+   */
+  writeProviderPlan(plan: StoredProviderPlan, purgeExpiredBefore: string): Promise<void>;
+  /** One plan as stored, expired or not, or null. */
+  readProviderPlan(id: string): Promise<StoredProviderPlan | null>;
+  /**
+   * The compare and set, in one transaction holding the plan row and then the versions table: no plan is
+   * `ProviderSetConflict("plan-missing")`, an expiry at or before `now` is `"plan-expired"`, and a highest version
+   * other than the plan's base is `"base-moved"`; otherwise the version above the base is inserted with the plan's
+   * document, digest, action and subject, the applier as author and `now` as its time, and the plan is deleted.
+   */
+  applyProviderPlan(apply: ProviderPlanApply): Promise<ProviderSetVersion>;
+  /** Insert the replica's row, or replace every column of it. */
+  reportReplica(row: StoredReplica): Promise<void>;
+  /** Every replica row, ordered by replica. */
+  listReplicas(): Promise<StoredReplica[]>;
+  /** Delete the replica rows last seen before `seenBefore`; resolves to how many. */
+  pruneReplicas(seenBefore: string): Promise<number>;
+  /** Every stored connection's owner, id, name and type, read without opening anything, and the rows that do not read. */
+  listConnectionEngines(): Promise<StoredConnectionEngines>;
+}
+
+/**
+ * What in a user's token names an earlier key: its subject, its email marked verified, its email with no marker, its
+ * email marked unverified, or its username. A row holding any other value is refused by name when read.
+ */
+export const OWNER_CLAIM_EVIDENCE = ["subject", "verified-email", "email", "unverified-email", "username"] as const;
+export type OwnerClaimEvidence = (typeof OWNER_CLAIM_EVIDENCE)[number];
+
+/**
+ * `pending` waits for a decision; `blocked` waits too, after a move that found a credential it could not seal again;
+ * `moved` and `refused` are decided. A row holding any other value is refused by name when read.
+ */
+export const OWNER_CLAIM_STATES = ["pending", "blocked", "moved", "refused"] as const;
+export type OwnerClaimState = (typeof OWNER_CLAIM_STATES)[number];
+
+/** One sign-in's statement that rows filed under an earlier key may be its user's. Times are ISO-8601 text. */
+export interface OwnerClaimOffer {
+  /** The `user_id` the rows are filed under: an email, a username or a bare subject, never a subject's own key. */
+  legacyKey: string;
+  issuer: string;
+  /** The provider's subject, without the `sub:` prefix of its key. */
+  subject: string;
+  displayName: string;
+  evidence: OwnerClaimEvidence;
+  offeredAt: string;
+}
+
+/** One row of `storage_owner_claims`, at most one per earlier key and subject. */
+export interface StoredOwnerClaim extends OwnerClaimOffer {
+  state: OwnerClaimState;
+  /** Why the rows did not move, naming connection ids and field paths and never a value; null unless `blocked`. */
+  blockedReason: string | null;
+  /** Null until the claim is decided. */
+  decidedAt: string | null;
+  /** The administrator who decided; null until then, and for a decision no administrator made. */
+  decidedBy: string | null;
+}
+
+/** One owner that has `user_storage` rows, a subject's key or an earlier one. */
+export interface StoredOwnerKey {
+  key: string;
+  collections: string[];
+  /** The time of the newest write among its rows. */
+  updatedAt: string;
+}
+
+export interface OwnerRowsMove {
+  legacyKey: string;
+  subject: string;
+  decidedAt: string;
+  /** The administrator who approved the move, or null for one made at sign-in. */
+  decidedBy: string | null;
+  /** Refuse the move as `contested` when any other subject ever offered for the key, whatever became of that claim. */
+  onlyUncontested: boolean;
+  /** Leave out the credentials a read would omit, instead of blocking on them: an administrator's explicit choice. */
+  omitUnreadable: boolean;
+}
+
+export interface OwnerRowsMoveResult {
+  claim: StoredOwnerClaim;
+  /** Each value left out, as `<connection id> <field path> (<reason>)`; empty unless `omitUnreadable` left any. */
+  omitted: string[];
+}
+
+export interface OwnerClaimRefusal {
+  legacyKey: string;
+  subject: string;
+  decidedAt: string;
+  decidedBy: string;
+}
+
+/** A `connections` row sealed again for its new owner, or why it cannot be (`StoredOwnerClaim.blockedReason`). */
+export type ResealedOwnerConnections = { kind: "resealed"; data: string } | { kind: "blocked"; reason: string };
+export type OwnerConnectionsReseal = (stored: string) => ResealedOwnerConnections;
+
+/**
+ * `claim-missing`: no such claim. `claim-settled`: it is moved or refused already. `claim-open`: a claim on the key
+ * waits for a decision, so its rows are not deleted. `subject-bound`: the subject already received another key.
+ * `contested`: another subject offered for the key. `key-empty`: the earlier key has no rows. `subject-has-rows`: the
+ * subject has rows of its own, which a move would have to merge.
+ */
+export type OwnerClaimConflictReason =
+  "claim-missing" | "claim-settled" | "claim-open" | "subject-bound" | "contested" | "key-empty" | "subject-has-rows";
+
+/** An owner claim write the store refused on its own invariants. Nothing was written. */
+export class OwnerClaimConflict extends Error {
+  constructor(readonly reason: OwnerClaimConflictReason) {
+    super(`owner claim refused: ${reason}`);
+    this.name = "OwnerClaimConflict";
+  }
+}
+
+/**
+ * Which subject the rows filed under an earlier key belong to (docs/STORAGE.md, "The owner claims table"). Every write
+ * holds the claims against every other claim write, so decisions on one key or one subject are made one at a time. The
+ * rows carry no credential, so the credential decorator forwards every method unchanged; the move itself is
+ * `SealedStorageProvider.moveOwnerRows`.
+ */
+export interface OwnerClaimStore {
+  /** Every owner that has rows, ordered by key, each with its collections in order. */
+  listOwnerKeys(): Promise<StoredOwnerKey[]>;
+  /** Whether `owner`, a subject's key or an earlier one, has any row. */
+  hasOwnerRows(owner: string): Promise<boolean>;
+  /**
+   * In one transaction, for each offer whose earlier key has rows and whose subject has none of its own: insert a
+   * `pending` claim, or a `refused` one when the key already moved to another subject, or refresh the issuer, display
+   * name, evidence and time of the claim the subject already has while it is undecided. Any other offer, and one on a
+   * decided claim, changes nothing.
+   * Throws, and records none of them, when an offer names a subject's own key.
+   */
+  recordOwnerClaims(offers: readonly OwnerClaimOffer[]): Promise<void>;
+  /** Every claim, ordered by earlier key, then offer time, then subject. */
+  listOwnerClaims(): Promise<StoredOwnerClaim[]>;
+  /** The claims of one subject, in the same order. */
+  readOwnerClaims(subject: string): Promise<StoredOwnerClaim[]>;
+  /** Decide an undecided claim as `refused`; otherwise `OwnerClaimConflict` `claim-missing` or `claim-settled`. */
+  refuseOwnerClaim(refusal: OwnerClaimRefusal): Promise<StoredOwnerClaim>;
+  /**
+   * Delete every row of an earlier key and resolve to how many; `OwnerClaimConflict` `claim-open` while a claim on it is
+   * undecided. Throws for a subject's own key. The claims stay, as the record of what was decided.
+   */
+  deleteOwnerRows(legacyKey: string): Promise<number>;
 }

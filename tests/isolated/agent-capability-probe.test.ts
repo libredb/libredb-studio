@@ -44,9 +44,7 @@ import {
  * failure that says nothing about the model (a bad key, a rate limit, a 5xx, a
  * broken socket) is inconclusive and throws instead of producing a verdict.
  *
- * Shares Group 0f with the other agent model tests: the probe maps failures onto
- * the REAL `@/lib/llm` error classes, and `tests/api/ai/*.test.ts` replaces those
- * with stubs through process-wide `mock.module`.
+ * The probe maps failures onto the REAL `@/lib/llm` error classes.
  */
 
 /**
@@ -566,7 +564,7 @@ describe("the openai kind is probed over the Responses API with a run's own opti
     expect(error).toBeInstanceOf(LLMConfigError);
     expect((error as LLMConfigError).provider).toBe("openai");
     expect((error as LLMConfigError).message).toBe(
-      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): gpt-6.1-sol only supports the following reasoning efforts: low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.',
+      'LLM_MODEL_EFFORT "none" was refused for the model "gpt-6.1-sol" (openai): the model takes the reasoning efforts low, medium, high, xhigh, max. Change LLM_MODEL_EFFORT or unset it.',
     );
   });
 });

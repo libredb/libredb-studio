@@ -1,7 +1,6 @@
 // src/exports/types.ts
 // Re-export all public types for npm consumers
 export type {
-  DatabaseType,
   ConnectionEnvironment,
   SSLMode,
   SSLConfig,
@@ -11,6 +10,7 @@ export type {
   IndexSchema,
   ForeignKeySchema,
   ExclusionConstraintSchema,
+  JsonCellText,
   QueryPagination,
   QueryResult,
   QueryResultSet,
@@ -34,14 +34,20 @@ export type {
 } from "../lib/db/types";
 
 /**
- * The server-side execution context the provider factories take (non-admin DuckDB file access).
+ * The server-side execution context the provider factories take (a non-admin user's file access).
  *
- * Exported because an ABSENT context denies DuckDB's file access: `createDatabaseProvider` and
- * `getOrCreateProvider` called without one open a DuckDB handle with `enable_external_access: 'false'`.
+ * Exported because an ABSENT context denies file access: `createDatabaseProvider` and `getOrCreateProvider` called
+ * without one open a provider whose engine reads the posture with file access denied.
  * Pass `{ allowExternalFileAccess: true }` as the third argument for the full editor reach.
  * `getOrCreateProvider` takes the narrower `EditorExecutionContext` and refuses a `readOnly`.
  */
 export type { EditorExecutionContext, ProviderExecutionContext } from "../lib/db/types";
+
+/**
+ * The verdict a host's server answers with `readStatementVerdict` of `@libredb/studio/providers`, and the typed ask a
+ * verdict of `confirm` carries, which the published `QuerySafetyDialog`'s `typedConfirmation` prop takes too.
+ */
+export type { StatementVerdict, TypedConfirmation } from "../lib/editor/statement-analysis";
 
 // The vector column declaration a result carries (`QueryResult.vectorColumns`, `WorkspaceQueryResult.vectorColumns`)
 export type { VectorColumn, VectorKind, VectorDType, SparseEncoding } from "../lib/db/vector/types";
@@ -79,6 +85,8 @@ export type {
   ObjectRequestForm,
   ObjectRequestColumn,
   ObjectRequestInput,
+  SqlWritingAnswer,
+  SqlWritingInput,
   ObjectPartEdit,
   ObjectEditStrategy,
   ObjectEditSegment,

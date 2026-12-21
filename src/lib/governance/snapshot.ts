@@ -28,8 +28,8 @@
  *
  * Once a new snapshot is in place, the loader tears down the providers of every subject and connection whose access it
  * took away or changed (`grant-diff.ts`, docs/GOVERNANCE.md#snapshot-protocol): it asks every copy of the provider
- * factory to remove that subject's providers of the connection, which rolls back an open transaction and closes the
- * provider's sessions. The load does not wait for it, so a user's database that hangs never holds the next load, and a
+ * factory to remove that subject's providers of the connection, which closes each of their sessions under the
+ * teardown's deadlines, with no rollback step of Studio's own. The load does not wait for it, so a user's database that hangs never holds the next load, and a
  * removal that fails is logged.
  *
  * A load never throws: it records the new snapshot, or why it failed (`freshness.ts`), and the process keeps running
@@ -62,7 +62,7 @@ import {
 
 /**
  * The deadline of one whole load, from asking the pool for a connection to COMMIT
- * (docs/GOVERNANCE.md#snapshot-protocol).
+ * (docs/GOVERNANCE.md#operating-notes).
  */
 const LOAD_DEADLINE_MS = 20_000;
 
@@ -244,7 +244,8 @@ function latestRevocations(rows: readonly Row[]): RevocationTally {
 function canaryResult(envelope: unknown): CanaryResult {
   if (typeof envelope !== "string") return "FORMAT";
   try {
-    const opened = openGovernedSecret(envelope, CANARY_BINDING);
+    // The canary's engine is no engine of the catalog, so it carries the plaintext keys alone.
+    const opened = openGovernedSecret(envelope, CANARY_BINDING, []);
     const keys = Object.keys(opened);
     return keys.length === 1 && opened.user === CANARY_USER ? "ok" : "PLAINTEXT_INVALID";
   } catch (error) {

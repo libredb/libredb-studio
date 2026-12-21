@@ -1,6 +1,6 @@
 /**
  * Admission: the step that decides whether a package that passed its lock (`./providers-lock`) is imported, and
- * registers Studio's record of a package boot keeps (docs/providers/CONTRACT.md, clauses C-97 to C-105). It runs in
+ * registers Studio's record of a package boot keeps. It runs in
  * Studio's code with Studio's copy of the SDK, never in the loader, and it is the only module of Studio that calls the
  * loader's `loadPackage` and `registerAdmitted`.
  *
@@ -13,19 +13,18 @@
  *    schema is applied, and the sentence names Studio's contract, never the manifest's;
  * 3. the SDK's validator, the schema then its code rules, the same rules Studio's generator admits its own
  *    declarations by, and the rules of a whole manifest, a migration DDL function name held to the SDK's vocabulary of
- *    Studio's shared migration DDL functions among them (clause S-19) (`PROVIDER_SCHEMA_INVALID`, the first refusal's
- *    rule and pointer and the count of the rest, never a key), then the names only Studio's tables give meaning to, each engine's explain format, query language, Monaco
+ *    Studio's shared migration DDL functions among them (`PROVIDER_SCHEMA_INVALID`, the first refusal's
+ *    rule and pointer and the count of the rest, never a key), then the names only Studio's tables give meaning to, each engine's query language, Monaco
  *    language and, where the engine states SQL text, formatter language held to the tables the caller hands in
  *    (`./held-names`), each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL writing
- *    functions (`./sql-writing-names`, clause S-16), and a name stated at a slot of the function table Studio binds no
- *    function for (`./bound-function-slots`, clause M-68): a name none holds, and a name at such a slot, is `PROVIDER_SCHEMA_INVALID`,
+ *    functions (`./sql-writing-names`): a name none holds is `PROVIDER_SCHEMA_INVALID`,
  *    `value-not-allowed` at its pointer with the count of the other such names, the answer the schema gave while it
  *    listed Studio's names, never the name; the manifest admitted is deep-frozen. A query dialect is the engine's own
- *    name (clause M-50), held by nothing here: the catalog's set rules refuse one that shadows a bundled dialect or tab
- *    type when boot composes the catalog (clause C-106);
- * 4. its engine ids and its name: an engine id the legacy adapter serves (`LEGACY_ENGINE_IDS`, the ids of Studio's
- *    bundled engines), the package name the legacy adapter serves them under (`LEGACY_SOURCE_NAME`,
- *    `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
+ *    name, held by nothing here: the catalog's set rules refuse a dialect or tab type another package
+ *    states or Studio's held editor tables hold when boot composes the catalog; an explain format is the
+ *    package's own name too, admitted by its form;
+ * 4. its engine ids and its name: the package name Studio itself is published under (`STUDIO_PACKAGE_NAME` in
+ *    ./admission-record, `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
  *    answer an inherited member for it), one a package admitted earlier in this process serves, and a package name
  *    registered earlier, each `PROVIDER_ID_COLLISION`; the last two are checked again right before registration
  *    (`registerAdmission`), since another package may register while this one imports;
@@ -40,8 +39,16 @@
  *    runtime; a package of this contract is a JavaScript bundle (`isTypeScriptFile`);
  * 7. its import closure (`./provider-closure`), over the import record its lock entry gives (`PROVIDER_LOAD_FAILED`,
  *    `closure-outside`);
- * 8. native addons: a `.node` file in any letter case (`isNativeAddonFile`), or a manifest declaring `runtime.native`
- *    (`declaresNativePackages`) (`PROVIDER_NATIVE_UNSUPPORTED`), until a later milestone decides native admission;
+ * 8. native addons (`PROVIDER_NATIVE_UNSUPPORTED`), as `options.nativeAddons` says. Under `"refused"`, which boot
+ *    passes for the operator's providers directory, a `.node` file in any letter case (`isNativeAddonFile`,
+ *    `native-file`) and a manifest declaring `runtime.native` (`declaresNativePackages`, `native-declared`) are refused,
+ *    since a third-party package's native code is not admitted (DESIGN Q15, open). Under `"declared"`, which boot passes
+ *    for Studio's bundled providers directory alone (owner, 2026-12-05: a native addon is admitted only in a package
+ *    Studio itself ships, the same code that ran from Studio's own node_modules before its engine moved into a
+ *    package), a package whose manifest declares `runtime.native` may hold the `.node` files its targets name as their
+ *    `file` (`declaredNativeFiles`), compared as written, and no other (`native-undeclared`); a declared file may be
+ *    absent, since each channel's bundled step keeps only its own targets' addons; a `.node` file in a package that
+ *    declares no `runtime.native` is `native-file` as in the operator's directory;
  * 9. the import, by the loader under the caller's deadline; a loader refusal is `PROVIDER_LOAD_FAILED` with the
  *    loader's reason, and the thrown value of `import-threw` is answered as `cause`, for the host's log only;
  * 10. the record's manifest equal to the file's: compared by own data properties of plain objects and arrays, key order
@@ -50,7 +57,7 @@
  * 11. the implementation and its four segments, and the function table and each engine's table in it, none a Proxy
  *    (`record-proxy`), since the SDK's check would run a nested Proxy's traps;
  * 12. the SDK's `checkProviderModule` (`PROVIDER_RECORD_INVALID`, the first refusal's rule and the count of the rest),
- *    which holds the function table to the names the manifest states both ways (clause M-32);
+ *    which holds the function table to the names the manifest states both ways;
  * 13. the implementation and its segments frozen in place, and Studio's own record of them answered:
  *    `{ contract, manifest, impl, functions }` with the manifest Studio validated and froze, and `functions` Studio's own
  *    copy of the function table, a frozen null-prototype record holding, for each engine the manifest declares, a frozen
@@ -65,9 +72,9 @@
  *
  * No step before the import runs any of the package's code. A package refused after its import has run its top level,
  * is never registered and serves no engine. The entry module is read by the runtime's loader, not by admission, so a
- * change to it after the lock's read is not seen; the providers directory must be writable only by the operator
- * (C-93). Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
- * grants it (C-97, M-84), whatever the manifest requests, and the server catalog's composer reads that row. It reads
+ * change to it after the lock's read is not seen; the providers directory must be writable only by the operator.
+ * Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
+ * grants it, whatever the manifest requests, and the server catalog's composer reads that row. It reads
  * no table keyed by engine id: a function name is read for its form by the schema, a name in `sqlWriting` or
  * `migrationDdl` also against the SDK's vocabulary of Studio's shared SQL writing or migration DDL functions, and a name
  * at a slot of the function table also against the slots Studio binds; the held names are tables keyed by name that
@@ -109,7 +116,7 @@ import { closureOutside } from "./provider-closure";
 import { admissionRefusal, admittedCollisionRefusal, type PackageName, type PackageRefusal } from "./provider-refusals";
 import type { VerifiedPackage } from "./providers-lock";
 
-export { type AdmittedProviderRecord, HOST_CONTRACT, hostManifestValidator } from "./admission-record";
+export { type AdmittedProviderRecord, hostManifestValidator } from "./admission-record";
 
 /** A TypeScript file by its extension, in any letter case, a declaration file among them. */
 const TYPESCRIPT_FILE = /\.(?:[mc]?ts|tsx)$/i;
@@ -127,21 +134,53 @@ export function isNativeAddonFile(file: string): boolean {
   return file.toLowerCase().endsWith(".node");
 }
 
-/** Whether a manifest's `runtime` declares native packages, `runtime.native`, which admission refuses (step 8). */
-export function declaresNativePackages(runtime: object): boolean {
+/**
+ * Whether a manifest's `runtime` declares native packages, `runtime.native`, which admission refuses in the operator's
+ * providers directory (step 8).
+ */
+function declaresNativePackages(runtime: object): boolean {
   return Object.hasOwn(runtime, "native");
 }
+
+/**
+ * The package-relative paths of the native addons a manifest's `runtime` declares, each `runtime.native[].targets[].file`
+ * that is a string, as written. It reads a manifest's value before or without the schema (the pack step reads the
+ * built manifest before admission does), so any other shape declares no file; admission reads it of a manifest the
+ * validator admitted.
+ */
+export function declaredNativeFiles(runtime: object): ReadonlySet<string> {
+  const files = new Set<string>();
+  const native = ownData(runtime, "native")?.value;
+  if (!Array.isArray(native)) return files;
+  for (const nativePackage of native) {
+    const targets = isObject(nativePackage) ? ownData(nativePackage, "targets")?.value : undefined;
+    if (!Array.isArray(targets)) continue;
+    for (const target of targets) {
+      const file = isObject(target) ? ownData(target, "file")?.value : undefined;
+      if (typeof file === "string") files.add(file);
+    }
+  }
+  return files;
+}
+
+/**
+ * Which native addons admission admits (step 8): `"declared"`, the `.node` files a package's manifest declares under
+ * `runtime.native`, for a package of Studio's bundled providers directory; `"refused"`, none, for the operator's.
+ */
+type NativeAddonAdmission = "declared" | "refused";
 
 /** What admission needs besides the package. */
 export interface AdmissionOptions {
   /** From `hostManifestValidator`, compiled once per boot. */
   readonly validator: ManifestValidator;
-  /** The names a package engine's explain format, languages and formatter language must be one of. */
+  /** The names a package engine's languages and formatter language must be one of. */
   readonly heldNames: HeldNames;
   /** The loader's import deadline, a whole number of milliseconds. */
   readonly deadlineMs: number;
   /** The loader's port for an import that settles after its refusal. */
   readonly onLateSettle: (settle: LateSettle) => void;
+  /** Which native addons step 8 admits: `"declared"` for Studio's bundled providers directory alone. */
+  readonly nativeAddons: NativeAddonAdmission;
 }
 
 /** A package admitted, or refused with its first refusal. */
@@ -278,6 +317,25 @@ function checkTypeScript(pkg: VerifiedPackage): void {
   }
 }
 
+/** Refuses the native addons step 8 does not admit under `nativeAddons`; see the module's docblock. */
+function checkNativeAddons(pkg: VerifiedPackage, manifest: ProviderManifest, nativeAddons: NativeAddonAdmission): void {
+  const addons = pkg.files.filter((file) => isNativeAddonFile(file.path));
+  const declares = declaresNativePackages(manifest.runtime);
+  if (nativeAddons === "declared" && declares) {
+    const declared = declaredNativeFiles(manifest.runtime);
+    if (addons.some((file) => !declared.has(file.path))) {
+      throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-undeclared" }));
+    }
+    return;
+  }
+  if (addons.length > 0) {
+    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-file" }));
+  }
+  if (declares) {
+    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-declared" }));
+  }
+}
+
 /** The admission of `pkg`, before its answer is built; every refusal is thrown as `Refused`. */
 async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<AdmittedProviderRecord> {
   const manifest = admitManifest(pkg, options.validator, options.heldNames);
@@ -287,12 +345,7 @@ async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<A
   if (closureOutside(pkg.imports)) {
     throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_LOAD_FAILED", rule: "closure-outside" }));
   }
-  if (pkg.files.some((file) => isNativeAddonFile(file.path))) {
-    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-file" }));
-  }
-  if (declaresNativePackages(manifest.runtime)) {
-    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-declared" }));
-  }
+  checkNativeAddons(pkg, manifest, options.nativeAddons);
   const loaded = await loadPackage(pkg.entryFile, {
     deadlineMs: options.deadlineMs,
     onLateSettle: options.onLateSettle,

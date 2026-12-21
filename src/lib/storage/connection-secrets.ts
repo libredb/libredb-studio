@@ -2,21 +2,28 @@ import {
   isVersionOneEnvelope,
   isVersionTwoEnvelope,
   openSecret,
-  type RefusalReason,
   sealSecret,
   type StoredSecret,
   storedSecretRead,
 } from "./encryption";
 import { connectionBinding, connectionBindingProblem, type EnvelopeBinding } from "./envelope-binding";
+import { isEnvelopeClaim } from "./envelope-claim";
 import {
   type DeclaredFieldClasses,
   nonTextSecretPaths,
+  secretPathValue,
   storedRecordClasses,
   unclassifiedFields,
   walkSecretFields,
   withoutSecretPaths,
 } from "./secret-fields";
-import { ConnectionWriteRefused, type CredentialEnvelopeState } from "./types";
+import {
+  type ConnectionReadResult,
+  ConnectionWriteRefused,
+  type CredentialEnvelopeState,
+  type OmissionReason,
+  type OmittedSecret,
+} from "./types";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -39,7 +46,7 @@ import type { DatabaseConnection } from "@/lib/types";
  * src/lib/db/stored-field-classes.ts, which the store passes), and reads each record under `storedRecordClasses`, which
  * also seals any other text key of a stored record as a secret.
  *
- * Four rules hold in every direction, so no value passes a seal or an open unexamined:
+ * Five rules hold in every direction, so no value passes a seal or an open unexamined:
  *
  * - A list element that is not an object is not a connection, and is left exactly as it is.
  * - A secret path holding a value that is neither text nor null (`nonTextSecretPaths`) is refused by path: omitted on
@@ -50,32 +57,25 @@ import type { DatabaseConnection } from "@/lib/types";
  * - A record whose engine the server does not serve, and that holds a field core does not classify
  *   (`unclassifiedFields`), is bound to an identity projection only its engine can compute, so nothing here opens or
  *   seals it: read, it is handed back exactly as stored and each such field is named `engine-unserved`; written, it is
- *   kept exactly as given when every core secret path holds nothing, an empty value or a well-formed v2 envelope and
- *   every such field holding text holds an empty value, a well-formed v2 envelope or the value the store already holds
- *   at that field of a record with the same id (`unheldTextFields`), and refused by its list index otherwise; the
- *   re-seal leaves and names it. Once its engine is served again, it opens.
+ *   kept exactly as given when every core secret path holds nothing, an empty value, a well-formed v2 envelope or the
+ *   value the store already holds at that path of a record with the same id, and every such field holding text holds
+ *   an empty value, a well-formed v2 envelope or the value the store already holds at that field of a record with the
+ *   same id (`unheldTextFields`), and refused by its list index otherwise; the re-seal leaves and names it, and
+ *   refuses to retire version 1 while it holds a version 1 value, an unsealed core secret or text only its engine
+ *   classifies (`unservedValues`). Once its engine is served again, it opens.
+ * - A well-formed version 1 or version 2 envelope a write holds in a secret path is never sealed as text: it is a
+ *   sealed value a client hands back, which a client holds after a read handed it a record of an unserved engine as
+ *   stored. Unless it opens as v2 for the record as written, it is kept only when the store already holds exactly that
+ *   value at that path of a record with the same id (`heldRecords`), and then as the credential it seals: opened as a
+ *   read of that stored record opens it, in the store's envelope state, and sealed for the record as written, or kept
+ *   exactly as stored when that read does not open it. Any other such value is refused by its list index and path, so
+ *   a value sealed for another place, another connection or an older copy of the list is never stored as its own
+ *   ciphertext, and never opened.
  */
-export {
-  CONNECTION_FIELDS,
-  type FieldClass,
-  SECRET_FIELD_MAPS,
-  SSH_TUNNEL_FIELDS,
-  SSL_FIELDS,
-  withoutSecretFields,
-} from "./secret-fields";
-
-/** Why a secret value was not handed back: the store's read rule (`RefusalReason`), or one of the rules above. */
-export type OmissionReason = RefusalReason | "mixed" | "not-text" | "unbindable" | "engine-unserved";
+export { type FieldClass, SECRET_FIELD_MAPS } from "./secret-fields";
 
 /** The classes of a stored record's engine, by its `type`, or null where the server serves no record of it. */
 export type StoredFieldClassesOf = (type: unknown) => DeclaredFieldClasses | null;
-
-/** A secret value a read or a re-seal did not open, named by its connection's id and its field path. */
-export interface OmittedSecret {
-  id: unknown;
-  path: string;
-  reason: OmissionReason;
-}
 
 /** The connection's id as a report names it: as the store holds it, `null` when absent. */
 function idOf(connection: DatabaseConnection): unknown {
@@ -106,15 +106,32 @@ function openEach(
 }
 
 /**
- * The core secret paths of an opaque record that hold a value the store cannot keep as given: text that is neither
- * empty nor a well-formed v2 envelope, which would be stored unsealed.
+ * The records of `stored`, the connection list as the store holds it before a write, with the text id of
+ * `connection`: the records whose values a write of it may hold. A record whose id is not text, and any record when
+ * `stored` is not a list, has none.
  */
-function unsealedCorePaths(connection: DatabaseConnection): string[] {
+function heldRecords(connection: DatabaseConnection, stored: unknown): DatabaseConnection[] {
+  const id = (connection as unknown as Record<string, unknown>).id;
+  if (typeof id !== "string" || !Array.isArray(stored)) return [];
+  return (stored as unknown[]).filter(
+    (candidate): candidate is DatabaseConnection =>
+      isConnectionRecord(candidate) && (candidate as unknown as Record<string, unknown>).id === id,
+  );
+}
+
+/**
+ * The core secret paths of an opaque record that hold a value the store cannot keep as given: text that is neither
+ * empty, a well-formed v2 envelope, nor the value one of `held` already holds at that path, which would be stored
+ * unsealed.
+ */
+function unsealedCorePaths(connection: DatabaseConnection, held: DatabaseConnection[]): string[] {
   const paths: string[] = [];
   walkSecretFields(
     connection,
     (value, path) => {
-      if (!isVersionTwoEnvelope(value)) paths.push(path);
+      if (!isVersionTwoEnvelope(value) && !held.some((record) => secretPathValue(record, path) === value)) {
+        paths.push(path);
+      }
       return value;
     },
     null,
@@ -124,51 +141,72 @@ function unsealedCorePaths(connection: DatabaseConnection): string[] {
 
 /**
  * The fields of an opaque record, among `fields`, holding text the store cannot keep as given: text that is neither
- * empty, a well-formed v2 envelope, nor the value `stored` already holds at that field of a record with the same id.
- * Which of them its engine declares secret cannot be known while the engine is away, so a new plaintext value in any of
- * them could be a credential stored in the clear; a value the store already holds is not new. A record whose id is not
- * text, and any record when `stored` is not a list, is compared with no stored record.
+ * empty, a well-formed v2 envelope, nor the value one of `held` already holds at that field. Which of them its engine
+ * declares secret cannot be known while the engine is away, so a new plaintext value in any of them could be a
+ * credential stored in the clear; a value the store already holds is not new.
  */
-function unheldTextFields(connection: DatabaseConnection, fields: string[], stored: unknown): string[] {
+function unheldTextFields(connection: DatabaseConnection, fields: string[], held: DatabaseConnection[]): string[] {
   const record = connection as unknown as Record<string, unknown>;
-  const id = record.id;
-  const held =
-    typeof id === "string" && Array.isArray(stored)
-      ? (stored as unknown[]).filter(
-          (candidate): candidate is Record<string, unknown> =>
-            isConnectionRecord(candidate) && (candidate as unknown as Record<string, unknown>).id === id,
-        )
-      : [];
   return fields.filter((field) => {
     const value = record[field];
     if (typeof value !== "string" || value.length === 0 || isVersionTwoEnvelope(value)) return false;
-    return !held.some((candidate) => Object.hasOwn(candidate, field) && candidate[field] === value);
+    return !held.some((candidate) => {
+      const values = candidate as unknown as Record<string, unknown>;
+      return Object.hasOwn(values, field) && values[field] === value;
+    });
   });
+}
+
+/**
+ * The credential a read of one of `holding`, stored records that hold the written value at `path`, hands back there:
+ * each is read exactly as `decryptConnections` reads it for `owner` in the store's envelope `state`, so the value opens
+ * under its stored record's own classes and binding, version 1 only while the state is `v1-accepted`, and never from a
+ * record the read keeps opaque, omits as `mixed` or cannot bind. Null when no such read opens it.
+ */
+function heldCredential(
+  owner: string,
+  holding: DatabaseConnection[],
+  path: string,
+  state: CredentialEnvelopeState,
+  classesOf: StoredFieldClassesOf,
+): string | null {
+  for (const record of holding) {
+    if (unclassifiedFields(record, storedRecordClasses(record, classesOf(record.type))).length > 0) continue;
+    const [read] = decryptConnections(owner, [record], state, classesOf).connections;
+    const opened = secretPathValue(read as DatabaseConnection, path);
+    if (typeof opened === "string") return opened;
+  }
+  return null;
 }
 
 /**
  * Every write goes through this, and seals each secret under the binding of the record as written,
  * for `owner`. A value is left as it is only when it is a v2 envelope that opens under that binding,
- * so a re-save is not a re-encryption; everything else is sealed as text: plaintext, a v1 envelope,
- * a v2 envelope sealed for another place, and anything merely shaped like an envelope (a real
- * password `v2:hunter2`, or a corrupted three-segment value). This path is fed from `localStorage`
- * through `useStorageSync`, which holds plaintext by design, so a value reaching here is
- * overwhelmingly a real credential, and the write path never opens a version 1 value. Never returns
- * a connection with a plaintext value in a field it classifies as secret.
+ * so a re-save is not a re-encryption. A well-formed version 1 or version 2 envelope that does not is a sealed value
+ * a client hands back (the rules above): when the store holds it at that path of a record with the same id, the
+ * credential it seals is opened as a read of that stored record opens it, in the store's envelope `state`, and sealed
+ * for the record as written, or the value is kept exactly as stored when that read does not open it; otherwise the
+ * write is refused. Everything else is sealed as text: plaintext, and anything merely shaped like an envelope (a real
+ * password `v2:hunter2`, or a corrupted three-segment value). The write opens only a value byte-equal to one the
+ * owner's own stored list holds at the same connection id and path, so it opens nothing a read does not hand the same
+ * owner. Never returns a connection with a plaintext value in a field it classifies as secret.
  *
  * A record of an engine the server does not serve that holds a field core does not classify is kept exactly as given
- * (the rules above), its core secrets each empty or a well-formed v2 envelope, and each of its other fields that holds
- * text empty, a well-formed v2 envelope or the value the store already holds there: which of them its engine declares
- * secret cannot be known while the engine is away, so no new plaintext value is stored in any of them. `stored` is the
- * connection list as the store holds it before this write, read in the same store operation (null when it holds none).
+ * (the rules above), its core secrets each empty, a well-formed v2 envelope or the value the store already holds there,
+ * and each of its other fields that holds text empty, a well-formed v2 envelope or the value the store already holds
+ * there: which of them its engine declares secret cannot be known while the engine is away, so no new plaintext value
+ * is stored in any of them. `stored` is the connection list as the store holds it before this write, read in the same
+ * store operation (null when it holds none).
  *
  * Throws `ConnectionWriteRefused`, naming the list index, for a record with a secret that is not text, a record that has
- * no binding (`connectionBindingProblem`), an opaque record with a core secret that is not sealed, and an opaque record
- * with another field holding text the store does not already hold there: none can be sealed for its place.
+ * no binding (`connectionBindingProblem`), a record with a sealed value the store does not hold there, an opaque record
+ * with a core secret that is neither sealed nor held, and an opaque record with another field holding text the store
+ * does not already hold there: none can be sealed for its place.
  */
 export function encryptConnections(
   owner: string,
   connections: DatabaseConnection[],
+  state: CredentialEnvelopeState,
   classesOf: StoredFieldClassesOf,
   stored: unknown,
 ): DatabaseConnection[] {
@@ -181,15 +219,16 @@ export function encryptConnections(
         `connections[${index}] holds a value that is not text at ${nonText.join(", ")}; a credential is text.`,
       );
     }
+    const held = heldRecords(connection, stored);
     const unclassified = unclassifiedFields(connection, classes);
     if (unclassified.length > 0) {
-      const unsealed = unsealedCorePaths(connection);
+      const unsealed = unsealedCorePaths(connection, held);
       if (unsealed.length > 0) {
         throw new ConnectionWriteRefused(
-          `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${unsealed.join(", ")} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} not sealed.`,
+          `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${unsealed.join(", ")} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} neither sealed nor the value the store holds there.`,
         );
       }
-      const unheld = unheldTextFields(connection, unclassified, stored);
+      const unheld = unheldTextFields(connection, unclassified, held);
       if (unheld.length > 0) {
         throw new ConnectionWriteRefused(
           `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so which of its fields are secret cannot be known, and ${unheld.join(", ")} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
@@ -200,21 +239,32 @@ export function encryptConnections(
     const problem = connectionBindingProblem(connection, classes);
     if (problem !== null) throw new ConnectionWriteRefused(`connections[${index}] cannot be stored: ${problem}`);
     const binding = connectionBinding(owner, connection, classes);
-    return walkSecretFields(
+    const unheld: string[] = [];
+    const written = walkSecretFields(
       connection,
       (value, path) => {
         const here = binding.field(path);
-        return openSecret(value, here).kind === "v2" ? value : sealSecret(value, here);
+        if (openSecret(value, here).kind === "v2") return value;
+        if (!isVersionOneEnvelope(value) && !isVersionTwoEnvelope(value)) return sealSecret(value, here);
+        const holding = held.filter((record) => secretPathValue(record, path) === value);
+        if (holding.length === 0) {
+          unheld.push(path);
+          return value;
+        }
+        const opened = heldCredential(owner, holding, path, state, classesOf);
+        return opened === null ? value : sealSecret(opened, here);
       },
       classes,
     ).connection;
+    if (unheld.length > 0) {
+      throw new ConnectionWriteRefused(
+        unheld.length === 1
+          ? `connections[${index}] cannot be stored: ${unheld[0]} holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.`
+          : `connections[${index}] cannot be stored: ${unheld.join(", ")} hold sealed values that are not the ones the store holds there for this connection. Read the connection list again, or enter them again.`,
+      );
+    }
+    return written;
   });
-}
-
-export interface ConnectionReadResult {
-  connections: DatabaseConnection[];
-  /** Every secret that was not handed back, by connection and path. The caller reports them once, not per field. */
-  omitted: OmittedSecret[];
 }
 
 /**
@@ -280,6 +330,92 @@ export function decryptConnections(
   return { connections: opened, omitted };
 }
 
+export type ConnectionRebindResult =
+  /** `omitted` are the values left out, none unless the caller asked to leave out what does not open. */
+  | { kind: "rebound"; connections: DatabaseConnection[]; omitted: OmittedSecret[] }
+  /** `unbindable` are list indexes of records with no binding; `omitted` the values of the others that stand in the way. */
+  | { kind: "refused"; unbindable: number[]; omitted: OmittedSecret[] };
+
+/**
+ * The list of `from`'s row as `to`'s row holds it: each secret opened as a read for `from` opens it, in the store's
+ * envelope `state`, and sealed for the same record under `to`. A read omits a value that does not open and keeps the
+ * record, so that its owner can enter it again; here one such value, or one record with no binding
+ * (`connectionBindingProblem`), refuses the whole list, so no credential is lost by a move.
+ *
+ * With `omitUnreadable`, an administrator's explicit choice, the values a read omits are left out as a read leaves them
+ * out, and named. What has no binding still refuses the list: a record that cannot be bound, and one whose engine this
+ * server does not serve, which a read hands back as stored instead of omitting anything.
+ */
+export function rebindConnections(
+  from: string,
+  to: string,
+  connections: DatabaseConnection[],
+  state: CredentialEnvelopeState,
+  classesOf: StoredFieldClassesOf,
+  omitUnreadable: boolean,
+): ConnectionRebindResult {
+  const classes = (connection: DatabaseConnection) => storedRecordClasses(connection, classesOf(connection.type));
+  const unbindable = connections.flatMap((connection, index) =>
+    isConnectionRecord(connection) && connectionBindingProblem(connection, classes(connection)) !== null ? [index] : [],
+  );
+  const bindable = connections.filter((_, index) => !unbindable.includes(index));
+  const read = decryptConnections(from, bindable, state, classesOf);
+  const inTheWay = read.omitted.filter(
+    ({ reason }) => !omitUnreadable || reason === "engine-unserved" || reason === "unbindable",
+  );
+  if (unbindable.length > 0 || inTheWay.length > 0) return { kind: "refused", unbindable, omitted: inTheWay };
+  const rebound = read.connections.map((connection) => {
+    if (!isConnectionRecord(connection)) return connection;
+    const binding = connectionBinding(to, connection, classes(connection));
+    return walkSecretFields(connection, (value, path) => sealSecret(value, binding.field(path)), classes(connection))
+      .connection;
+  });
+  return { kind: "rebound", connections: rebound, omitted: read.omitted };
+}
+
+/** How a value of an opaque record is stored, where retiring version 1 would change how its engine reads it. */
+export type UnservedValueShape = "version-1" | "unsealed" | "unclassified-text";
+
+/** A value of an opaque record the re-seal cannot seal as v2, by its record's id and stored type, and its path. */
+export interface UnservedValue {
+  id: unknown;
+  type: unknown;
+  path: string;
+  shape: UnservedValueShape;
+}
+
+/**
+ * The values of `connection`, a record whose engine the server does not serve and that holds `opaque`, the fields core
+ * does not classify, whose reading retiring version 1 would change, read by place and shape alone, with no key and no
+ * binding, so nothing of the record is opened or sealed: at a core secret path, a well-formed version 1 envelope
+ * (`version-1`) and text that is no envelope claim (`unsealed`); at a field core does not classify, a well-formed
+ * version 1 envelope (`version-1`) and text that is no envelope claim (`unclassified-text`), which only its engine can
+ * tell apart as text it reads as stored or a credential it seals. An empty value, a value that is not text, a
+ * well-formed v2 envelope and any other envelope claim are none: retirement does not change how any of them reads.
+ */
+function unservedValues(connection: DatabaseConnection, opaque: readonly string[]): UnservedValue[] {
+  const id = idOf(connection);
+  const type = (connection as { type?: unknown }).type ?? null;
+  const values: UnservedValue[] = [];
+  walkSecretFields(
+    connection,
+    (value, path) => {
+      if (isVersionOneEnvelope(value)) values.push({ id, type, path, shape: "version-1" });
+      else if (!isEnvelopeClaim(value)) values.push({ id, type, path, shape: "unsealed" });
+      return value;
+    },
+    null,
+  );
+  const record = connection as unknown as Record<string, unknown>;
+  for (const path of opaque) {
+    const value = record[path];
+    if (typeof value !== "string" || value.length === 0) continue;
+    if (isVersionOneEnvelope(value)) values.push({ id, type, path, shape: "version-1" });
+    else if (!isEnvelopeClaim(value)) values.push({ id, type, path, shape: "unclassified-text" });
+  }
+  return values;
+}
+
 export interface ConnectionResealResult {
   connections: DatabaseConnection[];
   /** Values sealed as v2: version 1 envelopes and unsealed values. */
@@ -295,6 +431,11 @@ export interface ConnectionResealResult {
    * `engine-unserved`, each field no walk can classify of a record whose engine the server does not serve.
    */
   refused: OmittedSecret[];
+  /**
+   * The values of such a record whose reading retiring version 1 would change (`unservedValues`): the re-seal refuses
+   * to retire version 1 while any is stored.
+   */
+  unserved: UnservedValue[];
 }
 
 /**
@@ -303,8 +444,8 @@ export interface ConnectionResealResult {
  * version 1 envelope that opens or an unsealed value, and left exactly as it is, and named, when it
  * opens as neither: a well-formed version 1 envelope apart (`unopenedVersionOne`), since the key that sealed it may be
  * another one, every other value in `unopened`. A value the rules above refuse is left exactly as it is and named too,
- * and so is an opaque record, whole. Throws for a record that has no binding (`connectionBindingProblem`), which the
- * caller checks first.
+ * and so is an opaque record, whole, with each of its values retiring version 1 would change named in `unserved`.
+ * Throws for a record that has no binding (`connectionBindingProblem`), which the caller checks first.
  */
 export function resealConnections(
   owner: string,
@@ -314,6 +455,7 @@ export function resealConnections(
   const unopened: OmittedSecret[] = [];
   const unopenedVersionOne: OmittedSecret[] = [];
   const refused: OmittedSecret[] = [];
+  const unserved: UnservedValue[] = [];
   let resealed = 0;
   let kept = 0;
   const rewritten = connections.map((connection) => {
@@ -322,6 +464,7 @@ export function resealConnections(
     const opaque = unclassifiedFields(connection, classes);
     if (opaque.length > 0) {
       for (const path of opaque) refused.push({ id, path, reason: "engine-unserved" });
+      unserved.push(...unservedValues(connection, opaque));
       return connection;
     }
     for (const path of nonTextSecretPaths(connection, classes)) refused.push({ id, path, reason: "not-text" });
@@ -349,5 +492,5 @@ export function resealConnections(
       classes,
     ).connection;
   });
-  return { connections: rewritten, resealed, kept, unopened, unopenedVersionOne, refused };
+  return { connections: rewritten, resealed, kept, unopened, unopenedVersionOne, refused, unserved };
 }

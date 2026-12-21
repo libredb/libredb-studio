@@ -1,5 +1,6 @@
 /**
- * What every platform discovery source shares (docs/SEED_CONNECTIONS.md, "Platform discovery"): an exporter writes
+ * What every platform discovery source shares (docs/SEED_CONNECTIONS.md, "Platform discovery (CapRover)" and
+ * "Platform discovery (Kubernetes)"): an exporter writes
  * an export file, and Studio reads it here with the same freshness, staleness, state, cache and logging rules,
  * whichever platform the exporter scanned. A source supplies what differs: where the file is, how old it may get, how
  * it is parsed, which connections it becomes and how its status reads.
@@ -103,9 +104,7 @@ export interface DiscoverySource<C, D, T> {
 }
 
 type FileOutcome<E> =
-  | { kind: "missing"; since: number }
-  | { kind: "error"; error: DiscoveryError }
-  | { kind: "parsed"; data: E };
+  { kind: "missing"; since: number } | { kind: "error"; error: DiscoveryError } | { kind: "parsed"; data: E };
 
 interface Snapshot<E, C, S> {
   readAt: number;

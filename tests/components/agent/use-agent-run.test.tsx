@@ -1,10 +1,14 @@
 import "../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
 import ReactDOMServer from "react-dom/server";
 import { useAgentRun } from "@/components/agent/use-agent-run";
+import type { ClientAgentRail, ClientCatalog } from "@/lib/catalog/client-catalog";
+
+/** A page's engine catalog that serves no engine: a run's timeline then reads no engine's reading words. */
+const CATALOG: ClientCatalog = { engines: [], unavailable: [] };
 
 /**
  * The rail's ledger follower, at the one property the rest of the suite cannot see
@@ -20,13 +24,88 @@ import { useAgentRun } from "@/components/agent/use-agent-run";
  */
 describe("useAgentRun — the fold is memoised on the entries", () => {
   test("a re-render that added no ledger entry re-uses the timeline it already folded", () => {
-    const { result, rerender } = renderHook(() => useAgentRun());
+    const { result, rerender } = renderHook(() => useAgentRun(CATALOG));
     const first = result.current.timeline;
 
     rerender();
 
     expect(result.current.timeline).toBe(first);
     cleanup();
+  });
+});
+
+describe("useAgentRun: the run's engine's reading words", () => {
+  test("the timeline reads a declared event in the words the page's catalog entry of the run's engine carries", async () => {
+    const readings: NonNullable<ClientAgentRail["readings"]> = {
+      evidence: {
+        "widgets-sampled": {
+          fields: ["space"],
+          headline: ["Sampled the widgets of ", { fill: "space" }],
+          detail: [{ fill: "rows" }, " widget(s)."],
+        },
+      },
+      refusalEvents: {},
+      refusalHeadlines: {},
+      shortfalls: {},
+    };
+    // The one member the hook reads of the entry; the rest of a catalog entry is no part of this case.
+    const catalog = {
+      engines: [{ id: "acmeengine", agentRail: { reads: { qualifier: "q", title: "t", body: "b" }, readings } }],
+      unavailable: [],
+    } as unknown as ClientCatalog;
+    const lines = [
+      {
+        kind: "run-opened",
+        atMs: 1,
+        runId: "arun_1",
+        mode: "agent",
+        actor: { sessionId: "s", role: "user" },
+        connectionId: "conn-1",
+        objective: "sample",
+        engine: "acmeengine",
+      },
+      {
+        kind: "event",
+        event: {
+          kind: "declared-evidence",
+          atMs: 2,
+          event: "widgets-sampled",
+          artifact: {
+            correlationId: "corr-1",
+            runId: "arun_1",
+            operationId: "acmeread.sample.read",
+            summary: { rowCount: 2, columnNames: ["widget"], elapsedMs: 1 },
+          },
+          values: { space: "w1" },
+        },
+      },
+    ];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if ((init?.method ?? "GET") === "GET" && url.includes("/stream")) {
+        return new Response(lines.map((line) => `${JSON.stringify(line)}\n`).join(""), { status: 200 });
+      }
+      return new Response(JSON.stringify({ runId: "arun_1", thread: null }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    try {
+      const { result } = renderHook(() => useAgentRun(catalog));
+      await act(async () => {
+        await result.current.start({ mode: "agent", objective: "sample", connectionId: "conn-1" });
+      });
+      await waitFor(() => expect(result.current.timeline.items).toHaveLength(2));
+      expect(result.current.timeline.items[1]).toMatchObject({
+        headline: "Sampled the widgets of w1",
+        detail: "2 widget(s).",
+      });
+    } finally {
+      globalThis.fetch = original;
+      cleanup();
+      localStorage.clear();
+    }
   });
 });
 
@@ -50,7 +129,7 @@ describe("useAgentRun — the conversation a reload interrupted", () => {
   test("reports the stored conversation, counting the run that stored it", () => {
     localStorage.setItem(KEY, JSON.stringify({ threadId: "arun_a", steps: 3 }));
 
-    const { result } = renderHook(() => useAgentRun());
+    const { result } = renderHook(() => useAgentRun(CATALOG));
 
     expect(result.current.interrupted).toEqual({ threadId: "arun_a", steps: 3 });
   });
@@ -75,7 +154,7 @@ describe("useAgentRun — the conversation a reload interrupted", () => {
     globalThis.fetch = (() => new Promise(() => {})) as unknown as typeof globalThis.fetch;
 
     try {
-      const { result } = renderHook(() => useAgentRun());
+      const { result } = renderHook(() => useAgentRun(CATALOG));
       expect(result.current.interrupted).toEqual({ threadId: "arun_previous", steps: 2 });
 
       await act(async () => {
@@ -90,7 +169,7 @@ describe("useAgentRun — the conversation a reload interrupted", () => {
   });
 
   test("reports nothing when this browser has held no conversation", () => {
-    const { result } = renderHook(() => useAgentRun());
+    const { result } = renderHook(() => useAgentRun(CATALOG));
 
     expect(result.current.interrupted).toBeNull();
   });
@@ -100,12 +179,12 @@ describe("useAgentRun — the conversation a reload interrupted", () => {
     // has to read as absent, or a sentence about a conversation would stand over a
     // half-read object. Both classes land here — unparseable, and parsed but off-shape.
     localStorage.setItem(KEY, "{ not json");
-    const { result: unparseable } = renderHook(() => useAgentRun());
+    const { result: unparseable } = renderHook(() => useAgentRun(CATALOG));
     expect(unparseable.current.interrupted).toBeNull();
     cleanup();
 
     localStorage.setItem(KEY, JSON.stringify({ threadId: "arun_a" }));
-    const { result: offShape } = renderHook(() => useAgentRun());
+    const { result: offShape } = renderHook(() => useAgentRun(CATALOG));
     expect(offShape.current.interrupted).toBeNull();
   });
 
@@ -122,7 +201,7 @@ describe("useAgentRun — the conversation a reload interrupted", () => {
     */
     localStorage.setItem(KEY, JSON.stringify({ threadId: "arun_a", steps: 3 }));
     function Probe() {
-      return React.createElement("span", null, useAgentRun().interrupted === null ? "none" : "some");
+      return React.createElement("span", null, useAgentRun(CATALOG).interrupted === null ? "none" : "some");
     }
 
     expect(ReactDOMServer.renderToString(React.createElement(Probe))).toContain("none");
@@ -137,7 +216,7 @@ describe("useAgentRun — the conversation a reload interrupted", () => {
     };
 
     try {
-      const { result } = renderHook(() => useAgentRun());
+      const { result } = renderHook(() => useAgentRun(CATALOG));
       expect(result.current.interrupted).toBeNull();
     } finally {
       localStorage.getItem = realGetItem;
@@ -168,7 +247,7 @@ describe("useAgentRun — pause and resume", () => {
   }
 
   test("without a run there is nothing to pause or resume", async () => {
-    const { result } = renderHook(() => useAgentRun());
+    const { result } = renderHook(() => useAgentRun(CATALOG));
 
     let paused = true;
     let resumed = true;
@@ -189,7 +268,7 @@ describe("useAgentRun — pause and resume", () => {
       return json({ error: "no route" }, 404);
     });
     try {
-      const { result } = renderHook(() => useAgentRun());
+      const { result } = renderHook(() => useAgentRun(CATALOG));
       await act(async () => {
         await result.current.start({ mode: "agent", objective: "count the rows", connectionId: "conn-1" });
       });
@@ -214,7 +293,7 @@ describe("useAgentRun — pause and resume", () => {
       return json({ error: "no route" }, 404);
     });
     try {
-      const { result } = renderHook(() => useAgentRun());
+      const { result } = renderHook(() => useAgentRun(CATALOG));
       await act(async () => {
         await result.current.start({ mode: "agent", objective: "count the rows", connectionId: "conn-1" });
       });
@@ -239,7 +318,7 @@ describe("useAgentRun — pause and resume", () => {
       return json({ error: "no route" }, 404);
     });
     try {
-      const { result } = renderHook(() => useAgentRun());
+      const { result } = renderHook(() => useAgentRun(CATALOG));
       await act(async () => {
         await result.current.start({ mode: "agent", objective: "count the rows", connectionId: "conn-1" });
       });

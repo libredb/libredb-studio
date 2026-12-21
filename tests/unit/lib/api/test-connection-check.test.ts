@@ -10,7 +10,7 @@
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister } from "@/lib/grant-register";
 import {
   type CallContext,
   envReader,
@@ -18,15 +18,15 @@ import {
   TEST_CONNECTION_CHECK_BUDGET_MS,
   type TestConnectionCheckAnswer,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
-import { type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
+import type { Calls, ComposedCalls } from "@libredb/provider-sdk/manifest";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { connectionTextScrub } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import type { ContractSession } from "@/lib/provider-host/core/contract-session";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { testConnectionCheckMember } from "@/lib/provider-host/core/test-connection";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import type { DatabaseConnection } from "@/lib/types";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
@@ -38,7 +38,7 @@ mock.module("@/lib/db/factory", () => ({
   ...realFactory,
   openEngineOnce: async () => {
     if (opened === undefined) throw new Error("no session was planted for the open");
-    return { form: "session", ...opened };
+    return { ...opened };
   },
 }));
 
@@ -61,14 +61,12 @@ beforeAll(() => {
       (manifest.calls as Record<string, unknown>).testConnection = { check: "offered" };
     }),
   );
-  engine = composeServerCatalog([pkg], [], parseGrantRegister([], LEGACY_ENGINE_IDS)).engines.get(
-    ENGINE,
-  ) as EngineRecord;
+  engine = composeServerCatalog([pkg], [], parseGrantRegister([], [])).engines.get(ENGINE) as EngineRecord;
 });
 afterAll(forgetHostCore);
 
 const connection = { id: "bound", name: "bound", type: ENGINE, host: "db.local" } as unknown as DatabaseConnection;
-const scrub = () => connectionTextScrub(connection, legacyProviderType(engine), "any");
+const scrub = () => connectionTextScrub(connection, undefined, "any");
 
 /** Calls offering the Test Connection check and nothing else. */
 const CALLS: Calls = {
@@ -85,11 +83,11 @@ function sessionOf(check: (ctx: CallContext) => Promise<TestConnectionCheckAnswe
   const contexts: Record<string, CallContext> = {};
   const session = {
     calls: CALLS,
-    testConnectionCheck: (ctx: CallContext) => {
+    testConnectionCheck: testConnectionCheckMember(CALLS as ComposedCalls, (ctx: CallContext) => {
       steps.push("check");
       contexts.check = ctx;
       return check(ctx);
-    },
+    }),
     health: (ctx: CallContext) => {
       steps.push("health");
       contexts.health = ctx;

@@ -1,5 +1,5 @@
 /**
- * Host-prefixed cookie names (docs/SECURITY.md, control 1.13).
+ * Host-prefixed cookie names (docs/SECURITY_CONTROLS.md, control 1.13).
  *
  * Whenever Studio's auth cookies carry the Secure flag, every cookie Studio sets has a `__Host-` name, so a browser
  * holds it only with Secure, host-only, at Path=/ and without a Domain; every reader and deleter uses that name alone.
@@ -76,15 +76,6 @@ const COOKIE_STORE_MODULES = [
   "src/proxy.ts",
 ];
 
-/**
- * Modules that write a cookie but are no Studio cookie, each with its reason. A module listed here must stay imported
- * by nothing, so the browser never receives its cookie; the moment something imports it, the guard fails.
- */
-const UNUSED_COOKIE_WRITERS: Record<string, string> = {
-  // The shadcn sidebar primitive keeps its open state in a client-side cookie; nothing renders it.
-  "src/components/ui/sidebar.tsx": "unused shadcn primitive, a client-side UI preference cookie",
-};
-
 /** Whether a source touches a cookie by any API: a request cookie store, a response's cookies, a Set-Cookie header or document.cookie. */
 const COOKIE_API =
   /\bcookies\(\)|\.cookies\.(?:get|getAll|has|set|delete)\(|\brequest\.cookies\b|\bdocument\.cookie\b|\.(?:set|append)\(\s*["'`]set-cookie["'`]|["'`]set-cookie["'`]\s*:/i;
@@ -137,7 +128,7 @@ function firstArgument(source: string, open: number): string {
   throw new Error("unbalanced call");
 }
 
-describe("every module that touches a cookie store takes the cookie's name from its scope", () => {
+describe("control 1.13: every module that touches a cookie store takes the cookie's name from its scope", () => {
   test("the guard sees every cookie API, under any variable name", () => {
     for (const source of [
       "const res = NextResponse.next(); res.cookies.set('x', '1');",
@@ -161,21 +152,12 @@ describe("every module that touches a cookie store takes the cookie's name from 
     ).toEqual({ calls: 2, wrong: [] });
   });
 
-  test("the modules touching a cookie are exactly the listed ones, and the unused writers stay unimported", () => {
-    const files = sourceFiles(SRC);
-    const holders = files
+  test("the modules touching a cookie are exactly the listed ones", () => {
+    const holders = sourceFiles(SRC)
       .filter((path) => COOKIE_API.test(readFileSync(path, "utf8")))
       .map(relativePath)
       .sort();
-    expect(holders).toEqual([...COOKIE_STORE_MODULES, ...Object.keys(UNUSED_COOKIE_WRITERS)].sort());
-    const importers = files.flatMap((path) => {
-      const source = readFileSync(path, "utf8");
-      return Object.keys(UNUSED_COOKIE_WRITERS)
-        .map((writer) => writer.replace(/^src\//, "@/").replace(/\.tsx?$/, ""))
-        .filter((specifier) => source.includes(`"${specifier}"`) || source.includes(`'${specifier}'`))
-        .map((specifier) => `${relativePath(path)} imports ${specifier}`);
-    });
-    expect(importers).toEqual([]);
+    expect(holders).toEqual([...COOKIE_STORE_MODULES].sort());
   });
 
   test("each one scopes its cookies, reads and sets by the scope's name and deletes through cookieDeletion", () => {
@@ -234,7 +216,7 @@ function hostPrefixProblems(line: string): string[] {
   return problems;
 }
 
-describe("with Secure on, every cookie the real routes write is a __Host- cookie", () => {
+describe("control 1.13: with Secure on, every cookie the real routes write is a __Host- cookie", () => {
   let cluster: FakeCluster;
   const OIDC_ENV = ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_LOGOUT_HINT", "AUTH_COOKIE_SECURE"];
   const saved = new Map<string, string | undefined>();

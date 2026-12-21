@@ -180,7 +180,7 @@ export function SessionsTab({ data, loading, onKillSession, isAdmin = true, labe
               <Users strokeWidth={1.5} className="h-8 w-8 mx-auto mb-2 opacity-50" />
               {/* An engine whose offered list is something other than sessions says what an
                   empty answer means in its own words (`ProviderLabels.sessionsEmptyState`,
-                  for example Snowflake's running statements). Absent label = the default
+                  for example a warehouse's running statements). Absent label = the default
                   sentence, which is true for a list of sessions. */}
               <p className="text-xs">{labels?.sessionsEmptyState ?? "No active sessions found."}</p>
             </div>

@@ -17,13 +17,13 @@
  *   that data and grants its language, decides-alone and text-not-SQL: the shape of every engine a package serves today.
  *
  * The browser's copy of the catalog serves the declared SQL text of `sqlReviewed` and `languageSql`, whose rows review
- * their grammars, and none of the others' (docs/providers/CONTRACT.md, clause C-116).
+ * their grammars, and none of the others'.
  *
  * Package names, versions and digests carry markers generated at run time; the ids are neutral fixture ids that name no
  * engine, driver or language of Studio's.
  */
 import { randomUUID } from "node:crypto";
-import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterRow } from "@/lib/grant-register";
 import type { GrammarFacts, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
@@ -31,7 +31,6 @@ import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import {
   admittedFor,
@@ -77,9 +76,9 @@ export interface PlantedGateCatalog {
 function languageManifest(id: string): ProviderManifest {
   return admittedManifest(id, (engine: EditableEngine) => {
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
     withStatementLanguageData(engine);
   });
 }
@@ -142,7 +141,7 @@ export function plantedGateCatalog(): PlantedGateCatalog {
   const server = composeServerCatalog(
     [language, languageNoRow, sql, sqlReviewed, sqlLoose, languageSql],
     [],
-    parseGrantRegister(rows, LEGACY_ENGINE_IDS),
+    parseGrantRegister(rows, []),
   );
   const client: ClientCatalog = JSON.parse(
     canonicalJsonText(

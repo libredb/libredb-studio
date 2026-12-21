@@ -1,5 +1,5 @@
 /**
- * The routes' statements run on the host core (docs/providers/CONTRACT.md, clause C-83).
+ * The routes' statements run on the host core.
  *
  * A native provider is served through the contract alone, so a route that calls a provider's statement member itself
  * is a path no native provider can serve. Each route's statements move onto the host core in their own part of the
@@ -14,7 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..", "..");
 

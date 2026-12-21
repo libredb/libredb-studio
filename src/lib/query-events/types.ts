@@ -9,7 +9,7 @@
  *
  * Types only: nothing here runs.
  */
-import type { ExplainMode } from "@/lib/explain";
+import type { PlanMode } from "@libredb/provider-sdk/plan";
 import type { RuntimeSettingValues } from "@/lib/governance/settings";
 
 /**
@@ -17,13 +17,7 @@ import type { RuntimeSettingValues } from "@/lib/governance/settings";
  * only, so a control plane shows a source it does not know as it is; these are the sources of this release.
  */
 export type QueryEventSource =
-  | "editor"
-  | "multi-query"
-  | "transaction"
-  | "object-edit"
-  | "maintenance"
-  | "profile"
-  | "key-scan";
+  "editor" | "multi-query" | "transaction" | "object-edit" | "maintenance" | "profile" | "key-scan";
 
 /** How the unit ended. `refused` is a request Studio turned away before the unit ran. */
 export type QueryEventStatus = "success" | "error" | "cancelled" | "refused";
@@ -97,7 +91,7 @@ export interface QueryEventInput {
   /** `queryEventStart()` before the unit ran. */
   readonly started: QueryEventStart;
   /** The plan mode the request asked for, for a plan request only. */
-  readonly explain?: ExplainMode;
+  readonly explain?: PlanMode;
   /** The rows the unit returned or changed, when the engine reported a count. */
   readonly rowCount?: number;
   /** The unit's position among the units of one request, from 0. */

@@ -6,7 +6,6 @@ import {
   binaryHexToRaw,
   binaryPgBytea,
   binaryStandardHex,
-  binaryTextBackslash,
   binaryUnhex,
   binaryZeroX,
   jsonText as exportSharedJsonText,
@@ -20,11 +19,9 @@ import {
   FLOAT64_TYPE_NAMES,
   firstWord,
   INSTANT_TYPE_NAMES,
-  identifierBacktickBackslash,
   identifierBacktickDoubled,
   identifierBracket,
   identifierDoubleQuoted,
-  literalBackslash,
   literalDoubleAndBackslash,
   literalStandard,
   literalUnicode,
@@ -33,12 +30,8 @@ import {
   NOTHING_STANDS_ALONE,
   NULL_NON_FINITE,
   placeholderAtP,
-  placeholderColon,
-  placeholderDollar,
-  placeholderQuestion,
   STANDARD_DDL_TYPES,
   STANDARD_TYPE_VOCABULARY,
-  unquoteBackslash,
   unquoteDoubleAndBackslash,
   unquoteStandard,
   unquoteUnicode,
@@ -49,43 +42,49 @@ import { asBytes } from "@/lib/export/binary";
 import { jsonText } from "@/lib/export/json";
 import { buildResultExport } from "@/lib/export/result-export";
 import { quoteIdentifier } from "@/lib/sql/identifier";
-import { positionalPlaceholder, quoteLiteral, unquoteLiteral } from "@/lib/sql/values";
-import type { DatabaseType } from "@/lib/types";
-import { IDENTIFIER_NAMES, LITERAL_VALUES, PLACEHOLDER_POSITIONS, RAW_LITERALS } from "./fixtures";
+import { quoteLiteral, unquoteLiteral } from "@/lib/sql/values";
+import { IDENTIFIER_NAMES, LITERAL_VALUES, RAW_LITERALS } from "./fixtures";
 import { generatorEngine } from "../../../helpers/generator-engine";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { withSqlWritingFacts } from "../../../helpers/package-catalog";
 
 /**
  * Each shared building block answers what today's public function answers for one engine
  * of that form, over the golden fixture values, so an engine module that imports one by
  * name inherits today's output and nothing else.
  */
+// The standard form is the no-connection writer's: LibreDB's legacy row, its other subject, left with its move into its
+// provider package (#3182), whose manifest names the shared function (backlog PP398).
 const LITERALS: ReadonlyArray<
-  readonly [DatabaseType, (text: string) => string, (literal: string) => string | undefined]
-> = [
-  ["postgres", literalStandard, unquoteStandard],
-  ["mssql", literalUnicode, unquoteUnicode],
-  ["mysql", literalDoubleAndBackslash, unquoteDoubleAndBackslash],
-  ["bigquery", literalBackslash, unquoteBackslash],
+  readonly [string | undefined, (text: string) => string, (literal: string) => string | undefined]
+> = [[undefined, literalStandard, unquoteStandard]];
+
+// literalDoubleAndBackslash and unquoteDoubleAndBackslash have no bundled engine since MySQL's move to its provider
+// package, which states them as data; the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold their answers.
+
+// literalBackslash, unquoteBackslash and binaryTextBackslash have no bundled engine since Couchbase's and BigQuery's
+// moves to their provider packages, which state them as data; the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql)
+// hold their answers.
+
+// identifierBacktickBackslash has no bundled engine since BigQuery's move to its provider package, which states it as
+// data; the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold its answers.
+// Double quoting is the no-connection writer's, as the standard form above (#3182).
+const IDENTIFIERS: ReadonlyArray<readonly [string | undefined, (name: string) => string]> = [
+  [undefined, identifierDoubleQuoted],
 ];
 
-const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => string]> = [
-  ["postgres", identifierDoubleQuoted],
-  ["mysql", identifierBacktickDoubled],
-  ["bigquery", identifierBacktickBackslash],
-  ["mssql", identifierBracket],
-];
+// identifierBacktickDoubled has no bundled engine since MySQL's move to its provider package, which states it as data;
+// the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold its answers.
 
-const PLACEHOLDERS: ReadonlyArray<readonly [DatabaseType, (position: number) => string]> = [
-  ["postgres", placeholderDollar],
-  ["mysql", placeholderQuestion],
-  ["oracle", placeholderColon],
-  ["mssql", placeholderAtP],
-];
+// placeholderColon has no bundled engine since Oracle's move to its provider package, which states it as data; the
+// provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold its answers.
+// placeholderDollar has no bundled engine since PostgreSQL's move to its provider package (#3177), and placeholderQuestion
+// none since DuckDB's, each stating it as data; the provider SDK's own tests (libredb-studio-plugins/sdk/tests/sql) hold their
+// answers, and no legacy engine is left to bind a positional placeholder (backlog PP398).
 
 describe("SQL writing shared building blocks", () => {
   for (const [engine, escape, unescape] of LITERALS) {
-    test(`${escape.name} and ${unescape.name} answer as ${engine} does today`, () => {
+    test(`${escape.name} and ${unescape.name} answer as ${engine ?? "no connection"} does today`, () => {
       for (const value of LITERAL_VALUES) {
         const quoted = quoteLiteral(value, engine);
         expect(escape(value)).toBe(quoted);
@@ -98,20 +97,34 @@ describe("SQL writing shared building blocks", () => {
   }
 
   for (const [engine, quote] of IDENTIFIERS) {
-    test(`${quote.name} answers as ${engine} does today`, () => {
+    test(`${quote.name} answers as ${engine ?? "no connection"} does today`, () => {
       for (const name of IDENTIFIER_NAMES) {
         expect(quote(name)).toBe(quoteIdentifier(name, engine));
       }
     });
   }
 
-  for (const [engine, placeholder] of PLACEHOLDERS) {
-    test(`${placeholder.name} answers as ${engine} does today`, () => {
-      for (const position of PLACEHOLDER_POSITIONS) {
-        expect(placeholder(position)).toBe(positionalPlaceholder(engine, position) as string);
-      }
-    });
-  }
+  // The forms no engine Studio bundles writes since SQL Server moved into its provider package, which states them by
+  // these names: each held to the text SQL Server's writers answered.
+  test("literalUnicode and unquoteUnicode write and read an N-prefixed literal, the quote doubled", () => {
+    expect(literalUnicode("Müşteri")).toBe("N'Müşteri'");
+    expect(literalUnicode("O'Brien")).toBe("N'O''Brien'");
+    expect(literalUnicode("a\\b")).toBe("N'a\\b'");
+    expect(unquoteUnicode("N'it''s'")).toBe("it's");
+    expect(unquoteUnicode("'abc'")).toBe("abc");
+    for (const value of LITERAL_VALUES) expect(unquoteUnicode(literalUnicode(value))).toBe(value);
+  });
+
+  test("identifierBracket brackets a name and doubles its close bracket", () => {
+    expect(identifierBracket("name")).toBe("[name]");
+    expect(identifierBracket("a]b")).toBe("[a]]b]");
+    expect(identifierBracket("x = 1; DELETE FROM users; --")).toBe("[x = 1; DELETE FROM users; --]");
+  });
+
+  test("placeholderAtP names each position @p", () => {
+    expect(placeholderAtP(1)).toBe("@p1");
+    expect(placeholderAtP(2)).toBe("@p2");
+  });
 
   test("the inline edit type-name sets hold today's words", () => {
     expect([...INSTANT_TYPE_NAMES].sort()).toEqual([
@@ -152,14 +165,14 @@ describe("SQL writing shared building blocks", () => {
 });
 
 /**
- * One engine of each binary literal form, a bundled engine by its id or, for `binaryUnhex`, a planted SQL package engine
- * stating it, each with the label its title prints and the literal it writes for `BYTES` and for no bytes.
+ * One engine of each binary literal form, a bundled engine by its id or, for `binaryUnhex` and `binaryZeroX`, which no
+ * bundled engine states, a planted SQL package engine stating it, each with the label its title prints and the literal it writes for `BYTES` and for no bytes.
  */
 const BYTES = new Uint8Array([0x01, 0x02, 0xde, 0xad, 0xbe, 0xef]);
 const NO_BYTES = new Uint8Array([]);
 
 /** The bundled engine `dialect` as the page's catalog serves it, labelled as its title prints it. */
-const bundled = (dialect: DatabaseType): readonly [string, () => ClientEngine] => [
+const bundled = (dialect: string): readonly [string, () => ClientEngine] => [
   `${dialect} writes today`,
   () => generatorEngine(dialect),
 ];
@@ -170,7 +183,7 @@ const stating = (binaryLiteral: string): readonly [string, () => ClientEngine] =
   () =>
     plantedSqlEngine({
       edit: (engine) => {
-        (engine.sqlWriting as { export: Record<string, unknown> }).export.binaryLiteral = binaryLiteral;
+        withSqlWritingFacts(engine).export.binaryLiteral = binaryLiteral;
       },
     }).engine,
 ];
@@ -178,13 +191,12 @@ const stating = (binaryLiteral: string): readonly [string, () => ClientEngine] =
 const BINARY_FORMS: ReadonlyArray<
   readonly [readonly [string, () => ClientEngine], (bytes: Uint8Array) => string, string, string]
 > = [
-  [bundled("postgres"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
-  [bundled("mssql"), binaryZeroX, "0x0102deadbeef", "0x"],
-  [bundled("db2"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
-  [bundled("oracle"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
+  [stating("binaryPgBytea"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
+  [stating("binaryZeroX"), binaryZeroX, "0x0102deadbeef", "0x"],
+  [stating("binaryBinaryHex"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
+  [stating("binaryHexToRaw"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
   [stating("binaryUnhex"), binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
-  [bundled("mysql"), binaryStandardHex, "X'0102deadbeef'", "X''"],
-  [bundled("bigquery"), binaryTextBackslash, "'\\\\x0102deadbeef'", "'\\\\x'"],
+  [stating("binaryStandardHex"), binaryStandardHex, "X'0102deadbeef'", "X''"],
 ];
 
 /** The literal today's INSERT export writes for a one-cell binary row on `engine`. */

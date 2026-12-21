@@ -551,7 +551,7 @@ describe("ConnectionsTree's reads", () => {
       new BackendError(
         400,
         "CONFIG_ERROR",
-        "The oracle provider is not available in this distribution of LibreDB Studio.",
+        "The db2 provider is not available in this distribution of LibreDB Studio.",
       ),
     ]) {
       it(`marks the connection failed and answers the error of a refused open: ${refusal.code}`, async () => {

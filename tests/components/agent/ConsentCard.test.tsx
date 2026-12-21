@@ -10,7 +10,7 @@ import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
 import { autoExecuteTerms } from "@/lib/agent/posture";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
@@ -282,36 +282,23 @@ describe("ConsentCard", () => {
       expect(getByTestId("agent-consent-bounds").textContent).toContain(planted.consentDeadline.chip);
       cleanup();
 
-      const other = renderCard({ autoExecute: true, engine: "postgres", catalog: planted.catalog });
+      // PostgreSQL, served by its package and stating no deadline, beside the planted entry in the published catalog.
+      const published = defaultClientCatalog();
+      const catalog = { engines: [...published.engines, planted.engine], unavailable: published.unavailable };
+      const other = renderCard({ autoExecute: true, engine: "postgres", catalog });
       expect(other.getByTestId("agent-consent-bounds").textContent).not.toContain(planted.consentDeadline.chip);
     });
-
-    // A kubectl or MongoDB answer is never run in the editor, as its terms say, so no chip may bound an editor run
-    // beside those terms: not SQL's session, not the editor's row limit, not its time limit.
-    test.each(["kubectl", "mongo"] as const)(
-      "no editor-run chip is shown for %s, whose answer is never run in the editor",
-      (language) => {
-        const { getByTestId } = renderCard({ autoExecute: true, engine: null, language });
-
-        expect(getByTestId("agent-consent-bounds").textContent).toBe("");
-      },
-    );
   });
 
   describe("the statement language the rail resolved", () => {
-    test.each(["sql", "kubectl", "mongo"] as const)("the terms are %s's own", (language) => {
+    test.each(["sql"] as const)("the terms are %s's own", (language) => {
       const { getByTestId } = renderCard({ language });
 
       expect(getByTestId("agent-auto-execute-terms").textContent).toBe(autoExecuteTerms("data-analysis", language));
     });
 
-    test("a MongoDB card states no SQL session, because the language's own terms are read", () => {
-      const { getByTestId } = renderCard({ engine: "mongodb", language: "mongo" });
-
-      const terms = getByTestId("agent-auto-execute-terms").textContent ?? "";
-      expect(terms).toContain("A MongoDB answer is never run in your editor");
-      expect(terms).not.toContain("read-only session");
-    });
+    // A module language's own terms besides SQL's had LibreDB's libredbkv as their last subject: it is its provider
+    // package's data since #3182, and a declared language's words are its engine's catalog entry's.
   });
 
   describe("the sentence that is true of one engine", () => {
@@ -319,23 +306,23 @@ describe("ConsentCard", () => {
       const planted = plantedEditorEngine();
       const { getByTestId } = renderCard({ engine: planted.engine.id, catalog: planted.catalog });
 
-      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
+      expect(getByTestId("agent-auto-execute-deadline").textContent).toBe(planted.consentDeadline.sentence);
     });
 
     test("it does not wait for the tick: it is true of the run either way", () => {
       const planted = plantedEditorEngine();
       const { getByTestId } = renderCard({ engine: planted.engine.id, autoExecute: false, catalog: planted.catalog });
 
-      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
+      expect(getByTestId("agent-auto-execute-deadline").textContent).toBe(planted.consentDeadline.sentence);
     });
 
     test("an engine whose entry states no deadline is not told one, and neither is an unresolved one", () => {
       const { queryByTestId } = renderCard({ engine: "postgres" });
-      expect(queryByTestId("agent-auto-execute-sqlite")).toBeNull();
+      expect(queryByTestId("agent-auto-execute-deadline")).toBeNull();
       cleanup();
 
       const unresolved = renderCard({ engine: null });
-      expect(unresolved.queryByTestId("agent-auto-execute-sqlite")).toBeNull();
+      expect(unresolved.queryByTestId("agent-auto-execute-deadline")).toBeNull();
     });
   });
 
@@ -345,7 +332,7 @@ describe("ConsentCard", () => {
       const { getByTestId } = renderCard({ engine: planted.engine.id, autoExecute: true, catalog: planted.catalog });
 
       expect(getByTestId("agent-consent-bounds").textContent).toContain(planted.consentDeadline.chip);
-      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
+      expect(getByTestId("agent-auto-execute-deadline").textContent).toBe(planted.consentDeadline.sentence);
     });
 
     test("an engine the catalog does not serve is refused by name", () => {

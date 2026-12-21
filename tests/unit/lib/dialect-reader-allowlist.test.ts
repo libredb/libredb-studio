@@ -1,10 +1,9 @@
 /**
- * Every reader of a query dialect outside the dialect registries, held to a closed list (vector-family spec 3.8).
+ * Every reader of a query dialect, held to a closed list (vector-family spec 3.8).
  *
- * The registries (`src/lib/db/query-dialects.ts`, `src/lib/editor/dialect-editors.ts`, and `DIALECT_GENERATORS`
- * in `src/lib/db/query-generators/index.ts`) and each engine's catalog entry's dialect row answer what the per-dialect
- * arms used to: a tab type, a Monaco language, a formatter, three row-menu gates and the generated statements. A comparison of `queryDialect` anywhere else, a
- * read of the JSON language that would take a dialect's text for MongoDB's, or a negated read of the language that
+ * Each engine's catalog entry's dialect row and editor facts answer what the per-dialect arms used to: a tab type, a
+ * Monaco language, a formatter, three row-menu gates and the generated statements. A comparison of `queryDialect` anywhere, a read of the
+ * JSON language that would take a dialect's text for MongoDB's, or a negated read of the language that
  * would send a new member into one branch (#1085), is the #427 class coming back, so every such line under `src/`
  * must be on the list below with the owner that keeps it.
  *
@@ -13,8 +12,8 @@
  * line that matches and is not listed fails by file, line and text; a listed line that no longer exists fails
  * too, so the list cannot outlive the code it describes.
  *
- * It reads the repository's files through git's own lists (tracked, and untracked but not ignored), as
- * `tests/unit/db/auth/seam-guard.test.ts` does, so a new file is read the day it is written.
+ * It reads the repository's files through git's own lists (tracked, and untracked but not ignored), so a new file is
+ * read the day it is written.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -24,9 +23,6 @@ import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
-
-/** The two whole-file registries, whose own reads are the registry. */
-const REGISTRIES: ReadonlySet<string> = new Set(["src/lib/db/query-dialects.ts", "src/lib/editor/dialect-editors.ts"]);
 
 /** A comparison of the declared dialect, `===` or `!==`. */
 const DIALECT_COMPARISON = /queryDialect\s*[!=]==/;
@@ -40,7 +36,7 @@ function readsDialect(line: string): boolean {
   return DIALECT_COMPARISON.test(line) || JSON_LANGUAGE_READ.test(line) || NEGATED_LANGUAGE_READ.test(line);
 }
 
-/** A reader outside the registries: its file, its trimmed line text, and who owns it. */
+/** A reader: its file, its trimmed line text, and who owns it. */
 interface Reader {
   readonly path: string;
   readonly text: string;
@@ -52,31 +48,9 @@ interface Reader {
  */
 const ALLOWED: readonly Reader[] = [
   {
-    path: "src/app/api/db/profile/route.ts",
-    text: 'const dialect = capabilities.queryDialect === undefined ? "" : ` in the ${capabilities.queryDialect} dialect`;',
-    owner: "the profile route's refusal sentence, which names the declared dialect after offersColumnProfiling refused",
-  },
-  {
-    path: "src/lib/db/providers/document/mongodb/editor-language.ts",
-    text: "context.capabilities?.queryDialect === undefined",
-    owner: "MongoDB's completion source for the shared json language: it registers only where no dialect is declared",
-  },
-  {
-    path: "src/components/TestDataGenerator.tsx",
-    text: 'queryLanguage === "json"',
-    owner:
-      "Generate Test Data: the insertMany arm's field typing, where a dotted name is a document path and the leaf picks the generator (#1468)",
-  },
-  {
     path: "src/components/TestDataGenerator.tsx",
     text: 'if (capabilities?.queryLanguage === "json") {',
-    owner:
-      "Generate Test Data: MongoDB's insertMany, unreachable for a dialect since no dialect kind accepts row writes",
-  },
-  {
-    path: "src/lib/db/types.ts",
-    text: 'return capabilities.queryLanguage === "json" && (dialect === null || dialect.offersColumnProfiling);',
-    owner: "offersColumnProfiling: the language half, a dialect's answer read from the engine's catalog entry's row",
+    owner: "Generate Test Data: a JSON language's document insert, refused, since no SQL writing row writes one",
   },
   {
     path: "src/lib/db/types.ts",
@@ -89,17 +63,6 @@ const ALLOWED: readonly Reader[] = [
     owner: "offersCountQuery: the language half, after the refusal of the engine's catalog entry's row",
   },
   {
-    path: "src/lib/db/types.ts",
-    text: 'return capabilities?.queryLanguage !== "cypher";',
-    owner:
-      "offersSchemaDiagram: every language but Cypher keeps the diagram it had before the gate (Neo4j spec SR20); a new language lands with the diagram, which is the shape this read decides",
-  },
-  {
-    path: "src/lib/editor/tab-language.ts",
-    text: 'if (capabilities?.queryLanguage === "json") return "mongodb";',
-    owner: "resolveTabType: MongoDB's rung, below the registry record's tabType",
-  },
-  {
     path: "src/lib/db/engine-catalog/projection.ts",
     text: "binding.queryDialect === null",
     owner:
@@ -108,7 +71,7 @@ const ALLOWED: readonly Reader[] = [
 ];
 
 /**
- * Lines that test a type-id where a reader might expect a dialect, listed so nobody moves them into the registry
+ * Lines that test a type-id where a reader might expect a dialect, listed so nobody moves them into a dialect reader
  * by mistake: no pattern above matches them, and this file checks that they still exist as written.
  */
 const NOT_DIALECT_READERS: readonly Reader[] = [
@@ -132,15 +95,13 @@ function sourceFiles(root: string, env?: NodeJS.ProcessEnv): string[] {
     .sort();
 }
 
-/** Every matching line outside the registries, as `path`, 1-based `line` and trimmed `text`. */
+/** Every matching line, as `path`, 1-based `line` and trimmed `text`. */
 function dialectReaders(root: string, env?: NodeJS.ProcessEnv): { path: string; line: number; text: string }[] {
-  return sourceFiles(root, env)
-    .filter((path) => !REGISTRIES.has(path))
-    .flatMap((path) =>
-      readFileSync(join(root, path), "utf8")
-        .split("\n")
-        .flatMap((line, index) => (readsDialect(line) ? [{ path, line: index + 1, text: line.trim() }] : [])),
-    );
+  return sourceFiles(root, env).flatMap((path) =>
+    readFileSync(join(root, path), "utf8")
+      .split("\n")
+      .flatMap((line, index) => (readsDialect(line) ? [{ path, line: index + 1, text: line.trim() }] : [])),
+  );
 }
 
 /** What differs from the closed list: each unlisted reader by location, and each listed one that is gone. */
@@ -184,7 +145,6 @@ function inPlantedRepository<T>(
     execFileSync("git", ["init", "-q", "--initial-branch=main"], { cwd: root, encoding: "utf8", env });
     const files: Record<string, string> = {};
     for (const { path } of ALLOWED) files[path] = readFileSync(join(ROOT, path), "utf8");
-    for (const path of REGISTRIES) files[path] = readFileSync(join(ROOT, path), "utf8");
     for (const [path, text] of Object.entries({ ...files, ...planted })) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), text);
@@ -195,7 +155,7 @@ function inPlantedRepository<T>(
   }
 }
 
-describe("readers of a query dialect outside the registries", () => {
+describe("readers of a query dialect", () => {
   test("are exactly the closed list, each with its owner", () => {
     expect(allowlistFindings(ROOT)).toEqual([]);
   });
@@ -233,32 +193,25 @@ describe("planted readers fail by name", () => {
   });
 
   test("a JSON-language read planted beside a listed one is reported, and the listed one is not", () => {
-    const listed = readFileSync(join(ROOT, "src/lib/editor/tab-language.ts"), "utf8");
+    const listed = readFileSync(join(ROOT, "src/components/TestDataGenerator.tsx"), "utf8");
     const plant = '  if (capabilities?.queryLanguage === "json") return "sql";';
     const planted = `${listed}\nexport function planted(capabilities?: { queryLanguage?: string }) {\n${plant}\n}\n`;
-    const findings = inPlantedRepository({ "src/lib/editor/tab-language.ts": planted }, allowlistFindings);
+    const findings = inPlantedRepository({ "src/components/TestDataGenerator.tsx": planted }, allowlistFindings);
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatch(
-      /^unlisted src\/lib\/editor\/tab-language\.ts:\d+ if \(capabilities\?\.queryLanguage === "json"\) return "sql";$/,
+      /^unlisted src\/components\/TestDataGenerator\.tsx:\d+ if \(capabilities\?\.queryLanguage === "json"\) return "sql";$/,
     );
   });
 
-  test("a comparison inside a registry is the registry's own, and a test file is out of scope", () => {
+  test("a test file is out of scope", () => {
     const plant = 'export const x = (c: { queryDialect?: string }) => c.queryDialect !== "acmekv";\n';
-    const registry = readFileSync(join(ROOT, "src/lib/db/query-dialects.ts"), "utf8");
-    expect(
-      inPlantedRepository(
-        { "src/lib/db/query-dialects.ts": `${registry}${plant}`, "tests/unit/planted.test.ts": plant },
-        allowlistFindings,
-      ),
-    ).toEqual([]);
+    expect(inPlantedRepository({ "tests/unit/planted.test.ts": plant }, allowlistFindings)).toEqual([]);
   });
 
   test("a listed reader that is removed is reported as absent", () => {
     const findings = inPlantedRepository({ "src/components/TestDataGenerator.tsx": "export {};\n" }, allowlistFindings);
     expect(findings).toEqual([
-      'listed but absent src/components/TestDataGenerator.tsx: queryLanguage === "json" (Generate Test Data: the insertMany arm\'s field typing, where a dotted name is a document path and the leaf picks the generator (#1468))',
-      'listed but absent src/components/TestDataGenerator.tsx: if (capabilities?.queryLanguage === "json") { (Generate Test Data: MongoDB\'s insertMany, unreachable for a dialect since no dialect kind accepts row writes)',
+      'listed but absent src/components/TestDataGenerator.tsx: if (capabilities?.queryLanguage === "json") { (Generate Test Data: a JSON language\'s document insert, refused, since no SQL writing row writes one)',
     ]);
   });
 });

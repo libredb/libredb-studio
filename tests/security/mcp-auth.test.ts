@@ -8,13 +8,13 @@
  * explicit Host and HOSTNAME is fixed, as csrf-origin.test.ts builds requests.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, beforeAll } from "bun:test";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SignJWT } from "jose";
 import { NextRequest } from "next/server";
 import * as route from "@/app/api/mcp/route";
-import { AGENT_DRIVE_HEADER, AGENT_DRIVE_PATH, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { signJWT } from "@/lib/auth";
 import { logger } from "@/lib/logger";
@@ -34,23 +34,24 @@ import { mcpRequest, permissionDeniedLines } from "./helpers/mcp-requests";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import {
-  builtLegacyStandIn,
-  FakeLegacyProvider,
-  fakeLegacyModule,
-  LEGACY_STAND_IN,
-  resetFakeLegacy,
-} from "../helpers/fake-legacy-provider";
+  openedPackageStandIn,
+  FakePackageProvider,
+  fakePackageCatalog,
+  PACKAGE_STAND_IN,
+  resetFakePackage,
+} from "../helpers/fake-package-provider";
 
-mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+beforeAll(async () => installServerCatalog(await fakePackageCatalog()));
+afterAll(forgetServerCatalog);
 
 /** The fake's read answers one row; a case that reads rows reads these. */
 beforeEach(() => {
-  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+  FakePackageProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
 });
-afterEach(resetFakeLegacy);
+afterEach(resetFakePackage);
 
 test("the provider the factory built is the fake", async () => {
-  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  expect(await openedPackageStandIn()).toBeInstanceOf(FakePackageProvider);
 });
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -87,7 +88,7 @@ const expectChallenge = async (response: Response, description: string) => {
   expect(await response.json()).toEqual({ error: "invalid_token", error_description: description });
 };
 
-describe("through proxy(), a request to /api/mcp", () => {
+describe("control 0.3: through proxy(), a request to /api/mcp", () => {
   test("without Authorization gets 401, the challenge, a JSON body and no Location", async () => {
     await expectChallenge(await proxy(mcpRequest("POST")), "Missing Authorization header");
   });
@@ -123,11 +124,6 @@ describe("through proxy(), a request to /api/mcp", () => {
       await proxy(mcpRequest("POST", { authorization: `Bearer ${session}` })),
       "The MCP token is invalid, expired or revoked",
     );
-  });
-
-  test("with a drive token sent as the bearer gets 401", async () => {
-    const drive = await mintAgentDriveToken("arun_0123456789abcdef");
-    expect((await proxy(mcpRequest("POST", { authorization: `Bearer ${drive}` }))).status).toBe(401);
   });
 
   test("ignores a token in the query string", async () => {
@@ -187,14 +183,6 @@ describe("through proxy(), the rest of the application", () => {
     }
   });
 
-  test("does not open the drive path for an MCP token", async () => {
-    const request = new NextRequest(`http://localhost:3000${AGENT_DRIVE_PATH}`, {
-      headers: { host: "localhost:3000" },
-    });
-    request.headers.set(AGENT_DRIVE_HEADER, await mintTestToken());
-    expect((await proxy(request)).status).toBe(401);
-  });
-
   test("refuses a cross-origin POST to the minting endpoint with checkOrigin's 403", async () => {
     const cookie = await signJWT({ username: "alice", role: "admin" });
     const request = new NextRequest("http://localhost:3000/api/mcp/token", {
@@ -212,7 +200,7 @@ describe("through proxy(), the rest of the application", () => {
   });
 });
 
-describe("through proxy(), a refusal on /api/mcp is audited", () => {
+describe("control 1.4: through proxy(), a refusal on /api/mcp is audited", () => {
   test("a forged bearer writes one line: anonymous, mcp_token_invalid, POST /api/mcp", async () => {
     const spy = spyOn(console, "log").mockImplementation(() => {});
     try {
@@ -323,14 +311,16 @@ function runQueryRequest(headers: Record<string, string> = {}): NextRequest {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" } },
+        // LibreDB's statement tool, which its package declares: the package stand-in's engine, served with the fake
+        // package session.
+        params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get users:1" } },
       },
       { headers },
     ),
   );
 }
 
-describe("at the route, called directly so the proxy is bypassed", () => {
+describe("control 0.3, 1.4: at the route, called directly so the proxy is bypassed", () => {
   test("a missing or a forged bearer gets a 401 byte-identical to the proxy's", async () => {
     const cases: Record<string, string>[] = [{}, { authorization: "Bearer forged-token-written-in-words" }];
     for (const headers of cases) {
@@ -407,7 +397,7 @@ describe("a DELETE with a valid bearer and a JSON content type", () => {
   });
 });
 
-describe("at the route, the kill switch is read after identity", () => {
+describe("control 0.3: at the route, the kill switch is read after identity", () => {
   const methods = ["POST", "GET", "DELETE"] as const;
 
   async function call(method: (typeof methods)[number], token: string): Promise<Response> {
@@ -543,11 +533,11 @@ describe("at the route, the kill switch is read after identity", () => {
   );
 });
 
-describe("no identity, no work", () => {
+describe("control 0.3: no identity, no work", () => {
   const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-auth-"));
 
   beforeEach(() => {
-    writeSeedFile(dir, [{ id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" }]);
+    writeSeedFile(dir, [{ id: "shop", type: PACKAGE_STAND_IN.type, database: "shop" }]);
   });
 
   afterEach(async () => {
@@ -565,7 +555,7 @@ describe("no identity, no work", () => {
     restoreChannel();
     restoreChannel = useMcpChannel({ enabled });
     const cookie = await signJWT({ username: "alice", role: "admin" });
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       const refused: Record<string, string>[] = [
         {},
@@ -583,7 +573,7 @@ describe("no identity, no work", () => {
   });
 
   test("the control: with MCP on, a valid token constructs one, so the count above can fail", async () => {
-    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
+    const connects = countMethod(FakePackageProvider.prototype, "connect");
     try {
       await readJsonRpc(await route.POST(runQueryRequest({ authorization: `Bearer ${await mintTestToken()}` })));
       expect(connects.calls).toBe(1);
@@ -610,7 +600,7 @@ describe("phase 1 serves no protected resource metadata", () => {
   });
 });
 
-describe("MCP store outage and token refusal (#1942)", () => {
+describe("control 1.4: MCP store outage and token refusal (#1942)", () => {
   test("answers 503 with ACCOUNT_STORE_UNAVAILABLE on store outage, and writes no denial audit", async () => {
     const token = await mintTestToken();
     const ownerCheck = spyOn(accountCheck, "mcpTokenOwnerAllowed").mockResolvedValue("store_unavailable");

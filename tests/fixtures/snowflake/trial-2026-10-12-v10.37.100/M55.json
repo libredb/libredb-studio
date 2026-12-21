@@ -1,8 +1,0 @@
-{
-  "item": "M55",
-  "step": 5,
-  "asks": "What does the status GET of a handle whose result has expired answer? The operator reruns the GET of an old handle.",
-  "rowsSummarised": "Every answer's rows are summarised: each answer that carried rows keeps its other fields and records `rows` with the byte length on the wire and decoded, the row count, and the first and the last row.",
-  "operator": "pending: the operator's answer is added to this file by hand",
-  "exchanges": []
-}

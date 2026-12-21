@@ -20,7 +20,7 @@ import { PanelUnavailable } from "../PanelUnavailable";
 interface StorageTabProps {
   /**
    * The panels the connection's engine offers, its served catalog entry's `client.monitoring`. Five figures on this tab
-   * come off the table statistics, so where the engine does not offer them (Kafka and Redis offer storage and no table
+   * come off the table statistics, so where the engine does not offer them (an engine may offer storage and no table
    * statistics) none of them is drawn. Required, so no caller can draw every panel by leaving it out.
    */
   offer: MonitoringPanelOffer;
@@ -64,9 +64,9 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
   // Calculate totals
   //
   // Same shape as the index total below, for the same reason: a provider may report a table
-  // it has no byte figure for. SQLite is the case - per-object page counts live in the
-  // `dbstat` virtual table, compiled into node:sqlite and out of bun:sqlite ("no such table:
-  // dbstat", measured 2026-08-24 on Bun 1.3.14 / SQLite 3.53.0) - and until this it filled
+  // it has no byte figure for. One embedded engine is the case - its per-object page counts
+  // live in a virtual table its runtime build may leave out (measured 2026-08-24) - and until
+  // this it filled
   // the field with `rowCount * 100`, which this line summed into the figure drawn beside the
   // measured database size. A partial sum would read as a measurement just as badly, so the
   // total is shown only when every table carries a figure; `every()` keeps a genuine
@@ -74,13 +74,11 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
   const totalTableSize = tables.reduce((sum, t) => sum + (t.tableSizeBytes ?? 0), 0);
   const tableSizeKnown = !statsRefused && tables.every((t) => t.tableSizeBytes !== undefined);
   // The index total comes from the per-TABLE figure, not from summing the per-index rows.
-  // InnoDB has no separate primary-key index: the clustered index IS the table, so
-  // `mysql.innodb_index_stats` reports the PRIMARY row's size as the row data, and summing every
-  // index row counts that data twice. Measured against MySQL 26.7.0 on a 144 KB database: the
-  // per-index sum reads 147,456 B (= 49,152 data + 98,304 indexes), which drew "Indexes" as 100%
-  // of the database and left the remainder at "-49152 B". Each provider's per-table
-  // `indexSizeBytes` is what its own engine calls index bytes (MySQL `INDEX_LENGTH`, Postgres
-  // `pg_indexes_size`), so it agrees with the DB size it is subtracted from.
+  // An engine whose clustered index IS the table reports the primary index's size as the row
+  // data, and summing every index row counts that data twice. Measured on one shipped engine:
+  // the per-index sum drew "Indexes" as 100% of the database and left the remainder negative.
+  // Each provider's per-table `indexSizeBytes` is what its own engine calls index bytes, so it
+  // agrees with the DB size it is subtracted from.
   //
   // A provider may report a table without one, so a partial sum would read as a measurement:
   // the total is shown only when every table carries a figure - `every()` also keeps a genuine
@@ -90,14 +88,13 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
   const walStorage = storage.find((s) => s.name === "WAL");
 
   // Calculate storage breakdown. Absence and zero are different inputs: a provider that
-  // OMITS `databaseSizeBytes` is saying no byte figure is knowable - Apache Cassandra's
-  // `system_views.disk_usage` publishes whole mebibytes, measured as "1 MiB" for a
-  // 19,476-byte table (#424) - so there is no total to divide by and no breakdown to
+  // OMITS `databaseSizeBytes` is saying no byte figure is knowable - an engine that
+  // publishes its disk usage in whole mebibytes only is the case (#424) - so there is no total to divide by and no breakdown to
   // draw, and this tab says so instead of formatting a "0 B" the engine never reported.
   // A real 0 is a third input and keeps the arithmetic below unchanged - but no provider in
-  // this tree is known to send a measured one. Trino omits the key as of this round, and
-  // Druid's 0 comes out of its local `asNumber`, which returns 0 for an absent row (backlog
-  // D44). The distinction is honoured because the field is optional precisely so the absence
+  // this tree is known to send a measured one. One engine omits the key as of this round,
+  // and another's 0 comes out of its local `asNumber`, which returns 0 for an absent row
+  // (backlog D44). The distinction is honoured because the field is optional precisely so the absence
   // can be said, not because a named engine exercises the zero.
   const sizeKnown = overview?.databaseSizeBytes !== undefined;
   const totalSize = overview?.databaseSizeBytes ?? 0;
@@ -249,10 +246,10 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
                       {/*
                       Engine-neutral on purpose. This row is arithmetic - the database bytes the
                       per-table data and index figures do not account for - and what fills it
-                      differs per engine: TOAST and the free space map on PostgreSQL, the schema,
-                      the freelist and page overhead on SQLite and libSQL, which have neither.
-                      Labelled "Other (TOAST, FSM)" it read "4.00 KB" of PostgreSQL structures
-                      against a real 64 KB libSQL database (#515) - the number was right and the
+                      differs per engine: out-of-line storage and a free space map on one, the schema,
+                      the freelist and page overhead on embedded engines, which have neither.
+                      Labelled "Other (TOAST, FSM)" it read "4.00 KB" of one engine's structures
+                      against a real 64 KB embedded database (#515) - the number was right and the
                       words were another engine's. The label now names the arithmetic. Varying the
                       wording per engine would have to come from `ProviderLabels`, the way the
                       slow-query empty state does, and this tab is passed no labels.
@@ -272,8 +269,8 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
                 </div>
               </div>
             ) : (
-              // The engine answered and published no byte figure - Apache Cassandra is the case
-              // (#424) - which is a different fact from the refusal above and gets this tab's own
+              // The engine answered and published no byte figure - an engine that counts
+              // only whole mebibytes is the case (#424) - which is a different fact from the refusal above and gets this tab's own
               // copy rather than a sentence there is none of.
               <div className="text-center py-8 text-muted-foreground">
                 <HardDrive strokeWidth={1.5} className="h-8 w-8 mx-auto mb-2 opacity-50" />

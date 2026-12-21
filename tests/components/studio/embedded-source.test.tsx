@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupFramerMotionMock } from "../../helpers/mock-monaco";
+import { publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
 
 setupFramerMotionMock();
 
@@ -25,7 +26,7 @@ setupFramerMotionMock();
 const editorProbe: { change?: (value: string | undefined) => void } = {};
 
 mock.module("@monaco-editor/react", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     default: function MockEditor(props: {
@@ -77,12 +78,12 @@ mock.module("@monaco-editor/react", () => {
  */
 let capturedSourceViewProps: Record<string, unknown> = {};
 mock.module("@/components/object-source", () => {
-  /* eslint-disable @typescript-eslint/no-require-imports */
+  /* oxlint-disable typescript/no-require-imports */
   const React = require("react");
   const { ObjectSourceView } = require("@/components/object-source/ObjectSourceView");
   const applier = require("@/components/object-source/source-applier");
   const reader = require("@/components/object-source/source-reader");
-  /* eslint-enable @typescript-eslint/no-require-imports */
+  /* oxlint-enable typescript/no-require-imports */
   return {
     ...applier,
     ...reader,
@@ -98,7 +99,7 @@ mock.module("@/components/object-source", () => {
 // between the published prop and the source viewer's own read is the real code: the adapter,
 // the sidebar, the tree, the row menu, the tab manager, the tab bar and the viewer.
 mock.module("@/components/QueryEditor", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   // The value is surfaced because the tab's statement is otherwise invisible: the source pane
   // deliberately never displays it, so this is the only place a test can see what a Source tab
@@ -121,13 +122,13 @@ mock.module("@/components/QueryEditor", () => {
  */
 let capturedBottomPanelProps: Record<string, unknown> = {};
 mock.module("@/components/studio/index", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
-  /* eslint-disable @typescript-eslint/no-require-imports */
+  /* oxlint-disable typescript/no-require-imports */
   const { StudioTabBar } = require("@/components/studio/StudioTabBar");
   const { QueryToolbar } = require("@/components/studio/QueryToolbar");
   const { BottomPanel } = require("@/components/studio/BottomPanel");
-  /* eslint-enable @typescript-eslint/no-require-imports */
+  /* oxlint-enable typescript/no-require-imports */
   return {
     StudioTabBar,
     QueryToolbar,
@@ -139,7 +140,7 @@ mock.module("@/components/studio/index", () => {
 });
 
 mock.module("@/components/ui/resizable", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
     ResizablePanelGroup: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),
@@ -148,7 +149,13 @@ mock.module("@/components/ui/resizable", () => {
   };
 });
 
-import { StudioWorkspace } from "@/workspace/StudioWorkspace";
+// The library's build carries the packages the distribution lists, PostgreSQL's among them (the type of this file's
+// connections), so `LIBRARY_CATALOG` serves their engines; StudioWorkspace is imported after the mock and dynamically,
+// for the reason embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { StudioWorkspace } = await import("@/workspace/StudioWorkspace");
 import type { StudioWorkspaceHandle, WorkspaceObjectReader } from "@/workspace/types";
 import type {
   ObjectEditBuild,
@@ -353,7 +360,7 @@ afterEach(() => {
 /**
  * The embedded shell's half of the object source seam (#789 Phase 2).
  *
- * CLAUDE.md's rule is the reason this file exists beside `source-tab.test.tsx`: the two shells
+ * AGENTS.md's rule is the reason this file exists beside `source-tab.test.tsx`: the two shells
  * render different chrome, so a UI change verified in one is not verified in the other. This
  * one ships NO API routes, so the seam is a host callback and `globalThis.fetch` is replaced in
  * every test to prove no route is asked.
@@ -546,6 +553,21 @@ describe("the embedded workspace reads an object's source through the host", () 
     expect(screen.queryByTestId("query-editor")).toBeNull();
     // Absent, not disabled: there is nothing on a definition to run.
     expect(screen.queryByRole("button", { name: "RUN" })).toBeNull();
+  });
+
+  test("a migration opened from Schema Diff adds one active query tab and runs nothing (#3592)", async () => {
+    const executed: string[] = [];
+    render(workspace({ reader: { ...treeReader(), readObjectSource: async () => readableDocument }, executed }));
+    await openTree();
+    await viewSource();
+    await waitFor(() => expect(screen.getByTestId("source-editor")).toBeTruthy());
+    act(() => (capturedBottomPanelProps.onOpenMigrationInEditor as (sql: string) => void)("DROP TABLE app.orders;"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("query-editor").getAttribute("data-value")).toBe("DROP TABLE app.orders;"),
+    );
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(executed).toEqual([]);
   });
 
   test("the bottom panel's query loaders write into a query tab and never into a Source tab", async () => {
@@ -2089,6 +2111,26 @@ describe("the embedded shell refuses a tab-opening gesture while a host apply is
 
     await waitFor(() => expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)", "orders"]));
     await waitFor(() => expect(executed).toEqual(["SELECT * FROM app.orders;"]));
+  });
+
+  test("opening a migration from Schema Diff is refused too, and opens once the apply has answered", async () => {
+    await confirmAndHold();
+    const openMigration = () =>
+      act(() => (capturedBottomPanelProps.onOpenMigrationInEditor as (sql: string) => void)("DROP TABLE app.orders;"));
+
+    openMigration();
+
+    expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)"]);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+    expect(screen.getByTestId("workspace-apply-refusal").textContent).toContain(
+      "Opening a tab would close this dialog before the apply reports",
+    );
+
+    await release(CONFLICT);
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-conflict")).toBeTruthy());
+
+    openMigration();
+    await waitFor(() => expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)", "Query 3"]));
   });
 
   test("a SECOND routine's row opens no Source tab while the apply is in flight", async () => {

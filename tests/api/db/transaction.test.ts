@@ -1,10 +1,13 @@
 import { describe, test, expect, mock, beforeAll, afterAll, beforeEach, afterEach, spyOn, jest } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { craftedCatalog } from "../../helpers/package-catalog";
+import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
+import { MockProviderSlot, packageEntryOf } from "../../helpers/mock-provider-session";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { API_CODES } from "@/lib/governance/contract";
@@ -13,23 +16,13 @@ import { transactionGone } from "@/hooks/use-transaction-control";
 import {
   QueryError,
   DatabaseError,
-  DatabaseConfigError,
   ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
   TransactionLostError,
   QueryCancelledError,
   NO_ACTIVE_TRANSACTION,
   NO_TRANSACTION_OPENED,
   ProviderTextWithheldError,
 } from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { markNotSent, waitedSeconds } from "@/lib/db/errors";
 import { EXECUTE_SLACK_MS, queryTimeoutError } from "@/lib/api/editor-query";
 import type { ExecuteRequest } from "@libredb/provider-sdk/calls";
@@ -37,7 +30,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { BeginTransactionOptions, BeginTransactionResult, DatabaseProvider } from "@/lib/db/types";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { CONFIRMATION_FIELD_MESSAGE } from "@/lib/api/run-confirmation";
 import {
@@ -45,9 +38,22 @@ import {
   mintRunConfirmation,
   runConfirmationIssuerForSession,
 } from "@/lib/api/run-confirmation-token";
+import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 
 // ─── Create mock provider with transaction methods ──────────────────────────
 const baseMockProvider = createMockProvider();
+
+// PostgreSQL, the connection type the cases here name, is served by its committed provider package (#3177), its
+// implementation the provider double's (`MockProviderSlot` in tests/helpers/mock-provider-session.ts): the record,
+// grants, paging and statement grammar are the package's own, and each session the double the editor's open is handed.
+// The cases ran a legacy double through the legacy bridge before LibreDB, the last legacy engine, moved into its
+// provider package (#3182); the bridge goes with the legacy machinery in M18a (backlog PP398). A case that installs a
+// catalog of its own installs the file's again after.
+const slot = new MockProviderSlot(baseMockProvider);
+const fileCatalogValue = await servingCommittedPackageOver("provider-postgres", slot.impl as never);
+const fileCatalog = () => fileCatalogValue;
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const mockTxProvider = {
   ...baseMockProvider,
@@ -70,7 +76,7 @@ const mockNonTxProvider = createMockProvider();
 const mockGetOrCreateProvider = mock<(...args: unknown[]) => Promise<never>>(async () => mockTxProvider as never);
 
 /** A session as `getSession` answers it; under governance it carries the identity provider subject too. */
-type MockSession = { role: string; username: string; idpSubject?: string };
+type MockSession = { role: string; username: string; idpSubject?: string; idpIssuer?: string };
 
 const mockGetSession = mock(async (): Promise<MockSession | null> => ({ role: "admin", username: "admin" }));
 
@@ -114,30 +120,6 @@ mock.module("@/lib/seed/resolve-connection", () => {
   };
 });
 
-// ─── Mock dependencies BEFORE importing route ───────────────────────────────
-mock.module("@/lib/db", () => ({
-  getOrCreateProvider: mockGetOrCreateProvider,
-  // The maintenance openings read a legacy provider's declarations through the barrel; no request here opens one.
-  readProviderDeclarations: () => Promise.reject(new Error("no request of this suite reads a provider's declarations")),
-  createDatabaseProvider: mock(async () => mockTxProvider),
-  removeProvider: mock(async () => {}),
-  clearProviderCache: mock(async () => {}),
-  getProviderCacheStats: mock(() => ({ size: 0, connections: [] })),
-  QueryError,
-  DatabaseError,
-  DatabaseConfigError,
-  ConnectionError,
-  TimeoutError,
-  AuthenticationError,
-  PoolExhaustedError,
-  isDatabaseError,
-  isConnectionError,
-  isQueryError,
-  isTimeoutError,
-  isAuthenticationError,
-  mapDatabaseError,
-}));
-
 // ─── The factory's writable cache as the route reads it under governance (docs/GOVERNANCE.md#per-user-providers) ───
 //
 // `editorCacheKey` frames what the factory's key frames for these tests: the connection, the credential it opens with,
@@ -149,15 +131,21 @@ const mockEditorCacheKey = mock(async (connection: { id: string; user?: string }
 );
 const mockFindCachedEditorEntry = mock<(connectionId: string, frame: string) => unknown>(() => null);
 
+const realFactory = { ...(await import("@/lib/db/factory")) };
+/** The editor cache's entry of a session over `provider`, opened for `connection` as the record `engine`. */
+const entryOf = (provider: unknown, connection: unknown, engine: unknown) =>
+  packageEntryOf(slot, provider as DatabaseProvider, connection as never, engine as never);
 mock.module("@/lib/db/factory", () => ({
+  // tests/helpers/mock-provider-session.ts opens each session through the factory's one open function.
+  openEngineOnce: realFactory.openEngineOnce,
   editorCacheKey: mockEditorCacheKey,
   findCachedEditorEntry: mockFindCachedEditorEntry,
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route runs no kill.
   getOrCreateMetadataProvider: mock(async () => {
     throw new Error("getOrCreateMetadataProvider is not read by this route");
   }),
-  getOrCreateEditorSession: mock(async (connection: unknown, _engine: unknown, execution: unknown, wait: unknown) =>
-    editorEntryOf((await mockGetOrCreateProvider(connection, {}, execution, wait)) as DatabaseProvider),
+  getOrCreateEditorSession: mock(async (connection: unknown, engine: unknown, execution: unknown, wait: unknown) =>
+    entryOf(await mockGetOrCreateProvider(connection, {}, execution, wait), connection, engine),
   ),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no object tree.
   getOrCreateMetadataSession: mock(async () => {
@@ -314,7 +302,8 @@ describe("POST /api/db/transaction", () => {
       });
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: validConnection, action: "query", sql: "SELECT * FROM users" },
+        // A page of 50, as the cases count it, in PostgreSQL's paging clause one row past it.
+        body: { connection: validConnection, action: "query", sql: "SELECT * FROM users", options: { limit: 50 } },
       });
       const res = await POST(req as never);
       const data = await parseResponseJSON<{ pagination: unknown }>(res);
@@ -365,9 +354,10 @@ describe("POST /api/db/transaction", () => {
     expect(data.error).toContain("Authentication required");
   });
 
-  test("without governance a transaction records no query event and arms no timer", async () => {
+  test("without governance a transaction records no query event and leaves no timer armed once its actions answered", async () => {
     recordedEvents.length = 0;
     const timers = spyOn(globalThis, "setTimeout");
+    const clears = spyOn(globalThis, "clearTimeout");
     try {
       for (const body of [
         { action: "begin" },
@@ -386,9 +376,12 @@ describe("POST /api/db/transaction", () => {
         expect(res.status).toBe(200);
       }
       expect(recordedEvents).toEqual([]);
-      expect(timers).not.toHaveBeenCalled();
+      // Each call's deadline is a timer released once the call settled (#3531); no other timer is armed.
+      const cleared = new Set<unknown>(clears.mock.calls.map(([timer]) => timer));
+      expect(timers.mock.results.filter(({ value }) => !cleared.has(value))).toEqual([]);
     } finally {
       timers.mockRestore();
+      clears.mockRestore();
     }
   });
 
@@ -485,12 +478,21 @@ describe("POST /api/db/transaction", () => {
     });
     const req = createMockRequest("/api/db/transaction", {
       method: "POST",
-      // A T-SQL batch is one request, so the two sets come back from one call. Under a dialect
-      // that runs one statement per call the route sends them one by one instead (#1390).
-      body: { connection: { ...validConnection, type: "mssql" }, action: "query", sql: "SELECT 1 AS a; SELECT 2 AS b" },
+      // A batch is one request, so the two sets come back from one call. Under a dialect that runs one statement per
+      // call the route sends them one by one instead (#1390). PostgreSQL's record is read with its statement grammar
+      // planted to run in batches, as no engine Studio serves states a batch script but SQL Server's package.
+      body: {
+        connection: validConnection,
+        action: "query",
+        sql: "SELECT 1 AS a; SELECT 2 AS b",
+      },
     });
 
-    const data = await parseResponseJSON<Record<string, unknown>>(await POST(req as never));
+    const data = await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({}, { postgres: batchScriptGrammar() }, fileCatalog()),
+      async () => parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
+    );
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
 
     expect(data.rows).toEqual([{ a: 1 }]);
@@ -503,7 +505,7 @@ describe("POST /api/db/transaction", () => {
    * the start of the second. The route runs them in order on the transaction's connection and
    * answers in the multi-statement shape `/api/db/multi-query` uses.
    */
-  describe("provider text that holds the connection's credential", () => {
+  describe("control 3.43: provider text that holds the connection's credential", () => {
     const password = crypto.randomUUID();
     const send = (body: Record<string, unknown>) =>
       POST(
@@ -586,11 +588,9 @@ describe("POST /api/db/transaction", () => {
       statements: { index: number; sql: string; status: string; error?: string }[];
     };
     const run = async (sql: string) => {
-      // The stand-in carries its connection's engine; the suite's beforeEach hands every later test the shared one.
-      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "mysql" }) as never);
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "mysql" }, action: "query", sql },
+        body: { connection: validConnection, action: "query", sql },
       });
       const res = await POST(req as never);
       return { res, data: await parseResponseJSON<ScriptAnswer>(res) };
@@ -653,6 +653,59 @@ describe("POST /api/db/transaction", () => {
       expect(data.rowCount).toBe(0);
     });
 
+    test("a statement alone and a script's main result carry the texts of their documents, and no statement's entry carries any", async () => {
+      const textOf = (n: string) => [{ row: 0, column: 0, text: `{"n": ${n}}` }];
+      const answers = (...numbers: string[]) => {
+        for (const n of numbers) {
+          const answer = {
+            rows: [{ doc: { n } }],
+            fields: ["doc"],
+            rowCount: 1,
+            executionTime: 1,
+            jsonTexts: textOf(n),
+          };
+          mockTxProvider.queryInTransaction.mockImplementationOnce(async () => answer as never);
+        }
+      };
+      type Texts = { jsonTexts?: unknown; statements: { jsonTexts?: unknown }[] };
+
+      answers("9007199254740993");
+      const single = (await run("SELECT doc FROM a")).data as unknown as Texts;
+      expect(single.jsonTexts).toEqual(textOf("9007199254740993"));
+
+      answers("9007199254740993", "9007199254740995");
+      const both = (await run("SELECT doc FROM a; SELECT doc FROM b")).data as unknown as Texts;
+      expect(both.jsonTexts).toEqual(textOf("9007199254740995"));
+      expect(both.statements.map((statement) => "jsonTexts" in statement)).toEqual([false, false]);
+
+      answers("9007199254740993");
+      const first = (await run("SELECT doc FROM a; SELECT id FROM b")).data as unknown as Texts;
+      expect("jsonTexts" in first).toBe(false);
+    });
+
+    test("a script's result too large to carry its documents' texts says so, and a result beside it says nothing", async () => {
+      // Two documents whose rows and texts are each 18 MB, over the 32 MiB a result may take.
+      const documents = ["9007199254740993", "9007199254740995"].map((n) => ({ n, s: "x".repeat(9_000_000) }));
+      const updated = { rows: [], fields: [], rowCount: 1, executionTime: 1 };
+      mockTxProvider.queryInTransaction.mockImplementationOnce(async () => updated);
+      mockTxProvider.queryInTransaction.mockImplementationOnce(
+        async () =>
+          ({
+            rows: documents.map((doc) => ({ doc })),
+            fields: ["doc"],
+            rowCount: 2,
+            executionTime: 1,
+            jsonTexts: documents.map(({ n, s }, row) => ({ row, column: 0, text: `{"n": ${n}, "s": "${s}"}` })),
+          }) as never,
+      );
+      const { data } = await run("UPDATE a SET id = 1; SELECT doc FROM a");
+      const said = [{ message: expect.stringContaining("too large to carry the engine's own text") }];
+      expect(data.rows).toHaveLength(2);
+      expect(data).toMatchObject({ warnings: said, statements: [{ status: "success" }, { warnings: said }] });
+      expect(data.statements.map((statement) => "warnings" in statement)).toEqual([false, true]);
+      expect("jsonTexts" in data || data.statements.some((statement) => "jsonTexts" in statement)).toBe(false);
+    });
+
     test("stops at the first failure and names it", async () => {
       mockTxProvider.queryInTransaction.mockImplementationOnce(async () => {
         throw new Error("Duplicate entry '1' for key 'PRIMARY'");
@@ -680,7 +733,8 @@ describe("POST /api/db/transaction", () => {
       const { data } = await run("UPDATE t SET a = 1; SELECT * FROM t WHERE");
 
       expect(data.statements[1].error).toBe(
-        'syntax error at or near "LIMIT" Studio added the clause LIMIT 50 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
+        // Studio's default page of 500, in PostgreSQL's paging clause: a script's last statement asks no probe row.
+        'syntax error at or near "LIMIT" Studio added the clause LIMIT 500 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
       );
     });
 
@@ -691,21 +745,27 @@ describe("POST /api/db/transaction", () => {
       expect(data.multiStatement).toBeUndefined();
       expect(data.pagination).toBeDefined();
       // Sent as the splitter read it, without the comment fragment, as the script route sends it.
+      // Studio's default page of 500 and the row past it, in PostgreSQL's paging clause.
       expect(String((mockTxProvider.queryInTransaction.mock.calls[0] as unknown[])[0])).toBe(
-        "SELECT * FROM t LIMIT 50",
+        "SELECT * FROM t LIMIT 501",
       );
     });
 
-    test("an Oracle block followed by its `/` line is sent without the separator", async () => {
+    test("a procedural block followed by its `/` line is sent without the separator", async () => {
+      // PostgreSQL's record is read with its statement grammar planted to run procedural units between `/` lines.
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "oracle" },
+          connection: validConnection,
           action: "query",
           sql: "BEGIN\n  UPDATE t SET a = 1;\nEND;\n/",
         },
       });
-      const res = await POST(req as never);
+      const res = await withCatalogInPlaceOf(
+        fileCatalog,
+        craftedCatalog({}, { postgres: proceduralScriptGrammar() }, fileCatalog()),
+        () => POST(req as never),
+      );
 
       expect(res.status).toBe(200);
       const sent = String((mockTxProvider.queryInTransaction.mock.calls[0] as unknown[])[0]);
@@ -741,17 +801,18 @@ describe("POST /api/db/transaction", () => {
       expect(seen.map((request) => [request.statement, request.transaction])).toEqual([
         ["UPDATE t SET a = 1", true],
         ["UPDATE t SET a = 2", true],
-        ["SELECT * FROM t", true],
+        // Studio writes the last statement's bound from the record's paging before the call: the legacy provider's own
+        // `prepareQuery` wrote it before LibreDB's move into its provider package (#3182), and goes with the legacy
+        // bridge (backlog PP398).
+        ["SELECT * FROM t LIMIT 500", true],
       ]);
       // The provider's statement members are reached only through those calls, each statement sent with one argument.
       expect(mockTxProvider.queryInTransaction.mock.calls).toEqual([
         ["UPDATE t SET a = 1"],
         ["UPDATE t SET a = 2"],
-        ["SELECT * FROM t LIMIT 50"],
+        ["SELECT * FROM t LIMIT 500"],
       ] as never);
-      expect((mockTxProvider.prepareQuery as ReturnType<typeof mock>).mock.calls.map((call) => call[0])).toEqual([
-        "SELECT * FROM t",
-      ]);
+      expect(mockTxProvider.prepareQuery).not.toHaveBeenCalled();
       expect([data.statementCount, data.executedCount, data.hasError, data.inTransaction]).toEqual([3, 3, false, true]);
       expect(data.rows).toEqual([{ id: 1, name: "Alice" }]);
     });
@@ -761,7 +822,7 @@ describe("POST /api/db/transaction", () => {
         for (const sql of ["UPDATE t SET a = 1; UPDATE t SET a = 2", "UPDATE t SET a = 1"]) {
           const req = createMockRequest("/api/db/transaction", {
             method: "POST",
-            body: { connection: { ...validConnection, type: "mysql", queryTimeout }, action: "query", sql },
+            body: { connection: { ...validConnection, type: "postgres", queryTimeout }, action: "query", sql },
           });
           // oxlint-disable-next-line no-await-in-loop -- one request at a time, each read before the next.
           const res = await POST(req as never);
@@ -780,8 +841,9 @@ describe("POST /api/db/transaction", () => {
 
   test("a lone statement failing at the bound Studio added says so; another failure is left alone (SF-022)", async () => {
     const send = async (message: string) => {
+      // A package states its query failure by kind.
       (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementationOnce(async () => {
-        throw new QueryError(message);
+        throw providerError("query", { message });
       });
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
@@ -790,11 +852,32 @@ describe("POST /api/db/transaction", () => {
       return parseResponseJSON<{ error: string }>(await POST(req as never));
     };
 
-    expect((await send("syntax error line 1 at position 26 unexpected '50'")).error).toBe(
-      "syntax error line 1 at position 26 unexpected '50' Studio added the clause LIMIT 50 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.",
+    expect((await send("syntax error line 1 at position 26 unexpected '501'")).error).toBe(
+      "syntax error line 1 at position 26 unexpected '501' Studio added the clause LIMIT 501 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.",
     );
     expect((await send("relation users does not exist")).error).toBe("relation users does not exist");
   });
+
+  test.each([
+    ["a statement", { sql: "SELECT nocol FROM users" }],
+    ["one with blank lines and a comment around it", { sql: "\n\n  SELECT nocol FROM users; -- note" }],
+    ["one after a comment that ends in a terminator", { sql: "/* note */;\n SELECT nocol FROM users" }],
+    ["one with bound values", { sql: "\n SELECT nocol FROM users WHERE id = $1", params: [1] }],
+  ])(
+    "%s that fails inside the transaction answers the fault's position in the request's own text",
+    async (_what, body) => {
+      (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementationOnce(async (sent: string) => {
+        throw providerError("query", { message: "the engine's words", position: sent.indexOf("nocol") + 1 });
+      });
+      const req = createMockRequest("/api/db/transaction", {
+        method: "POST",
+        body: { connection: validConnection, action: "query", ...body },
+      });
+      const data = await parseResponseJSON<{ error: string; details?: unknown }>(await POST(req as never));
+
+      expect([data.error, data.details]).toEqual(["the engine's words", { position: body.sql.indexOf("nocol") + 1 }]);
+    },
+  );
 
   test("query action with sql returns result with pagination", async () => {
     const req = createMockRequest("/api/db/transaction", {
@@ -843,12 +926,8 @@ describe("POST /api/db/transaction", () => {
   });
 
   test("offers no next page inside a transaction when the limiter left the statement alone", async () => {
-    (mockTxProvider.prepareQuery as ReturnType<typeof mock>).mockImplementation((query: string) => ({
-      query,
-      wasLimited: false,
-      limit: 2,
-      offset: 0,
-    }));
+    // The statement carries its own bound, so Studio writes none: the legacy provider's `prepareQuery` stated that
+    // before LibreDB's move into its provider package (#3182).
     (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementation(async () => ({
       rows: [{ id: 1 }, { id: 2 }],
       fields: ["id"],
@@ -858,7 +937,7 @@ describe("POST /api/db/transaction", () => {
 
     const req = createMockRequest("/api/db/transaction", {
       method: "POST",
-      body: { connection: validConnection, action: "query", sql: "SELECT * FROM users LIMIT 2" },
+      body: { connection: validConnection, action: "query", sql: "SELECT * FROM users LIMIT 2", options: { limit: 2 } },
     });
 
     const data = await parseResponseJSON<{
@@ -872,13 +951,7 @@ describe("POST /api/db/transaction", () => {
   });
 
   test("still offers the next page inside a transaction when the bound is the limiter's", async () => {
-    // The control, paired with the negative above so neither can pass by accident.
-    (mockTxProvider.prepareQuery as ReturnType<typeof mock>).mockImplementation((query: string) => ({
-      query: `${query} LIMIT 2`,
-      wasLimited: true,
-      limit: 2,
-      offset: 0,
-    }));
+    // The control, paired with the negative above so neither can pass by accident: a page of 2 the caller asks for.
     // The statement that runs asks for one row past the page, so a next page is three rows here.
     (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementation(async () => ({
       rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
@@ -889,7 +962,7 @@ describe("POST /api/db/transaction", () => {
 
     const req = createMockRequest("/api/db/transaction", {
       method: "POST",
-      body: { connection: validConnection, action: "query", sql: "SELECT * FROM users" },
+      body: { connection: validConnection, action: "query", sql: "SELECT * FROM users", options: { limit: 2 } },
     });
 
     const data = await parseResponseJSON<{
@@ -925,7 +998,8 @@ describe("POST /api/db/transaction", () => {
 
     expect(res.status).toBe(200);
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledWith(
-      `UPDATE users SET "name" = $1 WHERE "id" = $2 LIMIT 50`,
+      // A write is sent as written: Studio writes PostgreSQL's paging clause on no statement that returns no rows to page.
+      `UPDATE users SET "name" = $1 WHERE "id" = $2`,
       ["\\' WHERE 1=1 -- ", 7],
     );
   });
@@ -1182,6 +1256,30 @@ describe("POST /api/db/transaction", () => {
     expect(mockTxProvider.rollbackTransaction).not.toHaveBeenCalled();
   });
 
+  test("a session that shares the owner's display name under another subject does not own the transaction", async () => {
+    openableProvider();
+    const as = (idpSubject: string, username = "chef") =>
+      mockGetSession.mockImplementation(async () => ({
+        role: "user",
+        username,
+        idpSubject,
+        idpIssuer: "https://idp.example.test",
+      }));
+
+    as("s-1");
+    expect((await call("principal-tx", { action: "begin" })).status).toBe(200);
+
+    as("s-2");
+    const refused = await call("principal-tx", { action: "rollback" });
+    expect(refused.status).toBe(409);
+    expect((await parseResponseJSON<{ code: string }>(refused)).code).toBe("TRANSACTION_NOT_OWNED");
+    expect(mockTxProvider.rollbackTransaction).not.toHaveBeenCalled();
+
+    // The subject keeps it when its display name changes.
+    as("s-1", "chef.renamed");
+    expect((await call("principal-tx", { action: "rollback" })).status).toBe(200);
+  });
+
   test("a second session cannot begin, query or commit on another session's transaction", async () => {
     openableProvider();
 
@@ -1287,7 +1385,7 @@ describe("POST /api/db/transaction", () => {
     asSession("alice");
     await call("d72-abandoned", { action: "begin" });
 
-    // MSSQLProvider and OracleProvider have no TX_TIMEOUT_MS of their own, so the transaction
+    // A package session (SQL Server's, Oracle's) has no TX_TIMEOUT_MS of its own, so the transaction
     // stays open forever. Without the lease the refusal above would never lift for anyone else.
     const realNow = Date.now;
     Date.now = () => realNow() + 6 * 60 * 1000;
@@ -1391,7 +1489,7 @@ describe("POST /api/db/transaction", () => {
 
   // The record of a transaction follows the provider's own state after a failure: it is kept while the provider still
   // holds a transaction, and handed back once it holds none. These titles pin what the route answers today, and the
-  // host core's transaction calls keep each answer (docs/providers/CONTRACT.md, clauses C-57 and C-58).
+  // host core's transaction calls keep each answer.
   describe("what the transaction route answers today, which the host core keeps (E21-K2, E23-K1)", () => {
     interface ErrorBody {
       readonly code: string;
@@ -1514,6 +1612,158 @@ describe("POST /api/db/transaction", () => {
       expect(failed).toEqual({ status: 503, code: "CONNECTION_ERROR", kind: "connection", outcome: "unknown" });
       // The provider still holds the transaction, so the record follows it.
       expect(await heldForAnother("e23-socket-lost")).toEqual({ status: 409, code: "TRANSACTION_NOT_OWNED" });
+    });
+  });
+
+  describe("a statement, COMMIT or ROLLBACK that fails answers whether the transaction is still open", () => {
+    const refusal = 'insert or update on table "child" violates foreign key constraint "child_parent_fkey"';
+    const failing = [
+      ["statement", "query", mockTxProvider.queryInTransaction],
+      ["COMMIT", "commit", mockTxProvider.commitTransaction],
+      ["ROLLBACK", "rollback", mockTxProvider.rollbackTransaction],
+    ] as const;
+
+    /** Opens a transaction on `connectionId` and answers the provider's own end of it, with no call of Studio's. */
+    async function begun(connectionId: string) {
+      const provider = openableProvider();
+      asSession("alice");
+      expect((await call(connectionId, { action: "begin" })).status).toBe(200);
+      return provider;
+    }
+
+    /** What an error answer says of the failure and of the transaction. */
+    async function saidOf(response: Response) {
+      const body = await parseResponseJSON<{ code?: string; error?: string; inTransaction?: boolean | null }>(response);
+      return {
+        status: response.status,
+        code: body.code,
+        error: body.error,
+        inTransaction: body.inTransaction,
+      };
+    }
+
+    for (const [name, action, method] of failing) {
+      const request = { action, ...(action === "query" ? { sql: "COMMIT" } : {}) };
+
+      test(`a ${name} that fails and ends the transaction answers inTransaction false`, async () => {
+        const provider = await begun(`open-after-${action}-ended`);
+        // PostgreSQL ends a transaction whose COMMIT it refuses, as for a deferred constraint.
+        method.mockImplementationOnce(async () => {
+          provider.expire();
+          throw new QueryError(refusal, "postgres");
+        });
+
+        expect(await saidOf(await call(`open-after-${action}-ended`, request))).toEqual({
+          status: 400,
+          code: "QUERY_ERROR",
+          error: refusal,
+          inTransaction: false,
+        });
+      });
+
+      test(`a ${name} that fails and leaves the transaction open answers inTransaction true`, async () => {
+        await begun(`open-after-${action}-open`);
+        method.mockImplementationOnce(async () => {
+          throw new QueryError(refusal, "postgres");
+        });
+
+        expect(await saidOf(await call(`open-after-${action}-open`, request))).toEqual({
+          status: 400,
+          code: "QUERY_ERROR",
+          error: refusal,
+          inTransaction: true,
+        });
+      });
+
+      test(`a ${name} that fails and leaves a state Studio cannot read answers inTransaction null`, async () => {
+        const provider = await begun(`open-after-${action}-unread`);
+        method.mockImplementationOnce(async () => {
+          provider.expire();
+          mockTxProvider.isInTransaction.mockImplementationOnce(() => {
+            throw new DatabaseError("The session state could not be read", "postgres");
+          });
+          throw new QueryError(refusal, "postgres");
+        });
+
+        expect(await saidOf(await call(`open-after-${action}-unread`, request))).toEqual({
+          status: 400,
+          code: "QUERY_ERROR",
+          error: refusal,
+          inTransaction: null,
+        });
+      });
+    }
+
+    test("a COMMIT that ends the transaction with a failure that is no database error answers it on the 500 too", async () => {
+      const provider = await begun("open-after-internal");
+      mockTxProvider.commitTransaction.mockImplementationOnce(async () => {
+        provider.expire();
+        throw new TypeError("Cannot read properties of undefined (reading 'command')");
+      });
+
+      const said = await saidOf(await call("open-after-internal", { action: "commit" }));
+
+      expect([said.status, said.inTransaction]).toEqual([500, false]);
+    });
+
+    test("a COMMIT that ends a transaction whose owner's lease has lapsed answers inTransaction false too", async () => {
+      const provider = await begun("open-after-lapsed");
+      // A session without an idle timer of its own still holds the transaction when the five-minute lease lapses.
+      const realNow = Date.now;
+      Date.now = () => realNow() + 6 * 60 * 1000;
+      try {
+        mockTxProvider.commitTransaction.mockImplementationOnce(async () => {
+          expect(transactionOwner(transactionKey("open-after-lapsed"))).toBeNull();
+          provider.expire();
+          throw new QueryError(refusal, "postgres");
+        });
+
+        expect(await saidOf(await call("open-after-lapsed", { action: "commit" }))).toEqual({
+          status: 400,
+          code: "QUERY_ERROR",
+          error: refusal,
+          inTransaction: false,
+        });
+      } finally {
+        Date.now = realNow;
+      }
+    });
+
+    test("a COMMIT Studio stopped waiting for, and one it never sent, answer inTransaction null", async () => {
+      await begun("open-after-no-answer");
+      const commitAnswered = (record: Awaited<ReturnType<HostCore["transactionCall"]>>) =>
+        withCore(
+          (real) => ({
+            ...real,
+            transactionCall: async (session, request, ctx, ports) =>
+              request.action === "commit" ? record : real.transactionCall(session, request, ctx, ports),
+          }),
+          async () => saidOf(await call("open-after-no-answer", { action: "commit" })),
+        );
+
+      const stopped = await commitAnswered({ kind: "stopped", reason: deadlineReason(), settled: Promise.resolve() });
+      const notSent = await commitAnswered({
+        kind: "refused",
+        called: false,
+        refusals: [{ rule: "call-deadline-passed", pointer: "/deadline" }],
+      });
+
+      for (const said of [stopped, notSent]) {
+        expect([said.status, said.code, said.inTransaction]).toEqual([504, "TIMEOUT_ERROR", null]);
+      }
+    });
+
+    test("a refusal before any statement is sent says nothing of the transaction", async () => {
+      await begun("open-after-refused");
+      mockTxProvider.beginTransaction.mockImplementationOnce(async () => {
+        throw new QueryError("Transaction already active", "postgres");
+      });
+
+      const begin = await saidOf(await call("open-after-refused", { action: "begin" }));
+      const unnamed = await saidOf(await call("open-after-refused", { action: "query" }));
+
+      expect([begin.status, begin.inTransaction]).toEqual([400, undefined]);
+      expect([unnamed.status, unnamed.inTransaction]).toEqual([400, undefined]);
     });
   });
 
@@ -2095,76 +2345,9 @@ describe("POST /api/db/transaction", () => {
 
 // ─── Server-level connections (#1530) ───────────────────────────────────────
 describe("POST /api/db/transaction on a server-level connection (#1530)", () => {
-  /** One database's session: a begin opens its transaction, as a server that opened one does. */
-  function session() {
-    const isInTransaction = mock(() => false);
-    return {
-      ...baseMockProvider,
-      beginTransaction: mock(async () => {
-        isInTransaction.mockImplementation(() => true);
-      }),
-      commitTransaction: mock(async () => {}),
-      rollbackTransaction: mock(async () => {}),
-      isInTransaction,
-      queryInTransaction: mock(async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })),
-    };
-  }
-
-  test("each database holds its own transaction, owned by whoever opened it there", async () => {
-    const sessions = { shop: session(), analytics: session() };
-    mockTxProvider.beginTransaction.mockClear();
-    const defaults = mockTxProvider.getCapabilities();
-    const capabilities = mockTxProvider.getCapabilities as ReturnType<typeof mock>;
-    capabilities.mockImplementation(() => ({ ...defaults, catalogSessions: true }));
-    const server = mockTxProvider as typeof mockTxProvider & { forCatalog?: unknown };
-    server.forCatalog = mock(async (catalog: "shop" | "analytics") => sessions[catalog]);
-    const serverConnection = { ...validConnection, id: "server-1", database: "" };
-    // The provider stands for the server-level connection, which `catalogChoice` reads (M-57).
-    const config = server.config;
-    server.config = serverConnection as typeof server.config;
-    const as = (username: string) => mockGetSession.mockImplementationOnce(async () => ({ role: "admin", username }));
-    const send = (body: Record<string, unknown>) =>
-      POST(
-        createMockRequest("/api/db/transaction", {
-          method: "POST",
-          body: { connection: serverConnection, ...body },
-        }) as never,
-      );
-    try {
-      as("alice");
-      expect((await send({ action: "begin", catalog: "shop" })).status).toBe(200);
-      expect(sessions.shop.beginTransaction).toHaveBeenCalledTimes(1);
-      sessions.shop.isInTransaction.mockImplementation(() => true);
-
-      // Another database is another transaction, so Alice's does not refuse Bob there.
-      as("bob");
-      expect((await send({ action: "begin", catalog: "analytics" })).status).toBe(200);
-      sessions.analytics.isInTransaction.mockImplementation(() => true);
-
-      // And Alice's is still hers.
-      as("bob");
-      const refused = await send({ action: "commit", catalog: "shop" });
-      expect(refused.status).toBe(409);
-      expect(sessions.shop.commitTransaction).not.toHaveBeenCalled();
-
-      as("alice");
-      expect((await send({ action: "query", catalog: "shop", sql: "SELECT 1" })).status).toBe(200);
-      expect(sessions.shop.queryInTransaction).toHaveBeenCalledTimes(1);
-      expect(mockTxProvider.beginTransaction).not.toHaveBeenCalled();
-    } finally {
-      capabilities.mockImplementation(() => defaults);
-      delete server.forCatalog;
-      try {
-        for (const catalog of ["shop", "analytics"]) {
-          as(catalog === "shop" ? "alice" : "bob");
-          // oxlint-disable-next-line no-await-in-loop -- each rollback runs as its own user, one request at a time, as the editor sends them.
-          await send({ action: "rollback", catalog });
-        }
-      } finally {
-        server.config = config;
-      }
-    }
-  });
+  // A catalog session was a legacy provider's declaration, which PostgreSQL's provider made; PostgreSQL moved into
+  // its provider package (#3177), whose record offers none, and no legacy engine left declares one, so the case of a
+  // transaction per database left with it.
 });
 
 // ─── Per-user transactions under governance (docs/GOVERNANCE.md#per-user-providers) ───
@@ -2178,7 +2361,7 @@ describe("POST /api/db/transaction on a server-level connection (#1530)", () => 
 const CREDENTIAL_CHANGED_OUTCOME_UNKNOWN =
   "Your access to this connection changed while your transaction was open, so the transaction cannot continue. A call of yours whose outcome Studio does not know may have ended it before Studio's rollback, so Studio cannot tell whether its changes were committed or rolled back; check the data before you run its work again. Begin a new transaction to continue with your current access.";
 
-describe("POST /api/db/transaction under governance", () => {
+describe("control 0.9, 3.43: POST /api/db/transaction under governance", () => {
   let savedSource: string | undefined;
 
   beforeEach(() => {
@@ -2242,19 +2425,25 @@ describe("POST /api/db/transaction under governance", () => {
    */
   function providerPerKey() {
     const providers = new Map<string, ReturnType<typeof transactionProvider>>();
+    const entries = new Map<string, Awaited<ReturnType<typeof entryOf>>>();
     mockGetOrCreateProvider.mockImplementation(async (...args: unknown[]) => {
       const key = await mockEditorCacheKey(args[0] as { id: string }, args[2] as { owner?: string });
-      if (!providers.has(key)) providers.set(key, transactionProvider());
+      if (!providers.has(key)) {
+        const provider = transactionProvider();
+        providers.set(key, provider);
+        // The cached entry of the key: a session over its provider, opened once, as the factory caches one per key.
+        entries.set(key, await entryOf(provider, args[0], servedEngineRecord("postgres")));
+      }
       return providers.get(key) as never;
     });
-    mockFindCachedEditorEntry.mockImplementation((_connectionId: string, frame: string) => {
-      const provider = providers.get(frame);
-      return provider === undefined ? null : editorEntryOf(provider as unknown as DatabaseProvider);
-    });
+    mockFindCachedEditorEntry.mockImplementation((_connectionId: string, frame: string) => entries.get(frame) ?? null);
     const keyOf = (user: string, owner: string) => JSON.stringify(["seed:orders", user, owner]);
     return {
       of: (user: string, owner: string) => providers.get(keyOf(user, owner)),
-      evict: (user: string, owner: string) => providers.delete(keyOf(user, owner)),
+      evict: (user: string, owner: string) => {
+        entries.delete(keyOf(user, owner));
+        return providers.delete(keyOf(user, owner));
+      },
       /**
        * The owner-scoped removal of the factory (docs/GOVERNANCE.md#per-user-providers): every provider of `owner` on
        * `connectionId` leaves the cache, and an open transaction on it is rolled back, as `teardownProvider` in
@@ -2265,6 +2454,7 @@ describe("POST /api/db/transaction under governance", () => {
           const [id, , keyOwner] = JSON.parse(key) as [string, string | null, string | null];
           if (id !== connectionId || keyOwner !== owner) continue;
           providers.delete(key);
+          entries.delete(key);
           // oxlint-disable-next-line no-await-in-loop -- one provider at a time, as the double has no pool to wait on.
           if (provider.isInTransaction()) await provider.rollbackTransaction();
         }
@@ -2273,7 +2463,8 @@ describe("POST /api/db/transaction under governance", () => {
   }
 
   function as(username: string, idpSubject: string) {
-    mockGetSession.mockImplementation(async () => ({ role: "user", username, idpSubject }));
+    const idpIssuer = "https://idp.example.test";
+    mockGetSession.mockImplementation(async () => ({ role: "user", username, idpSubject, idpIssuer }));
   }
 
   /** `user` is the database user of the credential the caller's grant level resolves, absent for the tests above. */
@@ -2525,8 +2716,9 @@ describe("POST /api/db/transaction under governance", () => {
   // The reload that reads a downgrade does not wait for the owner's next request: once it swaps the new snapshot in, it
   // asks every copy of the factory to tear down the owner's providers of that connection, and the teardown rolls back
   // the open transaction there (src/lib/governance/snapshot.ts, src/lib/db/owner-removal.ts). The factory's own
-  // teardown is pinned in tests/isolated/factory.test.ts; here the route's factory is the double above, registered as
-  // a copy of the factory registers itself.
+  // teardown of an owned provider left tests/isolated/factory.test.ts when PostgreSQL moved into its provider package,
+  // since no legacy engine left keeps a provider per owner (backlog PP398); here the route's factory is the double
+  // above, registered as a copy of the factory registers itself.
 
   test("governance: a downgrade from write to read rolls back the open write transaction", async () => {
     const providers = providerPerKey();
@@ -2830,11 +3022,9 @@ describe("POST /api/db/transaction under governance", () => {
     // A deferred unique constraint fails the COMMIT, which PostgreSQL answers by ending the transaction.
     provider?.commitTransaction.mockImplementationOnce(async () => {
       await provider.rollbackTransaction();
-      throw mapDatabaseError(
-        Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" }),
-        "postgres",
-        "COMMIT",
-      );
+      throw Object.assign(new QueryError("duplicate key value violates unique constraint", "postgres", "COMMIT"), {
+        sqlstate: "23505",
+      });
     });
     expect((await send({ action: "commit" })).status).toBe(400);
 
@@ -3181,7 +3371,7 @@ describe("POST /api/db/transaction under governance", () => {
       const run = send({ action: "query", sql: "SELECT * FROM big" });
       await statement.reached;
       // The provider's own timer ends the transaction while the statement runs, and clears its state at once, as
-      // MSSQLProvider and OracleProvider do.
+      // PostgresProvider's TX_TIMEOUT_MS does.
       await provider.rollbackTransaction();
       // The watch's look: a call is in flight, so it records nothing and looks again.
       jest.advanceTimersByTime(2000);
@@ -3477,8 +3667,9 @@ describe("POST /api/db/transaction under governance", () => {
 
       expect(res.status).toBe(409);
       expect(await parseResponseJSON(res)).toMatchObject({ code: "TRANSACTION_CREDENTIAL_CHANGED", rolledBack: false });
-      expect(errors).toHaveBeenCalledTimes(1);
-      expect(errors.mock.calls[0]?.[1]).toBe(unreadable);
+      // PostgreSQL's transaction is its provider package's (#3177): the failed read is logged with the package's
+      // transaction failure, and the release without a confirmed rollback beside it.
+      expect(errors.mock.calls.map(([, logged]) => logged)).toContain(unreadable);
       expect(ended()).toEqual([["rolled-back", "ROLLBACK", "error"]]);
     } finally {
       errors.mockRestore();
@@ -3682,7 +3873,7 @@ describe("POST /api/db/transaction: a body that is not a JSON object", () => {
 });
 
 // ─── The server's confirmation of a run (FND-5) ─────────────────────────────
-describe("POST /api/db/transaction: the server's confirmation of a run", () => {
+describe("control 3.47: POST /api/db/transaction: the server's confirmation of a run", () => {
   const original = process.env.LIBREDB_RUN_CONFIRMATION;
   const session = { role: "user" as const, username: "alice", iat: 1_700_000_000 };
   let warn: ReturnType<typeof spyOn>;
@@ -3781,6 +3972,27 @@ describe("POST /api/db/transaction: the server's confirmation of a run", () => {
         expect(res.status).toBe(428);
         expect(await parseResponseJSON(res)).toMatchObject({ code: "CONFIRMATION_REQUIRED" });
         nothingRan();
+      },
+    );
+
+    test.each(["advisory", "required"])(
+      "a write that asks as a result is answered 200 with the offer in %s mode, before any provider, and its token runs it once",
+      async (mode) => {
+        process.env.LIBREDB_RUN_CONFIRMATION = mode;
+        const sent = { connection: validConnection, action: "query", sql: "DELETE FROM t" };
+        const res = await run({ ...sent, confirmation: "ask-as-result" });
+        expect(res.status).toBe(200);
+        const body = await parseResponseJSON<{ outcome: string; confirmation: { token: unknown } }>(res);
+        const { token } = body.confirmation;
+        expect(typeof token).toBe("string");
+        expect(body.outcome).toBe("confirmation-required");
+        nothingRan();
+        const confirmed = { ...sent, confirmation: { token } };
+        expect((await run(confirmed)).status).toBe(200);
+        expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
+        const again = await run(confirmed);
+        expect(again.status).toBe(400);
+        expect(await parseResponseJSON(again)).toMatchObject({ code: "CONFIRMATION_INVALID" });
       },
     );
 

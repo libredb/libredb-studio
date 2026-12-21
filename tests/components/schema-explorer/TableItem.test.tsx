@@ -76,27 +76,20 @@ mock.module("@/components/schema-explorer/ColumnList", () => ({
 // ── Imports after mocks ─────────────────────────────────────────────────────
 
 import { TableItem as RenderedTableItem } from "@/components/schema-explorer/TableItem";
-import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import type { DialectOffers } from "@/lib/db/types";
-import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { DIALECT_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 
 /**
- * `TableItem` with the dialect row its engine's catalog entry states, unless a case passes one: Studio's bundled row of
- * the dialect the capabilities name, or none. Every fixture here but the planted dialect engine describes a bundled
- * engine, whose entry states exactly that row, so the renders below read as the shell renders them; the planted one's
- * cases hand it its own row.
+ * `TableItem` with the dialect row its engine's catalog entry states, unless a case passes one: none where the case
+ * passes none, since Studio bundles no dialect row; the planted dialect engine's cases hand it its own row.
  */
 function TableItem(
   props: Omit<React.ComponentProps<typeof RenderedTableItem>, "dialect"> & { dialect?: DialectOffers | null },
 ) {
-  const declared = props.capabilities?.queryDialect;
-  // The planted dialect engine names a dialect no bundled row states, so its lookup reads no row.
-  const bundled: Readonly<Record<string, DialectOffers | undefined>> = QUERY_DIALECTS;
-  const fromCapabilities = declared === undefined ? null : (bundled[declared] ?? null);
-  return <RenderedTableItem {...props} dialect={props.dialect === undefined ? fromCapabilities : props.dialect} />;
+  return <RenderedTableItem {...props} dialect={props.dialect ?? null} />;
 }
 
 // Capability fixtures are partial on purpose: TableItem reads a handful of fields, and
@@ -277,8 +270,8 @@ const db2Caps = caps({
 
 /**
  * Labels are partial for the same reason capabilities are: TableItem reads four
- * of the fifteen. The two defaults spelled out here are `BaseDatabaseProvider`'s
- * own, so a case that overrides one is visibly overriding it (#427).
+ * of the fifteen. The two defaults spelled out here were the deleted base
+ * provider's own, so a case that overrides one is visibly overriding it (#427).
  */
 type Labels = ProviderMetadata["labels"];
 const labelsFor = (partial: Partial<Labels>): Labels =>
@@ -441,13 +434,13 @@ describe("TableItem", () => {
           capabilities={caps({ queryLanguage: "sql" })}
           onGenerateSelect={onGenerateSelect}
           onGenerateCount={onGenerateCount}
-          statementsRefused={SQL_GENERATORS_REFUSED_SENTENCE}
+          statementsRefused={DIALECT_GENERATORS_REFUSED_SENTENCE}
         />,
       );
       const menu = within(getByTestId(surface));
       for (const label of ["Generate Query", "Generate Count Query"]) {
         const item = menu.getByText(label).closest('[role="menuitem"]') as HTMLElement;
-        expect(item.textContent).toBe(`${label}${SQL_GENERATORS_REFUSED_SENTENCE}`);
+        expect(item.textContent).toBe(`${label}${DIALECT_GENERATORS_REFUSED_SENTENCE}`);
         fireEvent.click(item);
       }
       expect(onGenerateSelect).not.toHaveBeenCalled();
@@ -1003,9 +996,8 @@ describe("TableItem", () => {
     });
 
     // The embedded LibreDB provider declares the same flag as Redis, so the gate
-    // reaches it too and its doc had to say so (docs/providers/libredb.md 5.3).
-    // The key-grouping fixture alone would not have caught a regression here: its
-    // labels and its maintenance list are both different (#427).
+    // reaches it too. The key-grouping fixture alone would not have caught a regression here: its labels and its
+    // maintenance list are both different (#427).
     test("hides the same four items for the embedded LibreDB provider (#427)", () => {
       const { getByTestId } = render(
         <TableItem
@@ -1210,8 +1202,8 @@ describe("TableItem", () => {
     const ROW_ACTIONS = ["Profile Table", "Generate Code", "Generate Test Data"] as const;
 
     /**
-     * MongoDB-shaped: a collection takes a document write, the engine declares the generator,
-     * and it declares no grid row edit, since the grid has no `UPDATE ... SET` to emit (#1468).
+     * A document engine's shape: a collection takes a document write, the engine declares the generator, and it
+     * declares no grid row edit, since the grid has no `UPDATE ... SET` to emit (#1468).
      */
     const collectionKind = {
       id: "collection",
@@ -1220,7 +1212,7 @@ describe("TableItem", () => {
       labelPlural: "Collections",
       acceptsRowWrites: true,
     } as const;
-    const mongoCaps = caps({
+    const documentCaps = caps({
       queryLanguage: "json",
       objectKinds: [collectionKind],
       supportsInlineRowEdit: false,
@@ -1265,11 +1257,10 @@ describe("TableItem", () => {
       expect(offered(menuOf(largeTable, sqlCaps))).toContain("Generate Test Data");
     });
 
-    test("a MongoDB collection is offered Generate Test Data although its grid edits no row (#1468)", () => {
-      expect(offered(menuOf(collection, mongoCaps))).toEqual(["Profile Table", "Generate Code", "Generate Test Data"]);
+    test("a collection is offered Generate Test Data although its grid edits no row (#1468)", () => {
+      expect(offered(menuOf(collection, documentCaps))).toEqual(["Generate Code", "Generate Test Data"]);
       // The control: the same declaration with the engine's generator flag switched off.
-      expect(offered(menuOf(collection, { ...mongoCaps, supportsTestDataGeneration: false }))).toEqual([
-        "Profile Table",
+      expect(offered(menuOf(collection, { ...documentCaps, supportsTestDataGeneration: false }))).toEqual([
         "Generate Code",
       ]);
     });
@@ -1355,11 +1346,11 @@ describe("TableItem", () => {
       // that failed to render.
       expect(within(menu).queryByText("Select Top 50")).not.toBeNull();
       expect(within(menu).queryByText("Copy Name")).not.toBeNull();
-      // The control, in the one field under test: the same declaration with the dialect removed is
-      // MongoDB's JSON, which is profiled and generates code. Generate Test Data stays withheld there
-      // too, because the object kind declares no row writes and the engine no generator.
+      // The control, in the one field under test: the same declaration with the dialect removed is JSON with no
+      // dialect, which generates code and is not profiled: the route writes no profile statement in it. Generate Test
+      // Data stays withheld there too, because the object kind declares no row writes and the engine no generator.
       const jsonMenu = menuOf(object, { ...plantedDialectCaps, queryDialect: undefined }, null);
-      expect(offered(jsonMenu)).toEqual(["Profile Table", "Generate Code"]);
+      expect(offered(jsonMenu)).toEqual(["Generate Code"]);
       expect(jsonMenu.querySelectorAll("hr")).toHaveLength(1);
     });
 
@@ -1375,8 +1366,8 @@ describe("TableItem", () => {
       expect(offered(menu)).toEqual([]);
       expect(menu.querySelectorAll("hr")).toHaveLength(0);
       expect(within(menu).queryByText("Copy Name")).not.toBeNull();
-      // The control, in the one field under test: with the dialect and its row removed the declaration is MongoDB's
-      // JSON, which generates code, so that refusal is the row's. Profile stays withheld by the derived grouping, and
+      // The control, in the one field under test: with the dialect and its row removed the declaration is JSON with no
+      // dialect, which generates code, so that refusal is the row's. Profile stays withheld by the derived grouping, and
       // Generate Test Data because no kind of the planted engine takes row writes.
       const jsonMenu = menuOf(group, { ...prefixGroupCaps, queryDialect: undefined }, null);
       expect(offered(jsonMenu)).toEqual(["Generate Code"]);

@@ -10,7 +10,7 @@ setupFramerMotionMock();
 
 // Mock date-fns to avoid complex date computations in tests
 mock.module("date-fns", () => ({
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // oxlint-disable-next-line no-unused-vars
   format: (date: Date, fmt: string) => "Mon",
   subDays: (date: Date, days: number) => new Date(date.getTime() - days * 86400000),
   startOfDay: (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()),
@@ -74,7 +74,7 @@ function auditCalls(fetchMock: ReturnType<typeof mockGlobalFetch>): string[] {
     .filter((url: string) => url.includes("/api/admin/audit"));
 }
 
-describe("AuditTab", () => {
+describe("control 1.4: AuditTab", () => {
   afterEach(() => {
     cleanup();
   });
@@ -464,6 +464,20 @@ describe("AuditTab", () => {
 
     // The type filter select should show "All Types" by default
     expect(queryByText("All Types")).not.toBeNull();
+  });
+
+  test("the type filter asks for storage owner decisions", async () => {
+    const user = userEvent.setup();
+    const asked: string[] = [];
+    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+      asked.push(String(input));
+      return new Response(JSON.stringify({ events: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const view = render(<AuditTab />);
+    await user.click(view.getAllByRole("combobox")[0]);
+    await user.click(await view.findByRole("option", { name: "Storage Owners" }));
+
+    await waitFor(() => expect(asked.at(-1)).toContain("type=storage_owner_claim"));
   });
 
   test("shows empty state when audit fetch fails", async () => {

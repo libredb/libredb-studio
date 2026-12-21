@@ -1,0 +1,354 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:libredb:grant-register:0.1",
+  "title": "GrantRegister",
+  "description": "LibreDB's reviewed rows that grant an engine's claims: a list of rows, each keyed by the engine and either a package's name, version and digest or the legacy key of an engine Studio still serves through its legacy adapter.",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/row"
+  },
+  "$defs": {
+    "row": {
+      "description": "One engine's grants under one key, which is the engine and exactly one of `legacy` and `package`.",
+      "type": "object",
+      "properties": {
+        "legacy": {
+          "description": "The legacy key: the row describes Studio's own code for an engine its legacy adapter serves, and is deleted as the engine moves into a package of its own.",
+          "const": "@libredb/studio"
+        },
+        "package": {
+          "$ref": "#/$defs/packageKey"
+        },
+        "engine": {
+          "description": "The engine id the row grants, in the form of an engine id of the providers lock.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]{0,31}$",
+          "maxLength": 32
+        },
+        "grants": {
+          "$ref": "#/$defs/grants"
+        },
+        "reasons": {
+          "$ref": "#/$defs/reasons"
+        }
+      },
+      "required": ["engine", "grants"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["legacy"]
+        },
+        {
+          "type": "object",
+          "required": ["package"]
+        }
+      ]
+    },
+    "packageKey": {
+      "description": "The package a row is reviewed for, in the forms of the providers lock: a new version or digest has no row until it is reviewed.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The package's name.",
+          "type": "string",
+          "pattern": "^(?:@[a-z0-9][a-z0-9._-]*\\/)?[a-z0-9][a-z0-9._-]*$",
+          "maxLength": 214
+        },
+        "version": {
+          "description": "The package's exact version.",
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$",
+          "maxLength": 64
+        },
+        "digest": {
+          "description": "The digest the providers lock admits for the package, over its files as the host walks them, not over its tarball, one digest per package version on every platform: sha256: and 64 lower-case hex characters.",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "maxLength": 71
+        }
+      },
+      "required": ["name", "version", "digest"],
+      "additionalProperties": false
+    },
+    "text": {
+      "description": "A non-empty string.",
+      "type": "string",
+      "minLength": 1
+    },
+    "keyword": {
+      "description": "One SQL keyword as the confirmation gate compares it, in the form of the SDK manifest's sqlKeyword: an upper-case letter, then up to 63 upper-case letters, digits or underscores.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "grants": {
+      "description": "What the row grants: one member per claim, each in its claim's vocabulary, and every member required, so no grant is left out by omission.",
+      "type": "object",
+      "properties": {
+        "writeReach": {
+          "description": "The write reach granted: open, guarded while the connection is read-only, or none.",
+          "enum": ["open", "guarded", "none"]
+        },
+        "readsFileAccessPosture": {
+          "description": "Whether the engine's editor handle opens under the caller's file access posture, read by its provider.",
+          "type": "boolean"
+        },
+        "deniedFileAccessRefusal": {
+          "description": "The sentence a connection is refused with when the caller's file access is denied, or null where the provider confines file access itself.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "singleWriterFile": {
+          "description": "Whether the engine keeps one handle per database file in the process.",
+          "type": "boolean"
+        },
+        "readRootsRequired": {
+          "description": "Whether agent mode and MCP read the engine only beneath the read roots a seed declares.",
+          "type": "boolean"
+        },
+        "agentCredentialForm": {
+          "description": "The form of the agent credential the engine signs an agent in with, or null for a user and a password.",
+          "enum": ["token", "service-account-key", "dedicated-user", "none", null]
+        },
+        "maskingExemptColumns": {
+          "description": "The column pattern masking passes over and why, or null where masking exempts no column.",
+          "type": ["object", "null"],
+          "properties": {
+            "column": {
+              "$ref": "#/$defs/text"
+            },
+            "reason": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": ["column", "reason"],
+          "additionalProperties": false
+        },
+        "exposable": {
+          "description": "Whether a seed connection of the engine may be exposed to MCP clients.",
+          "type": "boolean"
+        },
+        "statementRead": {
+          "description": "Whether an MCP client may run a statement on the engine.",
+          "type": "boolean"
+        },
+        "metadataReadChangesState": {
+          "description": "Whether reading the engine's schema for an MCP client changes state the engine keeps, though it writes no data.",
+          "type": "boolean"
+        },
+        "agentCredentialRequired": {
+          "description": "Whether MCP reads the engine only under an agent credential of the seed's own, never under the connection's login.",
+          "type": "boolean"
+        },
+        "opensLocalFile": {
+          "description": "Whether a connection of the engine opens a file on Studio's own host rather than reach a server.",
+          "type": "boolean"
+        },
+        "hostPathFields": {
+          "description": "The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
+          },
+          "uniqueItems": true
+        },
+        "serverLevelWithoutDatabase": {
+          "description": "Whether a connection that names no database reaches the whole server.",
+          "type": "boolean"
+        },
+        "sshTunnel": {
+          "description": "The sentence a connection with an SSH tunnel is refused with, or null where the engine takes one.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "agentCredential": {
+          "description": "The agent credential a seed of the engine may carry, or null where it carries none.",
+          "type": ["object", "null"],
+          "properties": {
+            "form": {
+              "description": "pair is a user and a password, dedicated-pair the same with a user other than the connection's own, and secret a password alone.",
+              "enum": ["pair", "dedicated-pair", "secret"]
+            },
+            "supersededBy": {
+              "description": "The connection fields the provider signs in with in preference to a user and a password.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "uniqueItems": true
+            }
+          },
+          "required": ["form", "supersededBy"],
+          "additionalProperties": false
+        },
+        "statementLanguage": {
+          "description": "The statement language agent mode sends the engine, by its name, a lower-case letter then up to 31 lower-case letters or digits, or null where it sends none.",
+          "type": ["string", "null"],
+          "pattern": "^[a-z][a-z0-9]{0,31}$"
+        },
+        "agentReadings": {
+          "description": "The curated operational readings agent mode may be offered on the engine, each once, in the order a gate offers them.",
+          "type": "array",
+          "items": {
+            "enum": ["sessions", "slow-queries", "table-stats", "index-stats", "storage", "health"]
+          },
+          "uniqueItems": true
+        },
+        "catalogReadCommandShaped": {
+          "description": "Whether the statement fence may admit the engine's composed catalog statement by identity, past its read-keyword allowlist, where the engine's agent overlay requests it as a command: granted only where the request is true as well.",
+          "type": "boolean"
+        },
+        "servesOneSession": {
+          "description": "Why the engine's connections serve their object tree from one session, the editor's, or null where a tree read may run on a session of its own.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "agentExecution": {
+          "description": "Whether agent mode executes statements on the engine.",
+          "type": "boolean"
+        },
+        "ownWords": {
+          "description": "Whether the client receives the engine's own words through core's scrub, or only Studio's sentence naming their code.",
+          "enum": ["scrubbed", "code-only"]
+        },
+        "redaction": {
+          "description": "How the query event log's redacted capture keeps a statement of the engine, granted only for the grammar grammarSha256 names: none keeps nothing of its text, sql keeps it with its literals replaced and the closed names in its name quote, and command has the engine's command reader answer the text kept: Studio's own for a legacy row, and for a package row the function the package's table exports by the name its sqlText.redaction.reader states.",
+          "enum": [
+            { "kind": "none" },
+            { "kind": "sql", "nameQuote": "\"" },
+            { "kind": "sql", "nameQuote": "`" },
+            { "kind": "sql", "nameQuote": "[" },
+            { "kind": "sql", "nameQuote": null },
+            { "kind": "command", "reader": "redactionReader" }
+          ]
+        },
+        "readsSqlText": {
+          "description": "Whether the confirmation gate reads the engine's statement text as SQL, granted false only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names.",
+          "type": "boolean"
+        },
+        "confirmExemptForms": {
+          "description": "The keyword sequences, each led by a shared dangerous keyword, that do not ask the confirmation gate on the engine, granted only for the grammar grammarSha256 names.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/keyword"
+            }
+          },
+          "uniqueItems": true
+        },
+        "decidesAlone": {
+          "description": "Whether the engine's statement vocabulary is the confirmation gate's whole answer, granted only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names.",
+          "type": "boolean"
+        },
+        "grammarSha256": {
+          "description": "The SHA-256, in lower-case hex, of the canonical text of the grammar LibreDB reviewed the engine's SQL text claims with: the grammar as JSON with no white space, every object's members in ascending code-unit order and every list in its own order. Null where the row reviews no grammar, so every SQL text claim is read at its restrictive value, but readsSqlText and decidesAlone for an engine that states no SQL text, which the row grants under languageSha256 alone.",
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "languageSha256": {
+          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "connectionFieldClasses": {
+          "description": "The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record. A declared field this list does not name, or names with another class than its declaration, is stored as secret.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/connectionFieldClass"
+          }
+        },
+        "metadataEndpoint": {
+          "description": "Whether the engine's provider package is handed a metadata egress service for the one cloud metadata server its manifest declares (runtime.metadataEndpoint), granted only where the manifest declares one as well; the host hands it only on an open of an operator-seeded connection whose operator set the declared opt-in variable to exactly true. False, the restrictive value, hands none.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "writeReach",
+        "readsFileAccessPosture",
+        "deniedFileAccessRefusal",
+        "singleWriterFile",
+        "readRootsRequired",
+        "agentCredentialForm",
+        "maskingExemptColumns",
+        "exposable",
+        "statementRead",
+        "metadataReadChangesState",
+        "agentCredentialRequired",
+        "opensLocalFile",
+        "hostPathFields",
+        "serverLevelWithoutDatabase",
+        "sshTunnel",
+        "agentCredential",
+        "statementLanguage",
+        "agentReadings",
+        "catalogReadCommandShaped",
+        "servesOneSession",
+        "agentExecution",
+        "ownWords",
+        "redaction",
+        "readsSqlText",
+        "confirmExemptForms",
+        "decidesAlone",
+        "grammarSha256",
+        "languageSha256",
+        "connectionFieldClasses",
+        "metadataEndpoint"
+      ],
+      "additionalProperties": false
+    },
+    "connectionFieldClass": {
+      "description": "One declared connection field and the class granted to it: field, the field's name in the form of the SDK manifest's declaredFieldName; class, public or identity.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
+        },
+        "class": {
+          "enum": ["public", "identity"]
+        }
+      },
+      "required": ["field", "class"],
+      "additionalProperties": false
+    },
+    "reasons": {
+      "description": "Why the row grants what it does, by grant member: LibreDB's review notes, each a sentence or more.",
+      "type": "object",
+      "properties": {
+        "writeReach": { "$ref": "#/$defs/text" },
+        "readsFileAccessPosture": { "$ref": "#/$defs/text" },
+        "deniedFileAccessRefusal": { "$ref": "#/$defs/text" },
+        "singleWriterFile": { "$ref": "#/$defs/text" },
+        "readRootsRequired": { "$ref": "#/$defs/text" },
+        "agentCredentialForm": { "$ref": "#/$defs/text" },
+        "maskingExemptColumns": { "$ref": "#/$defs/text" },
+        "exposable": { "$ref": "#/$defs/text" },
+        "statementRead": { "$ref": "#/$defs/text" },
+        "metadataReadChangesState": { "$ref": "#/$defs/text" },
+        "agentCredentialRequired": { "$ref": "#/$defs/text" },
+        "opensLocalFile": { "$ref": "#/$defs/text" },
+        "hostPathFields": { "$ref": "#/$defs/text" },
+        "serverLevelWithoutDatabase": { "$ref": "#/$defs/text" },
+        "sshTunnel": { "$ref": "#/$defs/text" },
+        "agentCredential": { "$ref": "#/$defs/text" },
+        "statementLanguage": { "$ref": "#/$defs/text" },
+        "agentReadings": { "$ref": "#/$defs/text" },
+        "catalogReadCommandShaped": { "$ref": "#/$defs/text" },
+        "servesOneSession": { "$ref": "#/$defs/text" },
+        "agentExecution": { "$ref": "#/$defs/text" },
+        "ownWords": { "$ref": "#/$defs/text" },
+        "redaction": { "$ref": "#/$defs/text" },
+        "readsSqlText": { "$ref": "#/$defs/text" },
+        "confirmExemptForms": { "$ref": "#/$defs/text" },
+        "decidesAlone": { "$ref": "#/$defs/text" },
+        "grammarSha256": { "$ref": "#/$defs/text" },
+        "languageSha256": { "$ref": "#/$defs/text" },
+        "connectionFieldClasses": { "$ref": "#/$defs/text" },
+        "metadataEndpoint": { "$ref": "#/$defs/text" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

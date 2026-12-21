@@ -43,6 +43,7 @@ interface FakeRange {
 let diffProps: CapturedDiffProps | undefined;
 let painted: readonly { range: FakeRange }[] = [];
 let paintCalls = 0;
+let collectionsCreated = 0;
 let definedThemes: string[] = [];
 /** Set by a single test, to drive the one branch where the modified model is not there yet. */
 let modelIsNull = false;
@@ -134,6 +135,7 @@ function diffEditorDouble() {
     createDecorationsCollection: (decorations: readonly { range: FakeRange }[]) => {
       painted = decorations;
       paintCalls += 1;
+      collectionsCreated += 1;
       return collection;
     },
   };
@@ -219,7 +221,6 @@ import type {
   ObjectEditPreimage,
   ObjectEditStep,
 } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 
 /** The sent length the identity line and the payload line both report, verbatim from the brief. */
@@ -326,7 +327,7 @@ const COMMAND_ENGINE_TYPE: string = "acmecommands";
 const COMMAND_PLAN: ObjectEditPlan = {
   ...PLAN,
   planId: "plan-command",
-  type: COMMAND_ENGINE_TYPE as DatabaseType,
+  type: COMMAND_ENGINE_TYPE,
   strategy: "replace-in-place-command",
   unit: {
     medium: "command",
@@ -510,6 +511,7 @@ describe("ApplyPreviewDialog", () => {
     diffProps = undefined;
     painted = [];
     paintCalls = 0;
+    collectionsCreated = 0;
     definedThemes = [];
     modelIsNull = false;
     monacoErrors = [];
@@ -572,8 +574,13 @@ describe("ApplyPreviewDialog", () => {
   });
 
   test("a rebuilt plan repaints the shading through the collection it already holds", () => {
+    // How many paints the first draw makes depends on whether the dialog's content mounts in the
+    // same commit as the dialog (then onMount and the ranges effect both paint), so the count is
+    // read rather than assumed; what the title claims is the collection, created once and kept.
     const view = draw(PREVIEW);
-    expect(paintCalls).toBe(1);
+    const firstDrawPaints = paintCalls;
+    expect(firstDrawPaints).toBeGreaterThan(0);
+    expect(collectionsCreated).toBe(1);
     view.rerender(
       <ApplyPreviewDialog
         open
@@ -588,7 +595,8 @@ describe("ApplyPreviewDialog", () => {
         onClose={handlers.onClose}
       />,
     );
-    expect(paintCalls).toBeGreaterThan(1);
+    expect(paintCalls).toBeGreaterThan(firstDrawPaints);
+    expect(collectionsCreated).toBe(1);
     expect(decorations()).toEqual([{ start: TRINO_SPLICE_AT, end: TRINO_SPLICE_AT + TRINO_SPLICE.length }]);
   });
 
@@ -1889,9 +1897,9 @@ describe("ApplyPreviewDialog", () => {
 
   test("a refusal LibreDB made ITSELF does not tell the reader an engine spoke", () => {
     /*
-     * MEASURED, `src/lib/db/providers/sql/postgres.ts`: a pooled client somebody else left inside a
-     * transaction is refused with `refusal: "guard"` and the comment "No engine spoke, so there is
-     * no SQLSTATE to carry". That is a day-one PostgreSQL path, filed as D78, and a title reading
+     * MEASURED, PostgreSQL's session (libredb-studio-plugins/providers/postgres/src/session.ts): a pooled client
+     * somebody else left inside a transaction is refused with `refusal: "guard"` and the comment
+     * "No engine spoke, so there is no SQLSTATE to carry". That is a day-one PostgreSQL path, filed as D78, and a title reading
      * "The engine refused this change" over it sends the reader to the database to look for an
      * error that is not there. `auditReadingFor` already separates a `guard` refusal from an
      * engine's for exactly this reason.

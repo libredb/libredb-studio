@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { craftedCatalog, plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /** The flags a console that refuses credentials would declare; the values below are planted markers. */
 const MASK = { credentialFlags: ["--token", "--password", "--client-key", "--client-certificate"] };
@@ -381,10 +383,12 @@ describe("maskStatementForHistory: no mask", () => {
 });
 
 describe("historyMaskOf", () => {
-  /** A dialect row of the bundled catalog, its mask replaced by `historyMask`. */
+  /**
+   * A planted package engine's dialect row, its mask replaced by `historyMask`: no bundled engine states a dialect row
+   * since LibreDB's moved into its provider package (#3182).
+   */
   const rowStating = (historyMask: { readonly credentialFlags: readonly string[] } | null) => {
-    const stated = bundledClientCatalog().engines.find((engine) => engine.client.editor.dialect !== null);
-    if (stated === undefined) throw new Error("the bundled catalog states no dialect row");
+    const stated = plantedEditorEngine().engine;
     return { ...(stated.client.editor.dialect as NonNullable<typeof stated.client.editor.dialect>), historyMask };
   };
 
@@ -393,9 +397,18 @@ describe("historyMaskOf", () => {
     expect(historyMaskOf(rowStating(mask))).toEqual(mask);
   });
 
-  test("no dialect, and a row stating none, have no mask", () => {
+  test("no dialect, and a row that leaves its mask out, have no mask", () => {
     expect(historyMaskOf(null)).toBeUndefined();
-    expect(historyMaskOf(rowStating(null))).toBeUndefined();
+    // The planted engine's dialect row leaves its mask out (#3253), composed at its absent reading.
+    expect(historyMaskOf(plantedEditorEngine().engine.client.editor.dialect)).toBeUndefined();
+  });
+
+  test("a row that states credential flags masks their values and nothing else", () => {
+    const mask = historyMaskOf(rowStating({ credentialFlags: ["--token"] }));
+    expect(maskStatementForHistory(`cli get pods --token ${SECRET} --password kept -n shop`, mask)).toBe(
+      "cli get pods --token *** --password kept -n shop",
+    );
+    expect(maskStatementForHistory("cli get pods -n shop", mask)).toBe("cli get pods -n shop");
   });
 
   test("a statement of another language holding a declared flag is masked as a command line: altered, never the value", () => {
@@ -410,21 +423,27 @@ describe("historyMaskOf", () => {
     );
   });
 
-  test("the shipped catalog: kubectl's row states its six credential flags, and no other row states a mask", () => {
-    const kubectl = {
-      credentialFlags: [
-        "--token",
-        "--password",
-        "--client-key",
-        "--client-certificate",
-        "--from-literal",
-        "--docker-password",
-      ],
-    };
-    const masked = bundledClientCatalog().engines.filter(
-      (engine) => historyMaskOf(engine.client.editor.dialect) !== undefined,
+  test("the shipped catalog: a row states a mask exactly where its declaration states one", () => {
+    // Each served row's mask is read against its engine's committed declaration, read independently of the catalog.
+    const declared = new Map(shippedEngines().map(({ id, declaration }) => [id, declaration.editor.dialect]));
+    const differing = bundledClientCatalog().engines.filter((engine) => {
+      if (!declared.has(engine.id)) throw new Error(`${engine.id} is served with no committed declaration`);
+      const dialect = declared.get(engine.id) ?? null;
+      return !Bun.deepEquals(historyMaskOf(engine.client.editor.dialect), dialect?.historyMask ?? undefined, true);
+    });
+    expect(differing.map((engine) => engine.id)).toEqual([]);
+    // Vacuity: a crafted row stating a mask is read as stating it, on a planted package engine's row.
+    const flag = `--acme-${randomUUID()}`;
+    const crafted = craftedCatalog(plantedEditorEngine().catalog, (copy) => {
+      const engine = copy.engines.find((candidate) => candidate.client.editor.dialect !== null);
+      const row = engine?.client.editor.dialect;
+      if (engine === undefined || row === undefined || row === null)
+        throw new Error("the catalog states no dialect row");
+      engine.client.editor.dialect = { ...row, historyMask: { credentialFlags: [flag] } };
+    });
+    const masked = crafted.engines.filter((engine) => historyMaskOf(engine.client.editor.dialect) !== undefined);
+    expect(masked.flatMap((engine) => historyMaskOf(engine.client.editor.dialect)?.credentialFlags ?? [])).toContain(
+      flag,
     );
-    expect(masked.map((engine) => engine.client.editor.tabType)).toEqual(["kubectl"]);
-    expect(historyMaskOf(masked[0]?.client.editor.dialect ?? null)).toEqual(kubectl);
   });
 });

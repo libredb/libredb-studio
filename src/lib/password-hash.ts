@@ -3,8 +3,8 @@
  *
  * Env-mode login still compares the plaintext `ADMIN_PASSWORD` / `USER_PASSWORD` values
  * (src/lib/auth-compare.ts): those secrets already live in the environment, and hashing them
- * would not move them. A row in the `accounts` table is different. It sits in the same SQLite
- * file or Postgres database as everything else, so the password has to be a real KDF output.
+ * would not move them. A row in the `accounts` table is different. It sits in the same storage
+ * file or database as everything else, so the password has to be a real KDF output.
  *
  * scrypt (RFC 7914), via node:crypto, with no added dependency. Parameters, and the rehash rule:
  * N = 16384, r = 8, p = 1, 16-byte salt, 32-byte key. A stored hash whose parameters differ is

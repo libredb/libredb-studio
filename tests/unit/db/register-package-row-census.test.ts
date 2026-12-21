@@ -1,50 +1,51 @@
 /**
- * The first-party grant census (docs/providers/CONTRACT.md, clauses M-54, M-84 and M-87): a package of Studio's bundled
- * providers directory states each engine's grant in its own manifest, as the engine's `grants` member, and boot reads
- * it as the engine's register row. This census holds every such grant of the repository to the manifest it sits in,
- * so a change to an engine's grammar or statement language data cannot merge with its grant silently read restrictive:
- * the same change states the new digest in the manifest, the line its reviewer reads.
+ * The first-party grant census: a package of Studio's bundled providers directory states each engine's grant in its own
+ * manifest, as the engine's `grants` member, and boot reads it as the engine's register row. This census holds every
+ * such grant of the repository to the manifest it sits in, so a change to an engine's grammar or statement language
+ * data cannot merge with its grant silently read restrictive: the same change states the new digest in the manifest,
+ * the line its reviewer reads.
  *
- * For every provider package of the repository (`providerPackageDirectories` in scripts/workspace-packages.mjs:
- * `packages/provider-*` but the SDK, which holds every package `distribution/bundled-providers.json` lists, since the
- * list refuses any other entry), the census validates the manifest with the SDK's manifest validator, then, for each
- * engine that states `grants`:
+ * For every bundled provider package (`bundledPackages`, scripts/bundled-set.mjs: each package
+ * `distribution/bundled/package.json` lists, at its listed version, read from the bundled install through the bundled
+ * set; a package the list does not name is not read), the
+ * census validates the manifest with the SDK's manifest validator, then, for each engine that states `grants`:
  * - reads it as the grant register reads a row (`manifestGrantRows`, src/lib/provider-host/manifest-grants.ts, and
  *   `registerRefusals`), keyed by the package.json name and version and a digest generated at run time, since nothing
  *   is keyed by a package digest any more, each refusal named by its rule and its manifest pointer;
- * - holds its `grammarSha256` to the digest of the engine's own `sqlText.grammar` (null where `sqlText` is null) and
- *   its `languageSha256` to the digest of its own `statementLanguageData` (null where that is null), each mismatch
- *   naming both values as JSON.
+ * - holds the `grammarSha256` of its composed grant (`composeEngineGrant`, which reads a left-out member at its absent
+ *   reading) to the digest of the engine's own `sqlText.grammar` (null where it leaves `sqlText` out) and its
+ *   `languageSha256` to the digest of its own `statementLanguageData` (null where it leaves that out), each mismatch naming
+ *   both values as JSON.
  * Every engine of every listed package states `grants`, so a bundled engine never ships at its restrictive values by
  * omission. It packs nothing and reads no package digest: the pack's reproducibility is held by
  * tests/unit/scripts/providers-pack.test.ts.
  *
  * Each problem names the package and, where it is the engine's, the engine. A planted root proves the census fails and
- * passes: a planted package lives in a planted root under the system's temporary directory, never under the
- * repository's packages/, since the isolation ratchet reads any `packages/provider-<name>/` directory there as an
- * engine package serving the engines its manifest declares, and the census reads only its files, so no planted root
- * needs a build or node_modules. Engine ids are fixture ids of the form `acme<case>`; no file mode or line ending is
+ * passes: a planted package lives in the bundled install of a planted root under the system's temporary directory,
+ * and the census reads only its package.json and manifest, so no planted root needs a build. Engine ids are fixture ids of the form `acme<case>`; no file mode or line ending is
  * read, so every platform reaches each step alike.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
-import { registerRefusals } from "@libredb/grant-register";
+import { registerRefusals } from "@/lib/grant-register";
+import { composeEngineGrant } from "@libredb/provider-sdk/compose";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256, languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import {
   generatedDigest,
+  manifestGrants,
   packageRow,
   rawManifest,
   VALIDATOR,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
-import { BUNDLED_LIST, bundledProviderPackages } from "../../../scripts/bundled-providers";
-import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
+import { bundledPackages } from "../../../scripts/bundled-set.mjs";
+import { installedDirectory, plantedBundledList } from "../../helpers/planted-bundled-list";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 
@@ -72,17 +73,10 @@ function manifestPointer(pointer: string, rowEngines: readonly number[]): string
 
 /** The census of the provider packages of the repository at `root`, a real path; see the module's docblock. */
 function firstPartyGrantCensus(root: string): Census {
-  const listed = bundledProviderPackages(root);
-  if (!listed.ok) throw new Error(listed.refusal);
   const held: string[] = [];
   const problems: string[] = [];
-  for (const directory of providerPackageDirectories(root) as string[]) {
-    const absolute = path.join(root, ...directory.split("/"));
-    const { name, version } = JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8")) as {
-      readonly name: string;
-      readonly version: string;
-    };
-    const verdict = VALIDATOR.validate(JSON.parse(fs.readFileSync(path.join(absolute, MANIFEST_FILE_NAME), "utf8")));
+  for (const { name, version, manifestFile } of bundledPackages(root)) {
+    const verdict = VALIDATOR.validate(JSON.parse(fs.readFileSync(manifestFile, "utf8")));
     if (!verdict.admitted) {
       const [first] = verdict.refusals;
       problems.push(`${name}: the SDK's manifest validator refuses its manifest: ${JSON.stringify(first)}`);
@@ -97,8 +91,7 @@ function firstPartyGrantCensus(root: string): Census {
     }
     for (const engine of manifest.engines) {
       if (engine.grants === undefined) {
-        if (listed.packages.includes(directory))
-          problems.push(`${name} ${engine.id}: a bundled engine states no grants`);
+        problems.push(`${name} ${engine.id}: a bundled engine states no grants`);
         continue;
       }
       held.push(`${name} ${version} ${engine.id}`);
@@ -109,11 +102,11 @@ function firstPartyGrantCensus(root: string): Census {
           );
         }
       };
-      const { grants } = engine.grants;
+      const { grants } = composeEngineGrant(engine.grants);
       compare(
         "grammarSha256",
         grants.grammarSha256,
-        engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
+        engine.sqlText === undefined ? null : grammarSha256(engine.sqlText.grammar),
       );
       compare("languageSha256", grants.languageSha256, engineLanguageSha256(engine));
     }
@@ -121,25 +114,20 @@ function firstPartyGrantCensus(root: string): Census {
   return { held, problems };
 }
 
-/** A planted root holding `files`, with the repository's workspaces and no node_modules; its real path. */
+/** A planted root holding `files`, with no node_modules; its real path. */
 function root(files: Readonly<Record<string, string>>): string {
-  const planted = fs.realpathSync.native(plantedRoot({ copy: [], workspaces: true, files, linkNodeModules: false }));
+  const planted = fs.realpathSync.native(plantedRoot({ copy: [], files, linkNodeModules: false }));
   roots.push(planted);
   return planted;
 }
 
 const PLANTED_NAME = "@libredb/provider-acmecensus";
-const PLANTED_DIRECTORY = "packages/provider-acmecensus";
+const PLANTED_DIRECTORY = installedDirectory(PLANTED_NAME);
 const PLANTED_ENGINE = "acmecensus";
 
 /** A package.json named `name` at 1.0.0. */
 function packageJson(name: string): string {
   return `${JSON.stringify({ name, version: "1.0.0", private: true, type: "module" }, null, 2)}\n`;
-}
-
-/** The list text naming `packages`. */
-function list(packages: readonly string[]): string {
-  return `${JSON.stringify({ packages }, null, 2)}\n`;
 }
 
 /** The members of an engine a case edits, as a planted manifest holds them. */
@@ -160,11 +148,13 @@ function plantedManifest(id: string, granted = true): ReturnType<typeof rawManif
   withStatementLanguageData(manifest.engines[0] as Parameters<typeof withStatementLanguageData>[0]);
   if (granted) {
     engine.grants = {
-      grants: packageRow({ name: "", version: "", digest: "" }, id, {
-        agentExecution: true,
-        grammarSha256: grammarSha256(engine.sqlText.grammar),
-        languageSha256: languageDataSha256(engine.statementLanguageData as never),
-      }).grants as unknown as Record<string, unknown>,
+      grants: manifestGrants(
+        packageRow({ name: "", version: "", digest: "" }, id, {
+          agentExecution: true,
+          grammarSha256: grammarSha256(engine.sqlText.grammar),
+          languageSha256: languageDataSha256(engine.statementLanguageData as never),
+        }).grants,
+      ),
     };
   }
   return manifest;
@@ -190,13 +180,9 @@ describe("the first-party grant census", () => {
   test("each first-party engine's grant states the digests of its own grammar and language data", () => {
     const answered = firstPartyGrantCensus(REPOSITORY_ROOT);
     expect(answered.problems).toEqual([]);
-    // Every engine of every listed package states its grant, and the census held it.
-    const listed = bundledProviderPackages(REPOSITORY_ROOT);
-    if (!listed.ok) throw new Error(listed.refusal);
-    const expected = listed.packages.flatMap((directory) => {
-      const absolute = path.join(REPOSITORY_ROOT, ...directory.split("/"));
-      const { name, version } = JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8"));
-      const manifest = JSON.parse(fs.readFileSync(path.join(absolute, MANIFEST_FILE_NAME), "utf8")) as {
+    // Every engine of every listed package states its grant, and the census held it at the listed version.
+    const expected = bundledPackages(REPOSITORY_ROOT).flatMap(({ name, version, manifestFile }) => {
+      const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as {
         readonly engines: readonly { readonly id: string }[];
       };
       return manifest.engines.map((engine) => `${name} ${version} ${engine.id}`);
@@ -209,13 +195,13 @@ describe("the first-party grant census", () => {
     const planted = root({
       ...packageFiles(PLANTED_DIRECTORY, PLANTED_NAME, plantedManifest(PLANTED_ENGINE)),
       ...packageFiles(
-        "packages/provider-acmequiet",
+        installedDirectory("@libredb/provider-acmequiet"),
         "@libredb/provider-acmequiet",
         plantedManifest("acmequiet", false),
       ),
-      [BUNDLED_LIST]: list([PLANTED_DIRECTORY]),
+      ...plantedBundledList([PLANTED_NAME]),
     });
-    // A grant stating its own digests passes; a package with no grant that the list does not name passes too.
+    // A grant stating its own digests passes; a package with no grant that the list does not name is not read.
     expect(firstPartyGrantCensus(planted)).toEqual({ held: [`${PLANTED_NAME} 1.0.0 ${PLANTED_ENGINE}`], problems: [] });
 
     const stated = (member: "grammarSha256" | "languageSha256") => {
@@ -249,13 +235,13 @@ describe("the first-party grant census", () => {
     ]);
     restore();
 
-    // A grant the register's code rules refuse: decides alone with no language digest, which the census also holds to
-    // the manifest's own digest.
+    // A grant the register's code rules refuse: decides alone with no language digest, left out and so read as null,
+    // which the census also holds to the manifest's own digest.
     const ownLanguage = stated("languageSha256");
     editEngine(planted, (engine) => {
       const { grants } = engine.grants as { grants: Record<string, unknown> };
       grants.decidesAlone = true;
-      grants.languageSha256 = null;
+      delete grants.languageSha256;
     });
     expect(firstPartyGrantCensus(planted).problems).toEqual([
       `${PLANTED_NAME} ${PLANTED_ENGINE}: package-language-unreviewed at /engines/0/grants/grants/languageSha256`,
@@ -273,16 +259,20 @@ describe("the first-party grant census", () => {
     restore();
     expect(firstPartyGrantCensus(planted).problems).toEqual([]);
 
-    // A manifest the SDK's validator refuses fails by package.
-    const bare = root({
-      ...packageFiles("packages/provider-acmebare", "@libredb/provider-acmebare", {
-        engines: [{ id: "acmebare" }],
-        runtime: { entry: "dist/index.mjs" },
-      }),
-      [BUNDLED_LIST]: list([]),
+    // A listed manifest the SDK's validator refuses fails by package; the census reads only the bundled set, so the
+    // same manifest in a package the list does not name is not read.
+    const bareFiles = packageFiles(installedDirectory("@libredb/provider-acmebare"), "@libredb/provider-acmebare", {
+      engines: [{ id: "acmebare" }],
+      runtime: { entry: "dist/index.mjs" },
     });
-    const refused = firstPartyGrantCensus(bare).problems;
+    const refused = firstPartyGrantCensus(
+      root({ ...bareFiles, ...plantedBundledList(["@libredb/provider-acmebare"]) }),
+    ).problems;
     expect(refused).toHaveLength(1);
     expect(refused[0]).toStartWith("@libredb/provider-acmebare: the SDK's manifest validator refuses its manifest: ");
+    expect(firstPartyGrantCensus(root({ ...bareFiles, ...plantedBundledList([]) }))).toEqual({
+      held: [],
+      problems: [],
+    });
   });
 });

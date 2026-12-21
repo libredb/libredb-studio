@@ -87,7 +87,9 @@ function groupPrefix(group: string): string {
 function evaluate(expression: string, context: Record<string, unknown>): unknown {
   const body = expression.match(/^\$\{\{([\s\S]*)\}\}$/)?.[1];
   if (body === undefined) throw new Error(`not a single expression: ${expression}`);
-  return runInNewContext(body, context, { timeout: 100 });
+  // The bound only stops a loop in a one-line expression. It is wall clock, and a loaded windows-latest runner once
+  // stalled a trivial expression past 100 ms, so it is sized for a loaded runner rather than for the expression.
+  return runInNewContext(body, context, { timeout: 10_000 });
 }
 
 describe("superseded runs", () => {
@@ -162,6 +164,8 @@ describe("what a pull request runs", () => {
     "shutdown-signal-live",
     "host-core-live",
     "channel-e2e",
+    "kind-provider-install",
+    "kind-provider-screen",
     "sonarcloud",
   ];
   const PULL_REQUEST = [
@@ -233,6 +237,13 @@ describe("what a pull request runs", () => {
     expect(Object.keys(ci.on)).toEqual(expect.arrayContaining(["pull_request", "push", "workflow_dispatch"]));
     expect((ci.on.push as { branches: string[] }).branches).toContain("main");
   });
+
+  test("ci.yml's pull request trigger filters no path and no branch, so a bump cannot skip a test", () => {
+    // A version bump of the SDK or of a bundled provider package changes only package.json files and lockfiles; the
+    // write confirmation set (tests/unit/write-confirmation-set.test.ts) runs on it because the required test job runs
+    // every test file on every pull request. A path or branch filter here would let a bump skip it, unreported.
+    expect(Object.keys(ci.on.pull_request as Record<string, unknown>)).toEqual(["types"]);
+  });
 });
 
 describe("the main-only cross-platform legs", () => {
@@ -241,8 +252,11 @@ describe("the main-only cross-platform legs", () => {
   test("the main-only cross-platform legs carry their measured budgets", () => {
     // 600 s a file: twice the slowest file measured on windows-latest. 60 s a test: the
     // measured Windows value, given on macOS too. 45 minutes a job: the slowest leg
-    // measured, plus one file allowed its whole budget.
-    const job = ci.jobs["test-cross-platform"] as Job & { "timeout-minutes"?: number };
+    // measured, plus one file allowed its whole budget. The steps live in the reusable
+    // workflow ci.yml and macos-daily.yml both call.
+    const job = workflow("cross-platform-tests.yml").jobs["test-cross-platform"] as Job & {
+      "timeout-minutes"?: number;
+    };
     const suite = job.steps?.find((step) => step.name === "Run the test suite");
     expect(suite?.run).toBe("bun run test --file-timeout=600 --test-timeout=60");
     expect(job["timeout-minutes"]).toBe(45);

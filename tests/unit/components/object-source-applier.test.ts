@@ -6,7 +6,6 @@ import {
 } from "@/components/object-source/source-applier";
 import {
   httpSourceApplier as barrelApplier,
-  ObjectEditRequestError as BarrelRequestError,
   type ObjectSourceApplier as BarrelApplier,
 } from "@/components/object-source";
 import type { ObjectEditPlan, ObjectEditRequest, ObjectEditStep } from "@/lib/db/types";
@@ -240,12 +239,11 @@ describe("the seam's own type", () => {
     expect(typeof applier.apply).toBe("function");
   });
 
-  test("all three names reach a consumer OUTSIDE this folder through the barrel", () => {
+  test("both names reach a consumer OUTSIDE this folder through the barrel", () => {
     /*
-     * The barrel is the shells' import surface and both of them name these three: the standalone
-     * shell builds its `onApply` from `httpSourceApplier`, the embedded adapter declares its
-     * host-built applier as an `ObjectSourceApplier`, and both read `ObjectEditRequestError`'s
-     * `code` to tell an expired plan apart from a failure.
+     * The barrel is the shells' import surface and they name these two: the standalone
+     * shell builds its `onApply` from `httpSourceApplier`, and the embedded adapter declares its
+     * host-built applier as an `ObjectSourceApplier`.
      *
      * Asserted here rather than left to those shells, because they land in later waves of this
      * phase and until they do NOTHING outside this folder imports the three names: `knip` names an
@@ -256,6 +254,5 @@ describe("the seam's own type", () => {
      */
     const applier: BarrelApplier = barrelApplier;
     expect(applier).toBe(httpSourceApplier);
-    expect(BarrelRequestError).toBe(ObjectEditRequestError);
   });
 });

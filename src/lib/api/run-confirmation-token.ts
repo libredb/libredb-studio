@@ -11,13 +11,13 @@
  * backends mint and check the same token:
  *
  * - The server's run routes use `runConfirmationIssuerForSession`: the secret is JWT_SECRET and the session is the
- *   signed-in user's username, role and session issue time.
+ *   signed-in user's principal (src/lib/session-principal.ts), role and session issue time.
  * - The VS Code extension's backend child, which has neither a JWT_SECRET nor a signed-in user, uses
  *   `runConfirmationIssuerForProcess`: 32 random bytes and a random session id drawn when the child creates its
  *   handlers, held only in its memory, so a token from another child or from before a restart is not verifiable.
  *
  * HS256 through `jose` under HMAC(secret, `RUN_CONFIRMATION_KEY_LABEL`), the derivation the object edit plan token
- * and the agent drive token use under their own labels, so neither a session cookie nor any other token of this server
+ * and the MCP token use under their own labels, so neither a session cookie nor any other token of this server
  * verifies as a run confirmation, and a run confirmation is neither of those.
  *
  * The payload of a JWS is readable by whoever holds the token, so each binding claim (`sid`, `cid`, `sd`, `vd`) is
@@ -25,6 +25,7 @@
  * Without the issuer's secret a claim says nothing about the session, the connection, the statement or the verdict.
  */
 import { SignJWT, jwtVerify } from "jose";
+import { sessionPrincipal } from "@/lib/session-principal";
 import type { UserPayload } from "@/lib/auth";
 import { getJwtSecret } from "@/lib/config/auth-env";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
@@ -74,7 +75,7 @@ export interface RunConfirmationIssuer {
 
 /**
  * The issuer of the server's run routes: JWT_SECRET, read per call, and the session the route's guard read, its
- * username, its role and its own `iat`, so a token outlives neither a sign-out and sign-in nor a role change. Every
+ * principal, its role and its own `iat`, so a token outlives neither a sign-out and sign-in nor a role change. Every
  * session `guardRoute` admits carries a numeric `iat` (signJWT sets it on every cookie Studio signs, and a bearer access
  * token is admitted only with one), so a session without one is refused by name when a token is minted or checked
  * rather than bound to a default. A request that needs no token never reads it.
@@ -88,7 +89,7 @@ export function runConfirmationIssuerForSession(
       if (typeof session.iat !== "number") {
         throw new Error("The session carries no issue time, so a run confirmation cannot be bound to it");
       }
-      return frame(session.username) + frame(session.role) + frame(String(session.iat));
+      return frame(sessionPrincipal(session)) + frame(session.role) + frame(String(session.iat));
     },
     user: session.username,
   };

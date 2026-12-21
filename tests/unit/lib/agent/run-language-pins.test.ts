@@ -1,8 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createLocalWorld } from "@workflow/world-local";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -17,11 +13,19 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { REFUSED_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /**
  * What a run reads off its persisted statement language. Pinned as it was before the run resolver: the truth table of
@@ -32,10 +36,8 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * mode.
  */
 
-const dataDirs: string[] = [];
-
-afterAll(() => {
-  for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+afterAll(async () => {
+  expect(await releaseLedgerFolders()).toEqual([]);
 });
 
 const MODES: readonly AgentRunMode[] = ["planning", "agent"];
@@ -52,7 +54,7 @@ describe("groundsUnderExecutionProfile", () => {
     const table = Object.fromEntries(
       MODES.flatMap((mode) =>
         WORKFLOWS.flatMap((workflowType) =>
-          ([undefined, "sql", "mongo", "kubectl"] as const).map((statementLanguage) => [
+          ([undefined, "sql", "mongo", "acmeread"] as const).map((statementLanguage) => [
             `${mode}/${workflowType}/${statementLanguage ?? "absent"}`,
             groundsUnderExecutionProfile({
               mode,
@@ -63,21 +65,21 @@ describe("groundsUnderExecutionProfile", () => {
         ),
       ),
     );
-    // Only the context's language is read, never its family: an explicit sql answers as mongo and kubectl do,
-    // because the run store copies a persisted header as it is.
+    // Only the context's language is read, never its family: an explicit sql answers as mongo and the planted declared
+    // language acmeread do, because the run store copies a persisted header as it is.
     expect(Object.keys(table).filter((key) => table[key])).toEqual([
       "agent/investigation/sql",
       "agent/investigation/mongo",
-      "agent/investigation/kubectl",
+      "agent/investigation/acmeread",
       "agent/query-optimization/sql",
       "agent/query-optimization/mongo",
-      "agent/query-optimization/kubectl",
+      "agent/query-optimization/acmeread",
       "agent/database-assessment/sql",
       "agent/database-assessment/mongo",
-      "agent/database-assessment/kubectl",
+      "agent/database-assessment/acmeread",
       "agent/data-analysis/sql",
       "agent/data-analysis/mongo",
-      "agent/data-analysis/kubectl",
+      "agent/data-analysis/acmeread",
     ]);
     expect(Object.keys(table)).toHaveLength(MODES.length * WORKFLOWS.length * 4);
   });
@@ -107,21 +109,8 @@ async function firstError(
   language: string,
 ): Promise<{ readonly error: unknown; readonly turns: number }> {
   forgetHeldSnapshots();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-run-language-pins-"));
-  dataDirs.push(dataDir);
-  const provider = {
-    queryReadOnly: async (): Promise<QueryResult> => ({
-      rows: [{ n: 1 }],
-      fields: ["n"],
-      rowCount: 1,
-      executionTime: 1,
-    }),
-    listContainers: async () => [],
-    countObjects: async () => ({}),
-    listObjects: async () => [],
-    describeObjects: async () => ({ details: [] }),
-  } as unknown as DatabaseProvider;
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
+  const dataDir = ledgerFolder("agent-run-language-pins-");
+  const store = new AgentRunStore({ world: localWorldAt(dataDir) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });
@@ -148,8 +137,7 @@ async function firstError(
         artifacts,
         deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].runDeadlineMs, () => 10_000),
         repairs: new AgentRepairLedger(),
-        sessions: LEGACY_RUN_SESSIONS,
-        acquireProvider: async () => provider,
+        sessions: REFUSED_RUN_SESSIONS,
       },
     });
   } catch (error) {
@@ -194,10 +182,7 @@ function sqlContext(modelId: string): AgentToolContext {
     artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS["query-optimization"].runDeadlineMs, () => 10_000),
     repairs: new AgentRepairLedger(),
-    sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider: async () => {
-      throw new Error("a recommendation reaches no database");
-    },
+    sessions: REFUSED_RUN_SESSIONS,
   };
 }
 

@@ -1,6 +1,6 @@
 /**
  * Threat: a caller that lists or opens a Kubernetes-discovered database without the Kubernetes access review, or that
- * builds a provider for a connection neither the review nor a seed rule handed it (docs/SECURITY.md, control 3.28).
+ * builds a provider for a connection neither the review nor a seed rule handed it (docs/SECURITY_CONTROLS.md, control 3.28).
  *
  * While the review is on, a discovered connection carries a role the role filter never selects (src/lib/seed/roles.ts),
  * so only src/lib/governance/visible.ts, which hands it to the review, lists or opens one. That holds while every
@@ -31,7 +31,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 const SRC = join(ROOT, "src");
@@ -57,14 +57,10 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
   "src/lib/openshift-auth/token-store.ts": ["openShiftBearerToken", "endOpenShiftSession"],
   "src/lib/openshift-auth/http.ts": ["openShiftApiCall"],
   "src/lib/db/factory.ts": [
-    "createDatabaseProvider",
-    "readProviderDeclarations",
-    "getOrCreateProvider",
-    "getOrCreateMetadataProvider",
-    "acquireExecutionProfileProvider",
     "withOneShotTunnel",
     "withEngineOneShotTunnel",
     "findCachedEditorEntry",
+    "findCachedCatalogEntries",
     "getOrCreateEditorSession",
     "getOrCreateMetadataSession",
     "getOrCreateReadOnlyStatementSession",
@@ -72,15 +68,13 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "openEngineOnce",
   ],
   "src/lib/provider-host/open-engine.ts": ["openEngine"],
-  "src/lib/provider-host/legacy-adapter/open.ts": ["openLegacyEngine"],
   "src/lib/provider-host/library-admission.ts": ["createDatabaseProvider", "getOrCreateProvider", "withOneShotTunnel"],
   "src/lib/api/editor-provider.ts": [
-    "editorProvider",
     "editorTarget",
     "metadataTreeTarget",
     "metadataMonitoringTarget",
     "editorMonitoringTarget",
-    "editorConsoleTarget",
+    "editorCancelTargets",
     "editorSourceTarget",
     "editorMaintenanceOpening",
     "metadataMaintenanceOpening",
@@ -248,36 +242,12 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/kubernetes-access/gate.ts":
       "the gate's per-connection and sign-in decisions, the only reader of the decision cache",
   },
-  readProviderDeclarations: {
-    "src/app/api/admin/fleet-health/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/app/api/db/provider-meta/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/app/api/db/query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/app/api/db/statement/analyze/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/lib/agent/engine-view.ts":
-      "agentEngineDeclarations reads the declarations of the connection the agent runtime hands it, which that runtime resolved (AGENT_RUNTIME)",
-    "src/lib/api/editor-provider.ts":
-      "editorMaintenanceOpening and metadataMaintenanceOpening read a legacy provider's declarations for the connection their caller hands them, and their one caller is the maintenance route helper listed under them here, which resolved it through resolveServedConnection first",
-  },
   openEngine: {
     "src/lib/db/factory.ts":
-      "createDatabaseProvider, readProviderDeclarations, getOrCreateEditorSession and openEngineOnce, gated above, open through it for the connection their caller hands them",
+      "getOrCreateEditorSession, its sibling session openers and openEngineOnce, gated above, open through it for the connection their caller hands them",
   },
-  openLegacyEngine: {
-    "src/lib/provider-host/open-engine.ts":
-      "the one open function, gated above, calls it for a record no package serves, after the open check",
-  },
-  createDatabaseProvider: {
-    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
-  },
-  getOrCreateProvider: {
-    "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/lib/api/editor-provider.ts":
-      "editorProvider builds for the connection its caller hands it, and every caller is a route listed under editorProvider here, which resolved it through resolveServedConnection first",
-    "src/lib/api/object-route.ts":
-      "handleObjectRequest builds the edit and key scan requests' provider only after resolving the request's connection through resolveServedConnection",
-    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
-  },
+  createDatabaseProvider: {},
+  getOrCreateProvider: {},
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
       "metadataTreeTarget, metadataMonitoringTarget and metadataMaintenanceOpening open for the connection their caller hands them, and every caller reached it through a reviewed path first: handleObjectRequest, a route listed under metadataMonitoringTarget, and the maintenance route helper listed under metadataMaintenanceOpening here",
@@ -290,16 +260,9 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/api/editor-provider.ts":
       "readOnlyMetadataSession opens for the connection its caller hands it, and every caller reached it through a reviewed path first: agent mode's drive and MCP's metadataTarget, both listed under readOnlyMetadataSession here",
   },
-  acquireExecutionProfileProvider: {
-    "src/app/api/agent/runs/[runId]/handover/route.ts":
-      "opens the run's recorded connectionId only after resolving it through resolveServedConnection under the run's actor, and agent mode is held while the review is on",
-    "src/lib/agent/runtime.ts": AGENT_RUNTIME,
-    "src/lib/mcp/context.ts":
-      "opens only a seed MCP found in its own getManagedConnections list, which never holds a reviewed connection; MCP is held while the review is on",
-  },
   getOrCreateEditorSession: {
     "src/lib/api/editor-provider.ts":
-      "editorTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, POST /api/db/profile, handleObjectRequest, a route listed under editorMonitoringTarget or editorConsoleTarget or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
+      "editorTarget, editorMonitoringTarget, editorCancelTargets, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, POST /api/db/profile, handleObjectRequest, a route listed under editorMonitoringTarget or editorCancelTargets or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
     "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider acquires the factory's cached session of that connection`,
   },
   openEngineOnce: {
@@ -322,8 +285,9 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/api/session-run-controls.ts":
       "cachedSessionRunControls' lookup of the editor entry cached for its caller's connection under the caller's own key; it opens nothing and reads only the session's two run controls",
   },
-  editorProvider: {
-    "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
+  findCachedCatalogEntries: {
+    "src/lib/api/editor-provider.ts":
+      "editorCancelTargets' lookup of the catalog sessions cached under the frame of the editor entry it opened for a connection its caller resolved, and cachedEditorConsoleTarget's lookup of the catalog session an earlier request ran in under that request's frame; it opens nothing",
   },
   editorTarget: {
     "src/app/api/db/multi-query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
@@ -339,7 +303,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   editorMonitoringTarget: {
     "src/app/api/db/pool-stats/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },
-  editorConsoleTarget: {
+  editorCancelTargets: {
     "src/app/api/db/cancel/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },
   editorMaintenanceOpening: {
@@ -390,6 +354,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/objects/request/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/search/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/source/route.ts": OBJECT_ROUTE,
+    "src/app/api/db/sql-writing/route.ts": OBJECT_ROUTE,
   },
   handleMaintenanceRequest: {
     "src/app/api/db/maintenance/preview/route.ts": MAINTENANCE_ROUTE,
@@ -415,14 +380,6 @@ interface Allowance {
  * file is allowed exactly the entries listed under it, one hidden import each: any other it holds fails.
  */
 const HIDDEN_FORMS_ALLOWED: Readonly<Record<string, readonly Allowance[]>> = {
-  "src/lib/db/index.ts": [
-    {
-      origin: "src/lib/db/factory.ts",
-      form: "re-export",
-      reason:
-        "the provider barrel re-exports getOrCreateProvider, createDatabaseProvider and readProviderDeclarations from the factory; the census gates the barrel for all three, so every importer through it is a reviewed caller above",
-    },
-  ],
   "src/exports/providers.ts": [
     {
       origin: "src/lib/provider-host/library-admission.ts",
@@ -461,7 +418,7 @@ const HIDDEN_FORMS_ALLOWED: Readonly<Record<string, readonly Allowance[]>> = {
       origin: null,
       form: "computed",
       reason:
-        "the provider loader imports the absolute entry file its caller passes, a provider package's entry, by its file URL (docs/providers/CONTRACT.md, clause C-87); src/lib/provider-host/admission.ts calls loadPackage once a package passes every check before its import (clause C-97), and boot admission (src/lib/provider-host/boot.ts, from register() on the standalone server only) calls admission for each package its lock verified (clause C-105); Studio's own modules reach the loader only by its package name, clause C-90",
+        "the provider loader imports the absolute entry file its caller passes, a provider package's entry, by its file URL; src/lib/provider-host/admission.ts calls loadPackage once a package passes every check before its import, and boot admission (src/lib/provider-host/boot.ts, from register() on the standalone server only) calls admission for each package its lock verified; Studio's own modules reach the loader only by its package name",
     },
   ],
 };
@@ -1135,7 +1092,7 @@ describe("the census reads every import form", () => {
         'import { getManagedConnections, seedRolesOf as roles } from "@/lib/seed";',
         'import {\n  resolveServedConnection as open,\n  type SeedConnectionError,\n} from "../seed/resolve-connection";',
         'const { visibleConnectionById: byId } = await import("@/lib/governance/visible");',
-        'import { getOrCreateProvider as build } from "@/lib/db";',
+        'import { openEngineOnce as build } from "@/lib/db/factory";',
       ].join("\n"),
       GATED,
     );
@@ -1143,7 +1100,7 @@ describe("the census reads every import form", () => {
       { origin: "src/lib/seed/index.ts", fn: "getManagedConnections", local: "getManagedConnections" },
       { origin: "src/lib/seed/resolve-connection.ts", fn: "resolveServedConnection", local: "open" },
       { origin: "src/lib/governance/visible.ts", fn: "visibleConnectionById", local: "byId" },
-      { origin: "src/lib/db/index.ts", fn: "getOrCreateProvider", local: "build" },
+      { origin: "src/lib/db/factory.ts", fn: "openEngineOnce", local: "build" },
     ]);
     expect(hidden.map(shapeOf)).toEqual([]);
   });
@@ -1157,7 +1114,7 @@ describe("the census reads every import form", () => {
         'const factory = await import("@/lib/db/factory");',
         'const lazy = () => import("@/lib/api/object-route").then((m) => m.handleObjectRequest);',
         'const required = require("@/lib/api/test-connection");',
-        'export { getOrCreateProvider } from "@/lib/db/factory";',
+        'export { openEngineOnce } from "@/lib/db/factory";',
         'export * from "@/lib/kubernetes-access/review";',
       ].join("\n"),
       GATED,
@@ -1209,11 +1166,6 @@ describe("the census reads every import form", () => {
   });
 
   test("a module that re-exports a gated function is gated for it, through every barrel above it", () => {
-    expect([...(GATED.get("src/lib/db/index.ts") ?? [])].sort()).toEqual([
-      ["createDatabaseProvider", ["createDatabaseProvider"]],
-      ["getOrCreateProvider", ["getOrCreateProvider"]],
-      ["readProviderDeclarations", ["readProviderDeclarations"]],
-    ]);
     for (const barrel of ["src/exports/providers.ts", "src/exports/index.ts", "src/exports/index.js"]) {
       expect([...(GATED.get(barrel)?.keys() ?? [])].sort()).toEqual([
         "createDatabaseProvider",
@@ -1323,7 +1275,7 @@ describe("the census reads every import form", () => {
   });
 
   test("(g) an allowed file is allowed only its own hidden imports, each by origin and form", () => {
-    const DB = "src/lib/db/index.ts";
+    const DB = "src/exports/providers.ts";
     const at = (SOURCES.get(DB) ?? "").split("\n").length + 1;
     const withExtra = (extra: string): string[] =>
       unallowed(takeCensus(new Map([...SOURCES, [DB, `${SOURCES.get(DB)}\n${extra}\n`]])));
@@ -1338,8 +1290,8 @@ describe("the census reads every import form", () => {
     expect(withExtra('export * as seedNs from "@/lib/seed";')).toEqual([
       `${DB}:${at} gives ${seedFns} on from "@/lib/seed" (src/lib/seed/index.ts). ${allow("src/lib/seed/index.ts", "re-export")}`,
     ]);
-    expect(withExtra('export { withOneShotTunnel } from "./factory";')).toEqual([
-      `${DB}:${at} gives withOneShotTunnel on from "./factory" (src/lib/db/factory.ts). ${allow("src/lib/db/factory.ts", "re-export")}`,
+    expect(withExtra('export { openEngineOnce } from "../lib/db/factory";')).toEqual([
+      `${DB}:${at} gives openEngineOnce on from "../lib/db/factory" (src/lib/db/factory.ts). ${allow("src/lib/db/factory.ts", "re-export")}`,
     ]);
   });
 
@@ -1364,7 +1316,6 @@ describe("the census reads every import form", () => {
     const without = takeCensus(new Map([...SOURCES].filter(([file]) => file !== "src/lib/mcp/context.ts")));
     expect(staleCallers(without)).toEqual([
       'REVIEWED_CALLERS.getManagedConnections lists "src/lib/mcp/context.ts", which imports getManagedConnections no more: remove that entry',
-      'REVIEWED_CALLERS.acquireExecutionProfileProvider lists "src/lib/mcp/context.ts", which imports acquireExecutionProfileProvider no more: remove that entry',
       'REVIEWED_CALLERS.readOnlyMetadataSession lists "src/lib/mcp/context.ts", which imports readOnlyMetadataSession no more: remove that entry',
       'REVIEWED_CALLERS.readOnlyStatementSession lists "src/lib/mcp/context.ts", which imports readOnlyStatementSession no more: remove that entry',
     ]);
@@ -1458,7 +1409,7 @@ describe("the census reads every import form", () => {
   });
 });
 
-describe("the caller census of the seed lookups, the access review and the provider builders", () => {
+describe("control 3.28: the caller census of the seed lookups, the access review and the provider builders", () => {
   test("every gated function is exported by the origin it is listed under", () => {
     for (const [origin, functions] of Object.entries(GATED_MODULES)) {
       const { exported } = factsOf(origin, SOURCES.get(origin) ?? "");

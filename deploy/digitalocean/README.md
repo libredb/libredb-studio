@@ -76,6 +76,11 @@ catalogs, the report is warn-only, including under `--strict`, and runs weekly i
 the Distribution Check workflow. Run it again after DigitalOcean approves an
 update and verify the published version matches the submitted snapshot.
 
+The listing answered 404 on 2026-12-21, so the channel is `pending` in `distribution/channels.yaml` and the check skips it.
+Once DigitalOcean lists the app again, in `distribution/channels.yaml` set `status: live`, restore `links.catalog` and remove the "Pending since" sentence of the pin note, then run `bun run distribution:matrix` and `bun run channels:showcase`.
+Remove the pending test and the `status: "live"` override with its comment from `tests/unit/digitalocean-distribution.test.ts`.
+Put the Deploy on DigitalOcean button back in `README.md` and `docs/i18n/README.*.md`, remove the pending sentence under the one-click platforms table of `docs/DISTRIBUTION.md`, and remove the sentence of this README that says the listing answered 404.
+
 ## Critical build rules
 
 1. **Never reboot after `90-cleanup.sh`.** Cleanup wipes the cloud-init

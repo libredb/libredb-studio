@@ -39,6 +39,7 @@ const KEYS = [
   "STORAGE_PROVIDER",
   "STORAGE_SQLITE_PATH",
   "NEXT_PUBLIC_AUTH_PROVIDER",
+  "OIDC_ISSUER",
   "ADMIN_TOTP_SECRET",
   "USER_TOTP_SECRET",
 ];
@@ -90,7 +91,7 @@ async function putConnections(id: string) {
   });
 }
 
-describe("a live session follows its stored account", () => {
+describe("control 1.7: a live session follows its stored account", () => {
   let admin = "";
 
   beforeAll(() => {
@@ -241,7 +242,9 @@ describe("a live session follows its stored account", () => {
   test("OIDC sessions are not checked against the registry", async () => {
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
     try {
-      presentCookie(await signJWT({ role: "user", username: "issuer-only@example.com" }));
+      process.env.OIDC_ISSUER = "https://sso.example.com";
+      const identity = { idpSubject: "issuer-only", idpIssuer: "https://sso.example.com", ownerRule: 2 as const };
+      presentCookie(await signJWT({ role: "user", username: "issuer-only@example.com", ...identity }));
       expect((await whoami()).status).toBe(200);
       expect((await storageRoute.GET(request("GET", "/api/storage") as never)).status).toBe(200);
     } finally {

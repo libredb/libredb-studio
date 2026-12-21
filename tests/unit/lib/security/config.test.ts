@@ -104,7 +104,7 @@ describe("readCspReportOnly", () => {
 });
 
 describe("readHstsIncludeSubDomains", () => {
-  test("is off by default: a self-hoster must not break unrelated siblings by upgrading Studio", () => {
+  test("is off by default: it would pin every host below the one serving Studio", () => {
     delete process.env.HSTS_INCLUDE_SUBDOMAINS;
 
     expect(readHstsIncludeSubDomains()).toBe(false);
@@ -143,11 +143,7 @@ describe("readTrustProxyHeaders", () => {
 
   test("warns once, naming the variable and the bad value, when the value is unrecognized", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    // `bun run test` shares this process (and therefore logger.warn) with every other file. A
-    // debounced localStorage write elsewhere in the suite can flush into this spy's history the
-    // instant it is installed, so the baseline is cleared before exercising the code under test
-    // rather than assumed to start empty (see tests/unit/lib/api/client-address.test.ts, which
-    // hit this for real).
+    // The spy's history is cleared before the code under test runs, so only this test's calls are counted.
     warn.mockClear();
     try {
       process.env.TRUST_PROXY_HEADERS = "maybe";

@@ -5,8 +5,8 @@
  * manifest it declared and pass the SDK's check, and only then is Studio's own record of it answered, which
  * `registerAdmission` registers through the loader's `registerAdmitted` once boot's set rules keep it.
  *
- * Every fixture is written by the test into a scratch directory under the system's temporary directory, never under
- * packages/. Each case uses package names and engine ids of its own, because the loader's registry has no reset; this
+ * Every fixture is written by the test into a scratch directory under the system's temporary directory, never in the
+ * repository. Each case uses package names and engine ids of its own, because the loader's registry has no reset; this
  * file runs in its own process (tests/run-tests.ts). A refused case whose package must not run proves it with a
  * sentinel: the entry, or a module it plants, writes a file synchronously at its top level, and the file must not
  * exist. No planted module can hang (each only writes a file), and the deadline case is settled by the loader's own
@@ -29,16 +29,14 @@ import {
   type ManifestValidator,
   ManifestSchemaDigestError,
 } from "@libredb/provider-sdk/manifest";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
   admitPackage,
-  HOST_CONTRACT,
   hostManifestValidator,
   type PackageAdmission,
   registerAdmission,
 } from "@/lib/provider-host/admission";
+import { HOST_CONTRACT } from "@/lib/provider-host/admission-record";
 import { MANIFEST_FILE_NAME, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import {
   LOADER_REFUSAL_REASONS,
@@ -57,34 +55,31 @@ import {
   writeLock,
 } from "../../../helpers/provider-artifacts";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
+import { withSqlWritingFacts } from "../../../helpers/package-catalog";
+import { sdkFixtureFile, sdkSchemaFile } from "../../../helpers/sdk-files";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
-const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
-const MINIMAL_MANIFEST_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/tests/fixtures/minimal-manifest.json");
+const SCHEMA_FILE = sdkSchemaFile();
+const MINIMAL_MANIFEST_FILE = sdkFixtureFile("minimal-manifest.json");
 const SCHEMA_BYTES = fs.readFileSync(SCHEMA_FILE);
 const VALIDATOR = hostManifestValidator(SCHEMA_BYTES);
 const DEADLINE_MS = 10_000;
 /** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
-const TOKENIZER_FIXTURE_FILE = path.join(
-  REPOSITORY_ROOT,
-  "packages/provider-sdk/tests/fixtures/tokenizer/command-words.json",
-);
+const TOKENIZER_FIXTURE_FILE = sdkFixtureFile("tokenizer/command-words.json");
 
 /** A console stated as data: one read route under `/`, of the dialect's least bounds. */
 const STATED_CONSOLE = {
   dialect: {
     methods: ["GET"],
     pathPrefix: "/",
-    shortForm: false,
     commentMarkers: ["#"],
-    bodyComments: false,
     maxTextBytes: 4096,
     maxDepth: 32,
     maxNodes: 4096,
     maxNumericLeaves: 262_144,
     maxScalarLeaves: 32_768,
   },
-  routes: [{ method: "GET", template: "items", op: "items", class: "read", params: [], query: [], body: "none" }],
+  routes: [{ method: "GET", template: "items", op: "items", class: "read", body: "none" }],
 };
 
 const scratch = scratchDirectory("libredb-admission-");
@@ -93,6 +88,18 @@ let counter = 0;
 afterAll(() => {
   removeScratch(scratch);
 });
+
+/**
+ * Whether the scratch directory tells two names that differ only in letter case apart, probed by writing one and
+ * looking for the other: ext4 (Linux) does; APFS (macOS) and NTFS (Windows) by default do not, and there the two names
+ * are one file.
+ */
+function scratchDistinguishesCase(): boolean {
+  const probe = path.join(scratch, `case-probe-${randomUUID()}`);
+  fs.mkdirSync(probe);
+  fs.writeFileSync(path.join(probe, "lower"), "");
+  return !fs.existsSync(path.join(probe, "LOWER"));
+}
 
 type Manifest = Record<string, unknown> & {
   engines: Record<string, unknown>[];
@@ -216,12 +223,17 @@ function verifiedFromWalk(written: Written, overrides: Partial<VerifiedPackage> 
 }
 
 /** Admits `pkg` with the host validator, or `validator`. */
-function admit(pkg: VerifiedPackage, validator: ManifestValidator = VALIDATOR): Promise<PackageAdmission> {
+function admit(
+  pkg: VerifiedPackage,
+  validator: ManifestValidator = VALIDATOR,
+  nativeAddons: "declared" | "refused" = "refused",
+): Promise<PackageAdmission> {
   return admitPackage(pkg, {
     validator,
     heldNames: STUDIO_HELD_NAMES,
     deadlineMs: DEADLINE_MS,
     onLateSettle: () => undefined,
+    nativeAddons,
   });
 }
 
@@ -248,7 +260,8 @@ async function outcome(pkg: VerifiedPackage, validator?: ManifestValidator): Pro
 /** The members of a manifest's engine the held-names cases change. */
 interface EngineOf {
   editor: {
-    explainFormat: string | null;
+    explainFormat?: string;
+    explainFormatAlternatives?: string[];
     dialect: Record<string, unknown> | null;
     language: { queryLanguage: string; monacoId: string };
   };
@@ -264,12 +277,7 @@ function engineOf(manifest: Manifest): EngineOf {
 function dialectRow(name: string): Record<string, unknown> {
   return {
     name,
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: false,
-    historyMask: null,
-    generators: null,
+    withholdsSqlExport: true,
   };
 }
 
@@ -582,7 +590,12 @@ describe("before the import", () => {
     const own = names();
     const manifest = manifestFor(own.id);
     manifest.runtime.native = [
-      { package: "acme-native", version: "1.0.0", targets: [{ os: "linux", cpu: "x64" }], nodeApi: 8 },
+      {
+        package: "acme-native",
+        version: "1.0.0",
+        targets: [{ os: "linux", cpu: "x64", file: "dist/acme.node" }],
+        nodeApi: 8,
+      },
     ];
     const written = write({ name: own.name, id: own.id, manifest });
     const refusal = refusalOf(await admit(verified(written)));
@@ -593,14 +606,58 @@ describe("before the import", () => {
     expect(fs.existsSync(written.sentinel)).toBe(false);
   });
 
+  test("a bundled package's declared native addons are admitted, an operator's are not", async () => {
+    // The addons are empty files named `.node`: no step before the import reads one, and no entry here loads one.
+    const declaring = (files: Readonly<Record<string, string>>, declared: readonly string[]) => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      manifest.runtime.native = [
+        {
+          package: "acme-native",
+          version: "1.0.0",
+          targets: declared.map((file, index) => ({ os: "linux", cpu: index === 0 ? "x64" : "arm64", file })),
+          nodeApi: 8,
+        },
+      ];
+      return write({ name: own.name, id: own.id, manifest, files });
+    };
+    const two = ["dist/native/acme.linux-x64.node", "dist/native/acme.linux-arm64.node"];
+
+    const held = declaring({ [two[0] as string]: "" }, two);
+    expect(await outcome(verified(held))).toBe("PROVIDER_NATIVE_UNSUPPORTED native-file");
+    expect(fs.existsSync(held.sentinel)).toBe(false);
+    const admittedHeld = await admit(verified(held), VALIDATOR, "declared");
+    expect(admittedHeld.admitted ? admittedHeld.engines : admittedHeld.refusal.sentence).toEqual([held.id]);
+    expect(fs.existsSync(held.sentinel)).toBe(true);
+
+    const none = declaring({}, two);
+    expect(await outcome(verified(none))).toBe("PROVIDER_NATIVE_UNSUPPORTED native-declared");
+    const admittedNone = await admit(verified(none), VALIDATOR, "declared");
+    expect(admittedNone.admitted ? admittedNone.engines : admittedNone.refusal.sentence).toEqual([none.id]);
+
+    // A name that differs from a declared file only in letter case is another file only where the file system tells
+    // case apart; on APFS and NTFS it is the declared file itself, so nothing undeclared exists and the case is not run.
+    const caseVariant = scratchDistinguishesCase() ? ["dist/native/ACME.LINUX-X64.NODE"] : [];
+    for (const extra of ["dist/native/other.node", ...caseVariant, "acme.linux-x64.node"]) {
+      const undeclared = declaring({ [two[0] as string]: "", [extra]: "" }, two);
+      const refusal = refusalOf(await admit(verified(undeclared), VALIDATOR, "declared"));
+      expect([extra, refusal.code, refusal.rule]).toEqual([extra, "PROVIDER_NATIVE_UNSUPPORTED", "native-undeclared"]);
+      expect(refusal.sentence).toBe(
+        `PROVIDER_NATIVE_UNSUPPORTED: ${undeclared.name} 1.0.0: its directory holds a native addon its manifest does not declare under runtime.native`,
+      );
+      expect(fs.existsSync(undeclared.sentinel)).toBe(false);
+    }
+
+    // With no runtime.native, a bundled package's .node file is refused as an operator's is.
+    const plain = write({ files: { "dist/acme.node": "" } });
+    const refusal = refusalOf(await admit(verified(plain), VALIDATOR, "declared"));
+    expect([refusal.code, refusal.rule]).toEqual(["PROVIDER_NATIVE_UNSUPPORTED", "native-file"]);
+    expect(fs.existsSync(plain.sentinel)).toBe(false);
+  });
+
   test("an engine id already served is refused", async () => {
-    // A bundled engine id: the lock's read refuses it first, so the package is built from a walk.
-    const bundledId = SHIPPED_DATABASE_TYPES[0] as string;
-    const bundled = write({ id: bundledId });
-    expect(await outcome(verifiedFromWalk(bundled, { engines: [bundledId] }))).toBe(
-      "PROVIDER_ID_COLLISION bundled-engine",
-    );
-    expect(fs.existsSync(bundled.sentinel)).toBe(false);
+    // A bundled engine id was refused first until LibreDB, the last bundled engine, moved into its provider package
+    // (#3182): no id is bundled since (backlog PP398).
 
     // A member every object inherits.
     const inherited = write({ id: "constructor" });
@@ -626,10 +683,10 @@ describe("before the import", () => {
   });
 
   test("a lock entry named @libredb/studio is refused as PROVIDER_ID_COLLISION", async () => {
-    // The name LibreDB Studio serves its bundled engines under (the legacy adapter's identity): a package of that name
-    // would share it with Studio's own engines, so it is refused before its import, whatever engine it serves.
-    const legacy = write({ name: "@libredb/studio" });
-    const refusal = refusalOf(await admit(verified(legacy)));
+    // The name LibreDB Studio itself is published under: a package of that name is no provider, so it is refused before
+    // its import, whatever engine it serves.
+    const studio = write({ name: "@libredb/studio" });
+    const refusal = refusalOf(await admit(verified(studio)));
     expect([refusal.code, refusal.rule, refusal.name, refusal.version]).toEqual([
       "PROVIDER_ID_COLLISION",
       "legacy-package",
@@ -637,9 +694,9 @@ describe("before the import", () => {
       "1.0.0",
     ]);
     expect(refusal.sentence).toBe(
-      "PROVIDER_ID_COLLISION: @libredb/studio 1.0.0: its name is the name LibreDB Studio serves its bundled engines under",
+      "PROVIDER_ID_COLLISION: @libredb/studio 1.0.0: its name is the name LibreDB Studio itself is published under",
     );
-    expect(fs.existsSync(legacy.sentinel)).toBe(false);
+    expect(fs.existsSync(studio.sentinel)).toBe(false);
   });
 
   test("two admissions that overlap never register two packages serving one engine id, or one name twice", async () => {
@@ -700,11 +757,10 @@ describe("before the import", () => {
     );
   });
 
-  test("admission refuses a declared Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer", async () => {
+  test("admission refuses a declared Monaco language, formatter language or query language Studio does not hold, by name at its pointer", async () => {
     // Each name is of its member's form and generated, so it is no engine id and no name Studio holds.
     const unheld = (): string => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const cases: [(engine: EngineOf, name: string) => void, string][] = [
-      [(engine, name) => (engine.editor.explainFormat = name), "/engines/0/editor/explainFormat"],
       [(engine, name) => (engine.editor.language.queryLanguage = name), "/engines/0/editor/language/queryLanguage"],
       [(engine, name) => (engine.editor.language.monacoId = name), "/engines/0/editor/language/monacoId"],
       [
@@ -735,16 +791,29 @@ describe("before the import", () => {
     const own = names();
     const manifest = manifestFor(own.id);
     engineOf(manifest).editor.language.monacoId = unheld();
-    engineOf(manifest).editor.explainFormat = unheld();
+    engineOf(manifest).editor.language.queryLanguage = unheld();
     const written = write({ name: own.name, id: own.id, manifest });
     const refusal = refusalOf(await admit(verified(written)));
     expect([refusal.code, refusal.rule, refusal.pointer, refusal.more]).toEqual([
       "PROVIDER_SCHEMA_INVALID",
       "value-not-allowed",
-      "/engines/0/editor/explainFormat",
+      "/engines/0/editor/language/queryLanguage",
       1,
     ]);
     expect(fs.existsSync(written.sentinel)).toBe(false);
+  });
+
+  test("an explain format is admitted by its form: a format and other formats Studio holds nothing for are admitted", async () => {
+    // Each format is of the member's form and generated, so it is no engine id and no format a shipped engine declares.
+    const format = (): string => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const own = names();
+    const manifest = manifestFor(own.id);
+    const engine = engineOf(manifest);
+    engine.editor.explainFormat = format();
+    engine.editor.explainFormatAlternatives = [format(), format()];
+    const written = write({ name: own.name, id: own.id, manifest });
+    expect(await outcome(verified(written))).toBe("admitted");
+    expect(fs.existsSync(written.sentinel)).toBe(true);
   });
 
   test("admission refuses a console or tokenizer stated as data under a Monaco id the installed editor registers itself, by name at its pointer, and admits the same data under an id of its own", async () => {
@@ -755,8 +824,8 @@ describe("before the import", () => {
     const ownId = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const tokenizerData: unknown = JSON.parse(fs.readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
     const stated: [string, Record<string, unknown>][] = [
-      ["console", { console: true, consoleData: STATED_CONSOLE }],
-      ["tokenizer", { console: false, tokenizerData }],
+      ["console", { consoleData: STATED_CONSOLE }],
+      ["tokenizer", { tokenizerData }],
     ];
     for (const [label, data] of stated) {
       for (const [monacoId, expected] of [
@@ -801,7 +870,7 @@ describe("before the import", () => {
       const agent = data.agent as NonNullable<typeof data.agent>;
       const text = { ...agent.text, investigation: { ...agent.text.investigation, toolRule } };
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null, grounding: null } },
+        agent: { statementLanguage: language },
         statementLanguageData: { ...data, agent: { ...agent, text } },
       });
       return { own, manifest };
@@ -873,7 +942,7 @@ describe("before the import", () => {
       const agent = data.agent as NonNullable<typeof data.agent>;
       const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null, grounding: null } },
+        agent: { statementLanguage: language },
         statementLanguageData: { ...data, agent: { ...agent, mcp: { ...mcp, text: { ...mcp.text, description } } } },
       });
       return { own, manifest };
@@ -938,17 +1007,14 @@ describe("before the import", () => {
     expect(Object.isFrozen(admittedEngine?.editor.dialect?.generators?.table.members)).toBe(true);
   });
 
-  test("admission admits every such name a legacy declaration states", async () => {
+  test("admission admits every such name Studio holds", async () => {
     const held = STUDIO_HELD_NAMES;
-    const dialects = Object.keys(BUNDLED_QUERY_DIALECTS);
-    const longest = Math.max(dialects.length, ...Object.values(held).map((list) => list.length));
+    const longest = Math.max(...Object.values(held).map((list) => list.length));
     const at = (list: readonly string[], index: number): string => list[index % list.length] as string;
     for (let index = 0; index < longest; index += 1) {
       const own = names();
       const manifest = manifestFor(own.id);
       const engine = engineOf(manifest);
-      engine.editor.explainFormat = at(held.explainFormats, index);
-      engine.editor.dialect = dialectRow(at(dialects, index));
       engine.editor.language.queryLanguage = at(held.queryLanguages, index);
       engine.editor.language.monacoId = at(held.monacoLanguages, index);
       engine.sqlText.grammar.formatterLanguage = at(held.formatterLanguages, index);
@@ -1250,6 +1316,7 @@ describe("the import and the record", () => {
       heldNames: STUDIO_HELD_NAMES,
       deadlineMs: 50,
       onLateSettle: () => settled(),
+      nativeAddons: "refused",
     });
     expect(lateAnswer.admitted || [lateAnswer.refusal.code, lateAnswer.refusal.rule, "cause" in lateAnswer]).toEqual([
       "PROVIDER_LOAD_FAILED",
@@ -1311,29 +1378,9 @@ describe("the import and the record", () => {
     expect(objects).toBeGreaterThan(50);
   });
 
-  test("a package naming functions of its own in every slot outside sqlWriting and migrationDdl, none of which Studio's tables hold, is admitted", async () => {
-    const own = names();
-    const manifest = manifestFor(own.id);
-    const engine = manifest.engines[0] as Record<string, Record<string, unknown>>;
-    const fresh = (slot: string): string => `acme${slot}${counter}`;
-    // Its SQL writing and its migration DDL name Studio's shared functions, the only names a package's engine states
-    // there (S-16, S-19).
-    const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
-    expect([writing.escapeLiteral, writing.export?.binaryLiteral]).toEqual(["literalStandard", "binaryStandardHex"]);
-    expect([engine.migrationDdl?.columnDef, engine.migrationDdl?.dropTable]).toEqual([
-      "columnDefStandard",
-      "dropTableStandard",
-    ]);
-    const generators = engine.sqlGenerators as Record<string, unknown>;
-    generators.quote = fresh("quote");
-    generators.selectList = fresh("selectList");
-    const written = write({ name: own.name, id: own.id, manifest });
-    expect(await outcome(verified(written))).toBe("admitted");
-  });
-
-  test("a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at that slot", async () => {
+  test("a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at a slot it may not name its own at", async () => {
     type Writing = Record<string, unknown> & { inlineEdit: Record<string, unknown>; export: Record<string, unknown> };
-    const writingOf = (manifest: Manifest): Writing => (manifest.engines[0] as { sqlWriting: Writing }).sqlWriting;
+    const writingOf = (manifest: Manifest): Writing => withSqlWritingFacts(manifest.engines[0] as object);
     // A slot's own name, the name a legacy declaration gives an engine's own function, is no shared function.
     const slotOwn = names();
     const slotOwnManifest = manifestFor(slotOwn.id);
@@ -1351,7 +1398,8 @@ describe("the import and the record", () => {
     });
     expect(fs.existsSync(slotOwnWritten.sentinel)).toBe(false);
 
-    // Two names of the package's own, generated so no table holds them: the first slot in member order, one more.
+    // Two names of the package's own at the slots a package may name its own function at: admitted by the names
+    // check, so the function table must export both (function-missing where it exports none).
     const two = names();
     const twoManifest = manifestFor(two.id);
     const typed = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
@@ -1360,15 +1408,23 @@ describe("the import and the record", () => {
     writingOf(twoManifest).inlineEdit.boundEdit = edit;
     const twoWritten = write({ name: two.name, id: two.id, manifest: twoManifest });
     const twoRefusal = refusalOf(await admit(verified(twoWritten)));
-    expect([twoRefusal.code, twoRefusal.rule, twoRefusal.pointer, twoRefusal.more]).toEqual([
-      "PROVIDER_SCHEMA_INVALID",
-      "value-not-allowed",
-      "/engines/0/sqlWriting/inlineEdit/boundEdit",
-      1,
-    ]);
+    expect([twoRefusal.code, twoRefusal.rule]).toEqual(["PROVIDER_RECORD_INVALID", "function-missing"]);
     // No refusal carries a name the package states.
     expect(JSON.stringify(twoRefusal).includes(typed) || JSON.stringify(twoRefusal).includes(edit)).toBe(false);
-    expect(fs.existsSync(twoWritten.sentinel)).toBe(false);
+    const exporting = names();
+    const exportingManifest = manifestFor(exporting.id);
+    writingOf(exportingManifest).export.typedLiteral = typed;
+    writingOf(exportingManifest).inlineEdit.boundEdit = edit;
+    const exportingWritten = write({
+      ...exporting,
+      manifest: exportingManifest,
+      edit: `record.functions = { ${JSON.stringify(exporting.id)}: { ${typed}: f, ${edit}: f } };`,
+    });
+    const exportingAnswer = await admit(verified(exportingWritten));
+    expect(exportingAnswer.admitted).toBe(true);
+    if (exportingAnswer.admitted) {
+      expect(Object.keys(exportingAnswer.record.functions[exporting.id] ?? {}).sort()).toEqual([edit, typed].sort());
+    }
 
     // The SDK's minimal manifest names shared functions only, and is admitted.
     const shared = names();
@@ -1376,26 +1432,27 @@ describe("the import and the record", () => {
     expect(await outcome(verified(sharedWritten))).toBe("admitted");
   });
 
-  test("a package naming a migration DDL function outside Studio's shared functions is refused as value-not-allowed at that slot", async () => {
+  test("a package naming a migration DDL function outside Studio's shared functions is refused as value-not-allowed at a slot it may not name its own at", async () => {
     type Ddl = Record<string, unknown> & { createTable: Record<string, unknown> };
     const ddlOf = (manifest: Manifest): Ddl => (manifest.engines[0] as { migrationDdl: Ddl }).migrationDdl;
     // A slot's own name, the name a legacy declaration gives an engine's own function, is no shared function.
     const own = names();
     const ownManifest = manifestFor(own.id);
     const fresh = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
-    ddlOf(ownManifest).columnDef = "columnDef";
+    ddlOf(ownManifest).createIndex = "createIndex";
     ddlOf(ownManifest).dropTable = fresh;
     const ownWritten = write({ name: own.name, id: own.id, manifest: ownManifest });
-    // The SDK's manifest validator, which admission runs first, refuses the names; admission answers its refusal.
+    // The SDK's manifest validator, which admission runs first, refuses the names at slots a package may not name its
+    // own function at; admission answers its refusal.
     const refusal = refusalOf(await admit(verified(ownWritten)));
     expect(refusal).toEqual({
       code: "PROVIDER_SCHEMA_INVALID",
       rule: "value-not-allowed",
       name: own.name,
       version: "1.0.0",
-      pointer: "/engines/0/migrationDdl/columnDef",
+      pointer: "/engines/0/migrationDdl/createIndex",
       more: 1,
-      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/migrationDdl/columnDef, and 1 more`,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/migrationDdl/createIndex, and 1 more`,
     });
     expect(JSON.stringify(refusal).includes(fresh)).toBe(false);
     expect(fs.existsSync(ownWritten.sentinel)).toBe(false);
@@ -1416,8 +1473,8 @@ describe("the import and the record", () => {
     expect(await outcome(verified(decliningWritten))).toBe("admitted");
   });
 
-  test("a package naming a completion reader is refused as value-not-allowed at that slot", async () => {
-    type Completion = { formatSegment: string | null; readQuotedQualifier: string | null };
+  test("a package naming a completion reader is refused as wrong-type at that slot", async () => {
+    type Completion = { formatSegment: string | null; readQuotedQualifier?: string };
     const completionOf = (manifest: Manifest): Completion =>
       (manifest.engines[0] as { sqlText: { completion: Completion } }).sqlText.completion;
     const reader = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
@@ -1429,23 +1486,99 @@ describe("the import and the record", () => {
     const refusal = refusalOf(await admit(verified(ownWritten)));
     expect(refusal).toEqual({
       code: "PROVIDER_SCHEMA_INVALID",
-      rule: "value-not-allowed",
+      rule: "wrong-type",
       name: own.name,
       version: "1.0.0",
       pointer: "/engines/0/sqlText/completion/readQuotedQualifier",
       more: 0,
-      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/sqlText/completion/readQuotedQualifier`,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: wrong-type at /engines/0/sqlText/completion/readQuotedQualifier`,
     });
     // The refusal carries the pointer and never the name, and the entry never ran.
     expect(JSON.stringify(refusal).includes(reader)).toBe(false);
     expect(fs.existsSync(ownWritten.sentinel)).toBe(false);
 
-    // The SDK's minimal manifest names no completion reader, and is admitted.
-    expect(completionOf(manifestFor(own.id))).toEqual({ formatSegment: null, readQuotedQualifier: null });
+    // The SDK's minimal manifest names no completion reader and leaves its quoted qualifier reading out, and is admitted.
+    expect(completionOf(manifestFor(own.id))).toEqual({ formatSegment: null });
     const plain = names();
     expect(await outcome(verified(write({ name: plain.name, id: plain.id, manifest: manifestFor(plain.id) })))).toBe(
       "admitted",
     );
+  });
+
+  test("admission refuses a package engine that declares a row action and names no row action function, by name at its pointer", async () => {
+    // An object model of one kind declaring one row action, and a dialect row of the package's own naming its tree
+    // click's and Generate Query's request functions, with `rowAction` beside them where `named`.
+    const declaring = (named: boolean): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      ((manifest.calls as Record<string, Record<string, unknown>>).objects as Record<string, unknown>).tree = "offered";
+      const engine = manifest.engines[0] as Record<string, unknown>;
+      engine.objects = {
+        containerLevels: [],
+        containerPathShapes: "exact",
+        containerNameSpelling: null,
+        objectKinds: [
+          {
+            id: "widgets",
+            role: "config",
+            label: "Widget",
+            labelPlural: "Widgets",
+            enumeratedBy: null,
+            machineNames: null,
+          },
+        ],
+        rowActions: [{ id: "inspect", label: "Inspect", kinds: ["widgets"], activates: false }],
+        containersNameKinds: false,
+        tablesAreDerivedGroupings: false,
+        agentWalkScope: null,
+        schemaDiffScope: null,
+      };
+      (engine.editor as Record<string, unknown>).dialect = {
+        name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,
+        withholdsSqlExport: true,
+        requestFunctions: {
+          table: "treeClickRequest",
+          select: "generateQueryRequest",
+          ...(named ? { rowAction: "rowActionRequest" } : {}),
+        },
+      };
+      return { own, manifest };
+    };
+    const pointer = "/engines/0/objects/rowActions";
+    // The minimal manifest's calls and the object tree the package now offers.
+    const TREE_IMPL =
+      "{ open: f, close: f, health: f, console: { execute: f }, monitoring: { panel: f }, objects: { tree: f } }";
+
+    const { own, manifest } = declaring(false);
+    const written = write({
+      name: own.name,
+      id: own.id,
+      manifest,
+      impl: TREE_IMPL,
+      edit: tableEdit(own.id, ["treeClickRequest", "generateQueryRequest"]),
+    });
+    const refusal = refusalOf(await admit(verified(written)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "row-actions-unwritten",
+      name: own.name,
+      version: "1.0.0",
+      pointer,
+      more: 0,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: row-actions-unwritten at ${pointer}`,
+    });
+    expect(fs.existsSync(written.sentinel)).toBe(false);
+
+    // Vacuity: the same package naming its row action function, and exporting it, is admitted.
+    const named = declaring(true);
+    const namedWritten = write({
+      name: named.own.name,
+      id: named.own.id,
+      manifest: named.manifest,
+      impl: TREE_IMPL,
+      edit: tableEdit(named.own.id, ["treeClickRequest", "generateQueryRequest", "rowActionRequest"]),
+    });
+    expect(await outcome(verified(namedWritten))).toBe("admitted");
   });
 
   test("admission refuses no claim request and grants none", async () => {
@@ -1467,7 +1600,7 @@ describe("the import and the record", () => {
   });
 });
 
-/** The names of eight of the nine overlay functions Studio binds, as `withSqlOverlay` states them, each once. */
+/** The names of eight of the ten overlay functions Studio binds, as `withSqlOverlay` states them, each once. */
 const BOUND_NAMES = [
   "catalogColumns",
   "catalogIndexes",
@@ -1479,7 +1612,7 @@ const BOUND_NAMES = [
 ] as const;
 
 /**
- * `manifest`'s one engine as an SQL engine naming eight of the nine overlay functions Studio binds, its column and
+ * `manifest`'s one engine as an SQL engine naming eight of the ten overlay functions Studio binds, its column and
  * relation composers one function under one name, changed by `change` on the dialect.
  */
 function withSqlOverlay(
@@ -1495,23 +1628,19 @@ function withSqlOverlay(
         statistics: "catalogStatistics",
       },
       declaredSchema: "declaredSchema",
-      retry: null,
-      commandShaped: false,
-      mapRows: null,
     },
     planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
     profileComposition: {
       shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
       incomparableType: { source: "\\bjson\\b", flags: "i" },
-      uncountableType: null,
     },
-    statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+    statistics: { build: "statisticsBuild" },
   };
   (dialect as Record<string, unknown>).catalogCapture = null;
   change(dialect);
   (manifest.engines[0] as Record<string, unknown>).agent = {
     statementLanguage: "sql",
-    overlay: { dialect, grounding: null },
+    overlay: { dialect },
   };
   return manifest;
 }
@@ -1620,7 +1749,7 @@ describe("the function table", () => {
       const manifest = manifestFor(own.id);
       const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
       Object.assign(manifest.engines[0] as Record<string, unknown>, {
-        agent: { statementLanguage: language, overlay: { dialect: null, grounding: null } },
+        agent: { statementLanguage: language },
         statementLanguageData: acmetextData(language, `run_${language}_read`),
       });
       return { own, manifest };
@@ -1647,8 +1776,8 @@ describe("the function table", () => {
     const naming = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
       const own = names();
       const manifest = manifestFor(own.id);
-      const engine = manifest.engines[0] as { connection: { connectionString: Record<string, unknown> } };
-      engine.connection.connectionString.seedCheck = "acmeSeedCheck";
+      const engine = manifest.engines[0] as { connection: { connectionString?: Record<string, unknown> } };
+      engine.connection.connectionString = { ...engine.connection.connectionString, seedCheck: "acmeSeedCheck" };
       return { own, manifest };
     };
 
@@ -1709,7 +1838,6 @@ describe("the function table", () => {
           reader: "package-function",
           function: "confirmationReader",
           decidesAlone: true,
-          safetyAnalysis: false,
           maxTextBytes: null,
         },
         agent: null,
@@ -1726,6 +1854,32 @@ describe("the function table", () => {
     expect(answer.admitted).toBe(true);
     if (!answer.admitted) return;
     expect(Object.keys(answer.record.functions[stated.own.id] ?? {})).toEqual(["confirmationReader"]);
+
+    const missing = naming();
+    const missingRefusal = refusalOf(await admit(verified(write({ ...missing.own, manifest: missing.manifest }))));
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+  });
+
+  test("a package whose engine states an import must export its importer", async () => {
+    const naming = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      const engine = manifest.engines[0] as { connection: Record<string, unknown> };
+      engine.connection.import = { label: "Import an Acme profile", importer: "acmeImporter" };
+      return { own, manifest };
+    };
+
+    const stated = naming();
+    const answer = await admit(
+      verified(write({ ...stated.own, manifest: stated.manifest, edit: tableEdit(stated.own.id, ["acmeImporter"]) })),
+    );
+    expect(answer.admitted).toBe(true);
+    if (!answer.admitted) return;
+    expect(Object.keys(answer.record.functions[stated.own.id] ?? {})).toEqual(["acmeImporter"]);
 
     const missing = naming();
     const missingRefusal = refusalOf(await admit(verified(write({ ...missing.own, manifest: missing.manifest }))));
@@ -1800,58 +1954,6 @@ describe("the function table", () => {
     }
     for (const trap of traps) expect([trap, fs.existsSync(trap)]).toEqual([trap, false]);
   });
-
-  test("a name at an overlay slot Studio binds no function for is refused before the import", async () => {
-    const DIALECT_AT = "/engines/0/agent/overlay/dialect";
-    const cases: [string, (manifest: Manifest) => void, string, number][] = [
-      [
-        "retry",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            (dialect.catalogRead as Record<string, unknown>).retry = {
-              matches: "retryMatches",
-              rewrite: "retryRewrite",
-            };
-          }),
-        `${DIALECT_AT}/catalogRead/retry/matches`,
-        1,
-      ],
-      [
-        "mapRows",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            (dialect.catalogRead as Record<string, unknown>).mapRows = "mapRows";
-          }),
-        `${DIALECT_AT}/catalogRead/mapRows`,
-        0,
-      ],
-      [
-        "grounding",
-        (manifest) => {
-          withSqlOverlay(manifest);
-          (manifest.engines[0] as { agent: { overlay: Record<string, unknown> } }).agent.overlay.grounding =
-            "groundingOverride";
-        },
-        "/engines/0/agent/overlay/grounding",
-        0,
-      ],
-    ];
-    for (const [slot, state, pointer, more] of cases) {
-      const own = names();
-      const manifest = manifestFor(own.id);
-      state(manifest);
-      const written = write({ ...own, manifest, edit: tableEdit(own.id) });
-      const refusal = refusalOf(await admit(verified(written)));
-      expect({ slot, code: refusal.code, rule: refusal.rule, pointer: refusal.pointer, more: refusal.more }).toEqual({
-        slot,
-        code: "PROVIDER_SCHEMA_INVALID",
-        rule: "value-not-allowed",
-        pointer,
-        more,
-      });
-      expect({ slot, ran: fs.existsSync(written.sentinel) }).toEqual({ slot, ran: false });
-    }
-  });
 });
 
 describe("what admission carries and reaches", () => {
@@ -1923,7 +2025,6 @@ describe("what admission carries and reaches", () => {
       expect(new Set(rules).size).toBe(rules.length);
     }
     expect(PROVIDER_REFUSAL_RULES.PROVIDER_ID_COLLISION).toEqual([
-      "bundled-engine",
       "bundled-package",
       "bundled-package-name",
       "shared-engine",
@@ -1974,10 +2075,8 @@ describe("what admission carries and reaches", () => {
       "src/lib/agent/",
     ];
     expect(closure.modules.filter((module) => forbidden.some((prefix) => module.startsWith(prefix)))).toEqual([]);
-    // The engine catalog's modules admission reaches are only those `isDatabaseType` reaches, the bundled-id check.
-    const catalog = (modules: readonly string[]): string[] =>
-      modules.filter((module) => module.startsWith("src/lib/db/engine-catalog/")).sort();
-    expect(catalog(closure.modules)).toEqual(catalog(valueImportClosure("src/lib/db/type-id.ts").modules));
+    // Admission reaches no module of the engine catalog.
+    expect(closure.modules.filter((module) => module.startsWith("src/lib/db/engine-catalog/"))).toEqual([]);
     // A control on the walk: admission reaches the closure check and the lock's format.
     expect(closure.modules).toContain("src/lib/provider-host/provider-closure.ts");
   });

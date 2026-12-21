@@ -1,8 +1,9 @@
 /**
  * The payload builder's bundled providers directory (scripts/build-standalone-payload.sh): every payload holds
- * `providers/` beside `server.js` and `seed-assets/`, written by the bundled step (scripts/bundled-providers.ts) from
- * the list `distribution/bundled-providers.json`, and the payload's `--smoke` boot names it with
- * `LIBREDB_BUNDLED_PROVIDERS_DIR`, so a release smoke boots through the shipped bundled lock.
+ * `providers/` beside `server.js`, written by the bundled step (scripts/bundled-providers.ts) from
+ * the list `distribution/bundled/package.json`, and the payload's `--smoke` boot names it with
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR`, so a release smoke boots through the shipped bundled lock, after the load probe
+ * (scripts/lib/probe-native-addons.mjs) has held the extracted directory to the targets the payload states.
  *
  * Asserted as text because a real payload build is out of reach in a unit test; the bundled step's behaviour is
  * tests/unit/scripts/bundled-providers.test.ts, and the runtime proof is the required "Engine Smoke - Build Payload"
@@ -12,6 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const SCRIPT = readFileSync(join(ROOT, "scripts", "build-standalone-payload.sh"), "utf8");
@@ -26,13 +28,12 @@ describe("the payload builder's bundled providers directory", () => {
     // The header lists the payload's providers/.
     expect(SCRIPT).toContain("#   - providers/");
 
-    // The step writes into the payload's providers/, made empty, after the seed assets are copied and before packing.
+    // The step writes into the payload's providers/, made empty, before packing.
     expect(SCRIPT).toContain('BUNDLED_PROVIDERS_DIR="$PAYLOAD_DIR/providers"');
     expect(SCRIPT).toContain('mkdir "$BUNDLED_PROVIDERS_DIR"');
     expect(SCRIPT).toContain('BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"');
     expect(SCRIPT).toContain('bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR"');
     const step = lineOf("bun scripts/bundled-providers.ts --out");
-    expect(lineOf('cp -R seed-assets "$PAYLOAD_DIR/seed-assets"')).toBeLessThan(step);
     expect(step).toBeLessThan(lineOf('echo "==> Packing $ARCHIVE"'));
 
     // The smoke boot names the extracted payload's providers/.
@@ -44,23 +45,32 @@ describe("the payload builder's bundled providers directory", () => {
     );
   });
 
-  test("the payload script checks every file the repository tracks under seed-assets and names no sample asset", () => {
-    // No asset is named: a sample that moves into its provider package leaves the script as it is.
-    expect(SCRIPT.match(/seed-assets\/[^\s"'/]+\/[^\s"']+/g) ?? []).toEqual([]);
+  test("the payload smoke runs the load probe on the extracted archive with the targets it packed", () => {
+    // The probe reads every fact from the extracted packages' manifests: each stated target must hold its files, and
+    // each addon of the running platform must load, so an archive step that dropped a native file fails here.
+    expect(SCRIPT).toContain('NODE_PROBE="$ROOT_DIR/scripts/lib/probe-native-addons.mjs"');
+    expect(SCRIPT).toContain('NODE_PROBE="$(cygpath -w "$ROOT_DIR/scripts/lib/probe-native-addons.mjs")"');
+    expect(SCRIPT).toContain('node "$NODE_PROBE" "$NODE_BUNDLED_PROVIDERS_DIR" "${NATIVE_TARGETS[@]}"');
+    const smoke = lineOf('if [ "$RUN_SMOKE" = "true" ]');
+    const probe = lineOf('node "$NODE_PROBE"');
+    expect(probe).toBeGreaterThan(lineOf('tar -xzf "$OUT_DIR/$ARCHIVE" -C "$SMOKE_DIR" --strip-components=1'));
+    expect(probe).toBeGreaterThan(smoke);
+    expect(probe).toBeLessThan(lineOf("      node server.js"));
+  });
 
-    // The tracked files are listed by git, an empty listing and a missing file each stop the build by name, and the
-    // check runs before seed-assets is copied.
-    expect(SCRIPT).toContain('TRACKED_SEED_ASSETS="$(git ls-files seed-assets)"');
-    expect(SCRIPT).toContain('if [ -z "$TRACKED_SEED_ASSETS" ]; then');
-    expect(SCRIPT).toContain(
-      'echo "git lists no tracked file under seed-assets - the repo checkout is incomplete" >&2',
-    );
-    expect(SCRIPT).toContain('echo "$asset not found - the repo checkout is incomplete" >&2');
-    const listing = lineOf('TRACKED_SEED_ASSETS="$(git ls-files seed-assets)"');
-    expect(listing).toBeGreaterThan(-1);
-    expect(listing).toBeLessThan(lineOf('echo "$asset not found - the repo checkout is incomplete" >&2'));
-    expect(lineOf('echo "$asset not found - the repo checkout is incomplete" >&2')).toBeLessThan(
-      lineOf('cp -R seed-assets "$PAYLOAD_DIR/seed-assets"'),
-    );
+  test("the payload script names no driver a bundled provider package declares, since the bundled step places each with its package", () => {
+    // A published package declares no `dependencies`: its build carries its pure JavaScript drivers, and its native
+    // drivers are `optionalDependencies` the bundled step installs beside it under providers/. A hand copy into the
+    // payload's node_modules would ship a second copy no code loads.
+    const drivers = bundledPackages(ROOT).flatMap(({ directory }) => {
+      const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8")) as {
+        dependencies?: Record<string, string>;
+        optionalDependencies?: Record<string, string>;
+      };
+      return [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.optionalDependencies ?? {})];
+    });
+    expect(drivers.length).toBeGreaterThan(0);
+
+    expect(drivers.filter((name) => SCRIPT.includes(`node_modules/${name}`))).toEqual([]);
   });
 });

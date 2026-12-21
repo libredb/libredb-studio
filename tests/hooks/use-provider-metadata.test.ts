@@ -670,6 +670,32 @@ describe("useProviderMetadata reading an opened session's run controls", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  test("a re-read takes the plan the opened session stated, its format or Explain withdrawn", async () => {
+    const declared = { supportsExplain: true, explainFormat: "postgres-json" } as const;
+    const measuredFetch = answering(
+      ok(packageBody("declared", declared)),
+      ok(packageBody("session", { supportsExplain: true, explainFormat: "postgres-text" })),
+    );
+    const measured = await heldFor(makeConnection());
+    expect(measured.result.current.metadata?.capabilities.explainFormat).toBe("postgres-json");
+    await act(async () => {
+      await measured.result.current.readRunControls();
+    });
+    expect(measuredFetch).toHaveBeenCalledTimes(2);
+    expect(measured.result.current.metadata?.capabilities.supportsExplain).toBe(true);
+    expect(measured.result.current.metadata?.capabilities.explainFormat).toBe("postgres-text");
+    measured.unmount();
+    restoreGlobalFetch();
+
+    answering(ok(packageBody("declared", declared)), ok(packageBody("session", { supportsExplain: false })));
+    const withdrawn = await heldFor(makeConnection());
+    await act(async () => {
+      await withdrawn.result.current.readRunControls();
+    });
+    expect(withdrawn.result.current.metadata?.capabilities.supportsExplain).toBe(false);
+    expect(Object.hasOwn(withdrawn.result.current.metadata?.capabilities ?? {}, "explainFormat")).toBe(false);
+  });
+
   test("a re-read that changes neither control keeps the capabilities object, and one that changes nothing keeps the answer", async () => {
     const fetchMock = answering(ok(packageBody("declared")), ok(packageBody("declared")), ok(packageBody("session")));
     const { result } = await heldFor(makeConnection());

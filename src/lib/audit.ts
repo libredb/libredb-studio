@@ -1,5 +1,3 @@
-import { storage } from "@/lib/storage";
-
 export type AuditEventType =
   | "maintenance"
   | "kill_session"
@@ -39,13 +37,13 @@ export type AuditEventType =
    * ADDRESS, with this strategy, and with this outcome. What it does NOT claim is WHICH statements
    * the round trip carried, and the reason is measured rather than argued (D76).
    *
-   * The day-one PostgreSQL unit is a multi-statement simple query with the reader's text
+   * The day-one SQL unit is a multi-statement simple query with the reader's text
    * concatenated into it, and no reader in `src/lib/sql/` can count the statements in a routine
    * body: a dollar-quoted body may carry any number of semicolons and a `BEGIN ATOMIC` body
    * carries them by construction. So the count is not taken here, it is ASKED OF THE ENGINE, on
    * both sides of the plan. `buildObjectEdit` parses the reader's submitted text alone as a named
    * prepared statement inside a transaction block it has already poisoned, and refuses a text
-   * PostgreSQL answers `42601 cannot insert multiple commands` for; `applyObjectEdit` counts the
+   * the engine refuses as multiple commands; `applyObjectEdit` counts the
    * results the round trip answered, one per statement, and reports `interrupted` with
    * `committed: "unknown"` rather than a plain `applied` when that count is not the number of
    * statements the plan is made of.
@@ -53,8 +51,8 @@ export type AuditEventType =
    * So an `applied` event is now as wide as the write in the one way a count can make it. It still
    * says how many statements ran and never which, and it still describes one statement whose
    * effects reach past the addressed routine by the plan's own consequence list, which for this
-   * strategy is empty. `docs/SECURITY.md` control 3.6 carries both limits, and this docblock is
-   * the shipped source's copy of them: if one moves, move the other in the same commit.
+   * strategy is empty. This docblock is the one statement of both limits, which control 3.6 of
+   * docs/SECURITY_CONTROLS.md rests on.
    */
   | "object_edit"
   // Phase 1 auth events
@@ -64,7 +62,20 @@ export type AuditEventType =
   | "permission_denied"
   | "rate_limit_exceeded"
   /** A change to a stored local account: create, role, disable, delete, password, TOTP. */
-  | "account";
+  | "account"
+  /**
+   * The deployment's provider set, from the admin install screen (src/lib/provider-install/screen.ts): `plan` for a
+   * plan made, its trial run, and `apply` for a plan applied as a new set version or removed by DELETE. `target` is the
+   * plan's subject, a package name and version or `version <n>`; `details` is server text, the set action, base or
+   * version and digest. Never a request body, a report, a path, a grant or a connection name.
+   */
+  | "provider_set"
+  /**
+   * What became of the storage rows an earlier release filed under an OIDC user's email, username or bare subject
+   * (src/lib/storage/owner-audit.ts): moved at sign-in, or approved, rejected or deleted by the administrator in `user`.
+   * `target` is the earlier key and `owner` the subject's key whose claim was decided.
+   */
+  | "storage_owner_claim";
 
 /**
  * Why a reason is a closed union and never free text: it is the mechanism that makes redaction
@@ -72,6 +83,26 @@ export type AuditEventType =
  * a request header into an audit record, because there is no field that would accept one.
  */
 export type AuditReason =
+  // What became of an earlier storage key (`storage_owner_claim` events).
+  /** Its rows were filed under the subject's key. */
+  | "owner_rows_moved"
+  /** Nothing moved: a credential does not open, or a connection cannot be bound. The claim holds which. */
+  | "owner_rows_blocked"
+  /** An administrator rejected the subject's claim on it. */
+  | "owner_claim_rejected"
+  /** An administrator deleted its rows. */
+  | "owner_rows_deleted"
+  /** An administrator's decision the store refused, because the claims or rows no longer allow it. */
+  | "owner_claim_conflict"
+  // The provider install screen's refusals (`provider_set` events).
+  /** The screen may not write the set here: the switch is off, governance holds it or no server store keeps it. */
+  | "provider_install_unavailable"
+  /** A plan's trial refused the set, or a plan whose trial refused it was applied. */
+  | "provider_trial_refused"
+  /** A plan applied after its expiry. */
+  | "provider_plan_expired"
+  /** A plan applied over a set version that moved since, or one that is gone. */
+  | "provider_set_conflict"
   | "bad_credentials"
   /**
    * A correct password on a TOTP-protected local account, with no code presented yet. Recorded
@@ -119,7 +150,7 @@ export type AuditReason =
   | "oidc_domain_not_allowed"
   /**
    * The provider authenticated the account, but its role claim held more than 20 claim roles matching
-   * OIDC_ROLE_PREFIX or a claim role longer than 64 characters, so no session was created.
+   * OIDC_ROLE_PREFIX or a claim role longer than 64 UTF-8 bytes, so no session was created.
    */
   | "oidc_role_overflow"
   /**
@@ -273,16 +304,11 @@ export type AuditReason =
   // `Record<AgentDeadlineDenyCode, AuditReason>`.
   | "agent_run_deadline_exceeded"
   | "agent_insufficient_time_remaining"
-  // The agent drive callback (#329 T9) refusing a caller that presented no valid
-  // single-purpose credential. Distinct from `no_session` on purpose: this path
-  // never wanted a session, so recording one vocabulary for both would make a
-  // forged drive token indistinguishable in the trail from an expired login.
-  | "no_agent_drive_token"
   // The MCP endpoint (#246). The first three are its identity refusals, written by src/proxy.ts
   // or by the route when the proxy was bypassed: a bearer that is missing, malformed, forged,
-  // expired, revoked or foreign (one code covers missing and invalid, as no_agent_drive_token
-  // does); any bearer while LIBREDB_MCP_TOKEN_LABEL is unset, or a token that verifies while
-  // LIBREDB_MCP_URL is unset or invalid; and a Host the loopback-bind check refused.
+  // expired, revoked or foreign (one code covers missing and invalid); any bearer while
+  // LIBREDB_MCP_TOKEN_LABEL is unset, or a token that verifies while LIBREDB_MCP_URL is unset
+  // or invalid; and a Host the loopback-bind check refused.
   | "mcp_token_invalid"
   | "mcp_channel_unconfigured"
   | "mcp_host_not_allowed"
@@ -311,7 +337,7 @@ export type AuditReason =
   // The call's deadline passed, including a provider's time-budget refusal and any failure that
   // settled after the deadline.
   | "mcp_timeout"
-  // A provider budget refusal (rows, bytes, a value SQL Server cut, a serialised result), or one
+  // A provider budget refusal (rows, bytes, a value the server cut, a serialised result), or one
   // row larger than the result cap.
   | "mcp_result_too_large"
   // Any other provider or acquisition failure.
@@ -320,9 +346,9 @@ export type AuditReason =
   | "mcp_connections_unreadable"
   // The object edit path (#789 Phase 3). Eight codes for one apply's decidable outcomes, mapped
   // from `ObjectEditOutcome` by a total record in src/lib/db/object-edit.ts, so a new outcome
-  // with no reading here fails to compile. `object_edit_plan_invalid` is the analogue of
-  // `no_agent_drive_token` and exists for the same recorded reason: without it a forged or
-  // tampered plan is indistinguishable in the trail from an ordinary failure.
+  // with no reading here fails to compile. `object_edit_plan_invalid` exists
+  // because without it a forged or tampered plan is indistinguishable in the trail from an
+  // ordinary failure.
   | "object_edit_collateral_loss"
   | "object_edit_applied_elsewhere"
   | "object_edit_conflict"
@@ -349,7 +375,7 @@ export interface AuditEvent {
   target: string;
   /**
    * The CONTAINER the target was addressed in, when the request named one: the schema of a
-   * PostgreSQL table, the database on ClickHouse, the bucket on a document store. It is what
+   * table, the database on an engine with no schemas, the bucket on a document store. It is what
    * tells `app.orders` apart from `public.orders` in this log (#1091 review), so a maintenance
    * row is two facts rather than one.
    *
@@ -360,9 +386,9 @@ export interface AuditEvent {
    */
   container?: string;
   /**
-   * The engine principal a maintenance run acted as, when its session names one: a legacy provider through the optional
-   * `DatabaseProvider.engineUser()` (spec 3.11), a provider package through its open's answer (docs/providers/CONTRACT.md,
-   * clause C-67); a user name, never any part of a secret. Set by the maintenance route only, and omitted by
+   * The engine principal a maintenance run acted as, when its session names one: a provider package through its open's
+   * answer;
+   * a user name, never any part of a secret. Set by the maintenance route only, and omitted by
    * `toAuditLine` when unset, as `container` is.
    */
   engineUser?: string;
@@ -398,6 +424,13 @@ export interface AuditEvent {
   correlationId?: string;
   /** The internal id of the passkey the event concerns, never the WebAuthn credential ID. */
   passkey?: string;
+  /** The subject's storage key a `storage_owner_claim` event decided a claim of, `sub:` and the subject. */
+  owner?: string;
+  /**
+   * The credentials a `storage_owner_claim` move left out because they do not open, each as its connection id, field
+   * path and reason, never a value. Set only where an administrator approved leaving them out.
+   */
+  omitted?: string;
 }
 
 const MAX_EVENTS = 1000;
@@ -518,7 +551,7 @@ export const CREDENTIAL_REDACTION = "[REDACTED]";
  * Where a connection string's userinfo can be collapsed before the value reaches either
  * destination. Once the `scheme://` boundary is found, everything to the end of the string is in
  * play (not bounded to "before the next `/`"): a password containing `/`, `?` or `#` is an
- * ordinary shape, and a boundary based on those characters cannot tell `postgres://user:pa/ss@host
+ * ordinary shape, and a boundary based on those characters cannot tell `db://user:pa/ss@host
  * /db` (a slash INSIDE the password) apart from `https://example.com/user@example/profile` (an
  * `@` INSIDE the path) — they are structurally identical. There is no syntax-only fix for that.
  *
@@ -577,7 +610,7 @@ export function redactUriCredentials(value: string): string {
     // Walk backward over the maximal run of scheme characters immediately before the delimiter,
     // then forward to the first letter within that run: RFC 3986 requires a scheme to START with
     // a letter, but the greedy backward walk may have overrun into a non-letter prefix (e.g. the
-    // "1" in "1://postgres://user:pass@host/db" - see the two tests pinning this loop).
+    // "1" in "1://db://user:pass@host/db" - see the two tests pinning this loop).
     let runStart = delimiter;
     while (runStart > 0 && isSchemeChar(value[runStart - 1])) runStart--;
     let schemeStart = runStart;
@@ -718,6 +751,8 @@ interface AuditLogLine {
   bucket?: string;
   correlation_id?: string;
   passkey?: string;
+  owner?: string;
+  omitted?: string;
 }
 
 function toAuditLine(event: AuditEvent): AuditLogLine {
@@ -740,6 +775,9 @@ function toAuditLine(event: AuditEvent): AuditLogLine {
     ...(event.engineUser ? { engine_user: event.engineUser } : {}),
     // Omitted when unset, like container: most events concern no passkey.
     ...(event.passkey ? { passkey: event.passkey } : {}),
+    // Omitted when unset too: only a storage owner decision sets them.
+    ...(event.owner ? { owner: event.owner } : {}),
+    ...(event.omitted ? { omitted: event.omitted } : {}),
     ...(event.bucket ? { bucket: event.bucket } : {}),
     ...(event.correlationId ? { correlation_id: event.correlationId } : {}),
     // Number.isFinite excludes NaN and +/-Infinity: JSON.stringify(NaN) silently produces `null`,
@@ -776,13 +814,4 @@ export function emitAuditEvent(event: Omit<AuditEvent, "id" | "timestamp">): Aud
   // cannot forge a second log line. This is why the audit channel does not reuse logger.ts.
   console.log(JSON.stringify(toAuditLine(stored)));
   return stored;
-}
-
-// Client-side localStorage persistence — delegates to storage module
-export function loadAuditFromStorage(): AuditEvent[] {
-  return storage.getAuditLog();
-}
-
-export function saveAuditToStorage(events: AuditEvent[]) {
-  storage.saveAuditLog(events);
 }

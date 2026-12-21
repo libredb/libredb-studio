@@ -4,8 +4,8 @@
  * A `JWT_SECRET` shorter than the minimum used to slip through every startup
  * path: zero-config bootstrap only fills a MISSING secret, nothing validated an
  * explicitly-set one, and `GET /api/db/health` answers "healthy" unconditionally.
- * The deployment looked fine from the outside while every login returned 503 —
- * how the Cosmos servapp shipped broken for three weeks (Cosmos generates
+ * The deployment looked fine from the outside while every login returned 503,
+ * which is how the Cosmos servapp shipped broken for three weeks (Cosmos generates
  * 24-character passwords; the template passed one straight to `JWT_SECRET`).
  *
  * Why a hard exit rather than a health-check signal: `/api/db/health` is wired
@@ -14,17 +14,19 @@
  * pod forever without ever fixing it, and would hide the login screen's
  * actionable 503 behind CrashLoopBackOff. Refusing to boot costs nothing either:
  * with a too-short secret the server can sign no session at all, so no working
- * deployment can regress — there is simply nothing to lose by stopping loudly.
+ * deployment can regress: there is simply nothing to lose by stopping loudly.
  *
  * The same reasoning covers `STORAGE_ENCRYPTION_KEY` (backlog K3): too short, it
  * throws only at the first storage write - after login, after the migration
- * attempt - and reaches the operator as a `syncError` badge in someone's browser
- * rather than as a startup failure. It is checked only when a server storage
- * provider is configured, because with STORAGE_PROVIDER=local (the default) the
- * variable is inert and refusing to boot over it would be plainly wrong.
+ * attempt - and reaches the operator only as an "Unhandled error" line in the
+ * server log, while the browser keeps the change, sets a `syncError` the Studio
+ * page renders, and retries retryable pushes in the background. It is checked
+ * only when a server storage provider is configured, because with
+ * STORAGE_PROVIDER=local (the default) the variable is inert and refusing to
+ * boot over it would be plainly wrong.
  *
  * Runs only on standalone boot (called from instrumentation.ts `register()`),
- * so embedding @libredb/studio in libredb-platform is unaffected.
+ * so a host that embeds the @libredb/studio library is unaffected.
  */
 
 import {
@@ -41,6 +43,7 @@ import { readBearerAudience } from "@/lib/oidc-bearer";
 import { isServerStorageEnabled } from "@/lib/storage/factory";
 import { getStorageProviderType } from "@/lib/storage/provider-type";
 import { readSchemaName } from "@/lib/storage/schema-name";
+import { verifyStorageUrlAtBoot } from "@/lib/storage/url-preflight";
 
 /**
  * Validate `STORAGE_ENCRYPTION_KEY` when server-side storage is configured.
@@ -163,12 +166,19 @@ function verifySessionTtlAtBoot(): boolean {
 /**
  * Validate `STORAGE_POSTGRES_SCHEMA` when the PostgreSQL storage provider is configured.
  *
- * The provider writes the name into every storage statement, so a value that is not a plain
- * lowercase identifier would fail only at the first storage request, after sign-in. Under any other
- * provider the variable is inert and is not checked.
+ * Then the TLS keys of STORAGE_POSTGRES_URL (`@/lib/storage/url-preflight`). Under any other provider both variables
+ * are inert and not checked.
+ */
+function verifyStorageDatabaseAtBoot(): boolean {
+  if (getStorageProviderType() !== "postgres") return true;
+  return verifyStorageSchemaAtBoot() && verifyStorageUrlAtBoot();
+}
+
+/**
+ * The provider writes `STORAGE_POSTGRES_SCHEMA` into every storage statement, so a value that is not a plain
+ * lowercase identifier would fail only at the first storage request, after sign-in.
  */
 function verifyStorageSchemaAtBoot(): boolean {
-  if (getStorageProviderType() !== "postgres") return true;
   try {
     readSchemaName("STORAGE_POSTGRES_SCHEMA");
     return true;
@@ -291,10 +301,10 @@ export function verifyAuthEnvAtBoot(): boolean {
   // Otherwise an unset secret is not this check's business: zero-config bootstrap
   // generates one, and outside production getJwtSecret has its dev fallback.
   if (!secret || secret.length >= JWT_SECRET_MIN_LENGTH) {
-    return verifyStorageEncryptionKeyAtBoot() && verifyStorageSchemaAtBoot();
+    return verifyStorageEncryptionKeyAtBoot() && verifyStorageDatabaseAtBoot();
   }
 
-  // The secret value never reaches the logs — only its length.
+  // The secret value never reaches the logs, only its length.
   console.error(
     [
       "",

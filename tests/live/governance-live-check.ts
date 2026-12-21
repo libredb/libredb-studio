@@ -7,12 +7,23 @@
  * `jsonb` (with its keys reordered) and still opens the envelope sealed for it, and that a missing privilege surfaces
  * as the SQLSTATE the freshness rules map to `misconfigured`.
  *
+ * It holds Studio to the same manifest a control plane vendors (docs/GOVERNANCE.md#conformance-files), so a view shape,
+ * a grant or a statement that drifts from the manifest fails Studio's CI before a control plane meets it. Among its
+ * cases: a deleted grant refuses its connection within a second through the trigger's notification alone, a retried
+ * query event batch adds no duplicate, and a row the table's CHECK refuses is dropped alone while the rest of its batch
+ * lands.
+ *
  * As the superuser in the URL, the script creates a throwaway database, builds the governance source in it from
  * `tests/fixtures/governance/contract-v1.json` with tests/helpers/governance/fixture-ddl.ts, seeds connections whose
  * credentials the test sealer sealed to a keyring file of a fresh key, and runs Studio's own loader as
  * `libredb_studio`. It prints one line per case, `ok   <case>` or `FAIL <case>` with the reason, exits non-zero when
  * any case failed, and drops the database and the fixture's roles again either way. Later slices add their cases to
  * `CASES`, in the order they run: a case may rely on the state the cases before it left.
+ *
+ * Studio serves its engines from provider packages, so the script installs the host core and the server catalog of the
+ * committed PostgreSQL, DuckDB and SQLite packages with their code (tests/helpers/committed-package-catalog.ts
+ * `servingCommittedPackagesWithCode`), as boot admits bundled packages, and sets `GOVERNANCE_ALLOWED_ENGINES=postgres`:
+ * a governed row is admitted only for an engine an admitted package serves and that variable names.
  *
  * The listener cases start Studio's change notification listener with its production reload and no refresher, so a
  * snapshot changes only when a notification makes it, and with a ping every half second instead of every minute.
@@ -30,14 +41,17 @@
  *
  * Point it at a DISPOSABLE server, as a superuser: it creates and drops a database and the roles `libredb_studio`,
  * `libredb_platform`, `libredb_fixture_owner` and `libredb_live_target`. The revocation case opens a governed
- * connection to that same server, as `libredb_live_target`, so Studio must reach it at the host and port of the URL.
+ * connection to that same server, as `libredb_live_target`, through the PostgreSQL package's own session, so Studio
+ * must reach it at the host and port of the URL.
  */
 import { randomBytes } from "node:crypto";
 import { Client, type Notification } from "pg";
-import { editorExecutionContext } from "../../src/lib/api/execution-context";
+import { editorTarget } from "../../src/lib/api/editor-provider";
+import { beginInTransaction, runInTransaction, type TransactionCaller } from "../../src/lib/api/editor-transaction";
 import type { UserPayload } from "../../src/lib/auth";
-import { clearProviderCache, getOrCreateProvider, getProviderCacheStats } from "../../src/lib/db/factory";
-import { legacyConnection } from "../../src/lib/db/server-catalog";
+import { connectionTextScrub } from "../../src/lib/db/operations/provider-text";
+import { clearProviderCache, getProviderCacheStats } from "../../src/lib/db/factory";
+import { forgetServerCatalog, installServerCatalog } from "../../src/lib/db/server-catalog";
 import { pingChannel } from "../../src/lib/governance/contract";
 import { closeGovernancePool } from "../../src/lib/governance/db";
 import { governanceFreshness } from "../../src/lib/governance/freshness";
@@ -52,11 +66,14 @@ import {
 import { loadGovernanceSnapshot } from "../../src/lib/governance/snapshot";
 import { requestFreshGovernanceLoad } from "../../src/lib/governance/start";
 import { effectiveGrant, governanceState, resetGovernanceState } from "../../src/lib/governance/state";
+import { createHostCore } from "../../src/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "../../src/lib/provider-host/instance";
 import { buildQueryEvent, queryEventPolicy } from "../../src/lib/query-events/build";
 import { writeQueryEventBatch } from "../../src/lib/query-events/postgres-sink";
 import { queryEventSinkState, recordQueryEvent, resetQueryEventSink } from "../../src/lib/query-events/sink";
 import type { QueryEventInput } from "../../src/lib/query-events/types";
 import { resolveServedConnection, SeedConnectionError } from "../../src/lib/seed/resolve-connection";
+import { servingCommittedPackagesWithCode } from "../helpers/committed-package-catalog";
 import { buildFixtureDdl, FIXTURE_OWNER, readFixtureManifest } from "../helpers/governance/fixture-ddl";
 import { keyringFileOf, removeKeyringFiles, type TestKey, testKey } from "../helpers/governance/keyring-file";
 import { queryEventInput, startInTheFuture } from "../helpers/governance/query-event-input";
@@ -130,13 +147,6 @@ interface LiveContext {
   readonly fixtureUrl: string;
 }
 
-/** The transaction session of the PostgreSQL provider, which `POST /api/db/transaction` drives. */
-interface LiveTransactionProvider {
-  beginTransaction(): Promise<unknown>;
-  queryInTransaction(sql: string): Promise<unknown>;
-  isInTransaction(): boolean;
-}
-
 const DEFINITION = { host: "orders.db.example.internal", port: 5432, database: "orders", ssl: { mode: "require" } };
 const READ = { user: "reader", password: "example-only-read-password" };
 const WRITE = { user: "writer", password: "example-only-write-password" };
@@ -154,11 +164,11 @@ interface SeedConnection {
 }
 
 /**
- * One row of each fate admission can give a row: admitted with both levels, read only, and six skips. The file engine
- * row names duckdb, a legacy engine whose record grants `opensLocalFile`; SQLite is a provider package engine since
- * its switch, which governance admits as no engine (parity row sqlite/governance in
- * tests/unit/isolation-parity-ledger.json), so its row is skipped as PROVIDER_UNKNOWN like a type id no provider
- * serves.
+ * One row of each fate admission can give a row: admitted with both levels, read only, and skips. The file engine
+ * rows name duckdb and sqlite, whose packages grant `opensLocalFile`, so both are skipped as ENGINE_UNSUPPORTED; a type
+ * id no admitted package serves is skipped as PROVIDER_UNKNOWN. The server-level row is skipped as
+ * SERVER_LEVEL_NOT_ALLOWED: the PostgreSQL package grants `serverLevelWithoutDatabase`, so a definition with no
+ * database reaches every database its login may open, which admission never grants.
  */
 const CONNECTIONS: readonly SeedConnection[] = [
   { id: "live-both", write: true },
@@ -340,8 +350,7 @@ const CASES: readonly LiveCase[] = [
           [{ kind: "connection", id: "live-server-level", path: "database", code: "SERVER_LEVEL_NOT_ALLOWED" }, null],
           [{ kind: "connection", id: "live-file-engine", code: "ENGINE_UNSUPPORTED" }, null],
           [{ kind: "connection", id: "live-no-provider", code: "PROVIDER_UNKNOWN" }, null],
-          // Parity row sqlite/governance: governance mode admits no provider package engine.
-          [{ kind: "connection", id: "live-package-engine", code: "PROVIDER_UNKNOWN" }, null],
+          [{ kind: "connection", id: "live-package-engine", code: "ENGINE_UNSUPPORTED" }, null],
         ],
         "skipped rows",
       );
@@ -378,7 +387,7 @@ const CASES: readonly LiveCase[] = [
   {
     name: "deleting a grant row makes resolveServedConnection answer 404 after the next load",
     run: async ({ superuser }) => {
-      const bob = { role: "user", username: "bob@example.com", idpSubject: "bob@example.com" };
+      const bob = { role: "user", username: "bob@example.com", idpSubject: "bob@example.com", idpIssuer: OIDC_ISSUER };
       const { connection: opened } = await resolveServedConnection({ connectionId: "seed:live-both" }, bob);
       same([opened.user, opened.password], [READ.user, READ.password], "the credential Bob's read grant opens");
 
@@ -448,7 +457,12 @@ const CASES: readonly LiveCase[] = [
   {
     name: "deleting a grant makes resolveServedConnection answer 404 within 1 s with no explicit reload",
     run: async ({ superuser }) => {
-      const alice = { role: "user", username: "alice@example.com", idpSubject: "alice@example.com" };
+      const alice = {
+        role: "user",
+        username: "alice@example.com",
+        idpSubject: "alice@example.com",
+        idpIssuer: OIDC_ISSUER,
+      };
       await resolveServedConnection({ connectionId: "seed:live-both" }, alice);
 
       const deletedAt = Date.now();
@@ -554,7 +568,12 @@ const CASES: readonly LiveCase[] = [
   {
     name: "revoking a grant during an open transaction on a governed connection to the fixture server removes the uncommitted row within 2 s",
     run: async ({ superuser, key, fixtureUrl }) => {
-      const alice = { role: "user", username: "alice@example.com", idpSubject: "alice@example.com" };
+      const alice = {
+        role: "user",
+        username: "alice@example.com",
+        idpSubject: "alice@example.com",
+        idpIssuer: OIDC_ISSUER,
+      };
       const credential = { user: TARGET_ROLE, password: randomBytes(16).toString("hex") };
       // The fixture server itself, as Studio reaches it, so the governed connection really opens.
       const server = new URL(fixtureUrl);
@@ -598,15 +617,27 @@ const CASES: readonly LiveCase[] = [
         "the arrival of Alice's write grant",
       );
 
-      // Alice opens a transaction on her own provider, as the transaction route does, and writes a row in it.
+      // Alice opens a transaction on her own editor session of the PostgreSQL package, through the host core's
+      // transaction calls as the transaction route makes them, and writes a row in it.
       const { connection, engine } = await resolveServedConnection({ connectionId: "seed:live-target" }, alice);
-      const record = legacyConnection(engine, connection);
-      const opened = await getOrCreateProvider(record, {}, editorExecutionContext(alice, record));
-      const provider = opened as unknown as LiveTransactionProvider;
-      await provider.beginTransaction();
-      await provider.queryInTransaction("INSERT INTO public.live_revocation (id, written_by) VALUES (1, 'alice')");
+      const caller: TransactionCaller = { signal: new AbortController().signal, route: "governance-live-check" };
+      const target = await editorTarget(alice, connection, engine, undefined);
+      const begun = await beginInTransaction(target, false, caller);
+      if (begun.kind !== "answered") throw new Error(`Alice's begin was ${begun.kind}: ${String(begun.error)}`);
+      same(begun.sessionState, "in-transaction", "the session state after Alice's begin");
+      const wrote = await runInTransaction(
+        target,
+        {
+          statement: "INSERT INTO public.live_revocation (id, written_by) VALUES (1, 'alice')",
+          options: {},
+          scrub: connectionTextScrub(connection, undefined, "any"),
+        },
+        caller,
+      );
+      if (wrote.kind !== "answered") throw new Error(`Alice's insert was ${wrote.kind}: ${String(wrote.error)}`);
+      same(wrote.sessionState, "in-transaction", "the session state after Alice's insert");
 
-      // The control plane revokes the grant. Nothing here reloads the snapshot or removes a provider.
+      // The control plane revokes the grant. Nothing here reloads the snapshot or removes a session.
       const revokedAt = Date.now();
       await superuser((client) =>
         client.query(`DELETE FROM ${SCHEMA}.grants_v1_source WHERE subject = $1 AND connection_id = 'live-target'`, [
@@ -627,8 +658,8 @@ const CASES: readonly LiveCase[] = [
         rows: unknown[];
       };
       same(table.rows, [{ written_by: "probe" }], "the rows of the table");
-      same(provider.isInTransaction(), false, "whether Alice's provider holds a transaction");
-      same(getProviderCacheStats().connections, [], "the providers still cached");
+      // The reload tore Alice's session down, which closed its connection and so ended her transaction.
+      same(getProviderCacheStats().connections, [], "the editor sessions still cached");
     },
   },
   {
@@ -830,6 +861,12 @@ async function main(): Promise<void> {
     process.env.GOVERNANCE_POSTGRES_URL = urlFor(admin, database, studio);
     process.env.GOVERNANCE_INSTANCE_ID = INSTANCE_ID;
     process.env.GOVERNANCE_PRIVATE_KEYS_FILE = keyringFileOf(key);
+    // Admission reads the engines the installed catalog serves; only PostgreSQL rows may be admitted.
+    process.env.GOVERNANCE_ALLOWED_ENGINES = "postgres";
+    installServerCatalog(
+      await servingCommittedPackagesWithCode("provider-postgres", "provider-duckdb", "provider-sqlite"),
+    );
+    installHostCore(createHostCore(), "test");
     // The session case signs and verifies its sessions in this process only.
     process.env.JWT_SECRET = randomBytes(32).toString("hex");
     process.env.OIDC_ISSUER = OIDC_ISSUER;
@@ -857,8 +894,10 @@ async function main(): Promise<void> {
     // A case that failed can leave events queued, whose next flush would open the pool again.
     resetQueryEventSink();
     await closeGovernancePool();
-    // A provider a case opened to the fixture server, which a failed case may have left open.
+    // A session a case opened to the fixture server, which a failed case may have left open.
     await clearProviderCache();
+    forgetHostCore();
+    forgetServerCatalog();
     resetGovernanceState();
     resetGovernanceKeyring();
     removeKeyringFiles();

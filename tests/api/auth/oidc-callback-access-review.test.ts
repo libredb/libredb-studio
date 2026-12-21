@@ -1,5 +1,5 @@
 /**
- * The OIDC callback with the Kubernetes access review on (docs/SECURITY.md, control 1.12).
+ * The OIDC callback with the Kubernetes access review on (docs/SECURITY_CONTROLS.md, control 1.12).
  *
  * The ID token's `groups` claim is read and recorded per issuer and subject before the session is minted, and an
  * absent claim, which Rancher sends every local user, is an empty list; a claim the store cannot hold refuses the
@@ -42,6 +42,7 @@ mock.module("@/lib/oidc", () => ({
   mapOIDCClaimRoles: mock(() => ({ roles: [], overflow: false })),
   readRoleClaimValues: mockReadRoleClaimValues,
   resetDiscoveryCache: mock(() => {}),
+  readOidcPublicOrigin: () => undefined,
   getPublicOrigin: mock((request: Request) => new URL(request.url).origin),
 }));
 
@@ -148,7 +149,7 @@ const auditLines = () =>
     }
   });
 
-describe("with the access review on", () => {
+describe("control 1.12: with the access review on", () => {
   test("a Rancher local user without a groups claim signs in as a user, with an empty groups record", async () => {
     const response = await signIn();
     expect(response.headers.get("location")).toBe("https://studio.example.com/");

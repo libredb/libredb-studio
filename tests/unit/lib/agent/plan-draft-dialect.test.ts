@@ -2,10 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readPlanStatement } from "@/lib/agent/plan-draft";
 import { readServedPlanStatement } from "@/lib/agent/served-plan-draft";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { committedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
 import { type EngineRecord, type ServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../../helpers/package-catalog";
@@ -44,13 +43,20 @@ function plantedDraftEngine(grammar: (engine: EditableEngine) => void): {
 describe("the unfenced cut reads the connection's own dialect", () => {
   // The dialect-blind reading here does not merely keep too much - it throws the FROM
   // clause away and records `SELECT id` as what the run delivered.
-  test("a wrapped statement whose comment hides a semicolon survives on Cassandra", () => {
+  // The connection is a planted package engine whose grammar reads `//` as a line comment, as CQL's does: no engine
+  // Studio bundles reads it so since Apache Cassandra's move into its provider package.
+  test("a wrapped statement whose comment hides a semicolon survives where `//` is a line comment", async () => {
     const text = "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers";
+    const slashes = plantedDraftEngine((engine) => {
+      (engine.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
+    });
 
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("cassandra"))).toEqual({
-      kind: "statement",
-      sql: "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers",
-      tag: undefined,
+    await withCatalog(slashes.catalog, () => {
+      expect(readServedPlanStatement(text, slashes.engine)).toEqual({
+        kind: "statement",
+        sql: "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers",
+        tag: undefined,
+      });
     });
     // What the same text answered before the dialect reached the cut, kept as the
     // contrast rather than described: a deliverable missing its FROM clause.
@@ -61,19 +67,9 @@ describe("the unfenced cut reads the connection's own dialect", () => {
     });
   });
 
-  // The other direction, and the reason this is a per-dialect fact rather than a widened
-  // reading: `//` is an operator NAME in PostgreSQL (`SELECT 1 // 2` is "operator does
-  // not exist: integer // integer" on 18, not a syntax error), so the `;` after it
-  // really is where the statement ends and the tail really is a second one.
-  test("a dialect without the form still ends the statement at that semicolon", () => {
-    const text = "SELECT id FROM t // note; DROP TABLE t";
-
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
-      kind: "statement",
-      sql: "SELECT id FROM t // note",
-      tag: undefined,
-    });
-  });
+  // The other direction, a dialect without the form ending the statement at that semicolon, was held on PostgreSQL,
+  // where `//` is an operator name, until it moved into its provider package (#3177); no SQL engine left on the legacy
+  // path is free to stand in.
 
   // A draft with no dialect at all is what an untagged, connectionless call still gets,
   // and it keeps the compatibility default the rest of `lib/sql` applies - a decision,
@@ -121,10 +117,12 @@ describe("the unfenced cut reads the connection's own dialect", () => {
 */
 describe("plan mode's draft reads the served catalog's fence tags", () => {
   const fenced = (tag: string) => ["Here is the read.", "", `\`\`\`${tag}`, "SELECT 1;", "```"].join("\n");
-  const bundled = SHIPPED_DATABASE_TYPES[0];
+  // The other engine is LibreDB, served by its provider package beside the planted one: a bundled engine stood here
+  // until LibreDB, the last, moved into its provider package (#3182).
+  const bundled = "libredb";
 
   test("plan mode's draft reads a package engine's fence alias from the served catalog", async () => {
-    const planted = plantedFenceCatalog();
+    const planted = plantedFenceCatalog(await committedPackagesWithFunctions("provider-libredb"));
     const engine = planted.server.engines.get(PLANTED_FENCE_ENGINE);
     if (engine === undefined) throw new Error("the planted catalog serves no planted engine");
 
@@ -143,7 +141,8 @@ describe("plan mode's draft reads the served catalog's fence tags", () => {
         tag: "sql",
       });
     });
-    // With nothing installed the served catalog is the bundled set, where the alias names nothing.
+    // With nothing installed the served catalog is the bundled set, empty since LibreDB's move, where the alias names
+    // nothing.
     expect(readServedPlanStatement(fenced(PLANTED_FENCE_ALIAS), engine)).toEqual({ kind: "absent" });
   });
 });
@@ -160,7 +159,7 @@ describe("a package SQL engine's plan draft reads its record's grammar", () => {
       (engine.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
     });
     const undeclared = plantedDraftEngine((engine) => {
-      engine.sqlText = null as unknown as Record<string, unknown>;
+      delete engine.sqlText;
     });
     expect(undeclared.engine.statementGrammar).toBeNull();
 
@@ -175,9 +174,5 @@ describe("a package SQL engine's plan draft reads its record's grammar", () => {
         tag: undefined,
       });
     });
-    // A bundled engine's record holds the very grammar row its type names.
-    for (const id of SHIPPED_DATABASE_TYPES) {
-      expect(servedEngineRecord(id).statementGrammar).toBe(resolveSqlGrammar(id));
-    }
   });
 });

@@ -37,18 +37,6 @@ function headerWidth(field: string, declaredType: string | undefined, hasMarker:
 }
 
 /**
- * Returns the width a desktop result field needs for its header alone.
- *
- * Result headers use a 12px monospace field name, a 10px type label, 32px of
- * horizontal padding and fixed sort/filter controls. Keeping this calculation
- * pure makes the TanStack numeric size available during render without
- * measuring cell values or depending on a browser layout pass.
- */
-export function getHeaderFitColumnSize(field: string, declaredType?: string, hasMarker = false): number {
-  return clampColumnSize(headerWidth(field, declaredType, hasMarker), RESULT_COLUMN_MAX_SIZE);
-}
-
-/**
  * Returns the width that shows the header and the widest of `values` whole, capped at `maxSize`.
  *
  * `values` are the texts the cells display, so the caller decides which rows are sampled and

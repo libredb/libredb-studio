@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 #
-# `bun install --frozen-lockfile` with a retry, for every CI job.
+# `bun install --frozen-lockfile` with a retry, for every CI job, followed in
+# the same attempt by the bundled provider set's install
+# (`bun run bundled:install`, distribution/bundled/), which Studio's tests,
+# guards and builds read the bundled packages from. An attempt fails when
+# either install fails, and the next attempt runs both again.
 #
 # bun has no retry of its own, so a single failed package download fails the
 # whole step: "error: Fail extracting tarball for <package>". On 2026-07-29 that
@@ -17,18 +21,24 @@ set -uo pipefail
 attempts=${CI_INSTALL_ATTEMPTS:-3}
 backoff=${CI_INSTALL_BACKOFF_SECONDS:-10}
 
+# Each message names the install that failed, the root's or the bundled set's.
 attempt=1
+failed=""
 while [ "$attempt" -le "$attempts" ]; do
-  if bun install --frozen-lockfile; then
+  if ! bun install --frozen-lockfile; then
+    failed="bun install --frozen-lockfile"
+  elif ! bun run bundled:install; then
+    failed="bun run bundled:install"
+  else
     exit 0
   fi
   if [ "$attempt" -lt "$attempts" ]; then
     delay=$((backoff * attempt))
-    echo "::warning::bun install failed (attempt ${attempt}/${attempts}); retrying in ${delay}s"
+    echo "::warning::${failed} failed (attempt ${attempt}/${attempts}); retrying in ${delay}s"
     sleep "$delay"
   fi
   attempt=$((attempt + 1))
 done
 
-echo "::error::bun install failed after ${attempts} attempts - see the attempt logs above"
+echo "::error::${failed} failed after ${attempts} attempts - see the attempt logs above"
 exit 1

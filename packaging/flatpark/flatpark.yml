@@ -20,7 +20,7 @@ catalog:
   category: Development
   # LibreDB packages its own application - FlatPark's "approved by construction"
   # case, which earns the developer-approved badge. The flag is only valid
-  # alongside a row in their docs/upstream-approvals.md citing the submission PR
+  # alongside a row in their flatpark/flatpark:docs/upstream-approvals.md citing the submission PR
   # (flatpark/flatpark#158); their check-approvals.sh fails a true flag without
   # one, so the two must always move together.
   upstream_approved: true

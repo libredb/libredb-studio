@@ -111,7 +111,7 @@ const { POST } = await import("@/app/api/ai/explain/route");
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-describe("POST /api/ai/explain", () => {
+describe("control 0.11: POST /api/ai/explain", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockCreateLLMProvider.mockClear();
@@ -138,6 +138,26 @@ describe("POST /api/ai/explain", () => {
     expect(text).toBe("mock response");
     expect(mockCreateLLMProvider).toHaveBeenCalledTimes(1);
     expect(mockStream).toHaveBeenCalledTimes(1);
+  });
+
+  test("a request with no database type names no engine in the prompt", async () => {
+    const systemPromptOf = async (body: Record<string, unknown>): Promise<string> => {
+      mockStream.mockClear();
+      const res = await POST(createMockRequest("/api/ai/explain", { method: "POST", body }) as never);
+      expect(res.status).toBe(200);
+      const callArgs = (mockStream.mock.calls as unknown[][])[0][0] as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      return callArgs.messages.find((m) => m.role === "system")?.content ?? "";
+    };
+
+    const none = await systemPromptOf({ query: "SELECT 1", explainPlan: {} });
+    expect(none).toContain("specializing in query optimization.\n");
+    expect(none).not.toContain("PostgreSQL");
+    expect(none).not.toContain("undefined");
+
+    const named = await systemPromptOf({ query: "SELECT 1", explainPlan: {}, databaseType: "mysql" });
+    expect(named).toContain("specializing in query optimization for mysql.\n");
   });
 
   test("fences query, explainPlan and schemaContext before they reach the prompt", async () => {

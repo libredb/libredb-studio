@@ -7,12 +7,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type * as Monaco from "monaco-editor";
 import { formatConsole } from "@/lib/db/console/format";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { ConsoleRefusal as SdkConsoleRefusal, parseConsole } from "@libredb/provider-sdk/console";
 import type { ConsoleData, EditorTokenizer } from "@libredb/provider-sdk/manifest";
-import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
+import { ConsoleRefusal } from "@/lib/db/console/parser";
 import {
   composeEditorLanguages,
   declaredConsoleLanguages,
+  declaredEngineCompletions,
   declaredTokenizerLanguages,
   EDITOR_LANGUAGES,
   type EditorLanguage,
@@ -24,8 +25,9 @@ import type {
   EditorCompletionContext,
   EditorLanguageCode,
   EditorLanguageContribution,
+  EditorSchemaObject,
 } from "@/lib/db/editor-language/types";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage as TabEditorLanguage } from "@/lib/editor/tab-language";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -36,9 +38,17 @@ import {
   GET_POST_STAND_IN_ROUTES,
   POST_STAND_IN,
 } from "../../helpers/console-stand-ins";
-import { censusOf } from "../../helpers/engine-census";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { craftedCatalog, engineIn, plantedEditorEngine, type Writable } from "../../helpers/planted-editor-engine";
+import {
+  completionRecordingMonaco,
+  PLANTED_COMPLETION_MODEL,
+  plantedCompletionObjects,
+  plantedTextModel,
+  type RecordedProvider,
+  statementCompletion,
+  statementTokenizer,
+} from "../../helpers/planted-completions";
+import { sdkFixtureFile } from "../../helpers/sdk-files";
 
 /** True only where the two types are the same type, checked by the compiler in `bun run typecheck`. */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -63,22 +73,6 @@ function recordingMonaco() {
   return { monaco: { languages } as unknown as typeof Monaco, registered, completions };
 }
 
-/**
- * The editor language each legacy engine's census states (`editorLanguage`), the rows besides core's own `sql` and
- * `json`; the exact per-engine lists below are read from it.
- */
-const STATED_LANGUAGES = legacyEngineIds().flatMap((id) => {
-  const language = censusOf(id).editorLanguage;
-  return language === null ? [] : [language];
-});
-
-/** The ids of `STATED_LANGUAGES` that `holds`, in ascending order. */
-function statedIds(holds: (language: (typeof STATED_LANGUAGES)[number]) => boolean = () => true): string[] {
-  return STATED_LANGUAGES.filter(holds)
-    .map((language) => language.id)
-    .sort();
-}
-
 const EMPTY_CONTEXT: EditorCompletionContext = {
   schemaCache: { tableItems: [], columnMap: new Map(), allColumns: new Map() },
   schemaObjects: [],
@@ -92,9 +86,9 @@ describe("EDITOR_LANGUAGES", () => {
     expect([fromRegistry, fromTabLanguage]).toEqual([true, true]);
   });
 
-  test("holds sql, json and the language each engine's census states, each keyed by its own Monaco id", () => {
-    expect(STATED_LANGUAGES.length).toBeGreaterThan(0);
-    expect(Object.keys(EDITOR_LANGUAGES).sort()).toEqual(["sql", "json", ...statedIds()].sort());
+  test("holds sql and json only, each keyed by its own Monaco id: every engine's language is its package's", () => {
+    // LibreDB's, the last engine language Studio held, moved into its provider package (#3182).
+    expect(Object.keys(EDITOR_LANGUAGES).sort()).toEqual(["json", "sql"]);
     for (const [key, language] of Object.entries(EDITOR_LANGUAGES)) expect(language.monacoId).toBe(key);
   });
 
@@ -114,11 +108,10 @@ describe("EDITOR_LANGUAGES", () => {
     }
   });
 
-  test("each language keeps the accent its census states", () => {
+  test("each language keeps the accent Studio holds it with", () => {
     expect(Object.fromEntries(Object.entries(EDITOR_LANGUAGES).map(([key, row]) => [key, row.accent]))).toEqual({
       sql: "border-hue-blue/40",
       json: "border-hue-cyan/40",
-      ...Object.fromEntries(STATED_LANGUAGES.map((language) => [language.id, language.accent])),
     });
   });
 });
@@ -155,26 +148,25 @@ describe("composeEditorLanguages", () => {
     expect(Object.isFrozen(composed)).toBe(true);
     for (const row of Object.values(composed)) expect(Object.isFrozen(row)).toBe(true);
     expect(composed.beta).not.toBe(code.beta);
-    // The registry is Studio's code composed with the generated record: each accent the declarations', in the code's
-    // order, which is not the record's ascending one.
+    // The registry is Studio's code composed with the held record, the generated one and Studio's own languages: each
+    // accent the held one, in the code's order. The two orders agree since LibreDB's language, which the record held
+    // between them, moved into its provider package (#3182), so the planted composition above holds the order.
+    const held: Readonly<Record<string, { readonly accent: string; readonly console: boolean }>> =
+      HELD_EDITOR_LANGUAGES;
     for (const [key, row] of Object.entries(EDITOR_LANGUAGES)) {
-      expect(row.accent, key).toBe(BUNDLED_EDITOR_LANGUAGES[key as EditorLanguage].accent);
-      expect(row.console !== undefined, key).toBe(BUNDLED_EDITOR_LANGUAGES[key as EditorLanguage].console);
+      expect(row.accent, key).toBe(held[key].accent);
+      expect(row.console !== undefined, key).toBe(held[key].console);
     }
-    expect(Object.keys(EDITOR_LANGUAGES)).not.toEqual(Object.keys(BUNDLED_EDITOR_LANGUAGES));
-    expect(sortedKeys(EDITOR_LANGUAGES)).toEqual(sortedKeys(BUNDLED_EDITOR_LANGUAGES));
+    expect(sortedKeys(EDITOR_LANGUAGES)).toEqual(sortedKeys(HELD_EDITOR_LANGUAGES));
   });
 
-  test("composeEditorLanguages refuses by name a stated language Studio holds no code for, a language no declaration states, and a console the code and the declarations disagree on", () => {
+  test("composeEditorLanguages refuses by name a stated language Studio holds no code for, a language no declaration states, and a console of Studio's code its declarations state no console data for", () => {
     expect(() =>
       composeEditorLanguages({ ...facts, delta: { accent: "border-hue-pink/40", console: false } }, code),
     ).toThrow('The editor language "delta" is stated by an admitted declaration, and Studio holds no code for it.');
     const unstated = Object.fromEntries(Object.entries(facts).filter(([key]) => key !== "beta"));
     expect(() => composeEditorLanguages(unstated, code)).toThrow(
       'Studio holds the editor language "beta", and no admitted declaration states its accent.',
-    );
-    expect(() => composeEditorLanguages({ ...facts, beta: { ...facts.beta, console: true } }, code)).toThrow(
-      'The editor language "beta" is stated as a console dialect, and Studio\'s code for it registers none.',
     );
     expect(() => composeEditorLanguages({ ...facts, gamma: { ...facts.gamma, console: false } }, code)).toThrow(
       'The editor language "gamma" is stated as no console dialect, and Studio\'s code for it registers one.',
@@ -193,7 +185,10 @@ describe("composeEditorLanguages", () => {
 
 describe("a console stated as data", () => {
   const accent = "border-hue-teal/40";
-  /** A console's data as a declaration states it: lists of named params and query keys, the dialect with no id. */
+  /**
+   * A console's data as a declaration states it: lists of named params and query keys, left out where a route has none,
+   * the dialect with no id.
+   */
   const data: ConsoleData = {
     dialect: {
       methods: ["GET", "POST"],
@@ -229,7 +224,6 @@ describe("a console stated as data", () => {
           { name: "item", kind: "name" },
           { name: "id", kind: "point-id" },
         ],
-        query: [],
         body: "required",
       },
     ],
@@ -247,7 +241,7 @@ describe("a console stated as data", () => {
     expect(composed.gamma).toEqual({
       monacoId: "gamma",
       console: {
-        spec: { id: "gamma", ...data.dialect },
+        spec: { id: "gamma", ...data.dialect, shortForm: true, bodyComments: true },
         routes: [
           {
             method: "GET",
@@ -363,7 +357,7 @@ describe("a console stated as data", () => {
         const request = parseConsole(row.console.spec, row.console.routes, text);
         parsed = { op: request.route.op, params: request.params, query: request.query };
       } catch (error) {
-        if (!(error instanceof ConsoleRefusal)) throw error;
+        if (!(error instanceof SdkConsoleRefusal)) throw error;
         parsed = { reason: error.reason, message: error.message };
       }
       return { tokens: providers.tokens(id, text), parsed };
@@ -400,12 +394,9 @@ describe("a tokenizer stated as data", () => {
   const accent = "border-hue-teal/40";
   const monacoId = "acme-commands";
   /** The SDK's tokenizer fixture: a command language's tokenizer stated as data, with `#` comments. */
-  const data: EditorTokenizer = JSON.parse(
-    readFileSync(
-      join(import.meta.dir, "../../../packages/provider-sdk/tests/fixtures/tokenizer/command-words.json"),
-      "utf8",
-    ),
-  );
+  const data: EditorTokenizer = JSON.parse(readFileSync(sdkFixtureFile("tokenizer/command-words.json"), "utf8"));
+  const pairs = data.autoClosingPairs;
+  if (pairs === undefined) throw new Error("the tokenizer fixture states no closing pair");
 
   /** A Monaco that records the registrations a tokenizer row makes, keeping each tokens provider by id. */
   function tokenizerRecordingMonaco() {
@@ -456,7 +447,7 @@ describe("a tokenizer stated as data", () => {
     expect(recording.tokensProviders.map(([id]) => id)).toEqual([monacoId]);
     expect(recording.monarch).toEqual([]);
     expect(recording.configurations).toEqual([
-      [monacoId, { comments: { lineComment: "#" }, autoClosingPairs: [...data.autoClosingPairs] }],
+      [monacoId, { comments: { lineComment: "#" }, autoClosingPairs: [...pairs] }],
     ]);
 
     const [[, provider]] = recording.tokensProviders as [[string, Monaco.languages.TokensProvider]];
@@ -482,14 +473,54 @@ describe("a tokenizer stated as data", () => {
     expect(second.endState.equals(initial)).toBe(true);
   });
 
-  test("a tokenizer stated with no comment marker configures no comments", () => {
-    const { catalog } = plantedEditorEngine({
-      tokenizer: { monacoId, accent, tokenizerData: { ...data, lineComment: null } },
-    });
-    const recording = tokenizerRecordingMonaco();
-    registerEditorLanguages(recording.monaco, declaredTokenizerLanguages(catalog));
+  test("a tokenizer that leaves its comment marker and closing pairs out configures no comments and no pairs", () => {
+    // A tokenizer with no comment marker or closing pair leaves the member out, its only spelling of none (#3252).
+    const { lineComment: _comment, ...uncommented } = data;
+    const { autoClosingPairs: _pairs, ...unpaired } = uncommented;
+    const configured = (tokenizerData: EditorTokenizer) => {
+      const recording = tokenizerRecordingMonaco();
+      const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData } });
+      registerEditorLanguages(recording.monaco, declaredTokenizerLanguages(catalog));
+      return recording.configurations;
+    };
 
-    expect(recording.configurations).toEqual([[monacoId, { autoClosingPairs: [...data.autoClosingPairs] }]]);
+    expect(configured(uncommented)).toEqual([[monacoId, { autoClosingPairs: [...pairs] }]]);
+    expect(configured(unpaired)).toEqual([[monacoId, { autoClosingPairs: [] }]]);
+  });
+
+  test("a tokenizer row whose language states completion data completes, one that states none does not", () => {
+    const completing = declaredTokenizerLanguages(
+      plantedEditorEngine({
+        tokenizer: { monacoId, accent, tokenizerData: statementTokenizer() },
+        completion: statementCompletion(),
+        model: PLANTED_COMPLETION_MODEL,
+      }).catalog,
+    );
+    expect(completing[monacoId]).toEqual({
+      monacoId,
+      accent,
+      register: expect.any(Function),
+      completions: expect.any(Function),
+    });
+    const { monaco, completions } = recordingMonaco();
+    expect(registerEditorCompletions(monaco, monacoId as EditorLanguage, EMPTY_CONTEXT, completing)).toBeDefined();
+    expect(completions).toEqual([monacoId]);
+
+    const silent = declaredTokenizerLanguages(
+      plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData: data } }).catalog,
+    );
+    expect(Object.hasOwn(silent[monacoId] as object, "completions")).toBe(false);
+    const quiet = recordingMonaco();
+    expect(registerEditorCompletions(quiet.monaco, monacoId as EditorLanguage, EMPTY_CONTEXT, silent)).toBeUndefined();
+    expect(quiet.completions).toEqual([]);
+
+    // A language Studio's registry holds answers from its own row alone, never from a declared row under its id.
+    const held = recordingMonaco();
+    const heldId = "json" as const;
+    expect(
+      registerEditorCompletions(held.monaco, heldId, EMPTY_CONTEXT, { [heldId]: completing[monacoId] as never }),
+    ).toBeUndefined();
+    expect(held.completions).toEqual([]);
   });
 
   test("two served engines stating one tokenizer id with different data are refused by name", () => {
@@ -507,7 +538,7 @@ describe("a tokenizer stated as data", () => {
     expect(() =>
       declaredTokenizerLanguages(
         twice((stated) => {
-          stated.lineComment = null;
+          delete stated.lineComment;
         }),
       ),
     ).toThrow(
@@ -516,7 +547,82 @@ describe("a tokenizer stated as data", () => {
     expect(Object.keys(declaredTokenizerLanguages(twice(() => {})))).toEqual([monacoId]);
   });
 
-  test("a served engine's tokenizer under a Monaco id Studio's registry holds is refused by name", () => {
+  test("a tokenizer stated beside one of Studio's editor languages completes that engine's editors and draws nothing", () => {
+    const heldId = "json" as const;
+    const { catalog } = plantedEditorEngine({
+      tokenizer: { monacoId: heldId, accent: HELD_EDITOR_LANGUAGES.json.accent, tokenizerData: statementTokenizer() },
+      completion: statementCompletion(),
+      model: PLANTED_COMPLETION_MODEL,
+    });
+
+    // Nothing is registered under the held id: Monaco's own language keeps drawing the tabs.
+    expect(declaredTokenizerLanguages(catalog)).toEqual({});
+    const engines = declaredEngineCompletions(catalog);
+    expect(Object.keys(engines)).toEqual(["acmeeditorjson"]);
+    expect(engines.acmeeditorjson).toEqual({
+      monacoId: heldId,
+      accent: HELD_EDITOR_LANGUAGES.json.accent,
+      completions: expect.any(Function),
+    });
+    expect(Object.isFrozen(engines)).toBe(true);
+    expect(Object.isFrozen(engines.acmeeditorjson)).toBe(true);
+
+    // The engine's own editors complete from its table, offering its shelves where a source goes.
+    const { monaco, providers } = completionRecordingMonaco();
+    const objects = plantedCompletionObjects();
+    const own = registerEditorCompletions(
+      monaco,
+      heldId,
+      {
+        ...EMPTY_CONTEXT,
+        schemaObjects: objects as readonly EditorSchemaObject[],
+        databaseType: "acmeeditorjson" as never,
+      },
+      {},
+      engines,
+    );
+    expect(own).toBeDefined();
+    expect(providers.map(({ monacoId }) => monacoId)).toEqual([heldId]);
+    const [recorded] = providers as [RecordedProvider];
+    const text = "PICK x FROM ";
+    const answer = recorded.provider.provideCompletionItems(
+      plantedTextModel(text),
+      { lineNumber: 1, column: text.length + 1 } as Monaco.Position,
+      {} as Monaco.languages.CompletionContext,
+      {} as Monaco.CancellationToken,
+    ) as Monaco.languages.CompletionList;
+    expect(answer.suggestions.length).toBeGreaterThan(0);
+    own?.dispose();
+
+    // Another engine's editor in the same language answers from Studio's row, which completes nothing in JSON.
+    const other = completionRecordingMonaco();
+    expect(
+      registerEditorCompletions(
+        other.monaco,
+        heldId,
+        { ...EMPTY_CONTEXT, databaseType: "acmeothereditor" as never },
+        {},
+        engines,
+      ),
+    ).toBeUndefined();
+    expect(other.providers).toEqual([]);
+    // A row whose language is not the tab's answers nothing either.
+    expect(
+      registerEditorCompletions(
+        other.monaco,
+        "sql",
+        { ...EMPTY_CONTEXT, databaseType: "acmeeditorjson" as never },
+        {},
+        engines,
+      ),
+    ).toBeUndefined();
+    expect(other.providers).toEqual([]);
+
+    // Format stays the held language's.
+    expect(formatterForLanguage(heldId, declaredConsoleLanguages(catalog))).toBe(EDITOR_LANGUAGES.json.format);
+  });
+
+  test("a served engine's tokenizer stated alone beside one of Studio's editor languages is refused by name", () => {
     const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData: data } });
     const [held] = Object.keys(EDITOR_LANGUAGES);
     if (held === undefined) throw new Error("Studio's registry holds no language");
@@ -524,8 +630,9 @@ describe("a tokenizer stated as data", () => {
       engineIn(copy, "acmeeditorjson").client.editor.tabEditor.monacoId = held;
     });
 
-    expect(() => declaredTokenizerLanguages(underHeld)).toThrow(
-      `The tokenizer ${JSON.stringify(held)} stated by acmeeditorjson is under a Monaco id Studio's editor registry holds.`,
+    expect(declaredTokenizerLanguages(underHeld)).toEqual({});
+    expect(() => declaredEngineCompletions(underHeld)).toThrow(
+      `The tokenizer ${JSON.stringify(held)} stated by acmeeditorjson beside Studio's editor language states no completion table.`,
     );
   });
 });
@@ -583,13 +690,13 @@ function sortedKeys(record: object): string[] {
 }
 
 describe("the formatters", () => {
-  test("only SQL, JSON and the languages whose census states a formatter have one", () => {
+  test("only SQL and JSON have a formatter", () => {
     const formatted = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.format !== undefined)
       .map(([key]) => key);
     // No language Studio states holds a formatter now that the last console engine moved into its provider package,
     // whose console formats through its composed row (the stated console's test below), so only SQL and JSON do.
-    expect(formatted.sort()).toEqual(["sql", "json", ...statedIds((language) => language.formats)].sort());
+    expect(formatted.sort()).toEqual(["json", "sql"]);
   });
 
   test("SQL formats with the options QueryEditor always passed sql-formatter", () => {
@@ -598,21 +705,12 @@ describe("the formatters", () => {
     );
   });
 
-  // SF-041: formatted as PostgreSQL, QUALIFY was lower-cased and joined to the GROUP BY list.
-  test("SQL on Snowflake's grammar formats QUALIFY as a clause of its own", () => {
-    const typed =
-      "select p.pid,p.name,count(*) from d_parent p join d_child c on c.pid=p.pid where p.pid>1 group by 1,2 qualify row_number() over (order by p.pid)<=5 order by 1";
-    const formatted = formatterForLanguage("sql")?.(typed, resolveSqlGrammar("snowflake")) ?? "";
-    expect(formatted).toContain("GROUP BY  1,\n          2\nQUALIFY   row_number()");
-    expect(formatted).not.toContain(" qualify ");
-    // A stage reference the PostgreSQL language broke into `@ stage` is refused instead, so the text stays as written.
-    expect(() => formatterForLanguage("sql")?.("SELECT $1 FROM @stage t", resolveSqlGrammar("snowflake"))).toThrow();
-  });
-
   test("the SQL formatter refuses, by name, a formatter language sql-formatter does not format", () => {
     const sql = formatterForLanguage("sql");
     const typed = "select a from t";
-    const grammar = resolveSqlGrammar("postgres");
+    // The grammar under the overridden language is the compatibility one: LibreDB's legacy row, read here until its move
+    // into its provider package (#3182), has no by-type reading left (backlog PP398).
+    const grammar = resolveSqlGrammar();
 
     for (const language of ["exampleformat", "constructor"]) {
       expect(() => sql?.(typed, { ...grammar, formatterLanguage: language })).toThrow(
@@ -620,15 +718,6 @@ describe("the formatters", () => {
       );
     }
     expect(sql?.(typed, { ...grammar, formatterLanguage: "postgresql" })).toBe(sql?.(typed));
-  });
-
-  test("every dialect but Snowflake formats SQL exactly as before", () => {
-    const typed = "select a, b from t where a = 1 group by 1 qualify x = 1 order by 2";
-    const sql = formatterForLanguage("sql");
-    const before = sql?.(typed);
-    for (const type of SHIPPED_DATABASE_TYPES.filter((t) => t !== "snowflake")) {
-      expect(sql?.(typed, resolveSqlGrammar(type)), type).toBe(before);
-    }
   });
 
   test("a MongoDB query and a JSON read request format as two-space JSON", () => {
@@ -685,23 +774,22 @@ describe("the formatters", () => {
     ).toBeUndefined();
   });
 
-  test("answers none for a language without one, and for an id that is no key", () => {
-    for (const language of ["libredb", "promql", "graph-cypher", "influxql"] as const) {
-      expect(formatterForLanguage(language)).toBeUndefined();
-    }
+  // Every language Studio's registry holds has a formatter since LibreDB's language, the last without one, moved into
+  // its provider package (#3182); a declared language without one is held above.
+  test("answers none for an id that is no key", () => {
     expect(formatterForLanguage("not-a-language" as EditorLanguage)).toBeUndefined();
     expect(formatterForLanguage("toString" as EditorLanguage)).toBeUndefined();
   });
 });
 
 describe("the console field", () => {
-  test("the rows whose census states a console carry their console languages, and no other row carries one", () => {
+  test("no row carries a console language", () => {
     const carrying = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.console !== undefined)
       .map(([key]) => key);
     // No language Studio states holds a console now that the last console engine moved into its provider package,
     // whose console is stated as data (the stated console's tests above), so no row carries one.
-    expect(carrying.sort()).toEqual(statedIds((language) => language.console));
+    expect(carrying).toEqual([]);
   });
 });
 
@@ -730,31 +818,25 @@ describe("registerEditorLanguages", () => {
     expect(registered.map((language) => language.id)).toEqual(["first-console", "custom"]);
   });
 
-  test("registers the shipped languages Monaco does not ship, in the registry's order, once each, every console language after every other", () => {
+  test("registers no language of its own registry: sql and json are Monaco's own", () => {
     const { monaco, registered } = recordingMonaco();
     registerEditorLanguages(monaco);
     registerEditorLanguages(monaco);
-    const ids = registered.map((language) => language.id);
-    expect(ids).toEqual(Object.keys(EDITOR_LANGUAGES).filter((key) => key !== "sql" && key !== "json"));
-    expect([...ids].sort()).toEqual(statedIds());
-    // The order is held over the console languages the census states, none since the last console engine moved into
-    // its provider package.
-    const consoles = new Set(statedIds((language) => language.console));
-    expect(ids).toEqual([...ids.filter((id) => !consoles.has(id)), ...ids.filter((id) => consoles.has(id))]);
+    expect(registered.map((language) => language.id)).toEqual([]);
   });
 });
 
 describe("the json row", () => {
-  test("is declared in the shared layer, and MongoDB contributes its completion source alone", async () => {
+  test("is declared in the shared layer with the accent Studio holds json with, and holds no completion source", async () => {
     const { JSON_EDITOR_LANGUAGE } = await import("@/lib/db/editor-language/json");
-    const { MONGODB_JSON_COMPLETIONS } = await import("@/lib/db/providers/document/mongodb/editor-language");
-    // Format is the shared row's: every JSON read request (Kafka's, MQTT's, the industrial engines') formats through
-    // it, so no engine's module may change it. The accent is the one the declarations state for json.
+    // Format is the shared row's: every JSON request (Kafka's, MQTT's, the industrial engines') formats through it, so
+    // no engine's module may change it. The accent is the one Studio holds for json, which no bundled declaration
+    // needs to state.
     expect(EDITOR_LANGUAGES.json.format).toBe(JSON_EDITOR_LANGUAGE.format);
     expect(Object.hasOwn(JSON_EDITOR_LANGUAGE, "accent")).toBe(false);
-    expect(EDITOR_LANGUAGES.json.accent).toBe(BUNDLED_EDITOR_LANGUAGES.json.accent);
+    expect(EDITOR_LANGUAGES.json.accent).toBe(HELD_EDITOR_LANGUAGES.json.accent);
     expect(JSON_EDITOR_LANGUAGE.completions).toBeUndefined();
-    expect(EDITOR_LANGUAGES.json.completions).toBe(MONGODB_JSON_COMPLETIONS);
+    expect(EDITOR_LANGUAGES.json.completions).toBeUndefined();
   });
 
   test("the shared json row imports no provider module", () => {
@@ -764,15 +846,14 @@ describe("the json row", () => {
 });
 
 describe("registerEditorCompletions", () => {
-  const MONGO: ProviderCapabilities = { queryLanguage: "json" } as ProviderCapabilities;
+  const PLAIN_JSON: ProviderCapabilities = { queryLanguage: "json" } as ProviderCapabilities;
   const KAFKA: ProviderCapabilities = { queryLanguage: "json", queryDialect: "kafka" } as ProviderCapabilities;
 
   test("registers each completing language's source for that language alone", () => {
-    for (const language of ["sql", "graph-cypher", "influxql", "s3", "firestore"] as const) {
+    for (const language of ["sql"] as const) {
       const { monaco, completions } = recordingMonaco();
       const disposable = registerEditorCompletions(monaco, language, {
         ...EMPTY_CONTEXT,
-        databaseType: "neo4j",
         sqlText: NO_CONNECTION_SQL_GRAMMAR,
       });
       expect(disposable, language).toBeDefined();
@@ -780,14 +861,16 @@ describe("registerEditorCompletions", () => {
     }
   });
 
-  test("registers MongoDB's JSON source where no dialect is declared, and none for a JSON read request", () => {
-    const mongo = recordingMonaco();
-    expect(registerEditorCompletions(mongo.monaco, "json", { ...EMPTY_CONTEXT, capabilities: MONGO })).toBeDefined();
-    expect(mongo.completions).toEqual(["json"]);
+  test("registers no JSON source of Studio's, whether or not a dialect is declared", () => {
+    const plain = recordingMonaco();
+    expect(
+      registerEditorCompletions(plain.monaco, "json", { ...EMPTY_CONTEXT, capabilities: PLAIN_JSON }),
+    ).toBeUndefined();
+    expect(plain.completions).toEqual([]);
 
     const bare = recordingMonaco();
-    expect(registerEditorCompletions(bare.monaco, "json", EMPTY_CONTEXT)).toBeDefined();
-    expect(bare.completions).toEqual(["json"]);
+    expect(registerEditorCompletions(bare.monaco, "json", EMPTY_CONTEXT)).toBeUndefined();
+    expect(bare.completions).toEqual([]);
 
     const kafka = recordingMonaco();
     expect(registerEditorCompletions(kafka.monaco, "json", { ...EMPTY_CONTEXT, capabilities: KAFKA })).toBeUndefined();
@@ -807,7 +890,7 @@ describe("registerEditorCompletions", () => {
 
   test("registers nothing for a language without a source, nor for an id that is no key", () => {
     const { monaco, completions } = recordingMonaco();
-    for (const language of ["libredb", "promql", "kubectl"] as const) {
+    for (const language of ["json"] as const) {
       expect(registerEditorCompletions(monaco, language, EMPTY_CONTEXT)).toBeUndefined();
     }
     expect(registerEditorCompletions(monaco, "toString" as EditorLanguage, EMPTY_CONTEXT)).toBeUndefined();

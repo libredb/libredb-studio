@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
+import { logger } from "@/lib/logger";
+import { RETIRED_IN_STORE_WARNING, withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
-import type { StoredAccount, StoredCredentialRewrite } from "@/lib/storage/types";
+import { type StoredAccount, type StoredCredentialRewrite, StoredConnectionsUnreadable } from "@/lib/storage/types";
 
 // A real database file, as sqlite-accounts.test.ts uses: a backup, a lock and a rollback are properties of the
 // engine, and a mocked transaction() would pass whether or not they happened.
@@ -38,6 +40,29 @@ function previousVersionStore(file: string): void {
   }
 }
 
+/**
+ * The files under `directory` this process still holds open, read from /proc/self/fd. Windows refuses to remove a
+ * file a handle still holds, so a connection a test leaves open fails only there; Linux removes it and says nothing,
+ * so this list is what tells on Linux. Elsewhere there is no /proc, and the list is empty.
+ */
+function openFilesUnder(directory: string): string[] {
+  if (process.platform !== "linux") return [];
+  const prefix = `${realpathSync(directory)}/`;
+  const open: string[] = [];
+  for (const fd of readdirSync("/proc/self/fd")) {
+    let target: string;
+    try {
+      target = readlinkSync(`/proc/self/fd/${fd}`);
+    } catch (error) {
+      // The descriptor readdir listed for itself is closed by the time it is read.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    if (target.startsWith(prefix)) open.push(target.slice(prefix.length));
+  }
+  return open.sort();
+}
+
 describe("SQLiteStorageProvider credential envelope", () => {
   let dir = "";
   let path = "";
@@ -55,8 +80,11 @@ describe("SQLiteStorageProvider credential envelope", () => {
 
   afterEach(async () => {
     await provider.close();
+    // Every test closes each connection it opens: the list is read before the removal, which Linux allows anyway.
+    const open = openFilesUnder(dir);
     chmodSync(dir, 0o700);
     rmSync(dir, { recursive: true, force: true });
+    expect(open).toEqual([]);
   });
 
   /** Raw SQL against the store, on a connection of its own, as an operator's tool would. */
@@ -92,6 +120,30 @@ describe("SQLiteStorageProvider credential envelope", () => {
       expect(await reopened.readEnvelopeState()).toBe("v1-retired");
     } finally {
       await reopened.close();
+    }
+  });
+
+  test("a store initialize creates from nothing, opened with neither envelope setting, logs one warning that names no re-seal step", async () => {
+    const settings = ["STORAGE_ENCRYPTION_REQUIRE_V2", "STORAGE_ENCRYPTION_RESEAL"] as const;
+    const saved = settings.map((name) => process.env[name]);
+    for (const name of settings) delete process.env[name];
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const info = spyOn(logger, "info").mockImplementation(() => {});
+    const created = withCredentialEncryption(new SQLiteStorageProvider(join(dir, "fresh.db")));
+    try {
+      await created.initialize();
+      // The operator of a new store never ran a re-seal, so no line may tell them to remove its setting.
+      expect(warn.mock.calls.map((call) => call[0])).toEqual([RETIRED_IN_STORE_WARNING]);
+      const logged = [...warn.mock.calls, ...info.mock.calls].map((call) => call[0]);
+      expect(logged.filter((line) => line.includes("STORAGE_ENCRYPTION_RESEAL"))).toEqual([]);
+    } finally {
+      await created.close();
+      warn.mockRestore();
+      info.mockRestore();
+      settings.forEach((name, index) => {
+        if (saved[index] === undefined) delete process.env[name];
+        else process.env[name] = saved[index];
+      });
     }
   });
 
@@ -286,5 +338,37 @@ describe("SQLiteStorageProvider credential envelope", () => {
 
     expect(await provider.rewriteStoredCredentials(rewrite, LABEL)).toEqual({ kind: "already-retired" });
     expect(existsSync(`${path}.${LABEL}`)).toBe(false);
+  });
+
+  test("a connections row whose text does not parse is kept by a refused write, in the real transaction, and a read takes it for no list", async () => {
+    const unparsed = `[{"id":"c1","password":"${randomUUID()}`;
+    raw((db) =>
+      db
+        .prepare("INSERT INTO user_storage (user_id, collection, data) VALUES ('alice', 'connections', ?)")
+        .run(unparsed),
+    );
+    const stored = () =>
+      raw((db) => db.prepare("SELECT collection, data FROM user_storage WHERE user_id = 'alice'").all());
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      // The wrapper initializes the store it wraps, and each initialize opens a connection: it takes over a closed
+      // store rather than opening a second connection beside the one beforeEach opened.
+      await provider.close();
+      provider = new SQLiteStorageProvider(path);
+      const sealing = withCredentialEncryption(provider);
+      await sealing.initialize();
+      const write = sealing.mergeData("alice", { connections: [{ id: "c2" }] as never, history: [] });
+      await expect(write).rejects.toBeInstanceOf(StoredConnectionsUnreadable);
+      // The transaction wrote nothing: the row holds its text, and the merge's other collection has no row.
+      expect(stored()).toEqual([{ collection: "connections", data: unparsed }]);
+      // A read answers no list for the same row, with the store's own warning.
+      expect(await sealing.getCollection("alice", "connections")).toBeNull();
+      expect(warn.mock.calls).toContainEqual([
+        "Corrupted data in storage collection",
+        { provider: "sqlite", collection: "connections" },
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

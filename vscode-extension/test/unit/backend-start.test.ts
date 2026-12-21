@@ -10,7 +10,6 @@ import { enabledProviderTypes } from "@/lib/db/factory";
 import { forgetServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { forgetHostCore, HostCoreBootOrderError, hostCore } from "@/lib/provider-host/instance";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { admitChannelEngines, channelEnabledEngines } from "../../src/backend/channel";
 import type { BackendFactory } from "../../src/backend/handlers";
 import {
@@ -54,8 +53,9 @@ function fakeFactory(clearProviderCache: () => Promise<void>) {
   const factory: BackendFactory = {
     getOrCreateEditorSession: () => Promise.reject(new Error("not called")),
     getOrCreateMetadataSession: () => Promise.reject(new Error("not called")),
-    getOrCreateProvider: () => Promise.reject(new Error("not called")),
-    getOrCreateMetadataProvider: () => Promise.reject(new Error("not called")),
+    getOrCreateServerSession: () => Promise.reject(new Error("not called")),
+    getOrCreateCatalogSession: () => Promise.reject(new Error("not called")),
+    findCachedCatalogEntries: () => [],
     removeProvider: () => Promise.reject(new Error("not called")),
     clearProviderCache: () => {
       clears += 1;
@@ -329,10 +329,29 @@ describe("the backend's admission", () => {
     connection.dispose();
   });
 
-  it("with no bundled directory set, the backend serves the legacy catalog and enables its channel's engines", async () => {
-    assert.equal(await admitChannelEngines(), true);
-    assert.deepEqual([...servedEngines().keys()], [...LEGACY_ENGINES.keys()]);
-    assert.deepEqual(readEnabledProviders(), { kind: "listed", types: channelEnabledEngines(LEGACY_ENGINES) });
+  // A backend with no bundled directory would serve no engine, so the boot refuses it with the banner that names the
+  // variable, and the enabled set is never written.
+  it("with no bundled directory set, the boot exits 1 with a line naming the variable, and enables nothing", async () => {
+    const exits: (number | undefined)[] = [];
+    const realExit = process.exit;
+    process.exit = ((code?: number) => {
+      exits.push(code);
+    }) as typeof process.exit;
+    let answer: boolean;
+    try {
+      answer = await admitChannelEngines();
+    } finally {
+      process.exit = realExit;
+    }
+    assert.equal(answer, false);
+    assert.deepEqual(exits, [1]);
+    const printed = errors.flat().join("\n").split("\n");
+    assert.ok(
+      printed.includes(" LibreDB Studio cannot start: no providers directory is set, so it would serve no engine"),
+    );
+    assert.ok(printed.some((line) => line.startsWith(" LIBREDB_BUNDLED_PROVIDERS_DIR names the providers/ directory")));
+    assert.deepEqual(readEnabledProviders(), { kind: "every" });
+    assert.equal(servedEngines().size, 0);
   });
 
   it("an admission that throws exits 1 with a line naming the failure, and answers nothing before it", async () => {
@@ -378,6 +397,7 @@ describe("the child entry", () => {
 
     const core = hostCore();
     assert.deepEqual(Object.keys(core).sort(), [
+      "agentReadingCall",
       "cancelCall",
       "editCall",
       "endScopeCall",

@@ -5,14 +5,13 @@ import { SignJWT } from "jose";
 import nextConfig from "../../next.config";
 import { securityHeaders } from "@/lib/security/headers";
 import { proxy } from "@/proxy";
-import { AGENT_DRIVE_HEADER, AGENT_DRIVE_PATH, mintAgentDriveToken } from "@/lib/agent/drive-token";
 import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
 
 /**
- * Threat: a response path that escapes the headers. proxy() has eleven return statements; a new
+ * Threat: a response path that escapes the headers. proxy() has ten return statements; a new
  * branch that forgets withSecurityHeaders() ships a document with no CSP and no clickjacking
- * defence, and nothing else in the suite would notice. Ten of the eleven are driven here; the
- * eleventh - the Origin-mismatch 403 - is driven in the test "is refused when it carries neither an Origin nor a Referer" in csrf-origin.test.ts ("still carries the
+ * defence, and nothing else in the suite would notice. Nine of the ten are driven here; the
+ * tenth - the Origin-mismatch 403 - is driven in the test "is refused when it carries neither an Origin nor a Referer" in csrf-origin.test.ts ("still carries the
  * security headers, so the 403 is not a hole of its own"), since that branch's own threat model
  * belongs with the rest of the Origin-check suite.
  */
@@ -44,7 +43,7 @@ function expectHardened(response: Response): void {
   expect(response.headers.get("content-security-policy-report-only")).toBeNull();
 }
 
-describe("every response the proxy returns carries the security headers", () => {
+describe("control 1.1: every response the proxy returns carries the security headers", () => {
   test("the login page for an anonymous visitor", async () => {
     expectHardened(await proxy(request("/login")));
   });
@@ -77,12 +76,6 @@ describe("every response the proxy returns carries the security headers", () => 
     expectHardened(await proxy(request("/", "expired-or-invalid-token")));
   });
 
-  test("the agent drive callback a valid drive token passes through", async () => {
-    const drive = request(AGENT_DRIVE_PATH);
-    drive.headers.set(AGENT_DRIVE_HEADER, await mintAgentDriveToken("arun_0123456789abcdef"));
-    expectHardened(await proxy(drive));
-  });
-
   test("each answer of the MCP branch: the SDK's 403, the 401 challenge and the pass-through", async () => {
     const restore = useMcpChannel();
     try {
@@ -101,7 +94,7 @@ describe("every response the proxy returns carries the security headers", () => 
 
 describe("the matcher", () => {
   test("no longer excludes /api/auth, so login and logout responses are hardened too", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
 
     expect(config.matcher[0]).not.toContain("api/auth");
@@ -109,7 +102,7 @@ describe("the matcher", () => {
   });
 
   test("no longer excludes /api/db/health, so its state-changing POST is Origin-checked too", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
 
     // Pinned by csrf-origin.test.ts's "is refused on POST /api/db/health" - excluding the path
@@ -121,7 +114,7 @@ describe("the matcher", () => {
   test("still runs for an API path with a dot in it, such as an email in /api/admin/accounts/<email>", () => {
     // The dot exclusion is for static assets. An API path is never one, and skipping it dropped
     // the Origin check and the CSP from PATCH and DELETE on an account whose email has a dot.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
     const matchers = config.matcher.map((entry) => new RegExp(`^${entry}$`));
     const covered = (pathname: string) => matchers.some((matcher) => matcher.test(pathname));
@@ -175,9 +168,9 @@ function headersFor(rules: HeaderRule[], pathname: string): Record<string, strin
   return delivered;
 }
 
-describe("the paths the proxy matcher skips are covered by a second delivery path", () => {
+describe("control 1.1: the paths the proxy matcher skips are covered by a second delivery path", () => {
   test("the matcher really does skip them, so a second path is necessary and not redundant", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { config } = require("@/proxy") as { config: { matcher: string[] } };
     const matched = new RegExp(`^${config.matcher[0]}$`);
 
@@ -229,7 +222,7 @@ describe("the paths the proxy matcher skips are covered by a second delivery pat
   });
 });
 
-describe("control: the document surface is unchanged by the static-asset path", () => {
+describe("control 1.1: control: the document surface is unchanged by the static-asset path", () => {
   test("a document still carries the full seven-header set from the proxy", async () => {
     const response = await proxy(request("/", await createToken("user")));
 

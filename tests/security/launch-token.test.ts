@@ -1,5 +1,5 @@
 /**
- * Control 1.9 (docs/SECURITY.md): a platform launch token signs in only while launch sign-in is configured and
+ * Control 1.9 (docs/SECURITY_CONTROLS.md): a platform launch token signs in only while launch sign-in is configured and
  * never under OIDC, only as HS256 typed libredb-launch+jwt under this server's launch secret for its issuer and
  * audience, issued for at most 60 seconds, and once, even when the replay memory is full; it never replaces a
  * session for another account, never reaches an account that has a password or another platform identity,
@@ -89,7 +89,7 @@ afterEach(() => {
   }
 });
 
-describe("a launch token that must not create a session", () => {
+describe("control 1.9: a launch token that must not create a session", () => {
   test("any token is refused while launch sign-in is not configured", async () => {
     delete process.env.LAUNCH_TOKEN_SECRET;
     expect((await launch(await sign(claims()))).status).toBe(404);
@@ -155,7 +155,7 @@ describe("a launch token that must not create a session", () => {
   });
 });
 
-describe("the token itself is never written down", () => {
+describe("control 1.9: the token itself is never written down", () => {
   test("no log line and no audit record carries the token, whether it signs in or is refused", async () => {
     const outputs: string[] = [];
     const record = (...args: unknown[]) => {
@@ -185,7 +185,7 @@ describe("the token itself is never written down", () => {
   });
 });
 
-describe("in the server store", () => {
+describe("control 1.9: in the server store", () => {
   let fixture: StoreFixture;
 
   beforeEach(async () => {

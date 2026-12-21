@@ -94,7 +94,7 @@ describe("the backend protocol", () => {
   });
 
   it("a wire connection carries any text type", () => {
-    // A compile-time case: before the type is text, the typecheck refuses this id as no DatabaseType.
+    // A compile-time case: the type is text, so the typecheck takes an id no engine Studio ships has.
     const wire: WireConnection = { id: "w1", name: "w", type: "acmestore", createdAt: "2026-10-20T00:00:00.000Z" };
     assert.deepEqual(JSON.parse(JSON.stringify(wire)), wire);
   });

@@ -2,12 +2,15 @@
 /**
  * npx launcher for LibreDB Studio (issue #110): `npx @libredb/studio`.
  *
- * The npm package stays a pure library for libredb-platform - the server
- * build is never shipped inside it. Instead this launcher downloads the
- * platform's standalone server tarball from GitHub Releases (built by
+ * The npm package ships the library build and this launcher, never the
+ * server build. Instead this launcher downloads the standalone server
+ * tarball for this platform from GitHub Releases (built by
  * .github/workflows/release-artifacts.yml), verifies it against the
  * SHA256SUMS release asset, caches it under ~/.libredb-studio/<version>/,
- * and spawns `node server.js` from the unpacked payload. Missing secrets
+ * and spawns `node server.js` from the unpacked payload. The server keeps
+ * its data (generated credentials, storage, samples) in
+ * ~/.libredb-studio/data, outside every version's cache, unless
+ * STORAGE_SQLITE_PATH says otherwise (storagePathEnv). Missing secrets
  * are handled by the server's zero-config bootstrap (issue #109), which
  * generates and prints admin credentials on first run.
  *
@@ -22,7 +25,7 @@
  * Dockerfile). Drop the shebang and a bunx user gets Bun instead.
  * `assessNodeRuntime` cannot tell, because Bun reports a
  * `process.versions.node` well above the floor - 26.3.0 on Bun 1.4.0, and
- * still 26.3.0 on the pinned 1.4.4. That path used to segfault while
+ * still 26.3.0 on the pinned 1.4.5. That path used to segfault while
  * `better-sqlite3`, the STORAGE_PROVIDER=sqlite backend, was a NAN addon
  * (oven-sh/bun#4290); since v13 it is a Node-API addon, and the standalone
  * server signs in and stores to SQLite under Bun 1.4.2. Only `bunx --bun`
@@ -31,15 +34,25 @@
  * server on Bun refuses as `true` (docs/DISTRIBUTION.md, "Stopping the
  * server").
  *
- * One subcommand runs before all of that: `providers lock --dir <absolute
+ * Three subcommands run before all of that. `providers lock --dir <absolute
  * directory> [--grants <absolute file>]` writes the lock of a providers
  * directory, with an operator's grants when given (docs/DISTRIBUTION.md,
  * "Locking a providers directory"). It imports the lock command's module,
  * dist/providers-lock.mjs, which `build:lib` builds into the package
  * (scripts/build-lock-module.mjs), and runs its `main`, so it needs no
- * download, cache or payload and never starts a server. Any other
- * `providers` command prints that module's usage and exits 2. The rest of
- * the arguments go to `parseLauncherArgs` unchanged.
+ * download, cache or payload and never starts a server. `providers install
+ * --set <absolute file> --out <absolute directory> ...` installs a provider
+ * set from the npm registry into a new providers directory
+ * (docs/PROVIDER_HOST.md, "Installing a package"): it imports the installer's
+ * module, dist/providers-install.mjs (scripts/build-install-module.mjs), and
+ * runs its `main` with LIBREDB_BUNDLED_PROVIDERS_DIR set to the package's own
+ * dist/providers, the bundled packages the installed ones are checked
+ * against; a value the caller set is refused, as for the server. `providers
+ * catalog --report <absolute file>` writes a report of the registry's newest
+ * verified provider catalog, each row installable here or not, through the
+ * installer module's `catalog`, with the bundled directory set the same way.
+ * Any other `providers` command prints the lock module's usage, which lists
+ * all three, and exits 2. The rest of the arguments go to `parseLauncherArgs` unchanged.
  */
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -53,19 +66,24 @@ import {
   assessProvenance,
   BUNDLED_PROVIDERS_REFUSAL,
   BUNDLED_PROVIDERS_VARIABLE,
+  PROVIDER_INSTALLER_REFUSAL,
+  PROVIDER_INSTALLER_VARIABLE,
+  providerInstallerEnv,
   bundledProvidersEnv,
   extractArchive,
   DEFAULT_PORT,
+  launchDirectoryEnv,
   startupUrl,
   LauncherUsageError,
   LOOPBACK_PLAINTEXT_FLAG,
   loopbackPlaintextEnv,
+  MALLOC_TUNABLES_VARIABLE,
   MANUAL_SIGNAL_HANDLING_VARIABLE,
+  mallocTunablesEnv,
   manualSignalHandlingEnv,
   mcpUrlFor,
   parseLauncherArgs,
   parseSha256Sums,
-  preservePayloadData,
   PROVENANCE_REPO,
   PROVENANCE_SIGNER_WORKFLOW,
   releaseDownloadUrl,
@@ -73,8 +91,10 @@ import {
   resolveCacheDir,
   resolveLedgerDir,
   resolvePathVariables,
-  seedAssetsEnv,
   sha256File,
+  STORAGE_PATH_VARIABLE,
+  storagePathEnv,
+  youngGenerationEnv,
 } from "./lib/launcher-utils.mjs";
 
 const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -83,6 +103,8 @@ const USAGE = `LibreDB Studio ${pkg.version} launcher
 
 Usage: npx @libredb/studio [options]
        npx @libredb/studio providers lock --dir <absolute directory> [--grants <absolute file>]
+       npx @libredb/studio providers install --set <absolute file> --out <absolute directory> [...]
+       npx @libredb/studio providers catalog --report <absolute file>
 
 Starts the LibreDB Studio standalone server. On first run the launcher
 downloads the release archive for this platform (tar.gz; zip on Windows)
@@ -120,6 +142,22 @@ Commands:
                     grants a file of grant register package rows holds
                     into its packages' entries. It downloads nothing,
                     reads no cache and starts no server.
+  providers install --set <absolute file> --out <absolute directory>
+                    [--grants <absolute file>] [--previous <absolute directory>]
+                    [--sigstore-trusted-root <absolute file>] [--owned-out]
+                    Fetch the provider set's packages from the npm registry,
+                    verify each, and write them with their lock into the new
+                    directory --out, or write nothing. It starts no server.
+                    --owned-out removes an earlier run's --out and staging
+                    leftovers first, for a directory no one else writes.
+                    [--trial] [--report <absolute file>]: --trial runs every
+                    step into a staging directory and removes it, writing
+                    nothing; --report writes a JSON report of the run.
+  providers catalog --report <absolute file>
+                    [--sigstore-trusted-root <absolute file>]
+                    Fetch and verify the registry's newest provider catalog
+                    and write a JSON report of its rows, each installable
+                    here or not with the rule that refuses it.
 
 The server binds to 127.0.0.1 by default; exposing it on the network is an
 explicit opt-in (--host, LIBREDB_BIND, or a HOSTNAME that differs from this
@@ -129,6 +167,11 @@ STORAGE_SQLITE_PATH, ...). A relative path in a path variable such as
 SEED_CONFIG_PATH resolves against the directory the command is run from.
 When JWT_SECRET or ADMIN_PASSWORD are not set, the server generates them on
 first run and prints the admin credentials once.
+
+The server keeps its data (the generated credentials, the storage database
+and the sample databases) in ~/.libredb-studio/data unless STORAGE_SQLITE_PATH
+names another storage file, outside every version's cache, so an upgrade
+starts on the same data.
 
 The AI agent appears once LLM_API_KEY (and the other LLM_* settings) are set;
 its run history is kept in ~/.libredb-studio/workflow-data unless
@@ -216,7 +259,7 @@ async function download(url, destination) {
   for (let attempt = 1; ; attempt++) {
     try {
       console.log(attempt === 1 ? `Downloading ${url}` : `Retrying download (${attempt}/${DOWNLOAD_ATTEMPTS}): ${url}`);
-      // eslint-disable-next-line no-await-in-loop -- retries are sequential by design
+      // oxlint-disable-next-line no-await-in-loop -- retries are sequential by design
       await downloadOnce(url, destination);
       return;
     } catch (error) {
@@ -224,7 +267,7 @@ async function download(url, destination) {
       if (error instanceof NoRetryError || attempt >= DOWNLOAD_ATTEMPTS) fail(message);
       const delaySeconds = attempt * 2;
       console.warn(`Download failed (${message}); retrying in ${delaySeconds}s`);
-      // eslint-disable-next-line no-await-in-loop -- backoff between sequential attempts
+      // oxlint-disable-next-line no-await-in-loop -- backoff between sequential attempts
       await new Promise((resolve) => setTimeout(resolve, delaySeconds * 1000));
     }
   }
@@ -236,9 +279,9 @@ async function download(url, destination) {
  * the System32 bsdtar on win32 (which also reads the flat win32 .zip -
  * see extractionCommand in lib/launcher-utils.mjs, issue #114). Tarballs
  * are packed under a top-level libredb-studio-<version>/ root (issue #133),
- * which extractArchive strips. A previous payload's data/ dir (generated
- * credentials, SQLite storage) is preserved across the swap - see
- * preservePayloadData (issue #132).
+ * which extractArchive strips. Nothing in the payload is kept across the
+ * swap: the server keeps its data outside every version's cache (see
+ * storagePathEnv in lib/launcher-utils.mjs).
  *
  * @param {string} archivePath
  * @param {string} payloadDir
@@ -251,7 +294,6 @@ function extract(archivePath, payloadDir) {
   const { status, error } = extractArchive(archivePath, staging);
   if (error) fail(`Could not run tar: ${error.message}`);
   if (status !== 0) fail(`tar exited with code ${status} while unpacking ${archivePath}`);
-  preservePayloadData(payloadDir, staging);
   fs.rmSync(payloadDir, { recursive: true, force: true });
   fs.renameSync(staging, payloadDir);
 }
@@ -375,18 +417,29 @@ function startServer(payloadDir, port, host) {
   // per-user directory keeps one history across folders and upgrades; an operator
   // who sets the variable keeps whatever they set.
   if (!env.WORKFLOW_LOCAL_DATA_DIR) env.WORKFLOW_LOCAL_DATA_DIR = resolveLedgerDir(os.homedir());
-  // The built-in samples' assets ship in the payload, and the server reads them from SEED_ASSETS_DIR
-  // (docs/DISTRIBUTION.md, "Built-in sample assets"), unless the operator set a directory of their own.
-  // Presence is read from process.env, which is case-insensitive on Windows: env is a plain-object copy
-  // that keeps each key's own case, so a seed_assets_dir there would miss env.SEED_ASSETS_DIR, and
-  // spawn on Windows keeps only the first of two keys differing in case, which would be the default.
-  Object.assign(env, seedAssetsEnv(payloadDir, process.env.SEED_ASSETS_DIR));
+  // The server's data directory is the directory of its storage file, and its own default, ./data, would resolve
+  // inside this version's payload, which the next version does not read. So an operator who set no
+  // STORAGE_SQLITE_PATH, or an empty one, gets the storage file in the per-user data directory (storagePathEnv),
+  // the rule every other launcher follows with its own channel's directory; presence is read from process.env, which
+  // ignores letter case on Windows, and an operator's value is passed on as resolvePathVariables left it.
+  Object.assign(env, storagePathEnv(os.homedir(), process.env[STORAGE_PATH_VARIABLE]));
   // The payload's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers directory"), always: main
   // refused a value the caller set before any payload step.
   Object.assign(env, bundledProvidersEnv(payloadDir));
+  // The installer module this package ships (dist/providers-install.mjs), always: main refused a value the caller set.
+  Object.assign(env, providerInstallerEnv(fs.realpathSync(new URL("..", import.meta.url))));
+  // The directory the command was run from, always: the server resolves a relative value of a variable a provider
+  // package's manifest declares as a path against it, as resolvePathVariables above does for Studio's own.
+  Object.assign(env, launchDirectoryEnv(process.cwd()));
   // Studio's shutdown handler ends the server on SIGTERM and SIGINT where it runs on Node.js, this launcher's
   // own runtime (docs/DISTRIBUTION.md, "Stopping the server"); presence is read from process.env, as above.
   Object.assign(env, manualSignalHandlingEnv(process.versions, process.env[MANUAL_SIGNAL_HANDLING_VARIABLE]));
+  // glibc's mmap threshold stays fixed in the server on Linux, which keeps its idle memory low and steady
+  // (mallocTunablesEnv); an operator's GLIBC_TUNABLES, read from process.env as above, is passed on as given.
+  Object.assign(env, mallocTunablesEnv(process.platform, process.env[MALLOC_TUNABLES_VARIABLE]));
+  // V8's young generation stays at 8 MB semi-spaces in the server (youngGenerationEnv); an operator's NODE_OPTIONS,
+  // read from process.env as above, follows the flag, so their own options are kept and their own value wins.
+  Object.assign(env, youngGenerationEnv(process.env.NODE_OPTIONS));
   // The MCP endpoint's canonical address (#246), which every token is bound to: derived from the
   // address and port this server is about to take, unless the operator set one, such as a public
   // address behind a reverse proxy.
@@ -407,9 +460,12 @@ function startServer(payloadDir, port, host) {
 
 /**
  * Runs `providers <argv>`: `lock` runs the lock command's `main` with the rest of
- * the arguments and exits with its code; anything else prints its usage, exit 2.
- * The exit code is set, not forced with process.exit, so a piped stdout is
- * written out before the process ends.
+ * the arguments and exits with its code; `install` runs the installer's `main`
+ * the same way, and `catalog` its `catalog`, each with the package's
+ * dist/providers as the bundled providers directory; anything else prints the
+ * lock module's usage, exit 2. The exit
+ * code is set, not forced with process.exit, so a piped stdout is written out
+ * before the process ends.
  * @param {string[]} argv the arguments after `providers`
  */
 async function providersCommand(argv) {
@@ -417,6 +473,19 @@ async function providersCommand(argv) {
   // download, cache or payload step.
   const runtime = assessNodeRuntime(process.versions.node);
   if (runtime.action === "fail") fail(runtime.message);
+  if (argv[0] === "install" || argv[0] === "catalog") {
+    // Only Studio names its bundled providers directory, here the package's own, which the library build placed.
+    if (process.env[BUNDLED_PROVIDERS_VARIABLE] !== undefined) fail(BUNDLED_PROVIDERS_REFUSAL);
+    const installCommand = await import("../dist/providers-install.mjs");
+    process.env[BUNDLED_PROVIDERS_VARIABLE] = path.join(
+      fs.realpathSync(new URL("..", import.meta.url)),
+      "dist",
+      "providers",
+    );
+    const command = argv[0] === "install" ? installCommand.main : installCommand.catalog;
+    process.exitCode = await command(argv.slice(1));
+    return;
+  }
   const lockCommand = await import("../dist/providers-lock.mjs");
   if (argv[0] === "lock") {
     process.exitCode = lockCommand.main(argv.slice(1));
@@ -459,6 +528,9 @@ async function main() {
   // Presence is read from process.env, which is case-insensitive on Windows. The `providers lock` subcommand above
   // starts no server and is not refused.
   if (process.env[BUNDLED_PROVIDERS_VARIABLE] !== undefined) fail(BUNDLED_PROVIDERS_REFUSAL);
+  // The same for the provider installer the server runs in provider install store mode (docs/DISTRIBUTION.md,
+  // "Provider installer"): only this launcher names it.
+  if (process.env[PROVIDER_INSTALLER_VARIABLE] !== undefined) fail(PROVIDER_INSTALLER_REFUSAL);
 
   const cacheDir = resolveCacheDir(pkg.version, os.homedir());
   const archive = args.archive || process.env.LIBREDB_STUDIO_ARCHIVE || null;

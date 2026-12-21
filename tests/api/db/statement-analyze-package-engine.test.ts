@@ -1,6 +1,6 @@
 /**
- * POST /api/db/statement/analyze on an engine an admitted provider package serves (docs/providers/CONTRACT.md, clause
- * C-107): the route answers it from its record, as provider-meta does, without opening a session. The statement at the
+ * POST /api/db/statement/analyze on an engine an admitted provider package serves:
+ * the route answers it from its record, as provider-meta does, without opening a session. The statement at the
  * caret is found under the grammar the engine declares, the gate's verdict is read under the grants its record holds,
  * and core's open check refuses a connection it could never open by name, not-sent, before anything is analysed.
  *
@@ -9,15 +9,17 @@
  * nothing was called. One package's register row reviews the grammar it declares, one has no row. Only `@/lib/auth` is
  * mocked. Paths are built with `path.join` by the fixture, and no file mode, link, line ending or timer is relied on.
  */
-// oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
+import type { EditorLanguage } from "@/lib/db/editor-language";
+import { forgetServerCatalog, installServerCatalog, servedEngines, unavailableEngines } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import { runnableTarget } from "@/lib/sql/run-target";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { withStatementLanguageData } from "../../helpers/package-catalog";
+import { withEngineRecord, withStatementLanguageData } from "../../helpers/package-catalog";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -46,9 +48,9 @@ const NOSQL: SessionPackage = {
   edit: (engine) => {
     withStatementLanguageData(engine);
     const members = engine as Record<string, unknown>;
-    members.sqlText = null;
-    members.sqlWriting = null;
-    members.migrationDdl = null;
+    delete members.sqlText;
+    delete members.sqlWriting;
+    delete members.migrationDdl;
   },
 };
 const PACKAGES = [REVIEWED, UNREVIEWED, NOSQL];
@@ -166,6 +168,58 @@ describe("POST /api/db/statement/analyze on a provider package's engine", () => 
       body: { error: "text must be a string" },
     });
 
+    expect(called).toEqual([]);
+  });
+
+  test("the analysis of a package engine whose dialect is its own runs the target its record's Monaco id selects", async () => {
+    // The admitted catalog with the reviewed engine's record copy stating a dialect, a tab type and a Monaco id of its
+    // own, each generated here: no other served record states them, so only the record's own tab type can answer it.
+    const admitted = { engines: servedEngines(), unavailable: unavailableEngines() };
+    const monacoId = `m-${randomUUID()}` as EditorLanguage;
+    const crafted = withEngineRecord(admitted, REVIEWED.engine, (engine) => ({
+      ...engine,
+      client: {
+        ...engine.client,
+        editor: {
+          ...engine.client.editor,
+          queryDialect: `d-${randomUUID()}`,
+          tabType: `t-${randomUUID()}`,
+          tabEditor: { ...engine.client.editor.tabEditor, monacoId },
+        },
+      },
+    }));
+    const grammar = crafted.engines.get(REVIEWED.engine)?.statementGrammar ?? null;
+    if (grammar === null) throw new Error(`the reviewed engine ${REVIEWED.engine} states no grammar`);
+    const cursor = SECOND + 2;
+    // The terminator is read only for a selection, and this cursor selects nothing.
+    const at = {
+      text: TEXT,
+      selection: { start: cursor, end: cursor },
+      cursor,
+      grammar,
+      statementTerminator: undefined,
+    };
+    const expected = runnableTarget({ ...at, editorLanguage: monacoId });
+    // Vacuity: the record's Monaco id selects another target than SQL's would.
+    expect(expected).not.toEqual(runnableTarget({ ...at, editorLanguage: "sql" }));
+
+    forgetServerCatalog();
+    installServerCatalog(crafted);
+    try {
+      const answer = await analyze({
+        connection: connectionOf(REVIEWED.engine),
+        text: TEXT,
+        selection: { start: cursor, end: cursor },
+        cursor,
+      });
+      expect(answer).toEqual({
+        status: 200,
+        body: expect.objectContaining({ statement: expected.statement }),
+      });
+    } finally {
+      forgetServerCatalog();
+      installServerCatalog(admitted);
+    }
     expect(called).toEqual([]);
   });
 

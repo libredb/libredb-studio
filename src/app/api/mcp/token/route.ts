@@ -5,7 +5,7 @@ import { getSession, type UserPayload } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import { recordMcpMint } from "@/lib/mcp/audit";
 import { mcpChannelStatus } from "@/lib/mcp/config";
-import { MCP_CONNECTIONS_UNREADABLE, McpConnectionContext } from "@/lib/mcp/context";
+import { MCP_CONNECTIONS_UNREADABLE, McpConnectionContext, type McpUnreadableSource } from "@/lib/mcp/context";
 import { mintMcpToken } from "@/lib/mcp/token";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +25,13 @@ export const dynamic = "force-dynamic";
 
 const NOT_ISSUED = "MCP tokens cannot be issued on this server";
 const AUDIT_FAILED = "The token was not issued because its audit record could not be written.";
-const SEED_UNREADABLE =
-  "The seed connection file could not be read, so the connections an MCP token reaches are unknown; the server log names the cause";
+/** The problem a listing that could not be read adds, naming the read that failed (`unreadableSource`). */
+const UNREADABLE: Record<McpUnreadableSource, string> = {
+  "seed-file":
+    "The seed connection file could not be read, so the connections an MCP token reaches are unknown; the server log names the cause",
+  "own-connections":
+    "The connections you keep in Studio's storage could not be read, so the connections an MCP token reaches are unknown; the server log names the cause",
+};
 const NO_STORE = { "Cache-Control": "no-store" };
 const UNAUTHENTICATED = sessionRequiredBody("Authentication required");
 const MINT_SESSION_MAX_AGE_SECONDS = 600;
@@ -65,19 +70,22 @@ export async function GET(): Promise<Response> {
   const session = await getSession();
   if (!hasSessionShape(session)) return NextResponse.json(UNAUTHENTICATED, { status: 401 });
   const status = mcpChannelStatus();
-  const visible = await new McpConnectionContext({
+  const context = new McpConnectionContext({
     username: session.username,
     role: session.role,
     claimRoles: session.claimRoles,
-  }).visibleConnections();
-  const readable = visible !== MCP_CONNECTIONS_UNREADABLE;
+    idpSubject: session.idpSubject,
+    idpIssuer: session.idpIssuer,
+  });
+  const visible = await context.visibleConnections();
+  const failedRead = await context.unreadableSource();
   return NextResponse.json(
     {
       state: status.state,
-      problems: readable ? [...status.problems] : [...status.problems, SEED_UNREADABLE],
+      problems: failedRead === null ? [...status.problems] : [...status.problems, UNREADABLE[failedRead]],
       url: status.url,
       tokenTtlDays: status.tokenTtlDays,
-      visibleConnections: readable ? visible.length : null,
+      visibleConnections: visible === MCP_CONNECTIONS_UNREADABLE ? null : visible.length,
     },
     { headers: NO_STORE },
   );
@@ -113,6 +121,8 @@ export async function POST(request: Request): Promise<Response> {
     role: guard.session.role,
     sessionVersion: guard.session.sessionVersion,
     claimRoles: guard.session.claimRoles,
+    idpSubject: guard.session.idpSubject,
+    idpIssuer: guard.session.idpIssuer,
   });
   return NextResponse.json(
     { token: minted.token, expiresAt: minted.expiresAt.toISOString(), url: minted.url },

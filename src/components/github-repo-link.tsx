@@ -23,7 +23,7 @@ interface GitHubRepoLinkProps {
  *
  * The octocat mark is inlined rather than imported because lucide-react 1.x
  * dropped every brand icon; inlining it (the convention already used by
- * `src/components/icons/db-icons.tsx`) keeps the dependency count unchanged. It
+ * `src/components/icons/social-icons.tsx`) keeps the dependency count unchanged. It
  * is a filled mark, so it paints with `fill="currentColor"` - no stroke - and it
  * carries `aria-hidden` explicitly, which lucide used to add on its behalf.
  *

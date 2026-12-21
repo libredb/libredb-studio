@@ -7,16 +7,14 @@ import type { ColumnSchema, DatabaseConnection, QueryTab } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import {
-  generateTableQuery,
-  generateSelectQuery,
-  generateCountQuery,
-  generateRowActionQuery,
-  objectSegment,
-} from "@/lib/query-generators";
+import { generateTableQuery, generateSelectQuery, generateCountQuery, objectSegment } from "@/lib/query-generators";
 import { rowActionsForKind } from "@/lib/db/object-kinds";
-import { CypherNameError } from "@/lib/db/graph/cypher/quote";
-import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-generators";
+import {
+  GeneratorRefusedError,
+  requestFunctionNamed,
+  requestWrittenOnServer,
+  type ServerRequestForm,
+} from "@/lib/db/query-generators";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { tabTypeOf } from "@/lib/catalog/editor-facts";
@@ -29,17 +27,16 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 /**
  * What `generate` answers, or undefined once a toast has said why there is none.
  *
- * Two refusals are the user's to read rather than a defect: a Cypher name holding a unicode escape cannot be written
- * safely, so the quoting refuses it with a `CypherNameError` (#1295), and an engine whose SQL generator forms name a
- * function Studio does not run, which only a provider package's can, is refused with `GeneratorRefusedError` and
- * Studio's sentence. Thrown out of a click handler, either left the user with no tab and no word; the toast carries
- * the refusal instead, and nothing opens. Any other error is neither and is raised.
+ * One refusal is the user's to read rather than a defect: an engine whose query language or dialect Studio writes no
+ * statement in is refused with `GeneratorRefusedError` and Studio's sentence.
+ * Thrown out of a click handler, it left the user with no tab and no word; the toast carries the refusal instead, and
+ * nothing opens. Any other error is raised.
  */
 function generatedOrRefused<Answer>(generate: () => Answer): Answer | undefined {
   try {
     return generate();
   } catch (error) {
-    if (!(error instanceof CypherNameError || error instanceof GeneratorRefusedError)) throw error;
+    if (!(error instanceof GeneratorRefusedError)) throw error;
     toast.error(error.message);
     return undefined;
   }
@@ -47,7 +44,8 @@ function generatedOrRefused<Answer>(generate: () => Answer): Answer | undefined 
 
 /**
  * The sentence a tree click and Generate Query are refused with on an engine whose requests its provider package writes
- * on Studio's server, in a shell that hands the tab manager no `writeServerRequest`: a fixed sentence, naming nothing.
+ * on Studio's server, in a shell that hands the tab manager no `writeServerRequest`, and a row action on such an engine
+ * in a shell that hands it no `writeServerRowAction`: a fixed sentence, naming nothing.
  */
 export const SERVER_REQUEST_UNAVAILABLE_SENTENCE =
   "This workspace cannot open this object: its provider package writes the object's request on Studio's server, which this workspace does not reach.";
@@ -61,16 +59,27 @@ export type ServerRequestScope = Omit<DialectRequestScope, "readOnly">;
 
 /**
  * Fetches the request an engine's provider package writes for the object at `path` on a server: the tree click's
- * (`table`) or Generate Query's (`select`), written from the path, `columns`, the object's columns as the tree holds
+ * (`table`), Generate Query's (`select`) or Generate Count Query's (`count`), written from the path, `columns`, the object's columns as the tree holds
  * them (the key browser's own for a key, an empty list where the tree holds none), of which only each column's name and
  * type reach the package, and `scope`, whether the path names one key the key browser opened and the object's readable
  * pieces where the tree listed some. Rejects with a sentence the user reads where it was refused.
  */
 export type ServerRequestWriter = (
-  form: "table" | "select",
+  form: ServerRequestForm,
   path: readonly string[],
   columns: readonly DialectRequestColumn[],
   scope: ServerRequestScope,
+) => Promise<string>;
+
+/**
+ * Fetches the request an engine's provider package writes on a server for the row action `action.id` on the object at
+ * `path`, whose kind is `action.kind`: the action and the kind as the row menu read them from the engine's object
+ * model, which the server checks against that model before the package is called. Rejects with a sentence the user
+ * reads where it was refused.
+ */
+export type ServerRowActionWriter = (
+  path: readonly string[],
+  action: { readonly id: string; readonly kind: string },
 ) => Promise<string>;
 
 /** The scope of a tree click and Generate Query, whose path names the object the tree drew and no single key. */
@@ -82,7 +91,7 @@ const ONE_KEY: ServerRequestScope = Object.freeze({ namesKey: true });
 /**
  * `scope` with the readable pieces of the schema entry `table` where the tree listed some (`DetailedObject.readRanges`),
  * and with no such member where it listed none or the browser holds no entry for the object, so the package reads
- * every piece as readable then, as a legacy generator does.
+ * every piece as readable then.
  */
 function withReadRanges(scope: ServerRequestScope, table: DetailedObject | undefined): ServerRequestScope {
   return table?.readRanges === undefined ? scope : Object.freeze({ ...scope, readRanges: table.readRanges });
@@ -240,19 +249,25 @@ interface UseTabManagerParams {
   schema: readonly DetailedObject[];
   persistWorkspace?: boolean;
   /**
-   * What writes a declared row action's statement. Absent is `generateRowActionQuery`, which every shell
-   * uses; a test passes its own, because no dialect shipped beside this hook writes a row action yet.
-   */
-  generateRowAction?: typeof generateRowActionQuery;
-  /**
    * What fetches the request of an engine whose dialect row names request functions (`requestWrittenOnServer`), whose
    * text its provider package writes on a server: the standalone shell's fetch of `POST /api/db/objects/request` for the
    * active connection, and the embedded workspace's ask of its host's `writeObjectRequest` (src/workspace/types.ts),
    * which the host's server answers with the library's providers entry. Absent where the shell reaches no such server,
-   * and then a tree click and Generate Query on such an engine are refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's text is written in
+   * and then a tree click, Generate Query and Generate Count Query on such an engine are refused with
+   * `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's text is written in
    * the browser and never asks it.
    */
   writeServerRequest?: ServerRequestWriter;
+  /**
+   * What fetches the request of a row action on an engine whose dialect row names request functions, whose text its
+   * provider package writes on a server: the standalone shell's fetch of `POST /api/db/objects/request`'s `rowAction`
+   * form for the active connection, and the embedded workspace's ask of its host's `writeObjectRequest` with the
+   * `rowAction` input (src/workspace/types.ts). Absent where the shell reaches no such server, and then such an
+   * engine's row action is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. No other engine has a row action
+   * written: admission refuses one declaring row actions with no function to write them, so a row action of another
+   * engine raises before it is asked (`openRowActionTab`).
+   */
+  writeServerRowAction?: ServerRowActionWriter;
 }
 
 export function useTabManager({
@@ -260,8 +275,8 @@ export function useTabManager({
   metadata,
   schema,
   persistWorkspace,
-  generateRowAction = generateRowActionQuery,
   writeServerRequest,
+  writeServerRowAction,
 }: UseTabManagerParams) {
   const [tabs, setTabs] = useState<QueryTab[]>([DEFAULT_TAB]);
   const [activeTabId, setActiveTabId] = useState<string>("default");
@@ -269,7 +284,7 @@ export function useTabManager({
   const [editingTabName, setEditingTabName] = useState("");
   const [isWorkspaceHydrated, setIsWorkspaceHydrated] = useState(false);
 
-  // The active connection's served engine, whose catalog entry types every tab opened here (C-116).
+  // The active connection's served engine, whose catalog entry types every tab opened here.
   const engineCatalog = useEngineCatalog();
   const activeEngine = useMemo(
     () => (activeConnection === null ? null : servedEngine(engineCatalog, activeConnection.type)),
@@ -296,7 +311,7 @@ export function useTabManager({
    */
   const fetchServerRequest = useCallback(
     (
-      form: "table" | "select",
+      form: ServerRequestForm,
       path: readonly string[],
       columns: readonly DialectRequestColumn[],
       scopes: readonly ServerRequestScope[],
@@ -328,13 +343,20 @@ export function useTabManager({
    */
   const tableRequestsInFlight = useRef(new Set<string>());
 
+  /*
+   * The row activations whose request the server is still writing, by connection, path and action, for the reason of
+   * `tableRequestsInFlight`: an activation's tab is found and focused only once it exists. A menu press is not held
+   * here, since each press opens and runs a tab of its own.
+   */
+  const rowActivationsInFlight = useRef(new Set<string>());
+
   // LOAD EFFECT — restore tabs from localStorage on connection switch
   useEffect(() => {
     // Deliberate: this flag has no derivable value during render (it exists purely to gate
     // the SAVE EFFECT below from writing back a load in progress), so there is no "don't use
     // an effect" alternative here — it is intentionally the reset half of a two-effect
     // load/ready handshake, not state that could be computed instead of set.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // oxlint-disable-next-line react-hooks/set-state-in-effect
     setIsWorkspaceHydrated(false);
     if (!shouldPersistWorkspace) return;
 
@@ -402,7 +424,7 @@ export function useTabManager({
     // of `tabs`/`activeTabId` on a connection switch and it resets the flag in the same
     // pass, so every render in which this effect has work to do is already a render in
     // which `isWorkspaceHydrated` changed. Listing the tabs here only re-ran the guard.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // oxlint-disable-next-line react-hooks/set-state-in-effect
     setIsWorkspaceHydrated(true);
   }, [shouldPersistWorkspace, isWorkspaceHydrated]);
 
@@ -447,21 +469,27 @@ export function useTabManager({
     [activeTabId, updateTabById],
   );
 
-  const addTab = useCallback(() => {
-    const newId = newLocalId();
-    setTabs((prev) => [
-      ...prev,
-      {
-        id: newId,
-        name: `Query ${prev.length + 1}`,
-        query: "",
-        result: null,
-        isExecuting: false,
-        type: tabTypeOf(activeEngine),
-      },
-    ]);
-    setActiveTabId(newId);
-  }, [activeEngine]);
+  /** Open a new active tab that holds `query`. Nothing is run. */
+  const openQueryTab = useCallback(
+    (query: string) => {
+      const newId = newLocalId();
+      setTabs((prev) => [
+        ...prev,
+        {
+          id: newId,
+          name: `Query ${prev.length + 1}`,
+          query,
+          result: null,
+          isExecuting: false,
+          type: tabTypeOf(activeEngine),
+        },
+      ]);
+      setActiveTabId(newId);
+    },
+    [activeEngine],
+  );
+
+  const addTab = useCallback(() => openQueryTab(""), [openQueryTab]);
 
   /*
    * The Undo toasts still on screen, and the workspace the hook is showing (#747).
@@ -555,7 +583,7 @@ export function useTabManager({
       /**
        * Columns to generate from, for an object the schema cache does NOT hold.
        *
-       * The Redis generator is type-aware and reads a key's type off a `type` column (#427), which
+       * A key-value engine's generator is type-aware and reads a key's type off a `type` column (#427), which
        * the schema carries for a prefix GROUP and cannot for one key: a key is not a schema node. The
        * key browser knows the type already — the server sends each key's type with the page it
        * arrived in — so it hands it over. The alternative is worse than one more parameter: the
@@ -568,7 +596,7 @@ export function useTabManager({
        * that is not the connection's own.
        *
        * The key browser is the only such caller: it walks ONE numbered database and every key is a
-       * key OF that one, which is a fact the statement reading it cannot carry (Redis has no
+       * key OF that one, which is a fact the statement reading it cannot carry (the engine has no
        * database-qualified key syntax) and the schema cache cannot answer (see `QueryTab`). Absent
        * means the ordinary activation, whose tab reaches whatever database the connection names.
        */
@@ -585,17 +613,13 @@ export function useTabManager({
       const key = pathKey(path);
       const capabilities = metadata?.capabilities;
       const tableName = objectSegment(path);
-      // Look the object up exactly as handleGenerateSelect does: the Redis generator is
+      // Look the object up exactly as handleGenerateSelect does: a key-value generator is
       // type-aware, and the sampled key type lives on the schema node's `type` column (#427).
       const table = schema.find((t) => pathKey(t.path) === key);
       const columns = columnsOverride ?? table?.columns ?? [];
-      // A group's readable pieces ride on its schema entry, and only the etcd arm reads them (#1089 4.7).
       const generate = (marked: boolean) =>
         capabilities
-          ? generateTableQuery(path, activeEngine ?? undefined, capabilities, columns, {
-              readRanges: table?.readRanges,
-              ...(marked ? { namesKey: true } : {}),
-            })
+          ? generateTableQuery(path, activeEngine ?? undefined, capabilities, columns, marked ? { namesKey: true } : {})
           : `SELECT * FROM ${path.join(".")};`;
       /*
        * The mark counts only where it changes the statement, which is a key spelled like a prefix group
@@ -741,48 +765,61 @@ export function useTabManager({
         ]);
         setActiveTabId(newId);
       };
-      if (requestWrittenOnServer(activeEngine ?? undefined)) {
+      if (requestFunctionNamed(activeEngine ?? undefined, "select")) {
         fetchServerRequest("select", path, columns, [withReadRanges(NO_KEY, table)], ([text]) =>
           openTab(text as string),
         );
         return;
       }
 
-      // The group's readable pieces and the connection's own mode, which only the etcd arm reads (#1089 6.4):
-      // on a read-only connection Generate Command writes the read alone.
-      const scope = { readRanges: table?.readRanges, readOnly: activeConnection?.readOnly === true };
       const newQuery = generatedOrRefused(() =>
         capabilities
-          ? generateSelectQuery(path, columns, activeEngine ?? undefined, capabilities, scope)
+          ? generateSelectQuery(path, columns, activeEngine ?? undefined, capabilities)
           : `SELECT\n${columns.map((c) => `  ${c.name}`).join(",\n") || "  *"}\nFROM ${path.join(".")}\nWHERE 1=1\nLIMIT 100;`,
       );
       if (newQuery === undefined) return;
       openTab(newQuery);
     },
-    [activeConnection, activeEngine, fetchServerRequest, metadata, schema],
+    [activeEngine, fetchServerRequest, metadata, schema],
   );
 
+  /**
+   * Generate Count Query: a tab holding the count statement for the object at `path`, not run. An engine whose
+   * provider package names a count function (`requestFunctionNamed`) has it written on a server, fetched as Generate
+   * Query's is, from the path and the object's columns as the tree holds them; every other engine's is written in the
+   * browser (`generateCountQuery`), which also answers whether one is offered at all.
+   */
   const handleGenerateCount = useCallback(
     (path: readonly string[]) => {
       const capabilities = metadata?.capabilities;
       if (capabilities === undefined) return;
+      const openTab = (query: string) => {
+        const id = newLocalId();
+        setTabs((prev) => [
+          ...prev,
+          {
+            id,
+            name: `Count: ${objectSegment(path)}`,
+            query,
+            result: null,
+            isExecuting: false,
+            type: tabTypeOf(activeEngine),
+          },
+        ]);
+        setActiveTabId(id);
+      };
+      if (requestFunctionNamed(activeEngine ?? undefined, "count")) {
+        const table = schema.find((t) => pathKey(t.path) === pathKey(path));
+        fetchServerRequest("count", path, table?.columns ?? [], [withReadRanges(NO_KEY, table)], ([text]) =>
+          openTab(text as string),
+        );
+        return;
+      }
       const query = generatedOrRefused(() => generateCountQuery(path, activeEngine ?? undefined, capabilities));
       if (query === undefined || query === null) return;
-      const id = newLocalId();
-      setTabs((prev) => [
-        ...prev,
-        {
-          id,
-          name: `Count: ${objectSegment(path)}`,
-          query,
-          result: null,
-          isExecuting: false,
-          type: tabTypeOf(activeEngine),
-        },
-      ]);
-      setActiveTabId(id);
+      openTab(query);
     },
-    [activeEngine, metadata],
+    [activeEngine, fetchServerRequest, metadata, schema],
   );
 
   /**
@@ -800,6 +837,17 @@ export function useTabManager({
    *
    * `activation` is set by `activateRowAction` alone, and records the gesture on the tab's `origin` so
    * that a later activation can find it; a menu item's tab carries no origin and is never focused.
+   *
+   * The statement is written on a server by the engine's provider package, whose dialect row names request functions
+   * (`requestWrittenOnServer`): it is asked of `writeServerRowAction` with the path, the action's id and the
+   * object's kind, and the tab opens when the answer arrives, only while the connection that asked is still the active
+   * one. A refusal is toasted in the writer's sentence and opens nothing; with no writer, the action is refused with
+   * `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. An activation asked again while its request is in flight asks nothing
+   * (`rowActivationsInFlight`), so it opens one tab.
+   *
+   * Every engine that declares a row action has it written on the server: admission refuses a package engine declaring
+   * row actions whose dialect row names no row action function (`row-actions-unwritten`), and Studio writes no row
+   * action in the browser. So a row action of any other engine raises, a host defect, and opens nothing.
    */
   const openRowActionTab = useCallback(
     (object: DatabaseObject, actionId: string, executeQueryFn: RunTabStatement, activation: boolean) => {
@@ -809,38 +857,61 @@ export function useTabManager({
       if (action === undefined) {
         throw new Error(`no row action "${actionId}" is declared for the kind "${object.kind}"`);
       }
-      const scope = { kind: object.kind, readOnly: activeConnection?.readOnly === true };
-      const query = generatedOrRefused(() =>
-        generateRowAction(object.path, actionId, activeEngine ?? undefined, capabilities, scope),
-      );
-      if (query === undefined) return;
-      const id = newLocalId();
-      setTabs((prev) => [
-        ...prev,
-        {
-          id,
-          name: `${action.label}: ${object.name}`,
-          query,
-          result: null,
-          isExecuting: false,
-          type: tabTypeOf(activeEngine),
-          ...(activation
-            ? {
-                origin: {
-                  path: object.path,
-                  ...(activeConnection === null ? {} : { connectionId: activeConnection.id }),
-                  query,
-                  rowAction: actionId,
-                },
-              }
-            : {}),
+      if (!requestWrittenOnServer(activeEngine ?? undefined)) {
+        throw new Error(
+          `the row action "${actionId}" is written only on the server, and the engine "${activeEngine?.id}" names no request functions`,
+        );
+      }
+      const openTab = (query: string) => {
+        const id = newLocalId();
+        setTabs((prev) => [
+          ...prev,
+          {
+            id,
+            name: `${action.label}: ${object.name}`,
+            query,
+            result: null,
+            isExecuting: false,
+            type: tabTypeOf(activeEngine),
+            ...(activation
+              ? {
+                  origin: {
+                    path: object.path,
+                    ...(activeConnection === null ? {} : { connectionId: activeConnection.id }),
+                    query,
+                    rowAction: actionId,
+                  },
+                }
+              : {}),
+          },
+        ]);
+        setActiveTabId(id);
+        // Deferred like a tree click's run, so the tab exists before the run writes into it.
+        setTimeout(() => executeQueryFn(query, id, false, { limit: PREVIEW_PAGE_SIZE }), 100);
+      };
+
+      if (writeServerRowAction === undefined) {
+        toast.error(SERVER_REQUEST_UNAVAILABLE_SENTENCE);
+        return;
+      }
+      const inFlight = JSON.stringify([activeConnection?.id ?? null, pathKey(object.path), actionId]);
+      if (activation && rowActivationsInFlight.current.has(inFlight)) return;
+      const askedFor = activeConnection?.id;
+      const asked = writeServerRowAction(object.path, { id: actionId, kind: object.kind }).then(
+        (text) => {
+          if (activeConnectionId.current === askedFor) openTab(text);
         },
-      ]);
-      setActiveTabId(id);
-      // Deferred like a tree click's run, so the tab exists before the run writes into it.
-      setTimeout(() => executeQueryFn(query, id, false, { limit: PREVIEW_PAGE_SIZE }), 100);
+        (error: unknown) => {
+          if (!(error instanceof Error)) throw error;
+          toast.error(error.message);
+        },
+      );
+      if (activation) {
+        rowActivationsInFlight.current.add(inFlight);
+        void asked.finally(() => rowActivationsInFlight.current.delete(inFlight));
+      }
     },
-    [activeConnection, activeEngine, generateRowAction, metadata],
+    [activeConnection, activeEngine, metadata, writeServerRowAction],
   );
 
   /** The row menu's item: see `openRowActionTab`. */
@@ -896,7 +967,7 @@ export function useTabManager({
    * is a control character no engine admits inside an identifier, so `["a.b"]` and
    * `["a", "b"]` cannot collide, while JSON escaping rewrites exotic names. And the kind,
    * because one name addresses more than one object of different kinds in one container on
-   * MySQL, MariaDB and DuckDB, measured in this epic, so matching on the path alone would
+   * three shipped engines, measured in this epic, so matching on the path alone would
    * focus the procedure's tab for a reader who asked for the table's definition.
    *
    * `type` is the neutral `"sql"`. Nothing reads it on a Source tab: the tab bar's icon and
@@ -980,7 +1051,7 @@ export function useTabManager({
        * ENCODED, and that is not decoration. Every other tab id in this shell is random
        * alphanumeric, and `StudioTabBar` moves focus with
        * `querySelector('[role="tab"][data-tab-id="<id>"]')`, so putting an object NAME inside
-       * an id puts it inside a CSS selector. MEASURED: an Oracle-shaped routine segment,
+       * an id puts it inside a CSS selector. MEASURED: a routine segment carrying its signature,
        * `"char"(integer)`, made that selector invalid and the arrow key threw a DOMException
        * that took the whole strip down. `encodeURIComponent` leaves only characters an
        * attribute selector accepts, and it is applied to each part separately so the two
@@ -1004,6 +1075,7 @@ export function useTabManager({
     editingTabName,
     setEditingTabName,
     addTab,
+    openQueryTab,
     closeTab,
     updateCurrentTab,
     updateTabById,

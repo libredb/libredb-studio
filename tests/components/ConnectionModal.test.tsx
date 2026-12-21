@@ -5,6 +5,7 @@ import { pemArmour } from "../helpers/pem-armour";
 
 import { mock } from "bun:test";
 import { withFieldAccess } from "../helpers/mock-connection-form-fields";
+import { enginesNamedIn } from "../helpers/published-engines";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
@@ -107,7 +108,7 @@ const mockSetUser = mock(() => {});
 const mockSetPassword = mock(() => {});
 const mockSetDatabase = mock(() => {});
 const mockSetConnectionString = mock(() => {});
-const mockSetMongoConnectionMode = mock(() => {});
+const mockSetConnectionMode = mock(() => {});
 const mockSetEnvironment = mock(() => {});
 const mockSetTestResult = mock(() => {});
 const mockSetPasteInput = mock(() => {});
@@ -142,8 +143,6 @@ const mockSetReadOnly = mock(() => {});
 const mockSetAllowInsecureAuth = mock(() => {});
 const mockSetWarehouse = mock(() => {});
 const mockSetApiPath = mock(() => {});
-const mockSetNamespaces = mock(() => {});
-const mockSetTlsServerName = mock(() => {});
 const mockSetRegion = mock(() => {});
 const mockSetAmqpPort = mock(() => {});
 const mockSetSaslMechanism = mock(() => {});
@@ -154,8 +153,8 @@ const mockSetRole = mock(() => {});
 
 let mockFormOverrides: Record<string, unknown> = {};
 
-/** The paste formats the mocked hook answers: the real phrase of the bundled catalog. */
-const MOCK_PASTE_FORMATS = pasteFormatsText(bundledClientCatalog().engines);
+/** The paste formats the mocked hook answers: the real phrase of the catalog the dialog renders in (the published one). */
+const MOCK_PASTE_FORMATS = pasteFormatsText(defaultClientCatalog().engines);
 
 function getDefaultForm() {
   return withFieldAccess({
@@ -178,14 +177,8 @@ function getDefaultForm() {
     setWarehouse: mockSetWarehouse,
     apiPath: "",
     setApiPath: mockSetApiPath,
-    namespaces: "",
-    setNamespaces: mockSetNamespaces,
-    tlsServerName: "",
-    setTlsServerName: mockSetTlsServerName,
-    region: "",
     setRegion: mockSetRegion,
     setAmqpPort: mockSetAmqpPort,
-    authMethod: "keypair",
     setAuthMethod: mockSetAuthMethod,
     privateKey: "",
     setPrivateKey: mockSetPrivateKey,
@@ -210,8 +203,8 @@ function getDefaultForm() {
     setDatabase: mockSetDatabase,
     connectionString: "",
     setConnectionString: mockSetConnectionString,
-    mongoConnectionMode: "host" as const,
-    setMongoConnectionMode: mockSetMongoConnectionMode,
+    connectionMode: "host" as const,
+    setConnectionMode: mockSetConnectionMode,
     environment: "local" as const,
     setEnvironment: mockSetEnvironment,
     isTesting: false,
@@ -235,19 +228,15 @@ function getDefaultForm() {
     setClientKey: mockSetClientKey,
     showAdvanced: false,
     setShowAdvanced: mockSetShowAdvanced,
-    serviceName: "",
+    // The setters of the fields five engines declare for themselves, which `setFieldValue` reaches by name; their values
+    // are `declaredValues`.
     setServiceName: mockSetServiceName,
-    instanceName: "",
     setInstanceName: mockSetInstanceName,
-    localDataCenter: "",
     setLocalDataCenter: mockSetLocalDataCenter,
     schema: "",
     setSchema: mock(() => {}),
-    authSource: "",
     setAuthSource: mockSetAuthSource,
-    apiKeyId: "",
     setApiKeyId: mockSetApiKeyId,
-    apiKeySecret: "",
     setApiKeySecret: mockSetApiKeySecret,
     // The value of each field the engine declares for itself, Kafka's mechanism among them.
     declaredValues: {},
@@ -320,16 +309,12 @@ mock.module("@/hooks/use-connection-form", () => ({
 }));
 
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
-import { bundledClientCatalog } from "../helpers/engine-catalog";
+import { defaultClientCatalog } from "../helpers/engine-catalog";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 
-// The account module is pure and not mocked: the Snowflake entry's derived-host hint is the real one.
-import { snowflakeHostHint } from "@/lib/db/providers/sql/snowflake/account-host";
-import { CONNECTION_FIELD_DESCRIPTORS, CONNECTION_FIELDS } from "@/lib/db/connection-fields";
-import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
-import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterTable } from "../helpers/legacy-register";
-
-const sshTunnel = legacyRegisterTable("sshTunnel");
+import { CONNECTION_FIELD_DESCRIPTORS } from "@/lib/db/connection-fields";
+import { composeConnection } from "@/lib/db/connection-compose";
+import { shippedEngines } from "../helpers/shipped-engines";
 
 // ── Mock @/lib/db-ui-config ─────────────────────────────────────────────────
 // Mirrors the real table for the engines that diverge from the networked default. A mock
@@ -341,7 +326,6 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   trino: ["host", "port", "user", "password", "database", "schema"],
   sqlite: ["database"],
   libredb: ["database"],
-  duckdb: ["database"],
   libsql: ["host", "port", "user", "password", "connectionString"],
   druid: ["host", "port", "user", "password"],
   elasticsearch: ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
@@ -351,13 +335,16 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   etcd: ["host", "port", "user", "password"],
   db2: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
   qdrant: ["host", "port", "password"],
-  influxdb: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-  influxdb3: ["host", "port", "password", "database", "allowInsecureAuth"],
   databend: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
-  s3: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
-  kubernetes: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
+  // A planted engine that declares a region field for itself, as S3's package does (#3309), and takes the consent to
+  // plain HTTP.
+  acmeformregion: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
+  // A planted engine that takes core's API path, and no user.
+  acmeformcluster: ["host", "port", "password", "database", "apiPath"],
   rabbitmq: ["host", "port", "user", "password", "amqpPort", "apiPath", "allowInsecureAuth"],
-  snowflake: [
+  // A planted engine addressed by an account name alone, signing in by a key pair or a token chosen in a select it
+  // declares for itself, as Snowflake's package does (#3309).
+  acmesignin: [
     "host",
     "user",
     "authMethod",
@@ -374,7 +361,7 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // the only thing that can name a point on an engine that answers no discovery request.
   modbus: ["host", "port", "registerMap"],
   // The four engines with a field of their own that the dialog drew by type id until it read these lists.
-  oracle: ["host", "port", "user", "password", "database", "serviceName"],
+  oracle: ["host", "port", "user", "password", "database", "connectionString", "serviceName"],
   mssql: ["host", "port", "user", "password", "database", "instanceName"],
   cassandra: ["host", "port", "user", "password", "database", "localDataCenter"],
   mongodb: ["host", "port", "user", "password", "database", "connectionString", "authSource"],
@@ -387,20 +374,19 @@ const mockFields = (type: string): string[] =>
 /**
  * What a `DatabaseUIConfig` may declare about its connection fields: labels and hints keyed by
  * field (#1085), the choices of a field drawn as a select, and whether the SSL panel is offered. Whether the SSH
- * panel is offered is the engine's legacy register row of the tunnel claim, read below as the real offersSshTunnel reads
- * Studio's grant of it (FND-2 slice 5).
+ * panel is offered is Studio's grant of the tunnel claim in the engine's catalog entry, read below as the real
+ * offersSshTunnel reads it (FND-2 slice 5).
  */
 interface MockFieldCopy {
   readonly fieldLabels?: Readonly<Record<string, string>>;
   readonly fieldHints?: Readonly<Record<string, string>>;
   readonly fieldPlaceholders?: Readonly<Record<string, string>>;
-  readonly fieldPlacement?: Readonly<Record<string, "open" | "advanced">>;
   readonly fieldOptions?: Readonly<Record<string, readonly { readonly value: string; readonly label: string }[]>>;
   readonly showSslPanel?: false;
   readonly fieldShownWhen?: Readonly<Record<string, { readonly field: string; readonly equals: string }>>;
-  readonly hostHint?: (host: string) => string | undefined;
   readonly declaredFields?: Readonly<Record<string, unknown>>;
   readonly fieldClasses?: Readonly<Record<string, "secret" | "public" | "identity">>;
+  readonly fieldDefaults?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -421,9 +407,26 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
   },
   // Mirrored from the real entries (engine contract, row 8): the words the dialog chose by type id before these
   // entries declared them. tests/unit/lib/db-ui-config.test.ts pins the real ones.
+  // The four fields engines declare for themselves (#3309) mirror their packages' manifests, each composed as its form
+  // composes it: a text box in the open, or the Advanced accordion's compact box where the declaration states
+  // `dialog.advanced`.
   mongodb: {
-    fieldPlacement: { authSource: "open" },
-    fieldPlaceholders: { connectionString: "mongodb://localhost:27017/mydb  or  mongodb+srv://..." },
+    declaredFields: {
+      authSource: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Authentication Database",
+        placeholder: "",
+        icon: "key",
+        control: { kind: "text", typing: "free", monospace: true },
+      },
+    },
+    fieldClasses: { authSource: "identity" },
+    fieldLabels: { authSource: "Authentication Database" },
+    fieldPlaceholders: {
+      connectionString: "mongodb://localhost:27017/mydb  or  mongodb+srv://...",
+      authSource: "admin",
+    },
     fieldHints: {
       authSource:
         "The database the user was created in, usually admin. Leave empty when the credentials live in the database above.",
@@ -448,9 +451,19 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
     },
   },
   cassandra: {
-    fieldPlacement: { localDataCenter: "open" },
-    fieldLabels: { database: "Keyspace Name" },
-    fieldPlaceholders: { database: "probe" },
+    declaredFields: {
+      localDataCenter: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Local Data Center",
+        placeholder: "",
+        icon: "server",
+        control: { kind: "text", typing: "free", monospace: true },
+      },
+    },
+    fieldClasses: { localDataCenter: "public" },
+    fieldLabels: { database: "Keyspace Name", localDataCenter: "Local Data Center" },
+    fieldPlaceholders: { database: "probe", localDataCenter: "datacenter1" },
     fieldHints: {
       database:
         "The keyspace to open. Tables inside it are the level below; statements can still name any keyspace in full.",
@@ -459,12 +472,62 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
     },
   },
   oracle: {
-    fieldPlacement: { serviceName: "advanced" },
+    declaredFields: {
+      serviceName: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Service Name",
+        placeholder: "",
+        control: { kind: "text", typing: "free", compact: true },
+      },
+    },
+    fieldClasses: { serviceName: "identity" },
+    fieldLabels: { serviceName: "Service Name" },
+    fieldPlaceholders: { serviceName: "ORCL or XEPDB1" },
     fieldHints: { serviceName: "If empty, the Database Name field is used as the service name." },
   },
   mssql: {
-    fieldPlacement: { instanceName: "advanced" },
+    declaredFields: {
+      instanceName: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Instance Name",
+        placeholder: "",
+        control: { kind: "text", typing: "free", compact: true },
+      },
+    },
+    fieldClasses: { instanceName: "identity" },
+    fieldLabels: { instanceName: "Instance Name" },
+    fieldPlaceholders: { instanceName: "SQLEXPRESS" },
     fieldHints: { instanceName: "For named instances (e.g. SQLEXPRESS). Leave empty for default instance." },
+  },
+  // Elasticsearch's API key pair, declared secret by its package (#3309), so both halves are composed masked.
+  elasticsearch: {
+    declaredFields: {
+      apiKeyId: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "API Key ID",
+        placeholder: "",
+        icon: "key",
+        control: { kind: "text", typing: "secret", monospace: true },
+      },
+      apiKeySecret: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "API Key Secret",
+        placeholder: "",
+        icon: "shield",
+        control: { kind: "text", typing: "secret", monospace: true },
+      },
+    },
+    fieldClasses: { apiKeyId: "secret", apiKeySecret: "secret" },
+    fieldLabels: { apiKeyId: "API Key ID", apiKeySecret: "API Key Secret" },
+    fieldPlaceholders: { apiKeyId: "EWkMhKACjF5eHMlg6Car", apiKeySecret: "***" },
+    fieldHints: {
+      apiKeySecret:
+        'Kibana shows this pair under the key\'s "Beats" or "Logstash" format. Preferred over username/password when both are set; leave either half empty to fall back to them.',
+    },
   },
   prometheus: {
     fieldLabels: { user: "User", password: "Password or token" },
@@ -514,7 +577,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "With no SSL mode this driver sends the password in cleartext, so the connection is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
     },
   },
-  // Mirrored from the real entry (#1089 6.1); tests/unit/db/etcd/declared-facts.test.ts pins the real one.
+  // Mirrored from the real entry (#1089 6.1), which libredb-studio-plugins/providers/etcd/libredb-provider.json states.
   etcd: {
     fieldHints: {
       host: "A name or address only. For etcdctl's --endpoints=https://10.0.0.5:2379, type 10.0.0.5 here, 2379 in Port, and choose an SSL mode under SSL / TLS.",
@@ -523,7 +586,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "etcd receives the password, then a token on every call, so a password needs an SSL mode other than disable, with or without an SSH tunnel.",
     },
   },
-  // Mirrored from the real entry (Neo4j spec A7); tests/unit/lib/db-ui-config.test.ts pins the real one.
+  // Mirrored from the real entry (Neo4j spec A7), which libredb-studio-plugins/providers/neo4j/libredb-provider.json states.
   neo4j: {
     fieldHints: { database: "Leave empty to use the server's home database." },
   },
@@ -547,30 +610,6 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Qdrant receives the API key or JWT on every request, so a key needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection. A read-only or collection-scoped key with an expiry is the safest choice.",
     },
   },
-  // Mirrored from the real entries (InfluxDB spec A.3); tests/unit/lib/db-ui-config.test.ts pins the real ones.
-  influxdb: {
-    fieldLabels: { password: "Password or token" },
-    fieldHints: {
-      host: "A name or address, or a pasted http:// or https:// address, which is split into Host and Port. InfluxDB Cloud endpoints are https on port 443.",
-      password: "1.x: the user's password. 2.x and InfluxDB 3: an API token, with User empty.",
-      database:
-        'A 1.x database, a 2.x bucket, or an InfluxDB 3 database: the default for a run, not a filter. Empty: the only database the credential can list, or name it in the statement as "db".."measurement".',
-      allowInsecureAuth:
-        "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked.",
-    },
-  },
-  influxdb3: {
-    fieldLabels: { password: "Token" },
-    fieldHints: {
-      host: "A name or address, or a pasted http:// or https:// address, which is split into Host and Port. InfluxDB Cloud endpoints are https on port 443.",
-      password:
-        "Empty only for a server started with --without-auth. On InfluxDB 3 Core every token is an admin token.",
-      database:
-        "The one InfluxDB 3 database this connection reads. Empty: the only database the token can list; with more than one, set it here.",
-      allowInsecureAuth:
-        "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked.",
-    },
-  },
   // Mirrored from the real entry (Databend design 6.1); tests/unit/lib/db-ui-config.test.ts pins the real one.
   databend: {
     fieldLabels: { warehouse: "Warehouse" },
@@ -585,54 +624,39 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Ticked, the password crosses the network in cleartext to this host. Databend Cloud never needs this: it serves HTTPS on port 443.",
     },
   },
-  // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
-  s3: {
-    fieldLabels: {
-      host: "Endpoint host",
-      user: "Access key ID",
-      password: "Secret access key",
-      database: "Bucket",
-      region: "Region",
-      allowInsecureAuth: "Connect without TLS",
+  // A planted engine that declares its region field for itself, granted public, with copy of its own for its region and
+  // its consent box.
+  acmeformregion: {
+    declaredFields: {
+      region: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Region",
+        placeholder: "us-east-1",
+        icon: "globe",
+        control: { kind: "text", typing: "unchecked", monospace: true },
+      },
     },
-    fieldPlaceholders: { database: "all buckets", region: "us-east-1" },
+    fieldClasses: { region: "public" },
+    fieldLabels: { region: "Region", allowInsecureAuth: "Connect without TLS" },
+    fieldPlaceholders: { database: "every database", region: "us-east-1" },
     fieldHints: {
-      host: "A host name or address, or a pasted http:// or https:// endpoint such as http://localhost:9000, which is split into Host and Port. The endpoint only: a bucket goes under Bucket, never in the address. MinIO and RustFS serve on port 9000 unless configured otherwise, Garage on 3900. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-      user: "The access key ID. It is stored and shown in the clear, like a user name. Leave both keys empty only for a bucket that allows anonymous reads: Studio then sends unsigned requests, never this server's own cloud credentials.",
-      password:
-        "The secret access key. Studio's server signs every request with it and never sends it to the S3 server. Fill in both keys, or neither.",
-      database:
-        "Optional. With a bucket here, Studio reads only that bucket and never lists the others, which a key limited to one bucket needs. Empty: every bucket this key can list.",
-      region:
-        "The region every request is signed for. Empty means us-east-1, which MinIO accepts unless it was started with a region of its own. Garage: its s3_region setting. AWS: the bucket's region.",
+      region: "The region every request is signed for. Empty means the server's own default region.",
       allowInsecureAuth:
-        "Ticked, Studio connects to this host over plain HTTP. The secret access key is never sent to this server, but bucket and object names, listings and previewed contents travel in the clear, readable by anyone on the path, and a captured request can be replayed for several minutes. Choose an SSL mode under SSL / TLS, or an SSH tunnel, wherever the server offers one.",
+        "Ticked, Studio connects to this host over plain HTTP, and every name and value it reads travels in the clear.",
     },
   },
-  // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
-  kubernetes: {
+  // A planted engine that takes core's API path, with copy of its own for it.
+  acmeformcluster: {
     fieldLabels: {
-      host: "API server",
+      host: "Server",
       password: "Token",
       database: "Default namespace",
-      namespaces: "Namespaces",
       apiPath: "API path",
-      tlsServerName: "TLS server name",
     },
     fieldPlaceholders: { database: "default" },
     fieldHints: {
-      host: "The API server: a host name or address, or a pasted https:// address such as https://api.example:6443, which is split into Host and Port. A path, such as Rancher's /k8s/clusters/<id>, goes under API path. If Studio runs in a container, localhost is that container: use the cluster's Docker network or host.docker.internal. A typed address also needs SSL Mode under SSL / TLS: verify-full with the cluster's CA, or verify-system; the default, disable, is refused for any host but this machine.",
-      port: "kubeadm, k3s and kind serve on 6443; managed clusters (EKS, GKE, AKS, Rancher) usually on 443.",
-      password:
-        "A bearer token, without the word Bearer. A ServiceAccount token bound to view or studio-reader is the safest choice; kubectl create token lasts one hour unless --duration says otherwise. Leave empty when a client certificate under SSL / TLS signs in, or for kubectl proxy.",
-      database:
-        "Empty means default, as kubectl reads it: the namespace the tree opens on and the console reads when a statement names none.",
-      namespaces:
-        "Optional: the namespaces the tree lists, separated by commas or spaces. Set it when this identity may not list namespaces; Studio then reads no namespace list.",
-      apiPath:
-        "Optional: a path every request goes under, such as /k8s/clusters/c-m-abc12 for a cluster behind Rancher.",
-      tlsServerName:
-        "Optional: the name the API server's certificate is checked against, when it differs from Host (kubeconfig tls-server-name).",
+      apiPath: "Optional: a path every request goes under.",
     },
   },
   // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one. The AMQP port is a field
@@ -666,7 +690,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Sends the username and password in clear text to the management API and the AMQP port, where anyone on the path can read them. Prefer an SSL mode and the TLS ports 15671 and 5671.",
     },
   },
-  // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
+  // Mirrored from the real entry, which libredb-studio-plugins/providers/spark/libredb-provider.json states.
   spark: {
     fieldLabels: { host: "Host", port: "Port", password: "Token", database: "Catalog", schema: "Namespace" },
     fieldPlaceholders: { database: "server default (spark_catalog)", schema: "catalog default" },
@@ -682,8 +706,23 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
   },
 };
 
-// Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
-const MOCK_SNOWFLAKE_COPY: MockFieldCopy = {
+/**
+ * The planted sign-in engine's copy: a select of two sign-in methods, each showing its own secret fields, a host row with
+ * no port, and no hint under the Account box.
+ */
+const MOCK_SIGNIN_COPY: MockFieldCopy = {
+  declaredFields: {
+    authMethod: {
+      slot: "body",
+      save: "always",
+      label: "Sign-in",
+      placeholder: "",
+      icon: "key",
+      control: { kind: "select", offerNone: false },
+    },
+  },
+  fieldClasses: { authMethod: "public" },
+  fieldDefaults: { authMethod: "keypair" },
   fieldLabels: {
     host: "Account",
     user: "User",
@@ -703,7 +742,7 @@ const MOCK_SNOWFLAKE_COPY: MockFieldCopy = {
     ],
   },
   fieldPlaceholders: {
-    host: "myorg-myaccount or https://myorg-myaccount.snowflakecomputing.com",
+    host: "an account name or its URL",
     privateKey: pemArmour("BEGIN"),
   },
   fieldHints: {
@@ -721,10 +760,9 @@ const MOCK_SNOWFLAKE_COPY: MockFieldCopy = {
     privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
     password: { field: "authMethod", equals: "pat" },
   },
-  hostHint: snowflakeHostHint,
   showSslPanel: false,
 };
-(MOCK_FIELD_COPY as Record<string, MockFieldCopy>).snowflake = MOCK_SNOWFLAKE_COPY;
+(MOCK_FIELD_COPY as Record<string, MockFieldCopy>).acmesignin = MOCK_SIGNIN_COPY;
 
 /** Copy one test declares on top of the mirrored table, reset before every test. */
 let mockDeclaredCopy: MockFieldCopy = {};
@@ -748,8 +786,10 @@ mock.module("@/lib/db-ui-config", () => ({
     };
   },
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
-  // The real rule: the engine's legacy register row of the tunnel claim.
-  offersSshTunnel: (_catalog: unknown, type: string) => sshTunnel[type as DatabaseType] === null,
+  // The real rule: Studio's grant of the tunnel claim in the engine's entry of the catalog the dialog renders in. The
+  // planted types this file's mocked form alone answers are entries of no catalog, so none of them is offered one.
+  offersSshTunnel: (catalog: ClientCatalog, type: string) =>
+    catalog.engines.some((engine) => engine.id === type && engine.grants.sshTunnel === null),
   // The real pair's rule, mirrored the way `isFileBased` below mirrors its own: the modal reads
   // its field copy through these two, and the real ones run in tests/unit/lib/db-ui-config.test.ts.
   connectionFieldLabel: (config: MockFieldCopy, field: string, fallback: string) =>
@@ -757,11 +797,6 @@ mock.module("@/lib/db-ui-config", () => ({
   connectionFieldHint: (config: MockFieldCopy, field: string) => config.fieldHints?.[field],
   connectionFieldPlaceholder: (config: MockFieldCopy, field: string, fallback: string) =>
     config.fieldPlaceholders?.[field] ?? fallback,
-  connectionFieldPlacement: (config: MockFieldCopy & { readonly label: string }, field: string) => {
-    const placement = config.fieldPlacement?.[field];
-    if (placement === undefined) throw new Error(`${config.label} declares no placement for ${field}`);
-    return placement;
-  },
   // The real reader's rule: an unset controlling field reads as its first option.
   connectionFieldShown: (
     config: MockFieldCopy & { readonly fieldOptions?: MockFieldCopy["fieldOptions"] },
@@ -1011,8 +1046,8 @@ describe("ConnectionModal", () => {
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(container.textContent).toContain("sends the password in cleartext");
   });
-  test.each(["db2", "influxdb", "influxdb3"] as const)(
-    "the consent box under %s draws that type's own hint, only while SSL Mode is disable, and forwards it (InfluxDB spec R4)",
+  test.each(["db2"] as const)(
+    "the consent box under %s draws that type's own hint, only while SSL Mode is disable, and forwards it",
     (type) => {
       mockFormOverrides = { type, sslMode: "disable" };
       const { getByLabelText, queryByLabelText, container, rerender } = render(
@@ -1041,15 +1076,15 @@ describe("ConnectionModal", () => {
     },
   );
 
-  test("the consent box under s3 reads Connect without TLS, its declared label, and every other type keeps its own word", () => {
-    mockFormOverrides = { type: "s3", sslMode: "disable" };
+  test("the consent box under an engine that declares its label reads that label, and every other type keeps its own word", () => {
+    mockFormOverrides = { type: "acmeformregion", sslMode: "disable" };
     const { getByLabelText, queryByLabelText, container, rerender } = render(
       React.createElement(ConnectionModal, createDefaultProps()),
     );
     const box = getByLabelText("Connect without TLS") as HTMLInputElement;
     expect(box.getAttribute("aria-describedby")).toBe("allowInsecureAuth-hint");
     expect(container.querySelector("#allowInsecureAuth-hint")?.textContent).toBe(
-      MOCK_FIELD_COPY.s3.fieldHints?.allowInsecureAuth,
+      MOCK_FIELD_COPY.acmeformregion.fieldHints?.allowInsecureAuth,
     );
     expect(queryByLabelText("Send the password without TLS")).toBeNull();
     fireEvent.click(box);
@@ -1062,7 +1097,7 @@ describe("ConnectionModal", () => {
     expect(queryByLabelText("Connect without TLS")).toBeNull();
 
     // Under a TLS mode there is nothing to consent to.
-    mockFormOverrides = { type: "s3", sslMode: "verify-full" };
+    mockFormOverrides = { type: "acmeformregion", sslMode: "verify-full" };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(queryByLabelText("Connect without TLS")).toBeNull();
   });
@@ -1339,7 +1374,7 @@ describe("ConnectionModal", () => {
   // ── 25. MongoDB connection string mode shows URI field ─────────────────
 
   test("MongoDB connection string mode shows URI field", () => {
-    mockFormOverrides = { type: "mongodb", mongoConnectionMode: "connectionString" };
+    mockFormOverrides = { type: "mongodb", connectionMode: "connectionString" };
     const props = createDefaultProps();
     const { queryByText } = render(React.createElement(ConnectionModal, props));
     expect(queryByText("Connection URI")).not.toBeNull();
@@ -1386,12 +1421,13 @@ describe("ConnectionModal", () => {
     mockFormOverrides = { showPasteInput: true };
     const props = createDefaultProps();
     const { queryByText } = render(React.createElement(ConnectionModal, props));
+    // The list names the engines the catalog serves, the packages' among them: PostgreSQL's and Db2's schemes.
     expect(queryByText(/postgres:\/\//)).not.toBeNull();
-    // A `db2://` paste fills the fields (#786), so the list names it too.
     expect(queryByText(/db2:\/\//)).not.toBeNull();
-    // So does a Databend DSN (Databend design 6.2), in the list and in the box's placeholder.
-    expect(queryByText(/databend:\/\//)).not.toBeNull();
-    expect(document.querySelector('input[placeholder*="databend://"]')).not.toBeNull();
+    // The box's placeholder is a URL shape that names no engine: the list above names the engines.
+    const placeholder = document.querySelector('input[placeholder*="://"]')?.getAttribute("placeholder") ?? "";
+    expect(placeholder).toBe("scheme://user:pass@host:port/database");
+    expect(enginesNamedIn(placeholder)).toEqual([]);
   });
 
   // ── 29b. verify-system is offered, and says what it verifies (D26) ──────
@@ -1465,6 +1501,28 @@ describe("ConnectionModal", () => {
     expect(mockSetTestResult).toHaveBeenCalledWith(null);
   });
 
+  // #3632: the AI access panel is the standalone shell's, handed in; the dialog draws it after the SSL / TLS and SSH
+  // panels and outside their file-engine condition.
+  test("the panel a shell passes is drawn for a network and a file engine alike", () => {
+    const edited = { id: "own-pg", name: "Own", type: "postgres", createdAt: new Date(0) };
+    const aiAccessPanel = mock((form: { readonly type: string | null }, editing: { readonly id: string } | null) =>
+      React.createElement("div", { "data-testid": "shell-ai-access" }, `${form.type} ${editing?.id ?? "new"}`),
+    );
+    for (const type of ["postgres", "sqlite"]) {
+      mockFormOverrides = { type };
+      const { getByTestId, unmount } = render(
+        React.createElement(ConnectionModal, createDefaultProps({ aiAccessPanel, editConnection: edited })),
+      );
+      expect(getByTestId("shell-ai-access").textContent).toBe(`${type} own-pg`);
+      unmount();
+    }
+  });
+
+  test("a shell that passes no panel draws none", () => {
+    const { queryByTestId } = render(React.createElement(ConnectionModal, createDefaultProps()));
+    expect(queryByTestId("shell-ai-access")).toBeNull();
+  });
+
   // ── 32. SQLite type renders the file path input and its onChange updates database ──
 
   test("SQLite type renders Database File Path input and updates on change", () => {
@@ -1514,7 +1572,7 @@ describe("ConnectionModal", () => {
   });
 
   test("Couchbase connection-string mode labels the override Bucket and shows a couchbase:// example", () => {
-    mockFormOverrides = { type: "couchbase", mongoConnectionMode: "connectionString" };
+    mockFormOverrides = { type: "couchbase", connectionMode: "connectionString" };
     const props = createDefaultProps();
     const { queryByText, container } = render(React.createElement(ConnectionModal, props));
 
@@ -1648,11 +1706,12 @@ describe("ConnectionModal", () => {
 
   // ── 34b-ter. Prometheus: one password box that also carries a token (#1085 6.1) ──
   //
-  // Prometheus declares its password label and hint on `DB_UI_CONFIG` (#1085 3.3) instead of
-  // joining the per-type chain libSQL's Auth Token belongs to. The dialog reads them here from the
-  // mock's mirror, `MOCK_FIELD_COPY`; the real entry's values are pinned in
-  // tests/unit/lib/db-ui-config.test.ts. Together they are the unit half of the registration gate
-  // of #1085 section 9, and the browser pass is its other half.
+  // Prometheus declares its password label and hint in its provider package's manifest (#1085 3.3) instead
+  // of joining the per-type chain libSQL's Auth Token belongs to. The dialog reads them here from the
+  // mock's mirror, `MOCK_FIELD_COPY`; the real entry's values are pinned by the package's manifest test
+  // "the password box's label and hint are the legacy declaration's, the dialect names no generator of Studio's table,
+  // and the engine states no caution". Together
+  // they are the unit half of the registration gate of #1085 section 9, and the browser pass is its other half.
 
   test("Prometheus labels the password field Password or token and says a lone password is sent as a bearer token", () => {
     mockFormOverrides = { type: "prometheus" };
@@ -1825,7 +1884,7 @@ describe("ConnectionModal", () => {
   test("the connection-string mode has no authentication database field", () => {
     // A pasted URI carries `?authSource=` itself and is used verbatim, so a second
     // input would be a value with nowhere to go.
-    mockFormOverrides = { type: "mongodb", mongoConnectionMode: "connectionString" };
+    mockFormOverrides = { type: "mongodb", connectionMode: "connectionString" };
     const props = createDefaultProps();
     const { container } = render(React.createElement(ConnectionModal, props));
 
@@ -1940,12 +1999,13 @@ describe("ConnectionModal", () => {
      * provider refused every connection with "this connection needs the device's host key
      * fingerprint" while the box to type it in did not exist.
      *
-     * Read from `CONNECTION_FIELDS` in src/lib/db/connection-fields.ts, the table the dialog's
-     * config takes each row from by reference, rather than from `@/lib/db-ui-config`, because this
-     * file MOCKS that module: importing it here would return the mock, and the mock is a second
-     * hand-written list with the same failure mode. connection-fields.ts is not mocked, so the real
-     * rows, projected from each engine's declaration, are the authority, and the first case below
-     * holds the derivation to a count and to the names it must contain.
+     * Read from the connection facts of each engine the catalog serves, the catalog the dialog renders in by default
+     * (the published one: the bundled engines and every listed package's), rather than from `@/lib/db-ui-config`,
+     * because this file MOCKS that module: importing it here would return the mock, and the mock is a second
+     * hand-written list with the same failure mode. The catalog is composed from each engine's committed declaration
+     * or manifest, which the first case below reads independently, and the derivation is held to names it must contain.
+     * The legacy table alone (`CONNECTION_FIELDS`) holds no networked field since PostgreSQL's move into its provider
+     * package, so it is no longer the list a render may draw.
      */
     type FieldTable = Readonly<Record<string, readonly string[]>>;
     type DeclaredTable = Readonly<Record<string, readonly { readonly name: string }[]>>;
@@ -1960,32 +2020,54 @@ describe("ConnectionModal", () => {
         }),
       ),
     ];
-    /** Every field of the real table, an engine's own declared fields among them, each a box a render may draw. */
-    const EVERY_ENGINE_FIELD: readonly string[] = engineFieldsOf(CONNECTION_FIELDS);
+    const SERVED = defaultClientCatalog().engines;
+    /** Each served engine's connection fields, by engine. */
+    const SERVED_FIELDS: FieldTable = Object.fromEntries(
+      SERVED.map(({ id, client }) => [id, client.connection.fields]),
+    );
+    /** Each served engine's fields declared for itself, by engine. */
+    const SERVED_DECLARED: DeclaredTable = Object.fromEntries(
+      SERVED.map(({ id, client }) => [id, client.connection.declaredFields]),
+    );
+    /** Every field a served engine takes, an engine's own declared fields among them, each a box a render may draw. */
+    const EVERY_ENGINE_FIELD: readonly string[] = engineFieldsOf(SERVED_FIELDS);
     // Each engine's fields but the ones it declares for itself, which its declared descriptor draws (held by the
     // golden forms and tests/components/ConnectionModal-declared-fields.test.tsx).
-    const EVERY_FIELD: readonly string[] = undeclaredFieldsOf(CONNECTION_FIELDS, BUNDLED_DECLARED_FIELDS);
+    const EVERY_FIELD: readonly string[] = undeclaredFieldsOf(SERVED_FIELDS, SERVED_DECLARED);
 
     test("the derivation found the real table, so every case below walks a full list", () => {
-      // If the table the list is read from went short or empty, every case that walks it would
-      // certify nothing. So the derivation is held to a count and to
-      // three names it must contain, and the derivation to the fields it exists for, the ones an engine declares for
-      // itself, so its declared descriptor draws them. No bundled engine declares one since NETCONF and OPC UA moved
-      // into their provider packages, so that rule is held on a planted one: Elasticsearch's row with a field declared
-      // for itself, as a declaration states one.
-      expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(24);
+      // If the table the list is read from went short or empty, every case that walks it would certify nothing. So the
+      // derivation is held to the committed declarations and manifests of the engines the catalog serves, read
+      // independently, to two names it must contain, and to the fields it exists for, the ones an engine declares for
+      // itself, so its declared descriptor draws them, held on a planted row as a declaration states one.
+      const shipped = shippedEngines()
+        .filter(({ id }) => Object.hasOwn(SERVED_FIELDS, id))
+        .map(({ id, declaration }) => ({ id, connection: declaration.connection }));
+      expect(shipped.map(({ id }) => id).sort()).toEqual(Object.keys(SERVED_FIELDS).sort());
+      expect([...EVERY_ENGINE_FIELD].sort()).toEqual(
+        [...new Set(shipped.flatMap(({ connection }) => connection.fields))].sort(),
+      );
+      expect([...EVERY_FIELD].sort()).toEqual(
+        [
+          ...new Set(
+            shipped.flatMap(({ connection }) => {
+              const declared = new Set(composeConnection(connection).declaredFields.map(({ name }) => name));
+              return connection.fields.filter((field) => !declared.has(field));
+            }),
+          ),
+        ].sort(),
+      );
       expect(EVERY_FIELD).toContain("host");
       expect(EVERY_FIELD).toContain("connectionString");
-      expect(EVERY_FIELD).toContain("tlsServerName");
       const planted = "plantedRegion";
       const plantedTable: FieldTable = {
-        ...CONNECTION_FIELDS,
-        elasticsearch: [...CONNECTION_FIELDS.elasticsearch, planted],
+        ...SERVED_FIELDS,
+        libredb: [...SERVED_FIELDS.libredb, planted],
       };
-      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, elasticsearch: [{ name: planted }] };
+      const plantedDeclared: DeclaredTable = { ...SERVED_DECLARED, libredb: [{ name: planted }] };
       expect(undeclaredFieldsOf(plantedTable, plantedDeclared)).not.toContain(planted);
       expect(engineFieldsOf(plantedTable)).toContain(planted);
-      expect(undeclaredFieldsOf(plantedTable, BUNDLED_DECLARED_FIELDS)).toContain(planted);
+      expect(undeclaredFieldsOf(plantedTable, SERVED_DECLARED)).toContain(planted);
       expect(new Set(EVERY_FIELD).size).toBe(EVERY_FIELD.length);
     });
 
@@ -2055,45 +2137,17 @@ describe("ConnectionModal", () => {
       ["mysql", "mysql", {}, NETWORKED, {}],
       ["redis", "redis", {}, NETWORKED, {}],
       ["oracle", "oracle", {}, NETWORKED, {}],
-      // No password hint (#1303): the one declared hint is the consent box's, drawn while SSL Mode is disable.
+      // No password hint (#1303). The one declared hint is the consent box's, drawn while SSL Mode is disable.
       ["db2", "db2", {}, NETWORKED, MOCK_FIELD_COPY.db2.fieldHints ?? {}],
       ["mssql", "mssql", {}, NETWORKED, {}],
       ["clickhouse", "clickhouse", {}, NETWORKED, {}],
-      [
-        "mongodb",
-        "mongodb",
-        {},
-        { ...NETWORKED, authSource: "Authentication Database" },
-        MOCK_FIELD_COPY.mongodb.fieldHints ?? {},
-      ],
-      [
-        "mongodb in connection-string mode",
-        "mongodb",
-        { mongoConnectionMode: "connectionString" },
-        { connectionString: "Connection URI", database: "Database Name (optional override)" },
-        {},
-      ],
       ["couchbase", "couchbase", {}, { ...NETWORKED, database: "Bucket Name" }, {}],
-      [
-        "couchbase in connection-string mode",
-        "couchbase",
-        { mongoConnectionMode: "connectionString" },
-        { connectionString: "Connection URI", database: "Bucket Name (optional override)" },
-        {},
-      ],
       [
         "trino",
         "trino",
         {},
         { ...NETWORKED, database: "Catalog Name", schema: "Schema Name" },
         MOCK_FIELD_COPY.trino.fieldHints ?? {},
-      ],
-      [
-        "cassandra",
-        "cassandra",
-        {},
-        { ...NETWORKED, database: "Keyspace Name", localDataCenter: "Local Data Center" },
-        MOCK_FIELD_COPY.cassandra.fieldHints ?? {},
       ],
       [
         "libsql",
@@ -2103,14 +2157,6 @@ describe("ConnectionModal", () => {
         MOCK_FIELD_COPY.libsql.fieldHints ?? {},
       ],
       ["druid", "druid", {}, CREDENTIALS_ONLY, {}],
-      [
-        "elasticsearch",
-        "elasticsearch",
-        {},
-        { ...CREDENTIALS_ONLY, apiKeyId: "API Key ID", apiKeySecret: "API Key Secret" },
-        {},
-      ],
-      ["opensearch", "opensearch", {}, CREDENTIALS_ONLY, {}],
       [
         "prometheus",
         "prometheus",
@@ -2134,55 +2180,9 @@ describe("ConnectionModal", () => {
         { host: "Host & Instance", password: "API key or JWT" },
         MOCK_FIELD_COPY.qdrant.fieldHints ?? {},
       ],
-      // Every declared hint, the consent box's among them: the default form's SSL Mode is disable (InfluxDB spec A.3).
-      [
-        "influxdb",
-        "influxdb",
-        {},
-        { ...NETWORKED, password: "Password or token" },
-        MOCK_FIELD_COPY.influxdb.fieldHints ?? {},
-      ],
-      // No User box: InfluxDB 3's token is the password.
-      [
-        "influxdb3",
-        "influxdb3",
-        {},
-        { host: "Host & Instance", password: "Token", database: "Database Name" },
-        MOCK_FIELD_COPY.influxdb3.fieldHints ?? {},
-      ],
-      // The Warehouse box under its declared label; every declared hint, the consent box's among them, because the
-      // default form's SSL Mode is disable (Databend design 6.1).
+      // The Warehouse box under its declared label, and every declared hint of a field the walk asks for (Databend design
+      // 6.1).
       ["databend", "databend", {}, { ...NETWORKED, warehouse: "Warehouse" }, MOCK_FIELD_COPY.databend.fieldHints ?? {}],
-      // The Region box under its declared label, and every declared hint, the consent box's among them, because the
-      // default form's SSL Mode is disable.
-      [
-        "s3",
-        "s3",
-        {},
-        {
-          host: "Endpoint host",
-          user: "Access key ID",
-          password: "Secret access key",
-          database: "Bucket",
-          region: "Region",
-        },
-        MOCK_FIELD_COPY.s3.fieldHints ?? {},
-      ],
-      // No User box: basic authentication is refused. The three Kubernetes boxes under their declared labels.
-      [
-        "kubernetes",
-        "kubernetes",
-        {},
-        {
-          host: "API server",
-          password: "Token",
-          database: "Default namespace",
-          namespaces: "Namespaces",
-          apiPath: "API path",
-          tlsServerName: "TLS server name",
-        },
-        MOCK_FIELD_COPY.kubernetes.fieldHints ?? {},
-      ],
       // No User box: every request uses one fixed Spark Connect user id. Host, Port, Token, Catalog and Namespace under
       // their declared labels, with every declared hint.
       [
@@ -2193,7 +2193,6 @@ describe("ConnectionModal", () => {
         MOCK_FIELD_COPY.spark.fieldHints ?? {},
       ],
       ["sqlite", "sqlite", {}, FILE_PATH, {}],
-      ["duckdb", "duckdb", {}, FILE_PATH, {}],
       ["libredb", "libredb", {}, FILE_PATH, {}],
     ];
 
@@ -2230,52 +2229,14 @@ describe("ConnectionModal", () => {
         ["host", "port", "user", "password", "database"],
       ],
       [
-        "mongodb",
-        "mongodb",
-        {},
-        labelsFor("host", "port", "user", "password", "database", "authSource"),
-        ["host", "port", "user", "password", "database", "authSource"],
-      ],
-      [
-        "mongodb in connection-string mode",
-        "mongodb",
-        { mongoConnectionMode: "connectionString" },
-        {
-          connectionString: declaredLabel("connectionString"),
-          database: `${declaredLabel("database")} (optional override)`,
-        },
-        ["connectionString", "database"],
-      ],
-      [
         "trino",
         "trino",
         {},
         labelsFor("host", "port", "user", "password", "database", "schema"),
         ["host", "port", "user", "password", "database", "schema"],
       ],
-      [
-        "cassandra",
-        "cassandra",
-        {},
-        labelsFor("host", "port", "user", "password", "database", "localDataCenter"),
-        ["host", "port", "user", "password", "database", "localDataCenter"],
-      ],
       ["libsql", "libsql", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
-      [
-        "elasticsearch",
-        "elasticsearch",
-        {},
-        labelsFor("host", "port", "user", "password", "apiKeyId", "apiKeySecret"),
-        ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
-      ],
       ["etcd", "etcd", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
-      [
-        "s3",
-        "s3",
-        {},
-        labelsFor("host", "port", "user", "password", "database", "region"),
-        ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
-      ],
       ["sqlite", "sqlite", {}, labelsFor("database"), ["database"]],
     ];
 
@@ -2286,8 +2247,7 @@ describe("ConnectionModal", () => {
         mockDeclaredCopy = EVERY_FIELD_COPY;
         const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
 
-        // The declaration wins over the per-type chains too: Cassandra's "Keyspace" and libSQL's
-        // "Auth Token" are replaced like every other word.
+        // The declaration wins over the per-type chains too: libSQL's "Auth Token" is replaced like every other word.
         expect(fieldLabelsOf(container)).toEqual(labels);
         expect(fieldHintsOf(container)).toEqual(
           Object.fromEntries(hinted.map((field) => [field, declaredHint(field)])),
@@ -2298,25 +2258,11 @@ describe("ConnectionModal", () => {
       },
     );
 
-    test.each([
-      ["oracle", "serviceName", "Service Name", "ORCL or XEPDB1"],
-      ["mssql", "instanceName", "Instance Name", "SQLEXPRESS"],
-    ] as const)("%s's Advanced field draws its declared label and hint", (type, field, ownWord, placeholder) => {
-      mockFormOverrides = { type, showAdvanced: true };
-      mockDeclaredCopy = EVERY_FIELD_COPY;
-      const { container, queryByText, getByTestId } = render(
-        React.createElement(ConnectionModal, createDefaultProps()),
-      );
+    // An Advanced field's declared label and hint: a field behind Advanced is one its engine declares there for itself
+    // (#3309), drawn with its declared label in "the form draws a package engine's declared fields, labels, hints,
+    // placeholders and choices" (tests/components/ConnectionModal-package-form.test.tsx).
 
-      expect(queryByText(declaredLabel(field))).not.toBeNull();
-      expect(queryByText(ownWord)).toBeNull();
-      expect(getByTestId(`${field}-hint`).textContent).toBe(declaredHint(field));
-      expect(container.querySelector(`input[placeholder="${placeholder}"]`)?.getAttribute("aria-describedby")).toBe(
-        `${field}-hint`,
-      );
-    });
-
-    test("the control: with nothing declared, an Advanced field keeps its own word and points at no hint", () => {
+    test("the control: with no hint declared, an Advanced field keeps its declared label and points at no hint", () => {
       mockFormOverrides = { type: "oracle", showAdvanced: true };
       // Oracle's entry declares a service-name hint, so the control declares none in its place.
       mockDeclaredCopy = { fieldHints: {} };
@@ -2343,7 +2289,7 @@ describe("ConnectionModal", () => {
       expect(queryByText("Auth Token")).not.toBeNull();
     });
 
-    test("draws the Warehouse box for databend and snowflake, from its field list, labelled and hinted from its declaration", () => {
+    test("draws the Warehouse box for databend and the planted sign-in engine, from its field list, labelled and hinted from its declaration", () => {
       mockFormOverrides = { type: "databend", warehouse: "small-xy2t" };
       const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
       const box = container.querySelector("#warehouse") as HTMLInputElement;
@@ -2364,9 +2310,9 @@ describe("ConnectionModal", () => {
       expect(container.querySelector('label[for="warehouse"]')?.textContent).toBe("Warehouse");
       expect(container.querySelector("#warehouse")?.getAttribute("aria-describedby")).toBeNull();
 
-      // Snowflake draws it too, under its own hint: optional there, the user's default warehouse when empty.
+      // The planted sign-in engine draws it too, under its own hint: optional there, the user's default warehouse when empty.
       mockDeclaredCopy = {};
-      mockFormOverrides = { type: "snowflake", warehouse: "STUDIO_WH" };
+      mockFormOverrides = { type: "acmesignin", warehouse: "STUDIO_WH" };
       rerender(React.createElement(ConnectionModal, createDefaultProps()));
       expect((container.querySelector("#warehouse") as HTMLInputElement).value).toBe("STUDIO_WH");
       expect(container.querySelector('label[for="warehouse"]')?.textContent).toBe("Warehouse");
@@ -2376,7 +2322,7 @@ describe("ConnectionModal", () => {
 
       // Every other engine draws no such box.
       for (const type of Object.keys(MOCK_CONNECTION_FIELDS)
-        .filter((t) => t !== "databend" && t !== "snowflake")
+        .filter((t) => t !== "databend" && t !== "acmesignin")
         .concat("postgres")) {
         mockFormOverrides = { type };
         rerender(React.createElement(ConnectionModal, createDefaultProps()));
@@ -2384,12 +2330,12 @@ describe("ConnectionModal", () => {
       }
     });
 
-    test("draws the Region box for s3 only, from its field list, labelled, hinted and with its placeholder from its declaration", () => {
-      mockFormOverrides = { type: "s3", region: "eu-central-1" };
+    test("draws the Region box only for an engine whose field list takes it, labelled, hinted and with its placeholder from its declaration", () => {
+      mockFormOverrides = { type: "acmeformregion", declaredValues: { region: "eu-central-1" } };
       // A declared label and placeholder that differ from the dialog's own, so the second half proves the fallback.
       mockDeclaredCopy = {
-        fieldLabels: { ...MOCK_FIELD_COPY.s3.fieldLabels, region: "Signing region" },
-        fieldPlaceholders: { ...MOCK_FIELD_COPY.s3.fieldPlaceholders, region: "eu-west-3" },
+        fieldLabels: { ...MOCK_FIELD_COPY.acmeformregion.fieldLabels, region: "Signing region" },
+        fieldPlaceholders: { ...MOCK_FIELD_COPY.acmeformregion.fieldPlaceholders, region: "eu-west-3" },
       };
       const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
       const box = container.querySelector("#region") as HTMLInputElement;
@@ -2400,12 +2346,12 @@ describe("ConnectionModal", () => {
       expect(box.getAttribute("aria-describedby")).toBe("region-hint");
       expect(container.querySelector('label[for="region"]')?.textContent).toBe("Signing region");
       expect(container.querySelector('[data-testid="region-hint"]')?.textContent).toBe(
-        MOCK_FIELD_COPY.s3.fieldHints?.region,
+        MOCK_FIELD_COPY.acmeformregion.fieldHints?.region,
       );
-      // The Bucket box shows what an empty one means.
-      expect((container.querySelector("#database") as HTMLInputElement).placeholder).toBe("all buckets");
-      fireEvent.change(box, { target: { value: "garage" } });
-      expect(mockSetRegion).toHaveBeenCalledWith("garage");
+      // The Database box shows what an empty one means.
+      expect((container.querySelector("#database") as HTMLInputElement).placeholder).toBe("every database");
+      fireEvent.change(box, { target: { value: "local" } });
+      expect(mockSetRegion).toHaveBeenCalledWith("local");
 
       // With no declared label, hint or placeholder the dialog's own word and example apply.
       mockDeclaredCopy = { fieldLabels: {}, fieldHints: {}, fieldPlaceholders: {} };
@@ -2417,7 +2363,7 @@ describe("ConnectionModal", () => {
       // Every other engine, Databend with its warehouse included, draws no such box.
       mockDeclaredCopy = {};
       for (const type of Object.keys(MOCK_CONNECTION_FIELDS)
-        .filter((t) => t !== "s3")
+        .filter((t) => t !== "acmeformregion")
         .concat("postgres")) {
         mockFormOverrides = { type };
         rerender(React.createElement(ConnectionModal, createDefaultProps()));
@@ -2427,20 +2373,16 @@ describe("ConnectionModal", () => {
   });
 });
 
-describe("ConnectionModal: Kubernetes' namespace list, API path and TLS server name", () => {
+describe("ConnectionModal: an engine's API path", () => {
   afterEach(() => {
     cleanup();
     mockFormOverrides = {};
   });
 
-  test.each([
-    ["namespaces", "Namespaces", "shop, web", "shop", mockSetNamespaces],
-    ["apiPath", "API path", "/k8s/clusters/c-1", "/k8s/clusters/c-2", mockSetApiPath],
-    ["tlsServerName", "TLS server name", "api.internal", "kubernetes.default.svc", mockSetTlsServerName],
-  ] as const)(
-    "draws the %s box for kubernetes only, labelled and hinted from its declaration",
+  test.each([["apiPath", "API path", "/prefix/c-1", "/prefix/c-2", mockSetApiPath]] as const)(
+    "draws the %s box only for an engine whose field list takes it, labelled and hinted from its declaration",
     (field, label, value, typed, setter) => {
-      mockFormOverrides = { type: "kubernetes", [field]: value };
+      mockFormOverrides = { type: "acmeformcluster", [field]: value };
       const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
       const box = container.querySelector(`#${field}`) as HTMLInputElement;
       expect(box.value).toBe(value);
@@ -2449,7 +2391,7 @@ describe("ConnectionModal: Kubernetes' namespace list, API path and TLS server n
       expect(box.getAttribute("aria-describedby")).toBe(`${field}-hint`);
       expect(container.querySelector(`label[for="${field}"]`)?.textContent).toBe(label);
       expect(container.querySelector(`[data-testid="${field}-hint"]`)?.textContent).toBe(
-        MOCK_FIELD_COPY.kubernetes.fieldHints?.[field],
+        MOCK_FIELD_COPY.acmeformcluster.fieldHints?.[field],
       );
       fireEvent.change(box, { target: { value: typed } });
       expect(setter).toHaveBeenCalledWith(typed);
@@ -2502,7 +2444,7 @@ describe("ConnectionModal: RabbitMQ's AMQP port and Path prefix", () => {
     expect(container.querySelector('label[for="host"]')?.textContent).toBe("Host");
     expect(container.querySelector('label[for="port"]')?.textContent).toBe("Management port");
 
-    // A port label is drawn only where one is declared, and the shipped table declares it for RabbitMQ and Apache
+    // A port label is drawn only where one is declared, and the mirrored entries declare it for RabbitMQ and Apache
     // Spark alone; the census above pins Spark's Port.
     const declaresPortLabel = new Set(["rabbitmq", "spark"]);
     for (const type of Object.keys(MOCK_CONNECTION_FIELDS)
@@ -2635,7 +2577,7 @@ describe("ConnectionModal: the Host box address and the credential warning", () 
   });
 });
 
-describe("ConnectionModal: the Snowflake fields, the account-only host row and the fix statement", () => {
+describe("ConnectionModal: a sign-in select's fields, the account-only host row and the fix statement", () => {
   afterEach(() => {
     cleanup();
   });
@@ -2650,7 +2592,7 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     mockSetRole.mockClear();
   });
 
-  const SNOWFLAKE_IDS = [
+  const SIGNIN_IDS = [
     "host",
     "user",
     "authMethod",
@@ -2662,14 +2604,14 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     "schema",
     "role",
   ];
-  /** The Snowflake fields' labels in the order the dialog draws them. */
+  /** The planted sign-in engine's fields' labels in the order the dialog draws them. */
   const drawnLabels = (container: HTMLElement): string[] =>
     Array.from(container.querySelectorAll("label[for]"))
-      .filter((label) => SNOWFLAKE_IDS.includes(label.getAttribute("for") ?? ""))
+      .filter((label) => SIGNIN_IDS.includes(label.getAttribute("for") ?? ""))
       .map((label) => label.textContent ?? "");
 
   test("draws the fields in order, the key and passphrase for a key pair and the token for an access token", () => {
-    mockFormOverrides = { type: "snowflake", authMethod: "keypair" };
+    mockFormOverrides = { type: "acmesignin", declaredValues: { authMethod: "keypair" } };
     const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
     expect(drawnLabels(container)).toEqual([
       "Account",
@@ -2685,11 +2627,11 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     expect(container.querySelector("#password")).toBeNull();
     for (const field of ["user", "privateKey", "privateKeyPassphrase", "warehouse", "database", "schema", "role"]) {
       expect(container.querySelector(`[data-testid="${field}-hint"]`)?.textContent).toBe(
-        MOCK_SNOWFLAKE_COPY.fieldHints?.[field],
+        MOCK_SIGNIN_COPY.fieldHints?.[field],
       );
     }
 
-    mockFormOverrides = { type: "snowflake", authMethod: "pat" };
+    mockFormOverrides = { type: "acmesignin", declaredValues: { authMethod: "pat" } };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(drawnLabels(container)).toEqual([
       "Account",
@@ -2710,7 +2652,7 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
   });
 
   test("offers the two sign-in methods and no None, and hands a choice to the form", () => {
-    mockFormOverrides = { type: "snowflake", authMethod: "keypair" };
+    mockFormOverrides = { type: "acmesignin", declaredValues: { authMethod: "keypair" } };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     const select = container.querySelector("#authMethod") as HTMLSelectElement;
     expect(select.value).toBe("keypair");
@@ -2723,7 +2665,7 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
   });
 
   test("takes the key in a textarea with spell check, autocorrect and autocapitalise off, and hands it on unchanged", () => {
-    mockFormOverrides = { type: "snowflake", authMethod: "keypair", privateKey: "stored" };
+    mockFormOverrides = { type: "acmesignin", declaredValues: { authMethod: "keypair" }, privateKey: "stored" };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     // A key the form holds is not drawn until Show key (SF-014).
     expect(container.querySelector("#privateKey")).toBeNull();
@@ -2752,27 +2694,30 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     expect(mockSetRole).toHaveBeenCalledWith("STUDIO_RO");
   });
 
-  test("draws no Port box, lets the Account span the row, and shows the host Studio connects to", () => {
-    mockFormOverrides = { type: "snowflake", host: "" };
-    const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
+  test("draws no Port box and lets the Account span the row", () => {
+    mockFormOverrides = { type: "acmesignin", host: "myorg-myacct" };
+    const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     const account = container.querySelector("#host") as HTMLInputElement;
     expect(container.querySelector("#port")).toBeNull();
     expect(account.className).toContain("md:col-span-4");
-    expect(account.placeholder).toBe("myorg-myaccount or https://myorg-myaccount.snowflakecomputing.com");
-    // Nothing typed, no derived host.
+    expect(account.placeholder).toBe("an account name or its URL");
+    // The engine declares no Host hint, so none is drawn and the box names none.
     expect(container.querySelector('[data-testid="host-hint"]')).toBeNull();
+    expect(account.getAttribute("aria-describedby")).toBeNull();
+  });
 
-    mockFormOverrides = { type: "snowflake", host: "myorg-myacct" };
-    rerender(React.createElement(ConnectionModal, createDefaultProps()));
+  test("the host a Host box's reading reads is drawn as its hint, which the box names", () => {
+    mockFormOverrides = {
+      type: "acmesignin",
+      host: "myorg-myacct",
+      hostHint: "Studio connects to myorg-myacct.acme-cloud.example.",
+    };
+    const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
+    const account = container.querySelector("#host") as HTMLInputElement;
     expect(container.querySelector('[data-testid="host-hint"]')?.textContent).toBe(
-      "Studio connects to myorg-myacct.snowflakecomputing.com.",
+      "Studio connects to myorg-myacct.acme-cloud.example.",
     );
-    expect(container.querySelector("#host")?.getAttribute("aria-describedby")).toBe("host-hint");
-
-    // A text the account reader refuses derives nothing.
-    mockFormOverrides = { type: "snowflake", host: "jdbc:snowflake://x" };
-    rerender(React.createElement(ConnectionModal, createDefaultProps()));
-    expect(container.querySelector('[data-testid="host-hint"]')).toBeNull();
+    expect(account.getAttribute("aria-describedby")).toBe("host-hint");
   });
 
   test("an engine with a port keeps host and port side by side, the localhost example and the static hint", () => {
@@ -2784,7 +2729,7 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     expect(container.querySelector("#port")).not.toBeNull();
     expect(host.parentElement).toBe(container.querySelector("#port")?.parentElement ?? null);
 
-    // A declared static host hint is drawn where no derived hint is declared.
+    // A declared static host hint is drawn under the Host box.
     mockFormOverrides = { type: "databend" };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(container.querySelector('[data-testid="host-hint"]')?.textContent).toBe(
@@ -2806,15 +2751,14 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     expect((container.querySelector("#password") as HTMLInputElement).placeholder).toBe("a token");
   });
 
-  test("the paste box keeps no autocomplete and no spell check, and names the Snowflake forms", () => {
+  test("the paste box keeps no autocomplete and no spell check, and names the catalog's forms", () => {
     mockFormOverrides = { showPasteInput: true };
     const { getByText, container } = render(React.createElement(ConnectionModal, createDefaultProps()));
-    const paste = container.querySelector('input[placeholder^="postgres://"]') as HTMLInputElement;
+    const paste = container.querySelector('input[placeholder^="scheme://"]') as HTMLInputElement;
     expect(paste.getAttribute("autocomplete")).toBe("off");
     expect(paste.getAttribute("spellcheck")).toBe("false");
     // The hint draws the hook's own text, the formats of the page's catalog.
     expect(getByText(`Supports: ${MOCK_PASTE_FORMATS}`)).toBeDefined();
-    expect(MOCK_PASTE_FORMATS).toContain("jdbc:snowflake://, snowflake://, a Snowflake account URL or host");
   });
 
   describe("a refusal with a statement that fixes it", () => {
@@ -2834,13 +2778,13 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
       mockFormOverrides = {
         testResult: {
           tone: "error",
-          message: "Snowflake refused the key. Run the statement below.",
+          message: "The engine refused the key. Run the statement below.",
           fixStatement: STATEMENT,
         },
       };
       const { getByTestId, getByRole } = render(React.createElement(ConnectionModal, createDefaultProps()));
       const banner = getByTestId("connection-test-result");
-      expect(banner.textContent).toContain("Snowflake refused the key. Run the statement below.");
+      expect(banner.textContent).toContain("The engine refused the key. Run the statement below.");
       const block = getByTestId("connection-fix-statement");
       expect(block.textContent).toBe(STATEMENT);
       expect(block.className).toContain("font-mono");
@@ -2854,6 +2798,19 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
       expect(getByTestId("connection-fix-statement-copied").textContent).toBe("Copied");
     });
 
+    test("wraps the sentence's long words, so a key fingerprint in it is read whole at any width", () => {
+      const fingerprint = `SHA256:${"Qm9vZ2xl".repeat(6)}=`;
+      const message = `The engine refused the key with fingerprint ${fingerprint}. Run the statement below.`;
+      mockFormOverrides = { testResult: { tone: "error", message, fixStatement: STATEMENT } };
+      const { getByTestId } = render(React.createElement(ConnectionModal, createDefaultProps()));
+      const text = getByTestId("connection-test-message");
+      expect(text.textContent).toBe(message);
+      // happy-dom lays nothing out, so the rule that lets a word longer than the line break is what is read: without
+      // it the fingerprint runs past the banner and its overflow-hidden ancestor clips it.
+      expect(text.className.split(" ")).toContain("break-words");
+      expect(text.tagName).toBe("P");
+    });
+
     test("draws no block for a result without one", () => {
       mockFormOverrides = { testResult: { tone: "error", message: "Connection failed: timeout" } };
       const { queryByTestId, queryByRole } = render(React.createElement(ConnectionModal, createDefaultProps()));
@@ -2863,58 +2820,57 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
   });
 });
 
-describe("ConnectionModal: a field is drawn where its declared placement says", () => {
+describe("ConnectionModal: a field an engine declares is drawn where its declaration says", () => {
   afterEach(() => {
     cleanup();
     mockFormOverrides = {};
     mockDeclaredCopy = {};
   });
 
-  const FIELDS = [
-    ["mongodb", "authSource", "#authSource"],
-    ["cassandra", "localDataCenter", "#localDataCenter"],
-    ["oracle", "serviceName", 'input[placeholder="ORCL or XEPDB1"]'],
-    ["mssql", "instanceName", 'input[placeholder="SQLEXPRESS"]'],
-  ] as const;
-
-  test.each(FIELDS)("%s's %s declared open is drawn in the open, with no Advanced button", (type, field, selector) => {
+  test.each([
+    ["mongodb", "#authSource"],
+    ["cassandra", "#localDataCenter"],
+  ] as const)("%s's field declared in the open is drawn in the open, with no Advanced button", (type, selector) => {
     mockFormOverrides = { type, showAdvanced: false };
-    mockDeclaredCopy = { fieldPlacement: { [field]: "open" } };
     const { container, queryByRole } = render(React.createElement(ConnectionModal, createDefaultProps()));
 
     expect(container.querySelector(selector)).not.toBeNull();
     expect(queryByRole("button", { name: /Advanced/ })).toBeNull();
   });
 
-  /** The SET mark on the Advanced button: there while a field the engine places behind it holds a value. */
+  /** The SET mark on the Advanced button: there while a field the engine declares behind it holds a value. */
   const setMark = (container: HTMLElement) =>
     Array.from(container.querySelectorAll("button span")).filter((span) => span.textContent === "SET");
 
-  test.each([
-    ["oracle", "serviceName", "XEPDB1"],
-    ["mssql", "instanceName", "SQLEXPRESS"],
-  ] as const)("%s's Advanced button is marked SET while %s holds a value, and only then", (type, field, value) => {
-    mockFormOverrides = { type, [field]: value };
-    const { container, getByRole, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
-    expect(setMark(container)).toHaveLength(1);
-    expect(getByRole("button", { name: /Advanced/ }).contains(setMark(container)[0] ?? null)).toBe(true);
+  const ADVANCED = [
+    ["oracle", "serviceName", "XEPDB1", 'input[placeholder="ORCL or XEPDB1"]'],
+    ["mssql", "instanceName", "SQLEXPRESS", 'input[placeholder="SQLEXPRESS"]'],
+  ] as const;
 
-    mockFormOverrides = { type, [field]: "" };
-    rerender(React.createElement(ConnectionModal, createDefaultProps()));
-    expect(setMark(container)).toHaveLength(0);
-  });
+  test.each(ADVANCED)(
+    "%s's Advanced button is marked SET while %s holds a value, and only then",
+    (type, field, value) => {
+      mockFormOverrides = { type, declaredValues: { [field]: value } };
+      const { container, getByRole, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
+      expect(setMark(container)).toHaveLength(1);
+      expect(getByRole("button", { name: /Advanced/ }).contains(setMark(container)[0] ?? null)).toBe(true);
+
+      mockFormOverrides = { type, declaredValues: { [field]: "" } };
+      rerender(React.createElement(ConnectionModal, createDefaultProps()));
+      expect(setMark(container)).toHaveLength(0);
+    },
+  );
 
   test("a value in a field drawn in the open does not mark the Advanced button", () => {
-    mockFormOverrides = { type: "oracle", serviceName: "", database: "ORCL", user: "scott" };
+    mockFormOverrides = { type: "oracle", declaredValues: {}, database: "ORCL", user: "scott" };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     expect(setMark(container)).toHaveLength(0);
   });
 
-  test.each(FIELDS)(
-    "%s's %s declared advanced is drawn inside the Advanced accordion only",
-    (type, field, selector) => {
+  test.each(ADVANCED)(
+    "%s's %s declared behind Advanced is drawn inside the Advanced accordion only, and typing in it reaches the form",
+    (type, field, _value, selector) => {
       mockFormOverrides = { type, showAdvanced: false };
-      mockDeclaredCopy = { fieldPlacement: { [field]: "advanced" } };
       const { container, getByRole, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
 
       expect(container.querySelector(selector)).toBeNull();
@@ -2924,6 +2880,10 @@ describe("ConnectionModal: a field is drawn where its declared placement says", 
       const accordion = getByRole("button", { name: /Advanced/ }).parentElement;
       expect(container.querySelectorAll(selector)).toHaveLength(1);
       expect(accordion?.contains(container.querySelector(selector))).toBe(true);
+
+      fireEvent.change(container.querySelector(selector) as HTMLInputElement, { target: { value: "typed" } });
+      const setter = field === "serviceName" ? mockSetServiceName : mockSetInstanceName;
+      expect(setter).toHaveBeenLastCalledWith("typed");
     },
   );
 });

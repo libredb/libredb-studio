@@ -1,9 +1,9 @@
 /**
  * A console execute, a transaction call and an endScope call that never settle, with a real deadline, in a bounded Node child
- * (src/lib/provider-host/core/console.ts; docs/providers/CONTRACT.md, clause C-48): the call's wait ends at the
- * deadline's signal and answers a stop, so the child answers within its spawn timeout. Without the wait the child
- * waits until the spawn timeout kills it, and the case fails within seconds; the child holds a referenced interval, so
- * Node cannot exit early on the unsettled call (tests/helpers/bounded-node-child.ts).
+ * (src/lib/provider-host/core/console.ts): the call's wait ends at the deadline's signal and answers a stop, so the
+ * child answers within its spawn timeout. Without the wait the child waits until the spawn timeout kills it, and the
+ * case fails within seconds; the child holds a referenced interval, so Node cannot exit early on the unsettled call
+ * (tests/helpers/bounded-node-child.ts).
  *
  * `console.test.ts` holds the same rule with caller-driven aborts in the test process.
  */

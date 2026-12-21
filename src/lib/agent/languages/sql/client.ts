@@ -4,14 +4,14 @@
  */
 import type { AgentVariantRequirement, AgentWorkflowVariant } from "../../agent-manifest";
 import { AGENT_HANDOVER_BUDGET } from "../../execution-policy";
-import type { AgentToolName } from "../../tools";
+import type { AgentCoreToolName, AgentToolName } from "../../tools";
 import type { AgentRunWorkflowType } from "../../types";
 import { OPERATIONS_VARIANT, READ_CLASS_TOOLS } from "../../workflow-tool-sets";
 import type { AgentLanguageClientPack, AgentPostureCopy, StatementBudgets } from "../pack";
 
 /** The SQL consent sentence: the database's own read-only session bounds both paths. */
 function sqlHandoverTerms(budgets: StatementBudgets): string {
-  return `The run always produces its answer on its own read-only path, bounded to ${budgets.maxResultRows} rows and ${budgets.statementTimeoutMs / 1000} seconds. Tick this and it will also put that statement in your editor and run it there — on the connection the run was opened on, at the editor's ${AGENT_HANDOVER_BUDGET.maxResultRows}-row limit and with no time limit. It is the same database-enforced read-only session either way, so writes and DDL are refused by the engine rather than by reading the statement. Statements whose plan reads as expensive, or which the run measured as slow, are put in the editor without being run.`;
+  return `The run always produces its answer on its own read-only path, bounded to ${budgets.maxResultRows} rows and ${budgets.statementTimeoutMs / 1000} seconds. Tick this and it will also put that statement in your editor and run it there, on the connection the run was opened on, at the editor's ${AGENT_HANDOVER_BUDGET.maxResultRows}-row limit and with no time limit. It is the same database-enforced read-only session either way, so writes and DDL are refused by the engine rather than by reading the statement. Statements whose plan reads as expensive, or which the run measured as slow, are put in the editor without being run.`;
 }
 
 /** Agent mode on a SQL engine: the database's read-only session is the boundary. */
@@ -62,7 +62,7 @@ export const SQL_CLIENT_PACK = Object.freeze({
      * tool, because for that run there is not.
      */
     "query-optimization": Object.freeze({
-      tools: Object.freeze<AgentToolName[]>([...READ_CLASS_TOOLS, "compare_plans", "recommend_change"]),
+      tools: Object.freeze<AgentCoreToolName[]>([...READ_CLASS_TOOLS, "compare_plans", "recommend_change"]),
       narrowedExtras: Object.freeze<AgentToolName[]>(["compare_plans", "recommend_change"]),
       classifierDescription: "a specific statement that is too slow, and how the engine reaches its rows",
       objective:
@@ -74,7 +74,7 @@ export const SQL_CLIENT_PACK = Object.freeze({
     }),
     /** The assessment template's own tool, on top of the read-class four. */
     "database-assessment": Object.freeze({
-      tools: Object.freeze<AgentToolName[]>([...READ_CLASS_TOOLS, "profile_table"]),
+      tools: Object.freeze<AgentCoreToolName[]>([...READ_CLASS_TOOLS, "profile_table"]),
       narrowedExtras: Object.freeze<AgentToolName[]>(["profile_table"]),
       classifierDescription: "the state of the data itself: where it is incomplete, inconsistent or surprising",
       objective:
@@ -99,7 +99,7 @@ export const SQL_CLIENT_PACK = Object.freeze({
      * makes pointing it at a table of personal data acceptable at all.
      */
     "data-analysis": Object.freeze({
-      tools: Object.freeze<AgentToolName[]>([...READ_CLASS_TOOLS, "profile_table", "present_answer"]),
+      tools: Object.freeze<AgentCoreToolName[]>([...READ_CLASS_TOOLS, "profile_table", "present_answer"]),
       narrowedExtras: Object.freeze<AgentToolName[]>(["present_answer"]),
       classifierDescription: "a question about the data whose answer is a result the user wants to see",
       objective:
@@ -111,10 +111,8 @@ export const SQL_CLIENT_PACK = Object.freeze({
     }),
   } satisfies Record<AgentRunWorkflowType, AgentWorkflowVariant>),
   planEstimateOperation: "sql.explain.estimate",
-  evidenceEvents: Object.freeze({}),
   shortfallSentences: Object.freeze({}),
   readingRefusalHeadlines: Object.freeze({}),
-  requirements: Object.freeze({}),
   posture: Object.freeze({
     reads: sqlReadsPosture,
     widened: (bounds: StatementBudgets): AgentPostureCopy => ({

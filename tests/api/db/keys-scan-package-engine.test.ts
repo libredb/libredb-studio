@@ -1,19 +1,18 @@
 /**
  * `POST /api/db/keys/scan` on an engine an admitted provider package serves, through the real `resolveServedConnection`,
- * the provider factory's real editor cache, the real host core and the real key scan facade (docs/providers/CONTRACT.md,
- * clauses C-107, C-111, C-112 and C-117): a package that offers `objects.keyScan` is walked on the record's editor
- * session, its request held before the call by the checks a legacy walk of its declared shape meets, in the legacy
- * route's sentences, and its page by the host core's `checkKeyScanAnswer`; the page's skipped reason and read outcome
- * sentences reach the client as the record grants the engine its words, and so does the package's own error; each page
- * is recorded as one key-scan query event; a package that offers no key scan is refused by the record's offer before
- * any open, and a session whose open withdrew the facet by the session's offer. A package stating an opaque cursor is
- * handed back the cursor it answered byte for byte, and a cursor outside the SDK's opaque spelling is refused in the
- * route's words before the call and by the answer check after it. A package whose walk states levels is handed the level
- * it was asked for and its level page reaches the client with its folders, held to its level by the answer check; a
- * package that states none is refused the level in the route's words before the call. A package whose walk names a
- * numbered database is handed the number a request names, on the stored connection's own session, and its page's
- * total and clustered flag reach the client; a package whose walk names none is refused one before any call, whatever
- * its container levels.
+ * the provider factory's real editor cache, the real host core and the real key scan facade:
+ * a package that offers `objects.keyScan` is walked on the record's editor session, its request held before the call by
+ * the checks a legacy walk of its declared shape meets, in the legacy route's sentences, and its page by the host
+ * core's `checkKeyScanAnswer`; the page's skipped reason and read outcome sentences reach the client as the record
+ * grants the engine its words, and so does the package's own error; each page is recorded as one key-scan query event;
+ * a package that offers no key scan is refused by the record's offer before any open, and a session whose open withdrew
+ * the facet by the session's offer. A package stating an opaque cursor is handed back the cursor it answered byte for
+ * byte, and a cursor outside the SDK's opaque spelling is refused in the route's words before the call and by the
+ * answer check after it. A package whose walk states levels is handed the level it was asked for and its level page
+ * reaches the client with its folders, held to its level by the answer check; a package that states none is refused the
+ * level in the route's words before the call. A package whose walk names a numbered database is handed the number a
+ * request names, on the stored connection's own session, and its page's total and clustered flag reach the client; a
+ * package whose walk names none is refused one before any call, whatever its container levels.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets, and every planted value is
@@ -85,26 +84,14 @@ const WALK_MODEL: ObjectModel = {
       role: "config",
       label: "Entry",
       labelPlural: "Entries",
-      hasSource: false,
-      sourceLanguage: null,
-      hasColumns: false,
-      acceptsSourceEdits: false,
-      childKinds: [],
-      attachedTo: null,
-      acceptsRowWrites: false,
       enumeratedBy: "key-browser",
-      countIsListing: false,
       machineNames: null,
-      group: null,
     },
   ],
-  rowActions: [],
   containersNameKinds: false,
-  tablesNeedContainer: false,
   tablesAreDerivedGroupings: false,
   agentWalkScope: null,
   schemaDiffScope: null,
-  maskedNameKinds: [],
   keyScan: SHAPE,
 };
 
@@ -125,14 +112,16 @@ const NUMBERED_SHAPE = Object.freeze({
 
 /**
  * A package offering the key scan, granted no words; one granted its words; one offering only the tree; one whose walk
- * states an opaque cursor; one whose opaque walk also answers one level at a time; one whose walk names a numbered
- * database; one whose model states a container level and whose walk names no database.
+ * states an opaque cursor; one whose opaque walk also answers one level at a time; one whose level walk names the kind
+ * whose tree rows are its first segment; one whose walk names a numbered database; one whose model states a container
+ * level and whose walk names no database.
  */
 const WALK = "acmewalkroute";
 const WORDS = "acmewalkwords";
 const TREE = "acmewalktree";
 const OPAQUE = "acmewalkopaque";
 const LEVELS = "acmewalklevels";
+const ROOTED = "acmewalkrooted";
 const NUMBERED = "acmewalknumbered";
 const UNNUMBERED = "acmewalkunnumbered";
 const walking = {
@@ -164,6 +153,22 @@ beforeAll(async () => {
             ...structuredClone(WALK_MODEL),
             keyScan: { ...SHAPE, cursor: "opaque", levels: true },
           } as never),
+      },
+      {
+        name: "acme-walk-rooted",
+        engine: ROOTED,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) => {
+          const model = structuredClone(WALK_MODEL);
+          engine.objects = {
+            ...model,
+            objectKinds: [
+              ...model.objectKinds,
+              { ...model.objectKinds[0], id: "shelf", label: "Shelf", labelPlural: "Shelves", enumeratedBy: null },
+            ],
+            keyScan: { ...SHAPE, levels: { rootKind: "shelf" } },
+          } as never;
+        },
       },
       {
         name: "acme-walk-numbered",
@@ -254,14 +259,15 @@ function connectionOf(engine: string): Record<string, unknown> {
   return { id: `conn-${randomUUID()}`, name: "Walk", type: engine, host: "walk.local", password: randomUUID() };
 }
 
-/** The status and body the route answers for `body`. */
-async function post(body: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+/** The status and body the route answers for `body`, under `signal` when given. */
+async function post(body: Record<string, unknown>, signal?: AbortSignal): Promise<{ status: number; body: unknown }> {
   clearRateLimitState();
   const response = await route.POST(
     new Request("http://localhost:3000/api/db/keys/scan", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      ...(signal === undefined ? {} : { signal }),
     }) as never,
   );
   return { status: response.status, body: await parseResponseJSON<unknown>(response) };
@@ -331,6 +337,41 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
     expect(answer.status).toBe(400);
     expect(answer.body).toMatchObject({ code: "FACET_NOT_OFFERED", outcome: "not-sent" });
     expect(names(narrowed)).toEqual(["open"]);
+  });
+
+  test("a walk whose request leaves while the package walks answers the leave, and the package's failure afterwards is logged by its kind and code alone", async () => {
+    const secret = randomUUID();
+    const reached = Promise.withResolvers<void>();
+    const walking = Promise.withResolvers<never>();
+    hooksFor(WALK, {
+      keyScan: () => {
+        reached.resolve();
+        return walking.promise;
+      },
+    });
+    const line = "A key scan Studio stopped waiting for failed afterwards";
+    const warned: unknown[][] = [];
+    const logged = Promise.withResolvers<void>();
+    const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
+      warned.push(args);
+      if (args[0] === line) logged.resolve();
+    });
+    try {
+      const leaving = new AbortController();
+      const posting = post({ connection: connectionOf(WALK), pattern: "a/" }, leaving.signal);
+      await reached.promise;
+      leaving.abort(new Error("the reader closed the tab"));
+      expect((await posting).status).toBe(499);
+
+      walking.reject(new Error(secret));
+      await logged.promise;
+      expect(warned.filter(([text]) => text === line)).toEqual([
+        [line, { route: "api/db/keys/scan", kind: "internal", code: "INTERNAL_ERROR" }],
+      ]);
+      expect(JSON.stringify(warned)).not.toContain(secret);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a package walk's request is refused before the call by the checks a legacy walk of its shape meets", async () => {
@@ -635,6 +676,16 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
       body: { error: '"level" must be true, or absent for a walk of keys only' },
     });
     expect(asked(seen)).toHaveLength(2);
+  });
+
+  test("a level is forwarded to a package whose shape names its level walk's root kind", async () => {
+    const connection = connectionOf(ROOTED);
+    const prefix = `${randomUUID()}/`;
+    const page = { keys: [`${prefix}a`], prefixes: [`${prefix}b/`], types: {}, cursor: "0", total: 0 };
+    const seen = hooksFor(ROOTED, { keyScan: () => Promise.resolve(page) });
+
+    expect(await post({ connection, level: true, pattern: prefix, count: 4 })).toEqual({ status: 200, body: page });
+    expect(asked(seen)).toEqual([{ cursor: "0", pattern: prefix, count: 4, level: true }]);
   });
 
   test("a level page that leaves its level is refused as the package's defect, and a package stating no levels is still refused the level before any call", async () => {

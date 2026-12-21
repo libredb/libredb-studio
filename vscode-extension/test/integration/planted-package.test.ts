@@ -27,7 +27,7 @@ import {
   type TestConnectionResult,
   type WireConnection,
 } from "../../src/protocol";
-import { type BackendSession, openSession } from "../backend-session";
+import { type BackendSession, openSession, scratchDataDirectory } from "../backend-session";
 import { FakeSetting } from "../fakes/connections-setting";
 import {
   PLANTED_DECLARED_STATEMENT,
@@ -99,7 +99,7 @@ describe("a provider package in the backend child's bundled directory", () => {
     runtime = await backendRuntime();
     console.log(`runtime ${runtime.name}: ${runtime.execPath}`);
     writePlantedPackages(dir, [PLANTED, CHECKED, DECLARING]);
-    const options = backendForkOptions(EXTENSION_ROOT, runtime.execPath);
+    const options = backendForkOptions(EXTENSION_ROOT, scratchDataDirectory(), runtime.execPath);
     session = openSession(
       fork(join(EXTENSION_ROOT, "dist", "backend.js"), [], {
         ...options,

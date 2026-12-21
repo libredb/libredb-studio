@@ -240,7 +240,7 @@ function schemaAcceptsString(schema: SchemaNode, key: string): boolean {
   return admits(node);
 }
 
-describe("operator/watches.yaml", () => {
+describe("control 3.36: operator/watches.yaml", () => {
   test("is read by the helm-operator release whose override parsing this file describes", () => {
     expect(readFileSync(DOCKERFILE, "utf8")).toContain("FROM quay.io/operator-framework/helm-operator:v1.42.3\n");
   });
@@ -289,7 +289,7 @@ describe("operator/watches.yaml", () => {
   });
 });
 
-describe("the chart rendered as the operator renders a resource that asks for the opposite", () => {
+describe("control 3.36: the chart rendered as the operator renders a resource that asks for the opposite", () => {
   test("renders, with the operator's namespace the resource's own", () => {
     const run = renderAsOperator(OPERATOR_ENV);
     expect({ exitCode: run.exitCode, stderr: run.stderr.toString() }).toEqual({ exitCode: 0, stderr: "" });
@@ -340,7 +340,7 @@ describe("the chart rendered as the operator renders a resource that asks for th
 });
 
 describe("the docs on the console plugin's namespace under the operator", () => {
-  test.each(["docs/DISTRIBUTION.md", "docs/HELM_CHART.md", "docs/OPENSHIFT.md", "charts/libredb-studio/README.md"])(
+  test.each(["operator/README.md", "docs/HELM_CHART.md", "docs/OPENSHIFT.md", "charts/libredb-studio/README.md"])(
     "%s names WATCH_NAMESPACE, never OPERATOR_NAMESPACE or openshift-operators, as the plugin's namespace",
     (file) => {
       const text = readFileSync(join(ROOT, file), "utf8");
@@ -349,8 +349,8 @@ describe("the docs on the console plugin's namespace under the operator", () => 
     },
   );
 
-  test("docs/DISTRIBUTION.md says the plugin namespace is pinned to $WATCH_NAMESPACE", () => {
-    const text = readFileSync(join(ROOT, "docs/DISTRIBUTION.md"), "utf8");
+  test("operator/README.md says the plugin namespace is pinned to $WATCH_NAMESPACE", () => {
+    const text = readFileSync(join(ROOT, "operator/README.md"), "utf8");
     expect(text).toContain("pins `openshift.consolePlugin.namespace` to `$WATCH_NAMESPACE`");
   });
 });
@@ -383,7 +383,7 @@ describe("the dropped Subscription variable", () => {
   });
 });
 
-describe("the console plugin under the operator", () => {
+describe("control 3.37: the console plugin under the operator", () => {
   test("runs in the operator's own namespace, the cluster Studio's, with the pinned image, whatever the resource asks", () => {
     const run = renderAsOperator(OPERATOR_ENV);
     expect(run.exitCode).toBe(0);

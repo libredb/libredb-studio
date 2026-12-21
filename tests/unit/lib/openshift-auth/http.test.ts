@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import { join } from "node:path";
 import { rootCertificates } from "node:tls";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
 import * as client from "@/lib/openshift-auth/http";
 import {
   OPENSHIFT_API_TIMEOUT_MS,
@@ -15,7 +16,6 @@ import {
 } from "@/lib/openshift-auth/http";
 import {
   ACCESS_TOKEN,
-  closedPort,
   type FakeCluster,
   startFakeCluster,
   TOKEN_PATH,
@@ -159,7 +159,7 @@ describe("openShiftApiCall", () => {
   });
 
   test("fails as network against a closed port", async () => {
-    process.env.OPENSHIFT_API_URL = `https://127.0.0.1:${await closedPort()}`;
+    process.env.OPENSHIFT_API_URL = `https://127.0.0.1:${REFUSED_LOOPBACK_PORT}`;
     expect(await openShiftApiCall({ method: "GET", path: "/apis/x", maxBytes: 64 })).toEqual({
       kind: "failed",
       reason: "network",

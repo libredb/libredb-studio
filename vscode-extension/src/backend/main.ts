@@ -1,5 +1,5 @@
 // The child entry, and its composition root: it installs the process's one provider host core
-// (src/lib/provider-host/instance.ts, docs/providers/CONTRACT.md clause C-52), then starts the backend with its
+// (src/lib/provider-host/instance.ts), then starts the backend with its
 // admission step (`admitChannelEngines` in ./channel.ts), which admits the bundled provider packages its host names,
 // installs the server catalog they compose and sets the process's enabled set once, the external engines of that
 // catalog less the channel's held-back ones, before the backend answers any request, so every query/run and
@@ -9,10 +9,11 @@ import { testConnection } from "@/lib/api/test-connection";
 import {
   clearProviderCache,
   enabledProviderTypes,
+  findCachedCatalogEntries,
+  getOrCreateCatalogSession,
   getOrCreateEditorSession,
-  getOrCreateMetadataProvider,
   getOrCreateMetadataSession,
-  getOrCreateProvider,
+  getOrCreateServerSession,
   removeProvider,
 } from "@/lib/db/factory";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -27,8 +28,9 @@ startBackend(
   {
     getOrCreateEditorSession,
     getOrCreateMetadataSession,
-    getOrCreateProvider,
-    getOrCreateMetadataProvider,
+    getOrCreateServerSession,
+    getOrCreateCatalogSession,
+    findCachedCatalogEntries,
     removeProvider,
     clearProviderCache,
     enabledProviderTypes,

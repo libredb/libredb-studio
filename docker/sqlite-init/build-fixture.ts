@@ -4,7 +4,7 @@
  * Running this file as a script replays `01-object-fixture.sql` into a database FILE a person
  * can open in Studio. SQLite's provider package, which reads nothing of Studio's tree, holds
  * the same statements in its object-surface test
- * (`packages/provider-sqlite/tests/integration/objects.test.ts`), copied at its move. A fixture that only a test can apply is the
+ * (`libredb-studio-plugins/providers/sqlite/tests/integration/objects.test.ts`), copied at its move. A fixture that only a test can apply is the
  * shape standing ruling 5i forbids, and a fixture that lives only as a fenced block in a
  * provider doc is the same defect one step further away from the code.
  *

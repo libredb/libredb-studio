@@ -74,6 +74,18 @@ describe("renderHomebrewFormula", () => {
     }
   });
 
+  test("refuses a release candidate: every brew upgrade would move to it", () => {
+    expect(() => renderHomebrewFormula(template, fixtureSums(DIGESTS, "2.0.0-rc.1"), "2.0.0-rc.1")).toThrow(
+      /Version '2\.0\.0-rc\.1' is a release candidate: the Homebrew tap gets releases only/,
+    );
+  });
+
+  test("refuses a version shape the release chain does not publish", () => {
+    expect(() => renderHomebrewFormula(template, fixtureSums(DIGESTS, "2.0.0-beta.1"), "2.0.0-beta.1")).toThrow(
+      /neither a release \(x\.y\.z\) nor a release candidate/,
+    );
+  });
+
   test("throws when a placeholder survives rendering", () => {
     const brokenTemplate = template + "\n# stray {{NOT_A_KNOWN_PLACEHOLDER}}\n";
     expect(() => renderHomebrewFormula(brokenTemplate, fixtureSums(), VERSION)).toThrow(

@@ -1,5 +1,5 @@
 /**
- * Teardown under fixed deadlines (docs/providers/CONTRACT.md, clause C-45), part of the provider host core.
+ * Teardown under fixed deadlines, part of the provider host core.
  *
  * A provider's teardown has two steps: a rollback of the transaction it holds open, when it holds one, and then its
  * close. The rollback comes first because a close may wait on the very session the transaction holds (`pg`'s
@@ -26,9 +26,7 @@ export const TEARDOWN_CLOSE_MS = CLEANUP_DEADLINE_MS;
 
 /** How a piece of work ended within a wait: settled, cut at the wait's end, or failed with its error by reference. */
 export type Settled =
-  | { readonly state: "done" }
-  | { readonly state: "timed-out" }
-  | { readonly state: "failed"; readonly error: unknown };
+  { readonly state: "done" } | { readonly state: "timed-out" } | { readonly state: "failed"; readonly error: unknown };
 
 /**
  * Waits for `work` at most `ms` and answers how it ended; never rejects. A rejection after the cut is already handled by

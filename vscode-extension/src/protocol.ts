@@ -6,7 +6,6 @@ import type { ApiErrorCode } from "@/lib/api/error-codes";
 import type { RunConfirmationOffer } from "@/lib/api/run-confirmation";
 import type { TestConnectionAnswer } from "@/lib/api/test-connection";
 import type { ParsedConnection } from "@/lib/connection-string-parser";
-import type { FieldPlacement } from "@/lib/db/connection-fields";
 import type { ErrorKind, ExecuteOutcome } from "@libredb/provider-sdk/errors";
 import type {
   Container,
@@ -40,7 +39,7 @@ export const PROTOCOL_VERSION = 5;
  */
 export type WireConnection = Omit<DatabaseConnection, "createdAt" | "type"> & { createdAt: string; type: string };
 
-/** Always explicit: getOrCreateProvider reads an absent posture as deny. */
+/** Always explicit: the provider factory reads an absent posture as deny. */
 export type Posture = Required<Pick<EditorExecutionContext, "allowExternalFileAccess">>;
 
 /**
@@ -96,7 +95,10 @@ export interface ProviderDescription {
   capabilities: ProviderCapabilities & { supportsQueryCancel: boolean };
   /** The opened provider's labels, or null where the record answers none per connection, a package engine's. */
   labels: ProviderLabels | null;
-  /** editorLanguageForTabType(resolveTabType(capabilities)), computed in the child from the capabilities above. */
+  /**
+   * `servedEditorLanguageOf(engine)`, computed in the child from the engine's record and the served catalog: the tab
+   * type the record states, rendered in the Monaco id the served engines' records state for it.
+   */
   editorLanguage: EditorLanguage;
   /** The commit keyword of the engine record's execution UI facts: the keyword the rolled-back notice names. */
   commitKeyword: string;
@@ -244,8 +246,11 @@ export interface EngineField {
   hint: string | null;
   /** The `dialog.placeholders` entry's text for the field, with "" and none sent as null. */
   placeholder: string | null;
-  /** The `dialog.placement` entry's `where` for one of PLACEABLE_FIELDS, "open" for every other field. */
-  placement: FieldPlacement;
+  /**
+   * "advanced" for a field the engine declares behind the web dialog's Advanced accordion (its declaration's
+   * `dialog.advanced`), "open" for every other field.
+   */
+  placement: "open" | "advanced";
   /** null for one of Studio's connection fields; for a field the engine declares for itself, how it is asked and stored. */
   declared: DeclaredEngineField | null;
 }
@@ -282,7 +287,10 @@ export interface ParseParams {
 }
 
 export interface PastedConnection {
-  /** parsePaste(text) over the paste rows of the served catalog (servedPasteRows) */
+  /**
+   * parsePaste(text) over the paste rows of the served catalog (servedPasteRows), a provider package's reader read in
+   * the backend child through readServedPaste
+   */
   parsed: ParsedConnection | null;
   /** The served entry's display name for parsed.type when parsed is not null. */
   label: string | null;

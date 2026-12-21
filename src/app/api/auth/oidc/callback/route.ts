@@ -21,8 +21,9 @@ import {
   mapOIDCClaimRoles,
   readRoleClaimValues,
   getPublicOrigin,
+  readOidcPublicOrigin,
 } from "@/lib/oidc";
-import { isEmailDomainAllowed, oidcUsername } from "@/lib/oidc-identity";
+import { governedIdentityAccepted, isEmailDomainAllowed, oidcUsername } from "@/lib/oidc-identity";
 import { logger } from "@/lib/logger";
 import { clientAddress } from "@/lib/api/client-address";
 import { emitAuditEvent, type AuditReason } from "@/lib/audit";
@@ -31,7 +32,8 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
 import { accessReviewSignInRole } from "@/lib/kubernetes-access/gate";
 import { readGroupsClaim, recordGroups } from "@/lib/kubernetes-access/groups";
-import { governedIdentityAccepted, governedSignInRevoked } from "@/lib/local-accounts";
+import { governedSignInRevoked } from "@/lib/local-accounts";
+import { offerEarlierKeys } from "@/lib/storage/legacy-owner";
 
 const ROUTE = "GET /api/auth/oidc/callback";
 
@@ -66,10 +68,11 @@ function auditFailure(reason: AuditReason, ip: string, user = "anonymous"): void
 }
 
 export async function GET(request: Request) {
-  const origin = getPublicOrigin(request);
+  let origin: string | undefined;
   const ip = clientAddress(request);
 
   try {
+    origin = readOidcPublicOrigin() ?? getPublicOrigin(request);
     const cookieStore = await cookies();
     const stateScope = await studioCookie(OIDC_STATE_COOKIE, getBasePath() || "/");
     const stateCookie = cookieStore.get(stateScope.name)?.value;
@@ -123,6 +126,15 @@ export async function GET(request: Request) {
       return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=oidc_config`);
     }
 
+    // openid-client accepts `sub: ""`, and every request in oidc mode reads a session without a subject as signed out
+    // (src/lib/auth.ts), so none is minted here, for the same reason as above.
+    if (claims.sub === "") {
+      logger.warn("OIDC callback: the ID token's sub is empty", { route: "oidc/callback" });
+      cookieStore.delete(cookieDeletion(stateScope));
+      auditFailure("oidc_no_claims", ip);
+      return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=oidc_no_claims`);
+    }
+
     const identity = oidcUsername(claims as Record<string, unknown>) ?? claims.sub;
 
     // OIDC_ALLOWED_EMAIL_DOMAINS narrows admission before any role is read. Unset, every account the provider
@@ -173,7 +185,7 @@ export async function GET(request: Request) {
     }
 
     // Custom claim roles: extracted only when OIDC_ROLE_PREFIX is configured. Over the 20-role or
-    // 64-char limit, refuse the session with oidc_role_overflow.
+    // 64-byte limit, refuse the session with oidc_role_overflow.
     const { roles: claimRoles, overflow } = oidcConfig.rolePrefix
       ? mapOIDCClaimRoles(claimValues, oidcConfig.rolePrefix)
       : { roles: [], overflow: false };
@@ -200,11 +212,14 @@ export async function GET(request: Request) {
     // Create local JWT session (same as password login). `username` keeps its display meaning, and the provider's
     // subject and issuer travel as the session's idpSubject and idpIssuer.
     const username = identity || role;
+    // Before the session exists: its storage rows are its subject's alone, so rows an earlier release filed under a
+    // claim of this token are offered for, and moved when proven (docs/STORAGE.md, Rows filed under an earlier key).
+    const ownerRule = await offerEarlierKeys({ claims, displayName: username, ip });
     await login(
       role,
       username,
       undefined,
-      { subject: claims.sub, issuer: claims.iss },
+      { subject: claims.sub, issuer: claims.iss, ownerRule },
       claimRoles.length > 0 ? claimRoles : undefined,
     );
 
@@ -262,6 +277,6 @@ export async function GET(request: Request) {
     // configured but the server's auth secret isn't" with one type check.
     const errorCode = error instanceof AuthConfigError ? "oidc_config" : "oidc_failed";
     auditFailure(errorCode, ip);
-    return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=${errorCode}`);
+    return NextResponse.redirect(`${origin ?? getPublicOrigin(request)}${withBasePath("/login")}?error=${errorCode}`);
   }
 }

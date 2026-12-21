@@ -1,20 +1,15 @@
-import { deadlineSignal } from "@libredb/provider-sdk/calls";
+import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import type { ErrorKind } from "@libredb/provider-sdk/errors";
 import { type ObjectTree, objectTreeWithinCall } from "@/lib/api/object-tree";
-import { providerTreeTarget, type ReadOnlyStatementTarget, type TreeTarget } from "@/lib/api/session-target";
-import { hostCore } from "@/lib/provider-host/instance";
+import type { ReadOnlyStatementTarget, TreeTarget } from "@/lib/api/session-target";
 import { errorKind } from "@/lib/db/error-record";
 import { QueryCancelledError, type ReadAllowanceExceededError, type RefusedBeforeSendError } from "@/lib/db/errors";
 import { ENGINE_TOO_LARGE_TEXTS } from "@/lib/sql/read-only-refusals";
 import { type ReadQueryForms, readQueryFormsOf } from "@/lib/sql/read-query-forms";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { analyzeUnderGrammar } from "@/lib/db/utils/query-limiter";
-import type { ExecutionProfile } from "@/lib/db/factory";
-import type { DatabaseProvider } from "@/lib/db/types";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
-import type { ManagedConnection } from "@/lib/seed";
-import type { DatabaseType } from "@/lib/types";
-import type { McpToolCall } from "../context";
+import type { McpListedConnection, McpToolCall } from "../context";
 
 /**
  * The pure rules run_read_query follows (#246).
@@ -23,26 +18,25 @@ import type { McpToolCall } from "../context";
  * or Studio's row, byte, cut-value or serialised budget refusal is answered as too large, in this server's words; a
  * time budget refusal is the timeout; a statement refused before it was sent is the provider's refusal; and any other
  * failure is the engine's, whatever its message says. A `TimeoutError` before the deadline is the engine's too: its
- * class says some timeout fired, not that it was the call's (Cassandra's coordinator, a connection's own query
+ * class says some timeout fired, not that it was the call's (a cluster coordinator's own, a connection's own query
  * timeout), so its own text, not a sentence claiming timeout_ms was reached, says which. `MCP_FAILURE_OF_KIND` holds one answer for every
- * kind, so a kind added to `ERROR_KINDS` fails typecheck until it is given one. Which provider sites raise a budget
- * refusal as its class is held by tests/unit/db/operations/budget-refusal-census.test.ts. Any failure that settles
+ * kind, so a kind added to `ERROR_KINDS` fails typecheck until it is given one. A provider package raises a budget
+ * refusal as its own class, which its package's tests hold. Any failure that settles
  * once the deadline has passed is the deadline, answered as the deadline timer's own answer is, so which of the two
  * settles first never changes what the client reads.
  * The deadline race stops the wait for a statement, not the statement: no provider can cancel a read-only statement
  * yet (backlog D128).
  * An acquisition, and the open of a provider package's read-only metadata session or read-only statement session, waits
- * within the call too (`acquireWithinCall`, `metadataTargetWithinCall`, `statementTargetWithinCall`): the factory's
- * open is handed the call's wait, so the host's open releases the call at the same moment the race stops waiting
- * (docs/providers/CONTRACT.md, clause C-81).
+ * within the call too (`metadataTargetWithinCall`, `statementTargetWithinCall`): the factory's
+ * open is handed the call's wait, so the host's open releases the call at the same moment the race stops waiting.
  * The schema reads, inspect_schema's and the database choice's, are host core tree calls within the call too
- * (`mcpTargetTree`, clause C-82), each under the call's one deadline and the request's signal, and `treeReadWithinCall`
+ * (`mcpTargetTree`), each under the call's one deadline and the request's signal, and `treeReadWithinCall`
  * answers each read's end as a raced step's.
  *
  * The statements an engine takes and its own paging clause differ by engine, so every text that names either reads the
- * read query forms the engine's record carries (`EngineRecord.readQueryForms`, src/lib/sql/read-query-forms.ts), a
- * legacy engine's row of Studio's hand table and a provider package engine's composed from its declaration, rather
- * than one engine's words for all; the offset refusal reads the statement under the grammar the record holds.
+ * read query forms the engine's record carries (`EngineRecord.readQueryForms`, src/lib/sql/read-query-forms.ts),
+ * composed from its provider package's declaration, rather than one engine's words for all; the offset refusal reads
+ * the statement under the grammar the record holds.
  */
 
 /** The kinds of read-only budget refusal a provider raises. */
@@ -167,7 +161,7 @@ export function classifyReadQueryFailure(
  * @throws {UnknownProviderError} When `type` names no engine the server serves.
  * @throws {Error} Naming the engine, for a record that carries no read query forms (`readQueryFormsOf`).
  */
-function formsOf(type: DatabaseType): ReadQueryForms {
+function formsOf(type: string): ReadQueryForms {
   return readQueryFormsOf(servedEngineRecord(type));
 }
 
@@ -175,7 +169,7 @@ function formsOf(type: DatabaseType): ReadQueryForms {
  * Whether the statement Studio sends for a page of `type`'s SQL can be paged with an offset; where it cannot, no offset
  * is ever named or taken.
  */
-export function pagesWithOffset(type: DatabaseType): boolean {
+export function pagesWithOffset(type: string): boolean {
   return formsOf(type).pagesWithOffset;
 }
 
@@ -183,7 +177,7 @@ export function pagesWithOffset(type: DatabaseType): boolean {
  * The budget refusals in `type`'s words where they differ from the shared ones: an engine with no offset is never told
  * to page with one, and an engine with no `LIMIT` is told its own row limiting clause.
  */
-export function tooLargeTextsOf(type: DatabaseType): Partial<Record<"rows" | "bytes", string>> {
+export function tooLargeTextsOf(type: string): Partial<Record<"rows" | "bytes", string>> {
   const { rowLimit, paging } = formsOf(type);
   if (rowLimit !== undefined) {
     return {
@@ -197,11 +191,11 @@ export function tooLargeTextsOf(type: DatabaseType): Partial<Record<"rows" | "by
   };
 }
 
-export function inSqlPaging(type: DatabaseType): string {
+export function inSqlPaging(type: string): string {
   return `Page it in SQL: ${formsOf(type).paging}.`;
 }
 
-export function moreRowsThanPageableHint(type: DatabaseType): string {
+export function moreRowsThanPageableHint(type: string): string {
   return `More rows exist than this result holds, and this query cannot be paged with offset. ${inSqlPaging(type)}`;
 }
 
@@ -211,19 +205,12 @@ export const ROW_OVER_CAP_TEXT =
 const NOT_PAGEABLE_TEXT = "This statement's result cannot be paged. Call again without offset.";
 
 /**
- * Which of the three cases kept the statement from being paged, read under the grammar the engine's record holds
- * (`EngineRecord.statementGrammar`).
- *
- * @throws {Error} Naming the engine, a host defect, for a record that carries read query forms and no statement
- *   grammar, which composition never builds.
+ * Which of the three cases kept the statement from being paged, read under the grammar the engine's read query forms
+ * carry (`ReadQueryForms.grammar`).
  */
-export function offsetRefusalText(sql: string, type: DatabaseType): string {
-  const engine = servedEngineRecord(type);
-  const { rowLimit, paging, pagesWithOffset: offsetPages } = readQueryFormsOf(engine);
-  if (engine.statementGrammar === null) {
-    throw new Error(`run_read_query holds read query forms for ${engine.id}, whose record holds no statement grammar`);
-  }
-  const info = analyzeUnderGrammar(sql, engine.statementGrammar);
+export function offsetRefusalText(sql: string, type: string): string {
+  const { rowLimit, paging, pagesWithOffset: offsetPages, grammar } = readQueryFormsOf(servedEngineRecord(type));
+  const info = analyzeUnderGrammar(sql, grammar);
   if (info.type !== "SELECT") return NOT_PAGEABLE_TEXT;
   if (!offsetPages) {
     return `This engine's SQL has no OFFSET, so this query cannot be paged with offset. Page it in SQL: ${paging}.`;
@@ -242,15 +229,14 @@ export function nextPageHint(nextOffset: number): string {
   return `Call again with offset ${nextOffset} for the next page.`;
 }
 
-export function fenceRefusalText(code: string, type: DatabaseType): string {
+export function fenceRefusalText(code: string, type: string): string {
   return `The statement was refused before it reached the database (${code}). On this engine run_read_query runs one read-only statement: ${formsOf(type).statements}.`;
 }
 
 export function profileRefusalText(message: string, engines: string, tool: string): string {
-  // #1462: inspect_schema runs under the same role-checking profile on PostgreSQL, so
-  // it is not true that inspect_schema works on every engine; and an ExecutionProfileError
-  // message (postgres.ts's assertAgentRoleIsUnprivileged) already ends in a period, so
-  // appending unconditionally produced a double period. Strip any trailing ones first.
+  // #1462: inspect_schema runs under the same role-checking profile on an engine whose package checks the role, so
+  // it is not true that inspect_schema works on every engine; and a package's ExecutionProfileError message may
+  // already end in a period, so appending unconditionally produced a double period. Strip any trailing ones first.
   const sentence = message.replace(/\.+$/, "");
   return `${tool} cannot run on this connection: ${sentence}. It runs on ${engines}.`;
 }
@@ -288,8 +274,8 @@ export async function raceDeadline<T>(
 
 /**
  * An open of the call's connection, `open`, waited for within the call: it is handed a wait whose signal aborts when the
- * request's signal does or at `deadline` (`deadlineSignal`), so the host's open releases this call with that reason, and
- * it is raced against the same signal and deadline (`raceDeadline`), so the call's one deadline also bounds every step
+ * request's signal does or at `deadline` (`callDeadline`), released once the open settled, so the host's open releases
+ * this call with that reason, and it is raced against the same signal and deadline (`raceDeadline`), so the call's one deadline also bounds every step
  * of the open the wait does not reach, and nothing starts late. A failure that is the wait's own reason, by reference,
  * is that wait ending: `cancelled` when the request left, `timeout` otherwise, never a failure of the open.
  */
@@ -301,9 +287,14 @@ async function openWithinCall<T>(
   // The wait is built only once the step starts, so a step `raceDeadline` never starts arms no deadline timer.
   const handed: { wait?: OpenWait } = {};
   const raced = await raceDeadline(
-    () => {
-      handed.wait = { signal: deadlineSignal(deadline, tool.signal) };
-      return open(handed.wait);
+    async () => {
+      const wait = callDeadline(deadline, tool.signal);
+      handed.wait = { signal: wait.signal };
+      try {
+        return await open(handed.wait);
+      } finally {
+        wait.release();
+      }
     },
     tool.signal,
     deadline,
@@ -312,23 +303,13 @@ async function openWithinCall<T>(
   return tool.signal.aborted ? { kind: "cancelled" } : { kind: "timeout" };
 }
 
-/** The connection's acquisition under `profile`, waited for within the call (`openWithinCall`). */
-export function acquireWithinCall(
-  tool: McpToolCall,
-  listed: ManagedConnection,
-  profile: ExecutionProfile,
-  deadline: number,
-): Promise<Raced<DatabaseProvider>> {
-  return openWithinCall(tool, (wait) => tool.context.acquire(listed, profile, wait), deadline);
-}
-
 /**
  * The tree target of the connection's read-only metadata session, a provider package's record's, waited for within the
  * call (`openWithinCall`, `McpConnectionContext.metadataTarget`).
  */
 export function metadataTargetWithinCall(
   tool: McpToolCall,
-  listed: ManagedConnection,
+  listed: McpListedConnection,
   deadline: number,
 ): Promise<Raced<TreeTarget>> {
   return openWithinCall(tool, (wait) => tool.context.metadataTarget(listed, wait), deadline);
@@ -340,7 +321,7 @@ export function metadataTargetWithinCall(
  */
 export function statementTargetWithinCall(
   tool: McpToolCall,
-  listed: ManagedConnection,
+  listed: McpListedConnection,
   deadline: number,
 ): Promise<Raced<ReadOnlyStatementTarget>> {
   return openWithinCall(tool, (wait) => tool.context.statementTarget(listed, wait), deadline);
@@ -358,7 +339,7 @@ class McpCallDeadline extends Error {
 }
 
 /**
- * The object tree of `target`'s session within one MCP call (clause C-82): every read one host core tree call under the
+ * The object tree of `target`'s session within one MCP call: every read one host core tree call under the
  * call's one `deadline` and the request's `signal`, a read's failure after the call stopped waiting logged under
  * `/api/mcp`.
  *
@@ -372,19 +353,6 @@ export function mcpTargetTree(target: TreeTarget, signal: AbortSignal, deadline:
     timeRefusal: () => new McpCallDeadline(),
     route: "/api/mcp",
   });
-}
-
-/**
- * The object tree of `provider` within one MCP call (`mcpTargetTree`), on its bridged session (`providerTreeTarget`).
- *
- * @throws {HostCoreBootOrderError} Synchronously, before the host core is installed, before the provider's capabilities
- *   are read and before any read.
- */
-export function mcpObjectTree(provider: DatabaseProvider, signal: AbortSignal, deadline: number): ObjectTree {
-  // The boot order is read first, so a call before the host core's install is refused by name before the bridged
-  // session is built, which reads the provider's capabilities; the facade reads the installed core again for its reads.
-  hostCore();
-  return mcpTargetTree(providerTreeTarget(provider), signal, deadline);
 }
 
 /**

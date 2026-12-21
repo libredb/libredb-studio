@@ -1,15 +1,14 @@
 /**
  * ClickHouse's export and migration answers at its move into its provider package: Studio's real writers
  * (`buildResultExport`, `migrationDdlOf`, `generateMigrationSQL`) read through the engine the browser holds from a
- * catalog composed over the package's committed manifest, `packages/provider-clickhouse/libredb-provider.json`, admitted
+ * catalog composed over the package's committed manifest, `libredb-studio-plugins/providers/clickhouse/libredb-provider.json`, admitted
  * as boot admits a bundled package, its grants its own manifest's, against what the same writers answered through the
  * legacy bundled entry at a2b360bb6, the commit before the legacy provider was deleted
  * (`tests/fixtures/package-parity/clickhouse-legacy-writers.json`, whose `//` member says how each half was captured).
  *
  * A package test cannot hold this: a provider package's tests import no Studio module (tests/unit/package-imports.test.ts),
- * and the writers are Studio's. Every answer that differs is one of `ANSWER_CHANGES`, each naming its row of the parity
- * ledger (tests/unit/isolation-parity-ledger.json), and every listed change is met, so neither an unrecorded difference
- * nor a stale entry passes. The file goes with the package when ClickHouse leaves the repository.
+ * and the writers are Studio's. Every answer that differs is one of `ANSWER_CHANGES`, and every listed change is met, so
+ * neither an unrecorded difference nor a stale entry passes. The file goes with the package when ClickHouse leaves the repository.
  */
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -26,12 +25,13 @@ import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
 import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
+import { bundledPackage } from "../../../../scripts/bundled-set.mjs";
 import { admittedFor, VALIDATOR } from "../../../helpers/package-catalog";
 import { FROZEN_NOW, FULL_DIFF } from "../migration-ddl/fixtures";
 import { renderExportGolden } from "../sql-writing/export-fixtures";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
-const PACKAGE_DIRECTORY = path.join(ROOT, "packages", "provider-clickhouse");
+const BUNDLED = bundledPackage(ROOT, "provider-clickhouse");
 const LEGACY_FILE = path.join(ROOT, "tests", "fixtures", "package-parity", "clickhouse-legacy-writers.json");
 
 interface LegacyWriters {
@@ -56,7 +56,7 @@ interface LegacyWriters {
 
 const LEGACY = JSON.parse(readFileSync(LEGACY_FILE, "utf8")) as LegacyWriters;
 
-/** One answer the move changed: the legacy text, the text now, and the parity ledger row recording it. */
+/** One answer the move changed: the legacy text, the text now, and the id it was recorded under at the move. */
 interface AnswerChange {
   readonly row: string;
   readonly legacy: string;
@@ -135,16 +135,14 @@ const ANSWER_CHANGES: readonly AnswerChange[] = [
 
 /** The engine the browser holds for ClickHouse from a catalog composed over the package's committed manifest. */
 function servedClickHouse(): ClientEngine {
-  const verdict = VALIDATOR.validate(
-    JSON.parse(readFileSync(path.join(PACKAGE_DIRECTORY, "libredb-provider.json"), "utf8")),
-  );
+  const verdict = VALIDATOR.validate(JSON.parse(readFileSync(BUNDLED.manifestFile, "utf8")));
   if (!verdict.admitted) throw new Error(`the ClickHouse manifest is refused: ${JSON.stringify(verdict.refusals)}`);
   const manifest: ProviderManifest = verdict.manifest;
-  const { name, version } = JSON.parse(readFileSync(path.join(PACKAGE_DIRECTORY, "package.json"), "utf8")) as {
-    name: string;
-    version: string;
-  };
-  const pkg = admittedFor(name, manifest, { version, bundled: true, directory: PACKAGE_DIRECTORY });
+  const pkg = admittedFor(BUNDLED.name, manifest, {
+    version: BUNDLED.version,
+    bundled: true,
+    directory: BUNDLED.directory,
+  });
   const server = composeServerCatalog(
     [pkg],
     [],
@@ -246,18 +244,11 @@ describe("ClickHouse's writers over its package's manifest", () => {
     expect(unrecorded(csvPairs())).toEqual([]);
   });
 
-  test("every recorded answer change is met by an input above, and names a row of the parity ledger", () => {
+  test("every recorded answer change is met by an input above", () => {
     const pairs = [...exportPairs(), ...cellPairs(), ...columnPairs(), ...csvPairs()];
     const unmet = ANSWER_CHANGES.filter(
       (change) => !pairs.some(([legacy, now]) => legacy === change.legacy && now === change.now),
     );
     expect(unmet).toEqual([]);
-    const ledger = JSON.parse(
-      readFileSync(path.join(ROOT, "tests", "unit", "isolation-parity-ledger.json"), "utf8"),
-    ) as {
-      answerChanges: { id: string }[];
-    };
-    const ids = new Set(ledger.answerChanges.map(({ id }) => id));
-    expect([...new Set(ANSWER_CHANGES.map(({ row }) => row))].filter((row) => !ids.has(row))).toEqual([]);
   });
 });

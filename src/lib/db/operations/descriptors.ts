@@ -4,9 +4,9 @@
  *
  * Every operation is a read: the bounded read, plan inspection, plan execution and
  * table profiling on SQL; the curated operational reading and the provider's schema
- * read, which name no statement at all; the kubectl read and the two curated
- * cluster readings on Kubernetes; and the command read, the scoped catalog, the
- * estimating plan and the composed profile on MongoDB. The set was pinned at THREE
+ * read, which name no statement at all; the command-line read and the two curated
+ * cluster readings on a cluster API; and the statement read of each other language.
+ * The set was pinned at THREE
  * by epic #325 and reopened by #330 T3, which is why the profile carries that
  * reversal in its own comment rather than arriving as though the number had never
  * been a decision, and every operation added since carries its own reason the same
@@ -14,47 +14,39 @@
  * what it was.
  *
  * Plan inspection and plan execution are DISTINCT descriptors whose
- * ids are derived from the explain seam's modes (`ExplainMode`,
- * src/lib/explain) — renaming a mode breaks these ids at compile time — and
+ * ids are derived from the plan modes of the SDK's plan entry (`PlanMode`,
+ * `@libredb/provider-sdk/plan`): renaming a mode breaks these ids at compile time, and
  * the executing variant is default-denied because EXPLAIN ANALYZE runs the
  * statement (epic #325 product decision).
  */
 
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { ComposedStatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
-import type { ExplainMode } from "@/lib/explain";
-import { readMongoCommand } from "@/lib/db/providers/document/mongodb/envelope";
+import type { PlanMode } from "@libredb/provider-sdk/plan";
 import { OperationRegistry } from "./registry";
-import { cypherAgentReadInput } from "./cypher-admission";
 import { declaredLanguageReadDescriptor } from "./declared-language-read";
+import { declaredReadingDescriptor } from "./declared-reading";
 import { servedLanguageAdmission, servedLanguageData } from "./served-language-data";
-import { influxqlAgentReadInput } from "./influxql-admission";
-import { kubectlAgentReadInput } from "./kubectl-admission";
-import { libredbkvAgentReadInput } from "./libredbkv-admission";
-import { mongoAgentReadInput } from "./mongo-admission";
-import { rediscliAgentReadInput } from "./rediscli-admission";
-import { etcdctlAgentReadInput } from "./etcdctl-admission";
-import { s3apiAgentReadInput } from "./s3api-admission";
-import { fsqueryAgentReadInput } from "./fsquery-admission";
-import { promqlAgentReadInput } from "./promql-admission";
 import { agentPlanExecutionSqlInput, agentQueryReadSqlInput, agentReadSqlInput } from "./statement-guard";
 import type { RegistrableOperationDescriptor } from "./types";
 
-type ExplainOperationId = `sql.explain.${ExplainMode}`;
+type ExplainOperationId = `sql.explain.${PlanMode}`;
 const PLAN_INSPECTION_ID: ExplainOperationId = "sql.explain.estimate";
 const PLAN_EXECUTION_ID: ExplainOperationId = "sql.explain.analyze";
 
 /**
  * Verification markers cite the boundary pinned by issue #328 / epic #325 and
  * implemented by this milestone's execution profiles: the database engine, not
- * a parser, rejects anything but a bounded read through the agent path.
+ * a parser, rejects anything but a bounded read through the agent path. The
+ * sentence names no engine: each engine's package states its own controls, and
+ * what was measured on them, in its execution profile's docblock.
  */
 const BOUNDED_READ_BOUNDARY =
-  "PostgreSQL: single statement inside BEGIN READ ONLY with transaction-local timeout, rolled back and released, " +
-  "as a least-privilege role verified at open — the transaction alone does not stop server-side file access or " +
-  "program execution (COPY TO PROGRAM), only the role does; " +
-  "SQLite: separate read-only open governing the target file (no file creation), plus PRAGMA query_only " +
-  "re-asserted and verified before every statement to refuse writes to other files (VACUUM INTO)";
+  "The database engine, not a parser, enforces the bounded read through its execution profile: one statement " +
+  "under the engine's own read-only control, a read-only transaction with a transaction-local timeout, rolled back " +
+  "and released, or a read-only open of the target that creates no file; where that control does not stop " +
+  "server-side file access or program execution, a least-privilege credential verified at open does; where it " +
+  "governs only the target, a control re-asserted and verified before every statement refuses writes to other files";
 
 export const sqlQueryReadDescriptor: RegistrableOperationDescriptor = {
   id: "sql.query.read",
@@ -79,21 +71,21 @@ export const sqlQueryReadDescriptor: RegistrableOperationDescriptor = {
  *
  * It requires NO provider capability, and that is a correction rather than a
  * relaxation. `supportsExplain` is the EDITOR's capability: it is what decides
- * whether the Explain button and tab are rendered and which strategy module in
- * `src/lib/explain` reads the result. The agent's plan path does not go through
- * any of that. `composed-sql.ts` says so in its own header: the editor's PostgreSQL
- * strategy is deliberately not reused here, because it is chosen by a capability the
+ * whether the Explain button and tab are rendered, and the engine's declared plan
+ * (src/lib/plan/server-plan.ts) builds and draws it. The agent's plan path does not go through
+ * any of that. `composed-sql.ts` says so in its own header: the editor's plan
+ * statement is deliberately not reused here, because it is selected by the explain format the
  * editor's provider measures and can emit the EXECUTING form. The agent composes its
  * own estimating form per dialect, and
  * `composeEstimatingExplain` REFUSES a dialect it has not verified
  * (`UNSUPPORTED_DIALECT`) before this descriptor is ever resolved, so the real gate
  * was never this line.
  *
- * Keeping it here denied the one engine where the two facts differ: SQL Server has a
+ * Keeping it here denied the one engine where the two facts differ: that engine has a
  * verified estimating plan for the agent (`SET SHOWPLAN_ALL`, which the read-only
  * profile already compiles for every statement it admits) and no editor Explain, so
  * `supportsExplain` is honestly false while `inspect_plan` is honestly available.
- * Measured before the change: a `query-optimization` run on SQL Server had
+ * Measured before the change: a `query-optimization` run on that engine had
  * `inspect_plan` denied `CAPABILITY_UNSUPPORTED` and finished `unanswered` with
  * `no-plan-evidence`: the workflow could not complete on that engine at all.
  *
@@ -286,8 +278,8 @@ export const dbOperationsReadDescriptor: RegistrableOperationDescriptor = {
  *
  * The honest edge, stated rather than glossed, as `db.operations.read` states its
  * own: on the document engines the FIELD NAMES in the resulting inventory are
- * inferred from a sample of the user's own documents (MongoDB samples 100 per
- * collection; Couchbase's `INFER` does the same server-side). No value is kept — but
+ * inferred from a sample of the user's own documents (one engine's package samples 100 per
+ * collection; another's server does the same itself). No value is kept - but
  * the existence of a field is DERIVED FROM DATA, which is a different claim from
  * "read out of a catalog", and this is the only agent reading of which that is true.
  * An operator who does not want it can deny this one operation id in the audit stream
@@ -316,543 +308,6 @@ export const dbSchemaReadDescriptor: RegistrableOperationDescriptor = {
   inputSchema: z.strictObject({}),
 };
 
-const KUBECTL_READ_BOUNDARY =
-  "Kubernetes: Studio's request allowlist (request-policy.ts) admits GET on discovery, on collections and objects " +
-  "whose verbs discovery lists and on pod logs, and POST to the three self reviews, checked on the final method and " +
-  "path before any socket; aggregated groups are read with GET semantics; the identity's RBAC decides what is " +
-  "visible. The kubectl reader is not this boundary: it refuses writes, exec and tunnels so a model reads why.";
-
-/**
- * One kubectl read the model wrote, on a `kubernetes` connection.
- *
- * R1 on a boundary the ENGINE does not provide: Kubernetes has no read-only transaction, so what bounds the read is
- * Studio's request allowlist on the final request and the identity's RBAC. The R1 contract admits that shape where
- * the engine has none (see `RiskVerification.boundary`). Its own id, and not a widened `sql.query.read`, so the SQL
- * contract and its audit action stay exactly what they were.
- */
-export const kubectlQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "kubectl.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: kubectlAgentReadInput,
-  verification: {
-    reviewedBy: "Kubernetes agent execution design review",
-    boundary: KUBECTL_READ_BOUNDARY,
-    verifiedOn: "2026-10-14",
-  },
-};
-
-const MONGO_READ_BOUNDARY =
-  "MongoDB: the profiled connection opens only after the server identifies itself as the measured engine " +
-  "(buildInfo, fail-closed past FerretDB and the other wire relatives), after the session's own privileges read as " +
-  "reads on the connection's database alone against a fail-closed action allowlist, and after the server refuses a " +
-  "delete that matches nothing, which changes nothing either way; a server that accepts it enforces no authorization " +
-  "and is refused. The command reader (envelope.ts) admits the five reads of the editor's command envelope with read " +
-  "pipeline stages only and refuses server-side JavaScript; a command naming a database other than the connection's " +
-  "is refused; every command carries maxTimeMS, and Studio kills the session when the server overruns it; find and " +
-  "aggregate are capped one document past the row budget server-side; a cursor's documents are counted in BSON " +
-  "bytes before they are decoded, while a distinct's one reply, which the server holds to 16 MiB, is decoded whole " +
-  "before its values are counted; and a result past either budget is refused, never truncated.";
-
-/**
- * One MongoDB command the model wrote, on a `mongodb` connection (issue #1614).
- *
- * R1 on a boundary the ENGINE provides in the direction that matters: MongoDB has no read-only transaction, so the
- * boundary is the principal's own inability to write, proven at the profiled connection's open by its privileges,
- * read against a read-only allowlist, and by the server's refusal of a probe - which is why an auth-off server, where
- * role restrictions are not enforced at all (measured 2026-09-27), is refused outright rather than served. Its own
- * id, and not a widened `sql.query.read`, so the SQL contract and its audit action stay exactly what they were.
- */
-export const mongoQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "mongo.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: mongoAgentReadInput,
-  verification: {
-    reviewedBy: "MongoDB agent execution design review",
-    boundary: MONGO_READ_BOUNDARY,
-    verifiedOn: "2026-10-17",
-  },
-};
-
-const LIBREDBKV_READ_BOUNDARY =
-  "LibreDB: each statement opens the store file on a handle of its own through Studio's read-only file adapter " +
-  "(libredb-read-only-file.ts), closed after it: the descriptor is opened for reading only and a missing file is " +
-  "refused rather than created, the one call the engine writes through (the write-ahead log's append) refuses before " +
-  "any write, and truncate and fsync change nothing, so no call on the handle can change the file; it takes no writer " +
-  "lock, so it opens beside the editor's writer and reads what that writer has committed. The command reader admits " +
-  "get, prefix and range on one line and refuses put and delete by name before the file is opened; a result past the " +
-  "row or byte budget is refused, never truncated.";
-
-/**
- * One LibreDB read command the model wrote, on a `libredb` connection.
- *
- * R1 on a boundary the engine's own file seam provides: LibreDB has no read-only mode of its own and no principal, so
- * what bounds the read is the handle, opened through a filesystem that cannot write. Its own id, and not a widened
- * `sql.query.read`, so the SQL contract and its audit action stay exactly what they were.
- */
-const libredbkvQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "libredbkv.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: libredbkvAgentReadInput,
-  verification: {
-    reviewedBy: "LibreDB agent execution design review",
-    boundary: LIBREDBKV_READ_BOUNDARY,
-    verifiedOn: "2026-10-30",
-  },
-};
-
-const INFLUXQL_READ_BOUNDARY =
-  "InfluxDB (InfluxQL, 1.x and 2.x): before the open and before every statement, on the requests of that statement's " +
-  "call, the server proves the connection's principal reads only (influxql-agent-read.ts): a 1.x user must be refused " +
-  "SHOW USERS as needing the admin privilege, a 2.x token must list no system bucket, and every database the principal " +
-  "lists must refuse a no-op DELETE, so an admin, a server with authentication off and a principal that can write any " +
-  "database it lists, where SELECT ... INTO would land, are refused, and InfluxDB 3 is refused on this path. The " +
-  "statement reader admits one SELECT, SHOW of the catalog or EXPLAIN of a SELECT with no comment and no carriage " +
-  "return, refusing INTO, every write and SHOW QUERIES before anything is sent; the statement is sent with the " +
-  "connection's database and nothing else the caller chose, and a result past the row or byte budget is refused, never " +
-  "truncated.";
-
-/**
- * One InfluxQL read statement the model wrote, on an `influxdb` connection.
- *
- * R1 on a boundary the server's own authorization provides: the v1 `/query` route runs any statement the principal may
- * run, so what bounds the read is a principal the server proves cannot write. Its own id, and not a widened
- * `sql.query.read`, so the SQL contract and its audit action stay exactly what they were.
- */
-const influxqlQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "influxql.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: influxqlAgentReadInput,
-  verification: {
-    reviewedBy: "InfluxDB agent execution design review",
-    boundary: INFLUXQL_READ_BOUNDARY,
-    verifiedOn: "2026-10-30",
-  },
-};
-
-const CYPHER_READ_BOUNDARY =
-  "Neo4j Enterprise Edition: before the open and before every statement, under that statement's deadline, the server " +
-  "proves the connection's user reads only (agent-boundary.ts): Enterprise Edition at a version whose built-in " +
-  "procedures and functions are pinned, every granted privilege of every role a read, no LOAD that a DENY LOAD ON ALL " +
-  "DATA does not override, and no executable procedure or function outside the built-ins, so an administrator, a user " +
-  "that writes or loads, a server with an extension the user can run and Community Edition are refused. The statement " +
-  "reader admits one statement under the editor's read policy with no comment and no carriage return, refusing every " +
-  "write, LOAD CSV, USE and any other procedure before anything is sent; the server's EXPLAIN classification runs before " +
-  "it, it runs in a READ session on the connection's database, and a result past the row or byte budget is refused, " +
-  "never truncated.";
-
-/**
- * One Cypher read statement the model wrote, on a `neo4j` connection.
- *
- * R1 on a boundary the server's own authorization provides: a READ session still runs LOAD CSV and any procedure an
- * extension adds, so what bounds the read is a user the server proves cannot write, load or run an extension. Its own
- * id, and not a widened `sql.query.read`, so the SQL contract and its audit action stay exactly what they were.
- */
-const cypherQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "cypher.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: cypherAgentReadInput,
-  verification: {
-    reviewedBy: "Neo4j agent execution design review",
-    boundary: CYPHER_READ_BOUNDARY,
-    verifiedOn: "2026-10-30",
-  },
-};
-
-const ETCDCTL_READ_BOUNDARY =
-  "etcd: the provider's closed table of metadata reads (agent-statement.ts), read with the editor's own etcdctl " +
-  "parser and mapped to one fixed request each: endpoint status, member list, alarm list, auth status, lease list, " +
-  "lease timetolive without its keys, the count of every key, and one key's metadata, with no revision, range end, " +
-  "limit or consistency of the request's own. Before the open and before every command the server proves the user " +
-  "reads only (agent-read-only-proof.ts): authentication must be on, the user must not be root or hold the root role, " +
-  "and every permission of every role, read from the server with UserGet and RoleGet, must be READ, so a user that " +
-  "writes even one key range is refused; a call the roles do not govern, such as a lease grant, is stopped by the " +
-  "table, which sends none. Key names and stored values are withheld: nothing lists keys, reads a value or watches, " +
-  "every answer is projected to names, counts and sizes (agent-metadata-read.ts), an etcd failure is worded by its " +
-  "category alone, and a result past the row or byte budget is refused, never truncated.";
-
-/**
- * One etcd metadata read the model wrote, on an `etcd` connection.
- *
- * R1 on a structural boundary: the table can name no write and no read of a key name or value, and the server proves
- * the user read-only before every command. Its own id, and not a widened `sql.query.read`, so the SQL contract and its
- * audit action stay exactly what they were.
- */
-const etcdctlQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "etcdctl.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: etcdctlAgentReadInput,
-  verification: {
-    reviewedBy: "etcd agent execution design review",
-    boundary: ETCDCTL_READ_BOUNDARY,
-    verifiedOn: "2026-10-30",
-  },
-};
-
-const S3API_READ_BOUNDARY =
-  "S3: the provider's structural closed table, read with the console's own parser: one read of a closed table of six " +
-  "metadata reads (the bucket listing, one bucket's head, location and versioning, one whole bucket's object count " +
-  "and total size, and one object's head for the exact key the command names), sent through an agent client that " +
-  "holds those six reads alone over a byte transport that sends GET and HEAD only, so no object GET, ranged read, " +
-  "listing by prefix or delimiter, version listing, tagging, policy or ACL read, write, delete or presigned URL can be " +
-  "sent, and neither HEAD is followed by a GET. " +
-  "Object keys, bodies, user metadata, tags, ETags, version ids, owners, ACLs, policies and the endpoint are withheld: " +
-  "every answer is projected to names, counts and flags (agent-metadata-read.ts), a bucket is counted whole and never " +
-  "by prefix, a listing or count past the row budget is refused, and a result past the byte budget is refused, never " +
-  "truncated.";
-
-/**
- * One S3 metadata read the model wrote, on an `s3` connection.
- *
- * R1 on a structural boundary: the agent's client holds six GET and HEAD reads alone. Its own id, and not a widened
- * `sql.query.read`, so the SQL contract and its audit action stay exactly what they were.
- */
-const s3apiQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "s3api.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: s3apiAgentReadInput,
-  verification: {
-    reviewedBy: "S3 agent execution design review",
-    boundary: S3API_READ_BOUNDARY,
-    verifiedOn: "2026-10-31",
-  },
-};
-
-const PROMQL_READ_BOUNDARY =
-  "Prometheus: the provider's structural closed table: one PromQL expression, read before it is sent by a lexer that " +
-  "mirrors the top level of the v3.13.3 lexer, and sent through the console's own request builder as the one form a " +
-  "read takes, POST /api/v1/query with the expression, a timeout set from the time budget and a limit one series past " +
-  "the row budget, and no other parameter; every other request the transport builds is a GET of a path in its closed " +
-  "table of read endpoints, so no admin (delete_series, clean_tombstones, snapshot), remote-write, OTLP, lifecycle " +
-  "(/-/reload, /-/quit) or VictoriaMetrics import or admin endpoint can be reached, and PromQL has no construct that " +
-  "writes. On an agent-mode handle the server's flags are withheld and every URL a target, a rule or an alert carries " +
-  "is kept to its scheme, host, port and path. A result past the row budget (a vector's series, a matrix's samples) " +
-  "or the byte budget is refused, never truncated.";
-
-/**
- * One PromQL read the model wrote, on a `prometheus` connection.
- *
- * R1 on a structural boundary: the transport builds requests only to its own read paths, and the one POST is the
- * instant query. Its own id, and not a widened `sql.query.read`, so the SQL contract and its audit action stay exactly
- * what they were.
- */
-const promqlQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "promql.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: promqlAgentReadInput,
-  verification: {
-    reviewedBy: "Prometheus agent execution design review",
-    boundary: PROMQL_READ_BOUNDARY,
-    verifiedOn: "2026-10-31",
-  },
-};
-
-const FSQUERY_READ_BOUNDARY =
-  "Firestore: the provider's structural closed table, read with the console's own parser: one read of a closed table " +
-  "of four metadata reads (the root collection ids, the subcollection ids of one document the statement names in full, " +
-  "one whole collection's or collection group's document count with nothing narrowing it, and one named document's " +
-  "existence and create and update times), sent through an agent client that holds three kinds of request alone " +
-  "(listCollectionIds, a count-only runAggregationQuery with upTo, and a batchGet whose mask names no field) over the " +
-  "closed request table, so no query of documents, document listing, field read, value aggregation, nearest-neighbour " +
-  "search, explain, transaction or write can be sent. " +
-  "Document ids and paths, field names and field values are withheld: every answer is projected to collection ids, " +
-  "counts, flags and times (agent-metadata-read.ts), a collection is counted whole and never through a filter, order, " +
-  "cursor, offset, limit or projection, a listing or count past the row budget is refused, a result past the byte " +
-  "budget is refused, never truncated, and every billed request is charged to the run's read allowance before it is " +
-  "sent.";
-
-/**
- * One Firestore metadata read the model wrote, on a `firestore` connection.
- *
- * R1 on a structural boundary: the agent's client holds three kinds of metadata request alone. Its own id, and not a
- * widened `sql.query.read`, so the SQL contract and its audit action stay exactly what they were.
- */
-const fsqueryQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "fsquery.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: fsqueryAgentReadInput,
-  verification: {
-    reviewedBy: "Firestore agent execution design review",
-    boundary: FSQUERY_READ_BOUNDARY,
-    verifiedOn: "2026-10-31",
-  },
-};
-
-const REDISCLI_READ_BOUNDARY =
-  "Redis: the provider's closed table of metadata reads, each flagged readonly by the server's own COMMAND INFO and " +
-  "none flagged write, admin, pubsub, may_replicate or script_runner, in no write, admin, dangerous, scripting or " +
-  "pubsub category, and with only read-only key specs (redis-agent-statement.ts): DBSIZE, and for one key the command " +
-  "names TYPE, EXISTS, TTL, PTTL, STRLEN, LLEN, HLEN, SCARD, ZCARD, XLEN, OBJECT ENCODING and MEMORY USAGE, read " +
-  "from one line into the exact argv sent. Every command runs on a connection of its own in the connection's " +
-  "database, closed after it, and before it, on that connection, the server proves the ACL user reads only " +
-  "(redis-read-only-proof.ts): HELLO must answer the measured Redis or Valkey shape in standalone mode, and the " +
-  "user must be refused write, admin, dangerous, scripting and pubsub probes that change nothing even when " +
-  "admitted, each as a command it does not hold, so a connection naming no user, the default user and a user " +
-  "holding any probed command, even on its own key pattern only, are refused; a write the probes leave out is " +
-  "stopped by the table, which sends none. Key names and stored values " +
-  "are withheld: nothing lists keys or reads a value, field or member, every answer is projected to counts, types and " +
-  "sizes (redis-metadata-read.ts), a server error is worded by its code alone, and a result past the row or byte " +
-  "budget is refused, never truncated.";
-
-/**
- * One Redis metadata read the model wrote, on a `redis` connection.
- *
- * R1 on a structural boundary: the table can name no write and no read of a key name or value, and the server proves
- * the ACL user read-only before every command. Its own id, and not a widened `sql.query.read`, so the SQL contract and
- * its audit action stay exactly what they were.
- */
-const rediscliQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "rediscli.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: rediscliAgentReadInput,
-  verification: {
-    reviewedBy: "Redis agent execution design review",
-    boundary: REDISCLI_READ_BOUNDARY,
-    verifiedOn: "2026-10-30",
-  },
-};
-
-/** The selector of a scoped MongoDB catalog read: a kind, a database and a collection, any of them narrowed. */
-const mongoCatalogSelectorInput = z.strictObject({
-  kind: z.enum(["columns", "indexes"]).default("columns"),
-  schema: z.string().min(1).optional(),
-  table: z.string().min(1).optional(),
-});
-
-/**
- * A scoped MongoDB catalog read, on a `mongodb` connection: the provider's own catalog, narrowed by the selector the
- * model supplied.
- *
- * R0 `metadata-read`: the shape of the call bounds it. The selector reaches the provider's catalog read for the agent
- * (`readCatalogReadOnly`) - a collection listing, or one collection's fields and indexes - and no value out of any
- * document is returned, which is the same claim `db.schema.read` makes for the unscoped walk. Its own id so an
- * operator can deny the scoped catalog read without denying either the unscoped walk or the model's command reads.
- * No `RiskVerification`, like `db.schema.read`: R0 has no boundary to name beyond the shape of the call itself.
- */
-export const mongoSchemaReadDescriptor: RegistrableOperationDescriptor = {
-  id: "mongo.schema.read",
-  riskClass: 0,
-  accessLevel: "metadata-read",
-  requiredCapabilities: [],
-  resourceCost: "moderate",
-  supportsDryRun: false,
-  requiresApproval: false,
-  inputSchema: mongoCatalogSelectorInput,
-};
-
-const MONGO_PLAN_BOUNDARY =
-  "MongoDB: the estimating plan runs under the same profiled connection, reader and bound database as " +
-  "mongo.query.read, built by the same builder: the command wrapped in explain at queryPlanner verbosity, which " +
-  "answers with the plan and none of the command's documents; with several candidate plans the server runs each for " +
-  "a bounded trial, under the same maxTimeMS and kill.";
-
-/**
- * The estimating plan of one MongoDB command: `explain` at `queryPlanner` verbosity, which answers with the plan and
- * none of the command's documents.
- *
- * R1 `data-read`, where the SQL estimate is R0: with several candidate plans the server runs each for a bounded trial,
- * so the documents are read even though none is returned, and the command text is model-written and reaches the
- * engine. Not a statement read (`modelStatement` unset), because the command is planned rather than run: a plan is
- * evidence a run may cite, never an answer it may present. Its own id rather than a widened `sql.explain.estimate`,
- * so the SQL contract and its audit action stay exactly what they were, and so the plan-reading surfaces can name the
- * estimating-plan operations of BOTH languages without a dialect comparison.
- */
-export const mongoPlanEstimateDescriptor: RegistrableOperationDescriptor = {
-  id: "mongo.plan.estimate",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "moderate",
-  supportsDryRun: false,
-  requiresApproval: false,
-  inputSchema: mongoAgentReadInput,
-  verification: {
-    reviewedBy: "MongoDB agent execution design review",
-    boundary: MONGO_PLAN_BOUNDARY,
-    verifiedOn: "2026-10-17",
-  },
-};
-
-/**
- * The longest command Studio composes for a run, the collection profile's (`agent/languages/mongo/tools.ts`): room
- * for a batch of `MAX_PROFILE_COLUMNS` fields with long nested paths, since a field name has no length bound of its
- * own.
- */
-const MONGO_COMPOSED_MAX_STATEMENT_CHARS = 65_536;
-
-/**
- * The input of a command the SERVER composes: one command, read by the reader every command meets
- * (`readMongoCommand`), up to `MONGO_COMPOSED_MAX_STATEMENT_CHARS`.
- *
- * Its own input because the 4,096 characters of `mongoAgentReadInput` bound text a MODEL writes, and a composition is
- * not that: a profile of sixteen fields with long nested paths runs past it, and held to it the profile would be
- * refused by its own descriptor. The SQL profile meets no such cap: its input is the bounded read's, which has none.
- */
-const mongoComposedReadInput = z
-  .strictObject({ command: z.string().min(1).max(MONGO_COMPOSED_MAX_STATEMENT_CHARS) })
-  .superRefine((value, context) => {
-    const read = readMongoCommand(value.command);
-    if (!read.ok) context.addIssue({ code: "custom", path: ["command"], message: read.message });
-  });
-
-const MONGO_PROFILE_BOUNDARY =
-  "MongoDB: the profile's aggregation is composed by the SERVER from the run's own captured inventory - the model " +
-  "supplies only the collection, the depth and where in its fields to start - and it runs under the same profiled " +
-  "connection, reader, bound database, deadline and budgets as mongo.query.read. Only counts come back: no value is " +
-  "read out of any field, which is what makes pointing a profile at a collection of personal data acceptable at all.";
-
-/**
- * One MongoDB collection profile, composed as an aggregation and run under the profile's bounds.
- *
- * R1 `data-read` on the same boundary the model's own command reads take. The composition is server-authored from the
- * captured inventory (`agent/languages/mongo/tools.ts`), so what the pipeline validates and the engine runs is the
- * COMPOSED COMMAND - read by the same reader every model command meets, under a length bound of its own
- * (`mongoComposedReadInput`) - and never a word the model wrote: the selector it named was resolved against the run's
- * own inventory before this descriptor saw anything. Not a statement read (`modelStatement` unset), for the reason
- * `sql.table.profile` is not one: its statement is the server's. Its own id for the reason that one has its own: the
- * counts are the one reading an operator may want to deny without denying the reads the model itself writes.
- */
-export const mongoTableProfileDescriptor: RegistrableOperationDescriptor = {
-  id: "mongo.table.profile",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  inputSchema: mongoComposedReadInput,
-  verification: {
-    reviewedBy: "MongoDB agent execution design review",
-    boundary: MONGO_PROFILE_BOUNDARY,
-    verifiedOn: "2026-10-17",
-  },
-};
-
-/** One namespace (a DNS-1123 label, as the API server names one) and an optional label selector over its pods. */
-export const clusterUsageReadInput = z.strictObject({
-  namespace: z.string().regex(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/),
-  selector: z
-    .string()
-    .min(1)
-    .max(1024)
-    .refine((text) => text.trim() !== "", "a label selector may not be blank")
-    .optional(),
-});
-
-/**
- * Container usage against requests and limits in one namespace, on a `kubernetes` connection: a curated reading the
- * agent takes instead of composing `kubectl top` and `kubectl get pods`.
- *
- * R1 `data-read`, not metadata: the selector is model-written and reaches the API server, and the answer is the
- * cluster's own usage data, so it sits under the same boundary as `kubectl.query.read`. `heavy` on the
- * `db.schema.read` precedent: one charge buys a reading of several lists (PodMetrics, pods, ReplicaSets, Jobs). It has
- * its own ceiling of 500 rows, and a reading past it is refused rather than truncated.
- */
-export const clusterUsageReadDescriptor: RegistrableOperationDescriptor = {
-  id: "cluster.usage.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  inputSchema: clusterUsageReadInput,
-  verification: {
-    reviewedBy: "Kubernetes agent execution design review",
-    boundary: KUBECTL_READ_BOUNDARY,
-    verifiedOn: "2026-10-14",
-  },
-};
-
-/** One namespace (a DNS-1123 label, as the API server names one) and nothing to narrow it: a profile is all of it. */
-export const clusterWorkloadsReadInput = z.strictObject({
-  namespace: z.string().regex(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/),
-});
-
-/**
- * The workload profile of one namespace, on a `kubernetes` connection: a curated reading the agent's cluster health
- * workflow takes instead of composing `kubectl get` over each controller kind, the pods and the Warning events.
- *
- * R1 `data-read` under the same boundary as `kubectl.query.read`, for the reason `cluster.usage.read` is: the
- * namespace is model-written and reaches the API server, and the answer is the cluster's own state. `heavy` because
- * one charge buys eight lists. Its own ceiling of 500 workloads, and a reading past it is refused rather than
- * truncated.
- */
-export const clusterWorkloadsReadDescriptor: RegistrableOperationDescriptor = {
-  id: "cluster.workloads.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  inputSchema: clusterWorkloadsReadInput,
-  verification: {
-    reviewedBy: "Kubernetes agent execution design review",
-    boundary: KUBECTL_READ_BOUNDARY,
-    verifiedOn: "2026-10-14",
-  },
-};
-
 /** The descriptors of the operations Studio's own modules define. */
 const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.freeze([
   sqlQueryReadDescriptor,
@@ -861,33 +316,20 @@ const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.fre
   sqlTableProfileDescriptor,
   dbOperationsReadDescriptor,
   dbSchemaReadDescriptor,
-  kubectlQueryReadDescriptor,
-  clusterUsageReadDescriptor,
-  clusterWorkloadsReadDescriptor,
-  mongoQueryReadDescriptor,
-  mongoSchemaReadDescriptor,
-  mongoPlanEstimateDescriptor,
-  mongoTableProfileDescriptor,
-  libredbkvQueryReadDescriptor,
-  influxqlQueryReadDescriptor,
-  cypherQueryReadDescriptor,
-  rediscliQueryReadDescriptor,
-  etcdctlQueryReadDescriptor,
-  s3apiQueryReadDescriptor,
-  fsqueryQueryReadDescriptor,
-  promqlQueryReadDescriptor,
 ]);
 
 /** Each composition of `canonicalDescriptors`, by the served language data it was composed from. */
 const SERVED_DESCRIPTORS = new WeakMap<
-  readonly NonNullable<StatementLanguageData>[],
+  readonly ComposedStatementLanguageData[],
   readonly RegistrableOperationDescriptor[]
 >();
 
 /**
  * The canonical descriptors of the installed catalog: the module descriptors, then the read of each language the
  * installed catalog grants a served engine as data and states an agent part for (`servedLanguageData`), one generic
- * descriptor per language in catalog order; composed once per installed catalog.
+ * descriptor per language in catalog order, each followed by one generic descriptor per curated reading the language
+ * states, in its order (`declaredReadingDescriptor` in ./declared-reading), all of a language's read by its one
+ * admission; composed once per installed catalog.
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
@@ -899,11 +341,16 @@ function canonicalDescriptors(): readonly RegistrableOperationDescriptor[] {
   if (descriptors === undefined) {
     descriptors = Object.freeze([
       ...MODULE_DESCRIPTORS,
-      ...data.flatMap((language) =>
-        language.agent === null
-          ? []
-          : [declaredLanguageReadDescriptor(language, servedLanguageAdmission(language.name))],
-      ),
+      ...data.flatMap((language) => {
+        if (language.agent === null) return [];
+        const admission = servedLanguageAdmission(language.name);
+        return [
+          declaredLanguageReadDescriptor(language, admission),
+          ...(language.agent.readings ?? []).map((reading) =>
+            declaredReadingDescriptor(language.name, reading, admission),
+          ),
+        ];
+      }),
     ]);
     SERVED_DESCRIPTORS.set(data, descriptors);
   }

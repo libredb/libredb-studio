@@ -4,7 +4,7 @@
  *
  * Shared by `goal-verifier.ts` and the language rules in `languages/<id>/verifiers.ts`. It never imports
  * `goal-verifier.ts` at runtime: a language rule that reached the core rules through that module would read
- * `AGENT_WORKFLOW_GOALS` while it is still evaluating, so a rule both sides need lives here instead.
+ * them while that module is still evaluating, so a rule both sides need lives here instead.
  */
 
 import { PLAN_ESTIMATE_OPERATIONS } from "./agent-manifest";
@@ -114,12 +114,16 @@ export function planArtifacts(events: readonly AgentRunEvent[]): ReadonlySet<str
 }
 
 /**
- * Whether an event recommends an INDEX, in any language: a statement's `CREATE INDEX` card or a document-index card.
- * The index arm of `agent-query-optimization.3` accepts either, and the drive's compare-before-report hold reads it
- * the same way, so the two cannot come to disagree about what an index recommendation is.
+ * Whether an event recommends an INDEX: Studio's statement card's `CREATE INDEX` card, and no other. A provider
+ * package's card is counted by its own reading's cited bar (`languages/declared-verifiers.ts`), never here. The index
+ * arm of `agent-query-optimization.3` accepts it, and the drive's compare-before-report hold reads it the same way, so
+ * the two cannot come to disagree about what an index recommendation is.
  */
-export function recommendsIndex(
-  event: AgentRunEvent,
-): event is Extract<AgentRunEvent, { kind: "recommendation"; change: "index" | "document-index" }> {
-  return event.kind === "recommendation" && (event.change === "index" || event.change === "document-index");
+export function recommendsIndex(event: AgentRunEvent): event is Extract<
+  AgentRunEvent,
+  { kind: "recommendation"; change: "index" | "rewrite" }
+> & {
+  readonly change: "index";
+} {
+  return event.kind === "recommendation" && event.change === "index";
 }

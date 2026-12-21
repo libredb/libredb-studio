@@ -17,10 +17,11 @@
  *
  * It reads a `ContainerSource`: the object model of the session it walks, for the depth and whether
  * containers name their kinds, and that session's container listing. The object tree's caller
- * facade (`objectTree` in src/lib/api/object-tree.ts) is one, its model the one its bridged session
+ * facade (`objectTree` in src/lib/api/object-tree.ts) is one, its model the one its package session
  * states, through which the object routes read each listing as a host core tree call under a
  * deadline of its own; a caller holding a provider builds one from its capabilities and its listing.
  */
+import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { containerDepth, type ObjectModelView } from "@/lib/db/object-kinds";
 import { pathKey } from "@/lib/db/object-path";
 import type { Container, ProviderCapabilities } from "@/lib/db/types";
@@ -63,8 +64,8 @@ export interface ContainerEnumeration {
 /**
  * Every container that can hold an object, walked one level at a time down to the declared depth.
  *
- * An engine with no container level answers a single empty path rather than an empty list: SQLite
- * and friends address every object by a bare name, so there IS one container to scan and it is the
+ * An engine with no container level answers a single empty path rather than an empty list: an embedded
+ * engine and its like address every object by a bare name, so there IS one container to scan and it is the
  * connection itself. An empty list there would inventory nothing at all. That single container is
  * also the session's, trivially, being the only one there is.
  *
@@ -239,7 +240,7 @@ export function scopeGroundingContainers(
   const wanted = new Set(
     [
       ...(enumeration.defaultContainer === undefined ? [] : [enumeration.defaultContainer]),
-      ...(scope.alsoWalk ?? []),
+      ...(scope.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk")),
     ].map(pathKey),
   );
   const fallback = enumeration.defaultContainer === undefined ? scope.whenNoDefault : undefined;
@@ -271,12 +272,14 @@ export function scopeGroundingContainers(
  * No scope reads below every parent. A session-default scope reads below a parent marked `isSessionDefault`, since a
  * provider marks every level and the deepest default sits below the parent marked at the level above, which is also
  * the parent whose children `whenNoDefault` reads. It reads below each parent on the path of a container `alsoWalk`
- * names, matched segment by segment. Below any other parent it reads nothing, so the agent's grounding walk can name
- * such a parent as not read when its listing fails, rather than lose the whole capture over containers it would never
- * read. A scope of `none` never reaches the walk, as for `scopeGroundingContainers`.
+ * names, matched segment by segment. Below any other parent it reads nothing, so the agent's grounding walk names such
+ * a parent whose listing fails as a parent it left out, apart from the parts it could not read below a parent it
+ * would have read. A scope of `none` never reaches the walk, as for `scopeGroundingContainers`.
  */
 export function scopeReadsUnder(scope: ProviderCapabilities["agentWalkScope"], parent: Container): boolean {
   if (scope === undefined || parent.isSessionDefault === true) return true;
   const key = pathKey(parent.path);
-  return (scope.alsoWalk ?? []).some((path) => pathKey(path.slice(0, parent.path.length)) === key);
+  return (scope.alsoWalk ?? absentReading("engines[].objects.agentWalkScope.alsoWalk")).some(
+    (path) => pathKey(path.slice(0, parent.path.length)) === key,
+  );
 }

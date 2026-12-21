@@ -1,5 +1,5 @@
 name: Install dependencies
-description: A warm Bun dependency cache plus a retrying bun install - the one place every workflow gets both.
+description: A warm Bun dependency cache plus a retrying bun install of the root and of the bundled provider set - the one place every workflow gets both.
 
 # Why a composite action: this repository installs dependencies in 17 places
 # across 7 workflows. `bun install` has no retry, and one failed package
@@ -25,10 +25,11 @@ runs:
       with:
         # bun's global package cache - same path on Linux, macOS and Windows.
         path: ~/.bun/install/cache
-        # Keyed on the lockfile so a dependency change starts a fresh entry;
+        # Keyed on both lockfiles, the root's and the bundled provider set's
+        # (distribution/bundled/bun.lock), so a dependency change starts a fresh entry;
         # restore-keys still warms it from the previous lockfile, which is what
         # keeps a lockfile bump cheap instead of a full cold download.
-        key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+        key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'distribution/bundled/bun.lock') }}
         restore-keys: |
           bun-${{ runner.os }}-${{ runner.arch }}-
 

@@ -15,6 +15,7 @@ import path from "node:path";
 import { z } from "zod";
 import {
   buildContractManifest,
+  bundledGovernedEngines,
   CONTRACT_MANIFEST_FILE,
   renderContractManifest,
   SAMPLE_INSTANCE_ID,
@@ -22,6 +23,7 @@ import {
 import * as contract from "@/lib/governance/contract";
 import { SETTINGS_REGISTRY } from "@/lib/governance/settings-registry";
 import { SeedConnectionSchema } from "@/lib/seed/types";
+import { servingCommittedPackages } from "../helpers/committed-package-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const SCRIPT = path.join(ROOT, "scripts/generate-governance-manifest.ts");
@@ -65,6 +67,23 @@ interface ManifestStatement {
   sql: string;
   params: unknown[];
 }
+interface ManifestControl {
+  kind: string;
+  label: string;
+  choices?: { value: string; label: string }[];
+  default?: string | number;
+  shownWhen?: { field: string; equals: string };
+}
+interface ManifestEngine {
+  id: string;
+  displayName: string;
+  governable: boolean;
+  notGovernable: string[];
+  serverLevelField: string | null;
+  tlsModes: string[];
+  definition: { path: string; domain: Record<string, unknown>; control: ManifestControl }[];
+  credentials: { key: string; control: ManifestControl }[];
+}
 interface Manifest {
   contractVersion: number;
   supportedContractVersions: number[];
@@ -78,6 +97,7 @@ interface Manifest {
   settings: Record<string, unknown>[];
   definitionAllowlist: { path: string; domain: Record<string, unknown> }[];
   plaintext: { keys: string[]; maxBytes: number };
+  engines: ManifestEngine[];
   codes: { skip: string[]; envelope: string[]; api: { code: string; httpStatus: number }[] };
   listenerStates: string[];
   heartbeat: Record<"skipped" | "sink" | "canary", { schema: Record<string, unknown>; example: unknown }>;
@@ -415,10 +435,34 @@ function violations(table: string, row: Record<string, unknown>): string[] {
   return found;
 }
 
-/** The value domain `SeedConnectionSchema` gives the field at a dotted definition path, optional wrappers removed. */
+/**
+ * The wire keys of the contract that name a field one engine declares for itself (#3309), by that engine: the contract
+ * keeps them as wire keys (it is published and versioned), and a governed record of the engine is admitted by its
+ * engine's seed schema, which takes each field the engine's grants class as text.
+ */
+const DECLARED_WIRE_KEYS: Readonly<Record<string, string>> = {
+  serviceName: "oracle",
+  instanceName: "mssql",
+  authSource: "mongodb",
+};
+const DECLARING_ENGINES = servingCommittedPackages("provider-oracle", "provider-mssql", "provider-mongodb");
+
+/**
+ * The value domain the seed schema gives the field at a dotted definition path, optional wrappers removed: the one
+ * `SeedConnectionSchema` gives it, or, for a field its engine declares for itself, the text the engine's seed schema
+ * takes it as (`packageSeedSchema` in src/lib/seed/types.ts), once the engine's committed package is read to class it.
+ */
 function seedFieldSchema(dottedPath: string): z.ZodType {
   const unwrap = (schema: z.ZodType): z.ZodType =>
     schema instanceof z.ZodOptional ? (schema.unwrap() as z.ZodType) : schema;
+  const declaring = DECLARED_WIRE_KEYS[dottedPath];
+  if (declaring !== undefined) {
+    const classes = DECLARING_ENGINES.engines.get(declaring)?.grants.connectionFieldClasses ?? [];
+    if (!classes.some(({ field }) => field === dottedPath)) {
+      throw new Error(`the committed ${declaring} package classes no declared field ${dottedPath}`);
+    }
+    return z.string();
+  }
   let schema: z.ZodType = SeedConnectionSchema;
   for (const segment of dottedPath.split(".")) {
     const shape = (unwrap(schema) as z.ZodObject).shape as Record<string, z.ZodType | undefined>;
@@ -431,7 +475,7 @@ function seedFieldSchema(dottedPath: string): z.ZodType {
 
 describe("contract-v1.json", () => {
   test("the checked-in contract-v1.json equals buildContractManifest() byte for byte", () => {
-    expect(CHECKED_IN).toBe(renderContractManifest(buildContractManifest()));
+    expect(CHECKED_IN).toBe(renderContractManifest(buildContractManifest(bundledGovernedEngines())));
   });
 
   test("it declares contract version 1, the default schema and the grants every runtime role needs on it", () => {
@@ -796,6 +840,92 @@ describe("contract-v1.json", () => {
     }
   });
 
+  test("contract-v1.json lists every bundled engine after the plaintext keys, by id, with what a form may write for it", () => {
+    const keys = Object.keys(manifest);
+    expect(keys.slice(keys.indexOf("plaintext"), keys.indexOf("plaintext") + 3)).toEqual([
+      "plaintext",
+      "engines",
+      "codes",
+    ]);
+    const ids = manifest.engines.map((engine) => engine.id);
+    expect(ids).toHaveLength(44);
+    expect(ids).toEqual([...ids].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)));
+    const engineOf = (id: string): ManifestEngine => {
+      const found = manifest.engines.find((engine) => engine.id === id);
+      if (found === undefined) throw new Error(`the manifest lists no engine ${id}`);
+      return found;
+    };
+    const modes = ["disable", "require", "verify-system", "verify-ca", "verify-full"];
+    const postgres = engineOf("postgres");
+    expect(postgres).toMatchObject({
+      governable: true,
+      notGovernable: [],
+      serverLevelField: "database",
+      tlsModes: modes,
+    });
+    expect(postgres.definition.map((key) => key.path)).toEqual([
+      "host",
+      "port",
+      "database",
+      "skipObjectScan",
+      "ssl.mode",
+      "ssl.rejectUnauthorized",
+      "ssl.caCert",
+    ]);
+    expect(postgres.definition[1]).toEqual({
+      path: "port",
+      domain: { type: "integer", minimum: 1, maximum: 65535 },
+      control: { kind: "integer", label: "Port", default: 5432 },
+    });
+    expect(postgres.credentials.map((key) => key.key)).toEqual([
+      "user",
+      "password",
+      "connectionString",
+      "sslClientKey",
+      "sslClientCert",
+    ]);
+    const redis = engineOf("redis");
+    expect(redis.definition.find((key) => key.path === "topology")).toEqual({
+      path: "topology",
+      domain: { type: "string", enum: ["standalone", "sentinel"] },
+      control: {
+        kind: "select",
+        label: "Deployment",
+        choices: [
+          { value: "standalone", label: "Standalone" },
+          { value: "sentinel", label: "Sentinel" },
+        ],
+        default: "standalone",
+      },
+    });
+    expect(redis.credentials.find((key) => key.key === "sentinelPassword")).toEqual({
+      key: "sentinelPassword",
+      control: {
+        kind: "secret",
+        label: "Sentinel password",
+        shownWhen: { field: "topology", equals: "sentinel" },
+      },
+    });
+    expect(engineOf("sqlite")).toEqual({
+      id: "sqlite",
+      displayName: engineOf("sqlite").displayName,
+      governable: false,
+      notGovernable: ["opensLocalFile"],
+      serverLevelField: null,
+      tlsModes: [],
+      definition: [],
+      credentials: [],
+    });
+    // Every key of every entry is one of the published plaintext keys, or a credential key of that engine only.
+    for (const engine of manifest.engines) {
+      const paths = engine.definition.map((key) => key.path);
+      for (const key of manifest.plaintext.keys)
+        expect([engine.id, key, paths.includes(key)]).toEqual([engine.id, key, false]);
+    }
+  });
+
+  // Six of these runs compose the catalog of every bundled package, about 0.6 s each on an idle machine; four copies of
+  // this file on one core took 34 s, so the case gets 60 s instead of bun's 5.
   test("--check passes on the checked-in file, two --write runs produce identical bytes, and a stale file fails --check", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "governance-manifest-"));
     const run = (...args: string[]) =>
@@ -827,5 +957,5 @@ describe("contract-v1.json", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });

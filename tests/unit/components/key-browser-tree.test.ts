@@ -14,7 +14,6 @@ import {
   prefixPattern,
   sentPattern,
   splitKey,
-  KEY_SEPARATOR,
   type KeyTreeNode,
   type KeyTreeRow,
 } from "@/components/key-browser/tree";
@@ -38,7 +37,6 @@ function at(root: KeyTreeNode, ...path: string[]): KeyTreeNode {
 
 describe("splitKey()", () => {
   test("splits on the one separator the tree is built from", () => {
-    expect(KEY_SEPARATOR).toBe(":");
     expect(splitKey("app:cache:user:1")).toEqual(["app", "cache", "user", "1"]);
   });
 

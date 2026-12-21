@@ -118,7 +118,7 @@ export function useAllConnections() {
       }
     };
 
-    initialLoad();
+    void initialLoad();
 
     return () => {
       cancelled = true;

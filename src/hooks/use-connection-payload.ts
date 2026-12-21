@@ -1,3 +1,5 @@
+import type { OwnConnectionsKnown } from "@/lib/connection-policy";
+import { ownConnectionId, type OwnConnectionsUnavailableReason } from "@/lib/own-connections/vocabulary";
 import type { DatabaseConnection, SSHTunnelConfig, SSLConfig } from "@/lib/types";
 
 /** A seed connection as `GET /api/connections/managed` serializes it. */
@@ -23,8 +25,7 @@ export const SEED_CONFIG_UNREADABLE_REASON = "seed-config-unreadable";
  * failure. The load state is part of the value so that no caller can forget to ask.
  */
 export type ServedSeeds =
-  | { readonly loaded: true; readonly seeds: readonly ManagedConnectionPayload[] }
-  | { readonly loaded: false };
+  { readonly loaded: true; readonly seeds: readonly ManagedConnectionPayload[] } | { readonly loaded: false };
 
 /** The seed list before anything has been served: loaded, and genuinely empty. */
 export const NO_SERVED_SEEDS: ServedSeeds = { loaded: true, seeds: [] };
@@ -41,10 +42,19 @@ export const NO_SERVED_SEEDS: ServedSeeds = { loaded: true, seeds: [] };
  */
 type UnresolvableConnectionReason = "browser-only" | typeof SEED_CONFIG_UNREADABLE_REASON;
 
-/** The id a run may be started on, or the reason there is none. */
+/**
+ * The id a run may be started on, or the reason there is none. For a user's own connection: `own-connections-pending`
+ * until the browser read the server's policy, which says nothing yet, and `own-connections-unavailable` with every
+ * condition that keeps Agent, Plan and MCP off it.
+ */
 export type AgentRunConnection =
   | { readonly id: string; readonly reason?: undefined }
-  | { readonly id: null; readonly reason: UnresolvableConnectionReason };
+  | { readonly id: null; readonly reason: UnresolvableConnectionReason | "own-connections-pending" }
+  | {
+      readonly id: null;
+      readonly reason: "own-connections-unavailable";
+      readonly unmet: readonly OwnConnectionsUnavailableReason[];
+    };
 
 /**
  * Builds the connection portion of an API request body.
@@ -72,8 +82,8 @@ export function catalogField(catalog: string | undefined): { catalog?: string } 
  * Core's fields only: a field an engine declares for itself is no member of `DatabaseConnection`, so it has no row
  * here. Every such field is read as `resolution`, from the engine's entry in the page's catalog
  * (`declaredFieldNames` in src/lib/catalog/client-catalog.ts), which each caller of `connectionResolutionKey` and
- * `resolveAgentRunConnectionId` hands in: no declared field is yet only cosmetic, and reading one that is as
- * resolution only reads a connection again, never another database as this one.
+ * `resolveAgentRunConnectionId` hands in, except a field its declaration states cosmetic, which that list leaves out,
+ * as this table reads a `cosmetic` row.
  *
  * `Record<keyof T, ...>` rather than a list of names, for the reason
  * `secret-fields.ts` gives about credentials: a list fails silently. Add a field
@@ -109,6 +119,8 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // seed differing only here reach the same database with the same credentials, so a run may still be
   // started on the seed's id, where the seed's own mode applies.
   readOnly: "cosmetic",
+  // Who may list the connection over MCP, not which database it reaches or as whom.
+  mcp: "cosmetic",
   type: "resolution",
   host: "resolution",
   port: "resolution",
@@ -117,16 +129,6 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   database: "resolution",
   schema: "resolution",
   connectionString: "resolution",
-  serviceName: "resolution",
-  instanceName: "resolution",
-  // Which data centre the driver balances against. It decides which NODES a
-  // statement reaches, and a wrong value refuses the connection outright, so two
-  // connections differing only here are not the same connection.
-  localDataCenter: "resolution",
-  // Which database the credentials are checked against. A copy that authenticates
-  // somewhere else is authenticating as a different principal, so it does not resolve
-  // to the same connection.
-  authSource: "resolution",
   // The role a run executes as. A copy that carries its own is a different execution
   // profile even when it points at the same database (#328).
   agentUser: "resolution",
@@ -134,35 +136,21 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // The browser never holds it: the managed listing strips it, and a run resolves the seed's own roots on the server,
   // so an editable copy without it is still the seed.
   agentReadRoots: "cosmetic",
-  // The key ID carries its own role descriptors on the cluster, so two connections
-  // differing only here can see different indices - the same "changes which catalog
-  // it reaches" test `authSource` is classified by above, not an analogy to `user`.
-  // The secret half authenticates but does not itself decide the catalog view.
-  apiKeyId: "resolution",
-  apiKeySecret: "resolution",
-  // Whether a Db2 connection may connect with no TLS at all (#786): like every transport field
+  // Whether a connection may connect with no TLS at all (#786): like every transport field
   // below, it decides whether, and how, the connection connects.
   allowInsecureAuth: "resolution",
   // The warehouse a statement runs on (X21): two copies differing only here reach different compute, so a copy
   // naming another warehouse does not resolve to the seed's connection.
   warehouse: "resolution",
-  location: "resolution",
-  // Snowflake: the sign-in method, the key and its passphrase decide as whom the connection signs in, as user and
-  // password do, and the role decides what every statement may read and change, so a copy differing in any of them
-  // does not resolve to the seed's connection.
-  authMethod: "resolution",
+  // The key and its passphrase decide as whom the connection signs in, as user and password do, and the role decides
+  // what every statement may read and change, so a copy differing in any of them does not resolve to the seed's
+  // connection.
   privateKey: "resolution",
   privateKeyPassphrase: "resolution",
   role: "resolution",
-  // The region every S3 request is signed for: a copy naming another region signs for another scope and a server
-  // with a region of its own refuses it, so it does not resolve to the seed's connection, the warehouse reasoning.
-  region: "resolution",
-  // Kubernetes: the API path and the TLS server name pick which cluster answers behind one host and port, so a copy
-  // differing in either reaches another cluster; RabbitMQ's Path prefix, the same field, picks the broker the same way.
-  // The namespace list changes only which namespaces the tree draws, so a run may still be started on the seed's id.
+  // The API path picks which cluster answers behind one host and port, so a copy differing in it reaches another
+  // cluster; a broker's path prefix, the same field, picks the broker the same way.
   apiPath: "resolution",
-  tlsServerName: "resolution",
-  namespaces: "cosmetic",
   ssl: "nested",
   sshTunnel: "nested",
 };
@@ -265,6 +253,14 @@ function reachesSameDatabase(
 }
 
 /**
+ * Whether a connection came from the operator's seed file: it carries a seedId. A stored record whose seedId is null
+ * or empty is the user's own, read the same by the agent rail and the connection dialog's AI access panel (#3632).
+ */
+export function hasSeedOrigin(conn: Pick<DatabaseConnection, "seedId">): boolean {
+  return Boolean(conn.seedId);
+}
+
+/**
  * The id a run may be STARTED on, or the reason there is none — the server cannot
  * re-resolve this connection to the same database later, or it could not read its own
  * seed configuration and so nothing has been established either way (B37).
@@ -283,13 +279,17 @@ function reachesSameDatabase(
  * the seed's database and report on it as if it were the one on screen. `declared` is the
  * names of the fields the connection's engine declares for itself, compared as core's
  * resolution fields are (`connectionResolutionKey`).
+ *
+ * A connection with no seed origin is the user's own: the server opens it from the user's stored copy, by
+ * `own:<id>`, while its policy answer `ownConnections` offers that (#3632).
  */
 export function resolveAgentRunConnectionId(
   conn: DatabaseConnection,
   servedSeeds: ServedSeeds,
   declared: readonly string[],
+  ownConnections: OwnConnectionsKnown,
 ): AgentRunConnection {
-  if (!conn.seedId) return { id: null, reason: "browser-only" };
+  if (!hasSeedOrigin(conn)) return ownRunConnection(conn, ownConnections);
   if (conn.managed) return { id: `seed:${conn.seedId}` };
 
   // An unread seed list is not an empty one (B37). Comparing against seeds nobody has
@@ -304,4 +304,18 @@ export function resolveAgentRunConnectionId(
   return reachesSameDatabase(conn, served, declared)
     ? { id: `seed:${conn.seedId}` }
     : { id: null, reason: "browser-only" };
+}
+
+/** The id a run may be started on for a user's own connection, or what keeps it off. */
+function ownRunConnection(conn: DatabaseConnection, ownConnections: OwnConnectionsKnown): AgentRunConnection {
+  switch (ownConnections.state) {
+    case "pending":
+      return { id: null, reason: "own-connections-pending" };
+    case "unread":
+      return { id: null, reason: "own-connections-unavailable", unmet: ["POLICY_UNREAD"] };
+    case "answered": {
+      const { available, unmet } = ownConnections.availability;
+      return available ? { id: ownConnectionId(conn.id) } : { id: null, reason: "own-connections-unavailable", unmet };
+    }
+  }
 }

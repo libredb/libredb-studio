@@ -14,15 +14,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
  * artifact store holds, and that a refused request never reaches the provider.
  *
  * What the audit TRAIL contains is asserted in
- * `tests/security/agent-execution-audit.test.ts` instead, and deliberately not
- * here. `bun run test` runs tests/unit, tests/api and tests/integration in one
- * process, and `tests/api/db/maintenance.test.ts` replaces `@/lib/audit`
- * wholesale via `mock.module` — which is process-wide, so whether an assertion
- * in this directory sees the real ring buffer depends on file ordering
- * (CLAUDE.md's coverage-isolation note; `tests/api/auth/login.test.ts` carries
- * the same warning). tests/security is its own `bun test` invocation with no
- * such stub, so the audit assertions are deterministic there. Do not "restore"
- * event assertions to this file.
+ * `tests/security/agent-execution-audit.test.ts`, so the trail has one home.
  */
 
 const budgets: ExecutionBudget = {
@@ -99,7 +91,7 @@ afterEach(() => {
   consoleSpy.mockRestore();
 });
 
-describe("executeAuditedOperation — allowed execution", () => {
+describe("control 3.5: executeAuditedOperation, allowed execution", () => {
   test("reports the allow decision and the provider result to its caller", async () => {
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore<{ rows: { id: number }[] }>({ ttlMs: 60_000, maxArtifacts: 8 });
@@ -327,8 +319,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
 
 /*
   The callback can be answered before the provider call it made has settled: core's read-only timer refuses the read
-  at its timeout while the provider's call runs on (`runReadOnlyReading`, or the host core's read-only execute for a
-  statement). The execution
+  at its timeout while the provider's call runs on (the host core's read-only execute, `runReadOnlyPage`). The execution
   stays live, counted against maxConcurrentExecutions, until that call settles, and it is released exactly once on
   every path.
 */
@@ -459,7 +450,7 @@ describe("executeAuditedOperation: a provider call the callback holds the execut
   });
 });
 
-describe("releaseExecutionRun", () => {
+describe("control 3.5: releaseExecutionRun", () => {
   test("drops the run's artifacts and its budget accounting together", async () => {
     const tracker = new ExecutionBudgetTracker();
     const artifacts = new ExecutionArtifactStore({ ttlMs: 60_000, maxArtifacts: 8 });
@@ -480,7 +471,7 @@ describe("releaseExecutionRun", () => {
   });
 });
 
-describe("refuseAuditedInput", () => {
+describe("control 3.5: refuseAuditedInput", () => {
   test("answers an input the pipeline does not see as the pipeline's own input denial", () => {
     const outcome = refuseAuditedInput(baseParams({ request: { operationId: "db.schema.read", input: {} } }));
 
