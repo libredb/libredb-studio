@@ -211,6 +211,7 @@ describe("the engine connection string modules", () => {
       "@/lib/db/connection-string/index",
       "@/lib/db/connection-string",
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each case is asserted in turn, so a failure names its own case.
       expect(await engineFindings("acmeflat", flat, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
     }
     expect(await engineFindings("acmeflat", flat, `import { x } from "${DUCKDB_OWN}";\n`)).toHaveLength(1);

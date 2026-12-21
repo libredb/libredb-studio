@@ -204,7 +204,9 @@ async function literalKeys(path: string, name: string): Promise<string[]> {
   visit(file);
   if (found === undefined) throw new Error(`${path} sets no const ${name} to an object literal`);
   return found.properties.flatMap((property) =>
-    property.name !== undefined && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+    !ts.isSpreadAssignment(property) &&
+    property.name !== undefined &&
+    (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
       ? [property.name.text]
       : [],
   );

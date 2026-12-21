@@ -178,7 +178,7 @@ function memberReadsIn(file: SourceText, source: ts.SourceFile, member: string):
       reads = true;
     else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
       const key = node.propertyName ?? node.name;
-      if ((ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === member) reads = true;
+      if (key !== undefined && (ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === member) reads = true;
     }
     node.forEachChild(visit);
   };
@@ -434,6 +434,7 @@ describe("control 3.49: the claim record readers", () => {
     for (const reader of Object.keys(AGENT_READINGS_READERS)) {
       const file = files.find((candidate) => candidate.path === reader);
       if (file === undefined) throw new Error(`${reader} is not in the source read`);
+      // oxlint-disable-next-line no-await-in-loop -- each case is asserted in turn, so a failure names its own case.
       expect(await memberReads(file, AGENT_READINGS)).toEqual([`${reader} reads ${AGENT_READINGS}`]);
     }
 
@@ -479,11 +480,13 @@ describe("control 3.49: the claim record readers", () => {
     ] as const;
 
     for (const [member, readers] of scans) {
+      // oxlint-disable-next-line no-await-in-loop -- each case is asserted in turn, so a failure names its own case.
       expect(await memberReaders(files, member, readers)).toEqual([]);
       // Vacuity: each listed reader reads the member.
       for (const reader of Object.keys(readers)) {
         const file = files.find((candidate) => candidate.path === reader);
         if (file === undefined) throw new Error(`${reader} is not in the source read`);
+        // oxlint-disable-next-line no-await-in-loop -- each case is asserted in turn, so a failure names its own case.
         expect(await memberReads(file, member)).toEqual([`${reader} reads ${member}`]);
       }
     }
@@ -495,6 +498,7 @@ describe("control 3.49: the claim record readers", () => {
         .map((file) => file.path),
     ).toEqual([]);
 
+    /* oxlint-disable no-await-in-loop -- each case is asserted in turn, so a failure names its own case. */
     for (const [member, readers] of scans) {
       const planted = (text: string) =>
         memberReaders([{ path: "src/lib/agent/composed-sql.ts", text }], member, readers);
@@ -521,5 +525,6 @@ describe("control 3.49: the claim record readers", () => {
       const [listed] = Object.keys(readers);
       expect(await memberReaders([{ path: listed, text: `read.${member};` }], member, readers)).toEqual([]);
     }
+    /* oxlint-enable no-await-in-loop */
   }, 60_000);
 });

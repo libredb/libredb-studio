@@ -132,7 +132,7 @@ function readsMember(node: ts.Node, name: string): boolean {
   }
   if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
     const key = node.propertyName ?? node.name;
-    return (ts.isIdentifier(key) || ts.isStringLiteralLikeNode(key)) && key.text === name;
+    return key !== undefined && (ts.isIdentifier(key) || ts.isStringLiteralLikeNode(key)) && key.text === name;
   }
   if (isAssignmentPatternEntry(node)) {
     return (ts.isIdentifier(node.name) || ts.isStringLiteralLikeNode(node.name)) && node.name.text === name;
