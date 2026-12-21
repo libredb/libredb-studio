@@ -5,13 +5,13 @@
  * Each expected anchor of a case that names a file was read from GitHub's rendering of that file on main
  * (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept: application/vnd.github.html"`, the
  * `id="user-content-..."` of each heading), so the test pins GitHub's behaviour without a network call. Each other
- * case holds one of the rules the helper's docblock states to GitHub's rendering of the case's own input
- * (`gh api markdown -f mode=markdown -f text=<input>`) on 2026-12-20, or on the date a comment above it names; the
- * slug cases that name no file, and the repeated headings, were held to it on 2026-12-21. That endpoint reads no
- * front matter, so of the front matter cases a `----` first line and a `---` after a blank first line, which open
- * none, are held to it; that a `...` line closes nothing stands on GitHub's rendering of a public file whose front
- * matter closes with `...`; and that a `--- x` line closes nothing stands on the rule alone, not yet confirmed on
- * GitHub.
+ * case but the known gap, whose comment states GitHub's answer, holds the helper's reading to GitHub's rendering of
+ * the case's own input (`gh api markdown -f mode=markdown -f text=<input>`) on 2026-12-20, or on the date a comment
+ * above it names; the slug cases that name no file, and the repeated headings, were held to it on 2026-12-21. That
+ * endpoint reads no front matter, so of the front matter cases a `----` first line and a `---` after a blank first
+ * line, which open none, are held to it; that a `...` line closes nothing stands on GitHub's rendering of a public
+ * file whose front matter closes with `...`; and that a `--- x` line closes nothing stands on the rule alone, not yet
+ * confirmed on GitHub.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -129,8 +129,6 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
     ["the block-level tags p, summary and h3", "<p> text\n# A\n\n<summary> text\n# B\n\n</h3> text\n# C\n\n# D", ["d"]],
     ["a line of spaces and tabs, which ends an HTML block", "<div>\n \t \n# A", ["a"]],
     ["a line of a no-break space, which does not end an HTML block", "<div>\n\u00a0\n# A\n\n# B", ["b"]],
-    ["source, a block-level tag of GFM", '<source src="x"> text\n# A\n\n# B', ["b"]],
-    ["search, which GFM does not hold block-level", "<search> text\n# A\n\n# B", ["a", "b"]],
     ["a line holding only some other tag", "<divider>\n# One", []],
     ["a line holding only a tag with attributes", "<img src=\"x.png\" alt='a b' width=10 />\n# A\n\n# B", ["b"]],
     ["a line holding only a closing tag", "</span>\n# A\n\n# B", ["b"]],
@@ -319,13 +317,11 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
     ["a block-level tag past a blank line under a spaced thematic break", "- - -\n\n  <div>\n# A", []],
     ["a block-level tag under a spaced thematic break after a paragraph", "text\n\n* * *\n  <div>\n# A", []],
     ["a block-level tag after a lazy line under an item holding a thematic break", "- ***\nmore\n  <div>\n# A", []],
-    // GitHub also reads `h`, the known gap of a heading on a list item's first line.
-    ["a block-level tag after a lazy line under an item holding a heading", "- # h\nmore\n  <div>\n# A", []],
-    // GitHub also reads `h`, as above.
+    ["a block-level tag after a lazy line under an item holding a heading", "- # h\nmore\n  <div>\n# A", ["h"]],
     [
       "a line holding only a tag after an unindented line under an item holding a heading, which is not lazy",
       '- # h\nmore\n<img src="x.png">\n# A',
-      ["a"],
+      ["h", "a"],
     ],
     [
       "a line holding only a tag, indented to the column a tab after the marker reaches",
@@ -469,45 +465,6 @@ describe("headingTexts", () => {
   test("an unclosed front matter block is refused by file", () => {
     expect(() => headingTexts("x.md", "---\nname: x\n# a comment\n")).toThrow(
       "x.md: the front matter opened on line 1 is never closed",
-    );
-  });
-
-  test("an unclosed HTML comment that opens a line is refused by file and the line it opened on", () => {
-    expect(() => headingTexts("x.md", "# One\n<!-- note\n# Two\n")).toThrow(
-      "x.md: the HTML comment opened on line 2 is never closed",
-    );
-  });
-
-  test("a named entity ENTITIES does not hold is refused by file and line", () => {
-    expect(() => headingTexts("x.md", "\n## a &bogus; b")).toThrow(
-      "x.md: line 2 holds the entity &bogus;, which ENTITIES does not name",
-    );
-  });
-
-  test("an unclosed code fence is refused by file and the line it opened on", () => {
-    expect(() => headingTexts("x.md", "text\n```ts\n# a\n")).toThrow(
-      "x.md: the code fence opened on line 2 is never closed",
-    );
-  });
-
-  test("an ATX heading that holds nothing before an HTML heading is refused by file and line", () => {
-    expect(() => headingTexts("x.md", "\n# <h2>x</h2>")).toThrow(
-      "x.md: line 2 holds an ATX heading with no text before an HTML heading",
-    );
-  });
-
-  test("an HTML comment that outlives the HTML block it opened in is refused by file and line", () => {
-    expect(() => headingTexts("x.md", "<div>\n<!-- x\n\n# A\n\n-->\n\n# B")).toThrow(
-      "x.md: the HTML comment opened on line 2 outlives its HTML block, which ends on line 3",
-    );
-    expect(() => headingTexts("x.md", '<span>\ntext <!-- <a id="a"></a>\n\n# A\n\n-->\n\n# B')).toThrow(
-      "x.md: the HTML comment opened on line 2 outlives its HTML block, which ends on line 3",
-    );
-  });
-
-  test("an HTML heading split over lines is refused by file and line", () => {
-    expect(() => headingTexts("x.md", "\n<h2>\nTitle\n</h2>")).toThrow(
-      "x.md: line 2 opens an HTML heading it does not close",
     );
   });
 });
@@ -656,5 +613,188 @@ describe("explicitAnchors and markdownAnchors", () => {
 
   test("holds every heading anchor and every explicit anchor", () => {
     expect([...markdownAnchors("x.md", '# Intro\n<a id="here"></a>\n## Intro')]).toEqual(["intro", "intro-1", "here"]);
+  });
+});
+
+describe("markdownAnchors, against GitHub's rendering of the input", () => {
+  // Held to GitHub's rendering on 2026-12-21.
+  test.each([
+    [
+      "a whitespace-only line indented to an empty item's text column, which keeps the item",
+      '-\n  \n  text\n<img src="x.png">\n# A',
+      [],
+    ],
+    ["a tab-only line under an empty item, which keeps the item", '-\n\t\n  text\n<img src="x.png">\n# A', []],
+    [
+      "a whitespace-only line indented to a nested empty item's text column",
+      '- a\n\n  -\n    \n    text\n  <img src="x.png">\n  # A',
+      [],
+    ],
+    ["a line of one space under an empty item, which ends the item", '-\n \n  text\n<img src="x.png">\n# A', ["a"]],
+    ["an id indented under an empty item past a whitespace-only line", '-\n  \n     <a id="x"></a>', ["x"]],
+    [
+      "a lone hyphen under a list item's paragraph, which underlines a setext heading",
+      '- t\n  -\n  <img src="x.png">\n  # A',
+      ["t"],
+    ],
+    ["an id indented past a setext underline in a list item", '- t\n  -\n        <a id="x"></a>', ["t"]],
+    [
+      "a line after a setext underline in an ordered item, then a blank line",
+      '1. a\n   -\nmore\n\n    <a id="x"></a>',
+      ["a"],
+    ],
+    [
+      "a line after a setext underline in an ordered item, then a thematic break",
+      '1. a\n   -\nmore\n   ***\n    <a id="x"></a>',
+      ["a"],
+    ],
+    ["a heading four spaces past a block quote marker", '>    # h\n    <a id="x"></a>', ["h"]],
+    ["a heading a tab past a block quote marker", '>\t# h\n    <a id="x"></a>', ["h"]],
+    ["a thematic break four spaces past a block quote marker", '>    ***\n    <a id="x"></a>', []],
+    ["a thematic break a tab past a block quote marker", '>\t***\n    <a id="x"></a>', []],
+    ["indented code in a block quote", '>     code\n    <a id="x"></a>', []],
+    [
+      "a line holding only a tag after a list item in a block quote",
+      '> - a\n> <img src="x.png">\n    <a id="x"></a>',
+      [],
+    ],
+    ["an empty list item after a list item in a block quote", '> - a\n> -\n    <a id="x"></a>', []],
+    ["a heading in an ordered item numbered 2 in a block quote", '> 1. a\n> 2. # h\n    <a id="x"></a>', ["h"]],
+    [
+      "a block-level tag after a line under an item whose text starts with indented code",
+      "-     code\nmore\n  <div>\n# A",
+      [],
+    ],
+    [
+      "a block-level tag on a block quote line, then another block quote line",
+      '> <div> t\n> q\n     <a id="x"></a>',
+      [],
+    ],
+    [
+      "a spaced thematic break indented under a list item past a blank line",
+      '- a\n\n    * * *\n\n      <a id="x"></a>',
+      [],
+    ],
+    ["a spaced thematic break indented under a list item's first line", '- a\n    - - -\n\n      <a id="x"></a>', []],
+    [
+      "an HTML heading after a spaced thematic break in an ordered item",
+      "1. a\n\n     - - -\n\n         <h2>T</h2>",
+      [],
+    ],
+    ["a heading in a nested ordered item numbered 2", '- a\n\n    2. c\n\n       # H\n      <a id="x"></a>', ["h"]],
+    [
+      "an HTML heading in a nested item marked with a parenthesis",
+      '- a\n     1) c\n\n         <h2>T</h2>\n       <a id="x"></a>',
+      ["t"],
+    ],
+    ["an empty item after a block quote on an item's first line", '- > q\n  -\n         <a id="x"></a>', []],
+    ["an empty item after an ordered item on an item's first line", '- 1. a\n   -\n         <a id="x"></a>', []],
+    [
+      "an item numbered 2 after an ordered item on an item's first line",
+      '- 1. a\n  2. b\n  <img src="x.png">\n  # A',
+      [],
+    ],
+    ["an item numbered 2 under an item's paragraph", '- a\n  2. b\n  <img src="x.png">\n  # A', ["a"]],
+    [
+      "a block-level tag after a fence under an empty item and a blank line",
+      '-\n  ```\n  x\n  ```\n\n  <div>\n***\n    <a id="x"></a>',
+      [],
+    ],
+    [
+      "a line holding only a tag after a fence under an empty item and a blank line",
+      '-\n  ```\n  x\n  ```\n\n  <img src="x.png">\n# A',
+      ["a"],
+    ],
+    ["a line holding only a tag in a list item in a block quote", '> q\n> - <img src="x.png">\n    <a id="x"></a>', []],
+    ["an empty list item in a block quote", '> -\n    <a id="x"></a>', []],
+    [
+      "a list item holding only a tag after a block quote",
+      '> q\n- <img src="x.png">\nmore\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    ["a block quote line holding only a tag after a list item", '- a\n> <img src="x.png">\n    <a id="x"></a>', []],
+    [
+      "a line holding only a tag after an empty nested item and a blank line",
+      '- a\n\n  -\n\n  <img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag after an empty nested item and two blank lines",
+      '- a\n\n  -\n\n\n  <img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "an id indented under a nested item past a blank line",
+      '- a\n    - b\n\n      - c\n\n          <a id="x"></a>',
+      ["x"],
+    ],
+    [
+      "a line holding only a tag after an item of trailing spaces and a blank line",
+      '-  \n\n  <img src="x.png">\n# A',
+      [],
+    ],
+    ["a line holding only a tag after a setext underline of hyphens", 't\n-\n<img src="x.png">\n# A', ["t"]],
+    ["an id indented four spaces after a setext underline of hyphens", 't\n-\n    <a id="x"></a>', ["t"]],
+    [
+      "a line holding only a tag after a setext underline of equals signs in a list item",
+      '- t\n  ===\n  <img src="x.png">\n  # A',
+      ["t"],
+    ],
+    ["a whitespace-only line and a blank line under an empty item", '-\n  \n\n  text\n<img src="x.png">\n# A', ["a"]],
+    ["a thematic break indented under a list item past a blank line", '- a\n\n    ***\n\n      <a id="x"></a>', []],
+    [
+      "a heading in a nested item and an id indented less than its text",
+      '- a\n\n    - c\n\n      # H\n     <a id="x"></a>',
+      ["h", "x"],
+    ],
+    ["a heading after a block-level tag on a list item's first line", "- <div>\n  # A", []],
+    [
+      "a heading after a line holding only a tag under an item opening a block quote",
+      '- > q\n  <img src="x.png">\n  # A',
+      [],
+    ],
+    [
+      "a heading after a line holding only a tag under an item opening a nested item",
+      '- - a\n  <img src="x.png">\n  # A',
+      [],
+    ],
+    ["a heading after a block-level tag indented four spaces in a list item", "- item\n\n    <div>\n  # A", []],
+    ["a heading after a block-level tag in a nested item numbered 2", "- a\n  2. b\n     <div>\n  # A", []],
+    ["a fence closer indented four spaces, which is fence content", "```\n    ```\n# A\n```\n```", []],
+    [
+      "an unindented fence line under a fence in a list item, which opens a new fence",
+      "- item\n  ```\n  x\n```\n# A\n```\n```",
+      [],
+    ],
+    ["an id indented four spaces after a setext heading", 't\n===\n    <a id="x"></a>', ["t"]],
+    ["an id indented four spaces after a setext heading in a block quote", '> t\n> ===\n    <a id="x"></a>', ["t"]],
+    ["an id indented four spaces after a table in a block quote", '> | a |\n> |---|\n    <a id="x"></a>', []],
+    ["a comment that outlives the HTML block it opened in", "<div>\n<!-- x\n\n# A\n\n-->\n\n# B", []],
+    [
+      "a comment opened in a paragraph line of an HTML block that it outlives",
+      '<span>\ntext <!-- <a id="a"></a>\n\n# A\n\n-->\n\n# B',
+      [],
+    ],
+    ["an HTML heading split over lines", "\n<h2>\nTitle\n</h2>", ["title"]],
+    ["an unknown named entity, which is text", "\n## a &bogus; b", ["a-bogus-b"]],
+    ["an unclosed HTML comment, which runs to the end of the document", "# One\n<!-- note\n# Two\n", ["one"]],
+    ["an unclosed fence, which runs to the end of the document", "text\n```ts\n# a\n", []],
+    ["an ATX heading holding only an HTML heading", "\n# <h2>x</h2>", ["x"]],
+    ["a heading after a textarea line and a blank line", "<textarea>\n\n# A", []],
+    [
+      "an id on a list item outside a list, kept, and on a table cell outside a table, dropped",
+      '<li id="x">a</li>\n\n<td id="y">b</td>\n\n<ul><li id="z">c</li></ul>',
+      ["x", "z"],
+    ],
+    ["a footnote and its reference", "A[^1]\n\n[^1]: note", ["fnref-1", "fn-1"]],
+  ])("reads %s as GitHub does", (_name, source, anchors) => {
+    expect([...markdownAnchors("x.md", source)]).toEqual(anchors);
+  });
+
+  // GitHub gives ["b"] for the first input and ["a", "b"] for the second (2026-12-21): it opens an HTML block at the
+  // block-level tag names of CommonMark 0.29, where `source` is one and `search` is not, and comrak at those of 0.31.
+  test("known gap: a line opening with <source> or <search> is read by CommonMark 0.31's block-level tags", () => {
+    expect(headingAnchors("x.md", '<source src="x"> text\n# A\n\n# B')).toEqual(["a", "b"]);
+    expect(headingAnchors("x.md", "<search> text\n# A\n\n# B")).toEqual(["b"]);
   });
 });
