@@ -1,0 +1,111 @@
+/**
+ * TypeScript 7's syntax trees, for the tests and scripts that read source code as a tree.
+ *
+ * TypeScript 7.1 parses only through its API: `typescript/async` starts the native compiler as a child process
+ * (`tsc --api`), and each parse is a request to it. Its other client, `typescript/sync`, does not start under Bun
+ * 1.4.5. `withSyntaxParser` starts one such process for its callback and stops it when the callback settles, by
+ * returning or by throwing, so no process outlives the work that started it, and a parse after that is refused.
+ *
+ * A tree is the client's own copy: the parser releases the compiler's copy as soon as the tree arrives (the API keeps
+ * a parsed file only while its lease is held), and the tree stays readable after the process stops. Its nodes are
+ * those `typescript/ast` declares: walk them with `node.forEachChild(visit)` and test them with that module's guards.
+ * A tree's `fileName` is the path it was parsed under, resolved against the repository root and written with `/`
+ * separators, so a finding names its file by that path rather than by `fileName`.
+ *
+ * The syntax errors of a file are the compiler's parse errors for the text read as that file: those of a program that
+ * holds the file alone, with no library and no import read. The program reads the file's text from the parser, and
+ * every other path from the disk.
+ *
+ * The file is an `.mts` module so that the scripts Node runs load it as an ES module, by Node's own type stripping,
+ * without guessing its module type; a TypeScript importer names it `typescript-syntax.mjs`, as TypeScript resolves
+ * that name to this file.
+ */
+import { resolve } from "node:path";
+import { API, type Diagnostic, type RawCompilerOptions } from "typescript/async";
+import type { ScriptKind, SourceFile } from "typescript/ast";
+import { type FileSystemCallbacks, serverFS } from "typescript/fs";
+
+/** The repository root, which a relative path is resolved against. */
+const ROOT = resolve(import.meta.dirname, "..");
+
+/** The options of the program that reads one file's syntax errors: that file alone, with no library or import. */
+const SYNTAX_PROGRAM_OPTIONS: RawCompilerOptions = { allowJs: true, noLib: true, noResolve: true, types: [] };
+
+/** One file to parse. */
+export interface SourceText {
+  readonly path: string;
+  readonly text: string;
+  /** The syntax to read the text in; the one the path's extension names when absent. */
+  readonly kind?: ScriptKind;
+}
+
+/** A parser, live for the callback `withSyntaxParser` gives it to. */
+export interface SyntaxParser {
+  /** The tree of `text` read as the file `path`, in the syntax `kind` names or else the one the extension names. */
+  parse(path: string, text: string, kind?: ScriptKind): Promise<SourceFile>;
+  /**
+   * The parse errors of `text` read as the file `path`. Two reads of one path at once are refused, since the program
+   * reads the path's text from the parser.
+   */
+  syntaxErrors(path: string, text: string): Promise<readonly Diagnostic[]>;
+}
+
+/** Starts a parser for `work` and stops it when `work` settles, with the value or the error `work` settles with. */
+export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promise<T>): Promise<T> {
+  /** The texts `syntaxErrors` is reading, by absolute path with `/` separators. */
+  const programTexts = new Map<string, string>();
+  /**
+   * The text of `file` when `syntaxErrors` is reading it. A path is compared by its canonical name, which matches the
+   * file system's letter case; the compiler calls this only inside a request, after the API has learnt that case.
+   */
+  const programText = (file: string): string | undefined => {
+    const wanted = api.getCanonicalFileName(file);
+    for (const [path, text] of programTexts) if (api.getCanonicalFileName(path) === wanted) return text;
+    return undefined;
+  };
+  const fs: FileSystemCallbacks = {
+    directoryExists: serverFS.useOS,
+    fileExists: (file) => (programText(file) === undefined ? serverFS.useOS : true),
+    getAccessibleEntries: serverFS.useOS,
+    readFile: (file) => programText(file) ?? serverFS.useOS,
+    realpath: serverFS.useOS,
+    stat: serverFS.useOS,
+    writeFile: serverFS.error,
+    removeFile: serverFS.error,
+  };
+  const api = new API({ cwd: ROOT, fs });
+  const parser: SyntaxParser = {
+    async parse(path, text, kind) {
+      const retained = await api.createSourceFile(path, text, kind === undefined ? undefined : { scriptKind: kind });
+      await retained.dispose();
+      return retained.sourceFile;
+    },
+    async syntaxErrors(path, text) {
+      const file = resolve(ROOT, path).replaceAll("\\", "/");
+      if (programTexts.has(file)) throw new Error(`${path} is already being read for its syntax errors`);
+      programTexts.set(file, text);
+      try {
+        const program = await api.createProgram([file], SYNTAX_PROGRAM_OPTIONS);
+        try {
+          return await program.getSyntacticDiagnostics(file);
+        } finally {
+          await program.dispose();
+        }
+      } finally {
+        programTexts.delete(file);
+      }
+    },
+  };
+  try {
+    return await work(parser);
+  } finally {
+    await api.close();
+  }
+}
+
+/** The trees of `sources`, in their order, from one parser. */
+export function parseSources(sources: readonly SourceText[]): Promise<SourceFile[]> {
+  return withSyntaxParser((parser) =>
+    Promise.all(sources.map((source) => parser.parse(source.path, source.text, source.kind))),
+  );
+}

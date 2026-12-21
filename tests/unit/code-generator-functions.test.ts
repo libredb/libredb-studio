@@ -1,5 +1,4 @@
 import { describe, test, expect } from "bun:test";
-import ts from "@typescript/typescript6";
 import {
   toPascalCase,
   toIdentifier,
@@ -14,6 +13,7 @@ import {
   generateCode,
 } from "@/components/CodeGenerator";
 import type { DetailedObject } from "@/lib/db/detailed-object";
+import { withSyntaxParser } from "../../scripts/typescript-syntax.mjs";
 
 // ============================================================================
 // Naming helpers
@@ -593,10 +593,8 @@ describe("generateCode", () => {
   });
 
   describe("generated TypeScript parses (#1446)", () => {
-    const parseErrors = (code: string): number => {
-      const source = ts.createSourceFile("generated.ts", code, ts.ScriptTarget.Latest, true);
-      return (source as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics.length;
-    };
+    const parseErrors = async (code: string): Promise<number> =>
+      (await withSyntaxParser((parser) => parser.syntaxErrors("generated.ts", code))).length;
 
     const mappingSchema: DetailedObject = {
       name: "events",
@@ -610,12 +608,12 @@ describe("generateCode", () => {
       ],
     };
 
-    test("the interface with quoted keys parses", () =>
-      expect(parseErrors(generateCode("typescript", mappingSchema))).toBe(0));
-    test("the zod schema with quoted keys parses", () =>
-      expect(parseErrors(generateCode("zod", mappingSchema))).toBe(0));
-    test("the guard is not vacuous: an unquoted dotted key does not parse", () =>
-      expect(parseErrors("export interface A { address.city: string; }")).toBeGreaterThan(0));
+    test("the interface with quoted keys parses", async () =>
+      expect(await parseErrors(generateCode("typescript", mappingSchema))).toBe(0));
+    test("the zod schema with quoted keys parses", async () =>
+      expect(await parseErrors(generateCode("zod", mappingSchema))).toBe(0));
+    test("the guard is not vacuous: an unquoted dotted key does not parse", async () =>
+      expect(await parseErrors("export interface A { address.city: string; }")).toBeGreaterThan(0));
   });
 });
 

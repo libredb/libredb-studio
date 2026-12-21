@@ -1,0 +1,88 @@
+/**
+ * TypeScript 7's syntax trees for the tests and scripts that read source code as a tree
+ * (scripts/typescript-syntax.mts): a parser lives for one callback, its trees outlive it, and its syntax errors are the
+ * compiler's parse errors for the file as its path names it.
+ */
+import { describe, expect, test } from "bun:test";
+import path from "node:path";
+import * as ts from "typescript/ast";
+import { parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
+
+const ROOT = path.join(import.meta.dir, "../../..");
+
+/** The kinds of every node of a tree, in the order a depth-first walk meets them. */
+function kinds(node: ts.Node): string[] {
+  const found: string[] = [ts.SyntaxKind[node.kind]];
+  node.forEachChild((child) => {
+    found.push(...kinds(child));
+  });
+  return found;
+}
+
+describe("withSyntaxParser", () => {
+  test("a tree stays readable after the parser that made it stops", async () => {
+    const source = await withSyntaxParser((parser) => parser.parse("src/a.ts", "export const a = f(1);\n"));
+    expect(kinds(source)).toContain("CallExpression");
+    const [statement] = source.statements;
+    expect(statement?.getText(source)).toBe("export const a = f(1);");
+  });
+
+  test("a path is read in the syntax its extension names unless a kind is given", async () => {
+    const text = "const a = <div>{b}</div>;\n";
+    const [asTs, asTsx] = await withSyntaxParser((parser) =>
+      Promise.all([parser.parse("src/a.ts", text), parser.parse("src/a.ts", text, ts.ScriptKind.TSX)]),
+    );
+    expect(kinds(asTs)).not.toContain("JsxElement");
+    expect(kinds(asTsx)).toContain("JsxElement");
+    expect((await parseSources([{ path: "src/b.tsx", text }]))[0]?.languageVariant).toBe(ts.LanguageVariant.JSX);
+  });
+
+  test("a tree's fileName is the path resolved against the repository root", async () => {
+    const [relative, absolute] = await parseSources([
+      { path: "src/a.ts", text: "" },
+      { path: "/elsewhere/b.ts", text: "" },
+    ]);
+    expect<string>(relative.fileName).toBe(path.join(ROOT, "src/a.ts").replaceAll("\\", "/"));
+    expect<string>(absolute.fileName).toBe(path.resolve("/elsewhere/b.ts").replaceAll("\\", "/"));
+  });
+
+  test("the syntax errors of a file are its parse errors, in a declaration file as in any other", async () => {
+    const errors = await withSyntaxParser(async (parser) => ({
+      valid: await parser.syntaxErrors("src/a.ts", "export const a = 1;\n"),
+      missing: await parser.syntaxErrors("src/b.ts", "export const b = ;\n"),
+      declaration: await parser.syntaxErrors("src/c.d.ts", "export declare const c: ;\n"),
+      jsxInTs: await parser.syntaxErrors("src/d.ts", 'const d = <Icon type="x" />;\n'),
+      jsxInTsx: await parser.syntaxErrors("src/e.tsx", 'const e = <Icon type="x" />;\n'),
+    }));
+    const where = (list: readonly { code: number; pos: number }[]) => list.map((error) => `${error.code}@${error.pos}`);
+    expect(where(errors.valid)).toEqual([]);
+    expect(where(errors.missing)).toEqual(["1109@17"]);
+    expect(where(errors.declaration)).toEqual(["1110@24"]);
+    expect(errors.jsxInTs.length).toBeGreaterThan(0);
+    expect(where(errors.jsxInTsx)).toEqual([]);
+    expect(errors.missing[0]?.text).toBe("Expression expected.");
+    expect(errors.missing[0]?.startPosition).toEqual({ line: 0, character: 17 });
+  });
+
+  test("two syntax error reads of one path at once are refused, since the file holds one text", async () => {
+    await expect(
+      withSyntaxParser((parser) =>
+        Promise.all([
+          parser.syntaxErrors("src/a.ts", "const a = 1;\n"),
+          parser.syntaxErrors("src/a.ts", "const a = ;\n"),
+        ]),
+      ),
+    ).rejects.toThrow("src/a.ts");
+  });
+
+  test("the parser stops when its callback throws, and a parse after that is refused", async () => {
+    let escaped: { parse(path: string, text: string): Promise<unknown> } | undefined;
+    await expect(
+      withSyntaxParser(async (parser) => {
+        escaped = parser;
+        throw new Error("the callback failed");
+      }),
+    ).rejects.toThrow("the callback failed");
+    await expect(escaped?.parse("src/a.ts", "const a = 1;\n")).rejects.toThrow();
+  });
+});
