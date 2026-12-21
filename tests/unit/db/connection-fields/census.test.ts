@@ -9,12 +9,13 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { CONNECTION_FIELD_DESCRIPTORS, type SeedOnlyFields, seedOnlyRefusal } from "@/lib/db/connection-fields";
 import { SeedConnectionSchema } from "@/lib/seed/types";
 import { CONNECTION_FIELDS } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
 import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
+import { parseSources, type SyntaxParser, withSyntaxParser } from "../../../../scripts/typescript-syntax.mjs";
 import { trackedFiles } from "../../../helpers/repo-text-scope";
 import { sdkSchemaFile } from "../../../helpers/sdk-files";
 import { SINGLE_ENGINE_FIELDS, SINGLE_ENGINE_NAMES } from "../../../helpers/single-engine-fields";
@@ -23,8 +24,8 @@ const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-fields.ts");
 
 /** Every specifier a module loads at run time: value imports and re-exports, never a type-only one. */
-function valueImports(path: string): string[] {
-  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+async function valueImports(path: string, parser: SyntaxParser): Promise<string[]> {
+  const file = await parser.parse(path, readFileSync(path, "utf8"));
   const found: string[] = [];
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
@@ -32,7 +33,7 @@ function valueImports(path: string): string[] {
     if (specifier === undefined || !ts.isStringLiteral(specifier)) continue;
     if (ts.isImportDeclaration(statement)) {
       const clause = statement.importClause;
-      if (clause?.isTypeOnly === true) continue;
+      if (clause?.phaseModifier === ts.SyntaxKind.TypeKeyword) continue;
       const bindings = clause?.namedBindings;
       const onlyTypes =
         clause !== undefined &&
@@ -62,20 +63,23 @@ function resolveLocal(from: string, specifier: string): string | null {
 }
 
 /** Every specifier the module's run-time import graph reaches, followed through repository files. */
-function reachedSpecifiers(entry: string): string[] {
+async function reachedSpecifiers(entry: string): Promise<string[]> {
   const seen = new Set<string>();
   const specifiers = new Set<string>();
   const queue = [entry];
-  while (queue.length > 0) {
-    const path = queue.pop() as string;
-    if (seen.has(path)) continue;
-    seen.add(path);
-    for (const specifier of valueImports(path)) {
-      specifiers.add(specifier);
-      const local = resolveLocal(path, specifier);
-      if (local !== null) queue.push(local);
+  await withSyntaxParser(async (parser) => {
+    while (queue.length > 0) {
+      const path = queue.pop() as string;
+      if (seen.has(path)) continue;
+      seen.add(path);
+      // oxlint-disable-next-line no-await-in-loop -- the imports of each file name the files parsed after it.
+      for (const specifier of await valueImports(path, parser)) {
+        specifiers.add(specifier);
+        const local = resolveLocal(path, specifier);
+        if (local !== null) queue.push(local);
+      }
     }
-  }
+  });
   return [...specifiers];
 }
 
@@ -123,8 +127,8 @@ describe("control 3.41: the connection-field vocabulary (src/lib/db/connection-f
     expect(run.exitCode).toBe(0);
   });
 
-  test("its import graph reaches neither the icon set nor the dialog's table", () => {
-    const reached = reachedSpecifiers(MODULE);
+  test("its import graph reaches neither the icon set nor the dialog's table", async () => {
+    const reached = await reachedSpecifiers(MODULE);
     expect(reached.filter((specifier) => specifier === "lucide-react" || specifier === "@/lib/db-ui-config")).toEqual(
       [],
     );
@@ -183,19 +187,19 @@ const ALLOWED: Readonly<Record<string, { readonly names: readonly string[]; read
 };
 
 /** The property names of the object literal a module's top-level `const` of that name is set to, read from its source. */
-function literalKeys(path: string, name: string): string[] {
-  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+async function literalKeys(path: string, name: string): Promise<string[]> {
+  const [file] = await parseSources([{ path, text: readFileSync(path, "utf8") }]);
   let found: ts.ObjectLiteralExpression | undefined;
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name) {
       const literal = (function inner(expression: ts.Node): ts.ObjectLiteralExpression | undefined {
         if (ts.isObjectLiteralExpression(expression)) return expression;
-        return ts.forEachChild(expression, inner);
+        return expression.forEachChild(inner);
       })(node);
       if (literal !== undefined) found = literal;
       return;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   if (found === undefined) throw new Error(`${path} sets no const ${name} to an object literal`);
@@ -210,13 +214,13 @@ function literalKeys(path: string, name: string): string[] {
 type SingleEngineName = (typeof SINGLE_ENGINE_FIELDS)[keyof typeof SINGLE_ENGINE_FIELDS][number];
 
 describe("control 3.41: no core table names a field one engine declares (#3309)", () => {
-  test("none of the eleven is a key of core's field tables, the seed schema or the VS Code prompt table", () => {
+  test("none of the eleven is a key of core's field tables, the seed schema or the VS Code prompt table", async () => {
     const named = (keys: readonly string[]) => keys.filter((key) => SINGLE_ENGINE_NAMES.includes(key));
     expect(named(Object.keys(CONNECTION_FIELD_DESCRIPTORS))).toEqual([]);
     expect(named(Object.keys(CONNECTION_FIELDS))).toEqual([]);
     expect(named(Object.keys(SeedConnectionSchema.shape))).toEqual([]);
     expect(
-      named(literalKeys(join(ROOT, "vscode-extension/src/host/connections/field-prompts.ts"), "FIELD_PROMPTS")),
+      named(await literalKeys(join(ROOT, "vscode-extension/src/host/connections/field-prompts.ts"), "FIELD_PROMPTS")),
     ).toEqual([]);
   });
 
