@@ -1,12 +1,13 @@
 /**
  * TypeScript 7's syntax trees for the tests and scripts that read source code as a tree
  * (scripts/typescript-syntax.mts): a parser lives for one callback, its trees outlive it, and its syntax errors are the
- * compiler's parse errors for the file as its path names it.
+ * compiler's parse errors for the file as its path names it. The imported module names of a tree are the literal
+ * specifiers its code names, in source order.
  */
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import * as ts from "typescript/ast";
-import { parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
+import { importedModuleNames, parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.join(import.meta.dir, "../../..");
 
@@ -101,5 +102,63 @@ describe("withSyntaxParser", () => {
       }),
     ).rejects.toThrow("the callback failed");
     await expect(escaped?.parse("src/a.ts", "const a = 1;\n")).rejects.toThrow();
+  });
+});
+
+describe("importedModuleNames", () => {
+  test("the names are the literal specifiers of every import form, in source order, duplicates kept", async () => {
+    const text = [
+      'import a from "default";',
+      'import "side-effect";',
+      'import type { B } from "type-only";',
+      'import * as c from "namespace";',
+      'export { d } from "re-export";',
+      'export * from "star";',
+      'export type { E } from "type-export";',
+      'import f = require("import-equals");',
+      'export import g = require("export-import-equals");',
+      'type H = typeof import("import-type");',
+      'const i = () => import("dynamic");',
+      "const j = () => import(`dynamic-template`);",
+      'const k = require("require");',
+      "const l = require(`require-template`);",
+      'import m from "default";',
+      "",
+    ].join("\n");
+    const [source] = await parseSources([{ path: "src/a.ts", text }]);
+    expect(importedModuleNames(source)).toEqual([
+      "default",
+      "side-effect",
+      "type-only",
+      "namespace",
+      "re-export",
+      "star",
+      "type-export",
+      "import-equals",
+      "export-import-equals",
+      "import-type",
+      "dynamic",
+      "dynamic-template",
+      "require",
+      "require-template",
+      "default",
+    ]);
+  });
+
+  test("a path in a comment, a string or a JSDoc type, or a call without a literal, is not a name", async () => {
+    const text = [
+      '// import "line-comment";',
+      '/* const a = require("block-comment"); */',
+      '/** @param {import("jsdoc-type").P} p */',
+      "function f(p) {",
+      "  const plain = \"import x from 'plain-string'\";",
+      "  const name = p.name;",
+      "  return [plain, import(name), require(name), import(`a${name}`)];",
+      "}",
+      'module.exports = { f, g: require("kept") };',
+      "",
+    ].join("\n");
+    const [source] = await parseSources([{ path: "src/a.js", text }]);
+    expect(importedModuleNames(source)).toEqual(["kept"]);
   });
 });

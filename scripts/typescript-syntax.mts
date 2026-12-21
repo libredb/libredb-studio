@@ -24,7 +24,7 @@
  */
 import { resolve } from "node:path";
 import { API, type Diagnostic, type RawCompilerOptions } from "typescript/async";
-import type { ScriptKind, SourceFile } from "typescript/ast";
+import * as ts from "typescript/ast";
 import { type FileSystemCallbacks, serverFS } from "typescript/fs";
 
 /** The repository root, which a relative path is resolved against. */
@@ -44,13 +44,13 @@ export interface SourceText {
   readonly path: string;
   readonly text: string;
   /** The syntax to read the text in; the one the path's extension names when absent. */
-  readonly kind?: ScriptKind;
+  readonly kind?: ts.ScriptKind;
 }
 
 /** A parser, live for the callback `withSyntaxParser` gives it to. */
 export interface SyntaxParser {
   /** The tree of `text` read as the file `path`, in the syntax `kind` names or else the one the extension names. */
-  parse(path: string, text: string, kind?: ScriptKind): Promise<SourceFile>;
+  parse(path: string, text: string, kind?: ts.ScriptKind): Promise<ts.SourceFile>;
   /**
    * The parse errors of `text` read as the file `path`. Two reads of one path at once are refused, since the program
    * reads the path's text from the parser.
@@ -131,8 +131,50 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
 }
 
 /** The trees of `sources`, in their order, from one parser. */
-export function parseSources(sources: readonly SourceText[]): Promise<SourceFile[]> {
+export function parseSources(sources: readonly SourceText[]): Promise<ts.SourceFile[]> {
   return withSyntaxParser((parser) =>
     Promise.all(sources.map((source) => parser.parse(source.path, source.text, source.kind))),
   );
+}
+
+/** The text of `node` when it is a string literal, or a template literal without substitutions where `template` allows. */
+function literalText(node: ts.Node | undefined, template: boolean): string | undefined {
+  if (node === undefined) return undefined;
+  if (ts.isStringLiteral(node)) return node.text;
+  return template && ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
+}
+
+/**
+ * The module names `source` imports, in source order with duplicates kept: the string literal specifier of every
+ * import declaration (`import type` included), `export ... from` declaration and `import x = require()` (exported or
+ * not), and the string or substitution-free template literal argument of every `import()` call, `require()` call and
+ * `typeof import()` type. A call or type whose argument is anything else names nothing, and so do comments and
+ * strings, a type written in a JSDoc comment included. Over every source file of `src/`, `tests/`, `scripts/`, `bin/`
+ * and `vscode-extension/src/` this is the list TypeScript's `preProcessFile` scanner found; that scanner also counted
+ * a `declare module "x"` name in a module and a `.require()` method call, and missed a `require()` inside a template
+ * substitution, and no file there holds a case where the two lists differ.
+ */
+export function importedModuleNames(source: ts.SourceFile): string[] {
+  const names: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if ((node.flags & ts.NodeFlags.JSDoc) !== 0) return;
+    let name: string | undefined;
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined) {
+      name = literalText(node.moduleSpecifier, false);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      name = literalText(node.moduleReference.expression, false);
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+    ) {
+      name = literalText(node.arguments[0], true);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      name = literalText(node.argument.literal, true);
+    }
+    if (name !== undefined) names.push(name);
+    node.forEachChild(visit);
+  };
+  visit(source);
+  return names;
 }
