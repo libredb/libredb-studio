@@ -15,7 +15,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 
@@ -66,7 +67,7 @@ function sourcesNamingRetryable(): SourceText[] {
 /** The name of the innermost named declaration around `node`; a constructor is named by its class. */
 function enclosingDeclaration(node: ts.Node): string {
   for (let current = node.parent; current !== undefined; current = current.parent) {
-    if (ts.isConstructorDeclaration(current) && ts.isClassLike(current.parent) && current.parent.name) {
+    if (ts.isConstructorDeclaration(current) && ts.isClassLikeDeclaration(current.parent) && current.parent.name) {
       return current.parent.name.text;
     }
     if (
@@ -101,22 +102,24 @@ function scriptKind(file: string): ts.ScriptKind {
 }
 
 /** Every read of a property named `retryable` in `files`, in file order and then source order. */
-function retryableReads(files: readonly SourceText[]): Read[] {
+async function retryableReads(files: readonly SourceText[]): Promise<Read[]> {
   const found: Read[] = [];
-  for (const file of files) {
-    const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, scriptKind(file.path));
+  const sources = await parseSources(files.map((file) => ({ ...file, kind: scriptKind(file.path) })));
+  for (const [index, file] of files.entries()) {
+    const source = sources[index];
     const visit = (node: ts.Node): void => {
       const reads =
         (ts.isPropertyAccessExpression(node) && node.name.text === "retryable" && !isAssigned(node)) ||
         (ts.isElementAccessExpression(node) &&
-          ts.isStringLiteralLike(node.argumentExpression) &&
+          ts.isStringLiteralLikeNode(node.argumentExpression) &&
           node.argumentExpression.text === "retryable" &&
           !isAssigned(node)) ||
         (ts.isBindingElement(node) &&
           ts.isObjectBindingPattern(node.parent) &&
+          node.name !== undefined &&
           (node.propertyName ?? node.name).getText(source) === "retryable");
       if (reads) found.push({ file: file.path, declaration: enclosingDeclaration(node) });
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
   }
@@ -127,9 +130,9 @@ function key(read: Read): string {
   return `${read.file} ${read.declaration}`;
 }
 
-describe("nothing resends on retryable", () => {
+describe("nothing resends on retryable", async () => {
   const recorded = RECORDED_COPIES.map(key);
-  const reads = retryableReads(sourcesNamingRetryable()).map(key);
+  const reads = (await retryableReads(sourcesNamingRetryable())).map(key);
 
   test("every read of an answer's retryable is a recorded copy, so nothing resends on it", () => {
     expect(reads.filter((read) => !recorded.includes(read))).toEqual([]);
@@ -139,7 +142,7 @@ describe("nothing resends on retryable", () => {
     expect(recorded.filter((copy) => !reads.includes(copy))).toEqual([]);
   });
 
-  test("the scan finds a read, a destructured binding and an element access, and not a write or a comment", () => {
+  test("the scan finds a read, a destructured binding and an element access, and not a write or a comment", async () => {
     const planted: SourceText[] = [
       {
         path: "src/lib/planted.ts",
@@ -164,7 +167,7 @@ describe("nothing resends on retryable", () => {
       },
     ];
 
-    expect(retryableReads(planted)).toEqual([
+    expect(await retryableReads(planted)).toEqual([
       { file: "src/lib/planted.ts", declaration: "resend" },
       { file: "src/lib/planted.ts", declaration: "unpack" },
       { file: "src/lib/planted.ts", declaration: "flag" },

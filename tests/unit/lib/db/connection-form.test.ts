@@ -6,10 +6,11 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import * as uiConfig from "@/lib/db-ui-config";
 import * as form from "@/lib/db/connection-form";
 import * as fieldRules from "@/lib/db/connection-field-rules";
+import { withSyntaxParser } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-form.ts");
@@ -28,8 +29,7 @@ const RULE_READERS = ["connectionFieldShown", "connectionFieldRefusal"] as const
  * With `withTypes`, the type-only imports and every `import("<literal>")` type are kept too: the files a
  * typecheck of the module has to read.
  */
-function runTimeSpecifiers(path: string, withTypes = false): string[] {
-  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+function runTimeSpecifiers(file: ts.SourceFile, withTypes = false): string[] {
   const found: string[] = [];
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
@@ -41,7 +41,7 @@ function runTimeSpecifiers(path: string, withTypes = false): string[] {
     }
     if (ts.isImportDeclaration(statement)) {
       const clause = statement.importClause;
-      if (clause?.isTypeOnly === true) continue;
+      if (clause?.phaseModifier === ts.SyntaxKind.TypeKeyword) continue;
       const bindings = clause?.namedBindings;
       const onlyTypes =
         clause !== undefined &&
@@ -62,7 +62,7 @@ function runTimeSpecifiers(path: string, withTypes = false): string[] {
       const literal = node.argument.literal;
       if (ts.isStringLiteral(literal)) found.push(literal.text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return found;
@@ -86,26 +86,30 @@ function resolveLocal(from: string, specifier: string): string | null {
  * Every specifier and repository file the module's run-time import graph reaches, dynamic imports included, or with
  * `withTypes` its whole type-level graph.
  */
-function reached(entry: string, withTypes = false): { specifiers: string[]; files: string[] } {
+async function reached(entry: string, withTypes = false): Promise<{ specifiers: string[]; files: string[] }> {
   const seen = new Set<string>();
   const specifiers = new Set<string>();
   const queue = [entry];
-  while (queue.length > 0) {
-    const path = queue.pop() as string;
-    if (seen.has(path)) continue;
-    seen.add(path);
-    for (const specifier of runTimeSpecifiers(path, withTypes)) {
-      specifiers.add(specifier);
-      const local = resolveLocal(path, specifier);
-      if (local !== null) queue.push(local);
+  await withSyntaxParser(async (parser) => {
+    while (queue.length > 0) {
+      const path = queue.pop() as string;
+      if (seen.has(path)) continue;
+      seen.add(path);
+      // oxlint-disable-next-line no-await-in-loop -- the imports of each file name the files parsed after it.
+      const file = await parser.parse(path, readFileSync(path, "utf8"));
+      for (const specifier of runTimeSpecifiers(file, withTypes)) {
+        specifiers.add(specifier);
+        const local = resolveLocal(path, specifier);
+        if (local !== null) queue.push(local);
+      }
     }
-  }
+  });
   return { specifiers: [...specifiers], files: [...seen] };
 }
 
 describe("src/lib/db/connection-form.ts", () => {
-  test("its run-time graph reaches no React, icon, component or dialog-table module", () => {
-    const { specifiers, files } = reached(MODULE);
+  test("its run-time graph reaches no React, icon, component or dialog-table module", async () => {
+    const { specifiers, files } = await reached(MODULE);
     expect(
       specifiers.filter(
         (s) =>
@@ -123,10 +127,10 @@ describe("src/lib/db/connection-form.ts", () => {
     expect(specifiers).toContain("@/lib/db/connection-fields");
   });
 
-  test("its type graph reaches no React, icon, component or dialog-table module either", () => {
+  test("its type graph reaches no React, icon, component or dialog-table module either", async () => {
     // The extension typechecks its child with jsx on, so a type-only import of the dialog table would make that
     // typecheck read every icon component to check one import of CONNECTION_FORM.
-    const { specifiers, files } = reached(MODULE, true);
+    const { specifiers, files } = await reached(MODULE, true);
     expect(
       specifiers.filter(
         (s) =>

@@ -11,7 +11,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 const TYPES_FILE = path.resolve(import.meta.dir, "..", "..", "..", "..", "src", "lib", "db", "types.ts");
 
@@ -60,8 +61,8 @@ const DATABASE_PROVIDER_MEMBERS: readonly string[] = [
 const CONTRACT_FIRST = "land it contract-first: the manifest schema or a facet, then the bridge, then the facade";
 
 /** The member names `interface DatabaseProvider` declares in `text`, its heritage included; throws when it has none. */
-function declaredMembers(text: string): string[] {
-  const source = ts.createSourceFile("types.ts", text, ts.ScriptTarget.Latest, true);
+async function declaredMembers(text: string): Promise<string[]> {
+  const [source] = await parseSources([{ path: "types.ts", text }]);
   const declaration = source.statements.find(
     (statement): statement is ts.InterfaceDeclaration =>
       ts.isInterfaceDeclaration(statement) && statement.name.text === "DatabaseProvider",
@@ -69,7 +70,12 @@ function declaredMembers(text: string): string[] {
   if (declaration === undefined) throw new Error("No interface DatabaseProvider is declared");
   // An `extends` clause would add members this list cannot see, so it is refused by name too.
   const heritage = (declaration.heritageClauses ?? []).map((clause) => clause.getText(source));
-  return [...declaration.members.map((member) => member.name?.getText(source) ?? member.getText(source)), ...heritage];
+  // A call, construct or index signature has no name, so it is named by its whole text.
+  const nameOf = (member: ts.TypeElement) => (member as ts.TypeElement & { readonly name?: ts.PropertyName }).name;
+  return [
+    ...declaration.members.map((member) => nameOf(member)?.getText(source) ?? member.getText(source)),
+    ...heritage,
+  ];
 }
 
 /** One refusal per member added to or removed from the committed list, each naming the member. */
@@ -87,11 +93,11 @@ function memberRefusals(declared: readonly string[], listed: readonly string[]):
 const TYPES_TEXT = readFileSync(TYPES_FILE, "utf8");
 
 describe("the legacy provider interface", () => {
-  test("DatabaseProvider gains no member, so every SPI change lands contract-first", () => {
-    expect(memberRefusals(declaredMembers(TYPES_TEXT), DATABASE_PROVIDER_MEMBERS)).toEqual([]);
+  test("DatabaseProvider gains no member, so every SPI change lands contract-first", async () => {
+    expect(memberRefusals(await declaredMembers(TYPES_TEXT), DATABASE_PROVIDER_MEMBERS)).toEqual([]);
   });
 
-  test("a planted member is refused by name", () => {
+  test("a planted member is refused by name", async () => {
     const planted = [
       "export interface DatabaseProvider {",
       "  readonly type: string;",
@@ -100,21 +106,21 @@ describe("the legacy provider interface", () => {
       "}",
       "",
     ].join("\n");
-    expect(memberRefusals(declaredMembers(planted), ["type", "connect"])).toEqual([
+    expect(memberRefusals(await declaredMembers(planted), ["type", "connect"])).toEqual([
       `DatabaseProvider gains "readTopology": ${CONTRACT_FIRST}`,
     ]);
     const extended = "export interface DatabaseProvider extends Topology { readonly type: string; }";
-    expect(memberRefusals(declaredMembers(extended), ["type"])).toEqual([
+    expect(memberRefusals(await declaredMembers(extended), ["type"])).toEqual([
       `DatabaseProvider gains "extends Topology": ${CONTRACT_FIRST}`,
     ]);
   });
 
-  test("a removed member is refused by name, so the list stays exact", () => {
+  test("a removed member is refused by name, so the list stays exact", async () => {
     const planted = ["export interface DatabaseProvider {", "  readonly type: string;", "}", ""].join("\n");
-    expect(memberRefusals(declaredMembers(planted), ["type", "connect"])).toEqual([
+    expect(memberRefusals(await declaredMembers(planted), ["type", "connect"])).toEqual([
       'DatabaseProvider no longer declares "connect": remove it from DATABASE_PROVIDER_MEMBERS',
     ]);
-    expect(() => declaredMembers("export interface OtherProvider {}")).toThrow(
+    await expect(declaredMembers("export interface OtherProvider {}")).rejects.toThrow(
       "No interface DatabaseProvider is declared",
     );
   });

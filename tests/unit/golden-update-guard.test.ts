@@ -16,7 +16,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
 import { REPOSITORY_ROOT } from "../helpers/planted-package";
 
 const VARIABLE = "UPDATE_GOLDEN";
@@ -32,7 +33,7 @@ function scriptKind(fileName: string): ts.ScriptKind {
 }
 
 function namesTheVariable(name: ts.Node): boolean {
-  return (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && name.text === VARIABLE;
+  return (ts.isIdentifier(name) || ts.isStringLiteralLikeNode(name)) && name.text === VARIABLE;
 }
 
 /** The if statement whose condition holds `node`, or undefined when no condition does. */
@@ -40,7 +41,7 @@ function enclosingIfCondition(node: ts.Node): ts.IfStatement | undefined {
   let child = node;
   for (let parent = child.parent; parent; child = parent, parent = parent.parent) {
     if (ts.isIfStatement(parent)) return parent.expression === child ? parent : undefined;
-    if (ts.isStatement(parent) || ts.isFunctionLike(parent) || ts.isClassLike(parent)) return undefined;
+    if (ts.isStatement(parent) || ts.isFunctionLike(parent) || ts.isClassLikeDeclaration(parent)) return undefined;
   }
   return undefined;
 }
@@ -53,7 +54,7 @@ function enclosingConstAlias(node: ts.Node): ts.VariableDeclaration | undefined 
       const isConst = (ts.getCombinedNodeFlags(parent) & ts.NodeFlags.Const) !== 0;
       return parent.initializer === child && isConst && ts.isIdentifier(parent.name) ? parent : undefined;
     }
-    if (ts.isStatement(parent) || ts.isFunctionLike(parent) || ts.isClassLike(parent)) return undefined;
+    if (ts.isStatement(parent) || ts.isFunctionLike(parent) || ts.isClassLikeDeclaration(parent)) return undefined;
   }
   return undefined;
 }
@@ -61,8 +62,8 @@ function enclosingConstAlias(node: ts.Node): ts.VariableDeclaration | undefined 
 /** Whether `node` holds a return, break or continue outside a nested function or class. */
 function canLeaveEarly(node: ts.Node): boolean {
   if (ts.isReturnStatement(node) || ts.isBreakStatement(node) || ts.isContinueStatement(node)) return true;
-  if (ts.isFunctionLike(node) || ts.isClassLike(node)) return false;
-  return ts.forEachChild(node, canLeaveEarly) ?? false;
+  if (ts.isFunctionLike(node) || ts.isClassLikeDeclaration(node)) return false;
+  return node.forEachChild(canLeaveEarly) ?? false;
 }
 
 /** Why the then-branch of a writing if breaks the rule, or undefined when it always ends in a throw. */
@@ -77,8 +78,11 @@ function writingBranchFault(statement: ts.IfStatement): string | undefined {
   return undefined;
 }
 
-function parse(source: string, fileName: string): ts.SourceFile {
-  return ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, scriptKind(fileName));
+/** The trees of the given source files, in their order, each parsed in the script kind its name's extension names. */
+function parse(sources: readonly { source: string; fileName: string }[]): Promise<ts.SourceFile[]> {
+  return parseSources(
+    sources.map(({ source, fileName }) => ({ path: fileName, text: source, kind: scriptKind(fileName) })),
+  );
 }
 
 /** Every property or element access that reads UPDATE_GOLDEN in a parsed file. */
@@ -87,7 +91,7 @@ function updateGoldenReads(file: ts.SourceFile): ts.Node[] {
   const visit = (node: ts.Node): void => {
     if (ts.isPropertyAccessExpression(node) && node.name.text === VARIABLE) reads.push(node);
     else if (ts.isElementAccessExpression(node) && namesTheVariable(node.argumentExpression)) reads.push(node);
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return reads;
@@ -100,8 +104,13 @@ function updateGoldenReads(file: ts.SourceFile): ts.Node[] {
  * throw and cannot leave early. Exporting such an alias, destructuring the variable or
  * setting it in an object literal (a child process's environment) is always a violation.
  */
-function goldenWriteViolations(source: string, fileName: string): string[] {
-  const file = parse(source, fileName);
+async function goldenWriteViolations(source: string, fileName: string): Promise<string[]> {
+  const [file] = await parse([{ source, fileName }]);
+  return fileViolations(file, fileName);
+}
+
+/** The violations in one parsed source file, as `goldenWriteViolations` describes them. */
+function fileViolations(file: ts.SourceFile, fileName: string): string[] {
   const violations = new Set<string>();
   const report = (node: ts.Node, fault: string): void => {
     const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
@@ -135,13 +144,13 @@ function goldenWriteViolations(source: string, fileName: string): string[] {
         !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node);
       if (isReference)
         checkCondition(node, `${aliasName.text}, which holds ${VARIABLE}, is read outside the condition of an if`);
-      ts.forEachChild(node, visitAlias);
+      node.forEachChild(visitAlias);
     };
     visitAlias(file);
   };
   for (const read of updateGoldenReads(file)) checkRead(read);
   const visit = (node: ts.Node): void => {
-    if (ts.isBindingElement(node) && namesTheVariable(node.propertyName ?? node.name)) {
+    if (ts.isBindingElement(node) && node.name !== undefined && namesTheVariable(node.propertyName ?? node.name)) {
       report(node, `${VARIABLE} is destructured`);
     } else if (
       (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
@@ -149,7 +158,7 @@ function goldenWriteViolations(source: string, fileName: string): string[] {
     ) {
       report(node, `${VARIABLE} is set for a child process`);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return [...violations];
@@ -207,12 +216,12 @@ const FIVE_GOLDENS = [
 ];
 
 describe("golden files are never rewritten silently or under CI", () => {
-  test("the two shapes the golden tests use pass", () => {
-    expect(goldenWriteViolations(CONNECTION_STRING_SHAPE, "connection-string.test.ts")).toEqual([]);
-    expect(goldenWriteViolations(SQL_GRAMMAR_SHAPE, "sql-grammar.test.ts")).toEqual([]);
+  test("the two shapes the golden tests use pass", async () => {
+    expect(await goldenWriteViolations(CONNECTION_STRING_SHAPE, "connection-string.test.ts")).toEqual([]);
+    expect(await goldenWriteViolations(SQL_GRAMMAR_SHAPE, "sql-grammar.test.ts")).toEqual([]);
   });
 
-  test("a planted golden whose writing branch does not throw is named", () => {
+  test("a planted golden whose writing branch does not throw is named", async () => {
     const source = [
       'if (process.env.UPDATE_GOLDEN === "1") {',
       "  writeFileSync(file, rendered);",
@@ -220,12 +229,12 @@ describe("golden files are never rewritten silently or under CI", () => {
       "compare(file, rendered);",
       "",
     ].join("\n");
-    expect(goldenWriteViolations(source, "planted.test.ts")).toEqual([
+    expect(await goldenWriteViolations(source, "planted.test.ts")).toEqual([
       'planted.test.ts:1: the branch that reads UPDATE_GOLDEN does not always end in a throw: write it as `if (process.env.UPDATE_GOLDEN === "1") { write; throw }`',
     ]);
   });
 
-  test("a planted golden whose writing branch can return before its throw is named", () => {
+  test("a planted golden whose writing branch can return before its throw is named", async () => {
     const source = [
       "export function check(): void {",
       '  if (process.env.UPDATE_GOLDEN === "1") {',
@@ -236,38 +245,38 @@ describe("golden files are never rewritten silently or under CI", () => {
       "}",
       "",
     ].join("\n");
-    expect(goldenWriteViolations(source, "planted.test.ts")).toEqual([
+    expect(await goldenWriteViolations(source, "planted.test.ts")).toEqual([
       'planted.test.ts:2: the branch that reads UPDATE_GOLDEN can leave before its throw: write it as `if (process.env.UPDATE_GOLDEN === "1") { write; throw }`',
     ]);
   });
 
-  test("a planted golden that reads UPDATE_GOLDEN outside an if condition is named", () => {
+  test("a planted golden that reads UPDATE_GOLDEN outside an if condition is named", async () => {
     const source = 'process.env.UPDATE_GOLDEN === "1" && writeFileSync(file, rendered);\n';
-    expect(goldenWriteViolations(source, "planted.test.ts")).toEqual([
+    expect(await goldenWriteViolations(source, "planted.test.ts")).toEqual([
       'planted.test.ts:1: UPDATE_GOLDEN is read outside the condition of an if: write it as `if (process.env.UPDATE_GOLDEN === "1") { write; throw }`',
     ]);
   });
 
-  test("a planted golden that branches on an alias outside an if condition is named", () => {
+  test("a planted golden that branches on an alias outside an if condition is named", async () => {
     const source = [
       'const UPDATE = process.env.UPDATE_GOLDEN === "1";',
       "UPDATE ? writeFileSync(file, rendered) : compare();",
       "",
     ].join("\n");
-    expect(goldenWriteViolations(source, "planted.test.ts")).toEqual([
+    expect(await goldenWriteViolations(source, "planted.test.ts")).toEqual([
       'planted.test.ts:2: UPDATE, which holds UPDATE_GOLDEN, is read outside the condition of an if: write it as `if (process.env.UPDATE_GOLDEN === "1") { write; throw }`',
     ]);
   });
 
-  test("a planted golden that exports its alias is named", () => {
+  test("a planted golden that exports its alias is named", async () => {
     // An importer of the alias never names UPDATE_GOLDEN, so git grep would never check it.
     const source = 'export const UPDATE = process.env.UPDATE_GOLDEN === "1";\n';
-    expect(goldenWriteViolations(source, "planted.ts")).toEqual([
+    expect(await goldenWriteViolations(source, "planted.ts")).toEqual([
       'planted.ts:1: UPDATE, which holds UPDATE_GOLDEN, is exported: write it as `if (process.env.UPDATE_GOLDEN === "1") { write; throw }`',
     ]);
   });
 
-  test("a planted golden whose then-branch is the comparing branch is named", () => {
+  test("a planted golden whose then-branch is the comparing branch is named", async () => {
     const source = [
       'if (process.env.UPDATE_GOLDEN !== "1") {',
       "  compare();",
@@ -276,25 +285,25 @@ describe("golden files are never rewritten silently or under CI", () => {
       "}",
       "",
     ].join("\n");
-    expect(goldenWriteViolations(source, "planted.test.ts")).toEqual([
+    expect(await goldenWriteViolations(source, "planted.test.ts")).toEqual([
       'planted.test.ts:1: the branch that reads UPDATE_GOLDEN does not always end in a throw: write it as `if (process.env.UPDATE_GOLDEN === "1") { write; throw }`',
     ]);
   });
 
-  test("a planted file that destructures or sets UPDATE_GOLDEN is named", () => {
+  test("a planted file that destructures or sets UPDATE_GOLDEN is named", async () => {
     const fix = 'write it as `if (process.env.UPDATE_GOLDEN === "1") { write; throw }`';
-    expect(goldenWriteViolations("const { UPDATE_GOLDEN } = process.env;\n", "destructures.test.ts")).toEqual([
+    expect(await goldenWriteViolations("const { UPDATE_GOLDEN } = process.env;\n", "destructures.test.ts")).toEqual([
       `destructures.test.ts:1: UPDATE_GOLDEN is destructured: ${fix}`,
     ]);
     expect(
-      goldenWriteViolations('spawnSync(cmd, { env: { UPDATE_GOLDEN: "1" } });\n', "child-environment.test.ts"),
+      await goldenWriteViolations('spawnSync(cmd, { env: { UPDATE_GOLDEN: "1" } });\n', "child-environment.test.ts"),
     ).toEqual([`child-environment.test.ts:1: UPDATE_GOLDEN is set for a child process: ${fix}`]);
-    expect(goldenWriteViolations('process.env.UPDATE_GOLDEN = "1";\n', "assigns.test.ts")).toEqual([
+    expect(await goldenWriteViolations('process.env.UPDATE_GOLDEN = "1";\n', "assigns.test.ts")).toEqual([
       `assigns.test.ts:1: UPDATE_GOLDEN is read outside the condition of an if: ${fix}`,
     ]);
   });
 
-  test("comments and sentences that name UPDATE_GOLDEN are not reads", () => {
+  test("comments and sentences that name UPDATE_GOLDEN are not reads", async () => {
     const source = [
       "/**",
       " * `UPDATE_GOLDEN=1` writes the files instead and fails.",
@@ -303,10 +312,10 @@ describe("golden files are never rewritten silently or under CI", () => {
       'const HINT = "run with UPDATE_GOLDEN=1 to rewrite the golden files";',
       "",
     ].join("\n");
-    expect(goldenWriteViolations(source, "sentences.test.ts")).toEqual([]);
+    expect(await goldenWriteViolations(source, "sentences.test.ts")).toEqual([]);
   });
 
-  test("a .tsx golden is parsed as TSX", () => {
+  test("a .tsx golden is parsed as TSX", async () => {
     const source = [
       "const identity = <T,>(value: T): T => value;",
       "export function check(): void {",
@@ -317,18 +326,19 @@ describe("golden files are never rewritten silently or under CI", () => {
       "}",
       "",
     ].join("\n");
-    expect(goldenWriteViolations(source, "planted.test.tsx")).toEqual([]);
+    expect(await goldenWriteViolations(source, "planted.test.tsx")).toEqual([]);
   });
 
-  test("every file that reads UPDATE_GOLDEN throws in its writing branch, the five golden tests among them", () => {
+  test("every file that reads UPDATE_GOLDEN throws in its writing branch, the five golden tests among them", async () => {
     const sources = codeFilesNamingUpdateGolden().map((name) => ({
       name,
       source: readFileSync(path.join(REPOSITORY_ROOT, name), "utf8"),
     }));
     // A superset, not an exact list: a sixth golden is held to the same rule.
-    const readers = sources.filter(({ name, source }) => updateGoldenReads(parse(source, name)).length > 0);
+    const files = await parse(sources.map(({ name, source }) => ({ source, fileName: name })));
+    const readers = sources.filter((_, index) => updateGoldenReads(files[index]).length > 0);
     expect(readers.map(({ name }) => name)).toEqual(expect.arrayContaining(FIVE_GOLDENS));
-    expect(sources.flatMap(({ name, source }) => goldenWriteViolations(source, name))).toEqual([]);
+    expect(sources.flatMap(({ name }, index) => fileViolations(files[index], name))).toEqual([]);
   });
 
   test("a planted workflow or package script that names UPDATE_GOLDEN is named", () => {

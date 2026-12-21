@@ -8,8 +8,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { BODY_CONNECTION_FIELDS, type BodyConnectionField } from "@/lib/db/connection-fields";
+import { parseSources } from "../../../scripts/typescript-syntax.mjs";
 import { publishedEngineIds } from "../../helpers/served-subjects";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
@@ -24,14 +25,14 @@ function source(path: string): string {
 }
 
 /** Every string literal and plain template literal in a source text that a test accepts, with its line. */
-function literals(text: string, accept: (literal: string) => boolean): string[] {
-  const file = ts.createSourceFile("scanned.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+async function literals(text: string, accept: (literal: string) => boolean): Promise<string[]> {
+  const [file] = await parseSources([{ path: "scanned.tsx", text, kind: ts.ScriptKind.TSX }]);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && accept(node.text)) {
       found.push(`${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.text}`);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return found;
@@ -41,8 +42,8 @@ function literals(text: string, accept: (literal: string) => boolean): string[] 
  * Every identifier in a source text that names a binding, each once: a property name after a dot or before a colon
  * is left out, because it names a key of another object, such as the SSH tunnel's own `privateKey`.
  */
-function identifiers(text: string): ReadonlySet<string> {
-  const file = ts.createSourceFile("scanned.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+async function identifiers(text: string): Promise<ReadonlySet<string>> {
+  const [file] = await parseSources([{ path: "scanned.tsx", text, kind: ts.ScriptKind.TSX }]);
   const found = new Set<string>();
   const visit = (node: ts.Node): void => {
     const parent = node.parent;
@@ -51,7 +52,7 @@ function identifiers(text: string): ReadonlySet<string> {
       ((ts.isPropertyAccessExpression(parent) && parent.name === node) ||
         (ts.isPropertyAssignment(parent) && parent.name === node));
     if (ts.isIdentifier(node) && !propertyName) found.add(node.text);
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return found;
@@ -90,36 +91,36 @@ describe("the connection dialog's isolation from engines", () => {
     expect(source(MODAL).match(/takesConnectionField\(/g) ?? []).toEqual([]);
   });
 
-  test("the dialog names a drawn field only where it lays that box out itself", () => {
-    const named = new Set(literals(source(MODAL), isBodyField).map((entry) => entry.split(": ")[1]));
+  test("the dialog names a drawn field only where it lays that box out itself", async () => {
+    const named = new Set((await literals(source(MODAL), isBodyField)).map((entry) => entry.split(": ")[1]));
     expect([...named].sort()).toEqual([...NAMED_IN_DIALOG].sort());
   });
 
-  test("neither the dialog nor its form hook spells a type id", () => {
-    expect(literals(source(MODAL), isTypeId)).toEqual([]);
-    expect(literals(source(FORM_HOOK), isTypeId)).toEqual([]);
+  test("neither the dialog nor its form hook spells a type id", async () => {
+    expect(await literals(source(MODAL), isTypeId)).toEqual([]);
+    expect(await literals(source(FORM_HOOK), isTypeId)).toEqual([]);
   });
 
-  test("the form hook names a drawn field only for logic of its own", () => {
-    const names = identifiers(source(FORM_HOOK));
-    const literalNames = new Set(literals(source(FORM_HOOK), isBodyField).map((entry) => entry.split(": ")[1]));
+  test("the form hook names a drawn field only for logic of its own", async () => {
+    const names = await identifiers(source(FORM_HOOK));
+    const literalNames = new Set((await literals(source(FORM_HOOK), isBodyField)).map((entry) => entry.split(": ")[1]));
     const named = BODY_CONNECTION_FIELDS.filter(
       (field) => namesOf(field).some((name) => names.has(name)) || literalNames.has(field),
     );
     expect([...named].sort()).toEqual([...NAMED_IN_FORM_HOOK].sort());
   });
 
-  test("the scans find what they look for where it is written", () => {
+  test("the scans find what they look for where it is written", async () => {
     // Held to known positives through the same functions, so a scan that stopped matching would not pass the cases
     // above in silence.
     // The second type id sits in a template literal of the scanned text.
-    expect(literals('const a = "postgres"; const b = `postgres`;', isTypeId)).toEqual(["1: postgres", "1: postgres"]);
-    expect(literals('const c = "apiPath";', isBodyField)).toEqual(["1: apiPath"]);
-    expect([...identifiers("const registerMap = setRegisterMap; const o = { region: a.namespaces };")]).toEqual([
-      "registerMap",
-      "setRegisterMap",
-      "o",
-      "a",
+    expect(await literals('const a = "postgres"; const b = `postgres`;', isTypeId)).toEqual([
+      "1: postgres",
+      "1: postgres",
     ]);
+    expect(await literals('const c = "apiPath";', isBodyField)).toEqual(["1: apiPath"]);
+    expect([...(await identifiers("const registerMap = setRegisterMap; const o = { region: a.namespaces };"))]).toEqual(
+      ["registerMap", "setRegisterMap", "o", "a"],
+    );
   });
 });

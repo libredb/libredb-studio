@@ -14,7 +14,8 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..", "..");
 
@@ -46,7 +47,7 @@ function inner(node: ts.Expression): ts.Expression {
 function memberName(node: ts.Expression): string | undefined {
   const at = inner(node);
   if (ts.isPropertyAccessExpression(at)) return at.name.text;
-  if (ts.isElementAccessExpression(at) && ts.isStringLiteralLike(at.argumentExpression)) {
+  if (ts.isElementAccessExpression(at) && ts.isStringLiteralLikeNode(at.argumentExpression)) {
     return at.argumentExpression.text;
   }
   return undefined;
@@ -66,22 +67,27 @@ function calledMember(callee: ts.Expression): string | undefined {
   return name !== undefined && STATEMENT_MEMBERS.has(name) ? name : undefined;
 }
 
-/** Every statement member `text`, a source named `file`, calls, in source order. */
-function statementCalls(file: string, text: string): string[] {
-  const source = ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+/** For each of the sources, every statement member its text, a source named by its path, calls, in source order. */
+async function statementCalls(sources: readonly { path: string; text: string }[]): Promise<string[][]> {
+  const parsed = await parseSources(
+    sources.map(({ path: file, text }) => ({
+      path: file,
+      text,
+      kind: file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    })),
   );
+  return parsed.map(fileStatementCalls);
+}
+
+/** Every statement member one parsed source calls, in source order. */
+function fileStatementCalls(source: ts.SourceFile): string[] {
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
       const member = calledMember(node.expression);
       if (member !== undefined) found.push(member);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
@@ -96,7 +102,7 @@ function trackedRoutes(): string[] {
 }
 
 describe("the routes' statement calls", () => {
-  test("the scan finds a call of a provider statement member, and not a comment or a field that names one", () => {
+  test("the scan finds a call of a provider statement member, and not a comment or a field that names one", async () => {
     // A module, as every route is, so each `await` is the operator and never a call of a function named so.
     const planted = [
       "export {};",
@@ -116,7 +122,8 @@ describe("the routes' statement calls", () => {
       "provider.describeObject(path);",
     ].join("\n");
 
-    expect(statementCalls("planted.ts", planted)).toEqual([
+    const [found] = await statementCalls([{ path: "planted.ts", text: planted }]);
+    expect(found).toEqual([
       "query",
       "queryInTransaction",
       "prepareQuery",
@@ -128,10 +135,12 @@ describe("the routes' statement calls", () => {
     ]);
   });
 
-  test("no route calls a provider statement member", () => {
-    const callers = trackedRoutes()
-      .filter((file) => statementCalls(file, readFileSync(path.join(ROOT, file), "utf8")).length > 0)
-      .sort();
+  test("no route calls a provider statement member", async () => {
+    const routes = trackedRoutes();
+    const calls = await statementCalls(
+      routes.map((file) => ({ path: file, text: readFileSync(path.join(ROOT, file), "utf8") })),
+    );
+    const callers = routes.filter((_, index) => calls[index].length > 0).sort();
 
     expect(callers).toEqual([]);
   });
