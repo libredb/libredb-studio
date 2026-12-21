@@ -78,12 +78,17 @@ const IMPORT_FORMS: readonly (readonly [string, string])[] = [
 ];
 
 describe("scan", () => {
-  test.each(IMPORT_FORMS)("finds a core import into the provider directory in every import form: %s", (_form, text) => {
-    const tree = plant({ "src/lib/core.ts": text, [POSTGRES]: "export class PostgresProvider {}" });
-    expect(inwardImports(tree.files, tree.listed)).toEqual([{ file: "src/lib/core.ts", module: "sql/postgres.ts" }]);
-  });
+  test.each(IMPORT_FORMS)(
+    "finds a core import into the provider directory in every import form: %s",
+    async (_form, text) => {
+      const tree = plant({ "src/lib/core.ts": text, [POSTGRES]: "export class PostgresProvider {}" });
+      expect(await inwardImports(tree.files, tree.listed)).toEqual([
+        { file: "src/lib/core.ts", module: "sql/postgres.ts" },
+      ]);
+    },
+  );
 
-  test("finds nothing in a comment, a string or a template literal", () => {
+  test("finds nothing in a comment, a string or a template literal", async () => {
     const tree = plant({
       "src/lib/core.ts": [
         `// import "${POSTGRES_SPECIFIER}";`,
@@ -93,10 +98,10 @@ describe("scan", () => {
       ].join("\n"),
       [POSTGRES]: "export class PostgresProvider {}",
     });
-    expect(inwardImports(tree.files, tree.listed)).toEqual([]);
+    expect(await inwardImports(tree.files, tree.listed)).toEqual([]);
   });
 
-  test("a provider file and a test file are not core", () => {
+  test("a provider file and a test file are not core", async () => {
     const tree = plant({
       "src/lib/db/providers/sql/mysql.ts": `import { PostgresProvider } from "./postgres";`,
       "tests/unit/core.test.ts": `import { PostgresProvider } from "${POSTGRES_SPECIFIER}";`,
@@ -104,10 +109,10 @@ describe("scan", () => {
     });
     expect(isCorePath("src/lib/db/providers/sql/mysql.ts")).toBe(false);
     expect(isCorePath("tests/unit/core.test.ts")).toBe(false);
-    expect(inwardImports(tree.files, tree.listed)).toEqual([]);
+    expect(await inwardImports(tree.files, tree.listed)).toEqual([]);
   });
 
-  test("a path that only begins like the provider directory is outside it", () => {
+  test("a path that only begins like the provider directory is outside it", async () => {
     const tree = plant({
       "src/lib/core.ts": [
         `import { a } from "@/lib/db/providers-x/y";`,
@@ -117,10 +122,10 @@ describe("scan", () => {
       "src/lib/db/provider-files.ts": "export const b = 1;",
     });
     expect(isCorePath("src/lib/db/providers-x/y.ts")).toBe(true);
-    expect(inwardImports(tree.files, tree.listed)).toEqual([]);
+    expect(await inwardImports(tree.files, tree.listed)).toEqual([]);
   });
 
-  test("resolves @/ and relative specifiers from src, bin and vscode-extension/src to the module file, index and .js-to-.ts included", () => {
+  test("resolves @/ and relative specifiers from src, bin and vscode-extension/src to the module file, index and .js-to-.ts included", async () => {
     const tree = plant({
       "src/lib/db/relative.ts": `import "./providers/sql/postgres";`,
       "src/lib/api/parent.ts": `import "../db/providers/sql/postgres";`,
@@ -131,7 +136,7 @@ describe("scan", () => {
       [POSTGRES]: "export class PostgresProvider {}",
       "src/lib/db/providers/vector/acmevec/index.ts": "export class AcmevecProvider {}",
     });
-    expect(inwardImports(tree.files, tree.listed)).toEqual([
+    expect(await inwardImports(tree.files, tree.listed)).toEqual([
       { file: "bin/cli.js", module: "sql/postgres.ts" },
       { file: "src/lib/api/parent.ts", module: "sql/postgres.ts" },
       { file: "src/lib/db/relative.ts", module: "sql/postgres.ts" },
@@ -148,19 +153,20 @@ describe("scan", () => {
     });
   });
 
-  test("an unresolvable specifier into the provider directory is still a finding, named by its path", () => {
+  test("an unresolvable specifier into the provider directory is still a finding, named by its path", async () => {
     const tree = plant({ "src/lib/core.ts": `import "@/lib/db/providers/sql/gone";\nimport "./also-gone";` });
-    expect(inwardImports(tree.files, tree.listed)).toEqual([{ file: "src/lib/core.ts", module: "sql/gone" }]);
+    expect(await inwardImports(tree.files, tree.listed)).toEqual([{ file: "src/lib/core.ts", module: "sql/gone" }]);
   });
 
-  test("parses only core files whose text names providers", () => {
+  test("parses only core files whose text names providers", async () => {
     expect(isCandidate({ path: "src/lib/core.ts", text: `import "${POSTGRES_SPECIFIER}";` })).toBe(true);
     expect(isCandidate({ path: "src/lib/core.ts", text: `import "@/lib/db/types";` })).toBe(false);
     expect(isCandidate({ path: POSTGRES, text: `import "./providers";` })).toBe(false);
     expect(isCandidate({ path: "tests/unit/core.test.ts", text: `import "${POSTGRES_SPECIFIER}";` })).toBe(false);
     expect(isCandidate({ path: "src/lib/notes.md", text: "providers" })).toBe(false);
-    for (const [, text] of IMPORT_FORMS) {
-      for (const specifier of moduleSpecifiers(text)) expect(specifier).toContain("providers");
+    const forms = await moduleSpecifiers(IMPORT_FORMS.map(([, text]) => ({ path: "src/lib/core.ts", text })));
+    for (const specifiers of forms) {
+      for (const specifier of specifiers) expect(specifier).toContain("providers");
     }
     expect(isSourcePath("src/lib/core.mts")).toBe(true);
     expect(isSourcePath("bin/cli.cjs")).toBe(true);
@@ -168,7 +174,7 @@ describe("scan", () => {
     expect(SCANNED_ROOTS).toEqual(["src", "bin", "scripts", "vscode-extension/src"]);
   });
 
-  test("outward: lists the core modules provider files import, type-only included, and leaves packages and provider modules out", () => {
+  test("outward: lists the core modules provider files import, type-only included, and leaves packages and provider modules out", async () => {
     const tree = plant({
       [POSTGRES]: [
         `import type { QueryResult } from "@/lib/db/types";`,
@@ -183,18 +189,20 @@ describe("scan", () => {
       "src/lib/db/errors.ts": "export class QueryError {}",
       "src/lib/logger.ts": "export const logger = {};",
     });
-    expect([...outwardImports(tree.files, tree.listed)]).toEqual([
+    expect([...(await outwardImports(tree.files, tree.listed))]).toEqual([
       ["src/lib/db/errors.ts", [POSTGRES, "src/lib/db/providers/sql/sql-base.ts"]],
       ["src/lib/db/types.ts", [POSTGRES]],
     ]);
   });
 
-  test("outward: an unresolved specifier in a provider file throws, naming it", () => {
+  test("outward: an unresolved specifier in a provider file throws, naming it", async () => {
     const tree = plant({ [POSTGRES]: `import { gone } from "./gone";` });
-    expect(() => outwardImports(tree.files, tree.listed)).toThrow(`${POSTGRES}: "./gone" resolves to no listed file`);
+    await expect(outwardImports(tree.files, tree.listed)).rejects.toThrow(
+      `${POSTGRES}: "./gone" resolves to no listed file`,
+    );
   });
 
-  test("a provider file's unit is its directory, or its flat file with the files its name prefixes", () => {
+  test("a provider file's unit is its directory, or its flat file with the files its name prefixes", async () => {
     const tree = plant({
       "src/lib/db/providers/sql/acme.ts": "",
       "src/lib/db/providers/sql/acme-rows.ts": "",
@@ -226,13 +234,13 @@ describe("scan", () => {
     expect(() => providerUnit("src/lib/db/providers/index.ts", tree.listed)).toThrow("is not under a family directory");
   });
 
-  test("finds every import between two provider units, in every import form", () => {
+  test("finds every import between two provider units, in every import form", async () => {
     for (const [form, text] of IMPORT_FORMS) {
       const tree = plant({
         "src/lib/db/providers/sql/acme/index.ts": text,
         [POSTGRES]: "export class PostgresProvider {}",
       });
-      expect({ form, found: crossUnitImports(tree.files, tree.listed) }).toEqual({
+      expect({ form, found: await crossUnitImports(tree.files, tree.listed) }).toEqual({
         form,
         found: [{ unit: "sql/acme", module: "sql/postgres.ts" }],
       });
@@ -255,21 +263,21 @@ describe("scan", () => {
       "src/lib/db/providers/stream/beta/c.ts": "",
       "src/lib/db/core.ts": 'import { c } from "@/lib/db/providers/stream/beta/c";',
     });
-    expect(crossUnitImports(tree.files, tree.listed)).toEqual([
+    expect(await crossUnitImports(tree.files, tree.listed)).toEqual([
       { unit: "sql/acme", module: "sql/shared-base.ts" },
       { unit: "sql/acme", module: "stream/beta/c.ts" },
       { unit: "sql/acme-plus", module: "sql/acme.ts" },
     ]);
 
     const broken = plant({ "src/lib/db/providers/sql/acme/index.ts": 'import { gone } from "../gone";' });
-    expect(() => crossUnitImports(broken.files, broken.listed)).toThrow(
+    await expect(crossUnitImports(broken.files, broken.listed)).rejects.toThrow(
       'src/lib/db/providers/sql/acme/index.ts: "../gone" resolves to no listed file',
     );
   });
 });
 
 describe("allowlist", () => {
-  test("an import the allowlist does not list is new", () => {
+  test("an import the allowlist does not list is new", async () => {
     const found: InwardImport[] = [
       { file: "src/lib/a.ts", module: "sql/mysql.ts" },
       { file: "src/lib/a.ts", module: "sql/postgres.ts" },
@@ -281,7 +289,7 @@ describe("allowlist", () => {
     });
   });
 
-  test("an allowlist pair no import matches is stale", () => {
+  test("an allowlist pair no import matches is stale", async () => {
     const found: InwardImport[] = [{ file: "src/lib/a.ts", module: "sql/postgres.ts" }];
     const allowlist: AllowlistEntry[] = [
       { file: "src/lib/a.ts", modules: ["sql/mysql.ts", "sql/postgres.ts"] },
@@ -296,7 +304,7 @@ describe("allowlist", () => {
     });
   });
 
-  test("the allowlist names each file once, files and modules sorted and unique, every module a provider file that exists", () => {
+  test("the allowlist names each file once, files and modules sorted and unique, every module a provider file that exists", async () => {
     const files = INWARD_IMPORTS.map((entry) => entry.file);
     expect(files).toEqual([...new Set(files)].sort());
     for (const entry of INWARD_IMPORTS) {
@@ -328,9 +336,9 @@ function readRealTree(): { files: SourceText[]; listed: ReadonlySet<string> } {
 describe("the real tree", () => {
   test(
     "core imports into provider directories are exactly the allowlisted pairs",
-    () => {
+    async () => {
       const tree = readRealTree();
-      const { added, stale } = compareToAllowlist(inwardImports(tree.files, tree.listed), INWARD_IMPORTS);
+      const { added, stale } = compareToAllowlist(await inwardImports(tree.files, tree.listed), INWARD_IMPORTS);
       expect(
         added.map(
           ({ file, module }) => `new import ${file} -> ${module}: a core file may not import a provider module`,
@@ -345,9 +353,12 @@ describe("the real tree", () => {
 
   test(
     "no legacy provider directory imports another engine's directory, but the pairs a reviewed list names",
-    () => {
+    async () => {
       const tree = readRealTree();
-      const found = crossUnitImports(tree.files, tree.listed).map(({ unit, module }) => ({ file: unit, module }));
+      const found = (await crossUnitImports(tree.files, tree.listed)).map(({ unit, module }) => ({
+        file: unit,
+        module,
+      }));
       const allowlist = CROSS_UNIT_IMPORTS.flatMap(({ module, units }) =>
         units.map((unit) => ({ file: unit, modules: [module] })),
       );
@@ -381,21 +392,25 @@ const SDK_SQL_READERS: readonly string[] = [
 ];
 
 /** One sentence per reader that reaches a provider module: how many, and the path to the first. */
-function reachFindings(
+async function reachFindings(
   readers: readonly string[],
   tree: { files: SourceText[]; listed: ReadonlySet<string> },
-): string[] {
-  return readers.flatMap((reader) => {
-    const reach = providerReach(reader, tree.files, tree.listed);
-    if (reach.length === 0) return [];
-    return [
+): Promise<string[]> {
+  const findings: string[] = [];
+  for (const reader of readers) {
+    // One reader at a time, so each parses only what the readers before it did not reach.
+    // oxlint-disable-next-line no-await-in-loop -- a reader reuses the trees the one before it parsed
+    const reach = await providerReach(reader, tree.files, tree.listed);
+    if (reach.length === 0) continue;
+    findings.push(
       `${reader} reaches ${reach.length} provider modules through its value imports, first ${reach[0].join(" -> ")}`,
-    ];
-  });
+    );
+  }
+  return findings;
 }
 
 describe("the SDK /sql readers", () => {
-  test("valueSpecifiers reads what loads a module and leaves out what the compiler erases", () => {
+  test("valueSpecifiers reads what loads a module and leaves out what the compiler erases", async () => {
     const text = [
       'import { a } from "./value";',
       'import type { B } from "./type-only";',
@@ -415,7 +430,7 @@ describe("the SDK /sql readers", () => {
       "export const q = (name: string) => import(name);",
     ].join("\n");
 
-    expect(valueSpecifiers(text)).toEqual([
+    expect(await valueSpecifiers(text)).toEqual([
       "./value",
       "./mixed",
       "./default",
@@ -429,7 +444,7 @@ describe("the SDK /sql readers", () => {
     ]);
   });
 
-  test("a reader that value-imports the grammar module is reported with the path it took", () => {
+  test("a reader that value-imports the grammar module is reported with the path it took", async () => {
     const tree = plant({
       "src/lib/sql/reader.ts":
         'import { resolveSqlGrammar } from "./grammar";\nimport { x } from "@libredb/provider-sdk/sql";',
@@ -439,37 +454,37 @@ describe("the SDK /sql readers", () => {
       [POSTGRES]: "export const POSTGRES_GRAMMAR = {};",
     });
 
-    expect(reachFindings(["src/lib/sql/reader.ts"], tree)).toEqual([
+    expect(await reachFindings(["src/lib/sql/reader.ts"], tree)).toEqual([
       `src/lib/sql/reader.ts reaches 1 provider modules through its value imports, first src/lib/sql/reader.ts -> src/lib/sql/grammar.ts -> src/lib/db/sql-grammar/index.ts -> ${POSTGRES}`,
     ]);
   });
 
-  test("a type-only import of the grammar module reaches no provider module", () => {
+  test("a type-only import of the grammar module reaches no provider module", async () => {
     const tree = plant({
       "src/lib/sql/reader.ts": 'import type { G } from "./grammar";\nimport { type H } from "./grammar";',
       "src/lib/sql/grammar.ts": `import { P } from "${POSTGRES_SPECIFIER}";`,
       [POSTGRES]: "export const P = 1;",
     });
 
-    expect(reachFindings(["src/lib/sql/reader.ts"], tree)).toEqual([]);
+    expect(await reachFindings(["src/lib/sql/reader.ts"], tree)).toEqual([]);
   });
 
-  test("an unresolved specifier or an unread source file in the closure throws, naming it", () => {
-    expect(() =>
+  test("an unresolved specifier or an unread source file in the closure throws, naming it", async () => {
+    await expect(
       valueImportPaths("src/a.ts", plant({ "src/a.ts": 'import "./missing";' }).files, new Set(["src/a.ts"])),
-    ).toThrow('src/a.ts: "./missing" resolves to no listed file');
-    expect(() =>
+    ).rejects.toThrow('src/a.ts: "./missing" resolves to no listed file');
+    await expect(
       valueImportPaths("src/a.ts", plant({ "src/a.ts": 'import "./b";' }).files, new Set(["src/a.ts", "src/b.ts"])),
-    ).toThrow("src/b.ts is reached but its text was not read");
+    ).rejects.toThrow("src/b.ts is reached but its text was not read");
   });
 
   test(
     "every core module bound for SDK /sql reaches no provider module",
-    () => {
+    async () => {
       const tree = readRealTree();
 
       expect(SDK_SQL_READERS.filter((reader) => !tree.listed.has(reader))).toEqual([]);
-      expect(reachFindings(SDK_SQL_READERS, tree)).toEqual([]);
+      expect(await reachFindings(SDK_SQL_READERS, tree)).toEqual([]);
     },
     REAL_TREE_TIMEOUT,
   );
