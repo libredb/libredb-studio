@@ -65,4 +65,12 @@ describe("verifyStorageUrlAtBoot", () => {
       expect(printed).toContain("STORAGE_POSTGRES_URL is empty");
     }
   });
+
+  test("refuses a URL of only Studio's TLS keys, which names no server for Studio to read", () => {
+    const { ok, exits, printed } = boot({ STORAGE_POSTGRES_URL: "?sslmode=disable" });
+    expect([ok, exits]).toEqual([false, [1]]);
+    expect(printed).toContain(
+      "STORAGE_POSTGRES_URL holds only sslmode, sslrootcert, sslcert and sslkey, so it names no host, and Studio reads no PGHOST: write the host, user and database before them, such as postgresql://studio@db.example.com/studio?sslmode=verify-full",
+    );
+  });
 });

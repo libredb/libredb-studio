@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TLSSocket } from "node:tls";
 import { Pool } from "pg";
@@ -12,14 +14,55 @@ import { loadTlsFixtures, type TlsKeyPair } from "../../helpers/tls-fixtures";
  * startup it reads with an error response, so a client that got that far shows the server's SQLSTATE 28000, and one
  * that refused the certificate never sent a startup message at all.
  */
-const FIXTURES = join(import.meta.dir, "..", "..", "fixtures", "tls");
+const ROOT = join(import.meta.dir, "..", "..", "..");
+const FIXTURES = join(ROOT, "tests", "fixtures", "tls");
 const CA_FILE = join(FIXTURES, "ca.crt");
 const OTHER_CA_FILE = join(FIXTURES, "other-ca.crt");
 const TLS = loadTlsFixtures();
-/** Four copies of this whole file ran in under 0.5 s each on one shared core (taskset -c 0), so 15 s is ample. */
+/** Four copies of this whole file ran in 1.1 to 1.2 s each with coverage on one shared core (taskset -c 0), so 15 s is ample. */
 const CASE_TIMEOUT_MS = 15_000;
 const REACHED = "28000";
 const SSL_REQUEST_CODE = 80877103;
+/** The modes that, without sslrootcert, check the certificate against the runtime's roots plus NODE_EXTRA_CA_CERTS. */
+const RUNTIME_TRUST_MODES = ["require", "verify-ca", "verify-full", "verify-system"] as const;
+/** How long a child may run before it is killed, so two in one test end inside CASE_TIMEOUT_MS. */
+const CHILD_DEADLINE_MS = 5_000;
+
+/**
+ * The child that dials the fake once per mode in RUNTIME_TRUST_MODES with the Pool pgConnection builds, and prints the
+ * error code each first query ended with. NODE_EXTRA_CA_CERTS is read once, when a runtime starts, so only a child
+ * started with it set shows what it does.
+ */
+const CHILD_SOURCE = `
+import { Pool } from ${JSON.stringify(require.resolve("pg"))};
+import { pgConnection } from ${JSON.stringify(join(ROOT, "src", "lib", "pg-ssl.ts"))};
+const port = Number(process.argv[2]);
+const outcomes = {};
+for (const mode of ${JSON.stringify(RUNTIME_TRUST_MODES)}) {
+  const url = \`postgresql://studio:pw@127.0.0.1:\${port}/app?sslmode=\${mode}\`;
+  const pool = new Pool({ ...pgConnection("STORAGE_POSTGRES_URL", url), max: 1, connectionTimeoutMillis: 5000 });
+  pool.on("error", () => {});
+  try {
+    await pool.query("select 1");
+    outcomes[mode] = "answered";
+  } catch (error) {
+    outcomes[mode] = String(error.code ?? error.message);
+  } finally {
+    await pool.end();
+  }
+}
+process.stdout.write(JSON.stringify(outcomes) + "\\n");
+`;
+
+/** The runtimes production and the tests run on: the node on PATH, and this Bun. */
+function runtimes(): Array<[string, string]> {
+  const node = Bun.which("node");
+  if (node === null) throw new Error("No Node binary on PATH: the NODE_EXTRA_CA_CERTS rows run one");
+  return [
+    ["node", node],
+    ["bun", process.execPath],
+  ];
+}
 
 interface Seen {
   sslRequest: boolean;
@@ -105,8 +148,19 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
   let wrongHost: FakePostgres;
   let ipv6: FakePostgres;
   let warnings: ReturnType<typeof spyOn>;
+  let childDir: string;
 
   beforeAll(async () => {
+    childDir = mkdtempSync(join(tmpdir(), "libredb-pg-tls-child-"));
+    writeFileSync(join(childDir, "child.ts"), CHILD_SOURCE);
+    const build = await Bun.build({
+      entrypoints: [join(childDir, "child.ts")],
+      target: "node",
+      format: "esm",
+      outdir: childDir,
+      external: ["pg-native"],
+    });
+    if (!build.success) throw new Error(`Bun.build could not bundle the child: ${build.logs.join("\n")}`);
     warnings = spyOn(process, "emitWarning");
     trusted = await fakePostgres("127.0.0.1", TLS.server);
     wrongHost = await fakePostgres("127.0.0.1", TLS.wrongHost);
@@ -116,6 +170,7 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
   afterAll(async () => {
     await Promise.all([trusted.close(), wrongHost.close(), ipv6.close()]);
     warnings.mockRestore();
+    rmSync(childDir, { recursive: true, force: true });
   });
 
   afterEach(() => {
@@ -124,6 +179,30 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
     warnings.mockClear();
     expect(printed.filter((text) => text.includes("SECURITY WARNING"))).toEqual([]);
   });
+
+  /** What `fake` saw, and the code per mode, when a child `binary` started with `env` dials it. */
+  async function childAttempts(
+    binary: string,
+    fake: FakePostgres,
+    env: Record<string, string>,
+  ): Promise<{ exitCode: number | null; outcomes: unknown; seen: Seen; stderr: string }> {
+    fake.seen = { sslRequest: false, startupOverTls: false, plaintextStartup: false };
+    const child = Bun.spawn([binary, join(childDir, "child.js"), String(fake.port)], {
+      cwd: childDir,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH ?? "", ...env },
+      timeout: CHILD_DEADLINE_MS,
+      killSignal: "SIGKILL",
+    });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    const outcomes = exitCode === 0 ? JSON.parse(stdout) : undefined;
+    return { exitCode, outcomes, seen: fake.seen, stderr: exitCode === 0 ? "" : stderr.slice(-2000) };
+  }
 
   const url = (fake: FakePostgres, host: string, query: string): string =>
     `postgresql://studio:pw@${host}:${fake.port}/app${query === "" ? "" : `?${query}`}`;
@@ -154,6 +233,44 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
         // oxlint-disable-next-line no-await-in-loop -- one fake records one attempt at a time.
         const outcome = await attempt(trusted, url(trusted, "127.0.0.1", `sslmode=${mode}`));
         expect({ mode, outcome }).toMatchObject({ mode, outcome: REFUSED });
+      }
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  test(
+    "require, verify-ca, verify-full and verify-system without sslrootcert trust the CA NODE_EXTRA_CA_CERTS names, on Node and Bun",
+    async () => {
+      for (const [runtime, binary] of runtimes()) {
+        // oxlint-disable-next-line no-await-in-loop -- one fake records one child at a time.
+        const run = await childAttempts(binary, trusted, { NODE_EXTRA_CA_CERTS: CA_FILE });
+        expect({ runtime, ...run }).toEqual({
+          runtime,
+          exitCode: 0,
+          outcomes: Object.fromEntries(RUNTIME_TRUST_MODES.map((mode) => [mode, REACHED])),
+          seen: { sslRequest: true, startupOverTls: true, plaintextStartup: false },
+          stderr: "",
+        });
+      }
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  test(
+    "the same modes refuse that CA in a runtime started without NODE_EXTRA_CA_CERTS, on Node and Bun",
+    async () => {
+      for (const [runtime, binary] of runtimes()) {
+        // oxlint-disable-next-line no-await-in-loop -- one fake records one child at a time.
+        const run = await childAttempts(binary, trusted, {});
+        expect({ runtime, exitCode: run.exitCode, seen: run.seen }).toEqual({
+          runtime,
+          exitCode: 0,
+          seen: { sslRequest: true, startupOverTls: false, plaintextStartup: false },
+        });
+        const outcomes = run.outcomes as Record<string, string>;
+        expect({ runtime, modes: Object.keys(outcomes) }).toEqual({ runtime, modes: [...RUNTIME_TRUST_MODES] });
+        for (const mode of RUNTIME_TRUST_MODES)
+          expect({ runtime, mode, code: outcomes[mode] }).not.toEqual({ runtime, mode, code: REACHED });
       }
     },
     CASE_TIMEOUT_MS,
