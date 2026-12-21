@@ -110,6 +110,11 @@ describe("pgConnection", () => {
       at("localhost.example.com"),
       at("[2001:db8::1]"),
       at("[::ffff:127.0.0.1]"),
+      // 127. counts as local only in an IPv4 address written in full.
+      at("127.db.example.com"),
+      at("127.1"),
+      at("127.000.000.001"),
+      at("db.example.com", "host=127.1"),
       // The authority says localhost, but pg connects to the host key: it is not sent in plaintext.
       at("localhost", "host=db.example.com"),
     ];
@@ -216,13 +221,15 @@ describe("pgConnection", () => {
     }
   });
 
-  test("a refusal quotes a key only when its lower case is a known TLS key name, and an sslmode value only when its lower case is a mode, allow or prefer", () => {
+  test("a refusal quotes a key only when it is written in ASCII and its lower case is a known TLS key name, and an sslmode value only when its lower case is a mode, allow or prefer", () => {
     const tlsKey = `${VARIABLE} sets a TLS key, which Studio does not take: TLS is set with sslmode, sslrootcert, sslcert and sslkey only`;
     const refused: Array<[string, string]> = [
       ["postgresql://u:hunter?sslTail@db.example.com/app", tlsKey],
       ["postgresql://u:hunter?sslTail=x@db.example.com/app", tlsKey],
       ["postgresql://u:hunter?sslTail&x@db.example.com/app", tlsKey],
       ["postgresql://u:hunter?sslTail#x@db.example.com/app", tlsKey],
+      // KELVIN SIGN lower-cases to k, so this key's lower case is sslkey: it is not written so, and not quoted.
+      ["postgresql://u:hunter@db.example.com/app?ssl\u212Aey=x", tlsKey],
       [
         "postgresql://u:pw@db.example.com/app?sslmode=prefer@hunter2",
         `${VARIABLE} sets an sslmode value, which Studio does not take: use disable, require, verify-ca, verify-full, verify-system or no-verify`,
@@ -266,6 +273,60 @@ describe("pgConnection", () => {
         message: `${VARIABLE} holds a TLS key Studio cannot read: TLS is set with sslmode, sslrootcert, sslcert and sslkey only`,
       });
     }
+  });
+
+  test("a URL that names no host is refused, since Studio reads no PGHOST, and a socket directory in host= is a host", () => {
+    const noHost = `${VARIABLE} names no host, and Studio reads no PGHOST: write the host in the URL, such as postgresql://studio@db.example.com/studio, or a unix socket directory as ?host=/var/run/postgresql`;
+    for (const url of [
+      "postgresql:///studio",
+      "postgresql://studio@/studio",
+      `postgresql://studio:${PASSWORD}@/studio?sslmode=verify-full`,
+      "postgres:///studio?application_name=x&sslmode=disable",
+      // No scheme of its own, so pg reads it against a base of its own and dials that base's host.
+      `studio:${PASSWORD}@db.example.com:5432/studio`,
+      "studio",
+      "?application_name=studio",
+      "?sslmode=disable#x",
+    ]) {
+      expect({ url, message: refusal(url) }).toEqual({ url, message: noHost });
+    }
+    expect(pgConnection(VARIABLE, "postgresql:///studio?host=/var/run/postgresql").ssl).toBe(OFF);
+    expect(pgConnection(VARIABLE, "postgresql:///studio?host=db.example.com").ssl).toEqual(UNCHECKED);
+  });
+
+  test("a URL of only Studio's TLS keys is refused as naming no host, since Studio reads no PGHOST", () => {
+    const onlyTlsKeys = `${VARIABLE} holds only sslmode, sslrootcert, sslcert and sslkey, so it names no host, and Studio reads no PGHOST: write the host, user and database before them, such as postgresql://studio@db.example.com/studio?sslmode=verify-full`;
+    for (const url of [
+      "?sslmode=disable",
+      "?sslmode=require",
+      "?sslmode=verify-full&",
+      `?sslmode=verify-full&sslrootcert=${CA_FILE}`,
+      "?sslmode=no-verify\n",
+    ]) {
+      expect({ url, message: refusal(url) }).toEqual({ url, message: onlyTlsKeys });
+    }
+  });
+
+  test("a URL that would end in a blank or control character once Studio takes its keys out is refused", () => {
+    const endsInBlank = `${VARIABLE} would end in a blank or control character once Studio takes out sslmode, sslrootcert, sslcert and sslkey, and URL parsing drops what ends a string: remove it or percent-encode it`;
+    for (const url of [
+      at("db.example.com", "foo\u000b&sslmode=require"),
+      at("db.example.com", "password=abc\u0001&sslmode=require"),
+      at("db.example.com", "host=db2.internal\u0000&sslmode=require"),
+      at("db.example.com", "application_name=x &sslmode=require"),
+      // pg keeps the control character here, because the space makes it encode the string first: refused all the same.
+      at("db.example.com", "application_name=a b&password=abc\u0001&sslmode=require"),
+      `postgresql://studio:${PASSWORD}@db.example.com:5432/app\u0001?sslmode=require`,
+    ]) {
+      const message = refusal(url);
+      expect({ url, message }).toEqual({ url, message: endsInBlank });
+      expect(message).not.toContain(PASSWORD);
+    }
+    // Nothing ends the string: a key that keeps the control character, or a fragment after it.
+    const kept = at("db.example.com", "password=abc\u0001&x=1");
+    expect(pgConnection(VARIABLE, kept).connectionString).toBe(kept);
+    const beforeFragment = pgConnection(VARIABLE, `${at("db.example.com", "password=abc\u0001&sslmode=require")}#f`);
+    expect(parse(beforeFragment.connectionString).password).toBe("abc\u0001");
   });
 
   test("pg reads no PGSSLNEGOTIATION, because Studio sets sslnegotiation beside ssl", () => {
