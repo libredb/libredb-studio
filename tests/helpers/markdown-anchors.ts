@@ -14,18 +14,21 @@
  * line closes it (GitHub renders it as a table, with no anchor, and a `...` line closes nothing); its lines are read
  * as blank lines, and an unclosed one is refused by file.
  *
- * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it. An `&` that opens no entity ending
- * in `;` is made text first, as GitHub keeps a legacy entity with no semicolon (`&copy`) as written where
- * htmlparser2 would resolve it (measured 2026-12-21). A comment is dropped; an `id` or a `name` attribute is kept
- * only on a tag GitHub keeps it on (`ANCHOR_TAGS`, measured 2026-12-20; it strips `<foo>` and `<abbr>` with their
- * attributes); a table part (`<thead>`, `<tr>`, `<td>` and the others) outside a `table` loses its own, as GitHub
- * drops the tag and keeps its content (measured 2026-12-21, while an `<li>` outside a list keeps its `id`). Each
- * `h1` to `h6` element that holds a child node is a heading, whose text is the text of all its descendants with
- * entities resolved, so an image's alt text, an attribute, contributes nothing; GitHub ends a heading where a `p`
- * opens inside it, so its text stops there (measured 2026-12-21). Each kept `id` and `name` that is not empty is an
- * explicit anchor, the first of a repeated attribute counting (`ID=x` is read and a later `id="y"` of the same tag
- * is not), in document order; a footnote's `fn-1` and its reference's `fnref-1` are among them, as GitHub renders
- * them (measured 2026-12-21).
+ * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it. An `&` that opens no numeric
+ * reference and no named entity ending in `;` is made text first, as GitHub keeps a legacy entity with no semicolon
+ * (`&copy`) as written where htmlparser2 would resolve it, and resolves a numeric one with no semicolon (`&#65`) as
+ * htmlparser2 does (measured 2026-12-21). A comment is dropped; an `id` or a `name` attribute is kept only on a tag
+ * GitHub keeps it on (`ANCHOR_TAGS`, measured 2026-12-20; it strips `<foo>` and `<abbr>` with their attributes); a
+ * table part (`<thead>`, `<tr>`, `<td>` and the others) outside a `table` loses its own, as GitHub drops the tag and
+ * keeps its content (measured 2026-12-21, while an `<li>` outside a list keeps its `id`). Each `h1` to `h6` element
+ * that holds a child node is a heading, whose text is the text of all its descendants with entities resolved, so an
+ * image's alt text, an attribute, contributes nothing; GitHub ends a heading where a `p` opens inside it only when
+ * the `p` is reached from the heading through nothing but `p`, `h1` to `h6`, `tt`, `i`, `b`, `u`, `s`, `strike`,
+ * `big` and `small`, so its text stops there, and through any other tag the heading goes on (measured 2026-12-21);
+ * the `p` htmlparser2 implies for a stray `</p>` ends nothing, as on GitHub. Each kept `id` and `name` that is not
+ * empty is an explicit anchor, the first of a repeated attribute counting (`ID=x` is read and a later `id="y"` of
+ * the same tag is not), in document order; a footnote's `fn-1` and its reference's `fnref-1` are among them, as
+ * GitHub renders them (measured 2026-12-21).
  *
  * Known gaps, held by no tracked document:
  * - GitHub opens an HTML block at the block-level tag names of CommonMark 0.29, comrak at those of 0.31, which swap
@@ -41,18 +44,24 @@
  * - a heading nested in a heading through an inline tag (`<h2><b>One <h3>Two</h3></b></h2>`) takes an anchor of its
  *   own here, and GitHub anchors only the outer one (measured 2026-12-21);
  * - an emoji shortcode (`:rocket:`) is read as its text and not resolved, which GitHub's anchor of
- *   `## :rocket: Launch` matches (measured 2026-12-21); no other shortcode position was measured.
+ *   `## :rocket: Launch` matches (measured 2026-12-21); no other shortcode position was measured;
+ * - GitHub resolves only the HTML 4 entity names in raw HTML, so an HTML5-only name (`&check;`, `&gbreve;`) stays
+ *   text on GitHub and is resolved here (measured 2026-12-21);
+ * - a filtered tag name followed by `/` and anything but `>` (`<title/ >`) inside an HTML block is not printed as
+ *   text by GFM's tag filter and is dropped by GitHub, and htmlparser2 reads it as the start of raw text, so the
+ *   anchors after it are lost (measured 2026-12-21);
+ * - a `table` that opens inside an open HTML heading ends the heading on GitHub and not here (measured 2026-12-21).
  *
- * The slug is github-slugger's: the text in lower case, one code point at a time (so a final `Σ` is `σ`, as on
- * GitHub, and not the `ς` of a whole-string lower-casing), every character that is not alphabetic (Unicode's
- * Alphabetic property: the letters, the letter numbers such as `Ⅳ` and the alphabetic symbols such as `Ⓐ`), a mark,
- * a decimal digit, a connector punctuation (`_`), a space or a hyphen removed, each space made a hyphen, hyphens not
- * collapsed; so `x² + y²` gives `x--y`. github-slugger's `regex.js` lists those classes as Unicode 13 assigned them,
- * while GitHub keeps a letter or mark Unicode assigned later (measured 2026-12-20 for Unicode 14, 15 and 15.1), as
- * the runtime's Unicode classes here do. A repeated slug takes `-1`, `-2` and so on in document order, passing over
- * a suffix an earlier heading already holds, so `Foo`, `Foo`, `Foo-1` give `foo`, `foo-1`, `foo-1-1`. A heading
- * whose slug is empty (`## !!!`) takes its place in the numbering and gets no anchor. Explicit anchors stand beside
- * the heading anchors and do not take part in the numbering.
+ * The slug is github-slugger's, but for the lower-casing, which GitHub does one code point at a time (a final `Σ` is
+ * `σ`, where github-slugger's whole-string lower-casing gives `ς`): the text in lower case, every character that is
+ * not alphabetic (Unicode's Alphabetic property: the letters, the letter numbers such as `Ⅳ` and the alphabetic
+ * symbols such as `Ⓐ`), a mark, a decimal digit, a connector punctuation (`_`), a space or a hyphen removed, each
+ * space made a hyphen, hyphens not collapsed; so `x² + y²` gives `x--y`. github-slugger's `regex.js` lists those
+ * classes as Unicode 13 assigned them, while GitHub keeps a letter or mark Unicode assigned later (measured
+ * 2026-12-20 for Unicode 14, 15 and 15.1), as the runtime's Unicode classes here do. A repeated slug takes `-1`,
+ * `-2` and so on in document order, passing over a suffix an earlier heading already holds, so `Foo`, `Foo`, `Foo-1`
+ * give `foo`, `foo-1`, `foo-1-1`. A heading whose slug is empty (`## !!!`) takes its place in the numbering and gets
+ * no anchor. Explicit anchors stand beside the heading anchors and do not take part in the numbering.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -76,11 +85,14 @@ const ANCHOR_TAGS = new Set(
 const HEADING = /^h[1-6]$/;
 const TABLE = new Set(["table"]);
 const TABLE_PARTS = new Set(["thead", "tbody", "tfoot", "tr", "td", "th"]);
+/** The tags a `p` closes on its way up to a heading it ends (measured 2026-12-21); any other tag stops it. */
+const P_CLOSES = new Set("p h1 h2 h3 h4 h5 h6 tt i b u s strike big small".split(" "));
 const FRONT_MATTER_END = /^---[ \t]*$/;
 /** The opening `<` of a tag GFM's tag filter prints as text. */
-const FILTERED_TAG = /<(?=\/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?:[\s>]|\/>))/gi;
-/** An `&` that opens no decimal, hexadecimal or named entity ending in `;`. */
-const BARE_AMPERSAND = /&(?!#[0-9]+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)/g;
+const FILTERED_TAG =
+  /<(?=\/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?:[ \t\n\v\f\r>]|\/>))/gi;
+/** An `&` that opens no decimal or hexadecimal reference and no named entity ending in `;`. */
+const BARE_AMPERSAND = /&(?!#[0-9]|#[xX][0-9a-fA-F]|[A-Za-z][A-Za-z0-9]*;)/g;
 
 /** `source` with the lines of its YAML front matter made blank. */
 function withoutFrontMatter(file: string, source: string): string {
@@ -92,9 +104,9 @@ function withoutFrontMatter(file: string, source: string): string {
 }
 
 interface Heading {
-  /** The text so far, every descendant text node joined until a `p` opens inside the heading. */
+  /** The text so far, every descendant text node joined until a `p` that ends the heading opens. */
   text: string;
-  /** True once a `p` has opened inside the heading. */
+  /** True once a `p` that ends the heading has opened. */
   ended: boolean;
   /** The child nodes seen so far. */
   children: number;
@@ -113,10 +125,14 @@ function read(file: string, source: string): { readonly texts: string[]; readonl
   const explicit: string[] = [];
   const inside = (names: ReadonlySet<string>): boolean => open.some((element) => names.has(element.name));
   const parser = new Parser({
-    onopentag(name, attributes) {
+    onopentag(name, attributes, implied) {
       const parent = open.at(-1)?.heading;
       if (parent != null) parent.children++;
-      if (name === "p") for (const element of open) if (element.heading !== null) element.heading.ended = true;
+      if (name === "p" && !implied)
+        for (let index = open.length - 1; index >= 0 && P_CLOSES.has(open[index].name); index--) {
+          const closed = open[index].heading;
+          if (closed !== null) closed.ended = true;
+        }
       const kept = !(TABLE_PARTS.has(name) && !inside(TABLE));
       if (kept && ANCHOR_TAGS.has(name))
         for (const [attribute, value] of Object.entries(attributes))

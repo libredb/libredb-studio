@@ -853,11 +853,84 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
       "<h4>Unclosed four\n\ntext after\n\n# Next Heading",
       ["unclosed-four", "next-heading"],
     ],
+    [
+      "a p inside an HTML heading through an inline or block tag, which does not end the heading, and through b or i, which does",
+      '<h2><span>Span <p>para one</p></span> tail one</h2>\n\n<h2><div>Div <p>para two</p></div> tail two</h2>\n\n<h2><b>Bold <p>para three</p></b> tail three</h2>\n\n<h2><em>Em <p>para four</p></em> tail four</h2>\n\n<h2>Outer<p>para five <h3>Inner</h3></p> tail five</h2>\n\n<h2><a href="#x">Link <p>para six</p></a> tail six</h2>\n\n<h2>Stray </p> tail seven</h2>\n\n<h2><i>Italic <p>para eight</p></i> tail eight</h2>\n\n<h2><strong>Strong <p>para nine</p></strong> tail nine</h2>\n\n## After P Rows',
+      [
+        "span-para-one-tail-one",
+        "div-para-two-tail-two",
+        "bold-",
+        "em-para-four-tail-four",
+        "outer",
+        "inner",
+        "link-para-six-tail-six",
+        "stray--tail-seven",
+        "italic-",
+        "strong-para-nine-tail-nine",
+        "after-p-rows",
+      ],
+    ],
+    [
+      "a p inside an HTML heading through a chain of tags, which ends the heading only when every tag of the chain is one a p closes",
+      '<h2><u>U <s>S <p>para</p></s></u> tail a</h2>\n\n<h2><b><span>Mixed <p>para</p></span></b> tail b</h2>\n\n<h2><span><b>Mixed2 <p>para</p></b></span> tail c</h2>\n\n<h2><tt>Tt <p>para</p></tt> tail d</h2>\n\n<h2><strike>Strike <p>para</p></strike> tail e</h2>\n\n<h2><big>Big <p>para</p></big> tail f</h2>\n\n<h2><small>Small <p>para</p></small> tail g</h2>\n\n<h2><code>Code <p>para</p></code> tail h</h2>\n\n<h2><font color="red">Font <p>para</p></font> tail i</h2>\n\n<h2><del>Del <p>para</p></del> tail j</h2>\n\n<h2><sub>Sub <p>para</p></sub> tail k</h2>\n\n<h2><kbd>Kbd <p>para</p></kbd> tail l</h2>\n\n## After Chain Rows',
+      [
+        "u-s-",
+        "mixed-para-tail-b",
+        "mixed2-para-tail-c",
+        "tt-",
+        "strike-",
+        "big-",
+        "small-",
+        "code-para-tail-h",
+        "font-para-tail-i",
+        "del-para-tail-j",
+        "sub-para-tail-k",
+        "kbd-para-tail-l",
+        "after-chain-rows",
+      ],
+    ],
+    [
+      "a Markdown paragraph wrapped in a tag inside an HTML heading, which ends the heading only through b",
+      '<h1 align="center">\n<a href="https://example.com">\n\nLinked Title\n\n</a>\n</h1>\n\n<h2>\n<div align="center">\n\nCentered Title\n\n</div>\n</h2>\n\n<h3>\n<span>\n\nSpanned Title\n\n</span>\n</h3>\n\n<h4>\n<b>\n\nBold Title\n\n</b>\n</h4>\n\n- [ ] Task Title\n  ===\n\n- [x] Done Title\n  ---\n\n## After Wrapped Paragraphs',
+      ["linked-title", "centered-title", "spanned-title", "--task-title", "x-done-title", "after-wrapped-paragraphs"],
+    ],
+    [
+      "an unclosed HTML heading followed by a list or a block quote, which the heading holds",
+      "<h4>Unclosed list\n\n- item one\n\n- item two\n\n# Next One\n\n<h4>Unclosed quote\n\n> quoted\n\n# Next Two\n\n<h4>Unclosed tight\n\n- tight one\n- tight two\n\n# Next Three",
+      [
+        "unclosed-listitem-oneitem-two",
+        "next-one",
+        "unclosed-quotequoted",
+        "next-two",
+        "unclosed-tighttight-onetight-two",
+        "next-three",
+      ],
+    ],
+    [
+      "a p directly inside an HTML heading of each level, which ends the heading",
+      "<h1>One<p>para one</p> tail one</h1>\n\n<h3>Three<p>para three</p> tail three</h3>\n\n<h5>Five<p>para five</p> tail five</h5>\n\n<h6>Six<p>para six</p> tail six</h6>\n\n## After Direct Rows",
+      ["one", "three", "five", "six", "after-direct-rows"],
+    ],
+    [
+      "a Markdown paragraph directly inside an HTML heading through blank lines, which ends the heading",
+      '<h1 align="center">\n\nTitle With Blank Lines\n\n</h1>\n\n<h2 align="center">\n\n![logo](x.png) Project Name\n\n</h2>\n\n<h3>\n\n- listed\n\n</h3>\n\n## After Blank Line Headings',
+      ["-1", "listed", "after-blank-line-headings"],
+    ],
     ["a self-closed tag GitHub's tag filter prints as text", "## a <script/> b", ["a-script-b"]],
+    [
+      "a filtered tag name followed by a no-break space, which GitHub's tag filter leaves a tag",
+      "<h2>Q <title\u00a0x> r</h2>",
+      ["q--r"],
+    ],
     ["an upper-case tag GitHub's tag filter prints as text", "## e <TITLE> f", ["e-title-f"]],
     ["a closing tag GitHub's tag filter prints as text", "## g </style> h", ["g-style-h"]],
     ["a tag whose name only starts with a filtered one, which is dropped", "## c <titlefoo>d</titlefoo>", ["c-d"]],
     ["a decimal entity in an HTML heading, resolved", "<h2>i &#65; j</h2>", ["i-a-j"]],
+    [
+      "a numeric entity with no semicolon in an HTML heading and an attribute, resolved",
+      '<h2>V &#65 W &#x42 X</h2>\n\n<a id="n&#65x"></a>',
+      ["v-a-w-b-x", "nAx"],
+    ],
     ["an autolink holding underscores", "## See https://example.com/_foo_ now", ["see-httpsexamplecom_foo_-now"]],
     ["a www autolink holding underscores", "## Visit www.example.com/_bar_ x", ["visit-wwwexamplecom_bar_-x"]],
     [
@@ -882,9 +955,37 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
     expect(headingAnchors("x.md", "## Cost \u20ac_x_ end")).toEqual(["cost-x-end"]);
   });
 
-  // GitHub gives ["one-two"] (2026-12-21): it anchors only the outer heading of a heading nested in a heading through
-  // an inline tag.
+  // GitHub gives ["one-two"] for each input (2026-12-21): it anchors only the outer heading of a heading nested in a
+  // heading through an inline tag, and a `p` in the inner heading ends both, as it does here.
   test("known gap: a heading nested in a heading through an inline tag takes an anchor of its own", () => {
     expect(headingAnchors("x.md", "<h2><b>One <h3>Two</h3></b></h2>")).toEqual(["one-two", "two"]);
+    expect(headingAnchors("x.md", "<h2><b>One <h3>Two<p>para</p> tail</h3></b> end</h2>")).toEqual(["one-two", "two"]);
+  });
+
+  // GitHub gives ["h5-amacrgbreveimathidotohmbbrk-y", "h5&gbreve;&Amacr;"] (2026-12-21): it resolves only the HTML 4
+  // entity names in raw HTML, so an HTML5-only name stays text there, and htmlparser2 resolves it.
+  test("known gap: an HTML5-only entity name in raw HTML is resolved", () => {
+    expect([
+      ...markdownAnchors(
+        "x.md",
+        '<h2>H5 &Amacr;&gbreve;&imath;&Idot;&ohm;&bbrk; y</h2>\n\n<a id="h5&gbreve;&Amacr;"></a>',
+      ),
+    ]).toEqual(["h5-\u0101\u011f\u0131i\u0307\u03c9-y", "h5\u011f\u0100"]);
+  });
+
+  // GitHub gives ["after-slash-title"] (2026-12-21): its tag filter leaves a filtered tag name followed by `/` and
+  // anything but `>` a tag, which it then drops, and htmlparser2 reads that tag as the start of raw text that runs to
+  // the end of the document.
+  test("known gap: a filtered tag name followed by a slash and a space hides what follows it", () => {
+    expect(headingAnchors("x.md", "<div>U <title/ > v</div>\n\n## After Slash Title")).toEqual([]);
+  });
+
+  // GitHub gives ["unclosed-table", "next-four"] (2026-12-21): a table that opens inside an open HTML heading ends the
+  // heading there, and here the heading holds the table's text.
+  test("known gap: a table inside an unclosed HTML heading does not end the heading", () => {
+    expect(headingAnchors("x.md", "<h4>Unclosed table\n\n| a |\n|---|\n| b |\n\n# Next Four")).toEqual([
+      "unclosed-tableab",
+      "next-four",
+    ]);
   });
 });
