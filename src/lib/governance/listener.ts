@@ -31,7 +31,7 @@
 import { randomBytes } from "node:crypto";
 import { Client, type ClientConfig, type Notification } from "pg";
 import { logger } from "@/lib/logger";
-import { pgSslConfig } from "@/lib/pg-ssl";
+import { pgConnection } from "@/lib/pg-ssl";
 import { governancePostgresUrl } from "./config";
 import {
   buildListenerProbeStatement,
@@ -279,12 +279,12 @@ async function connect(listener: Listener): Promise<void> {
 export function startGovernanceListener(reload: () => Promise<void>, options: GovernanceListenerOptions = {}): void {
   const holder = globalThis as ListenerHolder;
   if (holder[LISTENER_KEY] !== undefined) return;
-  const connectionString = governancePostgresUrl();
+  const connection = pgConnection("GOVERNANCE_POSTGRES_URL", governancePostgresUrl());
   const instanceId = governanceInstanceId();
   const listener: Listener = {
     reload,
     pingIntervalMs: options.pingIntervalMs ?? PING_INTERVAL_MS,
-    clientConfig: { connectionString, ssl: pgSslConfig(connectionString), ...CLIENT_OPTIONS },
+    clientConfig: { ...connection, ...CLIENT_OPTIONS },
     instanceId,
     pingChannel: pingChannel(instanceId),
     state: "reconnecting",

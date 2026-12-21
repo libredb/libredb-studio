@@ -102,86 +102,83 @@ describe("PostgresStorageProvider", () => {
     expect(tableDdl()).toContain("CREATE TABLE IF NOT EXISTS user_storage");
   });
 
-  test("initialize disables SSL for localhost when no ssl params", async () => {
-    const localProvider = new PostgresStorageProvider("postgresql://localhost:5432/test");
-    await localProvider.initialize();
-
-    const poolConfig = (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
+  /** The options of the one Pool initialize built. */
+  const poolConfig = (): { connectionString?: string; ssl?: unknown; sslnegotiation?: unknown } =>
+    (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
+      connectionString?: string;
       ssl?: unknown;
+      sslnegotiation?: unknown;
     };
-    expect(poolConfig.ssl).toBe(false);
-    await localProvider.close();
+
+  // Studio alone decides the pool's TLS (src/lib/pg-ssl.ts): the pool gets the URL without its TLS keys, the one
+  // `ssl` option Studio decided and `sslnegotiation`, so pg's own reading of those keys and of the environment never
+  // applies.
+  test("initialize gives the pool the URL without its TLS keys and the ssl option Studio decided", async () => {
+    const cases: Array<[string, string, unknown]> = [
+      ["postgresql://localhost:5432/test", "postgresql://localhost:5432/test", false],
+      ["postgresql://localhost:5432/test?sslmode=disable", "postgresql://localhost:5432/test", false],
+      ["postgresql://host.docker.internal:5432/test", "postgresql://host.docker.internal:5432/test", false],
+      ["postgresql://127.0.0.42:5432/test", "postgresql://127.0.0.42:5432/test", false],
+      [
+        "postgresql://db.example.com:5432/test?sslmode=require&application_name=studio",
+        "postgresql://db.example.com:5432/test?application_name=studio",
+        { rejectUnauthorized: true },
+      ],
+      [
+        "postgresql://db.example.com:5432/test?sslmode=verify-system",
+        "postgresql://db.example.com:5432/test",
+        { rejectUnauthorized: true },
+      ],
+      [
+        "postgresql://db.example.com:5432/test?sslmode=no-verify",
+        "postgresql://db.example.com:5432/test",
+        { rejectUnauthorized: false },
+      ],
+      [
+        "postgresql://db.internal.example:5432/test",
+        "postgresql://db.internal.example:5432/test",
+        { rejectUnauthorized: false },
+      ],
+    ];
+    for (const [url, connectionString, ssl] of cases) {
+      mockPoolConstructor.mockClear();
+      const built = new PostgresStorageProvider(url);
+      // oxlint-disable-next-line no-await-in-loop -- each case reads the one Pool its initialize built.
+      await built.initialize();
+      const { sslnegotiation } = poolConfig();
+      expect({ url, connectionString: poolConfig().connectionString, ssl: poolConfig().ssl, sslnegotiation }).toEqual({
+        url,
+        connectionString,
+        ssl,
+        sslnegotiation: "postgres",
+      });
+      // oxlint-disable-next-line no-await-in-loop -- closed before the next case builds its own.
+      await built.close();
+    }
   });
 
-  test("initialize disables SSL when sslmode=disable", async () => {
-    const localProvider = new PostgresStorageProvider("postgresql://localhost:5432/test?sslmode=disable");
-    await localProvider.initialize();
-
-    const poolConfig = (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
-      ssl?: unknown;
-    };
-    expect(poolConfig.ssl).toBe(false);
-    await localProvider.close();
+  test("initialize refuses a TLS setting Studio does not take, naming STORAGE_POSTGRES_URL, and builds no pool", async () => {
+    const refused = new PostgresStorageProvider("postgresql://studio:s3cr3t-pw@db.example.com:5432/test?ssl=false");
+    const error = await refused.initialize().then(
+      () => undefined,
+      (thrown: unknown) => thrown as Error,
+    );
+    expect(error?.message).toBe(
+      "STORAGE_POSTGRES_URL sets ssl, which Studio does not take: TLS is set with sslmode, sslrootcert, sslcert and sslkey only",
+    );
+    expect(mockPoolConstructor).not.toHaveBeenCalled();
+    await refused.close();
   });
 
-  test("initialize disables SSL for docker local host aliases", async () => {
-    const localProvider = new PostgresStorageProvider("postgresql://host.docker.internal:5432/test");
-    await localProvider.initialize();
-
-    const poolConfig = (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
-      ssl?: unknown;
-    };
-    expect(poolConfig.ssl).toBe(false);
-    await localProvider.close();
-  });
-
-  test("initialize enables SSL when sslmode=require", async () => {
-    const cloudProvider = new PostgresStorageProvider("postgresql://db.example.com:5432/test?sslmode=require");
-    await cloudProvider.initialize();
-
-    const poolConfig = (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
-      ssl?: unknown;
-    };
-    expect(poolConfig.ssl).toEqual({ rejectUnauthorized: false });
-    await cloudProvider.close();
-  });
-
-  // D26: `verify-system` is this product's own mode name, and STORAGE_POSTGRES_URL is read
-  // for libpq's sslmode - so a URL naming it used to fall through every branch and land on
-  // the non-local default, `rejectUnauthorized: false`. Someone who typed the verifying mode
-  // got no verification and no complaint. It is now the one value in this reader that
-  // actually verifies.
-  test("initialize verifies the chain when the URL names the form's verify-system mode", async () => {
-    const cloudProvider = new PostgresStorageProvider("postgresql://db.example.com:5432/test?sslmode=verify-system");
-    await cloudProvider.initialize();
-
-    const poolConfig = (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
-      ssl?: unknown;
-    };
-    expect(poolConfig.ssl).toEqual({ rejectUnauthorized: true });
-    await cloudProvider.close();
-  });
-
-  test("initialize enables SSL for non-local hosts by default", async () => {
-    const cloudProvider = new PostgresStorageProvider("postgresql://db.internal.example:5432/test");
-    await cloudProvider.initialize();
-
-    const poolConfig = (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
-      ssl?: unknown;
-    };
-    expect(poolConfig.ssl).toEqual({ rejectUnauthorized: false });
-    await cloudProvider.close();
-  });
-
-  test("initialize disables SSL for all loopback 127.x.x.x addresses", async () => {
-    const localProvider = new PostgresStorageProvider("postgresql://127.0.0.42:5432/test");
-    await localProvider.initialize();
-
-    const poolConfig = (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
-      ssl?: unknown;
-    };
-    expect(poolConfig.ssl).toBe(false);
-    await localProvider.close();
+  test("initialize refuses a URL of only blanks and line breaks as empty, and builds no pool", async () => {
+    const blank = new PostgresStorageProvider(" \t\r\n");
+    const error = await blank.initialize().then(
+      () => undefined,
+      (thrown: unknown) => thrown as Error,
+    );
+    expect(error?.message).toBe("STORAGE_POSTGRES_URL is empty");
+    expect(mockPoolConstructor).not.toHaveBeenCalled();
+    await blank.close();
   });
 
   test("getAllData returns parsed collections", async () => {

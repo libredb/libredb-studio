@@ -414,6 +414,7 @@ describe("config/auth-preflight STORAGE_POSTGRES_SCHEMA", () => {
     JWT_SECRET: process.env.JWT_SECRET,
     STORAGE_PROVIDER: process.env.STORAGE_PROVIDER,
     STORAGE_POSTGRES_SCHEMA: process.env.STORAGE_POSTGRES_SCHEMA,
+    STORAGE_POSTGRES_URL: process.env.STORAGE_POSTGRES_URL,
     STORAGE_ENCRYPTION_KEY: process.env.STORAGE_ENCRYPTION_KEY,
   };
 
@@ -426,11 +427,12 @@ describe("config/auth-preflight STORAGE_POSTGRES_SCHEMA", () => {
     else process.env[name] = value;
   }
 
-  function run(provider: string | undefined, schema: string | undefined) {
+  function run(provider: string | undefined, schema: string | undefined, url?: string) {
     setEnv("JWT_SECRET", "a-valid-secret-that-is-32-chars!");
     setEnv("STORAGE_ENCRYPTION_KEY", undefined);
     setEnv("STORAGE_PROVIDER", provider);
     setEnv("STORAGE_POSTGRES_SCHEMA", schema);
+    setEnv("STORAGE_POSTGRES_URL", url);
     const errorSpy = spyOn(console, "error").mockImplementation(() => {});
     const originalExit = process.exit;
     const exitCalls: Array<number | undefined> = [];
@@ -470,6 +472,33 @@ describe("config/auth-preflight STORAGE_POSTGRES_SCHEMA", () => {
       const { result, exitCalls } = run(provider, "Studio-Schema");
       expect(result).toBe(true);
       expect(exitCalls).toEqual([]);
+    }
+  });
+
+  // Studio alone decides the storage pool's TLS from STORAGE_POSTGRES_URL (src/lib/pg-ssl.ts), so a TLS setting it does
+  // not take stops the boot by name, without the URL, instead of failing at the first storage request.
+  const REFUSED_URL = "postgresql://studio:s3cr3t-pw@db.example.com:5432/app?sslmode=prefer";
+
+  test("a STORAGE_POSTGRES_URL TLS setting Studio does not take stops the boot when STORAGE_PROVIDER=postgres", () => {
+    const { result, exitCalls, banner } = run("postgres", "studio", REFUSED_URL);
+    expect(result).toBe(false);
+    expect(exitCalls).toEqual([1]);
+    expect(banner).toContain("LibreDB Studio cannot start: STORAGE_POSTGRES_URL cannot be used");
+    expect(banner).toContain("STORAGE_POSTGRES_URL sets sslmode=prefer, which Studio does not take");
+    expect(banner).not.toContain("s3cr3t-pw");
+  });
+
+  test("the schema is checked before the URL, so an invalid schema is the one banner", () => {
+    const { exitCalls, banner } = run("postgres", "Studio-Schema", REFUSED_URL);
+    expect(exitCalls).toEqual([1]);
+    expect(banner).toContain("STORAGE_POSTGRES_SCHEMA is invalid");
+    expect(banner).not.toContain("STORAGE_POSTGRES_URL");
+  });
+
+  test("STORAGE_POSTGRES_URL is not checked under any other storage provider", () => {
+    for (const provider of ["local", "sqlite", undefined]) {
+      const { result, exitCalls } = run(provider, undefined, REFUSED_URL);
+      expect({ provider, result, exitCalls }).toEqual({ provider, result: true, exitCalls: [] });
     }
   });
 });

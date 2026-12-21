@@ -67,7 +67,8 @@
  *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
  *   (`postgres`, `sqlite`) in a file under `src/lib/storage/` or in the two that read the storage setting; the product
  *   name `libredb` where it is not the engine; the deployment platform `kubernetes`; the agent run ledger's backend; the
- *   governance source's store; the sample values of the published governance contract; the overview card's preview
+ *   governance source's store; the pg driver's TLS negotiation value in `src/lib/pg-ssl.ts`; the sample values of the
+ *   published governance contract; the overview card's preview
  *   list, the one registry the branch guard allows; the tab type Studio stores for the JSON query language; and the VS
  *   Code channel's packing policy. The exceptions test holds this closed table. An entry removes only its ids, only
  *   from lines of its file whose trimmed text equals its text, and only from the hand-written core naming counters;
@@ -350,6 +351,8 @@ const GOVERNANCE_SAMPLE =
   "a sample value of the engine column in the published governance contract, frozen by its pinned SHA-256 and lsb1 vectors, not engine knowledge";
 const PREVIEW_REGISTRY =
   "DB_TYPES_PREVIEW, the display order of the overview card's preview, the one registry the branch guard allows (no-engine-branches.test.ts)";
+const PG_NEGOTIATION =
+  "the pg driver's sslnegotiation value for the SSLRequest handshake, which Studio sets so pg reads no PGSSLNEGOTIATION, not the engine";
 const STORED_TAB_TYPE =
   "the tab type Studio stores for the JSON query language, a stored name only a migration renames (backlog PP465)";
 const VSCODE_PACKING =
@@ -616,6 +619,12 @@ export const EXCEPTIONS: readonly Exception[] = [
     ids: ["postgres"],
     line: 'return value === "postgres" ? "postgres" : "invalid";',
     reason: GOVERNANCE_STORE,
+  },
+  {
+    file: "src/lib/pg-ssl.ts",
+    ids: ["postgres"],
+    line: 'const sslnegotiation = "postgres";',
+    reason: PG_NEGOTIATION,
   },
   {
     file: "src/lib/governance/config.ts",

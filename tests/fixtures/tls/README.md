@@ -9,6 +9,8 @@ Never reuse any of it.
 | `ca.crt` | The test CA, self-signed, `CN=LibreDB Studio Test CA` |
 | `server.crt` | The server certificate the test CA signed, for `localhost`, `127.0.0.1` and `::1` |
 | `server.key.jwk.json` | The server certificate's private key, as a JWK |
+| `wrong-host.crt` | A server certificate the test CA signed for `wrong-host.invalid` only: the host name mismatch |
+| `wrong-host.key.jwk.json` | Its private key, as a JWK |
 | `other-ca.crt` | An unrelated CA that signed nothing here: the wrong CA in the verification tests |
 | `client-ca.crt` | The CA a server that asks for a client certificate trusts |
 | `client.crt` | The client certificate the client CA signed |
@@ -29,6 +31,6 @@ The three CA keys are not kept: nothing signs anything at test time, so no test 
 ## Regenerating
 
 Run `bash tests/fixtures/tls/generate.sh` from the repository root; it needs `openssl` and `bun`.
-It makes fresh keys every time, writes the five certificates and the two JWK files here, and deletes everything else it made.
+It makes fresh keys every time, writes the six certificates and the three JWK files here, and deletes everything else it made.
 Every certificate is valid for 36500 days from the day it was made.
-The block `describe("the TLS fixtures")` in the request tests checks that a regenerated set is still what the other tests assume.
+`tests/unit/lib/pg-tls-handshake.test.ts` checks that a regenerated set is still what the other tests assume: `server.crt` chains to `ca.crt`, `wrong-host.crt` fails the host name check, and `other-ca.crt` signs nothing.

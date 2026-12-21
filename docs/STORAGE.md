@@ -84,17 +84,24 @@ STORAGE_POSTGRES_URL=postgresql://libredb:secret@db.example.com:5432/libredb?ssl
 The database must exist; Studio creates the tables in it at the first storage request, with `CREATE TABLE IF NOT EXISTS` on every start.
 Studio keeps a pool of up to five connections, and a pooled connection the server drops while idle costs one log line and is opened again at the next request.
 
-TLS follows `sslmode` in the URL:
+Studio alone decides the TLS of this connection from the URL's `sslmode`, `sslrootcert`, `sslcert` and `sslkey`, and removes them before the driver reads the URL:
 
-| `sslmode` | Result |
-|-----------|--------|
-| `disable` | No TLS |
-| `require`, `prefer`, `verify-ca`, `verify-full`, `verify-system` | TLS, with the certificate and the host name checked against the runtime's trust store |
-| `no-verify` | TLS, without checking the certificate |
-| not set | No TLS for a local host (`localhost`, `127.x` and Docker's host names such as `host.docker.internal`), TLS without checking the certificate for any other host |
+| `sslmode` | TLS | Certificate and host name | Trust |
+|---|---|---|---|
+| `disable` | No | Not checked | None |
+| `require`, `verify-ca`, `verify-full` | Required | Both checked | The runtime's roots plus `NODE_EXTRA_CA_CERTS`, or only the `sslrootcert` file when the URL names one |
+| `verify-system` | Required | Both checked | The runtime's roots plus `NODE_EXTRA_CA_CERTS`; `sslrootcert` is refused |
+| `no-verify` | Required | Not checked | None |
+| not set | None for a local host, required for any other | Not checked | None |
 
-A database whose certificate is self-signed or signed by a private CA connects verified when the URL names the CA file with `sslrootcert=<path>`, or when `NODE_EXTRA_CA_CERTS` names it in Studio's environment.
-It connects without the check with `sslmode=no-verify`, or with no `sslmode` on a host that is not local.
+Studio sets the driver's `ssl` and `sslnegotiation` options itself, so the driver reads neither `PGSSLMODE` nor `PGSSLNEGOTIATION`.
+A local host is `localhost`, `127.x`, `::1`, Docker's host names such as `host.docker.internal`, or a unix socket.
+`sslcert` and `sslkey` name a client certificate and its key, and go together.
+Studio reads the URL as URL parsing does, dropping leading and trailing blanks and every tab and line break, so a value read from a file with a trailing line break reads as written.
+
+Studio refuses to start on any other TLS setting in the URL, and names the variable and the fix.
+That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl` in any letter case, `uselibpqcompat` and `requiressl` in any letter case, one of the four keys given twice, a file key without `sslmode`, `sslcert` without `sslkey` or the reverse, `sslrootcert` with `disable`, `no-verify` or `verify-system`, `sslcert` with `disable`, an empty file value, and a file that cannot be read, holds no PEM certificate or key, or holds a certificate under the legacy `X509 CERTIFICATE` label.
+A URL of only blanks and line breaks, or one the driver cannot parse, stops the boot too.
 
 A compose file with its own database:
 

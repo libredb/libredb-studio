@@ -38,6 +38,7 @@ import {
 } from "@/lib/governance/config";
 import { governanceInstanceId } from "@/lib/governance/instance";
 import { governanceKeyring } from "@/lib/governance/keyring";
+import { pgConnection } from "@/lib/pg-ssl";
 import { SAMPLE_SWITCH_VARIABLE_FORM } from "@/lib/seed/sample-names";
 
 /** The spellings that switch custom connections off, as `src/lib/config/custom-connections.ts` reads them. */
@@ -150,7 +151,11 @@ function governanceEnvProblems(): string[] {
   }
 
   // The governance settings: required ones present, and every one valid.
-  problems.push(refusalOf(governancePostgresUrl), refusalOf(governanceInstanceId));
+  problems.push(
+    // The URL, then the TLS setting Studio reads from it for the governance pool and listener.
+    refusalOf(() => pgConnection("GOVERNANCE_POSTGRES_URL", governancePostgresUrl())),
+    refusalOf(governanceInstanceId),
+  );
   if (!isSet(process.env.STORAGE_POSTGRES_SCHEMA)) {
     problems.push(
       "STORAGE_POSTGRES_SCHEMA is not set: governance mode keeps Studio's storage tables in a schema of their own, such as studio",

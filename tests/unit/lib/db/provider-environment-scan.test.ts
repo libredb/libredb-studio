@@ -155,6 +155,8 @@ const TOKEN_TRUST_READER = "src/lib/openshift-auth/http.ts";
  */
 const INSTALLER_CHILD = "src/lib/provider-install/installer-child.ts";
 const CA_PREFLIGHT = "src/lib/config/ca-bundle-preflight.ts";
+/** The TLS setting of Studio's own store connections, which reads the certificate files their URLs name with the reader. */
+const STORE_TLS = "src/lib/pg-ssl.ts";
 // The package open context hands the material to a package's `open` when the engine's declaration reads it,
 // as the legacy adapter's open hands it to a bundled engine, so it imports the reader.
 
@@ -200,8 +202,8 @@ describe("control 3.44: the operator's CA bundle is read by core alone, and no p
     expect(importersOfTheTrustReader().filter((name) => name.startsWith(PROVIDERS))).toEqual([]);
   });
 
-  test("the modules that import src/lib/db/trust-material.ts are the CA bundle preflight and the package open context", () => {
-    expect(importersOfTheTrustReader()).toEqual([CA_PREFLIGHT, PACKAGE_OPEN_CONTEXT].sort());
+  test("the modules that import src/lib/db/trust-material.ts are the CA bundle preflight, the package open context and the store TLS setting", () => {
+    expect(importersOfTheTrustReader()).toEqual([CA_PREFLIGHT, PACKAGE_OPEN_CONTEXT, STORE_TLS].sort());
   });
 
   test("no module under src/lib/db/providers/ reaches a module that reads NODE_EXTRA_CA_CERTS, or the CA bundle preflight, through its imports", () => {

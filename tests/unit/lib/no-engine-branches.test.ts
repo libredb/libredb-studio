@@ -104,7 +104,7 @@ export const FALSE_POSITIVES: readonly Listed[] = [
   },
   {
     path: "src/lib/config/auth-preflight.ts",
-    declaration: "verifyStorageSchemaAtBoot",
+    declaration: "verifyStorageDatabaseAtBoot",
     count: 1,
     reason: "Studio's own PostgreSQL storage backend (`STORAGE_PROVIDER=postgres`), not a database engine",
   },
