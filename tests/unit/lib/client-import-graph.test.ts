@@ -53,9 +53,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { trackedFiles } from "../../helpers/repo-text-scope";
 import { isSdkSpecifier, nonBrowserSdkSpecifiers, SDK_BROWSER_ENTRIES } from "../../helpers/sdk-browser-entries";
+import { withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -128,10 +129,8 @@ interface Walk {
 const TYPESCRIPT = /\.tsx?$/;
 const transpilers = { ts: new Bun.Transpiler({ loader: "ts" }), tsx: new Bun.Transpiler({ loader: "tsx" }) };
 
-/** Whether `text`, the module `file`, holds `"use client"` in its directive prologue. */
-function isClientEntry(file: string, text: string): boolean {
-  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, kind);
+/** Whether the module `source` holds `"use client"` in its directive prologue. */
+function isClientEntry(source: ts.SourceFile): boolean {
   for (const statement of source.statements) {
     if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) return false;
     if (statement.expression.text === "use client") return true;
@@ -139,10 +138,36 @@ function isClientEntry(file: string, text: string): boolean {
   return false;
 }
 
+/** How many files one parse holds at once: a tree is dropped once its prologue is read, which bounds the memory. */
+const PARSE_CHUNK = 200;
+
+/**
+ * Whether each module already read is a client entry, by its path and text, so the tests that each read the whole
+ * tree parse a module once.
+ */
+const clientEntryCache = new Map<string, boolean>();
+
 /** The entries of `tree`: its TypeScript modules under src that are client entries, sorted. */
-function clientEntries(tree: Tree): string[] {
-  return [...tree]
-    .filter(([file, text]) => file.startsWith("src/") && TYPESCRIPT.test(file) && isClientEntry(file, text))
+async function clientEntries(tree: Tree): Promise<string[]> {
+  const key = (file: string, text: string) => `${file}\0${text}`;
+  const modules = [...tree].filter(([file]) => file.startsWith("src/") && TYPESCRIPT.test(file));
+  const unread = modules.filter(([file, text]) => !clientEntryCache.has(key(file, text)));
+  await withSyntaxParser(async (parser) => {
+    for (let start = 0; start < unread.length; start += PARSE_CHUNK) {
+      const chunk = unread.slice(start, start + PARSE_CHUNK);
+      // oxlint-disable-next-line no-await-in-loop -- the chunks are parsed in turn to bound the memory
+      const trees = await Promise.all(
+        chunk.map(([file, text]) =>
+          parser.parse(file, text, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS),
+        ),
+      );
+      chunk.forEach(([file, text], index) =>
+        clientEntryCache.set(key(file, text), isClientEntry(trees[index] as ts.SourceFile)),
+      );
+    }
+  });
+  return modules
+    .filter(([file, text]) => clientEntryCache.get(key(file, text)) === true)
     .map(([file]) => file)
     .sort();
 }
@@ -226,8 +251,8 @@ function importersOf(reached: Walk, target: (file: string) => boolean): string[]
  * of the grant reader, an importer of the register other than the grant reader, a listed importer the walk does not
  * reach or that does not import the grant reader, and a listed library module imported by any module but its one.
  */
-function grantCrossings(tree: Tree, pending: Readonly<Record<string, PendingCrossing>>): string[] {
-  const reached = walk(tree, clientEntries(tree));
+async function grantCrossings(tree: Tree, pending: Readonly<Record<string, PendingCrossing>>): Promise<string[]> {
+  const reached = walk(tree, await clientEntries(tree));
   const findings: string[] = [];
   const readers = importersOf(reached, (file) => file === GRANT_READER);
   for (const importer of readers.filter((file) => !Object.hasOwn(pending, file))) {
@@ -290,8 +315,8 @@ function languageCrossings(
  * Every client module of `tree` that imports, by value, an SDK entry outside the browser list or a provider package,
  * each by its specifier with one shortest path to the importer, sorted.
  */
-function packageImportFindings(tree: Tree): string[] {
-  const reached = walk(tree, clientEntries(tree));
+async function packageImportFindings(tree: Tree): Promise<string[]> {
+  const reached = walk(tree, await clientEntries(tree));
   const findings: string[] = [];
   for (const [importer, specifiers] of reached.bare) {
     const via = `reached by ${pathTo(reached, importer)}`;
@@ -308,8 +333,8 @@ function packageImportFindings(tree: Tree): string[] {
 }
 
 /** Every module under src/app and src/components that reaches the library's catalog, with its path, sorted. */
-function libraryCatalogReaches(tree: Tree): string[] {
-  const entries = clientEntries(tree).filter(
+async function libraryCatalogReaches(tree: Tree): Promise<string[]> {
+  const entries = (await clientEntries(tree)).filter(
     (file) => file.startsWith("src/app/") || file.startsWith("src/components/"),
   );
   const reached = walk(tree, entries);
@@ -356,12 +381,12 @@ describe("the browser's import graph", () => {
   // The walk parses every module under src, which takes seconds on a slow runner and can outrun bun's five-second test
   // timeout on CI, so it takes the timeout of the other whole-tree scans, as the language boundary's walk and the
   // scan of #2661 do.
-  test("no client module reaches the grant register or the grant reader", () => {
+  test("no client module reaches the grant register or the grant reader", async () => {
     const tree = repositoryTree();
-    expect(grantCrossings(tree, PENDING_GRANT_CROSSINGS)).toEqual([]);
+    expect(await grantCrossings(tree, PENDING_GRANT_CROSSINGS)).toEqual([]);
     // Vacuity: the walk starts from many entries, records the SDK entries it does not follow, reads a tree that holds
     // the grant register, and finds each listed crossing.
-    const entries = clientEntries(tree);
+    const entries = await clientEntries(tree);
     expect(entries.length).toBeGreaterThan(100);
     const reached = walk(tree, entries);
     expect([...reached.bare.values()].some((specifiers) => specifiers.has("@libredb/provider-sdk/sql"))).toBe(true);
@@ -369,15 +394,15 @@ describe("the browser's import graph", () => {
     expect(importersOf(reached, (file) => file === GRANT_READER)).toEqual(Object.keys(PENDING_GRANT_CROSSINGS).sort());
   }, 60_000);
 
-  test("src/app and src/components reach no module of the library's composition", () => {
+  test("src/app and src/components reach no module of the library's composition", async () => {
     const tree = repositoryTree();
-    expect(libraryCatalogReaches(tree)).toEqual([]);
+    expect(await libraryCatalogReaches(tree)).toEqual([]);
     expect(tree.has(LIBRARY_CATALOG)).toBe(true);
   }, 60_000);
 
-  test("no client module reaches a language's agent, MCP or request-form data", () => {
+  test("no client module reaches a language's agent, MCP or request-form data", async () => {
     const tree = repositoryTree();
-    const entries = clientEntries(tree);
+    const entries = await clientEntries(tree);
     expect(languageCrossings(tree, entries, LANGUAGE_DATA_MODULES, PENDING_LANGUAGE_CROSSINGS)).toEqual([]);
     // Vacuity: every target is a tracked module.
     for (const target of LANGUAGE_DATA_MODULES) expect([target, tree.has(target)]).toEqual([target, true]);
@@ -391,12 +416,12 @@ describe("the browser's import graph", () => {
     expect(app.parent.has("src/lib/db/statement-language-row.ts")).toBe(true);
   }, 60_000);
 
-  test("no client module imports a provider package, or an SDK entry outside the browser list", () => {
+  test("no client module imports a provider package, or an SDK entry outside the browser list", async () => {
     const tree = repositoryTree();
-    expect(packageImportFindings(tree)).toEqual([]);
+    expect(await packageImportFindings(tree)).toEqual([]);
     // The binding of a completion table stated as data is reached, reaches no module outside src/, and imports the
     // SDK's completion entry by its specifier.
-    const reached = walk(tree, clientEntries(tree));
+    const reached = walk(tree, await clientEntries(tree));
     expect(reached.parent.has(DECLARED_COMPLETIONS)).toBe(true);
     expect([...(reached.edges.get(DECLARED_COMPLETIONS) ?? [])].filter((file) => !file.startsWith("src/"))).toEqual([]);
     expect(reached.bare.get(DECLARED_COMPLETIONS)?.has("@libredb/provider-sdk/completion")).toBe(true);
@@ -404,9 +429,9 @@ describe("the browser's import graph", () => {
 
   // The browser list is exact: an SDK entry a client module imports and the list does not name is unlisted, and an
   // entry the list names that no client module imports is stale, each by its specifier.
-  test("the browser list names exactly the SDK entries client modules import", () => {
+  test("the browser list names exactly the SDK entries client modules import", async () => {
     const tree = repositoryTree();
-    const reached = walk(tree, clientEntries(tree));
+    const reached = walk(tree, await clientEntries(tree));
     const imported = new Set(
       [...reached.bare.values()].flatMap((specifiers) => [...specifiers].filter(isSdkSpecifier)),
     );
@@ -418,9 +443,9 @@ describe("the browser's import graph", () => {
 
   // The server builds a plan statement, declines one with its sentence and draws the plan from the rows, so the browser
   // asks and draws what it is handed: no client module carries a format's builder or reader, nor Studio's row drawing.
-  test("no client module reaches the server's plan seam or Studio's row drawing", () => {
+  test("no client module reaches the server's plan seam or Studio's row drawing", async () => {
     const tree = repositoryTree();
-    const reached = walk(tree, clientEntries(tree));
+    const reached = walk(tree, await clientEntries(tree));
     const isPlanReader = (file: string) => file === SERVER_PLAN_SEAM || file === ROW_DRAWING;
     expect(
       importersOf(reached, isPlanReader).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
@@ -432,9 +457,9 @@ describe("the browser's import graph", () => {
 
   // A package's function runs on Studio's server only: a plan's statement function, its renderer and its summary are
   // called there, and the browser receives the statement's outcome and the drawn plan.
-  test("no client module reaches Studio's entry into a package's function table", () => {
+  test("no client module reaches Studio's entry into a package's function table", async () => {
     const tree = repositoryTree();
-    const reached = walk(tree, clientEntries(tree));
+    const reached = walk(tree, await clientEntries(tree));
     expect(
       importersOf(reached, (file) => file === PACKAGE_FUNCTIONS).map(
         (importer) => `${importer}, reached by ${pathTo(reached, importer)}`,
@@ -469,46 +494,46 @@ describe("the walk reads value imports the way the build does", () => {
   const crossings = (modules: Record<string, string>, pending: Readonly<Record<string, PendingCrossing>> = {}) =>
     grantCrossings(planted(modules), pending);
 
-  test("a client module that imports the grant reader or the register, by any value form, is a crossing by name", () => {
+  test("a client module that imports the grant reader or the register, by any value form, is a crossing by name", async () => {
     expect(
-      crossings({ "src/components/a.tsx": '"use client";\nimport { grants } from "@/lib/db/claim-grants";' }),
+      await crossings({ "src/components/a.tsx": '"use client";\nimport { grants } from "@/lib/db/claim-grants";' }),
     ).toEqual([`src/components/a.tsx imports ${GRANT_READER}, reached by src/components/a.tsx`]);
     // Through a module the entry imports, named by its shortest path, and by a relative specifier.
     expect(
-      crossings({
+      await crossings({
         "src/components/a.tsx": '"use client";\nimport { b } from "../lib/b";',
         "src/lib/b.ts": 'export { grants as b } from "./db/claim-grants";',
       }),
     ).toEqual([`src/lib/b.ts imports ${GRANT_READER}, reached by src/components/a.tsx -> src/lib/b.ts`]);
     // The register by its path, and a dynamic import(), as next/dynamic writes one.
-    expect(crossings({ "src/components/a.tsx": '"use client";\nconst m = import("@/lib/grant-register");' })).toEqual([
-      "src/components/a.tsx imports the grant register, reached by src/components/a.tsx",
-    ]);
-    expect(crossings({ "src/components/a.tsx": '"use client";\nrequire("@/lib/db/claim-grants");' })).toEqual([
+    expect(
+      await crossings({ "src/components/a.tsx": '"use client";\nconst m = import("@/lib/grant-register");' }),
+    ).toEqual(["src/components/a.tsx imports the grant register, reached by src/components/a.tsx"]);
+    expect(await crossings({ "src/components/a.tsx": '"use client";\nrequire("@/lib/db/claim-grants");' })).toEqual([
       `src/components/a.tsx imports ${GRANT_READER}, reached by src/components/a.tsx`,
     ]);
   });
 
-  test("a type-only import is erased, a directive after a statement makes no entry, and a server module is no entry", () => {
+  test("a type-only import is erased, a directive after a statement makes no entry, and a server module is no entry", async () => {
     expect(
-      crossings({
+      await crossings({
         "src/components/a.tsx": '"use client";\nimport type { grants } from "@/lib/db/claim-grants";',
         "src/components/b.tsx": '"use client";\nimport { type grants } from "@/lib/db/claim-grants";',
         "src/components/c.tsx": 'const x = 1;\n"use client";\nimport { grants } from "@/lib/db/claim-grants";',
         "src/lib/d.ts": 'import { grants } from "@/lib/db/claim-grants";',
       }),
     ).toEqual([]);
-    expect(clientEntries(planted({ "src/components/c.tsx": 'const x = 1;\n"use client";' }))).toEqual([]);
-    expect(clientEntries(planted({ "src/components/e.tsx": '"use strict";\n"use client";' }))).toEqual([
+    expect(await clientEntries(planted({ "src/components/c.tsx": 'const x = 1;\n"use client";' }))).toEqual([]);
+    expect(await clientEntries(planted({ "src/components/e.tsx": '"use strict";\n"use client";' }))).toEqual([
       "src/components/e.tsx",
     ]);
   });
 
-  test("a listed crossing passes, and one the walk does not find or that a second module imports fails as stale", () => {
+  test("a listed crossing passes, and one the walk does not find or that a second module imports fails as stale", async () => {
     const entry = { "src/components/a.tsx": '"use client";\nimport { grants } from "@/lib/db/claim-grants";' };
     const listed = { "src/components/a.tsx": { reason: "planted", removedBy: "planted" } };
-    expect(crossings(entry, listed)).toEqual([]);
-    expect(crossings({ "src/components/a.tsx": '"use client";' }, listed)).toEqual([
+    expect(await crossings(entry, listed)).toEqual([]);
+    expect(await crossings({ "src/components/a.tsx": '"use client";' }, listed)).toEqual([
       "src/components/a.tsx is a pending crossing the walk does not find: delete its entry",
     ]);
     const library = {
@@ -520,13 +545,13 @@ describe("the walk reads value imports the way the build does", () => {
     const only = {
       "src/components/r.ts": { reason: "planted", removedBy: "planted", onlyImporter: "src/components/b.ts" },
     };
-    expect(crossings(library, only)).toEqual([
+    expect(await crossings(library, only)).toEqual([
       "src/components/r.ts is imported by src/components/b.ts, src/components/c.ts, not by src/components/b.ts alone",
     ]);
-    expect(crossings({ ...library, "src/components/c.ts": "export {};" }, only)).toEqual([]);
+    expect(await crossings({ ...library, "src/components/c.ts": "export {};" }, only)).toEqual([]);
   });
 
-  test("a client module that reaches a language's data by value is a crossing by name; a type import, the row module and a listed crossing are none", () => {
+  test("a client module that reaches a language's data by value is a crossing by name; a type import, the row module and a listed crossing are none", async () => {
     const DATA = "src/lib/db/engine-catalog/statement-language.generated.ts";
     const COMPOSER = "src/lib/agent/languages/declared-client.ts";
     const ROW = "src/lib/db/statement-language-row.ts";
@@ -535,13 +560,16 @@ describe("the walk reads value imports the way the build does", () => {
       [COMPOSER]: "export const clientPacksOf = 1;",
       [ROW]: "export const statementLanguageRow = 1;",
     };
-    const language = (modules: Record<string, string>, pending: Readonly<Record<string, PendingCrossing>> = {}) => {
+    const language = async (
+      modules: Record<string, string>,
+      pending: Readonly<Record<string, PendingCrossing>> = {},
+    ) => {
       const tree = planted({ ...base, ...modules });
-      return languageCrossings(tree, clientEntries(tree), [DATA, COMPOSER], pending);
+      return languageCrossings(tree, await clientEntries(tree), [DATA, COMPOSER], pending);
     };
     // A client module that imports the data or a composer by value, directly or through a module, is a finding.
     expect(
-      language({
+      await language({
         "src/components/a.tsx": '"use client";\nimport { b } from "../lib/b";',
         "src/lib/b.ts":
           'export { BUNDLED_STATEMENT_LANGUAGE_DATA as b } from "./db/engine-catalog/statement-language.generated";',
@@ -554,7 +582,7 @@ describe("the walk reads value imports the way the build does", () => {
     ]);
     // A type-only import is erased, and the row module is no target.
     expect(
-      language({
+      await language({
         "src/components/a.tsx": '"use client";\nimport type { X } from "@/lib/agent/languages/declared-client";',
         "src/components/b.tsx":
           '"use client";\nimport { statementLanguageRow } from "@/lib/db/statement-language-row";',
@@ -563,8 +591,8 @@ describe("the walk reads value imports the way the build does", () => {
     // A listed crossing passes; a listed one the walk does not find is stale.
     const entry = { "src/components/a.tsx": '"use client";\nimport "@/lib/agent/languages/declared-client";' };
     const listed = { "src/components/a.tsx": { reason: "planted", removedBy: "planted" } };
-    expect(language(entry, listed)).toEqual([]);
-    expect(language({ "src/components/a.tsx": '"use client";' }, listed)).toEqual([
+    expect(await language(entry, listed)).toEqual([]);
+    expect(await language({ "src/components/a.tsx": '"use client";' }, listed)).toEqual([
       "src/components/a.tsx is a pending crossing the walk does not find: delete its entry",
     ]);
     // A listed crossing with an only importer imported by a second module fails.
@@ -572,7 +600,7 @@ describe("the walk reads value imports the way the build does", () => {
       "src/components/r.ts": { reason: "planted", removedBy: "planted", onlyImporter: "src/components/b.ts" },
     };
     expect(
-      language(
+      await language(
         {
           "src/components/a.tsx": '"use client";\nimport "./b";\nimport "./c";',
           "src/components/b.ts": 'import "./r";',
@@ -586,7 +614,7 @@ describe("the walk reads value imports the way the build does", () => {
     ]);
   });
 
-  test("a planted client module importing an SDK entry outside the browser list is refused by its specifier", () => {
+  test("a planted client module importing an SDK entry outside the browser list is refused by its specifier", async () => {
     const tree = planted({
       "src/components/a.tsx": '"use client";\nimport { b } from "./b";',
       "src/components/b.ts": 'export { composeRequestForm as b } from "@libredb/provider-sdk/manifest";',
@@ -595,19 +623,21 @@ describe("the walk reads value imports the way the build does", () => {
       "src/components/e.tsx": '"use client";\nconst m = import("@libredb/provider-sdk");',
       "src/components/f.tsx": '"use client";\nimport { open } from "@libredb/provider-acme";',
     });
-    expect(packageImportFindings(tree)).toEqual([
+    expect(await packageImportFindings(tree)).toEqual([
       "src/components/b.ts imports @libredb/provider-sdk/manifest, an SDK entry no browser module may import, reached by src/components/a.tsx -> src/components/b.ts",
       "src/components/e.tsx imports @libredb/provider-sdk, an SDK entry no browser module may import, reached by src/components/e.tsx",
       "src/components/f.tsx imports @libredb/provider-acme, a provider package, reached by src/components/f.tsx",
     ]);
   });
 
-  test("the grant reader's import of the register and the register's own imports are no crossing", () => {
+  test("the grant reader's import of the register and the register's own imports are no crossing", async () => {
     // A listed importer of the grant reader reaches the register through it, and the register's entry imports its
     // schema: neither is a finding, and the walk reaches both.
     const tree = planted({ "src/components/a.tsx": '"use client";\nimport "@/lib/db/claim-grants";' });
-    expect(grantCrossings(tree, { "src/components/a.tsx": { reason: "planted", removedBy: "planted" } })).toEqual([]);
-    expect([...walk(tree, clientEntries(tree)).parent.keys()].sort()).toEqual([
+    expect(await grantCrossings(tree, { "src/components/a.tsx": { reason: "planted", removedBy: "planted" } })).toEqual(
+      [],
+    );
+    expect([...walk(tree, await clientEntries(tree)).parent.keys()].sort()).toEqual([
       "src/components/a.tsx",
       GRANT_READER,
       "src/lib/grant-register/index.ts",
@@ -615,32 +645,34 @@ describe("the walk reads value imports the way the build does", () => {
     ]);
   });
 
-  test("an unresolvable specifier is refused by name, and a bare package is not followed", () => {
-    expect(() => crossings({ "src/components/a.tsx": '"use client";\nimport "@/lib/absent";' })).toThrow(
+  test("an unresolvable specifier is refused by name, and a bare package is not followed", async () => {
+    await expect(crossings({ "src/components/a.tsx": '"use client";\nimport "@/lib/absent";' })).rejects.toThrow(
       'src/components/a.tsx imports "@/lib/absent", which no tracked file answers',
     );
-    expect(() => crossings({ "src/components/a.tsx": '"use client";\nimport "@/lib/grant-register/absent";' })).toThrow(
-      'src/components/a.tsx imports "@/lib/grant-register/absent", which no tracked file answers',
-    );
+    await expect(
+      crossings({ "src/components/a.tsx": '"use client";\nimport "@/lib/grant-register/absent";' }),
+    ).rejects.toThrow('src/components/a.tsx imports "@/lib/grant-register/absent", which no tracked file answers');
     expect(
-      crossings({ "src/components/a.tsx": '"use client";\nimport React from "react";\nimport "lucide-react/icons";' }),
+      await crossings({
+        "src/components/a.tsx": '"use client";\nimport React from "react";\nimport "lucide-react/icons";',
+      }),
     ).toEqual([]);
   });
 
-  test("a component that imports the library's catalog is found by its path", () => {
+  test("a component that imports the library's catalog is found by its path", async () => {
     const tree = planted({
       "src/components/a.tsx": '"use client";\nimport { b } from "./b";',
       "src/components/b.ts": 'export { LIBRARY_CATALOG as b } from "@/workspace/library-catalog";',
       [LIBRARY_CATALOG]: "export const LIBRARY_CATALOG = 1;",
       "src/workspace/StudioWorkspace.tsx": '"use client";\nimport "./library-catalog";',
     });
-    expect(libraryCatalogReaches(tree)).toEqual([
+    expect(await libraryCatalogReaches(tree)).toEqual([
       `reached by src/components/a.tsx -> src/components/b.ts -> ${LIBRARY_CATALOG}`,
     ]);
     // The library's own entry reaches it, which the rule leaves to the library.
-    expect(libraryCatalogReaches(new Map([...tree].filter(([file]) => !file.startsWith("src/components/"))))).toEqual(
-      [],
-    );
+    expect(
+      await libraryCatalogReaches(new Map([...tree].filter(([file]) => !file.startsWith("src/components/")))),
+    ).toEqual([]);
   });
 
   test("an exported component that reads the engine catalog outside the library's wrappers, or with none served, is found by its path", () => {
