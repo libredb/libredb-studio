@@ -15,6 +15,13 @@
  * A tree's `fileName` is the path it was parsed under, resolved against the repository root and written with `/`
  * separators, so a finding names its file by that path rather than by `fileName`.
  *
+ * Four shapes of these trees catch a walker out. A hole in an array binding pattern (`[, b]`) is a binding element
+ * with no name. A type in an interface's `extends` clause or a class's `implements` clause is a type reference, while
+ * a class's `extends` type is an expression with type arguments, which `isTypeNode` leaves out. In a JavaScript file
+ * the types its JSDoc writes are part of the tree, each subtree's root flagged `NodeFlags.Reparsed` and every node
+ * below it `NodeFlags.JSDoc`. And the text of a string or template literal lacks a leading U+FEFF, which TypeScript
+ * 7.1's client drops as it decodes each string.
+ *
  * The syntax errors of a file are the compiler's parse errors for the text read as that file: those of a program that
  * holds the files read together, with no library and no import read, and a file's parse errors do not depend on the
  * other files of the program. The program reads those files' texts from the parser, and every other path from the disk.
