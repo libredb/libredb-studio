@@ -179,8 +179,7 @@ interface FailedStep {
 
 /** The statement's end on the host core: a raced step's, its failure a `FailedStep`. */
 type StatementRaced =
-  | Exclude<Raced<ReadOnlyPageAnswer>, { kind: "failed" }>
-  | ({ readonly kind: "failed" } & FailedStep);
+  Exclude<Raced<ReadOnlyPageAnswer>, { kind: "failed" }> | ({ readonly kind: "failed" } & FailedStep);
 
 /**
  * One call: its arm, its connection's engine record and the name of the provider that relays its texts, its arguments,

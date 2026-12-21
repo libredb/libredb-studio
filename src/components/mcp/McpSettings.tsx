@@ -47,9 +47,7 @@ interface MintRefusal {
 }
 
 type Status =
-  | { readonly kind: "loading" }
-  | { readonly kind: "failed" }
-  | { readonly kind: "loaded"; readonly status: McpStatus };
+  { readonly kind: "loading" } | { readonly kind: "failed" } | { readonly kind: "loaded"; readonly status: McpStatus };
 
 /**
  * The connection count's sentence; at zero it names the ways a connection is listed, the user's own tick only while

@@ -167,8 +167,7 @@ export interface PlanSealExpectation {
 
 /** A token that verifies, with the preimage digest it seals where it seals one; or why it does not verify. */
 export type PlanTokenVerdict =
-  | { readonly valid: true; readonly preimage?: string }
-  | { readonly valid: false; readonly reason: string };
+  { readonly valid: true; readonly preimage?: string } | { readonly valid: false; readonly reason: string };
 
 /**
  * The digest a token seals for the text a plan read: SHA-256 over the text's UTF-16 code units, hex, the same digest the

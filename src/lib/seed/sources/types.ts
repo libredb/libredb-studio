@@ -10,11 +10,7 @@ import type { SeedFileConnection, UnavailableSeedEntry } from "../types";
 
 /** The variable that turns a source on, which is also its name in the admin status. */
 export type OperatorSourceName =
-  | "SEED_CONFIG_PATH"
-  | "SEED_CONFIG_DIR"
-  | "SEED_CONFIG_INLINE"
-  | "SEED_CONFIG_BASE64"
-  | "SEED_CONNECTION";
+  "SEED_CONFIG_PATH" | "SEED_CONFIG_DIR" | "SEED_CONFIG_INLINE" | "SEED_CONFIG_BASE64" | "SEED_CONNECTION";
 
 export type OperatorSourceState = "ok" | "empty" | "missing" | "error";
 
@@ -52,8 +48,7 @@ export interface OperatorUnavailableEntry {
 }
 
 export type SourceNote =
-  | { kind: "ignored-variable"; name: string }
-  | { kind: "ignored-parameter"; origin: string; name: string };
+  { kind: "ignored-variable"; name: string } | { kind: "ignored-parameter"; origin: string; name: string };
 
 /** A connection a source or the fill dropped without failing the list. Names only, never a value. */
 export interface OperatorSkip {

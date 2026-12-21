@@ -608,9 +608,7 @@ export function offersSchemaDiagram(
  * not a number to widen here (#789).
  */
 export type ContainerLevels =
-  | readonly []
-  | readonly [ContainerLevelSpec]
-  | readonly [ContainerLevelSpec, ContainerLevelSpec];
+  readonly [] | readonly [ContainerLevelSpec] | readonly [ContainerLevelSpec, ContainerLevelSpec];
 
 /**
  * How an engine lists its key space ONE LEVEL AT A TIME under `separator`, for an engine whose server
@@ -3235,9 +3233,7 @@ export interface Container {
  * a command quotes it for the place it lands.
  */
 export type ObjectReadRange =
-  | { readonly key: string }
-  | { readonly prefix: string }
-  | { readonly start: string; readonly end: string };
+  { readonly key: string } | { readonly prefix: string } | { readonly start: string; readonly end: string };
 
 /**
  * One object. `path` ADDRESSES it and `name` LABELS it, and they are allowed to differ.

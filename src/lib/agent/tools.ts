@@ -3962,8 +3962,7 @@ interface CuratedReading {
 
 /** What a curated reading's host call answered: its projected rows, or that the session does not offer its panel. */
 type CuratedRows =
-  | { readonly kind: "answered"; readonly rows: Record<string, unknown>[] }
-  | { readonly kind: "not-offered" };
+  { readonly kind: "answered"; readonly rows: Record<string, unknown>[] } | { readonly kind: "not-offered" };
 
 const NOT_OFFERED: CuratedRows = Object.freeze({ kind: "not-offered" });
 
@@ -4516,8 +4515,7 @@ export interface AgentProfilePlan {
 }
 
 export type AgentProfilePlanOutcome =
-  | { readonly kind: "planned"; readonly plan: AgentProfilePlan }
-  | AgentToolUnavailable;
+  { readonly kind: "planned"; readonly plan: AgentProfilePlan } | AgentToolUnavailable;
 
 /** Resolves and composes, and reaches nothing. */
 export function planTableProfile(

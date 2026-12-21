@@ -212,8 +212,7 @@ export class AgentConfigError extends Error {
 
 /** Resolved runtime configuration. Disabled carries no backend at all. */
 export type AgentRuntimeConfig =
-  | { readonly enabled: false }
-  | { readonly enabled: true; readonly backend: AgentDurableBackend };
+  { readonly enabled: false } | { readonly enabled: true; readonly backend: AgentDurableBackend };
 
 /**
  * Why the agent is unavailable — **one code per operator action**, which is what

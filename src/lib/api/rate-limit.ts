@@ -31,14 +31,7 @@
  */
 
 export type RateLimitBucket =
-  | "login_client"
-  | "login_account"
-  | "passkey_client"
-  | "ai"
-  | "query"
-  | "import"
-  | "paste"
-  | "anon";
+  "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "import" | "paste" | "anon";
 
 export interface RateLimitDecision {
   allowed: boolean;

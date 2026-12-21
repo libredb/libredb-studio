@@ -108,13 +108,11 @@ export interface EditorScriptRun {
 
 /** How one unit ended: the builder's answer, or the unit's error, by reference. */
 export type ScriptUnitOutcome<T> =
-  | { readonly kind: "answered"; readonly value: T }
-  | { readonly kind: "failed"; readonly error: unknown };
+  { readonly kind: "answered"; readonly value: T } | { readonly kind: "failed"; readonly error: unknown };
 
 /** What the end of a script's scope answers: the provider ends nothing of its query path, or the end's outcome. */
 export type EditorScopeEnd =
-  | { readonly offered: false }
-  | { readonly offered: true; readonly openTransaction: EndScopeAnswer["openTransaction"] };
+  { readonly offered: false } | { readonly offered: true; readonly openTransaction: EndScopeAnswer["openTransaction"] };
 
 /** A script opened on its provider: each unit run in turn, and the script's scope ended once after them. */
 export interface EditorScript {

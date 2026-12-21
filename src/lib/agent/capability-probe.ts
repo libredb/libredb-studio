@@ -321,8 +321,7 @@ async function observeProbe(agentModel: AgentModel, abortSignal?: AbortSignal): 
 }
 
 type ProbeFailureVerdict =
-  | { readonly conclusive: true; readonly detail: string }
-  | { readonly conclusive: false; readonly error: LLMError };
+  { readonly conclusive: true; readonly detail: string } | { readonly conclusive: false; readonly error: LLMError };
 
 /**
  * The statuses that mean "this endpoint will not serve THIS request" — what a

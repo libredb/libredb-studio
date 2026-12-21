@@ -90,8 +90,7 @@ export interface ListedPackage {
 
 /** The bundled packages, or the set's refusal. */
 export type PackagesRead =
-  | { readonly ok: true; readonly packages: readonly ListedPackage[] }
-  | { readonly ok: false; readonly refusal: string };
+  { readonly ok: true; readonly packages: readonly ListedPackage[] } | { readonly ok: false; readonly refusal: string };
 
 /** What the command line touches, so a test drives it in process. Paths are repository-relative POSIX paths. */
 export interface Io {

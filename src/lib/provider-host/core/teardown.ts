@@ -26,9 +26,7 @@ export const TEARDOWN_CLOSE_MS = CLEANUP_DEADLINE_MS;
 
 /** How a piece of work ended within a wait: settled, cut at the wait's end, or failed with its error by reference. */
 export type Settled =
-  | { readonly state: "done" }
-  | { readonly state: "timed-out" }
-  | { readonly state: "failed"; readonly error: unknown };
+  { readonly state: "done" } | { readonly state: "timed-out" } | { readonly state: "failed"; readonly error: unknown };
 
 /**
  * Waits for `work` at most `ms` and answers how it ended; never rejects. A rejection after the cut is already handled by

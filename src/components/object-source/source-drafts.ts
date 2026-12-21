@@ -82,8 +82,7 @@ export const DRAFT_BUDGET_CHARACTERS = 1_048_576;
 export type DraftFailure = "quota" | "budget" | "too-long" | "unavailable";
 
 export type DraftWrite =
-  | { readonly ok: true; readonly evicted: readonly string[] }
-  | { readonly ok: false; readonly reason: DraftFailure };
+  { readonly ok: true; readonly evicted: readonly string[] } | { readonly ok: false; readonly reason: DraftFailure };
 
 /**
  * The pane's own address plus the part id, and NO new identity scheme: the address is the same

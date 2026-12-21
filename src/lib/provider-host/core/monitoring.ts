@@ -84,9 +84,7 @@ export interface HealthSession {
 
 /** How a panel call ended: answered with the session's own answer, refused before or after the call, or stopped. */
 export type PanelRecord =
-  | RefusedRecord
-  | StoppedRecord
-  | { readonly kind: "answered"; readonly answer: MonitoringPanelAnswer };
+  RefusedRecord | StoppedRecord | { readonly kind: "answered"; readonly answer: MonitoringPanelAnswer };
 
 /**
  * How a pool statistics call ended: answered with the session's own statistics, refused before or after the call, or

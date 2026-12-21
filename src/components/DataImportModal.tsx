@@ -187,8 +187,7 @@ export const IMPORT_NO_SQL_WRITING =
  * by the flag at every call site.
  */
 export type ImportTarget =
-  | { readonly kind: "existing"; readonly path: readonly string[] }
-  | { readonly kind: "new"; readonly name: string };
+  { readonly kind: "existing"; readonly path: readonly string[] } | { readonly kind: "new"; readonly name: string };
 
 /**
  * The target as the statement spells it: fully qualified and quoted per segment for the

@@ -19,13 +19,7 @@ export type AccountsView =
 
 /** A change that needs nothing beyond the account it applies to. */
 export type AccountAction =
-  | "make-admin"
-  | "make-user"
-  | "disable"
-  | "enable"
-  | "clear-totp"
-  | "clear-passkeys"
-  | "delete";
+  "make-admin" | "make-user" | "disable" | "enable" | "clear-totp" | "clear-passkeys" | "delete";
 
 interface ActionSpec {
   body: Record<string, unknown> | null;

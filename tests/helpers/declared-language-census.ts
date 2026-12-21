@@ -18,8 +18,7 @@ import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 /** What a provider's reader answers for one request: admitted, or refused with a code and a sentence. */
 export type ProviderReading =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly code: string; readonly message: string };
+  { readonly ok: true } | { readonly ok: false; readonly code: string; readonly message: string };
 
 /** A provider's own reader of a request in its language. */
 export type ProviderReader = (text: string) => ProviderReading;

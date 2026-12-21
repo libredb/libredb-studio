@@ -469,8 +469,7 @@ const PREPARE_OPTIONS_CENSUS = {
 
 /** The console path's provider members today; `Pick` fails typecheck when one of them is renamed or removed. */
 type ConsoleMember =
-  | keyof Pick<DatabaseProvider, "query" | "prepareQuery" | "endOpenQueryTransaction">
-  | keyof QueryCancelProvider;
+  keyof Pick<DatabaseProvider, "query" | "prepareQuery" | "endOpenQueryTransaction"> | keyof QueryCancelProvider;
 
 const CONSOLE_MEMBER_CENSUS = {
   query: { where: "console-call", call: "execute" },
@@ -844,12 +843,7 @@ type Element<List> = List extends readonly (infer Item)[] ? Item : never;
 
 /** A placement of any census. */
 type Placement =
-  | InputPlacement
-  | ConsolePlacement
-  | ConnectionField
-  | TreePlacement
-  | MaintenancePlacement
-  | MonitoringPlacement;
+  InputPlacement | ConsolePlacement | ConnectionField | TreePlacement | MaintenancePlacement | MonitoringPlacement;
 
 /** Every placement of every census, by census name and key. */
 function placements(): [string, string, Placement][] {
@@ -1174,14 +1168,7 @@ describe("the call surface census", () => {
     /** A built plan's members a package answers: Studio writes the identity (version, id, time, address, server). */
     type PackagePlan = Omit<Extract<ObjectEditBuild, { readonly built: true }>["plan"], StudioPlanMember>;
     type StudioPlanMember =
-      | "planVersion"
-      | "planId"
-      | "issuedAt"
-      | "connectionFingerprint"
-      | "type"
-      | "path"
-      | "kind"
-      | "partId";
+      "planVersion" | "planId" | "issuedAt" | "connectionFingerprint" | "type" | "path" | "kind" | "partId";
     const parity: [
       Mutual<EditStrategy, ObjectEditStrategy>,
       Mutual<EditSegment, ObjectEditSegment>,

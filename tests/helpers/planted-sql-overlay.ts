@@ -115,12 +115,7 @@ export const PLANTED_OVERLAY_DEFAULTS: PlantedOverlayFunctions = Object.freeze({
  * row mapper where one is, the retry's match and rewrite where a retry is, or the plan summary where a plan reading is.
  */
 export type PlantedFunctionName =
-  | keyof PlantedOverlayFunctions
-  | "captureBuild"
-  | "mapRows"
-  | "retryMatches"
-  | "retryRewrite"
-  | "planSummarise";
+  keyof PlantedOverlayFunctions | "captureBuild" | "mapRows" | "retryMatches" | "retryRewrite" | "planSummarise";
 
 /** A planted plan reading: the summary the table exports as `planSummarise`, and whether the dialect states it costed. */
 export interface PlantedPlanReading {

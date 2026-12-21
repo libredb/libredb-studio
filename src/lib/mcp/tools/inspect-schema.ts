@@ -460,8 +460,7 @@ type CallTree =
  * session's open, then its tree reads, with every value the session's tree function raised (`recordingRaised`).
  */
 type PackageCall =
-  | { readonly call: "open" }
-  | { readonly call: "tree read"; readonly raised: ReadonlyMap<unknown, ObjectRead> };
+  { readonly call: "open" } | { readonly call: "tree read"; readonly raised: ReadonlyMap<unknown, ObjectRead> };
 
 /**
  * The tree of a provider package's connection: the database choice made before any open (`packageDatabaseRefusal`), the

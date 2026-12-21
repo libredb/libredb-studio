@@ -46,9 +46,7 @@ const CGROUP_MEMORY_MAX = "/sys/fs/cgroup/memory.max";
 
 /** The container's memory limit: bytes, none, or unknown where the cgroup file cannot be read. */
 export type MemoryLimit =
-  | { readonly kind: "bytes"; readonly bytes: number }
-  | { readonly kind: "unlimited" }
-  | { readonly kind: "unknown" };
+  { readonly kind: "bytes"; readonly bytes: number } | { readonly kind: "unlimited" } | { readonly kind: "unknown" };
 
 /** The facts a restart cost is computed from. */
 export interface RestartFacts {

@@ -15,13 +15,7 @@ export const MCP_TOKEN_PLACEHOLDER = "<your-mcp-token>";
 export const MCP_VSCODE_INPUT_ID = "libredb-mcp-token";
 
 export type McpClientConfigId =
-  | "claude-code-json"
-  | "claude-code-cli"
-  | "codex"
-  | "cursor"
-  | "vscode"
-  | "gemini-cli"
-  | "opencode";
+  "claude-code-json" | "claude-code-cli" | "codex" | "cursor" | "vscode" | "gemini-cli" | "opencode";
 
 export interface McpClientConfig {
   readonly id: McpClientConfigId;

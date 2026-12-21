@@ -79,8 +79,7 @@ export function declaredCardFills(
 
 /** How a declared card reads a stored recommendation of a word none of Studio's own cards records. */
 type DeclaredCardEventReading =
-  | { readonly kind: "declared"; readonly fills: Readonly<Record<string, string>> }
-  | { readonly kind: "undeclared" };
+  { readonly kind: "declared"; readonly fills: Readonly<Record<string, string>> } | { readonly kind: "undeclared" };
 
 /** The stored members of a declared card's event beside the card's own fields. */
 const CARD_EVENT_MEMBERS: ReadonlySet<string> = new Set(["kind", "atMs", "change", "rationale", "evidence"]);
