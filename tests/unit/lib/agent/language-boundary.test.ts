@@ -73,7 +73,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import * as manifest from "@/lib/agent/agent-manifest";
 import * as languages from "@/lib/agent/languages";
 import * as languageClients from "@/lib/agent/languages/client";
@@ -81,6 +81,8 @@ import * as languageMcpFacets from "@/lib/agent/languages/mcp";
 import * as languageServers from "@/lib/agent/languages/server";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import { shippedEngineIds } from "../../../helpers/shipped-engines";
+import { type TypeScriptProject, withTypeScriptProject } from "../../../helpers/typescript-project";
+import { parseSources, type SyntaxParser, withSyntaxParser } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const AGENT = "src/lib/agent";
@@ -275,23 +277,35 @@ const TOO_WIDE = new Set(["runInvestigation", "<module>"]);
 const canonical = (path: string): string => realpathSync.native(path).split("\\").join("/");
 const ROOT_PATH = canonical(ROOT);
 
-let compilerOptions: ts.CompilerOptions | undefined;
+/** A parser and the repository's module resolution, live for the callback `withReader` gives them to. */
+interface Reader {
+  readonly parser: SyntaxParser;
+  readonly project: TypeScriptProject;
+}
+
+/** Runs `work` with a parser and the module resolution of the repository's tsconfig.json. */
+const withReader = <T>(work: (reader: Reader) => Promise<T>): Promise<T> =>
+  withTypeScriptProject(join(ROOT, "tsconfig.json"), (project) =>
+    withSyntaxParser((parser) => work({ parser, project })),
+  );
 
 /** A repository file a specifier names, as TypeScript resolves it, or `package:<name>` for anything else. */
-function resolve(specifier: string, file: string): string {
-  if (compilerOptions === undefined) {
-    const config = ts.readConfigFile(join(ROOT, "tsconfig.json"), ts.sys.readFile).config;
-    compilerOptions = ts.parseJsonConfigFileContent(config, ts.sys, ROOT).options;
-  }
-  const resolution = ts.resolveModuleName(specifier, join(ROOT, file), compilerOptions, ts.sys).resolvedModule;
+async function resolve({ project }: Reader, specifier: string, file: string): Promise<string> {
+  const resolution = await project.resolveModuleName(specifier, join(ROOT, file));
   if (resolution !== undefined && resolution.isExternalLibraryImport !== true) {
     return canonical(resolution.resolvedFileName).slice(ROOT_PATH.length + 1);
   }
   return `package:${specifier}`;
 }
 
-const parse = (file: string, text: string): ts.SourceFile =>
-  ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined);
+const kindOf = (file: string): ts.ScriptKind | undefined => (file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined);
+
+const parse = ({ parser }: Reader, file: string, text: string): Promise<ts.SourceFile> =>
+  parser.parse(file, text, kindOf(file));
+
+/** The trees of `files`, each read from `planted` or else from the repository, from one parser. */
+const parseFiles = (files: readonly string[], planted: Planted = {}): Promise<ts.SourceFile[]> =>
+  parseSources(files.map((file) => ({ path: file, text: textOf(file, planted), kind: kindOf(file) })));
 
 /** Every `import("x")` and `require("x")` with a literal specifier, anywhere in the file, as written. */
 function dynamicSpecifiers(source: ts.SourceFile): string[] {
@@ -302,11 +316,11 @@ function dynamicSpecifiers(source: ts.SourceFile): string[] {
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
         (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
       node.arguments[0] !== undefined &&
-      ts.isStringLiteralLike(node.arguments[0])
+      ts.isStringLiteralLikeNode(node.arguments[0])
     ) {
       found.push(node.arguments[0].text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
@@ -333,7 +347,7 @@ function runtimeSpecifiers(source: ts.SourceFile): string[] {
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
       const clause = statement.importClause;
-      if (clause?.isTypeOnly === true) continue;
+      if (clause?.phaseModifier === ts.SyntaxKind.TypeKeyword) continue;
       const bindings = clause?.namedBindings;
       const onlyTypes =
         clause !== undefined &&
@@ -393,7 +407,7 @@ function isPropertyName(node: ts.Node): boolean {
   const parent = node.parent;
   return (
     ((ts.isPropertyAssignment(parent) ||
-      ts.isPropertySignature(parent) ||
+      ts.isPropertySignatureDeclaration(parent) ||
       ts.isPropertyDeclaration(parent) ||
       ts.isMethodDeclaration(parent)) &&
       parent.name === node) ||
@@ -435,8 +449,18 @@ const namesEngine = (name: string): boolean => {
   );
 };
 
+/** A binding element that binds a name, as every binding element did before TypeScript 7. */
+type NamedBindingElement = ts.BindingElement & { readonly name: ts.BindingName };
+
+/**
+ * Whether `node` is a binding element that binds a name. TypeScript 7 reads an array pattern's hole (`[, b]`) as a
+ * binding element with no name, where TypeScript 6 read an omitted expression, so a hole is no binding element here.
+ */
+const isNamedBindingElement = (node: ts.Node): node is NamedBindingElement =>
+  ts.isBindingElement(node) && node.name !== undefined;
+
 /** The key a binding element reads: `sql` in `{ sql }` and in `{ sql: x }`. */
-function bindingKey(element: ts.BindingElement): string | undefined {
+function bindingKey(element: NamedBindingElement): string | undefined {
   const key = element.propertyName ?? element.name;
   return ts.isIdentifier(key) || ts.isStringLiteral(key) ? key.text : undefined;
 }
@@ -452,15 +476,35 @@ function destructured(element: ts.BindingElement): ts.VariableDeclaration | unde
 const isSpecifierName = (node: ts.Node): boolean =>
   ts.isImportSpecifier(node.parent) || ts.isExportSpecifier(node.parent);
 
+/** The specifier of every import declaration in `source`, at any depth. */
+function importDeclarationSpecifiers(source: ts.SourceFile): string[] {
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) found.push(node.moduleSpecifier.text);
+    node.forEachChild(visit);
+  };
+  visit(source);
+  return found;
+}
+
 /** R1, R2, R5, R8 and R9 over one core file: every finding, once per occurrence. */
-function coreFileFindings(
+async function coreFileFindings(
+  reader: Reader,
   file: string,
   text: string,
   packNames: ReadonlySet<string> = PACK_NAMES,
   pack: PackPatterns = PACK_PATTERNS,
-): string[] {
+): Promise<string[]> {
   const inMcp = file.startsWith(`${MCP}/`);
-  const source = parse(file, text);
+  const source = await parse(reader, file, text);
+  // The module each import declaration names, resolved before the walk reads it (R9).
+  const imported = new Map(
+    await Promise.all(
+      [...new Set(importDeclarationSpecifiers(source))].map(
+        async (specifier) => [specifier, await resolve(reader, specifier, file)] as const,
+      ),
+    ),
+  );
   const findings: string[] = [];
   const add = (node: ts.Node, rule: string, detail: string): void => {
     findings.push(`${file}#${declarationOf(node)}: ${rule} ${detail}`);
@@ -490,10 +534,12 @@ function coreFileFindings(
   };
   /** Whether `specifier`'s import declaration imports from the module that exports the tool rules' accessor. */
   const importsServerEntry = (node: ts.ImportSpecifier | ts.NamespaceImport): boolean => {
-    const declaration = ts.isImportSpecifier(node) ? node.parent.parent.parent : node.parent.parent;
+    // TypeScript 7 types a parent as any node; these parents are an import declaration's parts, as TypeScript 6 typed them.
+    const declaration = (
+      ts.isImportSpecifier(node) ? node.parent.parent.parent : node.parent.parent
+    ) as ts.ImportDeclaration;
     return (
-      ts.isStringLiteral(declaration.moduleSpecifier) &&
-      resolve(declaration.moduleSpecifier.text, file) === SERVER_ENTRY
+      ts.isStringLiteral(declaration.moduleSpecifier) && imported.get(declaration.moduleSpecifier.text) === SERVER_ENTRY
     );
   };
   const isResolved = (expression: ts.Expression): boolean => {
@@ -520,7 +566,7 @@ function coreFileFindings(
       if (isTable(node.initializer)) tables.add(node.name.text);
       if (isResolved(node.initializer)) resolved.add(node.name.text);
     }
-    if (ts.isBindingElement(node) && ts.isIdentifier(node.name)) {
+    if (isNamedBindingElement(node) && ts.isIdentifier(node.name)) {
       // `const { server } = agentLanguagePack(x)` names a resolver's answer; a key that is an overridable member is R9.
       const key = bindingKey(node);
       const initializer = destructured(node)?.initializer;
@@ -532,7 +578,7 @@ function coreFileFindings(
       )
         resolved.add(node.name.text);
     }
-    ts.forEachChild(node, bind);
+    node.forEachChild(bind);
   };
   bind(source);
   const visit = (node: ts.Node): void => {
@@ -598,11 +644,11 @@ function coreFileFindings(
         add(node, "R9", node.text);
       }
     }
-    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLikeNode(node.argumentExpression)) {
       const member = node.argumentExpression.text;
       if (OVERRIDABLE_SERVER_MEMBERS.has(member) && isResolved(node.expression)) add(node, "R9", member);
     }
-    if (ts.isBindingElement(node)) {
+    if (isNamedBindingElement(node)) {
       const key = bindingKey(node);
       const initializer = destructured(node)?.initializer;
       if (key !== undefined && initializer !== undefined) {
@@ -611,11 +657,11 @@ function coreFileFindings(
         if (OVERRIDABLE_SERVER_MEMBERS.has(key) && isResolved(initializer)) add(node, "R9", key);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
-  for (const specifier of importSpecifiers(source)) {
-    const target = resolve(specifier, file);
+  const targets = await Promise.all(importSpecifiers(source).map((specifier) => resolve(reader, specifier, file)));
+  for (const target of targets) {
     if (target.startsWith(`${LANGUAGES}/`) && !SHARED_ENTRIES.has(target)) {
       findings.push(`${file}#<module>: R2 ${target}`);
     }
@@ -637,13 +683,19 @@ const boundaryFiles = (): string[] => [...coreFiles(), ...sourcesUnder(MCP)];
  */
 const COMMITTED_FINDINGS = new Map<string, readonly string[]>();
 
-function committedFindings(file: string): readonly string[] {
+async function committedFindings(reader: Reader, file: string): Promise<readonly string[]> {
   const cached = COMMITTED_FINDINGS.get(file);
   if (cached !== undefined) return cached;
-  const found = coreFileFindings(file, read(file));
+  const found = await coreFileFindings(reader, file, read(file));
   COMMITTED_FINDINGS.set(file, found);
   return found;
 }
+
+/** R1, R2, R5, R8 and R9 over the given files, each read from `planted` or else from the repository, file by file. */
+const coreFindings = (files: readonly string[], planted: Planted = {}): Promise<string[]> =>
+  withReader(async (reader) =>
+    (await Promise.all(files.map((file) => coreFileFindings(reader, file, textOf(file, planted))))).flat(),
+  );
 
 /**
  * The findings of the boundary files with `planted` in place of the committed text of each file it names. A planted
@@ -651,18 +703,24 @@ function committedFindings(file: string): readonly string[] {
  * `plantedIds`, pack ids planted beside `PACK_IDS` (R1a, R1b, R1c and R1e): names no committed file holds, so the
  * committed files' findings stand for them.
  */
-function boundaryFindings(
+async function boundaryFindings(
   planted: Planted = {},
   plantedNames: readonly string[] = [],
   plantedIds: readonly string[] = [],
-): string[] {
+): Promise<string[]> {
   const packNames = new Set([...PACK_NAMES, ...plantedNames]);
   const pack = packPatterns([...PACK_IDS, ...plantedIds]);
   const counts = new Map<string, number>();
-  for (const file of boundaryFiles()) {
-    const fileFindings = Object.hasOwn(planted, file)
-      ? coreFileFindings(file, planted[file], packNames, pack)
-      : committedFindings(file);
+  const perFile = await withReader((reader) =>
+    Promise.all(
+      boundaryFiles().map((file) =>
+        Object.hasOwn(planted, file)
+          ? coreFileFindings(reader, file, planted[file], packNames, pack)
+          : committedFindings(reader, file),
+      ),
+    ),
+  );
+  for (const fileFindings of perFile) {
     for (const finding of fileFindings) {
       counts.set(finding, (counts.get(finding) ?? 0) + 1);
     }
@@ -681,17 +739,19 @@ function boundaryFindings(
 }
 
 /** One file's runtime imports, resolved. */
-function edges(file: string, planted: Planted): string[] {
-  return runtimeSpecifiers(parse(file, textOf(file, planted))).map((specifier) => resolve(specifier, file));
+async function edges(reader: Reader, file: string, planted: Planted): Promise<string[]> {
+  const specifiers = runtimeSpecifiers(await parse(reader, file, textOf(file, planted)));
+  return Promise.all(specifiers.map((specifier) => resolve(reader, specifier, file)));
 }
 
 /** What `start` reaches through runtime imports anywhere in the repository, each with the chain that reaches it. */
-function reach(start: string, planted: Planted): Map<string, string[]> {
+async function reach(reader: Reader, start: string, planted: Planted): Promise<Map<string, string[]>> {
   const chains = new Map<string, string[]>([[start, [start]]]);
   const queue = [start];
   for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
     if (file.startsWith("package:") || !/\.tsx?$/.test(file) || file.endsWith(".d.ts")) continue;
-    for (const target of edges(file, planted)) {
+    // oxlint-disable-next-line no-await-in-loop -- the imports of each file name the files walked after it.
+    for (const target of await edges(reader, file, planted)) {
       if (chains.has(target)) continue;
       chains.set(target, [...(chains.get(file) as string[]), target]);
       queue.push(target);
@@ -754,11 +814,12 @@ const isMcpFacet = (file: string): boolean => new RegExp(`^${LANGUAGES}/([^/]+/)
 const isMcpForbidden = (file: string): boolean => isExecution(file) || file.startsWith(`${MCP}/`);
 
 /** The runtime import graph among the agent modules, `languages/**` included. */
-function agentGraph(planted: Planted): Map<string, string[]> {
+async function agentGraph(reader: Reader, planted: Planted): Promise<Map<string, string[]>> {
   const files = sourcesUnder(AGENT);
   const inside = new Set(files);
+  const targets = await Promise.all(files.map((file) => edges(reader, file, planted)));
   return new Map(
-    files.map((file) => [file, [...new Set(edges(file, planted))].filter((target) => inside.has(target))]),
+    files.map((file, index) => [file, [...new Set(targets[index])].filter((target) => inside.has(target))]),
   );
 }
 
@@ -785,13 +846,23 @@ function cycleText(cycle: readonly string[]): string {
 }
 
 /** R3 over the agent modules. */
-function layeringFindings(planted: Planted = {}): string[] {
+function layeringFindings(planted: Planted = {}): Promise<string[]> {
+  return withReader((reader) => readerLayeringFindings(reader, planted));
+}
+
+/** R3 over the agent modules, read through `reader`. */
+async function readerLayeringFindings(reader: Reader, planted: Planted): Promise<string[]> {
   const findings = new Set<string>();
+  const walks: Promise<void>[] = [];
   const forbid = (from: string, forbidden: (file: string) => boolean, bullet: string): void => {
-    for (const [target, chain] of reach(from, planted)) {
-      if (forbidden(target) && !chain.slice(0, -1).some(forbidden))
-        findings.add(`R3 ${bullet}: ${from} reaches ${target} through ${chain.join(" -> ")}`);
-    }
+    walks.push(
+      reach(reader, from, planted).then((chains) => {
+        for (const [target, chain] of chains) {
+          if (forbidden(target) && !chain.slice(0, -1).some(forbidden))
+            findings.add(`R3 ${bullet}: ${from} reaches ${target} through ${chain.join(" -> ")}`);
+        }
+      }),
+    );
   };
   const files = sourcesUnder(AGENT);
   for (const file of SERVER_SIDE) forbid(file, isExecution, "server");
@@ -812,7 +883,8 @@ function layeringFindings(planted: Planted = {}): string[] {
     forbid(file, isServerFacet, "verifier");
   }
   for (const file of files.filter(isMcpFacet)) forbid(file, isMcpForbidden, "mcp");
-  const graph = agentGraph(planted);
+  await Promise.all(walks);
+  const graph = await agentGraph(reader, planted);
   for (const file of files.filter((path) => path.startsWith(`${LANGUAGES}/`) || SHARED_MODULES.has(path))) {
     const cycle = shortestCycle(graph, file);
     if (cycle !== undefined) findings.add(`R3 cycle: ${cycleText(cycle)}`);
@@ -821,24 +893,26 @@ function layeringFindings(planted: Planted = {}): string[] {
 }
 
 /** `text` with `code` inserted at the top of the body of the function `name`. */
-function plantInFunction(file: string, name: string, code: string): Planted {
+async function plantInFunction(file: string, name: string, code: string): Promise<Planted> {
   const text = read(file);
   let at: number | undefined;
   const visit = (node: ts.Node): void => {
     if (ts.isFunctionDeclaration(node) && node.name?.text === name && node.body !== undefined) {
       at = node.body.getStart() + 1;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  visit(parse(file, text));
+  const [source] = await parseFiles([file]);
+  visit(source);
   if (at === undefined) throw new Error(`no function ${name} in ${file}`);
   return { [file]: `${text.slice(0, at)}\n${code}\n${text.slice(at)}` };
 }
 
 /** `text` with `member` added to the union of the type alias `name`. */
-function plantInTypeAlias(file: string, name: string, member: string): Planted {
+async function plantInTypeAlias(file: string, name: string, member: string): Promise<Planted> {
   const text = read(file);
-  const alias = parse(file, text).statements.find(
+  const [source] = await parseFiles([file]);
+  const alias = source.statements.find(
     (statement): statement is ts.TypeAliasDeclaration =>
       ts.isTypeAliasDeclaration(statement) && statement.name.text === name,
   );
@@ -868,9 +942,10 @@ const ABSORBED = new Set([
  * every name a destructuring pattern binds. It is a name check: a table renamed past `ABSORBED` is PR 3's
  * engine id literal rule to catch.
  */
-function absorbedFindings(files: readonly string[], planted: Planted = {}): string[] {
+async function absorbedFindings(files: readonly string[], planted: Planted = {}): Promise<string[]> {
   const findings: string[] = [];
-  for (const file of files) {
+  const trees = await parseFiles(files, planted);
+  for (const [index, file] of files.entries()) {
     const visit = (node: ts.Node): void => {
       if (
         (ts.isVariableDeclaration(node) ||
@@ -886,9 +961,9 @@ function absorbedFindings(files: readonly string[], planted: Planted = {}): stri
       ) {
         findings.push(`${file}#${node.name.text}: R7`);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
-    visit(parse(file, textOf(file, planted)));
+    visit(trees[index]);
   }
   return findings.sort();
 }
@@ -904,19 +979,21 @@ describe("the agent core names no language a pack owns", () => {
     expect([...PACK_IDS].sort()).toEqual(modules.sort());
   });
 
-  test("the real core sources yield exactly the allowlisted findings", () => {
-    expect(boundaryFindings()).toEqual([]);
-  });
+  // Each scan below starts TypeScript's API and parses through it: 1.7 s to 2.3 s on one core beside three other copies
+  // of this file, so these two take the tier tests' budget.
+  test("the real core sources yield exactly the allowlisted findings", async () => {
+    expect(await boundaryFindings()).toEqual([]);
+  }, 60_000);
 
-  test("the scan reads real code: the core holds every allowlisted finding, and the packs hold many more", () => {
-    const core = boundaryFiles().flatMap((file) => coreFileFindings(file, read(file)));
+  test("the scan reads real code: the core holds every allowlisted finding, and the packs hold many more", async () => {
+    const core = await coreFindings(boundaryFiles());
     const expanded = Object.entries(ALLOWLIST).flatMap(([finding, count]) => Array<string>(count).fill(finding));
     expect(core.sort()).toEqual(expanded.sort());
-    const packs = sourcesUnder(LANGUAGES).flatMap((file) => coreFileFindings(file, read(file)));
+    const packs = await coreFindings(sourcesUnder(LANGUAGES));
     // Fewer than before LibreDB's libredbkv, the last module language besides SQL, became its provider package's data
     // (#3182), and still many.
     expect(packs.length).toBeGreaterThan(50);
-  });
+  }, 60_000);
 
   test("no allowlist entry is keyed on a declaration too wide to excuse one finding", () => {
     const wide = Object.keys(ALLOWLIST).filter((key) =>
@@ -930,15 +1007,21 @@ describe("the agent core names no language a pack owns", () => {
 // about a second alone under coverage and exceeded the default 5 s in a loaded coverage run, so each gets the
 // seam guard's 60 s budget.
 describe("the language modules load in tiers", () => {
-  test("the real sources hold every tier, and no cycle passes through a pack or a shared module", () => {
-    expect(layeringFindings()).toEqual([]);
+  test("the real sources hold every tier, and no cycle passes through a pack or a shared module", async () => {
+    expect(await layeringFindings()).toEqual([]);
   }, 60_000);
 
-  test("the walk reads real code: the graph holds pack modules, and the execution tier reaches the core", () => {
-    const graph = agentGraph({});
+  test("the walk reads real code: the graph holds pack modules, and the execution tier reaches the core", async () => {
+    const [graph, fromIndex, fromManifest] = await withReader((reader) =>
+      Promise.all([
+        agentGraph(reader, {}),
+        reach(reader, `${LANGUAGES}/index.ts`, {}),
+        reach(reader, `${AGENT}/agent-manifest.ts`, {}),
+      ]),
+    );
     expect([...graph.keys()].some((file) => new RegExp(`^${LANGUAGES}/[^/]+/`).test(file))).toBe(true);
-    expect(reach(`${LANGUAGES}/index.ts`, {}).has(`${AGENT}/tools.ts`)).toBe(true);
-    expect(reach(`${AGENT}/agent-manifest.ts`, {}).has(`${LANGUAGES}/sql/client.ts`)).toBe(true);
+    expect(fromIndex.has(`${AGENT}/tools.ts`)).toBe(true);
+    expect(fromManifest.has(`${LANGUAGES}/sql/client.ts`)).toBe(true);
     // The pre-existing `tools.ts` <-> `context-snapshot.ts` cycle passes through no pack, so R3 does not report it.
     expect(cycleText(shortestCycle(graph, `${AGENT}/tools.ts`) as string[])).toBe(
       `${AGENT}/context-snapshot.ts -> ${AGENT}/tools.ts -> ${AGENT}/context-snapshot.ts`,
@@ -947,35 +1030,35 @@ describe("the language modules load in tiers", () => {
 });
 
 describe("no core file declares a dialect table the engine overlays absorbed", () => {
-  test("the real core sources hold R7, and the scan reads real declarations: the overlays hold one", () => {
-    expect(absorbedFindings(coreFiles())).toEqual([]);
+  test("the real core sources hold R7, and the scan reads real declarations: the overlays hold one", async () => {
+    expect(await absorbedFindings(coreFiles())).toEqual([]);
     // No engine overlay holds an absorbed name since PostgreSQL's, whose extension catalog error test was one, moved
     // into its provider package (#3177); the planted cases below read the declarations.
-    expect(absorbedFindings(sourcesUnder(LANGUAGES))).toEqual([]);
+    expect(await absorbedFindings(sourcesUnder(LANGUAGES))).toEqual([]);
   });
 
-  test("an absorbed table declared again in the core fails R7", () => {
+  test("an absorbed table declared again in the core fails R7", async () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(absorbedFindings(coreFiles(), prepend(posture, "const CATALOG_PLANS = {};"))).toEqual([
+    expect(await absorbedFindings(coreFiles(), prepend(posture, "const CATALOG_PLANS = {};"))).toEqual([
       `${posture}#CATALOG_PLANS: R7`,
     ]);
   });
 
-  test("an absorbed name declared inside a function or as a type fails R7 too", () => {
+  test("an absorbed name declared inside a function or as a type fails R7 too", async () => {
     const tools = `${AGENT}/tools.ts`;
-    const nested = plantInFunction(tools, "agentToolDefinition", "function normalizeDeclaredSchema() {}");
-    expect(absorbedFindings(coreFiles(), nested)).toEqual([`${tools}#normalizeDeclaredSchema: R7`]);
+    const nested = await plantInFunction(tools, "agentToolDefinition", "function normalizeDeclaredSchema() {}");
+    expect(await absorbedFindings(coreFiles(), nested)).toEqual([`${tools}#normalizeDeclaredSchema: R7`]);
     const alias = prepend(tools, 'type ProfileDialect = "x";');
-    expect(absorbedFindings(coreFiles(), alias)).toEqual([`${tools}#ProfileDialect: R7`]);
+    expect(await absorbedFindings(coreFiles(), alias)).toEqual([`${tools}#ProfileDialect: R7`]);
   });
 
-  test("an absorbed name bound by a destructuring pattern fails R7 too", () => {
+  test("an absorbed name bound by a destructuring pattern fails R7 too", async () => {
     const posture = `${AGENT}/posture.ts`;
     const planted = prepend(
       posture,
       "const { CATALOG_PLANS, x: [ESTIMATE_BUILDERS] } = { CATALOG_PLANS: {}, x: [{}] };",
     );
-    expect(absorbedFindings(coreFiles(), planted)).toEqual([
+    expect(await absorbedFindings(coreFiles(), planted)).toEqual([
       `${posture}#CATALOG_PLANS: R7`,
       `${posture}#ESTIMATE_BUILDERS: R7`,
     ]);
@@ -989,70 +1072,92 @@ describe("planted violations yield exactly their findings", () => {
   /** A pack id planted beside the registry's, which holds none but `sql`'s (`packPatterns`). */
   const PLANTED = ["acmekv"];
 
-  test("a pack id compared as a string fails R1a", () => {
+  test("a pack id compared as a string fails R1a", async () => {
     expect(
-      boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "acmekv") {}'), [], PLANTED),
+      await boundaryFindings(
+        await plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "acmekv") {}'),
+        [],
+        PLANTED,
+      ),
     ).toEqual([`${TOOLS}#agentToolDefinition: R1a "acmekv"`]);
   });
 
-  test("a pack id as a property name fails R1b", () => {
+  test("a pack id as a property name fails R1b", async () => {
     expect(
-      boundaryFindings(plantInFunction(INVESTIGATION, "workflowToolRules", "const x = { acmekv: 1 };"), [], PLANTED),
+      await boundaryFindings(
+        await plantInFunction(INVESTIGATION, "workflowToolRules", "const x = { acmekv: 1 };"),
+        [],
+        PLANTED,
+      ),
     ).toEqual([`${INVESTIGATION}#x: R1b acmekv`]);
   });
 
-  test("a pack's tool imported by a named binding fails R1c and R2", () => {
+  test("a pack's tool imported by a named binding fails R1c and R2", async () => {
     const planted = prepend(
       INVESTIGATION,
       'import { ACMEKV_TOOL_OVERRIDES as kvTools } from "./languages/sql/definitions";',
     );
-    expect(boundaryFindings(planted, [], PLANTED)).toEqual([
+    expect(await boundaryFindings(planted, [], PLANTED)).toEqual([
       `${INVESTIGATION}#<module>: R1c ACMEKV_TOOL_OVERRIDES`,
       `${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/definitions.ts`,
     ]);
   });
 
-  test("a pack's server module imported under a neutral name fails R2 alone", () => {
+  test("a pack's server module imported under a neutral name fails R2 alone", async () => {
     const planted = prepend(INVESTIGATION, 'import * as pack from "./languages/sql/server";');
-    expect(boundaryFindings(planted)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/server.ts`]);
+    expect(await boundaryFindings(planted)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/server.ts`]);
   });
 
-  test("a pack module loaded by a dynamic import or a require fails R2", () => {
-    const dynamic = plantInFunction(INVESTIGATION, "workflowToolRules", 'void import("./languages/sql/definitions");');
-    expect(boundaryFindings(dynamic)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/definitions.ts`]);
-    const required = plantInFunction(INVESTIGATION, "workflowToolRules", 'void require("./languages/sql/server");');
-    expect(boundaryFindings(required)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/server.ts`]);
+  test("a pack module loaded by a dynamic import or a require fails R2", async () => {
+    const dynamic = await plantInFunction(
+      INVESTIGATION,
+      "workflowToolRules",
+      'void import("./languages/sql/definitions");',
+    );
+    expect(await boundaryFindings(dynamic)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/definitions.ts`]);
+    const required = await plantInFunction(
+      INVESTIGATION,
+      "workflowToolRules",
+      'void require("./languages/sql/server");',
+    );
+    expect(await boundaryFindings(required)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/sql/server.ts`]);
   });
 
-  test("a pack id compared as a string in the MCP module fails R1a, and its facet imported there fails R2", () => {
+  test("a pack id compared as a string in the MCP module fails R1a, and its facet imported there fails R2", async () => {
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "acmekv") {}'), [], PLANTED),
+      await boundaryFindings(
+        await plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "acmekv") {}'),
+        [],
+        PLANTED,
+      ),
     ).toEqual([`${arms}#servingStatementArms: R1a "acmekv"`]);
     const facet = prepend(arms, 'import * as facet from "@/lib/agent/languages/sql/mcp";');
-    expect(boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/sql/mcp.ts`]);
+    expect(await boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/sql/mcp.ts`]);
   });
 
-  test("a statement tool written out by name in the MCP module fails R1f", () => {
+  test("a statement tool written out by name in the MCP module fails R1f", async () => {
     // A module language's tool besides SQL's had LibreDB's run_libredb_read as its last subject (#3182).
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", 'void mcpStatementArm("run_read_query");')),
+      await boundaryFindings(
+        await plantInFunction(arms, "servingStatementArms", 'void mcpStatementArm("run_read_query");'),
+      ),
     ).toEqual([`${arms}#servingStatementArms: R1f "run_read_query"`]);
   });
 
-  test("a name a pack owns, written in a core module or the MCP module, fails R1g", () => {
+  test("a name a pack owns, written in a core module or the MCP module, fails R1g", async () => {
     // Names generated at run time, planted as a pack's own: a refusal code, a shortfall and a requirement.
     const [code, shortfall, requirement] = ["CODE", "shortfall", "requirement"].map(
       (label) => `${label}-${randomUUID()}`,
     );
     const owned = [code, shortfall, requirement] as string[];
     expect(
-      boundaryFindings(
+      await boundaryFindings(
         {
-          ...plantInFunction(TOOLS, "agentToolDefinition", `if (name === ${JSON.stringify(requirement)}) {}`),
-          ...plantInTypeAlias(`${AGENT}/types.ts`, "AgentReadingDenyCode", JSON.stringify(code)),
-          ...plantInFunction(GOAL_VERIFIER, "verifyRunGoal", `const shortfall = ${JSON.stringify(shortfall)};`),
+          ...(await plantInFunction(TOOLS, "agentToolDefinition", `if (name === ${JSON.stringify(requirement)}) {}`)),
+          ...(await plantInTypeAlias(`${AGENT}/types.ts`, "AgentReadingDenyCode", JSON.stringify(code))),
+          ...(await plantInFunction(GOAL_VERIFIER, "verifyRunGoal", `const shortfall = ${JSON.stringify(shortfall)};`)),
         },
         owned,
       ),
@@ -1065,69 +1170,76 @@ describe("planted violations yield exactly their findings", () => {
     );
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(
-        plantInFunction(arms, "servingStatementArms", `const requirement = ${JSON.stringify(requirement)};`),
+      await boundaryFindings(
+        await plantInFunction(arms, "servingStatementArms", `const requirement = ${JSON.stringify(requirement)};`),
         owned,
       ),
     ).toEqual([`${arms}#requirement: R1g ${JSON.stringify(requirement)}`]);
     // Unplanted, a name no pack owns is no finding.
     expect(
-      boundaryFindings(
-        plantInFunction(arms, "servingStatementArms", `const requirement = ${JSON.stringify(requirement)};`),
+      await boundaryFindings(
+        await plantInFunction(arms, "servingStatementArms", `const requirement = ${JSON.stringify(requirement)};`),
       ),
     ).toEqual([]);
   });
 
-  test("the default family's row read off the facet registry in the MCP module fails R5b", () => {
+  test("the default family's row read off the facet registry in the MCP module fails R5b", async () => {
     const arms = `${MCP}/tools/statement-arms.ts`;
     expect(
-      boundaryFindings(plantInFunction(arms, "servingStatementArms", "void agentLanguageMcpFacets().sql;")),
+      await boundaryFindings(await plantInFunction(arms, "servingStatementArms", "void agentLanguageMcpFacets().sql;")),
     ).toEqual([`${arms}#servingStatementArms: R5b sql`]);
   });
 
-  test("a MongoDB plan stage in a sentence fails R1d", () => {
-    const planted = plantInFunction(GOAL_VERIFIER, "goalFor", 'void "the plan reads a COLLSCAN";');
-    expect(boundaryFindings(planted)).toEqual([`${GOAL_VERIFIER}#goalFor: R1d "the plan reads a COLLSCAN"`]);
+  test("a MongoDB plan stage in a sentence fails R1d", async () => {
+    const planted = await plantInFunction(GOAL_VERIFIER, "goalFor", 'void "the plan reads a COLLSCAN";');
+    expect(await boundaryFindings(planted)).toEqual([`${GOAL_VERIFIER}#goalFor: R1d "the plan reads a COLLSCAN"`]);
   });
 
-  test("an operation id outside its union fails R1e", () => {
-    const planted = plantInFunction(TOOLS, "runReadQueryTool", 'if (operation === "acmekv.query.read") {}');
-    expect(boundaryFindings(planted, [], PLANTED)).toEqual([`${TOOLS}#runReadQueryTool: R1e "acmekv.query.read"`]);
+  test("an operation id outside its union fails R1e", async () => {
+    const planted = await plantInFunction(TOOLS, "runReadQueryTool", 'if (operation === "acmekv.query.read") {}');
+    expect(await boundaryFindings(planted, [], PLANTED)).toEqual([
+      `${TOOLS}#runReadQueryTool: R1e "acmekv.query.read"`,
+    ]);
   });
 
-  test("a family's verifier id written back into the core union fails R1e", () => {
+  test("a family's verifier id written back into the core union fails R1e", async () => {
     const id = '"agent-query-optimization-acmekv.1"';
-    expect(boundaryFindings(plantInTypeAlias(GOAL_VERIFIER, "AgentGoalVerifierId", id), [], PLANTED)).toEqual([
-      `${GOAL_VERIFIER}#AgentGoalVerifierId: R1e ${id}`,
-    ]);
+    expect(
+      await boundaryFindings(await plantInTypeAlias(GOAL_VERIFIER, "AgentGoalVerifierId", id), [], PLANTED),
+    ).toEqual([`${GOAL_VERIFIER}#AgentGoalVerifierId: R1e ${id}`]);
   });
 
-  test("the default family's id compared as a string fails R5a", () => {
-    expect(boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "sql") {}'))).toEqual([
-      `${TOOLS}#agentToolDefinition: R5a "sql"`,
-    ]);
+  test("the default family's id compared as a string fails R5a", async () => {
+    expect(
+      await boundaryFindings(await plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "sql") {}')),
+    ).toEqual([`${TOOLS}#agentToolDefinition: R5a "sql"`]);
   });
 
-  test("the default family's row read off a language-keyed table, an alias or a pattern fails R5b", () => {
-    const scan = (code: string): string[] => boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", code));
-    expect(scan("void AGENT_PLAN_ESTIMATE_OPERATION.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan('void AGENT_PLAN_ESTIMATE_OPERATION["sql"];')).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan("const v = MODULE_CLIENT_PACKS; void v.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan("const { sql } = MODULE_SERVER_PACKS;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan("void manifest.AGENT_PLAN_ESTIMATE_OPERATION.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+  // Each scan below starts TypeScript's API twice: 0.7 s alone and 3.7 s to 4.2 s on one core beside three other
+  // copies of this file, near bun's five-second default, so these take the tier tests' budget.
+  test("the default family's row read off a language-keyed table, an alias or a pattern fails R5b", async () => {
+    const scan = async (code: string): Promise<string[]> =>
+      boundaryFindings(await plantInFunction(TOOLS, "agentToolDefinition", code));
+    expect(await scan("void AGENT_PLAN_ESTIMATE_OPERATION.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(await scan('void AGENT_PLAN_ESTIMATE_OPERATION["sql"];')).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(await scan("const v = MODULE_CLIENT_PACKS; void v.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(await scan("const { sql } = MODULE_SERVER_PACKS;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(await scan("void manifest.AGENT_PLAN_ESTIMATE_OPERATION.sql;")).toEqual([
+      `${TOOLS}#agentToolDefinition: R5b sql`,
+    ]);
     // A table an accessor answers: called, aliased, called off a namespace, or imported under another name.
-    expect(scan("void workflowToolRules().sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan("const t = languageToolArms(); void t.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan("const { sql } = agentLanguageMcpFacets();")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
-    expect(scan('void L.languageToolArms()["sql"];')).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(await scan("void workflowToolRules().sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(await scan("const t = languageToolArms(); void t.sql;")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(await scan("const { sql } = agentLanguageMcpFacets();")).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
+    expect(await scan('void L.languageToolArms()["sql"];')).toEqual([`${TOOLS}#agentToolDefinition: R5b sql`]);
     const renamed = prepend(
       INVESTIGATION,
       'import { languageToolArms as arms } from "./languages";\nconst table = arms().sql;',
     );
-    expect(boundaryFindings(renamed)).toEqual([`${INVESTIGATION}#table: R5b sql`]);
+    expect(await boundaryFindings(renamed)).toEqual([`${INVESTIGATION}#table: R5b sql`]);
     // A statement text's `.sql` field is no language-keyed table.
-    expect(scan("const input = { sql: 1 }; void input.sql;")).toEqual([]);
-  });
+    expect(await scan("const input = { sql: 1 }; void input.sql;")).toEqual([]);
+  }, 60_000);
 
   test("the derived language-keyed tables are the ones the core reads by family", () => {
     expect([...LANGUAGE_TABLES].sort()).toEqual([
@@ -1143,119 +1255,120 @@ describe("planted violations yield exactly their findings", () => {
     ]);
   });
 
-  test("a new reference to a default-language constant fails R5c", () => {
+  test("a new reference to a default-language constant fails R5c", async () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "if (x === DEFAULT_STATEMENT_LANGUAGE) {}"))).toEqual([
+    expect(await boundaryFindings(prepend(posture, "if (x === DEFAULT_STATEMENT_LANGUAGE) {}"))).toEqual([
       `${posture}#<module>: R5c DEFAULT_STATEMENT_LANGUAGE`,
     ]);
   });
 
-  test("an operation id of the default family fails R5e", () => {
-    expect(boundaryFindings(plantInFunction(TOOLS, "readCatalog", 'void "sql.query.write";'))).toEqual([
+  test("an operation id of the default family fails R5e", async () => {
+    expect(await boundaryFindings(await plantInFunction(TOOLS, "readCatalog", 'void "sql.query.write";'))).toEqual([
       `${TOOLS}#readCatalog: R5e "sql.query.write"`,
     ]);
   });
 
-  test("an engine id compared as a string fails R8a", () => {
-    const planted = plantInFunction(TOOLS, "readCatalog", 'if (context.connection.type === "libredb") {}');
-    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#readCatalog: R8a "libredb"`]);
+  test("an engine id compared as a string fails R8a", async () => {
+    const planted = await plantInFunction(TOOLS, "readCatalog", 'if (context.connection.type === "libredb") {}');
+    expect(await boundaryFindings(planted)).toEqual([`${TOOLS}#readCatalog: R8a "libredb"`]);
   });
 
-  test("an engine id as a property name fails R8b", () => {
+  test("an engine id as a property name fails R8b", async () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "const T = { libredb: 1, acme: 2 };"))).toEqual([
+    expect(await boundaryFindings(prepend(posture, "const T = { libredb: 1, acme: 2 };"))).toEqual([
       `${posture}#T: R8b libredb`,
     ]);
     // A total map keyed by every engine id has no exemption either: the manifest declaring one fails once per key.
     const map = `const ENGINE_MAP = { ${[...ENGINE_IDS].map((type) => `${type}: null`).join(", ")} };`;
-    const planted = coreFileFindings(MANIFEST, `${read(MANIFEST)}\n${map}`).filter((finding) =>
+    const planted = (await coreFindings([MANIFEST], { [MANIFEST]: `${read(MANIFEST)}\n${map}` })).filter((finding) =>
       finding.includes(": R8b "),
     );
     expect(planted).toEqual([...ENGINE_IDS].map((type) => `${MANIFEST}#ENGINE_MAP: R8b ${type}`));
   });
 
-  test("an identifier with an engine id as a whole segment fails R8c, and one that only contains it does not", () => {
+  test("an identifier with an engine id as a whole segment fails R8c, and one that only contains it does not", async () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "function libredbThing() {}"))).toEqual([
+    expect(await boundaryFindings(prepend(posture, "function libredbThing() {}"))).toEqual([
       `${posture}#libredbThing: R8c libredbThing`,
     ]);
-    expect(boundaryFindings(prepend(posture, "const redistribute = 1;"))).toEqual([]);
+    expect(await boundaryFindings(prepend(posture, "const redistribute = 1;"))).toEqual([]);
     // An engine id written in camel case across its own words is still that id: `libreDb` is `libredb`.
-    expect(boundaryFindings(prepend(posture, "function libreDbPlan() {}"))).toEqual([
+    expect(await boundaryFindings(prepend(posture, "function libreDbPlan() {}"))).toEqual([
       `${posture}#libreDbPlan: R8c libreDbPlan`,
     ]);
   });
 
-  test("a plan format id, an engine-prefixed literal or an engine alias fails R8d", () => {
+  test("a plan format id, an engine-prefixed literal or an engine alias fails R8d", async () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(plantInFunction(TOOLS, "readCatalog", 'if (format === "postgres-json") {}'))).toEqual([
-      `${TOOLS}#readCatalog: R8d "postgres-json"`,
-    ]);
+    expect(
+      await boundaryFindings(await plantInFunction(TOOLS, "readCatalog", 'if (format === "postgres-json") {}')),
+    ).toEqual([`${TOOLS}#readCatalog: R8d "postgres-json"`]);
     // A format id with no engine in its first word is still a format: the union is read, not guessed at.
-    expect(boundaryFindings(prepend(posture, 'type F = "mysql-json" | "druid-native";'))).toEqual([
+    expect(await boundaryFindings(prepend(posture, 'type F = "mysql-json" | "druid-native";'))).toEqual([
       `${posture}#F: R8d "druid-native"`,
       `${posture}#F: R8d "mysql-json"`,
     ]);
-    expect(boundaryFindings(prepend(posture, 'const mode = "libredb-showplan";'))).toEqual([
+    expect(await boundaryFindings(prepend(posture, 'const mode = "libredb-showplan";'))).toEqual([
       `${posture}#mode: R8d "libredb-showplan"`,
     ]);
-    expect(boundaryFindings(prepend(posture, "const PG_SCAN_NODE = 1;"))).toEqual([
+    expect(await boundaryFindings(prepend(posture, "const PG_SCAN_NODE = 1;"))).toEqual([
       `${posture}#PG_SCAN_NODE: R8d PG_SCAN_NODE`,
     ]);
     // An engine id spelled in an identifier stays R8c's, and a word that only contains an alias is no alias.
-    expect(boundaryFindings(prepend(posture, "const LIBREDB_SCAN_STEP = 1;"))).toEqual([
+    expect(await boundaryFindings(prepend(posture, "const LIBREDB_SCAN_STEP = 1;"))).toEqual([
       `${posture}#LIBREDB_SCAN_STEP: R8c LIBREDB_SCAN_STEP`,
     ]);
-    expect(boundaryFindings(prepend(posture, "const pgnLimit = 1; const upgrade = 2;"))).toEqual([]);
+    expect(await boundaryFindings(prepend(posture, "const pgnLimit = 1; const upgrade = 2;"))).toEqual([]);
   });
 
-  test("an overridable member read through a family resolver, an alias, a pattern or a projection fails R9", () => {
-    const scan = (code: string): string[] =>
-      boundaryFindings(plantInFunction(INVESTIGATION, "workflowToolRules", code));
-    expect(scan("void agentLanguagePack(x).server.grounding;")).toEqual([
+  // As the R5b scans above: 4.2 s on one core beside three other copies, so it takes the tier tests' budget.
+  test("an overridable member read through a family resolver, an alias, a pattern or a projection fails R9", async () => {
+    const scan = async (code: string): Promise<string[]> =>
+      boundaryFindings(await plantInFunction(INVESTIGATION, "workflowToolRules", code));
+    expect(await scan("void agentLanguagePack(x).server.grounding;")).toEqual([
       `${INVESTIGATION}#workflowToolRules: R9 grounding`,
     ]);
-    expect(scan("const p = languageServerPack(x); void p.workflowToolRules;")).toEqual([
+    expect(await scan("const p = languageServerPack(x); void p.workflowToolRules;")).toEqual([
       `${INVESTIGATION}#workflowToolRules: R9 workflowToolRules`,
     ]);
-    expect(scan('void languageServerPack(x)["answerNotADataRead"];')).toEqual([
+    expect(await scan('void languageServerPack(x)["answerNotADataRead"];')).toEqual([
       `${INVESTIGATION}#workflowToolRules: R9 answerNotADataRead`,
     ]);
-    expect(scan("const { grounding } = languageServerPack(x);")).toEqual([
+    expect(await scan("const { grounding } = languageServerPack(x);")).toEqual([
       `${INVESTIGATION}#workflowToolRules: R9 grounding`,
     ]);
-    expect(scan("const { server: { grounding } } = agentLanguagePack(x);")).toEqual([
+    expect(await scan("const { server: { grounding } } = agentLanguagePack(x);")).toEqual([
       `${INVESTIGATION}#workflowToolRules: R9 grounding`,
     ]);
     // Names are read file-wide, and `planningEngine` binds a `server` of its own, so the planted one is renamed.
-    expect(scan("const { server: family } = agentLanguagePack(x); void family.grounding;")).toEqual([
+    expect(await scan("const { server: family } = agentLanguagePack(x); void family.grounding;")).toEqual([
       `${INVESTIGATION}#workflowToolRules: R9 grounding`,
     ]);
     const projected = prepend(INVESTIGATION, 'import { workflowToolRules as rules } from "./languages/server";');
-    expect(boundaryFindings(projected)).toEqual([`${INVESTIGATION}#<module>: R9 workflowToolRules`]);
+    expect(await boundaryFindings(projected)).toEqual([`${INVESTIGATION}#<module>: R9 workflowToolRules`]);
     const namespaced = prepend(
       INVESTIGATION,
       'import * as rules from "./languages/server"; void rules.workflowToolRules();',
     );
-    expect(boundaryFindings(namespaced)).toEqual([`${INVESTIGATION}#<module>: R9 workflowToolRules`]);
+    expect(await boundaryFindings(namespaced)).toEqual([`${INVESTIGATION}#<module>: R9 workflowToolRules`]);
     // A pack's own member of that name, read off an engine's resolved facet, is no import of the accessor.
-    expect(scan("void runServerPack(x, y).workflowToolRules;")).toEqual([]);
+    expect(await scan("void runServerPack(x, y).workflowToolRules;")).toEqual([]);
     // A resolver imported under another name, or called off a namespace, is the same resolver.
     const renamed = prepend(
       INVESTIGATION,
       'import { languageServerPack as lsp } from "./languages/server"; void lsp(x).grounding;',
     );
-    expect(boundaryFindings(renamed)).toEqual([`${INVESTIGATION}#<module>: R9 grounding`]);
+    expect(await boundaryFindings(renamed)).toEqual([`${INVESTIGATION}#<module>: R9 grounding`]);
     const called = prepend(
       INVESTIGATION,
       'import * as L from "./languages/server"; void L.languageServerPack(x).grounding;',
     );
-    expect(boundaryFindings(called)).toEqual([`${INVESTIGATION}#<module>: R9 grounding`]);
+    expect(await boundaryFindings(called)).toEqual([`${INVESTIGATION}#<module>: R9 grounding`]);
     // A member no overlay may override is read by family.
-    expect(scan("void languageServerPack(x).adapter;")).toEqual([]);
-  });
+    expect(await scan("void languageServerPack(x).adapter;")).toEqual([]);
+  }, 60_000);
 
-  test("an engine id allowlisted once and written twice in its declaration fails R4 as a surplus", () => {
+  test("an engine id allowlisted once and written twice in its declaration fails R4 as a surplus", async () => {
     // The MCP token type, whose first word names the product.
     const token = `${MCP}/token.ts`;
     const planted = {
@@ -1264,29 +1377,29 @@ describe("planted violations yield exactly their findings", () => {
         'export const MCP_TOKEN_TYPE = true ? "libredb-mcp+jwt" : "libredb-mcp+jwt";',
       ),
     };
-    expect(boundaryFindings(planted)).toEqual([
+    expect(await boundaryFindings(planted)).toEqual([
       `R4 surplus: ${token}#MCP_TOKEN_TYPE: R8d "libredb-mcp+jwt" (found 2, allowed 1)`,
     ]);
   });
 
-  test("an allowlisted id written twice fails R4 as a surplus, and one removed fails it as stale", () => {
+  test("an allowlisted id written twice fails R4 as a surplus, and one removed fails it as stale", async () => {
     const manifest = `${AGENT}/agent-manifest.ts`;
     const id = '"sql"';
     const key = `${manifest}#AgentModuleLanguageId: R5a ${id}`;
-    expect(boundaryFindings(plantInTypeAlias(manifest, "AgentModuleLanguageId", id))).toEqual([
+    expect(await boundaryFindings(await plantInTypeAlias(manifest, "AgentModuleLanguageId", id))).toEqual([
       `R4 surplus: ${key} (found 2, allowed 1)`,
     ]);
     const removed = {
       [manifest]: read(manifest).replace(`AgentModuleLanguageId = ${id};`, "AgentModuleLanguageId = never;"),
     };
-    expect(boundaryFindings(removed)).toEqual([`R4 stale: ${key} (found 0, allowed 1)`]);
+    expect(await boundaryFindings(removed)).toEqual([`R4 stale: ${key} (found 0, allowed 1)`]);
   });
 
-  test("the execution tier imported by tools.ts fails the server tier and closes a cycle through every pack", () => {
+  test("the execution tier imported by tools.ts fails the server tier and closes a cycle through every pack", async () => {
     const planted = prepend(TOOLS, 'import { agentLanguagePack } from "./languages";');
     const index = `${LANGUAGES}/index.ts`;
     // The run loop's entry re-exports the declared readings' tool, which runs through tools.ts: a cycle closes there.
-    expect(layeringFindings(planted)).toEqual([
+    expect(await layeringFindings(planted)).toEqual([
       `R3 cycle: ${LANGUAGES}/declared-execution.ts -> ${TOOLS} -> ${index} -> ${LANGUAGES}/declared-execution.ts`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
@@ -1295,11 +1408,11 @@ describe("planted violations yield exactly their findings", () => {
     ]);
   }, 60_000);
 
-  test("the execution tier loaded by a dynamic import in tools.ts fails the server tier and closes the same cycles", () => {
-    const planted = plantInFunction(TOOLS, "agentToolDefinition", 'void import("./languages/index");');
+  test("the execution tier loaded by a dynamic import in tools.ts fails the server tier and closes the same cycles", async () => {
+    const planted = await plantInFunction(TOOLS, "agentToolDefinition", 'void import("./languages/index");');
     const index = `${LANGUAGES}/index.ts`;
     // The run loop's entry re-exports the declared readings' tool, which runs through tools.ts: a cycle closes there.
-    expect(layeringFindings(planted)).toEqual([
+    expect(await layeringFindings(planted)).toEqual([
       `R3 cycle: ${LANGUAGES}/declared-execution.ts -> ${TOOLS} -> ${index} -> ${LANGUAGES}/declared-execution.ts`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
@@ -1308,7 +1421,7 @@ describe("planted violations yield exactly their findings", () => {
     ]);
   }, 60_000);
 
-  test("tools.ts imported by a client pack fails the client tier", () => {
+  test("tools.ts imported by a client pack fails the client tier", async () => {
     const client = `${LANGUAGES}/sql/client.ts`;
     const planted = prepend(client, 'import { executeAgentOperation } from "../../tools";');
     const clients = `${LANGUAGES}/client.ts`;
@@ -1327,7 +1440,7 @@ describe("planted violations yield exactly their findings", () => {
     // `tools.ts` reads `statementFamilyOf` itself too, so the shortest cycle through the client packs closes on it.
     // The SQL statement card reads the manifest's plan operations, so a cycle closes there from its importer.
     const toCard = `${manifest} -> ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
-    expect(layeringFindings(planted)).toEqual([
+    expect(await layeringFindings(planted)).toEqual([
       `R3 client: ${clients} reaches ${TOOLS} through ${clients} -> ${client} -> ${TOOLS}`,
       `R3 client: ${client} reaches ${TOOLS} through ${client} -> ${TOOLS}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
@@ -1342,10 +1455,10 @@ describe("planted violations yield exactly their findings", () => {
     ]);
   }, 60_000);
 
-  test("a builtin imported by a client pack fails the client tier", () => {
+  test("a builtin imported by a client pack fails the client tier", async () => {
     const client = `${LANGUAGES}/sql/client.ts`;
     const clients = `${LANGUAGES}/client.ts`;
-    expect(layeringFindings(prepend(client, 'import "node:fs";'))).toEqual([
+    expect(await layeringFindings(prepend(client, 'import "node:fs";'))).toEqual([
       `R3 client: ${clients} reaches package:node:fs through ${clients} -> ${client} -> package:node:fs`,
       `R3 client: ${client} reaches package:node:fs through ${client} -> package:node:fs`,
     ]);
@@ -1360,16 +1473,16 @@ describe("planted violations yield exactly their findings", () => {
   // module is left since LibreDB's, the last, moved into its provider package (#3182), and the legacy agent leg goes
   // with PP398. A package engine's overlay is its declaration's data, which imports nothing.
 
-  test("the MCP module or the execution tier imported by an MCP facet fails the mcp tier", () => {
+  test("the MCP module or the execution tier imported by an MCP facet fails the mcp tier", async () => {
     const facet = `${LANGUAGES}/sql/mcp.ts`;
     const registry = `${LANGUAGES}/mcp.ts`;
     const output = `${MCP}/output.ts`;
-    expect(layeringFindings(prepend(facet, 'import "@/lib/mcp/output";'))).toEqual([
+    expect(await layeringFindings(prepend(facet, 'import "@/lib/mcp/output";'))).toEqual([
       `R3 mcp: ${registry} reaches ${output} through ${registry} -> ${facet} -> ${output}`,
       `R3 mcp: ${facet} reaches ${output} through ${facet} -> ${output}`,
     ]);
     const index = `${LANGUAGES}/index.ts`;
-    expect(layeringFindings(prepend(registry, 'import "./index";'))).toEqual([
+    expect(await layeringFindings(prepend(registry, 'import "./index";'))).toEqual([
       `R3 mcp: ${registry} reaches ${index} through ${registry} -> ${index}`,
     ]);
   }, 60_000);
