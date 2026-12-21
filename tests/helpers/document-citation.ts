@@ -12,7 +12,10 @@
  * either. A relative Markdown link is `tests/unit/doc-links.test.ts`'s.
  *
  * A section title cited after a document path, in the forms `docs/<name>.md, "Title"` and `docs/<name>.md ("Title"`,
- * is a heading of that document, word for word; the title of a path that names no tracked file is not read again.
+ * is a heading of that document, word for word as its source writes it after its `#` marks, as `markdownBlocks` of
+ * `tests/helpers/markdown-anchors.ts` reads it: a code span keeps its backticks and emphasis its marks, since a title
+ * is cited as the heading was written, not as GitHub renders it. The title of a path that names no tracked file is
+ * not read again.
  *
  * An anchor cited directly after a document path (`docs/<name>.md#<anchor>`) is an anchor of that document, as
  * `tests/helpers/markdown-anchors.ts` computes GitHub's, percent-decoded and compared as written. So is the anchor of
@@ -36,7 +39,7 @@
  * or JSON description and a runtime message all cite the same way. A file with a NUL byte is binary and not read.
  */
 import { posix } from "node:path";
-import { markdownAnchors } from "./markdown-anchors";
+import { markdownAnchors, markdownBlocks } from "./markdown-anchors";
 import { matchesAny } from "./repo-text-scope";
 
 export type DocumentCitationRule = "missing-document" | "missing-heading" | "missing-anchor" | "clause-id";
@@ -99,8 +102,13 @@ const PINNED = /^@[0-9a-f]{7,40}(?!\w)/;
 /** A section title after a document path: `, "Title"` or ` ("Title"`, past the path's closing backtick. */
 const TITLE_AFTER = /^`?(?:,\s*|\s*\(\s*)"([^"\n]+)"/;
 
-/** An anchor directly after a document path: `#`, then letters, marks, numbers, `_`, `-` and `%` (escapes). */
-const ANCHOR_AFTER = /^#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/u;
+/**
+ * An anchor directly after a document path: `#`, then the characters a slug keeps (`githubSlug` of
+ * `tests/helpers/markdown-anchors.ts`: alphabetic characters, marks, decimal digits and connector punctuation), `-`,
+ * and `%` for escapes, and every other number (`²`, `½`, `①`), which a slug drops, so an anchor holding one is
+ * missing rather than cut before it.
+ */
+const ANCHOR_AFTER = /^#([\p{Alphabetic}\p{M}\p{N}\p{Pc}%-]+)/u;
 
 /**
  * A link to this repository's tree, with its anchor: the root, with or without a trailing slash and a query (group 1
@@ -108,10 +116,13 @@ const ANCHOR_AFTER = /^#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/u;
  * ref, `${REPOSITORY}/blob/${VERSION}/` (group 2).
  */
 const MAIN_BRANCH_ANCHOR =
-  /https:\/\/github\.com\/(?:libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md)|\/?(?:\?[^\s#"'`<>()]*)?)|\$\{\w+\}\/(?:blob|tree)\/(?:main|\$\{\w+\})\/([^\s#?"'`<>()]+\.md))#([\p{L}\p{M}\p{N}\p{Pc}%-]+)/gu;
+  /https:\/\/github\.com\/(?:libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md)|\/?(?:\?[^\s#"'`<>()]*)?)|\$\{\w+\}\/(?:blob|tree)\/(?:main|\$\{\w+\})\/([^\s#?"'`<>()]+\.md))#([\p{Alphabetic}\p{M}\p{N}\p{Pc}%-]+)/gu;
 
-/** The anchor as written, percent-decoded; null when it does not decode. */
-function decodedAnchor(anchor: string): string | null {
+/**
+ * The anchor as written, percent-decoded; null when it does not decode, which names no anchor of any document, so a
+ * caller reports it as an anchor its document does not have, by the file and line that hold it.
+ */
+export function decodedAnchor(anchor: string): string | null {
   try {
     return decodeURIComponent(anchor);
   } catch {
@@ -122,18 +133,9 @@ function decodedAnchor(anchor: string): string | null {
 /** A provider contract clause id: a family letter, a hyphen and a number, standing alone (a sentence may end after it). */
 export const CLAUSE_ID = /(?<![\w./-])[CMSEV]-\d+[a-z]?(?![\w-]|\.\w)/g;
 
-/** The headings of a Markdown document outside its fences, each as written after its `#` marks. */
-export function markdownHeadings(source: string): string[] {
-  const headings: string[] = [];
-  let fenced = false;
-  for (const line of source.split("\n")) {
-    if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
-    else if (!fenced) {
-      const match = /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
-      if (match !== null) headings.push(match[1]);
-    }
-  }
-  return headings;
+/** The Markdown headings of the document `file`, each as written, as `markdownBlocks` reads them. */
+export function markdownHeadings(file: string, source: string): readonly string[] {
+  return markdownBlocks(file, source).headings;
 }
 
 /** The context of a tracked file list, reading a document's headings through `read` once each. */
@@ -150,7 +152,7 @@ export function citationContext(tracked: readonly string[], read: (path: string)
     headings: (document) => {
       let headings = cache.get(document);
       if (headings === undefined) {
-        headings = markdownHeadings(read(document));
+        headings = markdownHeadings(document, read(document));
         cache.set(document, headings);
       }
       return headings;

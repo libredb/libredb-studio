@@ -25,7 +25,7 @@ const DOCUMENTS: Readonly<Record<string, string>> = {
   "README.md": "# Studio\n",
   "docs/i18n/README.zh-CN.md": "# 快速开始\n",
   "docs/a b.md": "# Spaced\n",
-  "docs/MARKS.md": "# a_b\n\n## नमस्ते\n",
+  "docs/MARKS.md": "# a_b\n\n## नमस्ते\n\n## Ⓐ Plan\n",
 };
 const TRACKED = [...Object.keys(DOCUMENTS), "src/lib/db/factory.ts", "packages/acme/src/index.ts"];
 const context: CitationContext = citationContext(TRACKED, (path) => DOCUMENTS[path] ?? "");
@@ -44,11 +44,49 @@ describe("citationContext", () => {
 
 describe("markdownHeadings", () => {
   test("reads each heading as written after its marks, outside fences, with a closing run of marks dropped", () => {
-    expect(markdownHeadings(DOCUMENTS["docs/TOOLCHAIN.md"])).toEqual([
+    expect(markdownHeadings("docs/TOOLCHAIN.md", DOCUMENTS["docs/TOOLCHAIN.md"])).toEqual([
       "Toolchain",
       "Workspace packages",
       "The packed library loads (`lib:load`)",
     ]);
+  });
+
+  test.each([
+    ["a four-backtick fence holding a three-backtick line", "````\n```\n# Inside\n````\n\n## After", ["After"]],
+    [
+      "a backtick line whose info string holds a backtick, which opens no fence",
+      "```a`b\n\n## After info",
+      ["After info"],
+    ],
+    ["a tilde fence holding a backtick line", "~~~\n```\n~~~\n\n## After tilde", ["After tilde"]],
+    ["front matter", "---\ntitle: x\n# not a heading\n---\n\n## Real", ["Real"]],
+    ["an HTML block", "<div>\n# not a heading\n</div>\n\n## Real", ["Real"]],
+    [
+      "a setext heading, and a heading in a block quote and in a list item",
+      "Setext\n===\n\n> ## Quoted\n\n- ## Listed",
+      ["Setext", "Quoted", "Listed"],
+    ],
+    ["a closing run of marks only after a space", "## C#\n\n## C# ##", ["C#", "C#"]],
+    ["a run of marks that does not end the line, or is escaped", "## E ##F\n\n## G \\#", ["E ##F", "G \\#"]],
+    ["a closing run after a tab or followed by white space", "#\tTabbed\t#\n\n## Real ## \n", ["Tabbed", "Real"]],
+    ["seven marks, which open no ATX heading (GitHub: `-seven`)", "####### seven\n---", ["####### seven"]],
+    ["a setext heading in a block quote with a lazy line", "> Two\nlazy\n> ---", ["Two\nlazy"]],
+    ["a byte-order mark before an ATX heading", "\ufeff# Title", ["Title"]],
+    ["a setext heading indented and padded, trimmed (GitHub: `indented`)", "  Indented  \n  ==", ["Indented"]],
+    ["an empty ATX heading (GitHub: no anchor)", "#\n\n## Real", ["", "Real"]],
+    [
+      "an empty ATX heading with a closing run (GitHub: no anchor)",
+      "# #\n\n## ##\n\n- # #\n\n## Real ##",
+      ["", "", "", "Real"],
+    ],
+  ])("reads the headings GitHub renders around %s", (_name, source, headings) => {
+    expect(markdownHeadings("docs/x.md", source)).toEqual(headings);
+  });
+
+  test("an unclosed front matter is refused by file", () => {
+    expect(() => markdownHeadings("docs/x.md", "---\ntitle: x\n# Gone")).toThrow(
+      "docs/x.md: the front matter opened on line 1 is never closed",
+    );
   });
 });
 
@@ -201,6 +239,22 @@ describe("documentCitationFindings", () => {
       "missing-anchor https://github.com/libredb/libredb-studio/blob/main/docs/a%20b.md#gone",
     ],
     [
+      "a missing anchor that opens with an alphabetic symbol",
+      "see docs/MARKS.md#ⓐ-gone",
+      "missing-anchor docs/MARKS.md#ⓐ-gone",
+    ],
+    [
+      "a missing anchor that opens with an alphabetic symbol in a link to this repository's main branch",
+      "https://github.com/libredb/libredb-studio/blob/main/docs/MARKS.md#ⓐ-gone",
+      "missing-anchor https://github.com/libredb/libredb-studio/blob/main/docs/MARKS.md#ⓐ-gone",
+    ],
+    ["a missing anchor holding a number the slug drops", "see docs/MARKS.md#a_b²", "missing-anchor docs/MARKS.md#a_b²"],
+    [
+      "a missing anchor holding a number the slug drops in a link to this repository's main branch",
+      "https://github.com/libredb/libredb-studio/blob/main/docs/MARKS.md#a_b²",
+      "missing-anchor https://github.com/libredb/libredb-studio/blob/main/docs/MARKS.md#a_b²",
+    ],
+    [
       "a malformed percent escape in an anchor",
       "https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
       "missing-anchor https://github.com/libredb/libredb-studio/blob/main/README.md#a%zz",
@@ -262,6 +316,7 @@ describe("documentCitationFindings", () => {
     ["a non-ASCII anchor of the document", "docs/i18n/README.zh-CN.md#快速开始"],
     ["an anchor holding an underscore", "docs/MARKS.md#a_b"],
     ["an anchor holding combining marks", "docs/MARKS.md#नमस्ते"],
+    ["an anchor of a heading that opens with an alphabetic symbol", "docs/MARKS.md#ⓐ-plan"],
     [
       "an anchor of a link whose path is percent-encoded",
       "https://github.com/libredb/libredb-studio/blob/main/docs/a%20b.md#spaced",
