@@ -916,7 +916,19 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
       '<h1 align="center">\n\nTitle With Blank Lines\n\n</h1>\n\n<h2 align="center">\n\n![logo](x.png) Project Name\n\n</h2>\n\n<h3>\n\n- listed\n\n</h3>\n\n## After Blank Line Headings',
       ["-1", "listed", "after-blank-line-headings"],
     ],
+    [
+      "a self-closed tag in an HTML heading, which closes at once, so a p after it ends the heading",
+      '<h2><span/>Self <p>para one</p> tail one</h2>\n\n<h2><a name="selfa"/>Anchor <p>para two</p> tail two</h2>\n\n<h1 align="center">\n<a name="top"/>\n\nSelf Closed Title\n\n</h1>\n\n<h2><div/>Divv <p>para three</p> tail three</h2>\n\n## After Self Rows',
+      ["self-", "anchor-", "divv-", "after-self-rows", "selfa", "top"],
+    ],
     ["a self-closed tag GitHub's tag filter prints as text", "## a <script/> b", ["a-script-b"]],
+    [
+      "a filtered tag name followed by a slash and a space, which GitHub drops",
+      "<div>U <title/ > v</div>\n\n## After Slash Title",
+      ["after-slash-title"],
+    ],
+    ["a filtered tag name followed by a tab", "## K <title\tx> l", ["k-titlex-l"]],
+    ["a filtered tag name followed by a newline", '<h2>G <IFRAME\nSRC="x"></IFRAME> h</h2>', ["g-iframesrcxiframe-h"]],
     [
       "a filtered tag name followed by a no-break space, which GitHub's tag filter leaves a tag",
       "<h2>Q <title\u00a0x> r</h2>",
@@ -962,30 +974,46 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
     expect(headingAnchors("x.md", "<h2><b>One <h3>Two<p>para</p> tail</h3></b> end</h2>")).toEqual(["one-two", "two"]);
   });
 
-  // GitHub gives ["h5-amacrgbreveimathidotohmbbrk-y", "h5&gbreve;&Amacr;"] (2026-12-21): it resolves only the HTML 4
-  // entity names in raw HTML, so an HTML5-only name stays text there, and htmlparser2 resolves it.
-  test("known gap: an HTML5-only entity name in raw HTML is resolved", () => {
+  // GitHub gives ["h5-amacrgbreveimathidotohmbbrk-y", "h5&gbreve;&Amacr;"] for the first input and
+  // ["r-copyright-s", "t-notit-u", "y-z-q"] for the second (2026-12-21): it resolves only the HTML 4 entity names in
+  // raw HTML, keeps a legacy name that only starts a longer word as text and a numeric reference from 128 to 159 as
+  // that code point, where htmlparser2 resolves the first two and maps the third to Windows-1252.
+  test("known gap: an HTML5-only entity name, a legacy name starting a longer word and a C1 reference are resolved", () => {
     expect([
       ...markdownAnchors(
         "x.md",
         '<h2>H5 &Amacr;&gbreve;&imath;&Idot;&ohm;&bbrk; y</h2>\n\n<a id="h5&gbreve;&Amacr;"></a>',
       ),
     ]).toEqual(["h5-\u0101\u011f\u0131i\u0307\u03c9-y", "h5\u011f\u0100"]);
+    expect(
+      headingAnchors("x.md", "<h2>R &copyright; S</h2>\n\n<h2>T &notit; U</h2>\n\n<h2>Y &#138;z &#x8A;q</h2>"),
+    ).toEqual(["r-right-s", "t-it-u", "y-\u0161z-\u0161q"]);
   });
 
-  // GitHub gives ["after-slash-title"] (2026-12-21): its tag filter leaves a filtered tag name followed by `/` and
-  // anything but `>` a tag, which it then drops, and htmlparser2 reads that tag as the start of raw text that runs to
-  // the end of the document.
-  test("known gap: a filtered tag name followed by a slash and a space hides what follows it", () => {
-    expect(headingAnchors("x.md", "<div>U <title/ > v</div>\n\n## After Slash Title")).toEqual([]);
+  // GitHub gives ["after-iframe"] (2026-12-21): its tag filter leaves a filtered tag name followed by `/` and an
+  // attribute a tag, which it then drops, and htmlparser2 reads that tag as the start of raw text that runs to the end
+  // of the document.
+  test("known gap: a filtered tag name followed by a slash and an attribute hides what follows it", () => {
+    expect(headingAnchors("x.md", '<div>E <iframe/ src="x"> f</div>\n\n## After Iframe')).toEqual([]);
   });
 
-  // GitHub gives ["unclosed-table", "next-four"] (2026-12-21): a table that opens inside an open HTML heading ends the
-  // heading there, and here the heading holds the table's text.
-  test("known gap: a table inside an unclosed HTML heading does not end the heading", () => {
+  // GitHub gives ["q-"] (2026-12-21): its tag filter leaves `script` followed by a non-ASCII space a tag, which it
+  // then reads as a script element that holds everything after it, and here the rest is read on.
+  test("known gap: script followed by a non-ASCII space does not hide what follows it", () => {
+    expect(headingAnchors("x.md", "<h2>Q <script\u00a0x> r</h2>\n\n## After Script Space")).toEqual([
+      "q--r",
+      "after-script-space",
+    ]);
+  });
+
+  // GitHub gives ["unclosed-table", "next-four"] for the first input and [] for the second (2026-12-21): a table that
+  // opens inside an open HTML heading, or an li directly inside the heading, ends the heading there, and here the
+  // heading holds the text of what follows.
+  test("known gap: a table inside an unclosed HTML heading, or an li directly inside one, does not end the heading", () => {
     expect(headingAnchors("x.md", "<h4>Unclosed table\n\n| a |\n|---|\n| b |\n\n# Next Four")).toEqual([
       "unclosed-tableab",
       "next-four",
     ]);
+    expect(headingAnchors("x.md", "<h2><li>Item <p>para</p></li> tail</h2>")).toEqual(["item-para-tail"]);
   });
 });

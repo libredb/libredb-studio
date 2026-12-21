@@ -14,7 +14,8 @@
  * line closes it (GitHub renders it as a table, with no anchor, and a `...` line closes nothing); its lines are read
  * as blank lines, and an unclosed one is refused by file.
  *
- * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it. An `&` that opens no numeric
+ * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it. A self-closed tag (`<span/>`) closes
+ * at once, as on GitHub, so it holds nothing that follows it (measured 2026-12-21). An `&` that opens no numeric
  * reference and no named entity ending in `;` is made text first, as GitHub keeps a legacy entity with no semicolon
  * (`&copy`) as written where htmlparser2 would resolve it, and resolves a numeric one with no semicolon (`&#65`) as
  * htmlparser2 does (measured 2026-12-21). A comment is dropped; an `id` or a `name` attribute is kept only on a tag
@@ -46,11 +47,15 @@
  * - an emoji shortcode (`:rocket:`) is read as its text and not resolved, which GitHub's anchor of
  *   `## :rocket: Launch` matches (measured 2026-12-21); no other shortcode position was measured;
  * - GitHub resolves only the HTML 4 entity names in raw HTML, so an HTML5-only name (`&check;`, `&gbreve;`) stays
- *   text on GitHub and is resolved here (measured 2026-12-21);
- * - a filtered tag name followed by `/` and anything but `>` (`<title/ >`) inside an HTML block is not printed as
- *   text by GFM's tag filter and is dropped by GitHub, and htmlparser2 reads it as the start of raw text, so the
+ *   text on GitHub and is resolved here; a legacy name that only starts a longer word (`&copyright;`) and a numeric
+ *   reference from 128 to 159 differ too (measured 2026-12-21);
+ * - a filtered tag name followed by `/` and an attribute (`<iframe/ src="x">`) inside an HTML block is not printed
+ *   as text by GFM's tag filter and is dropped by GitHub, and htmlparser2 reads it as the start of raw text, so the
  *   anchors after it are lost (measured 2026-12-21);
- * - a `table` that opens inside an open HTML heading ends the heading on GitHub and not here (measured 2026-12-21).
+ * - `script` followed by a non-ASCII space (`<script\u00a0x>`) inside an HTML block is a tag on GitHub, which then
+ *   drops everything after it, and here the rest is read on (measured 2026-12-21);
+ * - a `table` that opens inside an open HTML heading, or an `li` directly inside the heading, ends the heading on
+ *   GitHub and not here (measured 2026-12-21).
  *
  * The slug is github-slugger's, but for the lower-casing, which GitHub does one code point at a time (a final `Σ` is
  * `σ`, where github-slugger's whole-string lower-casing gives `ς`): the text in lower case, every character that is
@@ -124,32 +129,36 @@ function read(file: string, source: string): { readonly texts: string[]; readonl
   const headings: Heading[] = [];
   const explicit: string[] = [];
   const inside = (names: ReadonlySet<string>): boolean => open.some((element) => names.has(element.name));
-  const parser = new Parser({
-    onopentag(name, attributes, implied) {
-      const parent = open.at(-1)?.heading;
-      if (parent != null) parent.children++;
-      if (name === "p" && !implied)
-        for (let index = open.length - 1; index >= 0 && P_CLOSES.has(open[index].name); index--) {
-          const closed = open[index].heading;
-          if (closed !== null) closed.ended = true;
-        }
-      const kept = !(TABLE_PARTS.has(name) && !inside(TABLE));
-      if (kept && ANCHOR_TAGS.has(name))
-        for (const [attribute, value] of Object.entries(attributes))
-          if ((attribute === "id" || attribute === "name") && value !== "") explicit.push(value);
-      const heading = HEADING.test(name) ? { text: "", ended: false, children: 0 } : null;
-      if (heading !== null) headings.push(heading);
-      open.push({ name, heading });
+  const parser = new Parser(
+    {
+      onopentag(name, attributes, implied) {
+        const parent = open.at(-1)?.heading;
+        if (parent != null) parent.children++;
+        if (name === "p" && !implied)
+          for (let index = open.length - 1; index >= 0 && P_CLOSES.has(open[index].name); index--) {
+            const closed = open[index].heading;
+            if (closed !== null) closed.ended = true;
+          }
+        const kept = !(TABLE_PARTS.has(name) && !inside(TABLE));
+        if (kept && ANCHOR_TAGS.has(name))
+          for (const [attribute, value] of Object.entries(attributes))
+            if ((attribute === "id" || attribute === "name") && value !== "") explicit.push(value);
+        const heading = HEADING.test(name) ? { text: "", ended: false, children: 0 } : null;
+        if (heading !== null) headings.push(heading);
+        open.push({ name, heading });
+      },
+      ontext(text) {
+        const parent = open.at(-1)?.heading;
+        if (parent != null) parent.children++;
+        for (const element of open)
+          if (element.heading !== null && !element.heading.ended) element.heading.text += text;
+      },
+      onclosetag() {
+        open.pop();
+      },
     },
-    ontext(text) {
-      const parent = open.at(-1)?.heading;
-      if (parent != null) parent.children++;
-      for (const element of open) if (element.heading !== null && !element.heading.ended) element.heading.text += text;
-    },
-    onclosetag() {
-      open.pop();
-    },
-  });
+    { recognizeSelfClosing: true },
+  );
   parser.end(
     markdownToHtml(withoutFrontMatter(file, source), OPTIONS)
       .replace(FILTERED_TAG, "&lt;")
