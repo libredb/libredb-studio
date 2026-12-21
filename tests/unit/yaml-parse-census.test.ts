@@ -67,6 +67,9 @@ function sourceImportsOf(file: string, source: ts.SourceFile): { yaml: YamlImpor
     if (isYaml(specifier)) yaml.push({ specifier, names: declarationFile ? [] : names });
   };
   const visit = (node: ts.Node): void => {
+    // What TypeScript builds from a JavaScript file's JSDoc, an `@import` tag included, is a comment, so the walk does
+    // not enter it: the root of each such part is flagged `Reparsed`.
+    if ((node.flags & ts.NodeFlags.Reparsed) !== 0) return;
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const clause = node.importClause;
       let names: string[];
@@ -198,6 +201,21 @@ describe("the census over planted texts", () => {
   test("passes a declaration file, which states types only", async () => {
     const declaration = { path: "src/lib/planted.d.mts", text: 'export * from "yaml";\n' };
     expect(await censusFailures([parseModule, declaration], {})).toEqual([]);
+  });
+
+  test("passes what a JSDoc comment writes in a JavaScript file, an @import of the generated entry included", async () => {
+    const javascript = {
+      path: "bin/lib/planted.mjs",
+      text: [
+        '/** @import { YAMLMap } from "../../src/lib/yaml/yaml-entry.generated.mjs" */',
+        '/** @param {import("yaml").Document} document */',
+        "export function planted(document) {",
+        "  return document;",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    expect(await censusFailures([parseModule, javascript], {})).toEqual([]);
   });
 
   test("fails on another file importing the generated entry, by relative or alias specifier", async () => {
