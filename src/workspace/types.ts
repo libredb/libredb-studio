@@ -357,9 +357,10 @@ export interface WorkspaceQueryResult {
  * NL2SQL panel's open state at the two `StudioWorkspace` call sites — and that
  * panel is gone, so the field would have been read nowhere at all. That is a
  * different case from the `inlineEditing` note below, which is kept: inlineEditing
- * describes a capability that still exists in the standalone shell and is expected
- * to become real in the embedded one (#3702), so a host that sets it is describing
- * something coherent. `ai` would have described a surface this package no longer
+ * describes a capability that still exists in the standalone shell and is to
+ * become real in the embedded one or go away in the next major (#3702), so a
+ * host that sets it is describing something coherent.
+ * `ai` would have described a surface this package no longer
  * contains — a published flag that gates nothing, which is worse than absent
  * because a host cannot tell by reading it. Removing it is a breaking change for
  * any consumer of the published `@libredb/studio` package that sets the flag, and
@@ -370,7 +371,7 @@ export interface WorkspaceFeatures {
   /**
    * @deprecated Declared but not read: setting it has no effect.
    *
-   * `StudioWorkspace` passes it nowhere: the results panel offers its charts view
+   * `StudioWorkspace` reads it nowhere: the results panel offers its charts view
    * whether it is set or not.
    *
    * Kept rather than removed because this interface is published and implemented
@@ -404,7 +405,7 @@ export interface WorkspaceFeatures {
    *
    * The embedded workspace runs no transaction: `StudioWorkspace` hard-codes
    * `transactionActive={false}` and withholds the begin, commit and rollback
-   * callbacks from the grid.
+   * callbacks from the query toolbar (`QueryToolbar`).
    *
    * Kept rather than removed because this interface is published and implemented
    * outside this repo, so deleting the field would stop a host that sets it from
@@ -426,7 +427,8 @@ export interface WorkspaceFeatures {
    * @deprecated Declared but not read: setting it has no effect.
    *
    * The embedded results grid masks nothing: `StudioWorkspace` hard-codes
-   * `maskingEnabled={false}` with a masking configuration that has no rule.
+   * `maskingEnabled={false}` with a masking configuration that has no rule. The
+   * data profiler (`DataProfiler`) masks the built-in kinds either way.
    *
    * Kept rather than removed because this interface is published and implemented
    * outside this repo, so deleting the field would stop a host that sets it from
