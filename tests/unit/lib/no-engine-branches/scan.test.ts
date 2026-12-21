@@ -158,6 +158,16 @@ describe("not a branch", () => {
   test("a JSX attribute", async () => {
     expect(await scan('const a = <Icon type="postgres" />;', {}, "src/planted.tsx")).toEqual([]);
   });
+
+  test.each([
+    ["a Record type", "/** @type {Record<DatabaseType, string>} */\nexport const x = {};"],
+    ["an engine array type of a declaration", '/** @type {DatabaseType[]} */\nconst z = ["a"];'],
+    ["an engine array type of a cast", 'const y = /** @type {DatabaseType[]} */ (["a"]);'],
+    ["a typedef", '/** @typedef {Map<"postgres", number>} M */\nexport {};'],
+    ["an @import tag, which binds no value", '/** @import { T } from "./t" */\nif (v === T) {}'],
+  ])("what a JSDoc comment writes in a JavaScript file: %s", async (_name, source) => {
+    expect(await scan(source, { "src/t.ts": 'export const T = "postgres";' }, "src/planted.js")).toEqual([]);
+  });
 });
 
 describe("the file's own syntax", () => {
@@ -209,6 +219,13 @@ describe("another module", () => {
     const source =
       'import type { Mode } from "./mode";\nimport type { Gone } from "./gone";\nconst X: Record<Mode | Gone, string> = {} as never;';
     expect(await scan(source, { "src/mode.ts": 'export type Mode = "light" | "dark";' })).toEqual([]);
+  });
+
+  test("a module read back under the scanned file's own path with other text leaves the scanned text in place", async () => {
+    const source = 'import { T } from "./planted";\nexport const T = "postgres";\nif (v === T) {}';
+    expect(await shapes(source, { "src/planted.ts": 'export const T = "mysql";' })).toEqual([
+      { declaration: "<module>", shape: "comparison" },
+    ]);
   });
 
   test("an alias that refers to itself across two modules is no table", async () => {

@@ -117,13 +117,15 @@ function scriptKind(path: string): ts.ScriptKind {
   throw new Error(`${path} has no TypeScript or JavaScript extension to scan it by`);
 }
 
-const modules = new Map<string, Loaded>();
+/** Each module parsed so far, by its path and then by the source it was parsed from. */
+const modules = new Map<string, Map<string, Loaded>>();
+
+const loadedModule = (path: string, source: string): Loaded | undefined => modules.get(path)?.get(source);
 
 /** The module of `path` parsed from `source`, which `loadModules` has parsed; throws when that source does not parse. */
 function parsedModule(path: string, source: string): Module {
-  const loaded = modules.get(path);
-  if (loaded === undefined || loaded.source !== source)
-    throw new Error(`${path} was read but not parsed before the walk`);
+  const loaded = loadedModule(path, source);
+  if (loaded === undefined) throw new Error(`${path} was read but not parsed before the walk`);
   if ("error" in loaded) throw new Error(loaded.error);
   return loaded.module;
 }
@@ -157,6 +159,7 @@ function moduleOf(path: string, source: string, file: ts.SourceFile, errors: rea
   const bindings = new Map<string, Binding>();
   const starExports: string[] = [];
   for (const statement of file.statements) {
+    if ((statement.flags & ts.NodeFlags.Reparsed) !== 0) continue;
     if (ts.isTypeAliasDeclaration(statement)) aliases.set(statement.name.text, statement.type);
     const from =
       (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
@@ -177,6 +180,7 @@ function moduleOf(path: string, source: string, file: ts.SourceFile, errors: rea
   const constants = new Map<string, ts.Expression[]>();
   const typeImports: string[] = [];
   const collect = (node: ts.Node): void => {
+    if ((node.flags & ts.NodeFlags.Reparsed) !== 0) return;
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
@@ -224,7 +228,7 @@ function loadModules(files: readonly ScannedFile[], read: ReadModule): Promise<M
         seen.add(key);
         return true;
       });
-      const parsing = unique.filter(({ path, source }) => modules.get(path)?.source !== source);
+      const parsing = unique.filter(({ path, source }) => loadedModule(path, source) === undefined);
       // Which modules come next depends on what this level imports, so each level waits for the one before it.
       // oxlint-disable-next-line no-await-in-loop -- the next level is read from this level's trees
       const [trees, errors] = await Promise.all([
@@ -232,10 +236,12 @@ function loadModules(files: readonly ScannedFile[], read: ReadModule): Promise<M
         parser.syntaxErrorsOf(parsing.map(({ path, source }) => ({ path, text: source }))),
       ]);
       parsing.forEach(({ path, source }, at) => {
-        modules.set(path, moduleOf(path, source, trees[at] as ts.SourceFile, errors[at] as readonly Diagnostic[]));
+        const sources = modules.get(path) ?? new Map<string, Loaded>();
+        sources.set(source, moduleOf(path, source, trees[at] as ts.SourceFile, errors[at] as readonly Diagnostic[]));
+        modules.set(path, sources);
       });
-      frontier = unique.flatMap(({ path }) => {
-        const loaded = modules.get(path) as Loaded;
+      frontier = unique.flatMap(({ path, source }) => {
+        const loaded = loadedModule(path, source) as Loaded;
         if ("error" in loaded) return [];
         return loaded.module.specifiers.flatMap((specifier) => {
           const key = locatedKey(path, specifier);
@@ -402,13 +408,14 @@ function declaredType(node: ts.Expression): ts.TypeNode | undefined {
   let current: ts.Node = node;
   while (ts.isParenthesizedExpression(current.parent)) current = current.parent;
   const parent = current.parent;
+  let type: ts.TypeNode | undefined;
   if (ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)) {
-    return parent.initializer === current ? parent.type : undefined;
+    type = parent.initializer === current ? parent.type : undefined;
+  } else if (ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent) || ts.isTypeAssertion(parent)) {
+    type = parent.type;
   }
-  if (ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent) || ts.isTypeAssertion(parent)) {
-    return parent.type;
-  }
-  return undefined;
+  // In a JavaScript file a JSDoc `@type` is the declaration's or the cast's type, and a comment is never a finding.
+  return type !== undefined && (type.flags & ts.NodeFlags.Reparsed) === 0 ? type : undefined;
 }
 
 const isObjectIs = (node: ts.CallExpression): boolean =>
@@ -490,6 +497,8 @@ function branchesOf(
   };
 
   const visit = (node: ts.Node): void => {
+    // A part TypeScript builds from a JavaScript file's JSDoc is a comment: neither it nor its subtree is a finding.
+    if ((node.flags & ts.NodeFlags.Reparsed) !== 0) return;
     if (ts.isTypeReferenceNode(node) && KEYED_COLLECTIONS.has(referenceName(node.typeName))) {
       const key = node.typeArguments?.[0];
       if (key !== undefined && isEngineType(key)) report(node, "keyed-table");
