@@ -10,7 +10,8 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 export const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const PROVIDERS = join(ROOT, "src", "lib", "db", "providers");
@@ -53,13 +54,8 @@ function fileOf(specifier: string): string {
 }
 
 /** Every module the registry imports from a provider directory, with the bindings it imports, in path order. */
-export const ENGINE_MODULES: readonly EngineModule[] = (() => {
-  const source = ts.createSourceFile(
-    REGISTRY_INDEX,
-    readFileSync(REGISTRY_INDEX, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+export const ENGINE_MODULES: readonly EngineModule[] = await (async () => {
+  const [source] = await parseSources([{ path: REGISTRY_INDEX, text: readFileSync(REGISTRY_INDEX, "utf8") }]);
   const modules: EngineModule[] = [];
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
