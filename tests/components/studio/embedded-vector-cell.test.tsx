@@ -168,10 +168,14 @@ async function runTheTable(): Promise<HTMLElement> {
 }
 
 async function copyCell(grid: HTMLElement, text: string): Promise<void> {
-  const cell = await within(grid).findByText(text);
-  fireEvent.contextMenu(cell);
+  await within(grid).findByText(text);
+  // The grid draws a cell's content again whenever it rebuilds its columns, since the cell renderer is a function of
+  // them, and that can happen after the value first shows. So the cell is read again here, with no await before the
+  // event, because an event on the element that was replaced reaches no handler. The row's menu is not redrawn.
+  const cell = within(grid).getByText(text);
   const menu = cell.closest<HTMLElement>('[data-testid="result-context-menu"]');
   if (menu === null) throw new Error(`no copy menu around ${text.slice(0, 40)}`);
+  fireEvent.contextMenu(cell);
   fireEvent.click(within(menu).getByRole("menuitem", { name: "Copy Cell" }));
 }
 
