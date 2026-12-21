@@ -141,7 +141,7 @@ Registration and sign-in both require user verification (the PIN, fingerprint or
 NIST SP 800-63B-4 treats such an authenticator as multi-factor and phishing-resistant, at AAL2 (synced passkeys included), so asking for a password or code on top of it adds no factor.
 An assertion without user verification is refused on every account.
 
-A passkey sign-in creates the same session a password sign-in does, carrying the stored account's current role and session version, so disabling the account, changing its role or setting its password ends it as it ends any other session.
+A passkey sign-in creates the same session a password sign-in does, carrying the stored account's current role and session version, so disabling the account, changing its role, setting its password or removing a passkey ends it as it ends any other session.
 A disabled or deleted account cannot sign in with a passkey, and a role change applies to the next passkey session.
 The account is checked again inside the write that spends the challenge, so a change that lands during a sign-in refuses it rather than answering with a session the next request would end.
 
