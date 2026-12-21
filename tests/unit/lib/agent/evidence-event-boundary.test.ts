@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { AGENT_PACK_READING_REFUSAL_HEADLINES, AGENT_PACK_SHORTFALL_SENTENCES } from "@/lib/agent/languages/client";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 /**
  * The names a language pack declares are the pack's: no core module names one.
@@ -66,17 +67,17 @@ type Planted = Readonly<Record<string, string>>;
 /** A name generated at run time, `label` first: a name no pack and no core file holds. */
 const generatedName = (label: string): string => `${label}-${randomUUID()}`;
 
-function packNameFindings(planted: Planted = {}, names: ReadonlySet<string> = PACK_NAMES): string[] {
+async function packNameFindings(planted: Planted = {}, names: ReadonlySet<string> = PACK_NAMES): Promise<string[]> {
   const findings: string[] = [];
-  for (const file of CORE_FILES) {
-    const text = planted[file] ?? readFileSync(join(ROOT, file), "utf8");
-    const source = ts.createSourceFile(
-      file,
-      text,
-      ts.ScriptTarget.Latest,
-      true,
-      file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
-    );
+  const trees = await parseSources(
+    CORE_FILES.map((file) => ({
+      path: file,
+      text: planted[file] ?? readFileSync(join(ROOT, file), "utf8"),
+      kind: file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
+    })),
+  );
+  for (const [index, file] of CORE_FILES.entries()) {
+    const source = trees[index];
     const visit = (node: ts.Node): void => {
       if (
         (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
@@ -86,7 +87,7 @@ function packNameFindings(planted: Planted = {}, names: ReadonlySet<string> = PA
       ) {
         findings.push(`${file}#${declarationOf(node)}: ${JSON.stringify(node.text)}`);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
   }
@@ -111,15 +112,15 @@ describe("the agent core names no name a pack declares", () => {
     expect(CORE_FILES.some((file) => file.startsWith(LANGUAGES))).toBe(false);
   });
 
-  test("the real core sources hold no name a pack declares", () => {
-    expect(packNameFindings()).toEqual([]);
+  test("the real core sources hold no name a pack declares", async () => {
+    expect(await packNameFindings()).toEqual([]);
   });
 
-  test("a pack's name compared in a core module or written as a type in a component is a finding, and a comment is not", () => {
+  test("a pack's name compared in a core module or written as a type in a component is a finding, and a comment is not", async () => {
     const name = generatedName("name");
     const literal = JSON.stringify(name);
     expect(
-      packNameFindings(
+      await packNameFindings(
         {
           ...plantInFunction("src/lib/agent/tools.ts", "producedArtifact", `if (correlationId === ${literal}) {}`),
           ...plantInFunction(
@@ -136,11 +137,11 @@ describe("the agent core names no name a pack declares", () => {
     ]);
   });
 
-  test("a pack's refusal code or shortfall written in a core module or a component is a finding", () => {
+  test("a pack's refusal code or shortfall written in a core module or a component is a finding", async () => {
     const planted = (name: string) => JSON.stringify(name);
     const [code, shortfall] = ["CODE", "shortfall"].map(generatedName);
     expect(
-      packNameFindings(
+      await packNameFindings(
         {
           ...plantInFunction(
             "src/lib/agent/tools.ts",

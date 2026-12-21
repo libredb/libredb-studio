@@ -16,7 +16,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@/lib/grant-register";
 import { composeStatementLanguageData, type StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
@@ -61,6 +61,7 @@ import {
   DECLARED_AGENT_LANGUAGES,
   languageClientPack,
 } from "../../../helpers/bundled-agent-registry";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
@@ -322,7 +323,7 @@ describe("the server's declared language registries", () => {
     // its name.
   });
 
-  test("no server registry composes a declared language when its module loads", () => {
+  test("no server registry composes a declared language when its module loads", async () => {
     const COMPOSERS = new Set([
       "servedLanguageData",
       "composeDeclaredLanguages",
@@ -341,19 +342,18 @@ describe("the server's declared language registries", () => {
       "src/lib/agent/languages/mcp.ts",
       "src/lib/db/operations/descriptors.ts",
     ];
-    const loadTimeReads = files.flatMap((file) => {
-      const source = ts.createSourceFile(
-        file,
-        readFileSync(path.join(ROOT, file), "utf8"),
-        ts.ScriptTarget.Latest,
-        true,
-      );
+    const trees = await parseSources(
+      files.map((file) => ({ path: file, text: readFileSync(path.join(ROOT, file), "utf8") })),
+    );
+    const loadTimeReads = files.flatMap((file, index) => {
+      const source = trees[index];
       const found: string[] = [];
       const visit = (node: ts.Node): void => {
-        // A function's body runs when it is called, never when its module loads, and a type is no value.
-        if (ts.isFunctionLike(node) || ts.isTypeNode(node)) return;
+        // A function's body runs when it is called, never when its module loads, and a type is no value. A heritage
+        // clause's entry (`extends Error`) is read as a type too, as the walk has always read it.
+        if (ts.isFunctionLike(node) || ts.isTypeNode(node) || ts.isExpressionWithTypeArguments(node)) return;
         if (ts.isIdentifier(node) && COMPOSERS.has(node.text)) found.push(`${file}: ${node.text}`);
-        ts.forEachChild(node, visit);
+        node.forEachChild(visit);
       };
       for (const statement of source.statements) {
         if (ts.isImportDeclaration(statement)) continue;
