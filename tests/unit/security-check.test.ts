@@ -232,12 +232,30 @@ describe("checkPosture", () => {
     ["a bare URL", "See https://example.com/x"],
     ["a bare www. address", "See www.example.com"],
     ["a bare email address", "Mail security@example.com"],
+    // GitHub drops the backslash before punctuation and links the address, measured with `gh api markdown -f mode=markdown`.
+    ["a bare www. address with a backslash-escaped dot", "See www\\.example.com"],
+    ["a bare URL with a backslash-escaped colon", "See https\\://example.com/x"],
+    ["a bare email address with a backslash-escaped at sign", "See user\\@example.com"],
   ])("TABLE: %s in a cell is refused", (_, control) => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Implemented", control);
 
     expect(run({ posture: page(rows) })).toEqual([
       `${POSTURE}: control 0.1 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+    ]);
+  });
+
+  // GitHub decodes each of these and links the address it spells, measured with `gh api markdown -f mode=markdown`.
+  test.each([
+    ["a decimal character reference", "See &#119;ww.example.com"],
+    ["a hexadecimal character reference", "See &#x77;ww.example.com"],
+    ["a named character reference", "See http&colon;//example.com/x"],
+  ])("TABLE: %s in a cell is refused", (_, control) => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", control);
+
+    expect(run({ posture: page(rows) })).toEqual([
+      `${POSTURE}: control 0.1 holds a character reference in its Control cell: the control table writes each character as itself`,
     ]);
   });
 
@@ -267,9 +285,19 @@ describe("checkPosture", () => {
   test.each([
     ["indented by three blanks", ["   [proxy]: https://example.com/p"]],
     ["in a bullet item", ["- [proxy]: https://example.com/p"]],
+    ["in a plus bullet item", ["+ [proxy]: https://example.com/p"]],
+    ["in an asterisk bullet item", ["* [proxy]: https://example.com/p"]],
+    ["in a bullet item with a tab after its marker", ["-\t[proxy]: https://example.com/p"]],
     ["in an ordered item", ["1. [proxy]: https://example.com/p"]],
+    ["in an ordered item with a parenthesis", ["1) [proxy]: https://example.com/p"]],
+    ["in an ordered item numbered with two digits", ["10. [proxy]: https://example.com/p"]],
     ["in a blockquote", ["> [proxy]: https://example.com/p"]],
+    ["in a blockquote with no blank after its marker", [">[proxy]: https://example.com/p"]],
+    ["in a blockquote with a tab after its marker", [">\t[proxy]: https://example.com/p"]],
+    ["in a bullet item in a blockquote", ["> - [proxy]: https://example.com/p"]],
+    ["in a blockquote in a bullet item", ["- > [proxy]: https://example.com/p"]],
     ["in a list item's continuation paragraph", ["- item", "", "    [proxy]: https://example.com/p"]],
+    ["in a list item's continuation paragraph indented by a tab", ["- item", "", "\t[proxy]: https://example.com/p"]],
     ["with an escaped bracket in its label", ["[pro\\]xy]: https://example.com/p"]],
   ])("TABLE: a link reference definition %s is refused", (_, definition) => {
     const posture = [page(cleanRows()), ...definition, ""].join("\n");
@@ -278,6 +306,32 @@ describe("checkPosture", () => {
     expect(run({ posture })).toEqual([
       `${POSTURE}: line ${line} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
     ]);
+  });
+
+  test("TABLE: a link reference definition after a carriage return is refused, numbered as GitHub reads the lines", () => {
+    // GitHub reads a lone carriage return as a line ending, measured with `gh api markdown -f mode=markdown`.
+    const posture = [page(cleanRows()), "text\r\r[proxy]: https://example.com/p", ""].join("\n");
+    const line = posture.split(/\r\n?|\n/).indexOf("[proxy]: https://example.com/p") + 1;
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line ${line} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+    ]);
+  });
+
+  test("TABLE: a link reference definition on the first line after a byte order mark is refused", () => {
+    // GitHub drops a leading byte order mark and reads the definition, measured with `gh api markdown -f mode=markdown`.
+    const posture = `\uFEFF[proxy]: https://example.com/p\n${page(cleanRows())}`;
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line 1 defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+    ]);
+  });
+
+  test("TABLE: a bracket after emphasis, or after a list marker with no blank, defines no link reference", () => {
+    // Measured with `gh api markdown -f mode=markdown`: a cell `See [Deferred]` or `See [Note]` stays prose beside these.
+    const posture = [page(cleanRows()), "- **[Deferred]:** this is prose", "", "**[Note]:** text", ""].join("\n");
+
+    expect(run({ posture })).toEqual([]);
   });
 
   test("TABLE: a task list item, an alert and a bracket before a colon in prose define no link reference", () => {
@@ -312,9 +366,12 @@ describe("checkPosture", () => {
     ]);
   });
 
-  test("TABLE: www. after a letter is prose, as GitHub renders it", () => {
+  test.each([
+    ["a letter", "See xwww.example.com"],
+    ["a digit", "See 9www.example.com"],
+  ])("TABLE: www. after %s is prose, as GitHub renders it", (_, control) => {
     const rows = cleanRows();
-    rows[0] = row("0.1", "Implemented", "See xwww.example.com");
+    rows[0] = row("0.1", "Implemented", control);
 
     expect(run({ posture: page(rows) })).toEqual([]);
   });
