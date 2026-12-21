@@ -99,6 +99,19 @@ describe("moduleSpecifiers", () => {
     expect(await moduleSpecifiers(text, "chunk.js")).toEqual({ specifiers: [], computed: [] });
   });
 
+  test("reports nothing for what a JSDoc comment writes in a JavaScript chunk, an @import tag included", async () => {
+    const text = [
+      '/** @import { Shape } from "jsdoc-import" */',
+      '/** @typedef {import("jsdoc-typedef").T} T */',
+      '/** @param {import("jsdoc-param").P} p */',
+      "export function f(p) {",
+      '  return /** @type {import("jsdoc-cast").C} */ (p);',
+      "}",
+    ].join("\n");
+
+    expect(await moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: [] });
+  });
+
   test("reports the text of each import() and require() argument that is computed, in source order", async () => {
     const text = "const n = 'x';\nimport(n);\nrequire(n);\nrequire.resolve(`a${n}`);\nimport();\n";
 

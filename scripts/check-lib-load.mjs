@@ -184,8 +184,9 @@ function specifiersOf(source) {
       expression.name.text === "resolve");
 
   const visit = (node) => {
-    // A type written in a JSDoc comment imports nothing, so the walk does not enter it.
-    if ((node.flags & ts.NodeFlags.JSDoc) !== 0) return;
+    // What TypeScript builds from a JSDoc comment, an `@import` tag included, loads nothing, so the walk does not
+    // enter it: the root of each such part is flagged `Reparsed`.
+    if ((node.flags & ts.NodeFlags.Reparsed) !== 0) return;
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined) {
       specifiers.push(literal(node.moduleSpecifier));
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
