@@ -29,7 +29,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ em
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
     const { account, sessionVersion } = await changeAccount(guard.session.username, email, body);
-    // Changing your own role or password ends your other sessions, not the one making the change.
+    // Changing your own role or password, or removing your own passkeys, ends your other sessions, not
+    // the one making the change.
     if (account.email.toLowerCase() === guard.session.username.toLowerCase() && !account.disabled) {
       await login(account.role, account.email, sessionVersion);
     }

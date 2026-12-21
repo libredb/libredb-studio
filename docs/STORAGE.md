@@ -459,8 +459,8 @@ Further accounts are created under **Admin, Accounts**.
   If a delete bypassed the foreign keys, creating an account under that email removes the passkeys left behind and logs a warning.
 - The last enabled admin cannot be disabled, demoted or deleted, and the store decides this inside the write, so two requests at once cannot each remove one of the last two admins.
 
-A session follows its account: it ends at its next request when the account is disabled, deleted, demoted or promoted, or has its password reset by an admin.
-An admin who changes their own role or password keeps the session that made the change.
+A session follows its account: it ends at its next request when the account is disabled, deleted, demoted or promoted, has its password reset by an admin, or has a passkey removed.
+An admin who changes their own role or password keeps the session that made the change, and so does anyone who removes their own passkey.
 MCP tokens of a stored account stop working the same way.
 Removing passkeys and resetting a password are described in [PASSKEYS.md](PASSKEYS.md#admin-actions-and-recovery).
 

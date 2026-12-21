@@ -484,8 +484,9 @@ export interface StoredAccount {
   totpPending: string | null;
   disabled: boolean;
   /**
-   * Copied into each session token at login. Disabling, a role change and a password change
-   * increment it, which ends every session minted before the change at its next request.
+   * Copied into each session token at login. Disabling, a role change, a password change and a
+   * passkey removal increment it, which ends every session minted before the change at its next
+   * request.
    */
   sessionVersion: number;
   createdAt: string;
