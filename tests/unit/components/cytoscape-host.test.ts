@@ -10,7 +10,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import {
   type CytoscapeFactory,
   FIT_PADDING,
@@ -21,6 +21,7 @@ import {
   fitGraph,
   loadCytoscape,
 } from "@/components/results-graph/cytoscape-host";
+import { importedModuleNames, parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const HOST = "src/components/results-graph/cytoscape-host.ts";
@@ -43,21 +44,31 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-function importedPackages(source: string): string[] {
-  return ts
-    .preProcessFile(source, true, true)
-    .importedFiles.map((file) => file.fileName)
-    .filter((name) => PACKAGES.has(name));
+/** How many files one parse holds at once: a tree is dropped once its imports are read, which bounds the memory. */
+const PARSE_CHUNK = 200;
+
+/** Either package each of `files` imports, in their order, by the module names its syntax tree holds. */
+function importedPackages(files: readonly { path: string; text: string }[]): Promise<string[][]> {
+  return withSyntaxParser(async (parser) => {
+    const found: string[][] = [];
+    for (let start = 0; start < files.length; start += PARSE_CHUNK) {
+      const chunk = files.slice(start, start + PARSE_CHUNK);
+      // oxlint-disable-next-line no-await-in-loop -- the chunks are parsed in turn to bound the memory
+      const trees = await Promise.all(chunk.map(({ path, text }) => parser.parse(path, text)));
+      found.push(...trees.map((tree) => importedModuleNames(tree).filter((name) => PACKAGES.has(name))));
+    }
+    return found;
+  });
 }
 
 /** Static import declarations of either package that are not `import type`. */
-function runtimeStaticImports(source: string): string[] {
-  const file = ts.createSourceFile("host.ts", source, ts.ScriptTarget.Latest, true);
+async function runtimeStaticImports(source: string): Promise<string[]> {
+  const [file] = (await parseSources([{ path: "host.ts", text: source }])) as [ts.SourceFile];
   return file.statements.flatMap((statement) =>
     ts.isImportDeclaration(statement) &&
     ts.isStringLiteral(statement.moduleSpecifier) &&
     PACKAGES.has(statement.moduleSpecifier.text) &&
-    !statement.importClause?.isTypeOnly
+    statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
       ? [statement.moduleSpecifier.text]
       : [],
   );
@@ -194,24 +205,29 @@ describe("fitGraph", () => {
 });
 
 describe("the host is the only way in", () => {
-  test("no source file but the host imports cytoscape or cytoscape-fcose, even for types", () => {
-    const offenders = sourceFiles("src").filter(
-      (path) => path !== HOST && importedPackages(readFileSync(join(ROOT, path), "utf8")).length > 0,
+  test("no source file but the host imports cytoscape or cytoscape-fcose, even for types", async () => {
+    const others = sourceFiles("src").filter((path) => path !== HOST);
+    const imported = await importedPackages(
+      others.map((path) => ({ path, text: readFileSync(join(ROOT, path), "utf8") })),
     );
+    const offenders = others.filter((_, index) => (imported[index] as string[]).length > 0);
     expect(offenders).toEqual([]);
   });
 
-  test("the host loads both packages, and only through a dynamic import", () => {
+  test("the host loads both packages, and only through a dynamic import", async () => {
     const source = readFileSync(join(ROOT, HOST), "utf8");
-    expect(new Set(importedPackages(source))).toEqual(PACKAGES);
-    expect(runtimeStaticImports(source)).toEqual([]);
+    const [imported] = await importedPackages([{ path: HOST, text: source }]);
+    expect(new Set(imported)).toEqual(PACKAGES);
+    expect(await runtimeStaticImports(source)).toEqual([]);
   });
 
-  test("the guard sees a static runtime import and passes a type-only one", () => {
-    expect(runtimeStaticImports('import cytoscape from "cytoscape";')).toEqual(["cytoscape"]);
-    expect(runtimeStaticImports('import { type Core } from "cytoscape";')).toEqual(["cytoscape"]);
-    expect(runtimeStaticImports('import type { Core } from "cytoscape";')).toEqual([]);
-    expect(importedPackages('const m = await import("cytoscape-fcose");')).toEqual(["cytoscape-fcose"]);
+  test("the guard sees a static runtime import and passes a type-only one", async () => {
+    expect(await runtimeStaticImports('import cytoscape from "cytoscape";')).toEqual(["cytoscape"]);
+    expect(await runtimeStaticImports('import { type Core } from "cytoscape";')).toEqual(["cytoscape"]);
+    expect(await runtimeStaticImports('import type { Core } from "cytoscape";')).toEqual([]);
+    expect(await importedPackages([{ path: "x.ts", text: 'const m = await import("cytoscape-fcose");' }])).toEqual([
+      ["cytoscape-fcose"],
+    ]);
   });
 
   test("the file walk reaches nested source files", () => {
