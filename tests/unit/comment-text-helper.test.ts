@@ -7,11 +7,11 @@ import { describe, expect, test } from "bun:test";
 import { codeExtension, codeText, hashCommentLines, slashCommentLines } from "../helpers/comment-text";
 
 describe("codeText", () => {
-  test("reads line, block and doc comments, each split into the lines it sits on", () => {
+  test("reads line, block and doc comments, each split into the lines it sits on", async () => {
     const source = ["const a = 1; // trailing note", "/**", " * doc line", " */", "/* block */ const b = 2;"].join(
       "\n",
     );
-    const { comments } = codeText(source, "x.ts");
+    const { comments } = await codeText(source, "x.ts");
     expect(comments).toEqual([
       { line: 0, text: "// trailing note" },
       { line: 1, text: "/**" },
@@ -21,19 +21,19 @@ describe("codeText", () => {
     ]);
   });
 
-  test("reads a comment left open to the end of the file", () => {
-    const { comments } = codeText("const a = 1;\n/* never closed", "x.ts");
+  test("reads a comment left open to the end of the file", async () => {
+    const { comments } = await codeText("const a = 1;\n/* never closed", "x.ts");
     expect(comments).toEqual([{ line: 1, text: "/* never closed" }]);
   });
 
-  test("reads strings and templates, a substitution removed and its literal parts kept", () => {
+  test("reads strings and templates, a substitution removed and its literal parts kept", async () => {
     const source = [
       'const a = "plain";',
       "const b = `no substitution`;",
       "const c = `It runs on ${engines}.`;",
       "const d = `first ${x} middle ${y} last`;",
     ].join("\n");
-    const { strings } = codeText(source, "x.ts");
+    const { strings } = await codeText(source, "x.ts");
     expect(strings).toEqual([
       { line: 0, text: "plain" },
       { line: 1, text: "no substitution" },
@@ -42,30 +42,30 @@ describe("codeText", () => {
     ]);
   });
 
-  test("splits a template across lines onto the lines it starts from", () => {
-    const { strings } = codeText("const a = `one\ntwo`;", "x.mjs");
+  test("splits a template across lines onto the lines it starts from", async () => {
+    const { strings } = await codeText("const a = `one\ntwo`;", "x.mjs");
     expect(strings).toEqual([
       { line: 0, text: "one" },
       { line: 1, text: "two" },
     ]);
   });
 
-  test("never reads a regular expression or a comment-shaped string as a comment", () => {
+  test("never reads a regular expression or a comment-shaped string as a comment", async () => {
     const source = 'const r = /\\/\\/ not a comment/; const s = "/* nor this */";';
-    const { comments, strings } = codeText(source, "x.js");
+    const { comments, strings } = await codeText(source, "x.js");
     expect(comments).toEqual([]);
     expect(strings).toEqual([{ line: 0, text: "/* nor this */" }]);
   });
 
-  test("keeps JSX text out, and reads a comment inside a JSX expression", () => {
+  test("keeps JSX text out, and reads a comment inside a JSX expression", async () => {
     const source = "const v = <p>// text, not a comment {/* real */}</p>;";
-    const { comments, strings } = codeText(source, "x.tsx");
+    const { comments, strings } = await codeText(source, "x.tsx");
     expect(comments).toEqual([{ line: 0, text: "/* real */" }]);
     expect(strings).toEqual([]);
   });
 
-  test("collects the strings of each array literal, an outer array holding its nested ones", () => {
-    const { arrays } = codeText('const a = [["one", 1], ["two"], `three`, x];', "x.cjs");
+  test("collects the strings of each array literal, an outer array holding its nested ones", async () => {
+    const { arrays } = await codeText('const a = [["one", 1], ["two"], `three`, x];', "x.cjs");
     expect(arrays).toEqual([
       { line: 0, strings: ["one", "two", "three"], caseTable: false },
       { line: 0, strings: ["one"], caseTable: false },
@@ -73,8 +73,8 @@ describe("codeText", () => {
     ]);
   });
 
-  test("marks the array a .each call takes as its case table, and no other array", () => {
-    const { arrays } = codeText('test.each([["a"], ["b"]])("%s", () => f(["c"]));', "x.ts");
+  test("marks the array a .each call takes as its case table, and no other array", async () => {
+    const { arrays } = await codeText('test.each([["a"], ["b"]])("%s", () => f(["c"]));', "x.ts");
     expect(arrays.map((array) => [array.strings, array.caseTable])).toEqual([
       [["a", "b"], true],
       [["a"], false],
@@ -83,8 +83,8 @@ describe("codeText", () => {
     ]);
   });
 
-  test("refuses a file it does not parse", () => {
-    expect(() => codeText("", "notes.md")).toThrow("notes.md is not a file codeText parses");
+  test("refuses a file it does not parse", async () => {
+    await expect(codeText("", "notes.md")).rejects.toThrow("notes.md is not a file codeText parses");
   });
 });
 

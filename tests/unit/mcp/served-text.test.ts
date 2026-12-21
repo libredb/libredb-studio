@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import { MCP_INSTRUCTIONS } from "@/lib/mcp/server";
-import { codeText } from "../../helpers/comment-text";
+import { type CodeText, codeTexts } from "../../helpers/comment-text";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
@@ -137,10 +137,13 @@ describe("the string literals of MCP's own sources and statement facets", () => 
     for (const file of declared) expect(sources).toContain(file);
   });
 
-  test("no string literal names an agent feature", () => {
-    const hits = sources.flatMap((file) =>
-      codeText(readFileSync(path.join(ROOT, file), "utf8"), file)
-        .strings.filter((piece) => LITERAL_AGENT_FEATURE.test(piece.text))
+  test("no string literal names an agent feature", async () => {
+    const texts = await codeTexts(
+      sources.map((file) => ({ path: file, text: readFileSync(path.join(ROOT, file), "utf8") })),
+    );
+    const hits = sources.flatMap((file, at) =>
+      (texts[at] as CodeText).strings
+        .filter((piece) => LITERAL_AGENT_FEATURE.test(piece.text))
         .map((piece) => `${file} line ${piece.line + 1}: ${piece.text.match(LITERAL_AGENT_FEATURE)?.[0]}`),
     );
     expect(hits).toEqual([]);

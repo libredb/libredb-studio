@@ -20,8 +20,8 @@ const TRACKED = [
   "e2e/object-edit.spec.ts",
 ];
 const resolves = trackedPathResolver(TRACKED);
-const hits = (text: string, path = "docs/x.md"): string[] =>
-  citationFindings(path, text, resolves).map((finding) => finding.text);
+const hits = async (text: string, path = "docs/x.md"): Promise<string[]> =>
+  (await citationFindings(path, text, resolves)).map((finding) => finding.text);
 
 describe("citationSyntax", () => {
   test("reads Markdown as prose, code by its comments and strings, and the # and // syntaxes by comment", () => {
@@ -74,32 +74,32 @@ describe("citationFindings", () => {
     ["a bullet that starts with a line range", "- Lines 111-118 say the chart pins it."],
     ["a bullet that starts with a line", "- Line 109 says the image is public."],
     ["a bullet that starts with a line's possessive", "- Line 107's pointer is dead."],
-  ])("cites a line in Markdown: %s", (_name, text) => {
-    expect(hits(text)).not.toEqual([]);
+  ])("cites a line in Markdown: %s", async (_name, text) => {
+    expect(await hits(text)).not.toEqual([]);
   });
 
-  test("reads a fenced comment line as prose", () => {
-    expect(hits("```bash\n# LLM_PROVIDER=openai (src/lib/llm/utils/config.ts:23)\n```")).toEqual([
+  test("reads a fenced comment line as prose", async () => {
+    expect(await hits("```bash\n# LLM_PROVIDER=openai (src/lib/llm/utils/config.ts:23)\n```")).toEqual([
       "src/lib/llm/utils/config.ts:23",
     ]);
   });
 
-  test("reads a tracked path with a line suffix in a code string, and a code comment's (line N)", () => {
-    expect(hits('const evidence = ["src/lib/db/http/endpoint.ts:50-95"];', "tests/live/x.ts")).toEqual([
+  test("reads a tracked path with a line suffix in a code string, and a code comment's (line N)", async () => {
+    expect(await hits('const evidence = ["src/lib/db/http/endpoint.ts:50-95"];', "tests/live/x.ts")).toEqual([
       "src/lib/db/http/endpoint.ts:50-95",
     ]);
-    expect(hits("// the branch (line 82) decides", "src/x.ts")).toEqual(["(line 82)"]);
-    expect(hits("# see values.yaml:12", "charts/x/values.yaml")).toEqual(["values.yaml:12"]);
-    expect(hits("// see main.go:12", "packaging/x/main.go")).toEqual(["main.go:12"]);
-    expect(hits("// see factory.ts line 12", "src/x.ts")).not.toEqual([]);
-    expect(hits("// `getOrCreateProvider`, line 130", "src/x.ts")).not.toEqual([]);
-    expect(hits("// Lines 413-415 covered during mount", "tests/components/x.test.tsx")).not.toEqual([]);
+    expect(await hits("// the branch (line 82) decides", "src/x.ts")).toEqual(["(line 82)"]);
+    expect(await hits("# see values.yaml:12", "charts/x/values.yaml")).toEqual(["values.yaml:12"]);
+    expect(await hits("// see main.go:12", "packaging/x/main.go")).toEqual(["main.go:12"]);
+    expect(await hits("// see factory.ts line 12", "src/x.ts")).not.toEqual([]);
+    expect(await hits("// `getOrCreateProvider`, line 130", "src/x.ts")).not.toEqual([]);
+    expect(await hits("// Lines 413-415 covered during mount", "tests/components/x.test.tsx")).not.toEqual([]);
   });
 
-  test("names a line beside a tracked path, never beside another dotted name", () => {
-    expect(hits("the check at line 40 in factory.ts")).toEqual(["line 40 in factory.ts"]);
-    expect(hits("the check at line 40, in factory.ts")).toEqual(["at line 40"]);
-    expect(hits("the parser stops at line 40 on SYS.DBMS_OUTPUT")).toEqual([]);
+  test("names a line beside a tracked path, never beside another dotted name", async () => {
+    expect(await hits("the check at line 40 in factory.ts")).toEqual(["line 40 in factory.ts"]);
+    expect(await hits("the check at line 40, in factory.ts")).toEqual(["at line 40"]);
+    expect(await hits("the parser stops at line 40 on SYS.DBMS_OUTPUT")).toEqual([]);
   });
 
   test.each([
@@ -124,19 +124,19 @@ describe("citationFindings", () => {
     "| `definition` | `user`, line 4, column 1 |",
     "Lines of `factory.ts` stay short",
     "the `apache/doris:4.1.3` answer (line 1, pos 5)",
-  ])("leaves a look-alike in Markdown alone: %s", (text) => {
-    expect(hits(text)).toEqual([]);
+  ])("leaves a look-alike in Markdown alone: %s", async (text) => {
+    expect(await hits(text)).toEqual([]);
   });
 
-  test("leaves a computed report string and a string naming no tracked path alone", () => {
-    expect(hits('expect(report).toContain("index.ts:1 uses");', "tests/unit/x.test.ts")).toEqual([]);
-    expect(hits('const at = "tests/mixed.test.ts:3:29";', "tests/unit/x.test.ts")).toEqual([]);
-    expect(hits('const x = "(line 3)";', "tests/unit/x.test.ts")).toEqual([]);
-    expect(hits('expect(out).toContain("src/lib/db/factory.ts:1");', "tests/unit/x.test.ts")).toEqual([]);
+  test("leaves a computed report string and a string naming no tracked path alone", async () => {
+    expect(await hits('expect(report).toContain("index.ts:1 uses");', "tests/unit/x.test.ts")).toEqual([]);
+    expect(await hits('const at = "tests/mixed.test.ts:3:29";', "tests/unit/x.test.ts")).toEqual([]);
+    expect(await hits('const x = "(line 3)";', "tests/unit/x.test.ts")).toEqual([]);
+    expect(await hits('expect(out).toContain("src/lib/db/factory.ts:1");', "tests/unit/x.test.ts")).toEqual([]);
   });
 
-  test("reads nothing in a file out of scope", () => {
-    expect(hits("src/lib/db/factory.ts:12", "CHANGELOG.md")).toEqual([]);
+  test("reads nothing in a file out of scope", async () => {
+    expect(await hits("src/lib/db/factory.ts:12", "CHANGELOG.md")).toEqual([]);
   });
 });
 

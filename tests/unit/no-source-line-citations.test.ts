@@ -15,20 +15,22 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { trackedFiles } from "../helpers/repo-text-scope";
-import { citationFindings, citationSyntax, trackedPathResolver } from "../helpers/source-line-citation";
+import { citationFindingsIn, citationSyntax, trackedPathResolver } from "../helpers/source-line-citation";
 
 const ROOT = resolve(import.meta.dir, "../..");
 /** The matchers' own fixture test plants every form this guard refuses, on purpose. */
 const FIXTURES = "tests/unit/source-line-citation-matcher.test.ts";
 
 describe("no source line citations", () => {
-  test("no tracked file cites a location by line number", () => {
+  test("no tracked file cites a location by line number", async () => {
     const tracked = trackedFiles(ROOT);
     const resolves = trackedPathResolver(tracked);
-    const found = tracked
+    const scanned = tracked
       .filter((path) => path !== FIXTURES && citationSyntax(path) !== null)
-      .flatMap((path) => citationFindings(path, readFileSync(resolve(ROOT, path), "utf8"), resolves))
-      .map((finding) => `${finding.path}:${finding.line} ${finding.text}`);
+      .map((path) => ({ path, text: readFileSync(resolve(ROOT, path), "utf8") }));
+    const found = (await citationFindingsIn(scanned, resolves)).map(
+      (finding) => `${finding.path}:${finding.line} ${finding.text}`,
+    );
     expect(found, "cite the enclosing symbol, test title or section heading instead").toEqual([]);
   }, 120_000);
 });
