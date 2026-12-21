@@ -19,7 +19,8 @@ import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 const PARSE_MODULE = "src/lib/yaml/parse.ts";
@@ -51,8 +52,13 @@ function resolved(file: string, specifier: string): string | null {
 }
 
 /** Every import of `yaml` or a `yaml/` subpath in `text`, and every specifier that resolves to the generated entry. */
-function importsOf(file: string, text: string): { yaml: YamlImport[]; entry: string[] } {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+async function importsOf(file: string, text: string): Promise<{ yaml: YamlImport[]; entry: string[] }> {
+  const [source] = await parseSources([{ path: file, text }]);
+  return sourceImportsOf(file, source);
+}
+
+/** Every import of `yaml` or a `yaml/` subpath in one parsed file, and every specifier naming the generated entry. */
+function sourceImportsOf(file: string, source: ts.SourceFile): { yaml: YamlImport[]; entry: string[] } {
   const yaml: YamlImport[] = [];
   const entry: string[] = [];
   const declarationFile = DECLARATION.test(file);
@@ -65,7 +71,7 @@ function importsOf(file: string, text: string): { yaml: YamlImport[]; entry: str
       const clause = node.importClause;
       let names: string[];
       if (clause === undefined) names = ["*"];
-      else if (clause.isTypeOnly) names = [];
+      else if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) names = [];
       else if (clause.name !== undefined || (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings))) {
         names = ["*"];
       } else {
@@ -82,25 +88,26 @@ function importsOf(file: string, text: string): { yaml: YamlImport[]; entry: str
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
         (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
       node.arguments[0] !== undefined &&
-      ts.isStringLiteralLike(node.arguments[0])
+      ts.isStringLiteralLikeNode(node.arguments[0])
     ) {
       note(node.arguments[0].text, ["*"]);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return { yaml, entry };
 }
 
 /** Every census failure over `files`, by path, against `recorded`. */
-function censusFailures(
+async function censusFailures(
   files: ReadonlyArray<{ path: string; text: string }>,
   recorded: Readonly<Record<string, RecordedImporter>> = RECORDED_IMPORTERS,
-): string[] {
+): Promise<string[]> {
   const failures: string[] = [];
   const bound = new Map<string, Set<string>>();
-  for (const { path, text } of files) {
-    const { yaml, entry } = importsOf(path, text);
+  const sources = await parseSources(files);
+  for (const [index, { path }] of files.entries()) {
+    const { yaml, entry } = sourceImportsOf(path, sources[index]);
     if (path !== PARSE_MODULE && entry.length > 0) {
       failures.push(`${path} imports ${GENERATED_ENTRY}, which only ${PARSE_MODULE} may import`);
     }
@@ -146,13 +153,13 @@ describe("the YAML parse census", () => {
     expect(dirname(join(ROOT, PARSE_MODULE))).toBe(join(ROOT, "src", "lib", "yaml"));
   });
 
-  test("only src/lib/yaml/parse.ts imports the generated entry, and a core file binds from yaml only types, or is a recorded importer, whose record only shrinks", () => {
-    expect(censusFailures(files)).toEqual([]);
+  test("only src/lib/yaml/parse.ts imports the generated entry, and a core file binds from yaml only types, or is a recorded importer, whose record only shrinks", async () => {
+    expect(await censusFailures(files)).toEqual([]);
   });
 
-  test("the parse module imports the generated entry and binds no value from yaml", () => {
+  test("the parse module imports the generated entry and binds no value from yaml", async () => {
     const text = readFileSync(join(ROOT, PARSE_MODULE), "utf8");
-    const { yaml, entry } = importsOf(PARSE_MODULE, text);
+    const { yaml, entry } = await importsOf(PARSE_MODULE, text);
     expect(entry).toEqual(["./yaml-entry.generated.mjs"]);
     expect(yaml.flatMap((found) => found.names)).toEqual([]);
   });
@@ -173,8 +180,8 @@ describe("the census over planted texts", () => {
     ["an import()", 'const YAML = await import("yaml");\n', "*"],
     ["a re-export", 'export { parse } from "yaml";\n', "*"],
     ["a star re-export", 'export * from "yaml";\n', "*"],
-  ])("fails on %s", (_form, text, name) => {
-    expect(plant(text)).toEqual([
+  ])("fails on %s", async (_form, text, name) => {
+    expect(await plant(text)).toEqual([
       `src/lib/planted.ts binds ${name} from yaml: parse YAML through ${PARSE_MODULE}, or import types only`,
     ]);
   });
@@ -184,18 +191,18 @@ describe("the census over planted texts", () => {
     ["type-only specifiers", 'import { type Document, type YAMLMap } from "yaml";\n'],
     ["a type-only re-export", 'export type { Document } from "yaml";\n'],
     ["a comment and a string", '// import { parse } from "yaml";\nconst s = \'require("yaml")\';\n'],
-  ])("passes %s", (_form, text) => {
-    expect(plant(text)).toEqual([]);
+  ])("passes %s", async (_form, text) => {
+    expect(await plant(text)).toEqual([]);
   });
 
-  test("passes a declaration file, which states types only", () => {
+  test("passes a declaration file, which states types only", async () => {
     const declaration = { path: "src/lib/planted.d.mts", text: 'export * from "yaml";\n' };
-    expect(censusFailures([parseModule, declaration], {})).toEqual([]);
+    expect(await censusFailures([parseModule, declaration], {})).toEqual([]);
   });
 
-  test("fails on another file importing the generated entry, by relative or alias specifier", () => {
+  test("fails on another file importing the generated entry, by relative or alias specifier", async () => {
     expect(
-      censusFailures(
+      await censusFailures(
         [
           parseModule,
           {
@@ -215,17 +222,17 @@ describe("the census over planted texts", () => {
     ]);
   });
 
-  test("a recorded importer passes with exactly its names, and its record only shrinks", () => {
+  test("a recorded importer passes with exactly its names, and its record only shrinks", async () => {
     const recorded = { "src/lib/planted.ts": { names: ["parse", "stringify"], reason: "planted" } };
     const files = (text: string) => [parseModule, { path: "src/lib/planted.ts", text }];
-    expect(censusFailures(files('import { parse, stringify } from "yaml";\n'), recorded)).toEqual([]);
-    expect(censusFailures(files('import { stringify } from "yaml";\n'), recorded)).toEqual([
+    expect(await censusFailures(files('import { parse, stringify } from "yaml";\n'), recorded)).toEqual([]);
+    expect(await censusFailures(files('import { stringify } from "yaml";\n'), recorded)).toEqual([
       "RECORDED_IMPORTERS lists parse for src/lib/planted.ts, which binds no such name: narrow it",
     ]);
-    expect(censusFailures([parseModule], recorded)).toEqual([
+    expect(await censusFailures([parseModule], recorded)).toEqual([
       "RECORDED_IMPORTERS lists src/lib/planted.ts, which is gone: delete its entry",
     ]);
-    expect(censusFailures(files('import { parse, stringify, parseDocument } from "yaml";\n'), recorded)).toEqual([
+    expect(await censusFailures(files('import { parse, stringify, parseDocument } from "yaml";\n'), recorded)).toEqual([
       `src/lib/planted.ts binds parseDocument from yaml: parse YAML through ${PARSE_MODULE}, or import types only`,
     ]);
   });

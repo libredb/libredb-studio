@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import type { SqlStatements } from "@libredb/provider-sdk/manifest";
 import {
   DIALECT_GENERATORS_REFUSED_SENTENCE,
@@ -38,6 +38,7 @@ import type { ColumnSchema } from "@/lib/types";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target";
+import { parseSources } from "../../../scripts/typescript-syntax.mjs";
 import { composedCapabilities, plantedSqlEngines } from "../../helpers/generator-engine";
 import { withSqlStatements } from "../../helpers/package-catalog";
 import { publishedClientCatalog, publishedServerCatalog } from "../../helpers/planted-client-catalog";
@@ -603,9 +604,14 @@ const ENGINE_ARGUMENT: Readonly<Record<string, number>> = {
 /** An engine argument that reads a type: a string literal, a `type` member, a `databaseType` or a `dialect`. */
 const TYPE_ARGUMENT = /^(?:["'`][^]*["'`]|[^]*\.type|databaseType|dialect)$/;
 
-/** Each call in `text` of a generator imported from the dispatcher whose engine argument reads a type. */
-function typedGeneratorCalls(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+/** Each call in the sources' texts of a generator imported from the dispatcher whose engine argument reads a type. */
+async function typedGeneratorCalls(sources: readonly { path: string; text: string }[]): Promise<string[]> {
+  const parsed = await parseSources(sources.map((source) => ({ ...source, kind: ts.ScriptKind.TSX })));
+  return sources.flatMap((source, index) => fileTypedGeneratorCalls(source.path, parsed[index]));
+}
+
+/** Each call in one parsed source of a generator imported from the dispatcher whose engine argument reads a type. */
+function fileTypedGeneratorCalls(file: string, source: ts.SourceFile): string[] {
   const imported = new Set<string>();
   for (const statement of source.statements) {
     if (
@@ -629,7 +635,7 @@ function typedGeneratorCalls(file: string, text: string): string[] {
         found.push(`${file}: ${node.getText(source)}`);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
@@ -645,7 +651,7 @@ function sourcesUnder(directory: string): string[] {
 }
 
 describe("no caller hands a generator a type", () => {
-  test("no module calls a generator with a type id", () => {
+  test("no module calls a generator with a type id", async () => {
     // Vacuity: the scan finds each way a by-type call was written.
     const planted = [
       'import { generateTableQuery, quoteIdentifier } from "@/lib/query-generators";',
@@ -654,11 +660,13 @@ describe("no caller hands a generator a type", () => {
       'quoteIdentifier(name, "postgres", capabilities);',
       "generateTableQuery(path, engine, capabilities);",
     ].join("\n");
-    expect(typedGeneratorCalls("planted.ts", planted)).toHaveLength(3);
+    expect(await typedGeneratorCalls([{ path: "planted.ts", text: planted }])).toHaveLength(3);
 
     const files = [...sourcesUnder("src"), ...sourcesUnder("vscode-extension/src")];
     expect(files.length).toBeGreaterThan(100);
-    const found = files.flatMap((file) => typedGeneratorCalls(file, readFileSync(path.join(ROOT, file), "utf8")));
+    const found = await typedGeneratorCalls(
+      files.map((file) => ({ path: file, text: readFileSync(path.join(ROOT, file), "utf8") })),
+    );
     expect(found).toEqual([]);
   }, 60_000);
 });
