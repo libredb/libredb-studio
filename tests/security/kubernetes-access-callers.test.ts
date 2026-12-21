@@ -581,10 +581,12 @@ function unwrapped(node: ts.Expression): ts.Expression {
 function patternNames(pattern: ts.ObjectBindingPattern): Rename[] | null {
   const names: Rename[] = [];
   for (const element of pattern.elements) {
-    const key = element.propertyName ?? element.name;
-    if (element.dotDotDotToken !== undefined || !ts.isIdentifier(element.name)) return null;
+    // TypeScript 7 declares a binding element's name optional, where an object pattern's element always has one.
+    const { name } = element;
+    if (element.dotDotDotToken !== undefined || name === undefined || !ts.isIdentifier(name)) return null;
+    const key = element.propertyName ?? name;
     if (!ts.isIdentifier(key) && !ts.isStringLiteral(key)) return null;
-    names.push({ from: key.text, to: element.name.text });
+    names.push({ from: key.text, to: name.text });
   }
   return names;
 }
@@ -772,7 +774,7 @@ function fileFacts(file: string, sourceFile: ts.SourceFile): FileFacts {
       for (const declaration of node.declarationList.declarations) {
         if (ts.isObjectBindingPattern(declaration.name)) {
           for (const element of declaration.name.elements) {
-            if (!ts.isIdentifier(element.name)) continue;
+            if (element.name === undefined || !ts.isIdentifier(element.name)) continue;
             exported.add(element.name.text);
             localExports.push({ from: element.name.text, to: element.name.text, line: lineOf(element) });
           }
