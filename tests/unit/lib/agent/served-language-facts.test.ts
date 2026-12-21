@@ -16,7 +16,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@/lib/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
@@ -66,6 +66,7 @@ import {
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import { BUNDLED_CLIENT_PACKS, openWorkflows, workflowAvailability } from "../../../helpers/bundled-agent-registry";
+import { parseSources, type SourceText } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
@@ -283,7 +284,7 @@ describe("the server's client facts of a statement language", () => {
 
   // The scan parses every source file under src, which takes seconds on a slow runner and outran bun's five-second
   // test timeout on CI, so it takes the timeout of the other whole-tree scans, as language-boundary.test.ts does.
-  test("no server module reads the module languages' browser projections to resolve a language", () => {
+  test("no server module reads the module languages' browser projections to resolve a language", async () => {
     // The module languages' client facets as the browser reads them: a server reader of a language reads the server's
     // registry instead, which holds every language the installed catalog grants.
     const BROWSER_COMPOSITION: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
@@ -305,9 +306,14 @@ describe("the server's client facts of a statement language", () => {
       return path.posix.join(path.posix.dirname(file), specifier).replace(/\.tsx?$/, "");
     };
 
-    /** Each read of the browser's projections `text`, as source file `file`, imports or re-exports. */
-    const readsIn = (file: string, text: string): string[] => {
-      const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    /** Each read of the browser's projections the given source files import or re-export, file by file. */
+    const readsIn = async (files: readonly SourceText[]): Promise<string[]> => {
+      const trees = await parseSources(files);
+      return files.flatMap(({ path: file }, index) => fileReadsIn(file, trees[index]));
+    };
+
+    /** Each read of the browser's projections source file `file`, parsed as `source`, imports or re-exports. */
+    const fileReadsIn = (file: string, source: ts.SourceFile): string[] => {
       const found: string[] = [];
       for (const statement of source.statements) {
         const declaration =
@@ -319,7 +325,7 @@ describe("the server's client facts of a statement language", () => {
         if (names === undefined) continue;
         if (ts.isImportDeclaration(declaration)) {
           const clause = declaration.importClause;
-          if (clause === undefined || clause.isTypeOnly) continue;
+          if (clause === undefined || clause.phaseModifier === ts.SyntaxKind.TypeKeyword) continue;
           const bindings = clause.namedBindings;
           if (bindings !== undefined && ts.isNamespaceImport(bindings))
             found.push(`${file}: * as ${bindings.name.text}`);
@@ -352,15 +358,19 @@ describe("the server's client facts of a statement language", () => {
         return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [relative] : [];
       });
 
-    const reads = sources("src").flatMap((file) => readsIn(file, readFileSync(path.join(ROOT, file), "utf8")));
+    const reads = await readsIn(
+      sources("src").map((file) => ({ path: file, text: readFileSync(path.join(ROOT, file), "utf8") })),
+    );
     const importers = [...new Set(reads.map((read) => read.slice(0, read.indexOf(":"))))].sort();
     expect(importers).toEqual(BROWSER_READERS);
 
     // The guard finds a planted read: the plan-estimate table imported into the run loop.
     const investigation = "src/lib/agent/investigation.ts";
     const planted = `import { AGENT_PLAN_ESTIMATE_OPERATION } from "./agent-manifest";\n${readFileSync(path.join(ROOT, investigation), "utf8")}`;
-    expect(readsIn(investigation, planted)).toEqual([`${investigation}: AGENT_PLAN_ESTIMATE_OPERATION`]);
-    expect(readsIn(investigation, `export * from "@/lib/agent/languages/client";\n`)).toEqual([
+    expect(await readsIn([{ path: investigation, text: planted }])).toEqual([
+      `${investigation}: AGENT_PLAN_ESTIMATE_OPERATION`,
+    ]);
+    expect(await readsIn([{ path: investigation, text: `export * from "@/lib/agent/languages/client";\n` }])).toEqual([
       `${investigation}: export *`,
     ]);
   }, 60_000);

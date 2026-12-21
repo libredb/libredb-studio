@@ -41,10 +41,11 @@ const BROWSER_SESSION_REQUIRED =
   "A token can only be created from a browser session: sign in to Studio and create it there.";
 
 /**
- * A session cannot be revoked on the server and lives 24 hours, so rotating
- * LIBREDB_MCP_TOKEN_LABEL would not offboard a person who still holds one: they could mint again
- * under the new label. Minting therefore needs a sign-in from the last ten minutes, which an
- * account that can no longer sign in cannot produce. A payload with no issue time is refused.
+ * Without server storage, or with OIDC sign-in, a session cannot be revoked on the server and lives
+ * 24 hours, so rotating LIBREDB_MCP_TOKEN_LABEL would not offboard a person who still holds one:
+ * they could mint again under the new label. Minting therefore needs a sign-in from the last ten
+ * minutes, which an account that can no longer sign in cannot produce. A payload with no issue time
+ * is refused.
  */
 function signedInRecently(session: UserPayload): boolean {
   const issuedAt = (session as { iat?: unknown }).iat;

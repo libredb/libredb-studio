@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { evaluateChannel, parseChannels, renderTable, strictFailures } from "../../scripts/distribution-check.mjs";
+import { markdownAnchors } from "../helpers/markdown-anchors";
 import { missingPosixShell, resolveUnixTool, testIf } from "../helpers/posix-tools";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -182,6 +183,11 @@ describe("DigitalOcean manual release handoff (#910)", () => {
       expect(text).toContain("AUTH_COOKIE_SECURE=false");
       expect(text).toContain("cloud.digitalocean.com/vendorportal");
       expect(text).toContain("bun run distribution:check");
+      expect(text).toContain(
+        `https://github.com/libredb/libredb-studio/blob/${expected}/deploy/digitalocean/README.md#published-version-check`,
+      );
+      const readme = "deploy/digitalocean/README.md";
+      expect(markdownAnchors(readme, readFileSync(join(ROOT, readme), "utf8"))).toContain("published-version-check");
       expect(text).toContain("- [ ]");
     },
   );

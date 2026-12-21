@@ -6,15 +6,17 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const REGISTRY = join(ROOT, "src/lib/db/execution-ui");
 
 const TYPES = "@/lib/db/execution-ui/types";
 
-function parse(path: string, source: string): ts.SourceFile {
-  return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+async function parse(path: string, source: string): Promise<ts.SourceFile> {
+  const [file] = await parseSources([{ path, text: source, kind: ts.ScriptKind.TS }]);
+  return file;
 }
 
 interface ImportFact {
@@ -23,8 +25,8 @@ interface ImportFact {
 }
 
 /** Every import, re-export and dynamic import of `source`, each marked whether it loads nothing at run time. */
-function importFacts(path: string, source: string): ImportFact[] {
-  const file = parse(path, source);
+async function importFacts(path: string, source: string): Promise<ImportFact[]> {
+  const file = await parse(path, source);
   const found: ImportFact[] = [];
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
@@ -35,7 +37,7 @@ function importFacts(path: string, source: string): ImportFact[] {
       const clause = statement.importClause;
       const bindings = clause?.namedBindings;
       typeOnly =
-        clause?.isTypeOnly === true ||
+        clause?.phaseModifier === ts.SyntaxKind.TypeKeyword ||
         (clause !== undefined &&
           clause.name === undefined &&
           bindings !== undefined &&
@@ -52,26 +54,26 @@ function importFacts(path: string, source: string): ImportFact[] {
       ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
       node.arguments.length > 0 &&
-      ts.isStringLiteralLike(node.arguments[0])
+      ts.isStringLiteralLikeNode(node.arguments[0])
     ) {
       found.push({ specifier: node.arguments[0].text, typeOnly: false });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return found;
 }
 
 describe("the execution UI registry", () => {
-  test("shared.ts imports only the registry's types, or nothing", () => {
+  test("shared.ts imports only the registry's types, or nothing", async () => {
     const path = join(REGISTRY, "shared.ts");
-    const specifiers = importFacts(path, readFileSync(path, "utf8")).map(({ specifier }) => specifier);
+    const specifiers = (await importFacts(path, readFileSync(path, "utf8"))).map(({ specifier }) => specifier);
     expect(specifiers.filter((specifier) => specifier !== "./types" && specifier !== TYPES)).toEqual([]);
   });
 
-  test("explain-request.ts imports nothing", () => {
+  test("explain-request.ts imports nothing", async () => {
     const path = join(REGISTRY, "explain-request.ts");
-    expect(importFacts(path, readFileSync(path, "utf8"))).toEqual([]);
+    expect(await importFacts(path, readFileSync(path, "utf8"))).toEqual([]);
   });
 });
 

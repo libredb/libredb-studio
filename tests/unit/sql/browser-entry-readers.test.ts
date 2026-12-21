@@ -23,7 +23,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../scripts/typescript-syntax.mjs";
 import { valueImportsOf } from "../../helpers/value-import-closure";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -50,11 +51,23 @@ const STATEMENT_TEXT_READERS = [
   "src/lib/export/result-export.ts",
 ];
 
-/** Every name `module` imports by an import declaration, as `<specifier> :: <imported name>`, type imports included. */
-function importedNames(module: string): string[] {
-  const text = readFileSync(path.join(ROOT, module), "utf8");
-  const kind = module.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const source = ts.createSourceFile(module, text, ts.ScriptTarget.Latest, false, kind);
+/**
+ * For each of `modules`, every name it imports by an import declaration, as `<specifier> :: <imported name>`, type
+ * imports included.
+ */
+async function importedNames(modules: readonly string[]): Promise<string[][]> {
+  const sources = await parseSources(
+    modules.map((module) => ({
+      path: module,
+      text: readFileSync(path.join(ROOT, module), "utf8"),
+      kind: module.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    })),
+  );
+  return sources.map(moduleImportedNames);
+}
+
+/** Every name one parsed module imports by an import declaration, as `importedNames` writes it. */
+function moduleImportedNames(source: ts.SourceFile): string[] {
   return source.statements.flatMap((statement) => {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) return [];
     const bindings = statement.importClause?.namedBindings;
@@ -66,12 +79,16 @@ function importedNames(module: string): string[] {
   });
 }
 
-/** What of a by-type grammar lookup `module` reaches: the lookup module by value, and each lookup name it imports. */
-function byTypeGrammarReads(module: string): string[] {
-  return [
+/**
+ * What of a by-type grammar lookup each of `modules` reaches: the lookup module by value, and each lookup name it
+ * imports.
+ */
+async function byTypeGrammarReads(modules: readonly string[]): Promise<string[][]> {
+  const names = await importedNames(modules);
+  return modules.map((module, index) => [
     ...valueImportsOf(module).filter((imported) => imported === BY_TYPE_GRAMMAR),
-    ...importedNames(module).filter((name) => BY_TYPE_GRAMMAR_NAMES.includes(name.split(" :: ")[1] ?? "")),
-  ];
+    ...names[index].filter((name) => BY_TYPE_GRAMMAR_NAMES.includes(name.split(" :: ")[1] ?? "")),
+  ]);
 }
 
 /** The by-type SQL writing accessors. */
@@ -90,39 +107,44 @@ const SQL_WRITERS = [
   "src/lib/schema-diff/migration-generator.ts",
 ];
 
-/** What of a by-type SQL writing lookup `module` reaches: the values module by value, and each lookup it imports. */
-function byTypeWritingReads(module: string): string[] {
-  return [
+/**
+ * What of a by-type SQL writing lookup each of `modules` reaches: the values module by value, and each lookup it
+ * imports.
+ */
+async function byTypeWritingReads(modules: readonly string[]): Promise<string[][]> {
+  const names = await importedNames(modules);
+  return modules.map((module, index) => [
     ...valueImportsOf(module).filter((imported) => imported === BY_TYPE_VALUES),
-    ...importedNames(module).filter((name) => {
+    ...names[index].filter((name) => {
       const [specifier, imported] = name.split(" :: ");
       return (
         BY_TYPE_WRITING_NAMES.includes(imported ?? "") ||
         (specifier === BY_TYPE_IDENTIFIER && imported === "quoteIdentifier")
       );
     }),
-  ];
+  ]);
 }
 
 describe("the browser's readers of statement text", () => {
-  test("the browser's statement text readers read a grammar only from the engine's catalog entry", () => {
-    for (const reader of STATEMENT_TEXT_READERS) {
-      expect([reader, byTypeGrammarReads(reader)]).toEqual([reader, []]);
+  test("the browser's statement text readers read a grammar only from the engine's catalog entry", async () => {
+    const reads = await byTypeGrammarReads(STATEMENT_TEXT_READERS);
+    for (const [index, reader] of STATEMENT_TEXT_READERS.entries()) {
+      expect([reader, reads[index]]).toEqual([reader, []]);
     }
     // Control: the published grid wrapper reads the grammar module this reading looks for, and the reading finds it.
-    expect(byTypeGrammarReads("src/components/ResultsGrid.tsx")).toEqual([BY_TYPE_GRAMMAR]);
+    const [control] = await byTypeGrammarReads(["src/components/ResultsGrid.tsx"]);
+    expect(control).toEqual([BY_TYPE_GRAMMAR]);
   });
 
-  test("the browser's SQL writers read an engine's SQL writing only from its catalog entry", () => {
-    for (const writer of SQL_WRITERS) {
-      expect([writer, byTypeWritingReads(writer)]).toEqual([writer, []]);
+  test("the browser's SQL writers read an engine's SQL writing only from its catalog entry", async () => {
+    const reads = await byTypeWritingReads(SQL_WRITERS);
+    for (const [index, writer] of SQL_WRITERS.entries()) {
+      expect([writer, reads[index]]).toEqual([writer, []]);
     }
     // Control: the by-type accessors' own test imports the values module and quoting by value, and the reading finds
     // both. The agent's table profile, the first control, reads its engine record's identifier writer instead, and
     // Databend's object reads, the second, moved into its provider package with the SDK's quoting.
-    expect(byTypeWritingReads("tests/unit/sql/values.test.ts")).toEqual([
-      BY_TYPE_VALUES,
-      "@/lib/sql/identifier :: quoteIdentifier",
-    ]);
+    const [control] = await byTypeWritingReads(["tests/unit/sql/values.test.ts"]);
+    expect(control).toEqual([BY_TYPE_VALUES, "@/lib/sql/identifier :: quoteIdentifier"]);
   });
 });

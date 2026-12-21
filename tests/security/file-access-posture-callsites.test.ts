@@ -2,7 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
 import { platformTimeoutMs } from "../helpers/platform-timeout";
 
 /**
@@ -70,10 +71,7 @@ interface FactoryCall {
  * function declaration, not a call, and a longer name that ends in a factory's is another identifier.
  * A call through a module object (`factory.getOrCreateEditorSession(...)`) is counted like a bare one.
  */
-function factoryCalls(file: string, source: string): FactoryCall[] {
-  // By extension: a `.ts` file parsed as TSX would misread an angle-bracket cast (`<T>value`).
-  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, kind);
+function factoryCalls(sourceFile: ts.SourceFile): FactoryCall[] {
   const calls: FactoryCall[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
@@ -86,10 +84,22 @@ function factoryCalls(file: string, source: string): FactoryCall[] {
       const fn = FACTORIES.find((factory) => factory === name);
       if (fn !== undefined) calls.push({ fn, args: node.arguments.length });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return calls;
+}
+
+/** The trees of `files` under `rootDir`, in their order, from one parser. */
+function parseFiles(rootDir: string, files: readonly string[]): Promise<ts.SourceFile[]> {
+  return parseSources(
+    files.map((file) => ({
+      path: file,
+      text: readFileSync(join(rootDir, file), "utf8"),
+      // By extension: a `.ts` file parsed as TSX would misread an angle-bracket cast (`<T>value`).
+      kind: file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    })),
+  );
 }
 
 interface UnposturedCall {
@@ -98,9 +108,11 @@ interface UnposturedCall {
 }
 
 /** Every call of a factory that passes fewer than three arguments, in every source under `rootDir`. */
-function findUnposturedCalls(rootDir: string): UnposturedCall[] {
-  return listSources(rootDir).flatMap((file) =>
-    factoryCalls(file, readFileSync(join(rootDir, file), "utf8"))
+async function findUnposturedCalls(rootDir: string): Promise<UnposturedCall[]> {
+  const files = listSources(rootDir);
+  const trees = await parseFiles(rootDir, files);
+  return files.flatMap((file, index) =>
+    factoryCalls(trees[index])
       .filter((call) => call.args < FACTORY_CONTEXT_ARGUMENT[call.fn])
       .map((call) => ({ file, fn: call.fn })),
   );
@@ -113,19 +125,19 @@ function findUnposturedCalls(rootDir: string): UnposturedCall[] {
  */
 const UNPOSTURED_ALLOWLIST: Record<string, { calls: number; reason: string }> = {};
 
-const UNPOSTURED = findUnposturedCalls(SRC_DIR);
+const UNPOSTURED = await findUnposturedCalls(SRC_DIR);
 
 describe("control 3.17: every provider factory call opens under the server-derived file-access posture", () => {
   // Parses every file under src/, which is 1.1s to 1.3s alone with coverage and 9.7s to 13.6s
   // under a 15% CPU quota, past bun's 5s default, so it carries its own bound.
   test(
     "the scan found the real call sites, so it is not vacuously green",
-    () => {
+    async () => {
       // A path or parse bug that found fewer calls would pass every assertion below. The API cores, the test
       // connection core, the library's provider and the factory call the session openers 14 times (measured in M18a,
       // #3204), so the total number of calls (postured and not) may not fall below that.
-      const total = listSources(SRC_DIR).reduce(
-        (sum, file) => sum + factoryCalls(file, readFileSync(join(SRC_DIR, file), "utf8")).length,
+      const total = (await parseFiles(SRC_DIR, listSources(SRC_DIR))).reduce(
+        (sum, sourceFile) => sum + factoryCalls(sourceFile).length,
         0,
       );
       expect(total).toBeGreaterThanOrEqual(14);
@@ -156,7 +168,7 @@ describe("the census detector, proven in both directions on scratch sources", ()
   afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
   /** The unpostured calls the detector finds in one scratch file holding `source`. */
-  function detect(source: string): UnposturedCall[] {
+  function detect(source: string): Promise<UnposturedCall[]> {
     const dir = mkdtempSync(join(scratch, "case-"));
     writeFileSync(join(dir, "route.ts"), source);
     return findUnposturedCalls(dir);
@@ -179,8 +191,8 @@ describe("the census detector, proven in both directions on scratch sources", ()
       "a call between strings that hold a block-comment opener and closer",
       'const open = "src/*"; getOrCreateEditorSession(connection); const close = "*/";',
     ],
-  ])("%s is found", (_label, source) => {
-    expect(detect(source)).toHaveLength(1);
+  ])("%s is found", async (_label, source) => {
+    expect(await detect(source)).toHaveLength(1);
   });
 
   test.each([
@@ -198,7 +210,7 @@ describe("the census detector, proven in both directions on scratch sources", ()
     ["a call named inside a template literal", "const hint = `use getOrCreateEditorSession(connection)`;"],
     ["the definition", "export async function getOrCreateEditorSession(connection: unknown) { return connection; }"],
     ["a longer name that ends in the factory's", "const p = await myGetOrCreateEditorSession(connection);"],
-  ])("%s is not found", (_label, source) => {
-    expect(detect(source)).toEqual([]);
+  ])("%s is not found", async (_label, source) => {
+    expect(await detect(source)).toEqual([]);
   });
 });

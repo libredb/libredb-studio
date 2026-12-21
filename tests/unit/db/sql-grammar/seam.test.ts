@@ -13,12 +13,20 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { howItFailed } from "../../../helpers/spawn-outcome";
-import { engineModules, importsOf, REGISTRY_DIR, REGISTRY_INDEX, ROOT, resolveSpecifier } from "./engine-modules";
+import {
+  engineModules,
+  importsOf,
+  importsOfFiles,
+  REGISTRY_DIR,
+  REGISTRY_INDEX,
+  ROOT,
+  resolveSpecifier,
+} from "./engine-modules";
 
 const TYPES = "@/lib/db/sql-grammar/types";
 const SHARED = "@/lib/db/sql-grammar/shared";
 
-const MODULES = engineModules();
+const MODULES = await engineModules();
 
 describe("the engine modules the registry imports", () => {
   test("are none: every engine's grammar functions are its provider package's", () => {
@@ -27,9 +35,9 @@ describe("the engine modules the registry imports", () => {
     expect(MODULES.map((m) => m.id)).toEqual([]);
   });
 
-  test("the registry imports each engine module exactly once", () => {
+  test("the registry imports each engine module exactly once", async () => {
     const counts = new Map<string, number>();
-    for (const entry of importsOf(REGISTRY_INDEX)) {
+    for (const entry of await importsOf(REGISTRY_INDEX)) {
       const path = resolveSpecifier(entry.specifier, REGISTRY_INDEX);
       if (path !== null) counts.set(path, (counts.get(path) ?? 0) + 1);
     }
@@ -39,32 +47,33 @@ describe("the engine modules the registry imports", () => {
 
 describe("each engine module imports only the contract", () => {
   for (const engine of MODULES) {
-    test(`${engine.id} imports the types and the shared blocks only`, () => {
-      const offending = importsOf(engine.path).filter(
+    test(`${engine.id} imports the types and the shared blocks only`, async () => {
+      const offending = (await importsOf(engine.path)).filter(
         (entry) => !(entry.specifier === TYPES && entry.typeOnly) && entry.specifier !== SHARED,
       );
       expect({ id: engine.id, offending }).toEqual({ id: engine.id, offending: [] });
     });
   }
 
-  test("no engine module imports the no-connection spec", () => {
+  test("no engine module imports the no-connection spec", async () => {
     const named = new Set([join(REGISTRY_DIR, "no-connection.ts")]);
-    const importers = MODULES.filter((engine) =>
-      importsOf(engine.path).some((entry) => named.has(resolveSpecifier(entry.specifier, engine.path) ?? "")),
+    const imports = await importsOfFiles(MODULES.map((engine) => engine.path));
+    const importers = MODULES.filter((engine, index) =>
+      imports[index].some((entry) => named.has(resolveSpecifier(entry.specifier, engine.path) ?? "")),
     ).map((engine) => engine.id);
     expect(importers).toEqual([]);
   });
 });
 
 describe("the contract's own modules", () => {
-  test("types.ts has only type-only imports", () => {
-    const imports = importsOf(join(REGISTRY_DIR, "types.ts"));
+  test("types.ts has only type-only imports", async () => {
+    const imports = await importsOf(join(REGISTRY_DIR, "types.ts"));
     expect(imports.length).toBeGreaterThan(0);
     expect(imports.filter((entry) => !entry.typeOnly)).toEqual([]);
   });
 
-  test("shared.ts imports nothing", () => {
-    expect(importsOf(join(REGISTRY_DIR, "shared.ts"))).toEqual([]);
+  test("shared.ts imports nothing", async () => {
+    expect(await importsOf(join(REGISTRY_DIR, "shared.ts"))).toEqual([]);
   });
 });
 

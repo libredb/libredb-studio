@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import {
   admitComposedStatement,
   agentPlanExecutionSqlInput,
@@ -8,6 +8,7 @@ import {
   agentReadSqlInput,
   inspectAgentStatement,
 } from "@/lib/db/operations/statement-guard";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 /**
  * The guard is defense in depth, so both directions matter and neither is a
@@ -392,8 +393,8 @@ describe("a composed statement admitted by identity", () => {
 });
 
 /** The innermost named function around every call of `callee` in `file`, read from the syntax tree. */
-function callersOf(file: string, callee: string): string[] {
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+async function callersOf(file: string, callee: string): Promise<string[]> {
+  const [source] = await parseSources([{ path: file, text: readFileSync(file, "utf8") }]);
   const callers: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === callee) {
@@ -406,13 +407,13 @@ function callersOf(file: string, callee: string): string[] {
       }
       callers.push(name);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return callers;
 }
 
-test("only the catalog read mints an admission, for the catalog statement itself or for its statistics kind", () => {
+test("only the catalog read mints an admission, for the catalog statement itself or for its statistics kind", async () => {
   const minting = readdirSync("src", { recursive: true, encoding: "utf8" })
     .map((file) => `src/${file.replaceAll("\\", "/")}`)
     .filter((file) => /\.tsx?$/.test(file) && readFileSync(file, "utf8").includes("admitComposedStatement("))
@@ -420,8 +421,8 @@ test("only the catalog read mints an admission, for the catalog statement itself
   expect(minting).toEqual(["src/lib/agent/tools.ts", "src/lib/db/operations/statement-guard.ts"]);
   // One mint site, and the helper holding it is called only where a composed catalog read is sent: `readCatalog`, and
   // `readStatisticsForGrounding` for the catalog read's statistics kind. A third caller is a second mint site.
-  expect(callersOf("src/lib/agent/tools.ts", "admitComposedStatement")).toEqual(["catalogReadAdmission"]);
-  expect(callersOf("src/lib/agent/tools.ts", "catalogReadAdmission").sort()).toEqual([
+  expect(await callersOf("src/lib/agent/tools.ts", "admitComposedStatement")).toEqual(["catalogReadAdmission"]);
+  expect((await callersOf("src/lib/agent/tools.ts", "catalogReadAdmission")).sort()).toEqual([
     "readCatalog",
     "readStatisticsForGrounding",
   ]);

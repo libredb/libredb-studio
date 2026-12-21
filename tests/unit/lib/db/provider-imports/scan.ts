@@ -2,7 +2,9 @@
  * Reads the imports that cross the provider boundary, for the guard in `tests/unit/lib/db/provider-imports.test.ts`
  * (provider plugins program, FND-8).
  *
- * Every function is pure over `{ path, text }` records and a set of listed paths, so a test can plant a tree.
+ * Every function is pure over `{ path, text }` records and a set of listed paths, so a test can plant a tree. A function
+ * that reads a file's syntax tree is async, since TypeScript 7 parses through its API process
+ * (scripts/typescript-syntax.mts), and parses the files of one call through one such process.
  * Paths are repository-relative and joined with `/`, as `git ls-files` prints them, so every platform compares the
  * same strings.
  *
@@ -12,11 +14,11 @@
  * - A core file is a source file under `src/`, `bin/`, `scripts/` or `vscode-extension/src/` outside the provider
  *   directory. Tests and e2e are not core.
  *
- * Specifiers come from `ts.preProcessFile(text, true, true)`, the TypeScript compiler's public API for the imports of
- * a file: static imports, `import type` and inline `type` imports, `export ... from` and `export * from`, side-effect
- * imports, `import()`, `require()`, `import x = require()` and `typeof import()`, each with a literal specifier. A
- * path inside a comment, a string or a template literal is never one, and neither is an `import()` or `require()`
- * whose argument is not a literal.
+ * Specifiers come from the file's syntax tree, parsed in the syntax its extension names, as `importedModuleNames` of
+ * scripts/typescript-syntax.mts reads them: static imports, `import type` and inline `type` imports, `export ... from`
+ * and `export * from`, side-effect imports, `import()`, `require()`, `import x = require()` and `typeof import()`, each
+ * with a literal specifier. A path inside a comment, a string or a template literal is never one, and neither is an
+ * `import()` or `require()` whose argument is not a literal.
  *
  * A specifier resolves as the compiler resolves it for this repository: `@/x` is `src/x` from every scanned root
  * (`tsconfig.json` and `vscode-extension/tsconfig.json` map it to the same directory), a relative one joins the
@@ -50,7 +52,8 @@
  * is not source, such as a JSON module. A specifier that resolves to no listed file throws, naming the importer.
  */
 import { posix } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { importedModuleNames, parseSources, withSyntaxParser } from "../../../../../scripts/typescript-syntax.mjs";
 
 export interface SourceText {
   readonly path: string;
@@ -102,8 +105,9 @@ export function isCandidate(file: SourceText): boolean {
   return isCorePath(file.path) && file.text.includes("providers");
 }
 
-export function moduleSpecifiers(text: string): string[] {
-  return ts.preProcessFile(text, true, true).importedFiles.map((reference) => reference.fileName);
+/** The specifiers of each of `files`, in their order, each file read in the syntax its extension names. */
+export async function moduleSpecifiers(files: readonly SourceText[]): Promise<string[][]> {
+  return (await parseSources(files)).map(importedModuleNames);
 }
 
 export function resolveSpecifier(importer: string, specifier: string, listed: ReadonlySet<string>): Resolution {
@@ -124,10 +128,15 @@ const byFileThenModule = (a: InwardImport, b: InwardImport): number =>
   compareText(a.file, b.file) || compareText(a.module, b.module);
 
 /** Every distinct (core file, provider module) pair, sorted by file and then module. */
-export function inwardImports(files: readonly SourceText[], listed: ReadonlySet<string>): InwardImport[] {
+export async function inwardImports(
+  files: readonly SourceText[],
+  listed: ReadonlySet<string>,
+): Promise<InwardImport[]> {
   const pairs = new Map<string, InwardImport>();
-  for (const file of files.filter(isCandidate)) {
-    for (const specifier of moduleSpecifiers(file.text)) {
+  const candidates = files.filter(isCandidate);
+  const specifiers = await moduleSpecifiers(candidates);
+  for (const [at, file] of candidates.entries()) {
+    for (const specifier of specifiers[at] as string[]) {
       const resolution = resolveSpecifier(file.path, specifier, listed);
       if (resolution.kind === "package" || !inProviderDirectory(resolution.path)) continue;
       const providerModule = posix.relative(PROVIDER_DIRECTORY, resolution.path);
@@ -138,13 +147,15 @@ export function inwardImports(files: readonly SourceText[], listed: ReadonlySet<
 }
 
 /** Every core module provider files import, sorted by path, each with its importing provider files, sorted. */
-export function outwardImports(
+export async function outwardImports(
   files: readonly SourceText[],
   listed: ReadonlySet<string>,
-): ReadonlyMap<string, readonly string[]> {
+): Promise<ReadonlyMap<string, readonly string[]>> {
   const importers = new Map<string, Set<string>>();
-  for (const file of files.filter((candidate) => isProviderPath(candidate.path))) {
-    for (const specifier of moduleSpecifiers(file.text)) {
+  const providerFiles = files.filter((candidate) => isProviderPath(candidate.path));
+  const specifiers = await moduleSpecifiers(providerFiles);
+  for (const [at, file] of providerFiles.entries()) {
+    for (const specifier of specifiers[at] as string[]) {
       const resolution = resolveSpecifier(file.path, specifier, listed);
       if (resolution.kind === "package") continue;
       if (resolution.kind === "unresolved") {
@@ -202,7 +213,10 @@ const byUnitThenModule = (a: CrossUnitImport, b: CrossUnitImport): number =>
   compareText(a.unit, b.unit) || compareText(a.module, b.module);
 
 /** Every distinct (unit, module) pair where a provider file of the unit imports a provider module of another unit. */
-export function crossUnitImports(files: readonly SourceText[], listed: ReadonlySet<string>): CrossUnitImport[] {
+export async function crossUnitImports(
+  files: readonly SourceText[],
+  listed: ReadonlySet<string>,
+): Promise<CrossUnitImport[]> {
   const pairs = new Map<string, CrossUnitImport>();
   // providerUnit reads only the provider directory's paths, so it is handed those alone, and each path is read once.
   const providerListed = new Set([...listed].filter(inProviderDirectory));
@@ -214,9 +228,11 @@ export function crossUnitImports(files: readonly SourceText[], listed: ReadonlyS
     units.set(path, unit);
     return unit;
   };
-  for (const file of files.filter((candidate) => isProviderPath(candidate.path))) {
+  const providerFiles = files.filter((candidate) => isProviderPath(candidate.path));
+  const specifiers = await moduleSpecifiers(providerFiles);
+  for (const [at, file] of providerFiles.entries()) {
     const unit = unitOf(file.path);
-    for (const specifier of moduleSpecifiers(file.text)) {
+    for (const specifier of specifiers[at] as string[]) {
       const resolution = resolveSpecifier(file.path, specifier, listed);
       if (resolution.kind === "package") continue;
       if (resolution.kind === "unresolved") {
@@ -250,12 +266,21 @@ function onlyTypeBindings(elements: readonly (ts.ImportSpecifier | ts.ExportSpec
   return elements.length > 0 && elements.every((element) => element.isTypeOnly);
 }
 
+/** A file's text read as TypeScript, whatever its extension, as the value-import closure reads every file. */
+const asTypeScript = (path: string, text: string) => ({ path, text, kind: ts.ScriptKind.TS });
+
 /**
- * The specifiers of `text` that load a module at run time: static imports and re-exports that are not type-only,
- * side-effect imports, `import x = require()`, and `import()` and `require()` calls with a literal argument.
+ * The specifiers of `text`, read as TypeScript, that load a module at run time: static imports and re-exports that
+ * are not type-only, side-effect imports, `import x = require()`, and `import()` and `require()` calls with a literal
+ * argument.
  */
-export function valueSpecifiers(text: string): string[] {
-  const source = ts.createSourceFile("module.ts", text, ts.ScriptTarget.Latest, true);
+export async function valueSpecifiers(text: string): Promise<string[]> {
+  const [source] = await parseSources([asTypeScript("module.ts", text)]);
+  return valueSpecifiersOf(source as ts.SourceFile);
+}
+
+/** The specifiers of a tree that load a module at run time, as `valueSpecifiers` names them. */
+function valueSpecifiersOf(source: ts.SourceFile): string[] {
   const specifiers: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -263,7 +288,7 @@ export function valueSpecifiers(text: string): string[] {
       const bindings = clause?.namedBindings;
       const erased =
         clause !== undefined &&
-        (clause.isTypeOnly ||
+        (clause.phaseModifier === ts.SyntaxKind.TypeKeyword ||
           (clause.name === undefined &&
             bindings !== undefined &&
             ts.isNamedImports(bindings) &&
@@ -290,48 +315,74 @@ export function valueSpecifiers(text: string): string[] {
     ) {
       specifiers.push(node.arguments[0].text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return specifiers;
 }
 
+/** The value specifiers of each file already read, by path, with the text they were read from. */
+const valueSpecifierCache = new Map<string, { readonly text: string; readonly specifiers: readonly string[] }>();
+
 /**
  * Every module the value-import closure of `start` reaches, `start` included, each with the import path that first
- * reached it (a breadth-first walk, so the path is a shortest one), from `start` to the module.
+ * reached it (a breadth-first walk, so the path is a shortest one), from `start` to the module. The walk goes one
+ * distance from `start` at a time, parsing that distance's files together, and keeps the specifiers of a file it read
+ * before from the same text, so a second closure over the same tree parses only what the first did not reach.
  */
 export function valueImportPaths(
   start: string,
   files: readonly SourceText[],
   listed: ReadonlySet<string>,
-): ReadonlyMap<string, readonly string[]> {
+): Promise<ReadonlyMap<string, readonly string[]>> {
   const texts = new Map(files.map((file) => [file.path, file.text]));
   const paths = new Map<string, readonly string[]>([[start, [start]]]);
-  const queue = [start];
-  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-    const importer = next;
-    if (!isSourcePath(importer)) continue;
-    const text = texts.get(importer);
-    if (text === undefined) throw new Error(`${importer} is reached but its text was not read`);
-    for (const specifier of valueSpecifiers(text)) {
-      const resolution = resolveSpecifier(importer, specifier, listed);
-      if (resolution.kind === "package") continue;
-      if (resolution.kind === "unresolved") throw new Error(`${importer}: "${specifier}" resolves to no listed file`);
-      if (paths.has(resolution.path)) continue;
-      paths.set(resolution.path, [...(paths.get(importer) ?? []), resolution.path]);
-      queue.push(resolution.path);
+  return withSyntaxParser(async (parser) => {
+    for (let level = [start]; level.length > 0; ) {
+      const unread = level.flatMap((importer) => {
+        const text = texts.get(importer);
+        return isSourcePath(importer) && text !== undefined && valueSpecifierCache.get(importer)?.text !== text
+          ? [asTypeScript(importer, text)]
+          : [];
+      });
+      // Which files come next depends on what this distance imports, so each distance waits for the one before it.
+      // oxlint-disable-next-line no-await-in-loop -- the next distance is read from this distance's trees
+      const trees = await Promise.all(unread.map((file) => parser.parse(file.path, file.text, file.kind)));
+      unread.forEach((file, at) => {
+        valueSpecifierCache.set(file.path, {
+          text: file.text,
+          specifiers: valueSpecifiersOf(trees[at] as ts.SourceFile),
+        });
+      });
+      const next: string[] = [];
+      for (const importer of level) {
+        if (!isSourcePath(importer)) continue;
+        const text = texts.get(importer);
+        if (text === undefined) throw new Error(`${importer} is reached but its text was not read`);
+        for (const specifier of valueSpecifierCache.get(importer)?.specifiers ?? []) {
+          const resolution = resolveSpecifier(importer, specifier, listed);
+          if (resolution.kind === "package") continue;
+          if (resolution.kind === "unresolved") {
+            throw new Error(`${importer}: "${specifier}" resolves to no listed file`);
+          }
+          if (paths.has(resolution.path)) continue;
+          paths.set(resolution.path, [...(paths.get(importer) ?? []), resolution.path]);
+          next.push(resolution.path);
+        }
+      }
+      level = next;
     }
-  }
-  return paths;
+    return paths;
+  });
 }
 
 /** The import path to each provider module the value-import closure of `start` reaches, sorted by module. */
-export function providerReach(
+export async function providerReach(
   start: string,
   files: readonly SourceText[],
   listed: ReadonlySet<string>,
-): (readonly string[])[] {
-  const paths = valueImportPaths(start, files, listed);
+): Promise<(readonly string[])[]> {
+  const paths = await valueImportPaths(start, files, listed);
   return [...paths.keys()]
     .filter(isProviderPath)
     .sort(compareText)

@@ -8,11 +8,48 @@
  * everywhere, which is the thing not wanted.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { platformTimeoutMs, WINDOWS_SLOW_FACTOR } from "../helpers/platform-timeout";
+import { trackedFiles } from "../helpers/repo-text-scope";
 import { DEFAULT_FILE_TIMEOUT_MS, WINDOWS_PER_TEST_TIMEOUT_MS } from "../runner/options";
 
-/** The bounds that actually pass through the helper today, as a per-test millisecond value. */
-const BOUNDS_IN_USE = [40_000, 120_000];
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
+
+/** The helper itself and this file: neither passes it a bound of a test's own. */
+const NOT_A_TEST_BOUND = new Set(["tests/helpers/platform-timeout.ts", "tests/unit/platform-timeout.test.ts"]);
+
+/** A call of the helper, capturing its first argument as written. */
+const CALL = /\bplatformTimeoutMs\(\s*([^,)]*?)\s*[,)]/g;
+
+/** A bound written as a number literal, the one form this file can read: digits, with `_` separators allowed. */
+const NUMBER_LITERAL = /^\d[\d_]*$/;
+
+/** A bound a test passes the helper: the file that passes it and the argument as written there. */
+interface BoundInUse {
+  path: string;
+  argument: string;
+}
+
+/**
+ * Every bound that passes through the helper today, read from the tracked TypeScript under tests/ rather than listed
+ * here, so a test that sets a new one is held to the two lines below as soon as it lands.
+ */
+const BOUNDS_IN_USE: readonly BoundInUse[] = trackedFiles(REPOSITORY_ROOT)
+  .filter((file) => file.startsWith("tests/") && /\.(ts|tsx|mts|cts)$/.test(file) && !NOT_A_TEST_BOUND.has(file))
+  .flatMap((file) =>
+    [...readFileSync(path.join(REPOSITORY_ROOT, file), "utf8").matchAll(CALL)].map((match) => ({
+      path: file,
+      argument: match[1],
+    })),
+  );
+
+/** `path: argument` for each bound in use whose Windows value breaks `holds`, so a failure names what to change. */
+function boundsWhoseWindowsValueBreaks(holds: (windowsMs: number) => boolean): string[] {
+  return BOUNDS_IN_USE.filter(
+    (bound) => !holds(platformTimeoutMs(Number(bound.argument.replaceAll("_", "")), "win32")),
+  ).map((bound) => `${bound.path}: ${bound.argument}`);
+}
 
 describe("the Windows raise a self-bounded test applies", () => {
   test("Windows multiplies the bound, because its temp I/O costs an order of magnitude more", () => {
@@ -24,20 +61,27 @@ describe("the Windows raise a self-bounded test applies", () => {
     expect(platformTimeoutMs(120_000, "darwin")).toBe(120_000);
   });
 
+  test("the bounds in use are read from the tests that set them, each a number literal", () => {
+    // Without a bound read the two checks below pass over nothing.
+    expect(BOUNDS_IN_USE.length).toBeGreaterThan(0);
+    expect(
+      BOUNDS_IN_USE.filter((bound) => !NUMBER_LITERAL.test(bound.argument)).map(
+        (bound) => `${bound.path}: ${bound.argument}`,
+      ),
+      "pass the helper a number literal, so the bound is checked here",
+    ).toEqual([]);
+  });
+
   test("the raised bound stays under the runner's per-file budget", () => {
     // At or above the budget the file's own kill fires first and the failure is reported
     // as a hang instead of as the test that ran long, which is what the per-test bound
     // exists to avoid.
-    for (const bound of BOUNDS_IN_USE) {
-      expect(platformTimeoutMs(bound, "win32")).toBeLessThan(DEFAULT_FILE_TIMEOUT_MS);
-    }
+    expect(boundsWhoseWindowsValueBreaks((windowsMs) => windowsMs < DEFAULT_FILE_TIMEOUT_MS)).toEqual([]);
   });
 
   test("the raised bound is above the per-test default the runner already gives Windows children", () => {
-    // Below that default the helper would be lowering the timeout rather than raising it:
+    // At or below that default the helper would leave the timeout where it was or lower it:
     // a test only sets its own bound because it needs more than the default.
-    for (const bound of BOUNDS_IN_USE) {
-      expect(platformTimeoutMs(bound, "win32")).toBeGreaterThan(WINDOWS_PER_TEST_TIMEOUT_MS);
-    }
+    expect(boundsWhoseWindowsValueBreaks((windowsMs) => windowsMs > WINDOWS_PER_TEST_TIMEOUT_MS)).toEqual([]);
   });
 });

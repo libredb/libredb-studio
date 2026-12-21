@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import {
   fenceProviderText,
   fenceUntrustedContent,
@@ -15,6 +15,7 @@ import {
   UNTRUSTED_PROVIDER_TEXT_BEGIN,
   UNTRUSTED_PROVIDER_TEXT_END,
 } from "@/lib/agent/untrusted-content";
+import { parseSources, type SourceText } from "../../../../scripts/typescript-syntax.mjs";
 
 /**
  * The prompt-side firewall for database content (#329 T6).
@@ -567,15 +568,16 @@ describe("control 3.43: who relayed a fence's content", () => {
     return "(top level)";
   }
 
-  /** Every `relayedBy: null` in `text`, as "file: declaration". */
-  function nullRelays(file: string, text: string): string[] {
-    const tree = ts.createSourceFile(
-      file,
-      text,
-      ts.ScriptTarget.Latest,
-      true,
-      file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
+  /** Every `relayedBy: null` in the given source files, as "file: declaration", file by file. */
+  async function nullRelays(sources: readonly SourceText[]): Promise<string[]> {
+    const trees = await parseSources(
+      sources.map(({ path, text }) => ({ path, text, kind: path.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined })),
     );
+    return sources.flatMap((source, index) => fileNullRelays(source.path, trees[index]));
+  }
+
+  /** Every `relayedBy: null` in one parsed source file, as "file: declaration". */
+  function fileNullRelays(file: string, tree: ts.SourceFile): string[] {
     const found: string[] = [];
     const visit = (node: ts.Node) => {
       if (
@@ -586,31 +588,30 @@ describe("control 3.43: who relayed a fence's content", () => {
       ) {
         found.push(`${file}: ${enclosingDeclaration(node)}`);
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(tree);
     return found;
   }
 
-  test("the scan finds a fence whose relayedBy is null, and not a comment naming one", () => {
+  test("the scan finds a fence whose relayedBy is null, and not a comment naming one", async () => {
     const planted = [
       "// fenceUntrustedContent(x, { relayedBy: null })",
       "/** relayedBy: null */",
       "function thread() { return fenceUntrustedContent(x, { label: 'l', relayedBy: null }); }",
       "function rows() { return fenceUntrustedContent(x, { label: 'l', relayedBy: author }); }",
     ].join("\n");
-    expect(nullRelays("planted.ts", planted)).toEqual(["planted.ts: thread"]);
+    expect(await nullRelays([{ path: "planted.ts", text: planted }])).toEqual(["planted.ts: thread"]);
   });
 
-  // Parsed once while the file loads, so no test pays the whole tree's parse inside its own time budget.
-  const SOURCE_FINDINGS = sourceFiles("src").flatMap((file) =>
-    nullRelays(file, readFileSync(join(ROOT, file), "utf8")),
-  );
-
-  test("only the conversation's earlier steps and the standalone AI routes fence content no provider relayed", () => {
-    expect([...SOURCE_FINDINGS].sort()).toEqual([
+  // This test parses every file of src/ through TypeScript's API, so it takes a budget beyond the default.
+  test("only the conversation's earlier steps and the standalone AI routes fence content no provider relayed", async () => {
+    const findings = await nullRelays(
+      sourceFiles("src").map((file) => ({ path: file, text: readFileSync(join(ROOT, file), "utf8") })),
+    );
+    expect(findings.sort()).toEqual([
       `${join("src", "lib", "agent", "investigation.ts")}: describeThreadContext`,
       `${join("src", "lib", "ai", "prompt-fence.ts")}: fenceForPrompt`,
     ]);
-  });
+  }, 60_000);
 });

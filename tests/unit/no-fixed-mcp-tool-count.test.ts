@@ -11,7 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { countFindings, inCountScope } from "../helpers/fixed-tool-count";
+import { countFindingsIn, inCountScope } from "../helpers/fixed-tool-count";
 import { trackedFiles } from "../helpers/repo-text-scope";
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 
@@ -22,11 +22,13 @@ const LABELS = [...publishedServerCatalog().engines.values()].map(({ displayName
 const FIXTURES = "tests/unit/fixed-tool-count-matcher.test.ts";
 
 describe("no fixed MCP tool count", () => {
-  test("no tracked file states a tool count, lists tool names by hand, or pins a tool's neighbour", () => {
-    const found = trackedFiles(ROOT)
+  test("no tracked file states a tool count, lists tool names by hand, or pins a tool's neighbour", async () => {
+    const scanned = trackedFiles(ROOT)
       .filter((path) => inCountScope(path) && path !== FIXTURES)
-      .flatMap((path) => countFindings(path, readFileSync(resolve(ROOT, path), "utf8"), LABELS))
-      .map((finding) => `${finding.path}:${finding.line} ${finding.text}`);
+      .map((path) => ({ path, text: readFileSync(resolve(ROOT, path), "utf8") }));
+    const found = (await countFindingsIn(scanned, LABELS)).map(
+      (finding) => `${finding.path}:${finding.line} ${finding.text}`,
+    );
     expect(found, "derive the count or list from the registry instead").toEqual([]);
   }, 120_000);
 });

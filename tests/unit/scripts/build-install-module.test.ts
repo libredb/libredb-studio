@@ -67,9 +67,9 @@ function plantedRoot(label: string, name: string, files: Record<string, string>)
 }
 
 describe("the installer's module", () => {
-  test("the built module imports only node: built-ins, bundles only its allowlist's packages and holds the installer", () => {
+  test("the built module imports only node: built-ins, bundles only its allowlist's packages and holds the installer", async () => {
     const text = fs.readFileSync(built.outfile, "utf8");
-    const { specifiers, computed } = moduleSpecifiers(text, "providers-install.mjs");
+    const { specifiers, computed } = await moduleSpecifiers(text, "providers-install.mjs");
     // The installer spawns its child admission and imports nothing computed, so lib:load holds it to no exception.
     expect(computed).toEqual([]);
     expect(specifiers.every((specifier) => specifier.startsWith("node:"))).toBe(true);

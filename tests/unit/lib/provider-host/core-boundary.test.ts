@@ -8,15 +8,16 @@
  * it: a top-level `let` or `var`, or a top-level `Map`, `Set`, `WeakMap` or `WeakSet`, would be state of the module
  * copy each bundle loads.
  *
- * Specifiers are read with the scanner of `tests/unit/lib/db/provider-imports/scan.ts` (the TypeScript compiler's
- * `preProcessFile`), so a path in a comment or a string is never one. Paths are compared through `path.join` and
+ * Specifiers are read with the scanner of `tests/unit/lib/db/provider-imports/scan.ts` (each file's syntax tree, read
+ * by TypeScript 7's API), so a path in a comment or a string is never one. Paths are compared through `path.join` and
  * `path.relative`, so the rule reads the same on Windows.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 import { isSourcePath, moduleSpecifiers } from "../db/provider-imports/scan";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
@@ -56,9 +57,10 @@ function allowedImport(core: string, file: string, specifier: string): boolean {
 }
 
 /** One refusal per import core may not hold, naming the file relative to `root` and the specifier. */
-function importRefusals(root: string, core: string, files: readonly CoreFile[]): string[] {
-  return files.flatMap(({ file, text }) =>
-    moduleSpecifiers(text)
+async function importRefusals(root: string, core: string, files: readonly CoreFile[]): Promise<string[]> {
+  const specifiers = await moduleSpecifiers(files.map(({ file, text }) => ({ path: file, text })));
+  return files.flatMap(({ file }, at) =>
+    (specifiers[at] as string[])
       .filter((specifier) => !allowedImport(core, file, specifier))
       .map((specifier) => `${path.relative(root, file)} imports "${specifier}"`),
   );
@@ -70,13 +72,14 @@ function createsTable(node: ts.Node): boolean {
   if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && TABLE_CONSTRUCTORS.has(node.expression.text)) {
     return true;
   }
-  return ts.forEachChild(node, (child) => (createsTable(child) ? true : undefined)) === true;
+  return node.forEachChild((child) => (createsTable(child) ? true : undefined)) === true;
 }
 
 /** One refusal per module-level `let`, `var` or table, naming the file relative to `root` and the declaration. */
-function moduleStateRefusals(root: string, files: readonly CoreFile[]): string[] {
-  return files.flatMap(({ file, text }) => {
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+async function moduleStateRefusals(root: string, files: readonly CoreFile[]): Promise<string[]> {
+  const sources = await parseSources(files.map(({ file, text }) => ({ path: file, text })));
+  return files.flatMap(({ file }, at) => {
+    const source = sources[at] as ts.SourceFile;
     return source.statements.flatMap((statement) => {
       if (!ts.isVariableStatement(statement)) return [];
       const list = statement.declarationList;
@@ -110,7 +113,7 @@ function plantCore(name: string, text: string): { root: string; core: string; fi
 describe("the host core's boundary", () => {
   const files = sourceFiles(CORE_DIRECTORY);
 
-  test("the host core imports only the SDK, Node built-ins and itself", () => {
+  test("the host core imports only the SDK, Node built-ins and itself", async () => {
     expect(files.map(({ file }) => path.relative(CORE_DIRECTORY, file)).sort()).toEqual([
       "call-deadline.ts",
       "call-refusal-record.ts",
@@ -127,10 +130,10 @@ describe("the host core's boundary", () => {
       "test-connection.ts",
       "turns.ts",
     ]);
-    expect(importRefusals(REPOSITORY_ROOT, CORE_DIRECTORY, files)).toEqual([]);
+    expect(await importRefusals(REPOSITORY_ROOT, CORE_DIRECTORY, files)).toEqual([]);
   });
 
-  test("a planted import outside the SDK, Node and core is refused naming the file", () => {
+  test("a planted import outside the SDK, Node and core is refused naming the file", async () => {
     const {
       root,
       core,
@@ -151,7 +154,7 @@ describe("the host core's boundary", () => {
       ].join("\n"),
     );
     const named = path.join("core", "nested", "planted.ts");
-    expect(importRefusals(root, core, plantedFiles)).toEqual([
+    expect(await importRefusals(root, core, plantedFiles)).toEqual([
       `${named} imports "@/lib/logger"`,
       `${named} imports "../../factory"`,
       `${named} imports "@libredb/provider-sdk/testing"`,
@@ -159,11 +162,11 @@ describe("the host core's boundary", () => {
     ]);
   });
 
-  test("the host core keeps no module state", () => {
-    expect(moduleStateRefusals(REPOSITORY_ROOT, files)).toEqual([]);
+  test("the host core keeps no module state", async () => {
+    expect(await moduleStateRefusals(REPOSITORY_ROOT, files)).toEqual([]);
   });
 
-  test("a planted module-level table in core is refused naming the file", () => {
+  test("a planted module-level table in core is refused naming the file", async () => {
     const { root, files: plantedFiles } = plantCore(
       "planted.ts",
       [
@@ -178,7 +181,7 @@ describe("the host core's boundary", () => {
       ].join("\n"),
     );
     const named = path.join("core", "planted.ts");
-    expect(moduleStateRefusals(root, plantedFiles)).toEqual([
+    expect(await moduleStateRefusals(root, plantedFiles)).toEqual([
       `${named} declares module state "opens"`,
       `${named} declares module state "closes"`,
       `${named} declares module state "flights"`,

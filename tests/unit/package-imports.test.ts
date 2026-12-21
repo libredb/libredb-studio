@@ -14,8 +14,8 @@
  * no `@/` path, no other module of Studio's and no package. The lock command shipped to operators bundles its reader
  * and schema alone (scripts/build-lock-module.mjs), and its reader states that it imports nothing else of Studio's.
  *
- * Specifiers are read with the scanner of `tests/unit/lib/db/provider-imports/scan.ts` (the TypeScript compiler's
- * `preProcessFile`), so a path in a comment or a string is never one.
+ * Specifiers are read with the scanner of `tests/unit/lib/db/provider-imports/scan.ts` (each file's syntax tree, read
+ * by TypeScript 7's API), so a path in a comment or a string is never one.
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -30,7 +30,8 @@ import {
 } from "../../scripts/check-build-output";
 import { PLANTED_VERSION, plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../helpers/planted-package";
-import { isSourcePath, moduleSpecifiers } from "./lib/db/provider-imports/scan";
+import { platformTimeoutMs } from "../helpers/platform-timeout";
+import { isSourcePath, moduleSpecifiers, type SourceText } from "./lib/db/provider-imports/scan";
 
 const SDK = "@libredb/provider-sdk";
 /** The npm scope prefix of the SDK and the provider packages, the plugins repository's packages. */
@@ -52,6 +53,15 @@ function sourceFilesUnder(root: string, directory: string): string[] {
     .sort();
 }
 
+/** Each of `files` under `root` read with its text, and its specifiers, in one parse. */
+async function readSpecifiers(root: string, files: readonly string[], keep: (text: string) => boolean) {
+  const read: SourceText[] = files
+    .map((file) => ({ path: file, text: readFileSync(path.join(root, file), "utf8") }))
+    .filter((file) => keep(file.text));
+  const specifiers = await moduleSpecifiers(read);
+  return read.map((file, at) => ({ file: file.path, specifiers: specifiers[at] as string[] }));
+}
+
 /** The package a bare specifier names: `@scope/name` or `name`, without a subpath. */
 function packageNameOf(specifier: string): string {
   const parts = specifier.split("/");
@@ -70,12 +80,13 @@ const CORE_PROVIDER_NAMES: ReadonlySet<string> = new Set([SDK, "@libredb/provide
  * neither the SDK nor the loader, so a provider package's name is refused whether or not the package is installed.
  * Only files whose text holds `@libredb/provider-` are parsed.
  */
-function providerPackageImportFailures(root: string): string[] {
+async function providerPackageImportFailures(root: string): Promise<string[]> {
   const failures: string[] = [];
-  for (const file of CORE_ROOTS.flatMap((directory) => sourceFilesUnder(root, directory))) {
-    const text = readFileSync(path.join(root, file), "utf8");
-    if (!text.includes(PROVIDER_PACKAGE_PREFIX)) continue;
-    for (const specifier of moduleSpecifiers(text)) {
+  const files = CORE_ROOTS.flatMap((directory) => sourceFilesUnder(root, directory));
+  for (const { file, specifiers } of await readSpecifiers(root, files, (text) =>
+    text.includes(PROVIDER_PACKAGE_PREFIX),
+  )) {
+    for (const specifier of specifiers) {
       if (specifier.startsWith(".") || specifier.startsWith("/") || specifier.startsWith("@/")) continue;
       const name = packageNameOf(specifier);
       if (name.startsWith(PROVIDER_PACKAGE_PREFIX) && !CORE_PROVIDER_NAMES.has(name)) {
@@ -97,7 +108,10 @@ function providerPackageImportFailures(root: string): string[] {
  * the build output check's own `exceptionProblem` passes it and a bundled package declares its driver; every other
  * entry is a failure by its own sentence.
  */
-function providerDriverImportFailures(root: string, exceptions: readonly CoreImportedDriver[]): string[] {
+async function providerDriverImportFailures(
+  root: string,
+  exceptions: readonly CoreImportedDriver[],
+): Promise<string[]> {
   const declaredBy = new Map<string, string[]>();
   for (const { name, directory } of bundledPackages(root)) {
     const manifest = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")) as Record<string, unknown>;
@@ -112,9 +126,10 @@ function providerDriverImportFailures(root: string, exceptions: readonly CoreImp
   }
   const failures: string[] = [];
   const excused: CoreImportedDriver[] = [];
-  for (const entry of exceptions) {
+  const problems = await Promise.all(exceptions.map((entry) => exceptionProblem(entry, root)));
+  for (const [at, entry] of exceptions.entries()) {
     const problem =
-      exceptionProblem(entry, root) ??
+      problems[at] ??
       (declaredBy.has(entry.driver)
         ? null
         : `check-build-output: the exception for ${entry.driver} imported by ${entry.importer}: no provider package declares ${entry.driver}`);
@@ -122,10 +137,11 @@ function providerDriverImportFailures(root: string, exceptions: readonly CoreImp
     else failures.push(problem);
   }
   const drivers = [...declaredBy.keys()];
-  for (const file of drivers.length === 0 ? [] : CORE_ROOTS.flatMap((directory) => sourceFilesUnder(root, directory))) {
-    const text = readFileSync(path.join(root, file), "utf8");
-    if (!drivers.some((driver) => text.includes(driver))) continue;
-    for (const specifier of moduleSpecifiers(text)) {
+  const files = drivers.length === 0 ? [] : CORE_ROOTS.flatMap((directory) => sourceFilesUnder(root, directory));
+  for (const { file, specifiers } of await readSpecifiers(root, files, (text) =>
+    drivers.some((driver) => text.includes(driver)),
+  )) {
+    for (const specifier of specifiers) {
       // Node.js resolves a specifier of its list to the built-in, never to a package of that name.
       if (isNodeBuiltin(specifier)) continue;
       const driver = packageNameOf(specifier);
@@ -144,12 +160,11 @@ function providerDriverImportFailures(root: string, exceptions: readonly CoreImp
  * Every runtime file under `root` that imports the SDK's testing entry, in any form the scanner reads (static, `import
  * type`, `export from`, `import()` and `require()`), sorted. Only files whose text names the entry are parsed.
  */
-function testingEntryFailures(root: string): string[] {
+async function testingEntryFailures(root: string): Promise<string[]> {
   const failures: string[] = [];
-  for (const file of RUNTIME_ROOTS.flatMap((directory) => sourceFilesUnder(root, directory))) {
-    const text = readFileSync(path.join(root, file), "utf8");
-    if (!text.includes(SDK_TESTING)) continue;
-    for (const specifier of moduleSpecifiers(text)) {
+  const files = RUNTIME_ROOTS.flatMap((directory) => sourceFilesUnder(root, directory));
+  for (const { file, specifiers } of await readSpecifiers(root, files, (text) => text.includes(SDK_TESTING))) {
+    for (const specifier of specifiers) {
       if (specifier === SDK_TESTING || specifier.startsWith(`${SDK_TESTING}/`)) {
         failures.push(`${file} imports "${specifier}", the SDK's testing entry, which only tests import`);
       }
@@ -162,10 +177,10 @@ function testingEntryFailures(root: string): string[] {
  * Every import of a module under the grant register's directory that is not a relative path to a file inside that
  * directory or a Node.js built-in, sorted.
  */
-function grantRegisterImportFailures(root: string): string[] {
+async function grantRegisterImportFailures(root: string): Promise<string[]> {
   const failures: string[] = [];
-  for (const file of sourceFilesUnder(root, GRANT_REGISTER)) {
-    for (const specifier of moduleSpecifiers(readFileSync(path.join(root, file), "utf8"))) {
+  for (const { file, specifiers } of await readSpecifiers(root, sourceFilesUnder(root, GRANT_REGISTER), () => true)) {
+    for (const specifier of specifiers) {
       if (isNodeBuiltin(specifier)) continue;
       if (specifier.startsWith("./") || specifier.startsWith("../")) {
         const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
@@ -180,15 +195,15 @@ function grantRegisterImportFailures(root: string): string[] {
 }
 
 describe("the grant register's import rule", () => {
-  test("the grant register imports only its own files, its JSON included, and Node.js built-ins", () => {
+  test("the grant register imports only its own files, its JSON included, and Node.js built-ins", async () => {
     // Vacuity: the reader and the committed register's module are scanned.
     expect(sourceFilesUnder(REPOSITORY_ROOT, GRANT_REGISTER)).toEqual(
       expect.arrayContaining([`${GRANT_REGISTER}/index.ts`, `${GRANT_REGISTER}/parse.ts`]),
     );
-    expect(grantRegisterImportFailures(REPOSITORY_ROOT)).toEqual([]);
+    expect(await grantRegisterImportFailures(REPOSITORY_ROOT)).toEqual([]);
   });
 
-  test("a planted register module importing an @/ path, a relative path outside it or a package fails by file and specifier", () => {
+  test("a planted register module importing an @/ path, a relative path outside it or a package fails by file and specifier", async () => {
     const root = plantedRoot({
       copy: [],
       linkNodeModules: false,
@@ -208,7 +223,7 @@ describe("the grant register's import rule", () => {
       },
     });
     try {
-      expect(grantRegisterImportFailures(root)).toEqual([
+      expect(await grantRegisterImportFailures(root)).toEqual([
         `${GRANT_REGISTER}/parse.ts imports "../db/other": the grant register imports only its own files and Node.js built-ins`,
         `${GRANT_REGISTER}/parse.ts imports "@/lib/db/errors": the grant register imports only its own files and Node.js built-ins`,
         `${GRANT_REGISTER}/parse.ts imports "ajv": the grant register imports only its own files and Node.js built-ins`,
@@ -220,12 +235,12 @@ describe("the grant register's import rule", () => {
 });
 
 describe("the core import rule", () => {
-  test("Studio's runtime source never imports the SDK's testing entry", () => {
+  test("Studio's runtime source never imports the SDK's testing entry", async () => {
     expect(sourceFilesUnder(REPOSITORY_ROOT, "bin").length).toBeGreaterThan(0);
-    expect(testingEntryFailures(REPOSITORY_ROOT)).toEqual([]);
+    expect(await testingEntryFailures(REPOSITORY_ROOT)).toEqual([]);
   });
 
-  test("a planted runtime file that imports the testing entry fails by file and specifier", () => {
+  test("a planted runtime file that imports the testing entry fails by file and specifier", async () => {
     const root = plantedRoot({
       copy: [],
       linkNodeModules: false,
@@ -241,7 +256,7 @@ describe("the core import rule", () => {
       },
     });
     try {
-      expect(testingEntryFailures(root)).toEqual([
+      expect(await testingEntryFailures(root)).toEqual([
         `bin/c.ts imports "${SDK_TESTING}", the SDK's testing entry, which only tests import`,
         `src/lib/a.ts imports "${SDK_TESTING}", the SDK's testing entry, which only tests import`,
         `src/lib/b.ts imports "${SDK_TESTING}", the SDK's testing entry, which only tests import`,
@@ -252,11 +267,17 @@ describe("the core import rule", () => {
     }
   });
 
-  test("core imports no provider package by name", () => {
-    expect(providerPackageImportFailures(REPOSITORY_ROOT)).toEqual([]);
-  });
+  // Parses every core file that names a provider package: past bun's 5 s default under CI's coverage run, and 7.8 s to
+  // 8.3 s as one of four copies of this file on one core with coverage.
+  test(
+    "core imports no provider package by name",
+    async () => {
+      expect(await providerPackageImportFailures(REPOSITORY_ROOT)).toEqual([]);
+    },
+    platformTimeoutMs(40_000),
+  );
 
-  test("a planted core file importing a provider package by name fails by file and specifier, installed or not", () => {
+  test("a planted core file importing a provider package by name fails by file and specifier, installed or not", async () => {
     const ALPHA = "@libredb/provider-alpha";
     const root = plantedRoot({
       copy: [],
@@ -278,7 +299,7 @@ describe("the core import rule", () => {
       },
     });
     try {
-      expect(providerPackageImportFailures(root)).toEqual([
+      expect(await providerPackageImportFailures(root)).toEqual([
         `bin/c.ts imports "${ALPHA}", a provider package: core imports none by name`,
         'e2e/e.ts imports "@libredb/provider-beta", a provider package: core imports none by name',
         `scripts/f.ts imports "${ALPHA}/sub", a provider package: core imports none by name`,
@@ -294,7 +315,7 @@ describe("the core import rule", () => {
   const driverImport = (file: string, specifier: string, driver: string, names: string): string =>
     `${file} imports "${specifier}", ${driver}, a driver ${names} declares: core imports none unless CORE_IMPORTED_DRIVERS in scripts/check-build-output.ts lists its importer`;
 
-  test("core imports no driver a bundled provider package declares, but a listed exception by its importer", () => {
+  test("core imports no driver a bundled provider package declares, but a listed exception by its importer", async () => {
     const root = plantedRoot({
       copy: [],
       linkNodeModules: false,
@@ -334,10 +355,10 @@ describe("the core import rule", () => {
       driverImport("vscode-extension/src/e.ts", "alpha-driver", "alpha-driver", both),
     ];
     try {
-      expect(providerDriverImportFailures(root, [{ driver: "alpha-driver", importer: "src/lib/excepted.ts" }])).toEqual(
-        failures,
-      );
-      expect(providerDriverImportFailures(root, [])).toEqual(
+      expect(
+        await providerDriverImportFailures(root, [{ driver: "alpha-driver", importer: "src/lib/excepted.ts" }]),
+      ).toEqual(failures);
+      expect(await providerDriverImportFailures(root, [])).toEqual(
         [...failures, driverImport("src/lib/excepted.ts", "alpha-driver", "alpha-driver", both)].sort(),
       );
     } finally {
@@ -345,7 +366,7 @@ describe("the core import rule", () => {
     }
   });
 
-  test("a listed exception whose importer no longer imports the driver fails by name", () => {
+  test("a listed exception whose importer no longer imports the driver fails by name", async () => {
     const root = plantedRoot({
       copy: [],
       linkNodeModules: false,
@@ -363,7 +384,7 @@ describe("the core import rule", () => {
       `check-build-output: the exception for ${driver} imported by ${importer}: ${why}`;
     try {
       expect(
-        providerDriverImportFailures(root, [
+        await providerDriverImportFailures(root, [
           { driver: "alpha-driver", importer: "src/lib/no-longer.ts" },
           { driver: "alpha-driver", importer: "src/lib/missing.ts" },
           { driver: "alpha-driver", importer: "tests/unit/c.test.ts" },
@@ -388,7 +409,7 @@ describe("the core import rule", () => {
     }
   });
 
-  test("a core import that names a Node built-in is never a driver import, though a provider package declares that name", () => {
+  test("a core import that names a Node built-in is never a driver import, though a provider package declares that name", async () => {
     const root = plantedRoot({
       copy: [],
       linkNodeModules: false,
@@ -406,7 +427,7 @@ describe("the core import rule", () => {
       },
     });
     try {
-      expect(providerDriverImportFailures(root, [])).toEqual([
+      expect(await providerDriverImportFailures(root, [])).toEqual([
         driverImport("src/lib/d.ts", "events/sub", "events", "@libredb/provider-alpha"),
       ]);
     } finally {
@@ -414,7 +435,7 @@ describe("the core import rule", () => {
     }
   });
 
-  test("core imports no driver a bundled provider package declares", () => {
-    expect(providerDriverImportFailures(REPOSITORY_ROOT, CORE_IMPORTED_DRIVERS)).toEqual([]);
+  test("core imports no driver a bundled provider package declares", async () => {
+    expect(await providerDriverImportFailures(REPOSITORY_ROOT, CORE_IMPORTED_DRIVERS)).toEqual([]);
   });
 });

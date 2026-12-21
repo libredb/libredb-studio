@@ -31,7 +31,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 const SRC = join(ROOT, "src");
@@ -580,10 +581,12 @@ function unwrapped(node: ts.Expression): ts.Expression {
 function patternNames(pattern: ts.ObjectBindingPattern): Rename[] | null {
   const names: Rename[] = [];
   for (const element of pattern.elements) {
-    const key = element.propertyName ?? element.name;
-    if (element.dotDotDotToken !== undefined || !ts.isIdentifier(element.name)) return null;
+    // TypeScript 7 declares a binding element's name optional, where an object pattern's element always has one.
+    const { name } = element;
+    if (element.dotDotDotToken !== undefined || name === undefined || !ts.isIdentifier(name)) return null;
+    const key = element.propertyName ?? name;
     if (!ts.isIdentifier(key) && !ts.isStringLiteral(key)) return null;
-    names.push({ from: key.text, to: element.name.text });
+    names.push({ from: key.text, to: name.text });
   }
   return names;
 }
@@ -603,7 +606,7 @@ function isWholeCommonJsExport(node: ts.Node): node is ts.BinaryExpression {
 
 /** Whether a statement carries `export`. */
 const isExported = (node: ts.Node): boolean =>
-  ts.canHaveModifiers(node) && (ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false);
+  ts.canHaveModifiers(node) && (node.getModifiers()?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false);
 
 /** Whether `node`, under `parent`, is `f.call(...)` or `f.apply(...)`: a call of `f`. */
 const callsThrough = (node: ts.Node, parent: ts.Node, grand: ts.Node | undefined): boolean =>
@@ -629,9 +632,26 @@ function usesValue(node: ts.Identifier, parent: ts.Node, grand?: ts.Node): boole
 /** Facts already read, by file, with the text they were read from, so a probe that changes one file parses only it. */
 const FACTS = new Map<string, { readonly text: string; readonly facts: FileFacts }>();
 
+/** Reads the facts of every file of `sources` whose text is not the one its facts were read from, from one parser. */
+async function readFacts(sources: ReadonlyMap<string, string>): Promise<void> {
+  const unread = [...sources].filter(([file, text]) => FACTS.get(file)?.text !== text);
+  const trees = await parseSources(unread.map(([file, text]) => ({ path: file, text })));
+  for (const [index, [file, text]] of unread.entries()) FACTS.set(file, { text, facts: fileFacts(file, trees[index]) });
+}
+
+/**
+ * The facts of `file`, read from `text` by `readFacts`.
+ *
+ * @throws {Error} When `readFacts` has not read `file` from `text`.
+ */
 function factsOf(file: string, text: string): FileFacts {
   const cached = FACTS.get(file);
   if (cached?.text === text) return cached.facts;
+  throw new Error(`the facts of ${file} were not read from this text`);
+}
+
+/** The facts of `file`, parsed as `sourceFile`. */
+function fileFacts(file: string, sourceFile: ts.SourceFile): FileFacts {
   const own = new Set(GATED_MODULES[file] ?? []);
   const named: FileFacts["named"][number][] = [];
   const whole: FileFacts["whole"][number][] = [];
@@ -644,7 +664,6 @@ function factsOf(file: string, text: string): FileFacts {
   /** The identifiers a give-on `localExports` holds already reads, so they are not value uses as well. */
   const givenOn = new Set<ts.Node>();
   const computed: FileFacts["computed"][number][] = [];
-  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false);
   const lineOf = (node: ts.Node): number =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
   const imported = new Set(
@@ -657,7 +676,7 @@ function factsOf(file: string, text: string): FileFacts {
   const readImport = (node: ts.ImportDeclaration): void => {
     const specifier = literal(node.moduleSpecifier);
     const clause = node.importClause;
-    if (specifier === null || clause === undefined || clause.isTypeOnly) return;
+    if (specifier === null || clause === undefined || clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return;
     const line = lineOf(node);
     if (clause.name !== undefined) whole.push({ specifier, form: "default", local: clause.name.text, line });
     const bindings = clause.namedBindings;
@@ -709,7 +728,9 @@ function factsOf(file: string, text: string): FileFacts {
       }
       return;
     }
-    if (ts.isTypeNode(node)) return;
+    // A class's `extends` entry (`extends Base`) is an expression with type arguments, which `isTypeNode` leaves
+    // out, and is read as a type.
+    if (ts.isTypeNode(node) || ts.isExpressionWithTypeArguments(node)) return;
     if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer !== undefined) {
       const load = unwrapped(node.initializer);
       const specifier = isModuleLoad(load) ? literal(load.arguments[0]) : null;
@@ -754,7 +775,7 @@ function factsOf(file: string, text: string): FileFacts {
       for (const declaration of node.declarationList.declarations) {
         if (ts.isObjectBindingPattern(declaration.name)) {
           for (const element of declaration.name.elements) {
-            if (!ts.isIdentifier(element.name)) continue;
+            if (element.name === undefined || !ts.isIdentifier(element.name)) continue;
             exported.add(element.name.text);
             localExports.push({ from: element.name.text, to: element.name.text, line: lineOf(element) });
           }
@@ -782,13 +803,11 @@ function factsOf(file: string, text: string): FileFacts {
         uses.push({ name: node.text, start: parent.getStart(sourceFile), end: parent.end, line: lineOf(node) });
       }
     }
-    ts.forEachChild(node, (child) => visit(child, node, parent));
+    node.forEachChild((child) => visit(child, node, parent));
   };
 
-  ts.forEachChild(sourceFile, (child) => visit(child, sourceFile));
-  const facts: FileFacts = { named, whole, computed, reExports, localExports, exported, aliases, uses };
-  FACTS.set(file, { text, facts });
-  return facts;
+  sourceFile.forEachChild((child) => visit(child, sourceFile));
+  return { named, whole, computed, reExports, localExports, exported, aliases, uses };
 }
 
 /** A gated function a file binds: the module it imports it from, the function, and the local name it is bound to. */
@@ -866,7 +885,8 @@ function boundIn(file: string, facts: FileFacts, gated: Gated, known: ReadonlySe
  * gains a function. A namespace of a gated module given on, by `export * as` or by exporting the name a namespace
  * import or a whole load bound, gives every gated function of that module under that name.
  */
-function closeUnderReExport(sources: ReadonlyMap<string, string>): Gated {
+async function closeUnderReExport(sources: ReadonlyMap<string, string>): Promise<Gated> {
+  await readFacts(sources);
   const known = new Set(sources.keys());
   const facts = [...sources].map(([file, text]) => [file, factsOf(file, text)] as const);
   const gated = new Map(
@@ -906,7 +926,18 @@ function closeUnderReExport(sources: ReadonlyMap<string, string>): Gated {
 }
 
 /** What `source`, the text of the repository file `file`, imports from the modules of `gated`, and what it hides. */
-function importsOf(file: string, source: string, gated: Gated, known: ReadonlySet<string> = KNOWN): FileImports {
+async function importsOf(
+  file: string,
+  source: string,
+  gated: Gated,
+  known: ReadonlySet<string> = KNOWN,
+): Promise<FileImports> {
+  await readFacts(new Map([[file, source]]));
+  return importsIn(file, source, gated, known);
+}
+
+/** What `source`, the text of the repository file `file`, imports from the modules of `gated`, once `readFacts` read it. */
+function importsIn(file: string, source: string, gated: Gated, known: ReadonlySet<string>): FileImports {
   const facts = factsOf(file, source);
   const gatedOrigin = (specifier: string): string | null => {
     const origin = resolveSpecifier(file, specifier, known);
@@ -970,13 +1001,13 @@ interface Census {
   readonly hidden: ReadonlyMap<string, readonly HiddenImport[]>;
 }
 
-function takeCensus(sources: ReadonlyMap<string, string>): Census {
+async function takeCensus(sources: ReadonlyMap<string, string>): Promise<Census> {
   const known = new Set(sources.keys());
-  const gated = closeUnderReExport(sources);
+  const gated = await closeUnderReExport(sources);
   const importers = new Map<string, Map<string, Binding>>();
   const hidden = new Map<string, HiddenImport[]>();
   for (const [file, source] of sources) {
-    const found = importsOf(file, source, gated, known);
+    const found = importsIn(file, source, gated, known);
     if (found.hidden.length > 0) hidden.set(file, found.hidden);
     for (const binding of found.bindings) {
       const files = importers.get(binding.fn) ?? new Map<string, Binding>();
@@ -987,7 +1018,7 @@ function takeCensus(sources: ReadonlyMap<string, string>): Census {
   return { gated, importers, hidden };
 }
 
-const census = takeCensus(SOURCES);
+const census = await takeCensus(SOURCES);
 const GATED = census.gated;
 
 /** What a hidden import hides, as a failure says it. */
@@ -1085,8 +1116,8 @@ const boundAs = ({ origin, fn, local }: Binding): object => ({ origin, fn, local
 describe("the census reads every import form", () => {
   const FILE = "src/lib/census-probe/caller.ts";
 
-  test("named, aliased and destructured imports bind the gated function under their local names", () => {
-    const { bindings, hidden } = importsOf(
+  test("named, aliased and destructured imports bind the gated function under their local names", async () => {
+    const { bindings, hidden } = await importsOf(
       FILE,
       [
         'import { getManagedConnections, seedRolesOf as roles } from "@/lib/seed";',
@@ -1105,8 +1136,8 @@ describe("the census reads every import form", () => {
     expect(hidden.map(shapeOf)).toEqual([]);
   });
 
-  test("a namespace, default or non-destructured dynamic import and a re-export are hidden imports", () => {
-    const { hidden } = importsOf(
+  test("a namespace, default or non-destructured dynamic import and a re-export are hidden imports", async () => {
+    const { hidden } = await importsOf(
       FILE,
       [
         'import * as seed from "@/lib/seed";',
@@ -1130,7 +1161,7 @@ describe("the census reads every import form", () => {
     ]);
   });
 
-  test("a module that exports a gated function it imported gives it on, and is gated for it under that name", () => {
+  test("a module that exports a gated function it imported gives it on, and is gated for it under that name", async () => {
     const BARREL = "src/lib/census-probe/barrel.ts";
     const barrel = [
       'import { getSeedListing, seedRolesOf } from "@/lib/seed";',
@@ -1138,20 +1169,20 @@ describe("the census reads every import form", () => {
       "export const listing = getSeedListing;",
     ].join("\n");
     const importer = 'import { listSeeds, listing, seedRolesOf } from "./barrel";';
-    const gated = closeUnderReExport(new Map([...SOURCES, [BARREL, barrel], [FILE, importer]]));
-    expect(importsOf(BARREL, barrel, gated).hidden.map(shapeOf)).toEqual([
+    const gated = await closeUnderReExport(new Map([...SOURCES, [BARREL, barrel], [FILE, importer]]));
+    expect((await importsOf(BARREL, barrel, gated)).hidden.map(shapeOf)).toEqual([
       { origin: "src/lib/seed/index.ts", form: "re-export" },
       { origin: "src/lib/seed/index.ts", form: "re-export" },
     ]);
     const known = new Set([...KNOWN, BARREL]);
-    expect(importsOf(FILE, importer, gated, known).bindings.map(boundAs)).toEqual([
+    expect((await importsOf(FILE, importer, gated, known)).bindings.map(boundAs)).toEqual([
       { origin: BARREL, fn: "getSeedListing", local: "listSeeds" },
       { origin: BARREL, fn: "getSeedListing", local: "listing" },
     ]);
   });
 
-  test("type-only imports, a re-export of ungated names and a mention in a comment are not counted", () => {
-    const found = importsOf(
+  test("type-only imports, a re-export of ungated names and a mention in a comment are not counted", async () => {
+    const found = await importsOf(
       FILE,
       [
         'import type { ManagedConnection } from "@/lib/seed";',
@@ -1175,8 +1206,8 @@ describe("the census reads every import form", () => {
     }
   });
 
-  test("(a) a template-literal import binds like a quoted one, and a computed specifier is a hidden import", () => {
-    const found = importsOf(
+  test("(a) a template-literal import binds like a quoted one, and a computed specifier is a hidden import", async () => {
+    const found = await importsOf(
       FILE,
       [
         "const { getSeedListing: list } = await import(`@/lib/seed`);",
@@ -1196,7 +1227,7 @@ describe("the census reads every import form", () => {
     ]);
   });
 
-  test("(b) a gated module that exports a gated function under another name is reported, and the alias is gated", () => {
+  test("(b) a gated module that exports a gated function under another name is reported, and the alias is gated", async () => {
     const INDEX = "src/lib/seed/index.ts";
     const aliasing = [
       SOURCES.get(INDEX),
@@ -1205,23 +1236,23 @@ describe("the census reads every import form", () => {
       "export default getSeedListing;",
     ].join("\n");
     const importer = 'import { listSeeds, listing } from "@/lib/seed";';
-    const gated = closeUnderReExport(new Map([...SOURCES, [INDEX, aliasing], [FILE, importer]]));
-    expect(importsOf(INDEX, aliasing, gated).hidden.map(shapeOf)).toEqual([
+    const gated = await closeUnderReExport(new Map([...SOURCES, [INDEX, aliasing], [FILE, importer]]));
+    expect((await importsOf(INDEX, aliasing, gated)).hidden.map(shapeOf)).toEqual([
       { origin: INDEX, form: "alias" },
       { origin: INDEX, form: "alias" },
       { origin: INDEX, form: "alias" },
     ]);
-    expect(importsOf(FILE, importer, gated).bindings.map(boundAs)).toEqual([
+    expect((await importsOf(FILE, importer, gated)).bindings.map(boundAs)).toEqual([
       { origin: INDEX, fn: "getSeedListing", local: "listSeeds" },
       { origin: INDEX, fn: "getSeedListing", local: "listing" },
     ]);
   });
 
-  test("(d) a specifier ending in .js names the TypeScript module beside it before the JavaScript file", () => {
+  test("(d) a specifier ending in .js names the TypeScript module beside it before the JavaScript file", async () => {
     expect(resolveSpecifier(FILE, "@/exports/index.js", KNOWN)).toBe("src/exports/index.ts");
     expect(resolveSpecifier(FILE, "../../exports/index.js", KNOWN)).toBe("src/exports/index.ts");
     expect(resolveSpecifier(FILE, "@/lib/seed/index.js", KNOWN)).toBe("src/lib/seed/index.ts");
-    const found = importsOf(
+    const found = await importsOf(
       FILE,
       [
         'import { createDatabaseProvider } from "@/exports/index.js";',
@@ -1235,7 +1266,7 @@ describe("the census reads every import form", () => {
     ]);
   });
 
-  test("(e) a CommonJS whole re-export gives every gated function of the module it requires on, like export *", () => {
+  test("(e) a CommonJS whole re-export gives every gated function of the module it requires on, like export *", async () => {
     expect([...(GATED.get("src/exports/index.js")?.keys() ?? [])].sort()).toEqual([
       "createDatabaseProvider",
       "getOrCreateProvider",
@@ -1244,16 +1275,16 @@ describe("the census reads every import form", () => {
     const CJS = "src/lib/census-probe/whole.js";
     const whole = 'module.exports = require("@/lib/seed");';
     const importer = 'import { getSeedListing } from "./whole.js";';
-    const gated = closeUnderReExport(new Map([...SOURCES, [CJS, whole], [FILE, importer]]));
-    expect(importsOf(CJS, whole, gated).hidden.map(shapeOf)).toEqual([
+    const gated = await closeUnderReExport(new Map([...SOURCES, [CJS, whole], [FILE, importer]]));
+    expect((await importsOf(CJS, whole, gated)).hidden.map(shapeOf)).toEqual([
       { origin: "src/lib/seed/index.ts", form: "re-export" },
     ]);
-    expect(importsOf(FILE, importer, gated, new Set([...KNOWN, CJS])).bindings.map(boundAs)).toEqual([
+    expect((await importsOf(FILE, importer, gated, new Set([...KNOWN, CJS]))).bindings.map(boundAs)).toEqual([
       { origin: CJS, fn: "getSeedListing", local: "getSeedListing" },
     ]);
   });
 
-  test("(f) a namespace import or `export * as` of a gated module, given on, gives every gated function of it", () => {
+  test("(f) a namespace import or `export * as` of a gated module, given on, gives every gated function of it", async () => {
     const BARREL = "src/lib/census-probe/barrel.ts";
     const SEED = "src/lib/seed/index.ts";
     const barrel = [
@@ -1262,44 +1293,44 @@ describe("the census reads every import form", () => {
       'export * as seedNs2 from "@/lib/seed";',
     ].join("\n");
     const importer = 'import { seedNs, seedNs2 } from "./barrel";';
-    const gated = closeUnderReExport(new Map([...SOURCES, [BARREL, barrel], [FILE, importer]]));
+    const gated = await closeUnderReExport(new Map([...SOURCES, [BARREL, barrel], [FILE, importer]]));
     const seedFns = [...GATED_MODULES[SEED]];
     expect([...(gated.get(BARREL) ?? [])]).toEqual([
       ["seedNs2", seedFns],
       ["seedNs", seedFns],
     ]);
-    expect(importsOf(FILE, importer, gated, new Set([...KNOWN, BARREL])).bindings.map(boundAs)).toEqual([
+    expect((await importsOf(FILE, importer, gated, new Set([...KNOWN, BARREL]))).bindings.map(boundAs)).toEqual([
       ...seedFns.map((fn) => ({ origin: BARREL, fn, local: "seedNs" })),
       ...seedFns.map((fn) => ({ origin: BARREL, fn, local: "seedNs2" })),
     ]);
   });
 
-  test("(g) an allowed file is allowed only its own hidden imports, each by origin and form", () => {
+  test("(g) an allowed file is allowed only its own hidden imports, each by origin and form", async () => {
     const DB = "src/exports/providers.ts";
     const at = (SOURCES.get(DB) ?? "").split("\n").length + 1;
-    const withExtra = (extra: string): string[] =>
-      unallowed(takeCensus(new Map([...SOURCES, [DB, `${SOURCES.get(DB)}\n${extra}\n`]])));
+    const withExtra = async (extra: string): Promise<string[]> =>
+      unallowed(await takeCensus(new Map([...SOURCES, [DB, `${SOURCES.get(DB)}\n${extra}\n`]])));
     const seedFns = GATED_MODULES["src/lib/seed/index.ts"].join(", ");
     const allow = (origin: string, form: string): string =>
       `Import the function by name and call it, or add { origin: "${origin}", form: "${form}", reason: "<why it hides no caller>" } under "${DB}" in HIDDEN_FORMS_ALLOWED`;
     expect(unallowed(census)).toEqual([]);
-    expect(withExtra('import * as seedNs from "@/lib/seed";\nexport { seedNs };')).toEqual([
+    expect(await withExtra('import * as seedNs from "@/lib/seed";\nexport { seedNs };')).toEqual([
       `${DB}:${at} namespace import of "@/lib/seed" (src/lib/seed/index.ts) hides which of ${seedFns} it uses. ${allow("src/lib/seed/index.ts", "namespace")}`,
       `${DB}:${at + 1} gives ${seedFns} on from "@/lib/seed" (src/lib/seed/index.ts). ${allow("src/lib/seed/index.ts", "re-export")}`,
     ]);
-    expect(withExtra('export * as seedNs from "@/lib/seed";')).toEqual([
+    expect(await withExtra('export * as seedNs from "@/lib/seed";')).toEqual([
       `${DB}:${at} gives ${seedFns} on from "@/lib/seed" (src/lib/seed/index.ts). ${allow("src/lib/seed/index.ts", "re-export")}`,
     ]);
-    expect(withExtra('export { openEngineOnce } from "../lib/db/factory";')).toEqual([
+    expect(await withExtra('export { openEngineOnce } from "../lib/db/factory";')).toEqual([
       `${DB}:${at} gives openEngineOnce on from "../lib/db/factory" (src/lib/db/factory.ts). ${allow("src/lib/db/factory.ts", "re-export")}`,
     ]);
   });
 
-  test("(k) every failure names the function, the file, the line and the specifier, and the map to edit", () => {
+  test("(k) every failure names the function, the file, the line and the specifier, and the map to edit", async () => {
     const PROBE = "src/lib/census-probe/caller.ts";
     const VISIBLE = "src/lib/governance/visible.ts";
     const at = (SOURCES.get(VISIBLE) ?? "").split("\n").length + 1;
-    const found = takeCensus(
+    const found = await takeCensus(
       new Map([
         ...SOURCES,
         [PROBE, 'import { getSeedListing } from "@/lib/seed";\nconst load = (name: string) => import(name);'],
@@ -1313,7 +1344,7 @@ describe("the census reads every import form", () => {
       `${VISIBLE}:${at} uses connectionsUnderAccessReview, imported from "@/lib/kubernetes-access/gate" (src/lib/kubernetes-access/gate.ts), as a value, not a call: \`[connectionsUnderAccessReview]\`. Import the function by name and call it, or add { origin: "src/lib/kubernetes-access/gate.ts", form: "value", use: "[connectionsUnderAccessReview]", reason: "<why it hides no caller>" } under "${VISIBLE}" in HIDDEN_FORMS_ALLOWED`,
       `${PROBE}:2 import() or require() of name names its module with an expression, which may be any gated module. Import the function by name and call it, or add { origin: null, form: "computed", reason: "<why it hides no caller>" } under "${PROBE}" in HIDDEN_FORMS_ALLOWED`,
     ]);
-    const without = takeCensus(new Map([...SOURCES].filter(([file]) => file !== "src/lib/mcp/context.ts")));
+    const without = await takeCensus(new Map([...SOURCES].filter(([file]) => file !== "src/lib/mcp/context.ts")));
     expect(staleCallers(without)).toEqual([
       'REVIEWED_CALLERS.getManagedConnections lists "src/lib/mcp/context.ts", which imports getManagedConnections no more: remove that entry',
       'REVIEWED_CALLERS.readOnlyMetadataSession lists "src/lib/mcp/context.ts", which imports readOnlyMetadataSession no more: remove that entry',
@@ -1324,15 +1355,15 @@ describe("the census reads every import form", () => {
       "parse: parseKubernetesDiscoveryExport,",
       "parse: (text) => parseKubernetesDiscoveryExport(text),",
     );
-    expect(staleAllowances(takeCensus(new Map([...SOURCES, [LOADER, unparsed]])))).toEqual([
+    expect(staleAllowances(await takeCensus(new Map([...SOURCES, [LOADER, unparsed]])))).toEqual([
       `HIDDEN_FORMS_ALLOWED["${LOADER}"] lists { origin: "src/lib/seed/kubernetes-discovery-export.ts", form: "value", use: "parse: parseKubernetesDiscoveryExport" }, which no hidden import of that file matches any more: remove that entry`,
     ]);
   });
 
-  test("(h) a non-call value use of an imported gated function is a hidden import, a call is not", () => {
+  test("(h) a non-call value use of an imported gated function is a hidden import, a call is not", async () => {
     const SEED = "src/lib/seed/index.ts";
     const GATE = "src/lib/kubernetes-access/gate.ts";
-    const found = importsOf(
+    const found = await importsOf(
       FILE,
       [
         'import { getSeedListing, getManagedConnections as managed } from "@/lib/seed";',
@@ -1356,40 +1387,42 @@ describe("the census reads every import form", () => {
     ]);
   });
 
-  test("(i) a binding pattern that exports a dynamic import's gated function gives it on", () => {
+  test("(i) a binding pattern that exports a dynamic import's gated function gives it on", async () => {
     const VISIBLE = "src/lib/governance/visible.ts";
     const text = `${SOURCES.get(VISIBLE)}\nexport const { getSeedListing: listing2 } = await import("@/lib/seed");\n`;
     const importer = 'import { listing2 } from "@/lib/governance/visible";';
-    const gated = closeUnderReExport(new Map([...SOURCES, [VISIBLE, text], [FILE, importer]]));
+    const gated = await closeUnderReExport(new Map([...SOURCES, [VISIBLE, text], [FILE, importer]]));
     expect(gated.get(VISIBLE)?.get("listing2")).toEqual(["getSeedListing"]);
-    expect(importsOf(VISIBLE, text, gated).hidden.map(shapeOf)).toEqual([
+    expect((await importsOf(VISIBLE, text, gated)).hidden.map(shapeOf)).toEqual([
       { origin: "src/lib/seed/index.ts", form: "re-export" },
     ]);
-    expect(importsOf(FILE, importer, gated).bindings.map(boundAs)).toEqual([
+    expect((await importsOf(FILE, importer, gated)).bindings.map(boundAs)).toEqual([
       { origin: VISIBLE, fn: "getSeedListing", local: "listing2" },
     ]);
   });
 
-  test("(j) a reviewed caller that hands a gated function on as a value fails the census, and .call is a call", () => {
-    const withExtra = (file: string, extra: string): number =>
-      unallowed(takeCensus(new Map([...SOURCES, [file, `${SOURCES.get(file)}\n${extra}\n`]]))).length;
+  test("(j) a reviewed caller that hands a gated function on as a value fails the census, and .call is a call", async () => {
+    const withExtra = async (file: string, extra: string): Promise<number> =>
+      unallowed(await takeCensus(new Map([...SOURCES, [file, `${SOURCES.get(file)}\n${extra}\n`]]))).length;
     const VISIBLE = "src/lib/governance/visible.ts";
-    expect(withExtra(VISIBLE, "export const seedApi = { getSeedListing, review: connectionsUnderAccessReview };")).toBe(
-      2,
-    );
-    expect(withExtra("src/lib/seed/resolve-connection.ts", "export const lookups = [visibleConnectionById];")).toBe(1);
-    expect(withExtra(VISIBLE, "export const bound = getSeedListing.bind(null);")).toBe(1);
-    expect(withExtra(VISIBLE, 'export const { getSeedListing: listing2 } = await import("@/lib/seed");')).toBe(1);
     expect(
-      withExtra(
+      await withExtra(VISIBLE, "export const seedApi = { getSeedListing, review: connectionsUnderAccessReview };"),
+    ).toBe(2);
+    expect(
+      await withExtra("src/lib/seed/resolve-connection.ts", "export const lookups = [visibleConnectionById];"),
+    ).toBe(1);
+    expect(await withExtra(VISIBLE, "export const bound = getSeedListing.bind(null);")).toBe(1);
+    expect(await withExtra(VISIBLE, 'export const { getSeedListing: listing2 } = await import("@/lib/seed");')).toBe(1);
+    expect(
+      await withExtra(
         "src/lib/seed/index.ts",
         "export async function viaCall() { return getManagedConnections.call(null, []); }",
       ),
     ).toBe(0);
   });
 
-  test("(c) a comment marker inside a string hides no code that follows it", () => {
-    const found = importsOf(
+  test("(c) a comment marker inside a string hides no code that follows it", async () => {
+    const found = await importsOf(
       FILE,
       [
         'const glob = "src/**/*.ts";',
@@ -1410,7 +1443,8 @@ describe("the census reads every import form", () => {
 });
 
 describe("control 3.28: the caller census of the seed lookups, the access review and the provider builders", () => {
-  test("every gated function is exported by the origin it is listed under", () => {
+  test("every gated function is exported by the origin it is listed under", async () => {
+    await readFacts(SOURCES);
     for (const [origin, functions] of Object.entries(GATED_MODULES)) {
       const { exported } = factsOf(origin, SOURCES.get(origin) ?? "");
       for (const fn of functions) {
@@ -1458,14 +1492,14 @@ describe("control 3.28: the caller census of the seed lookups, the access review
     }
   });
 
-  test("the openshift HTTPS client sends only through openShiftApiCall and openShiftTokenFetch, and exports nothing else that sends", () => {
+  test("the openshift HTTPS client sends only through openShiftApiCall and openShiftTokenFetch, and exports nothing else that sends", async () => {
     const file = "src/lib/openshift-auth/http.ts";
-    const source = ts.createSourceFile(file, SOURCES.get(file) ?? "", ts.ScriptTarget.Latest, true);
+    const [source] = await parseSources([{ path: file, text: SOURCES.get(file) ?? "" }]);
     const exportedFunctions = new Map<string, string>();
     let callIsExported = true;
     for (const statement of source.statements) {
       const exported = ts.canHaveModifiers(statement)
-        ? (ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+        ? (statement.getModifiers() ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
         : false;
       if (ts.isFunctionDeclaration(statement) && statement.name !== undefined) {
         if (statement.name.text === "openShiftHttpsCall") callIsExported = exported;

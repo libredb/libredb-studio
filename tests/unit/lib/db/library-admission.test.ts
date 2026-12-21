@@ -21,7 +21,7 @@ import { CONFIRMATION_TEXT_MAX_BYTES, DIALECT_REQUEST_MAX_BYTES } from "@libredb
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { gateRun, type RunGateDecision } from "@/lib/api/run-confirmation";
 import { forgetUsedRunConfirmations, runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
@@ -75,6 +75,7 @@ import {
   PLANTED_CONFIRMATION_LANGUAGE,
   type PlantedConfirmation,
 } from "../../../helpers/planted-confirmation-readers";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 import { PLANTED_ROW_ACTION_MODEL } from "../../../helpers/planted-editor-engine";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
@@ -1211,9 +1212,9 @@ describe("the providers entry's reach", () => {
     expect(boot.packages).toContain("@libredb/provider-loader");
   });
 
-  test("the providers entry exports exactly its published names", () => {
+  test("the providers entry exports exactly its published names", async () => {
     const file = path.join(REPOSITORY_ROOT, "src", "exports", "providers.ts");
-    const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    const [source] = await parseSources([{ path: file, text: fs.readFileSync(file, "utf8") }]);
     const names = source.statements
       .filter(ts.isExportDeclaration)
       .flatMap((declaration) => {

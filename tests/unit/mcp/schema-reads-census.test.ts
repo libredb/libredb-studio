@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../scripts/typescript-syntax.mjs";
 
 /**
  * MCP's schema reads go through the host core's tree call.
@@ -37,19 +38,20 @@ function sourceFiles(directory: string): string[] {
   return found;
 }
 
-function parse(file: string, text = readFileSync(join(ROOT, file), "utf8")): ts.SourceFile {
-  return ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
+/** The trees of the given files, in their order, each read from the disk unless its text is given. */
+function parse(files: readonly { file: string; text?: string }[]): Promise<ts.SourceFile[]> {
+  return parseSources(
+    files.map(({ file, text = readFileSync(join(ROOT, file), "utf8") }) => ({
+      path: file,
+      text,
+      kind: file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
+    })),
   );
 }
 
 function visit(node: ts.Node, each: (node: ts.Node) => void): void {
   each(node);
-  ts.forEachChild(node, (child) => visit(child, each));
+  node.forEachChild((child) => visit(child, each));
 }
 
 /** The name of the innermost function around `node`, or the file's top level. */
@@ -81,7 +83,8 @@ function callsFunction(node: ts.Node, name: string): node is ts.CallExpression {
  */
 function isObjectTree(node: ts.Node, name: string): boolean {
   for (let at: ts.Node | undefined = node.parent; at !== undefined; at = at.parent) {
-    if (!ts.isFunctionLike(at)) continue;
+    // A JSDoc signature is a tree node only in JavaScript, which the scan does not read.
+    if (!ts.isFunctionLike(at) || ts.isJSDocSignature(at)) continue;
     const typed = at.parameters.some(
       (parameter) =>
         ts.isIdentifier(parameter.name) && parameter.name.text === name && parameter.type?.getText() === "ObjectTree",
@@ -104,10 +107,16 @@ function isObjectTree(node: ts.Node, name: string): boolean {
   return false;
 }
 
-/** Every call of a tree member in `file` on a receiver that is not an object tree, as `file: declaration: call`. */
-function untreedReads(file: string): string[] {
+/** Every call of a tree member in `files` on a receiver that is not an object tree, as `file: declaration: call`. */
+async function untreedReads(files: readonly string[]): Promise<string[]> {
+  const sources = await parse(files.map((file) => ({ file })));
+  return files.flatMap((file, index) => fileUntreedReads(file, sources[index]));
+}
+
+/** Every call of a tree member in one parsed file on a receiver that is not an object tree. */
+function fileUntreedReads(file: string, source: ts.SourceFile): string[] {
   const found: string[] = [];
-  visit(parse(file), (node) => {
+  visit(source, (node) => {
     if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
     const { expression: receiver, name } = node.expression;
     if (!TREE_MEMBERS.has(name.text)) return;
@@ -121,12 +130,14 @@ function untreedReads(file: string): string[] {
  * Every call of the function named `name` across Studio's sources, as `file: declaration`. Only a file whose text holds
  * the name can call it, so the rest are never parsed.
  */
-function callersOf(name: string): string[] {
+async function callersOf(name: string): Promise<string[]> {
   const found: string[] = [];
-  for (const file of SOURCE_ROOTS.flatMap(sourceFiles)) {
-    const text = readFileSync(join(ROOT, file), "utf8");
-    if (!text.includes(name)) continue;
-    visit(parse(file, text), (node) => {
+  const naming = SOURCE_ROOTS.flatMap(sourceFiles)
+    .map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") }))
+    .filter(({ text }) => text.includes(name));
+  const sources = await parse(naming);
+  for (const [index, { file }] of naming.entries()) {
+    visit(sources[index], (node) => {
       if (callsFunction(node, name)) found.push(`${file}: ${enclosingDeclaration(node)}`);
     });
   }
@@ -134,14 +145,16 @@ function callersOf(name: string): string[] {
 }
 
 describe("MCP's schema reads", () => {
-  test("no MCP module calls a provider's tree member: the schema reads go through the host core's tree call", () => {
-    expect(sourceFiles(MCP_SOURCES).flatMap(untreedReads)).toEqual([]);
+  test("no MCP module calls a provider's tree member: the schema reads go through the host core's tree call", async () => {
+    expect(await untreedReads(sourceFiles(MCP_SOURCES))).toEqual([]);
   });
 
-  test("objectTreeWithinCall is called only by MCP's target tree, which only inspect_schema calls", () => {
-    expect(callersOf("objectTreeWithinCall")).toEqual([
+  test("objectTreeWithinCall is called only by MCP's target tree, which only inspect_schema calls", async () => {
+    expect(await callersOf("objectTreeWithinCall")).toEqual([
       join(MCP_SOURCES, "tools", "read-query-limits.ts") + ": mcpTargetTree",
     ]);
-    expect(callersOf("mcpTargetTree")).toEqual([`${join(MCP_SOURCES, "tools", "inspect-schema.ts")}: packageTree`]);
+    expect(await callersOf("mcpTargetTree")).toEqual([
+      `${join(MCP_SOURCES, "tools", "inspect-schema.ts")}: packageTree`,
+    ]);
   });
 });

@@ -12,7 +12,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources, type SourceText } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ROUTES = path.join("src", "app", "api", "db", "objects");
@@ -31,9 +32,13 @@ function censusFiles(): string[] {
   ];
 }
 
-/** How many calls of a member named `getCapabilities` `text` holds, comments and strings not read. */
-function capabilityCalls(fileName: string, text: string): number {
-  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+/** How many calls of a member named `getCapabilities` each of `sources` holds, comments and strings not read. */
+async function capabilityCalls(sources: readonly SourceText[]): Promise<number[]> {
+  return (await parseSources(sources)).map(fileCapabilityCalls);
+}
+
+/** How many calls of a member named `getCapabilities` one parsed file holds. */
+function fileCapabilityCalls(source: ts.SourceFile): number {
   let calls = 0;
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
@@ -47,18 +52,21 @@ function capabilityCalls(fileName: string, text: string): number {
             : undefined;
       if (name === "getCapabilities") calls += 1;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return calls;
 }
 
 describe("the object routes' model readers", () => {
-  test("no object route or its helpers reads a provider's capabilities", () => {
+  test("no object route or its helpers reads a provider's capabilities", async () => {
     const files = censusFiles();
+    const counts = await capabilityCalls(
+      files.map((file) => ({ path: file, text: readFileSync(path.join(ROOT, file), "utf8") })),
+    );
     const found = Object.fromEntries(
-      files.flatMap((file) => {
-        const calls = capabilityCalls(file, readFileSync(path.join(ROOT, file), "utf8"));
+      files.flatMap((file, index) => {
+        const calls = counts[index];
         return calls === 0 ? [] : [[file, calls]];
       }),
     );
@@ -76,7 +84,7 @@ describe("the object routes' model readers", () => {
     expect(files.length).toBeGreaterThan(9);
   });
 
-  test("a planted call is found in every spelling, and a comment or a string naming the member is not a call", () => {
+  test("a planted call is found in every spelling, and a comment or a string naming the member is not a call", async () => {
     const planted = [
       "provider.getCapabilities();",
       "tree.provider.getCapabilities().objectKinds;",
@@ -90,7 +98,7 @@ describe("the object routes' model readers", () => {
       "const member = provider.getCapabilities;",
     ];
 
-    expect(planted.map((text) => capabilityCalls("planted.ts", text))).toEqual([1, 1, 1, 1]);
-    expect(named.map((text) => capabilityCalls("named.ts", text))).toEqual([0, 0, 0, 0]);
+    expect(await capabilityCalls(planted.map((text) => ({ path: "planted.ts", text })))).toEqual([1, 1, 1, 1]);
+    expect(await capabilityCalls(named.map((text) => ({ path: "named.ts", text })))).toEqual([0, 0, 0, 0]);
   });
 });

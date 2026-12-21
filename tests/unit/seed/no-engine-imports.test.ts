@@ -15,7 +15,8 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { type SyntaxParser, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SRC = path.join(ROOT, "src");
@@ -34,8 +35,13 @@ interface ImportEdge {
 const relative = (file: string): string => path.relative(ROOT, file).split(path.sep).join("/");
 
 /** Every import edge of `source`, read from its syntax tree. */
-function importEdges(fileName: string, source: string): ImportEdge[] {
-  const tree = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function importEdges(fileName: string, source: string): Promise<ImportEdge[]> {
+  return withSyntaxParser((parser) => importEdgesBy(parser, fileName, source));
+}
+
+/** Every import edge of `source`, read from the syntax tree `parser` gives it, the text parsed as TSX. */
+async function importEdgesBy(parser: SyntaxParser, fileName: string, source: string): Promise<ImportEdge[]> {
+  const tree = await parser.parse(fileName, source, ts.ScriptKind.TSX);
   const edges: ImportEdge[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -48,14 +54,17 @@ function importEdges(fileName: string, source: string): ImportEdge[] {
         ts.isNamedImports(bindings) &&
         bindings.elements.length > 0 &&
         bindings.elements.every((element) => element.isTypeOnly);
-      edges.push({ specifier: node.moduleSpecifier.text, typeOnly: clause?.isTypeOnly === true || everyBindingIsType });
+      edges.push({
+        specifier: node.moduleSpecifier.text,
+        typeOnly: clause?.phaseModifier === ts.SyntaxKind.TypeKeyword || everyBindingIsType,
+      });
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       edges.push({ specifier: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
     } else if (ts.isCallExpression(node)) {
       const [argument] = node.arguments;
       const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
-      if ((isImport || isRequire) && argument !== undefined && ts.isStringLiteralLike(argument)) {
+      if ((isImport || isRequire) && argument !== undefined && ts.isStringLiteralLikeNode(argument)) {
         edges.push({ specifier: argument.text, typeOnly: false });
       }
     } else if (ts.isImportTypeNode(node)) {
@@ -64,7 +73,7 @@ function importEdges(fileName: string, source: string): ImportEdge[] {
         edges.push({ specifier: literal.literal.text, typeOnly: true });
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(tree);
   return edges;
@@ -111,34 +120,37 @@ interface Walk {
   readonly packages: ReadonlySet<string>;
 }
 
-/** The files and packages reached from `seeds` through value edges, transitively. */
-function valueClosure(seeds: readonly string[]): Walk {
-  const files = new Set<string>();
-  const packages = new Set<string>();
-  const queue = [...seeds];
-  while (queue.length > 0) {
-    const file = queue.shift() as string;
-    if (files.has(file)) continue;
-    files.add(file);
-    for (const edge of importEdges(file, fs.readFileSync(file, "utf8"))) {
-      if (edge.typeOnly) continue;
-      const resolved = resolveSource(edge.specifier, file);
-      if (resolved === null) packages.add(edge.specifier);
-      else queue.push(resolved);
+/** The files and packages reached from `seeds` through value edges, transitively, every file parsed by one parser. */
+function valueClosure(seeds: readonly string[]): Promise<Walk> {
+  return withSyntaxParser(async (parser) => {
+    const files = new Set<string>();
+    const packages = new Set<string>();
+    const queue = [...seeds];
+    while (queue.length > 0) {
+      const file = queue.shift() as string;
+      if (files.has(file)) continue;
+      files.add(file);
+      // oxlint-disable-next-line no-await-in-loop -- each file's edges decide what the queue holds next
+      for (const edge of await importEdgesBy(parser, file, fs.readFileSync(file, "utf8"))) {
+        if (edge.typeOnly) continue;
+        const resolved = resolveSource(edge.specifier, file);
+        if (resolved === null) packages.add(edge.specifier);
+        else queue.push(resolved);
+      }
     }
-  }
-  return { files, packages };
+    return { files, packages };
+  });
 }
 
 /** The `@/lib/seed/...` modules instrumentation.ts imports, resolved. */
-function seedModulesOfInstrumentation(): string[] {
-  return importEdges(INSTRUMENTATION, fs.readFileSync(INSTRUMENTATION, "utf8"))
+async function seedModulesOfInstrumentation(): Promise<string[]> {
+  return (await importEdges(INSTRUMENTATION, fs.readFileSync(INSTRUMENTATION, "utf8")))
     .filter(({ specifier, typeOnly }) => !typeOnly && specifier.startsWith("@/lib/seed"))
     .map(({ specifier }) => resolveSource(specifier, INSTRUMENTATION) as string);
 }
 
 describe("the scan reads what it claims to read", () => {
-  test("a planted engine package import is found, in every import form", () => {
+  test("a planted engine package import is found, in every import form", async () => {
     const planted = path.join(SEED_DIR, "planted.ts");
     const source = [
       'import type { Database } from "bun:sqlite";',
@@ -148,7 +160,7 @@ describe("the scan reads what it claims to read", () => {
       '// import "@libredb/libredb" in a comment is not an import',
       'const text = "import(\\"bun:sqlite\\")";',
     ].join("\n");
-    expect(engineImports(planted, importEdges(planted, source))).toEqual([
+    expect(engineImports(planted, await importEdges(planted, source))).toEqual([
       "src/lib/seed/planted.ts imports bun:sqlite",
       "src/lib/seed/planted.ts imports @libredb/libredb",
       "src/lib/seed/planted.ts imports node:sqlite",
@@ -156,7 +168,7 @@ describe("the scan reads what it claims to read", () => {
     ]);
   });
 
-  test("type-only edges are told apart from value edges", () => {
+  test("type-only edges are told apart from value edges", async () => {
     const source = [
       'import type { A } from "./a";',
       'import { type B } from "./b";',
@@ -164,7 +176,7 @@ describe("the scan reads what it claims to read", () => {
       'export type { E } from "./e";',
       'import "./f";',
     ].join("\n");
-    expect(importEdges("x.ts", source)).toEqual([
+    expect(await importEdges("x.ts", source)).toEqual([
       { specifier: "./a", typeOnly: true },
       { specifier: "./b", typeOnly: true },
       { specifier: "./c", typeOnly: false },
@@ -180,21 +192,23 @@ describe("the scan reads what it claims to read", () => {
     expect(scanned).toContain("src/lib/seed/sources/file.ts");
   });
 
-  test("the walk starts from at least one seed module instrumentation.ts imports", () => {
-    expect(seedModulesOfInstrumentation().map(relative)).toEqual(["src/lib/seed/samples.ts"]);
+  test("the walk starts from at least one seed module instrumentation.ts imports", async () => {
+    expect((await seedModulesOfInstrumentation()).map(relative)).toEqual(["src/lib/seed/samples.ts"]);
   });
 });
 
 describe("no engine code at boot", () => {
-  test("nothing under src/lib/seed imports engine code", () => {
-    const found = sourceFilesUnder(SEED_DIR).flatMap((file) =>
-      engineImports(file, importEdges(file, fs.readFileSync(file, "utf8"))),
+  test("nothing under src/lib/seed imports engine code", async () => {
+    const files = sourceFilesUnder(SEED_DIR);
+    const edges = await withSyntaxParser((parser) =>
+      Promise.all(files.map((file) => importEdgesBy(parser, file, fs.readFileSync(file, "utf8")))),
     );
+    const found = files.flatMap((file, index) => engineImports(file, edges[index] as ImportEdge[]));
     expect(found).toEqual([]);
   });
 
-  test("the sample modules instrumentation loads reach no engine code", () => {
-    const { files, packages } = valueClosure(seedModulesOfInstrumentation());
+  test("the sample modules instrumentation loads reach no engine code", async () => {
+    const { files, packages } = await valueClosure(await seedModulesOfInstrumentation());
     expect([...packages].filter(isEnginePackage)).toEqual([]);
     // And nothing that brings in the provider connection-string rows: the role filter is applied at request time.
     expect([...files].map(relative)).not.toContain("src/lib/seed/connection-filter.ts");

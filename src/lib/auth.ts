@@ -147,9 +147,9 @@ export async function readSession(): Promise<SessionReading> {
   const session = await verifyJWT(token);
   if (!session) return { kind: "anonymous" };
   // The token is valid for 24 hours whatever happens to the account, so a stored account is read
-  // again here: disabled, deleted, demoted or password-reset means this session is over. A registry
-  // that cannot be read reports an outage (store_unavailable) rather than refusing a valid session
-  // or clearing its cookie (#1942).
+  // again here: disabled, deleted, given another role, password-reset or with a passkey removed
+  // means this session is over. A registry that cannot be read reports an outage (store_unavailable)
+  // rather than refusing a valid session or clearing its cookie (#1942).
   let allowed: boolean;
   try {
     allowed = await storedAccountAllows(session);
