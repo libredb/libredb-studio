@@ -236,6 +236,10 @@ describe("checkPosture", () => {
     ["a bare www. address with a backslash-escaped dot", "See www\\.example.com"],
     ["a bare URL with a backslash-escaped colon", "See https\\://example.com/x"],
     ["a bare email address with a backslash-escaped at sign", "See user\\@example.com"],
+    ["a bare email address with a backslash-escaped underscore", "Mail a@b\\_c.com"],
+    ["a bare URL with its slashes backslash-escaped", "See https\\:\\/\\/example.com/x"],
+    // The backslash before a letter stays, and GitHub links the www. address after it.
+    ["a bare www. address after a backslash", "See x\\www.example.com"],
   ])("TABLE: %s in a cell is refused", (_, control) => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Implemented", control);
@@ -250,6 +254,12 @@ describe("checkPosture", () => {
     ["a decimal character reference", "See &#119;ww.example.com"],
     ["a hexadecimal character reference", "See &#x77;ww.example.com"],
     ["a named character reference", "See http&colon;//example.com/x"],
+    ["a hexadecimal character reference with an upper-case digit", "See www&#x2E;example.com"],
+    ["a hexadecimal character reference with an upper-case x", "See &#X77;ww.example.com"],
+    ["a decimal character reference with seven digits", "See &#0000119;ww.example.com"],
+    ["a decimal character reference with eight digits", "See &#00000119;ww.example.com"],
+    ["a hexadecimal character reference with eight digits", "See &#x00000077;ww.example.com"],
+    ["a named character reference spelling an at sign", "See user&commat;example.com"],
   ])("TABLE: %s in a cell is refused", (_, control) => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Implemented", control);
@@ -257,6 +267,17 @@ describe("checkPosture", () => {
     expect(run({ posture: page(rows) })).toEqual([
       `${POSTURE}: control 0.1 holds a character reference in its Control cell: the control table writes each character as itself`,
     ]);
+  });
+
+  // GitHub renders each as prose, measured with `gh api markdown -f mode=markdown`.
+  test.each([
+    ["an ampersand with no semicolon after it", "read&write access"],
+    ["a character reference in a code span", "Escapes `&amp;` in output"],
+  ])("TABLE: %s in a cell is not a character reference", (_, control) => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", control);
+
+    expect(run({ posture: page(rows) })).toEqual([]);
   });
 
   test("TABLE: a shortcut reference in a cell is refused through the definition that makes it a link", () => {
@@ -291,6 +312,9 @@ describe("checkPosture", () => {
     ["in an ordered item", ["1. [proxy]: https://example.com/p"]],
     ["in an ordered item with a parenthesis", ["1) [proxy]: https://example.com/p"]],
     ["in an ordered item numbered with two digits", ["10. [proxy]: https://example.com/p"]],
+    ["in an ordered item numbered with three digits", ["100. [proxy]: https://example.com/p"]],
+    ["in a bullet item with two blanks after its marker", ["-  [proxy]: https://example.com/p"]],
+    ["in a bullet item in a bullet item in a bullet item", ["- - - [proxy]: https://example.com/p"]],
     ["in a blockquote", ["> [proxy]: https://example.com/p"]],
     ["in a blockquote with no blank after its marker", [">[proxy]: https://example.com/p"]],
     ["in a blockquote with a tab after its marker", [">\t[proxy]: https://example.com/p"]],
@@ -299,6 +323,7 @@ describe("checkPosture", () => {
     ["in a list item's continuation paragraph", ["- item", "", "    [proxy]: https://example.com/p"]],
     ["in a list item's continuation paragraph indented by a tab", ["- item", "", "\t[proxy]: https://example.com/p"]],
     ["with an escaped bracket in its label", ["[pro\\]xy]: https://example.com/p"]],
+    ["with a backslash before a line separator in its label", ["[pro\\\u2028xy]: https://example.com/p"]],
   ])("TABLE: a link reference definition %s is refused", (_, definition) => {
     const posture = [page(cleanRows()), ...definition, ""].join("\n");
     const line = posture.split("\n").indexOf(definition[definition.length - 1]) + 1;
@@ -311,10 +336,18 @@ describe("checkPosture", () => {
   test("TABLE: a link reference definition after a carriage return is refused, numbered as GitHub reads the lines", () => {
     // GitHub reads a lone carriage return as a line ending, measured with `gh api markdown -f mode=markdown`.
     const posture = [page(cleanRows()), "text\r\r[proxy]: https://example.com/p", ""].join("\n");
-    const line = posture.split(/\r\n?|\n/).indexOf("[proxy]: https://example.com/p") + 1;
 
     expect(run({ posture })).toEqual([
-      `${POSTURE}: line ${line} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+      `${POSTURE}: line 78 defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+    ]);
+  });
+
+  test("TABLE: a link reference definition on a page of CRLF line endings is refused, numbered as GitHub reads the lines", () => {
+    // Measured with `gh api markdown -f mode=markdown` on a page of CRLF line endings.
+    const posture = [page(cleanRows()), "[proxy]: https://example.com/p", ""].join("\n").replace(/\n/g, "\r\n");
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line 76 defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
     ]);
   });
 

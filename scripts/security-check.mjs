@@ -16,8 +16,9 @@
  *   TABLE    the control table is the one whose header is exactly `ID | Control | Status`, no cell of it holds a link of
  *            a form `CELL_LINKS` names, and no line of the page has the shape of a link reference definition
  *            (`LINK_DEFINITION`), at the top level or in a list item or blockquote, which would make a `[text]` in a
- *            cell a link, and a cell holds no character reference (`CHARACTER_REFERENCE`); these refuse some text
- *            GitHub renders as prose, which a code span carries
+ *            cell a link, and a cell holds no character reference (`CHARACTER_REFERENCE`); the forms are the ones
+ *            measured on GitHub, not every way to write a link, and they refuse some text GitHub renders as prose,
+ *            which is written in a code span instead
  *   CLAIM    a status is one of Implemented, Partial and Not implemented, and no test declares a Not implemented row
  *   COVER    the page has a `Retired ids:` line and at least one row, every id is `<group>.<number>` with no leading
  *            zero, and in each group the ids from 1 to the highest are exactly the rows and the retired ids, so a row
@@ -76,12 +77,15 @@ const CONTROL_ID = /^(\d+)\.(\d+)$/;
  *
  * GitHub drops a backslash before an ASCII punctuation character and decodes a character reference before it looks
  * for an address, so `www\.example.com` and `&#119;ww.example.com` are links. The patterns are read with each such
- * backslash removed, and a character reference (`CHARACTER_REFERENCE`) is refused in a cell on its own.
+ * backslash removed, and a character reference (`CHARACTER_REFERENCE`) is refused in a cell on its own: a cell writes
+ * the character itself, since a code span would show the reference's source. A pipe cannot be written in a cell at
+ * all, escaped or in a code span, while `cells` splits a row on every pipe.
  *
- * The patterns are wider than GitHub's rule on purpose, so the check fails closed: they also refuse, for example, a
- * bare address ending in a digit (`provider-sdk@0.7.0`, `admin@10.0.0.5`), `<user@host:22>`, `<user@host_name>` and
- * an autolink of a scheme GitHub does not link (`<host:port>`, `<localhost:8080>`). A code span is the way to put such
- * text in a cell.
+ * These are the forms measured on GitHub with `gh api markdown -f mode=markdown`, not every way GitHub can be made to
+ * link a cell. The patterns are wider than GitHub's rule on purpose, so the check fails closed: they also refuse, for
+ * example, a bare address ending in a digit (`provider-sdk@0.7.0`, `admin@10.0.0.5`), `<user@host:22>`,
+ * `<user@host_name>`, an autolink of a scheme GitHub does not link (`<host:port>`, `<localhost:8080>`) and an escaped
+ * link syntax (`\[text\]\(x\)`). A code span is the way to put such text in a cell.
  */
 const CELL_LINKS = [
   /\]\(/,
@@ -96,33 +100,40 @@ const CELL_LINKS = [
 
 /**
  * A link reference definition, `[label]: destination`, with or without a blank after the colon, at any indentation
- * and behind any run of blockquote and list item markers, with an escaped bracket allowed in its label: GitHub links a
- * `[label]` anywhere on the page to it, a cell of the control table included, wherever the definition stands. A task
- * list item `- [x] done` and an alert `> [!NOTE]` have no colon after the bracket and are not refused, nor is a
- * `[text]: ` in the middle of a line.
+ * and behind any run of blockquote and list item markers, with an escaped character allowed in its label, a bracket
+ * or a line separator included: GitHub links a `[label]` anywhere on the page to it, a cell of the control table
+ * included, wherever the definition stands. A task list item `- [x] done` and an alert `> [!NOTE]` have no colon after
+ * the bracket and are not refused, nor is a `[text]: ` in the middle of a line.
  *
  * A list marker is one only with a blank or a tab after it, so `- **[Deferred]:** text` and `-[label]: url` are not
  * refused; a blockquote marker needs none.
  *
- * It reads one line at a time, so a label broken across two lines is not read. It is wider than GitHub's rule on
- * purpose: the line shape is refused, for example, inside a fenced code block, an HTML comment or a paragraph's
- * continuation, and with no destination. A code span carries such text in prose; in a code block the line is
- * reworded.
+ * The shapes are the ones measured on GitHub with `gh api markdown -f mode=markdown`, not every way to write a
+ * definition: it reads one line at a time, so a label broken across two lines is not read. It is wider than GitHub's
+ * rule on purpose: the line shape is refused, for example, inside a fenced code block, an HTML comment or a
+ * paragraph's continuation, and with no destination. In prose such text is written in a code span; in a code block
+ * the line is reworded.
  */
-const LINK_DEFINITION = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^\]\\])+\]:/;
+const LINK_DEFINITION = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^\]\\])+\]:/s;
 
-/** A decimal, hexadecimal or named character reference, which GitHub decodes before it looks for a link. */
-const CHARACTER_REFERENCE = /&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,31});/i;
+/**
+ * A decimal, hexadecimal or named character reference, which GitHub decodes before it looks for a link. A numeric one
+ * is read with any number of digits: GitHub decodes up to eight, leading zeros included.
+ */
+const CHARACTER_REFERENCE = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31});/i;
 
 /** A table cell's text outside its code spans, where a URL or a character reference is text. */
 function outsideCodeSpans(cell) {
   return cell.replace(/(`+)[\s\S]*?\1/g, "");
 }
 
-/** Whether a table cell holds a link, read with the backslash before each ASCII punctuation character removed. */
-function holdsLink(cell) {
-  const prose = outsideCodeSpans(cell).replace(/\\([!-/:-@[-`{-~])/g, "$1");
-  return CELL_LINKS.some((pattern) => pattern.test(prose));
+/**
+ * Whether a table cell's text outside its code spans (`outsideCodeSpans`) holds a link, read with the backslash before
+ * each ASCII punctuation character removed.
+ */
+function holdsLink(prose) {
+  const unescaped = prose.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  return CELL_LINKS.some((pattern) => pattern.test(unescaped));
 }
 
 export const STATUSES = new Set(["Implemented", "Partial", "Not implemented"]);
@@ -412,12 +423,13 @@ export function checkPosture({ posture, engineLayout }) {
       );
     }
     row.forEach((cell, index) => {
-      if (holdsLink(cell)) {
+      const prose = outsideCodeSpans(cell);
+      if (holdsLink(prose)) {
         violations.push(
           `${POSTURE}: control ${id} holds a link in its ${table.header[index] ?? `column ${index + 1}`} cell: the control table links nothing, and a test declares the control it verifies`,
         );
       }
-      if (CHARACTER_REFERENCE.test(outsideCodeSpans(cell))) {
+      if (CHARACTER_REFERENCE.test(prose)) {
         violations.push(
           `${POSTURE}: control ${id} holds a character reference in its ${table.header[index] ?? `column ${index + 1}`} cell: the control table writes each character as itself`,
         );
