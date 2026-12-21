@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import Database from "better-sqlite3";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -18,6 +18,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../helpers/memory-storage-provider";
 import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../helpers/package-catalog";
 import { sealVersionOne, sealVersionOneSpelled } from "../helpers/storage-envelope-v1";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
 
 /**
  * Property: a credential the server store seals opens only in the place it was sealed for: the row's owner, the
@@ -324,13 +325,19 @@ describe("control 3.1: no seal or open site bypasses the binding", () => {
     return files;
   }
 
-  function parse(file: string): ts.SourceFile {
-    const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-    return ts.createSourceFile(file, readFileSync(join(ROOT, file), "utf8"), ts.ScriptTarget.Latest, false, kind);
+  /** The trees of `files`, in their order, from one parser. */
+  function parse(files: readonly string[]): Promise<ts.SourceFile[]> {
+    return parseSources(
+      files.map((file) => ({
+        path: file,
+        text: readFileSync(join(ROOT, file), "utf8"),
+        kind: file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      })),
+    );
   }
 
-  /** Whether `file` imports src/lib/storage/encryption.ts, statically or through a dynamic import. */
-  function importsEncryption(file: string): boolean {
+  /** Whether `file`, parsed as `source`, imports src/lib/storage/encryption.ts, statically or through a dynamic import. */
+  function importsEncryption(file: string, source: ts.SourceFile): boolean {
     const dir = file.split("/").slice(0, -1).join("/");
     const resolves = (specifier: string): boolean => {
       if (specifier === "@/lib/storage/encryption") return true;
@@ -352,14 +359,16 @@ describe("control 3.1: no seal or open site bypasses the binding", () => {
         const [first] = node.arguments;
         if (first && ts.isStringLiteral(first) && resolves(first.text)) found = true;
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
-    visit(parse(file));
+    visit(source);
     return found;
   }
 
-  test("only the three storage modules that seal or open import the storage key code", () => {
-    expect(sources().filter(importsEncryption).sort()).toEqual([
+  test("only the three storage modules that seal or open import the storage key code", async () => {
+    const files = sources();
+    const trees = await parse(files);
+    expect(files.filter((file, index) => importsEncryption(file, trees[index])).sort()).toEqual([
       "src/lib/storage/connection-secrets.ts",
       "src/lib/storage/encrypting-provider.ts",
       "src/lib/storage/reseal.ts",
@@ -391,7 +400,7 @@ describe("control 3.1: no seal or open site bypasses the binding", () => {
     );
   });
 
-  test("every seal or open it exports takes an EnvelopeBinding", () => {
+  test("every seal or open it exports takes an EnvelopeBinding", async () => {
     const takesBinding: Record<string, boolean> = {};
     const visit = (node: ts.Node): void => {
       if (
@@ -407,9 +416,10 @@ describe("control 3.1: no seal or open site bypasses the binding", () => {
             parameter.type.typeName.text === "EnvelopeBinding",
         );
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
-    visit(parse("src/lib/storage/encryption.ts"));
+    const [encryptionSource] = await parse(["src/lib/storage/encryption.ts"]);
+    visit(encryptionSource);
 
     expect(takesBinding).toEqual({ sealSecret: true, openSecret: true, readStoredSecret: true });
   });

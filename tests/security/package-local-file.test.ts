@@ -28,7 +28,7 @@ import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:te
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import type { ProviderImpl } from "@libredb/provider-sdk/calls";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -49,6 +49,7 @@ import {
   withStateDirectory,
 } from "../helpers/package-catalog";
 import { type ReservedScratch, takeReservedScratch } from "../helpers/reserved-file-paths";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -169,11 +170,13 @@ function sources(directory: string): string[] {
  * The files holding a call of each door, one entry per call: `packageOpenContext(...)`, `openContractSession(...)` and
  * a package's `impl.open(...)`, read from the syntax tree, so a comment or a string naming them is not a call.
  */
-function doorCalls(files: readonly string[]): Record<string, string[]> {
+async function doorCalls(files: readonly string[]): Promise<Record<string, string[]>> {
   const calls: Record<string, string[]> = { packageOpenContext: [], openContractSession: [], "impl.open": [] };
-  for (const file of files) {
-    const text = readFileSync(path.join(REPOSITORY_ROOT, file), "utf8");
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false);
+  const trees = await parseSources(
+    files.map((file) => ({ path: file, text: readFileSync(path.join(REPOSITORY_ROOT, file), "utf8") })),
+  );
+  for (const [index, file] of files.entries()) {
+    const source = trees[index];
     const visit = (node: ts.Node) => {
       if (ts.isCallExpression(node)) {
         const callee = node.expression;
@@ -187,7 +190,7 @@ function doorCalls(files: readonly string[]): Record<string, string[]> {
           calls["impl.open"]?.push(file);
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
   }
@@ -197,8 +200,8 @@ function doorCalls(files: readonly string[]): Record<string, string[]> {
 describe("control 3.45: the local file of a provider package's engine", () => {
   // The census parses every source file under src and vscode-extension/src: about 1.2 s idle, and it timed out at
   // 5,128 ms on CI beside a 4-job shard (run 46575612213), so it states 60 s, about twelve times that.
-  test("only the one open function's package arm builds a package's open context, and only the contract session calls a package's open", () => {
-    expect(doorCalls([...sources("src"), ...sources("vscode-extension/src")])).toEqual({
+  test("only the one open function's package arm builds a package's open context, and only the contract session calls a package's open", async () => {
+    expect(await doorCalls([...sources("src"), ...sources("vscode-extension/src")])).toEqual({
       packageOpenContext: ["src/lib/provider-host/open-engine.ts"],
       openContractSession: ["src/lib/provider-host/open-engine.ts"],
       "impl.open": ["src/lib/provider-host/core/contract-session.ts"],
