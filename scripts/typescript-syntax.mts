@@ -21,8 +21,8 @@
  * what its JSDoc writes is part of the tree: its types, and its `@typedef` and `@import` tags as declarations that
  * `isTypeAliasDeclaration` and `isImportDeclaration` accept. The root of each such part is flagged
  * `NodeFlags.Reparsed` and every node below it `NodeFlags.JSDoc`, so a walk that does not enter a node flagged
- * `Reparsed` reads only code. And the text of a string or template literal lacks a leading U+FEFF, which TypeScript
- * 7.1's client drops as it decodes each string.
+ * `Reparsed` reads only code. And the text of a string or template literal lacks a U+FEFF at its start or right after
+ * a lone surrogate, which TypeScript 7.1's client drops as it decodes the text (microsoft/TypeScript#65458).
  *
  * The syntax errors of a file are the compiler's parse errors for the text read as that file: those of a program that
  * holds the files read together, with no library and no import read, and a file's parse errors do not depend on the
