@@ -13,7 +13,11 @@ import type { QueryResult } from "@/lib/types";
  */
 const texts = new WeakMap<object, string>();
 
-/** A number's source text in `JSON`, which TypeScript's library does not declare yet. */
+/**
+ * A number's source text in `JSON`, typed as the read below uses it: TypeScript's ES2026 library types a reviver's
+ * `source` as optional, though every number this reviver is called with has one, and the VS Code extension type-checks
+ * this module against ES2024, which declares neither that `source` nor `JSON.rawJSON`.
+ */
 const json = JSON as unknown as {
   parse(text: string, reviver: (key: string, value: unknown, context: { readonly source: string }) => unknown): unknown;
   rawJSON(text: string): unknown;

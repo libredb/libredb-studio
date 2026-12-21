@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * The library's declarations, which `build:lib` builds after tsup: tsup writes the JavaScript with its own declaration
- * step off, since that step calls the compiler API from the `typescript` package, which TypeScript 7 does not ship.
+ * step off, since that step calls TypeScript 6's compiler API from `typescript`, which is TypeScript 7 here.
  * This step is rollup with rollup-plugin-dts, the plugin tsup's declaration step bundles, called with the options tsup
  * gave it:
  * - the entries and the externals of tsup.config.ts, and every dependency and peer dependency of package.json

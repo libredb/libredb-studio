@@ -63,7 +63,7 @@ export default defineConfig({
   },
   format: ["esm", "cjs"],
   // The declarations are scripts/build-lib-declarations.ts, which `build:lib` runs after tsup: tsup's own declaration
-  // step reads the compiler API from the `typescript` package, which TypeScript 7 does not ship.
+  // step reads TypeScript 6's compiler API from the `typescript` package, which is TypeScript 7 here.
   dts: false,
   splitting: true,
   sourcemap: true,
