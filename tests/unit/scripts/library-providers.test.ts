@@ -217,7 +217,7 @@ describe("the library's stage step", () => {
     const { answer } = await captured(() => stageLibraryProviders(options(planted, installedTree(first, second))));
     expect(answer.refusals).toEqual([]);
     const text = fs.readFileSync(path.join(planted, STAGING_DIRECTORY, BUNDLED_PACKAGES_MODULE), "utf8");
-    expect(moduleSpecifiers(text, BUNDLED_PACKAGES_MODULE)).toEqual({
+    expect(await moduleSpecifiers(text, BUNDLED_PACKAGES_MODULE)).toEqual({
       specifiers: [
         "./providers/@libredb/provider-imported/1.0.0/dist/index.mjs",
         "./providers/@libredb/provider-imported-plain/1.0.0/dist/index.mjs",
