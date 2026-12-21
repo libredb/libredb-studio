@@ -43,7 +43,7 @@ With Terraform, the `helm` provider's `helm_release` resource installs the chart
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.148 \
+  --version 0.1.149 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -480,6 +480,7 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | `config.oidcPrompt` | Prompt sent on sign-in (`OIDC_PROMPT`): `login`, `omit`, `consent` or `select_account`; empty writes nothing | `""` |
 | `config.oidcAutoRedirect` | `true` writes `OIDC_AUTO_REDIRECT=true`, sending a signed-out visitor of `/login` to the identity provider | `false` |
 | `config.oidcLogoutHint` | `true` writes `OIDC_LOGOUT_HINT=true`, sending `id_token_hint` on logout | `false` |
+| `config.oidcSessionCheckSeconds` | Interval in seconds (`OIDC_SESSION_CHECK_SECONDS`) to re-check OIDC sessions against the provider (`replicaCount=1` only); `null` leaves it off | `null` |
 | `config.sessionTtlSeconds` | Session lifetime in seconds, 300 to 86400 (`AUTH_SESSION_TTL_SECONDS`); unset keeps the app's 86400, or 28800 with `authProvider=openshift` | unset |
 | `governance.enabled` | Run Studio under governance (`GOVERNANCE_SOURCE=postgres`); see [Governance](#governance) | `false` |
 | `governance.postgresSchema` | Schema of the governance source (`GOVERNANCE_POSTGRES_SCHEMA`) | `bridge` |

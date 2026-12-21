@@ -22,6 +22,10 @@ const mockBuildEndSessionUrl = mock(
   // oxlint-disable-next-line no-unused-vars
   (_config: unknown, _params: Record<string, string>) => new URL("https://provider.com/logout"),
 );
+const mockRefreshTokenGrant = mock(async () => ({
+  claims: () => ({ sub: "user-123" }) as Record<string, unknown> | undefined,
+  refresh_token: "rotated-refresh-token" as string | undefined,
+}));
 const mockClaims = mock(() => ({ sub: "user-123", email: "user@test.com" }) as Record<string, unknown> | undefined);
 const mockAuthorizationCodeGrant = mock(async () => ({
   claims: mockClaims,
@@ -38,6 +42,7 @@ mock.module("openid-client", () => ({
   buildAuthorizationUrl: mockBuildAuthorizationUrl,
   buildEndSessionUrl: mockBuildEndSessionUrl,
   authorizationCodeGrant: mockAuthorizationCodeGrant,
+  refreshTokenGrant: mockRefreshTokenGrant,
   ClientSecretPost: mockClientSecretPost,
 }));
 
@@ -57,6 +62,7 @@ const {
   resetDiscoveryCache,
   getPublicOrigin,
   readOidcPublicOrigin,
+  refreshOidcToken,
   resetOidcOriginWarnings,
 } = await import("@/lib/oidc");
 import type { OIDCState } from "@/lib/oidc";
@@ -1285,5 +1291,47 @@ describe("resetDiscoveryCache", () => {
     resetDiscoveryCache();
     await discoverProvider();
     expect(mockDiscoveryFn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("refreshOidcToken", () => {
+  beforeEach(() => {
+    resetDiscoveryCache();
+    mockDiscoveryFn.mockClear();
+    mockRefreshTokenGrant.mockClear();
+    process.env.OIDC_ISSUER = "https://example.auth0.com";
+    process.env.OIDC_CLIENT_ID = "test-client-id";
+    process.env.OIDC_CLIENT_SECRET = "test-client-secret";
+  });
+
+  test("returns valid with rotated refresh token when sub matches", async () => {
+    mockRefreshTokenGrant.mockResolvedValueOnce({
+      claims: () => ({ sub: "user-123" }),
+      refresh_token: "new-rt",
+    });
+    const res = await refreshOidcToken("old-rt", "user-123");
+    expect(res).toEqual({ kind: "valid", refreshToken: "new-rt" });
+  });
+
+  test("returns revoked when returned ID token sub mismatches session subject", async () => {
+    mockRefreshTokenGrant.mockResolvedValueOnce({
+      claims: () => ({ sub: "other-user" }),
+      refresh_token: "new-rt",
+    });
+    const res = await refreshOidcToken("old-rt", "user-123");
+    expect(res).toEqual({ kind: "revoked" });
+  });
+
+  test("returns revoked on invalid_grant error", async () => {
+    mockRefreshTokenGrant.mockRejectedValueOnce(Object.assign(new Error("invalid grant"), { error: "invalid_grant" }));
+    const res = await refreshOidcToken("old-rt", "user-123");
+    expect(res).toEqual({ kind: "revoked" });
+  });
+
+  test("returns provider_unavailable on transient or invalid_client errors", async () => {
+    const err = Object.assign(new Error("invalid client"), { error: "invalid_client" });
+    mockRefreshTokenGrant.mockRejectedValueOnce(err);
+    const res = await refreshOidcToken("old-rt", "user-123");
+    expect(res).toEqual({ kind: "provider_unavailable", error: err });
   });
 });

@@ -579,6 +579,8 @@ describe("config/auth-preflight sign-in mode", () => {
     "OPENSHIFT_PUBLIC_URL",
     "OPENSHIFT_API_CA_FILE",
     "ADMIN_PASSWORD",
+    "OIDC_SESSION_CHECK_SECONDS",
+    "OIDC_SCOPE",
   ] as const;
   const saved: Record<string, string | undefined> = {};
 
@@ -650,6 +652,25 @@ describe("config/auth-preflight sign-in mode", () => {
     expect(banner).toContain("   - ADMIN_PASSWORD ");
     expect(banner).not.toContain("not-a-real-password-admin");
     expect(banner).not.toContain("/nonexistent/");
+  });
+
+  test("invalid OIDC_SESSION_CHECK_SECONDS or offline_access with it stops the boot", () => {
+    const invalid = run({
+      NEXT_PUBLIC_AUTH_PROVIDER: "oidc",
+      OIDC_SESSION_CHECK_SECONDS: "0",
+    });
+    expect(invalid.result).toBe(false);
+    expect(invalid.exitCalls).toEqual([1]);
+    expect(invalid.banner).toContain("OIDC_SESSION_CHECK_SECONDS is invalid");
+
+    const offline = run({
+      NEXT_PUBLIC_AUTH_PROVIDER: "oidc",
+      OIDC_SESSION_CHECK_SECONDS: "60",
+      OIDC_SCOPE: "openid profile offline_access",
+    });
+    expect(offline.result).toBe(false);
+    expect(offline.exitCalls).toEqual([1]);
+    expect(offline.banner).toContain("OIDC_SESSION_CHECK_SECONDS is invalid");
   });
 
   test("local and oidc modes without openshift variables boot as before", () => {

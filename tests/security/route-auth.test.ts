@@ -461,6 +461,10 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "reads ALLOW_CUSTOM_CONNECTIONS from process.env and logs an unrecognised value once; opens nothing",
     "@/lib/config/oidc-logout-hint":
       "reads OIDC_LOGOUT_HINT from process.env and names the logout hint cookie and its path; opens nothing",
+    "@/lib/config/oidc-session-check":
+      "reads OIDC_SESSION_CHECK_SECONDS and OIDC_SCOPE from process.env; opens nothing",
+    "@/lib/oidc-session-store":
+      "process-local bounded map of OIDC refresh-token records keyed by session handle; opens nothing",
     "@/lib/governance/config":
       "reads GOVERNANCE_SOURCE and the other GOVERNANCE_* settings from process.env; opens nothing, the governance source included",
     "@/lib/governance/contract":

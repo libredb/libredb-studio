@@ -16,6 +16,9 @@ import {
 import { AuthConfigError } from "@/lib/auth-errors";
 import { storedAccountAllows } from "@/lib/local-accounts";
 import { authenticateBearer } from "@/lib/oidc-bearer";
+import { readOidcSessionCheckSeconds } from "@/lib/config/oidc-session-check";
+import { refreshOidcToken } from "@/lib/oidc";
+import { checkOidcSession, oidcSessionKey } from "@/lib/oidc-session-store";
 import { openShiftRecordCheck } from "@/lib/openshift-auth/session";
 import { type OWNER_RULE, ownerRuleMissing } from "@/lib/storage/owner-key";
 import { type CookieScope, SESSION_COOKIE, cookieDeletion, cookieScope } from "@/lib/auth-cookies";
@@ -114,7 +117,8 @@ export async function verifyJWT(token: string) {
 export type SessionReading =
   | { readonly kind: "authenticated"; readonly session: UserPayload }
   | { readonly kind: "anonymous" }
-  | { readonly kind: "store_unavailable"; readonly error: unknown };
+  | { readonly kind: "store_unavailable"; readonly error: unknown }
+  | { readonly kind: "provider_unavailable"; readonly error: unknown };
 
 /**
  * The log line of an account check that threw; the session fails closed either way. Under an unknown sign-in mode the
@@ -166,39 +170,74 @@ export async function readSession(): Promise<SessionReading> {
     logAccountCheckFailure(error);
     return { kind: "store_unavailable", error };
   }
-  const served = allowed ? await sessionWithRecord(cookieStore, session) : null;
-  if (served !== null) return { kind: "authenticated", session: served };
+  const resolution = allowed ? await sessionWithRecord(cookieStore, session) : { kind: "refused" as const };
+  if (resolution.kind === "provider_unavailable") {
+    return { kind: "provider_unavailable", error: resolution.error };
+  }
+  if (resolution.kind === "authenticated") return { kind: "authenticated", session: resolution.session };
   // The proxy verifies only the signature, so a refused cookie would keep sending /login back to
   // the editor. Clearing it here, on the route's response, lets the next navigation reach login.
   await logout();
   return { kind: "anonymous" };
 }
 
+type SessionRecordResolution =
+  | { readonly kind: "authenticated"; readonly session: UserPayload }
+  | { readonly kind: "refused" }
+  | { readonly kind: "provider_unavailable"; readonly error: unknown };
+
 /**
- * The session a verified cookie stands for once the server-side record it needs in this mode is checked, or null when
- * it is refused, settling the retry marker.
+ * The session a verified cookie stands for once the server-side record it needs in this mode is checked, or refused
+ * when it is invalid/expired, settling the retry marker.
  */
 async function sessionWithRecord(
   cookieStore: Awaited<ReturnType<typeof cookies>>,
   session: UserPayload & { iat?: number },
-): Promise<UserPayload | null> {
+): Promise<SessionRecordResolution> {
   const marker = cookieStore.get((await retryMarkerCookie()).name)?.value;
-  if (authProvider() === "openshift") return openShiftSessionWithRole(cookieStore, session, marker);
-  // A session openshift sign-in minted reads as signed out in every other mode: no marker, the cookie cleared.
-  if (session.sessionHandle !== undefined) return null;
-  // In oidc mode the identity provider is the only sign-in, so a session without its subject, such as one minted in
-  // local mode before a switch to oidc, reads as signed out. Checked here, on the cookie, and not in
-  // storedAccountAllows(), which also answers for MCP tokens (src/lib/mcp/account-check.ts), and those carry no subject.
-  if (authProvider() === "oidc" && !session.idpSubject) return null;
+  if (authProvider() === "openshift") {
+    const served = await openShiftSessionWithRole(cookieStore, session, marker);
+    return served !== null ? { kind: "authenticated", session: served } : { kind: "refused" };
+  }
+  if (authProvider() === "oidc") {
+    // In oidc mode the identity provider is the only sign-in, so a session without its subject, such as one minted in
+    // local mode before a switch to oidc, reads as signed out.
+    if (!session.idpSubject) return { kind: "refused" };
+    let checkSeconds: number | null;
+    try {
+      checkSeconds = readOidcSessionCheckSeconds();
+    } catch (error) {
+      logger.error("Invalid OIDC_SESSION_CHECK_SECONDS", error, { route: "auth" });
+      return { kind: "refused" };
+    }
+    if (checkSeconds === null) {
+      if (session.sessionHandle !== undefined) return { kind: "refused" };
+    } else {
+      const key = oidcSessionKey(session);
+      if (key === null) return { kind: "refused" };
+      const outcome = await checkOidcSession(key, {
+        intervalMs: checkSeconds * 1000,
+        refresh: refreshOidcToken,
+      });
+      if (outcome.kind === "provider_unavailable") {
+        logger.warn("OIDC session check failed: identity provider unavailable", { route: "auth" });
+        return { kind: "provider_unavailable", error: outcome.error };
+      }
+      if (outcome.kind !== "valid") return { kind: "refused" };
+    }
+  } else if (session.sessionHandle !== undefined) {
+    // A session openshift or oidc-check sign-in minted reads as signed out in every other mode: no marker, cookie cleared.
+    return { kind: "refused" };
+  }
   // Minted before the callback offered this user's earlier storage keys, so it signs in once more, whatever its age.
   // Checked here for the same reason; a bearer session reaches neither check and is filed under its subject as it is.
-  if (ownerRuleMissing(session)) return null;
-  if (!accessReviewEnabled()) return session;
+  if (ownerRuleMissing(session)) return { kind: "refused" };
+  if (!accessReviewEnabled()) return { kind: "authenticated", session };
   // With the Kubernetes access review on, no review runs without the groups record of the session's subject, which
   // only this process's memory holds: a session that lost it signs in again, and one without a subject has none
   // (src/lib/kubernetes-access/session-guard.ts).
   const kept = await settleRecordCheck(cookieStore, groupsRecordCheck(session, marker), GROUPS_RECORD_MISS_MESSAGE);
-  return kept ? session : null;
+  return kept ? { kind: "authenticated", session } : { kind: "refused" };
 }
 
 /**

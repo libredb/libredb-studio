@@ -95,6 +95,10 @@ data:
   {{- if get .Values.config "oidcLogoutHint" }}
   OIDC_LOGOUT_HINT: "true"
   {{- end }}
+  {{- $oidcSessionCheck := get .Values.config "oidcSessionCheckSeconds" }}
+  {{- if and (not (kindIs "invalid" $oidcSessionCheck)) (ne (toString $oidcSessionCheck) "") }}
+  OIDC_SESSION_CHECK_SECONDS: {{ $oidcSessionCheck | toString | quote }}
+  {{- end }}
   {{- end }}
   {{- /* null and "" both mean unset, for the reason authCookieSecure gives above. */}}
   {{- $sessionTtl := get .Values.config "sessionTtlSeconds" }}

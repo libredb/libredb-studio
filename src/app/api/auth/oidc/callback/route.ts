@@ -6,6 +6,9 @@ import { login } from "@/lib/auth";
 import { OIDC_STATE_COOKIE, cookieDeletion } from "@/lib/auth-cookies";
 import { studioCookie } from "@/lib/studio-cookie";
 import { allowedEmailDomains, sessionTtlSeconds } from "@/lib/config/auth-env";
+import { readOidcSessionCheckSeconds } from "@/lib/config/oidc-session-check";
+import { storeOidcSession } from "@/lib/oidc-session-store";
+import { newSessionHandle } from "@/lib/openshift-auth/session";
 import {
   OIDC_LOGOUT_HINT_COOKIE,
   fitsLogoutHintCookie,
@@ -209,6 +212,34 @@ export async function GET(request: Request) {
     // The groups record serves every request of the session minted below, so it is written first.
     if (reviewed) recordGroups(claims.iss, claims.sub, groupsReading.groups);
 
+    // OIDC_SESSION_CHECK_SECONDS: require a refresh token from the provider and store it server-side
+    // under a random handle carried in the signed session cookie.
+    const sessionCheckSeconds = readOidcSessionCheckSeconds();
+    let sessionHandle: string | undefined;
+    if (sessionCheckSeconds !== null) {
+      if (!exchange.refreshToken) {
+        logger.warn("OIDC callback: OIDC_SESSION_CHECK_SECONDS is set, but provider issued no refresh_token", {
+          route: ROUTE,
+        });
+        cookieStore.delete(cookieDeletion(stateScope));
+        auditFailure("oidc_config", ip, String(identity));
+        return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=oidc_config`);
+      }
+      sessionHandle = newSessionHandle();
+      const nowMs = Date.now();
+      storeOidcSession(
+        sessionHandle,
+        {
+          refreshToken: exchange.refreshToken,
+          subject: claims.sub,
+          issuer: claims.iss,
+          expiresAtMs: nowMs + sessionTtlSeconds() * 1000,
+          lastCheckedAtMs: nowMs,
+        },
+        nowMs,
+      );
+    }
+
     // Create local JWT session (same as password login). `username` keeps its display meaning, and the provider's
     // subject and issuer travel as the session's idpSubject and idpIssuer.
     const username = identity || role;
@@ -219,7 +250,7 @@ export async function GET(request: Request) {
       role,
       username,
       undefined,
-      { subject: claims.sub, issuer: claims.iss, ownerRule },
+      { subject: claims.sub, issuer: claims.iss, sessionHandle, ownerRule },
       claimRoles.length > 0 ? claimRoles : undefined,
     );
 

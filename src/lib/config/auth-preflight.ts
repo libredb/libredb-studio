@@ -40,6 +40,7 @@ import { isBootstrapEnabled } from "@/lib/auth-bootstrap";
 import { AUTH_PROVIDER_INVALID_MESSAGE, authProviderSetting, authProviderValue } from "@/lib/config/auth-provider";
 import { openShiftAuthEnvProblems, strayOpenShiftVariables } from "@/lib/openshift-auth/preflight";
 import { readBearerAudience } from "@/lib/oidc-bearer";
+import { readOidcSessionCheckSeconds } from "@/lib/config/oidc-session-check";
 import { isServerStorageEnabled } from "@/lib/storage/factory";
 import { getStorageProviderType } from "@/lib/storage/provider-type";
 import { readSchemaName } from "@/lib/storage/schema-name";
@@ -254,6 +255,26 @@ function verifyAllowedEmailDomainsAtBoot(): boolean {
   }
 }
 
+function verifyOidcSessionCheckAtBoot(): boolean {
+  try {
+    readOidcSessionCheckSeconds();
+    return true;
+  } catch (error) {
+    console.error(
+      [
+        "",
+        "============================================================",
+        " LibreDB Studio cannot start: OIDC_SESSION_CHECK_SECONDS is invalid",
+        ` ${(error as Error).message}`,
+        "============================================================",
+        "",
+      ].join("\n"),
+    );
+    process.exit(1);
+    return false;
+  }
+}
+
 /**
  * Validate the auth environment before the server starts serving.
  *
@@ -264,7 +285,14 @@ function verifyAllowedEmailDomainsAtBoot(): boolean {
  */
 export function verifyAuthEnvAtBoot(): boolean {
   if (!verifyAuthProviderAtBoot() || !verifyOpenShiftAuthAtBoot()) return false;
-  if (!verifySessionTtlAtBoot() || !verifyAllowedEmailDomainsAtBoot() || !verifyBearerAudienceAtBoot()) return false;
+  if (
+    !verifySessionTtlAtBoot() ||
+    !verifyAllowedEmailDomainsAtBoot() ||
+    !verifyBearerAudienceAtBoot() ||
+    !verifyOidcSessionCheckAtBoot()
+  ) {
+    return false;
+  }
 
   const secret = process.env.JWT_SECRET;
 
