@@ -2338,29 +2338,29 @@ describe("the grant reader's inputs", () => {
 
   const readerText = () => readFileSync(path.join(import.meta.dir, "../../..", GRANT_READER), "utf8");
 
-  test("the grant reader's only inputs are the request and the register: it imports no module that exports an engine-keyed record", () => {
-    const inputs = valueInputs(GRANT_READER, readerText());
+  test("the grant reader's only inputs are the request and the register: it imports no module that exports an engine-keyed record", async () => {
+    const inputs = await valueInputs(GRANT_READER, readerText());
 
     expect(unlisted(inputs)).toEqual([]);
     expect(inputs.map(({ input }) => input).sort()).toEqual(Object.keys(GRANT_READER_INPUTS).sort());
   });
 
-  test("the inputs scan finds a value import, a re-export and a dynamic import by name, and passes over a type-only import", () => {
+  test("the inputs scan finds a value import, a re-export and a dynamic import by name, and passes over a type-only import", async () => {
     const planted = (line: string) => valueInputs(GRANT_READER, `${line}\n${readerText()}`);
     const input = "PLANTED_REDACTION from ./planted-claims";
 
-    const imported = planted('import { PLANTED_REDACTION } from "./planted-claims";');
+    const imported = await planted('import { PLANTED_REDACTION } from "./planted-claims";');
     expect(unlisted(imported)).toEqual([input]);
 
-    const reexported = planted('export { PLANTED_REDACTION } from "./planted-claims";');
+    const reexported = await planted('export { PLANTED_REDACTION } from "./planted-claims";');
     expect(unlisted(reexported)).toEqual([input]);
 
-    expect(unlisted(planted('import type { PlantedRedaction } from "./planted-claims";'))).toEqual([]);
-    expect(unlisted(planted('const r = await import("./confirmation-claim-review");'))).toEqual([
+    expect(unlisted(await planted('import type { PlantedRedaction } from "./planted-claims";'))).toEqual([]);
+    expect(unlisted(await planted('const r = await import("./confirmation-claim-review");'))).toEqual([
       'import("./confirmation-claim-review")',
     ]);
     // Vacuity: the real module's parse holds the register's reader.
-    expect(valueInputs(GRANT_READER, readerText()).map(({ input }) => input)).toContain(
+    expect((await valueInputs(GRANT_READER, readerText())).map(({ input }) => input)).toContain(
       "readGrantRegister from @/lib/grant-register",
     );
   });
