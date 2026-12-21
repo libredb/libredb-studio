@@ -8,11 +8,13 @@
  * - a link is an inline link or image `[text](target ...)` or `![alt](target ...)`, an angle-bracket target
  *   `(<target>)`, a reference definition `[label]: target`, or an HTML `href="..."` or `src="..."` attribute;
  *   an image nested in a link's text, as in a linked badge `[![alt](image)](target)`, is read besides the link;
- * - lines inside a fenced code block are not read: the fence opens with three or more backticks or tildes at any
- *   indentation (list items nest fences past three spaces, so indentation cannot mean code) and closes with the same
- *   character, at least as long, with nothing after it; a backtick opener whose info string holds a backtick is not a
- *   fence (CommonMark); an unclosed fence is refused by file and line, since it would hide every link after it;
- * - an inline code span is blanked before its line is read; indented code blocks and HTML comments are read;
+ * - which lines are prose is read by `markdownBlocks` of `tests/helpers/markdown-anchors.ts`, from comrak's parse of
+ *   the whole document, as GitHub renders it: the lines of front matter, of a fenced or indented code block and of an
+ *   HTML block GitHub prints as text or drops (`<pre>`, `<script>`, `<style>`, `<textarea>`, a comment) are not read;
+ *   in any other HTML block only the `href` and `src` attributes are read, as GitHub renders no Markdown link there;
+ *   an unclosed front matter or code fence is refused by file (and the line the fence opened on), since it would hide
+ *   every link after it;
+ * - an inline code span is blanked before its line is read;
  * - a link split over two lines, or a code span that spans lines, is read per line: this is a line reader, not a
  *   CommonMark parser;
  * - a target with a URI scheme (`https:`, `mailto:`), a protocol-relative `//` target and an anchor alone are not
@@ -33,23 +35,31 @@
  * A link's `#anchor` names an anchor of its document, as `tests/helpers/markdown-anchors.ts` computes GitHub's: an
  * anchor alone against its own file, a relative target or a link to this repository's main branch against the
  * tracked Markdown file it names. The anchor is percent-decoded and compared as written, so a wrong-case anchor
- * fails. An empty anchor, an anchor into a file that is not Markdown (a `#L10` line anchor) and an anchor of a
- * target that names no tracked file (the dead link tests above refuse that one) are not checked.
+ * fails, and so does one that does not decode, which names no anchor. An empty anchor, an anchor into a file that is
+ * not Markdown (a `#L10` line anchor) and an anchor of a target that names no tracked file (the dead link tests above
+ * refuse that one) are not checked.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { markdownAnchors } from "../helpers/markdown-anchors";
+import { decodedAnchor } from "../helpers/document-citation";
+import { markdownAnchors, markdownBlocks } from "../helpers/markdown-anchors";
+import { platformTimeoutMs } from "../helpers/platform-timeout";
 import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
+
+// The bound of the two whole-tree link tests, which parse every tracked Markdown file with comrak: as one of four
+// copies of this file on one core with coverage, three times, the relative link test took 1.23 s to 1.27 s and the
+// main-branch link test 0.97 s to 1.01 s. 40 s is the bound the other scans that pass platformTimeoutMs set: it leaves
+// CI's slower runners a wide margin, and doubled on Windows stays above the 60 s the runner gives every test there.
+const WHOLE_TREE_BOUND = platformTimeoutMs(40_000);
 
 interface Link {
   readonly line: number;
   readonly target: string;
 }
 
-const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const CODE_SPAN = /(`+)(?:.*?[^`])?\1(?!`)/g;
 const INLINE = /!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const NESTED_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)/g;
@@ -60,37 +70,24 @@ const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 /** Every link target `text` holds outside code, by line, under the reading rules of the module docblock. */
 function readLinks(file: string, text: string): Link[] {
   const links: Link[] = [];
-  let fence: { readonly marker: string; readonly line: number } | null = null;
+  const kinds = markdownBlocks(file, text).lines;
   const lines = text.split(/\r?\n/);
   for (let index = 0; index < lines.length; index++) {
     const line = index + 1;
     const content = lines[index];
-    const opener = FENCE.exec(content);
-    if (fence !== null) {
-      const closes =
-        opener !== null &&
-        opener[1][0] === fence.marker[0] &&
-        opener[1].length >= fence.marker.length &&
-        opener[2].trim() === "";
-      if (closes) fence = null;
-      continue;
-    }
-    if (opener !== null && !(opener[1].startsWith("`") && opener[2].includes("`"))) {
-      fence = { marker: opener[1], line };
-      continue;
-    }
+    if (kinds[index] === "none") continue;
     const scanned = content.replace(CODE_SPAN, (span) => " ".repeat(span.length));
     const push = (raw: string) =>
       links.push({ line, target: raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw });
-    for (const match of scanned.matchAll(INLINE)) {
-      push(match[2]);
-      for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
+    if (kinds[index] === "prose") {
+      for (const match of scanned.matchAll(INLINE)) {
+        push(match[2]);
+        for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
+      }
+      for (const match of scanned.matchAll(REFERENCE)) push(match[1]);
     }
-    for (const pattern of [REFERENCE, HTML]) {
-      for (const match of scanned.matchAll(pattern)) push(match[1]);
-    }
+    for (const match of scanned.matchAll(HTML)) push(match[1]);
   }
-  if (fence !== null) throw new Error(`${file}: the code fence opened on line ${fence.line} is never closed`);
   return links;
 }
 
@@ -161,28 +158,19 @@ function deadMainBranchLinks(
   );
 }
 
-/** The `#anchor` part of a link target, percent-decoded; null when the target holds no anchor or an empty one. */
-function decodedAnchor(file: string, link: Link): string | null {
-  const at = link.target.indexOf("#");
-  if (at === -1 || at === link.target.length - 1) return null;
-  try {
-    return decodeURIComponent(link.target.slice(at + 1));
-  } catch {
-    throw new Error(`${file}: line ${link.line} ${link.target} holds a malformed percent escape`);
-  }
-}
-
 /**
- * The tracked Markdown document a link's anchor points into, and the anchor; null for a link without an anchor, into
- * a file that is not Markdown, or whose target names no tracked file.
+ * The tracked Markdown document a link's anchor points into, and the anchor percent-decoded (null when it does not
+ * decode, so it names no anchor of the document); null for a link without an anchor or with an empty one, into a file
+ * that is not Markdown, or whose target names no tracked file.
  */
 function linkAnchor(
   file: string,
   link: Link,
   tracked: readonly string[],
-): { readonly document: string; readonly anchor: string } | null {
-  const anchor = decodedAnchor(file, link);
-  if (anchor === null) return null;
+): { readonly document: string; readonly anchor: string | null } | null {
+  const at = link.target.indexOf("#");
+  if (at === -1 || at === link.target.length - 1) return null;
+  const anchor = decodedAnchor(link.target.slice(at + 1));
   if (link.target.startsWith("#")) return { document: file, anchor };
   const main = mainBranchPath(file, link);
   if (main === "")
@@ -211,7 +199,7 @@ function missingAnchors(
   return files.flatMap((file) =>
     readLinks(file, read(file)).flatMap((link) => {
       const target = linkAnchor(file, link, tracked);
-      return target === null || anchorsOf(target.document).has(target.anchor)
+      return target === null || (target.anchor !== null && anchorsOf(target.document).has(target.anchor))
         ? []
         : [`${file}: line ${link.line} ${link.target}`];
     }),
@@ -230,26 +218,34 @@ function deadLinks(files: readonly string[], tracked: readonly string[], read: (
 }
 
 describe("relative links in the tracked Markdown", () => {
-  test("every relative link in the tracked Markdown resolves to a tracked file", () => {
-    const tracked = trackedFiles(ROOT);
-    const markdown = tracked.filter((file) => file.endsWith(".md"));
-    const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
-    expect(readLinks("AGENTS.md", read("AGENTS.md")).map((link) => link.target)).toContain("docs/DISTRIBUTION.md");
+  test(
+    "every relative link in the tracked Markdown resolves to a tracked file",
+    () => {
+      const tracked = trackedFiles(ROOT);
+      const markdown = tracked.filter((file) => file.endsWith(".md"));
+      const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+      expect(readLinks("AGENTS.md", read("AGENTS.md")).map((link) => link.target)).toContain("docs/DISTRIBUTION.md");
 
-    expect(deadLinks(markdown, tracked, read), "dead relative links: fix or remove each link").toEqual([]);
-  });
+      expect(deadLinks(markdown, tracked, read), "dead relative links: fix or remove each link").toEqual([]);
+    },
+    WHOLE_TREE_BOUND,
+  );
 });
 
 describe("absolute links in the tracked Markdown", () => {
-  test("every link to this repository's main branch in the tracked Markdown names a tracked file", () => {
-    const tracked = trackedFiles(ROOT);
-    const markdown = tracked.filter((file) => file.endsWith(".md"));
-    const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
-    expect(
-      deadMainBranchLinks(markdown, tracked, read),
-      "links to this repository's main branch that name no tracked file: fix or remove each link",
-    ).toEqual([]);
-  });
+  test(
+    "every link to this repository's main branch in the tracked Markdown names a tracked file",
+    () => {
+      const tracked = trackedFiles(ROOT);
+      const markdown = tracked.filter((file) => file.endsWith(".md"));
+      const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+      expect(
+        deadMainBranchLinks(markdown, tracked, read),
+        "links to this repository's main branch that name no tracked file: fix or remove each link",
+      ).toEqual([]);
+    },
+    WHOLE_TREE_BOUND,
+  );
 });
 
 describe("anchors in the tracked Markdown", () => {
@@ -308,8 +304,29 @@ describe("the link reader finds each link form and nothing else", () => {
     ["inside a tilde fence", "~~~\n[x](gone.md)\n~~~"],
     ["inside a fence indented in a list item", "1. item\n\n        ```ts\n        [x](gone.md)\n        ```"],
     ["inside an inline code span", "write `[x](gone.md)` for a link"],
+    ["inside front matter", '---\nsee: "[a](gone-front.md)"\n---'],
+    ["inside a <pre> block", "<pre>\n[x](gone-pre.md)\n</pre>"],
+    ["inside a <script> block", "<script>\nconst a = \"<a href='gone.md'>\";\n</script>"],
+    ["inside an HTML comment", "<!--\n[x](gone.md) <a href='gone.md'>\n-->"],
+    ["inside an indented code block", "text\n\n    [x](gone.md)"],
   ])("finds no link %s", (_name, text) => {
     expect(readLinks("x.md", text)).toEqual([]);
+  });
+
+  test("reads the line after front matter and after a <pre> block", () => {
+    expect(readLinks("x.md", '---\nsee: "[a](gone-front.md)"\n---\n[x](after.md)')).toEqual([
+      { line: 4, target: "after.md" },
+    ]);
+    expect(readLinks("x.md", "<pre>\n[x](gone-pre.md)\n</pre>\n\n[x](after.md)")).toEqual([
+      { line: 5, target: "after.md" },
+    ]);
+  });
+
+  test("reads only the href and src attributes of any other HTML block, as GitHub renders no Markdown link in one", () => {
+    expect(readLinks("x.md", '<p align="center">\n  <a href="a.md">[x](gone.md)</a> <img src="b.png">\n</p>')).toEqual([
+      { line: 2, target: "a.md" },
+      { line: 2, target: "b.png" },
+    ]);
   });
 
   test("finds an image nested in a link's text as well as the link", () => {
@@ -326,6 +343,12 @@ describe("the link reader finds each link form and nothing else", () => {
 
   test("reads a CRLF text as it reads an LF one", () => {
     expect(readLinks("x.md", "a\r\n[x](b.md)\r\n")).toEqual([{ line: 2, target: "b.md" }]);
+  });
+
+  test("an unclosed front matter is refused by file", () => {
+    expect(() => readLinks("docs/x.md", "---\ntitle: x\n[x](a.md)\n")).toThrow(
+      "docs/x.md: the front matter opened on line 1 is never closed",
+    );
   });
 
   test("an unclosed code fence is refused by file and the line it opened on", () => {
@@ -420,20 +443,23 @@ describe("a link's anchor", () => {
     expect(at("https://example.com/a.md#part")).toBeNull();
   });
 
-  test("a malformed percent escape in an anchor is refused by file and line", () => {
-    expect(() => linkAnchor("docs/a.md", { line: 3, target: "#a%zz" }, ["docs/a.md"])).toThrow(
-      "docs/a.md: line 3 #a%zz holds a malformed percent escape",
-    );
+  test("an anchor that does not decode names no anchor of its document", () => {
+    expect(linkAnchor("docs/a.md", { line: 3, target: "#a%zz" }, ["docs/a.md"])).toEqual({
+      document: "docs/a.md",
+      anchor: null,
+    });
   });
 
   test("names each link to an anchor its document does not have by file, line and target", () => {
     const texts: Record<string, string> = {
-      "docs/a.md": "# Intro\n\n[ok](#intro)\n[gone](#outro)\n[ok](b.md#setup--run)\n[gone](b.md#Setup--run)",
+      "docs/a.md":
+        "# Intro\n\n[ok](#intro)\n[gone](#outro)\n[ok](b.md#setup--run)\n[gone](b.md#Setup--run)\n[bad](#intro%zz)",
       "docs/b.md": `## Setup & run\n[ok](${base}/blob/main/docs/a.md#intro)\n[gone](${base}/blob/main/docs/a.md#intro-1)`,
     };
     expect(missingAnchors(["docs/a.md", "docs/b.md"], ["docs/a.md", "docs/b.md"], (file) => texts[file])).toEqual([
       "docs/a.md: line 4 #outro",
       "docs/a.md: line 6 b.md#Setup--run",
+      "docs/a.md: line 7 #intro%zz",
       `docs/b.md: line 3 ${base}/blob/main/docs/a.md#intro-1`,
     ]);
   });

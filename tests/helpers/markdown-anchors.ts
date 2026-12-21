@@ -73,7 +73,7 @@
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { initSync, markdownToHtml } from "comrak-wasm";
+import { initSync, markdownToCommonmarkXml, markdownToHtml } from "comrak-wasm";
 import { Parser } from "htmlparser2";
 
 initSync({ module: readFileSync(fileURLToPath(import.meta.resolve("comrak-wasm/comrak_wasm_bg.wasm"))) });
@@ -83,6 +83,8 @@ const OPTIONS = {
   extension: { table: true, strikethrough: true, autolink: true, tasklist: true, footnotes: true },
   render: { unsafe: true },
 };
+/** `OPTIONS` with the source position of each node, which the block reader reads. */
+const BLOCK_OPTIONS = { ...OPTIONS, render: { ...OPTIONS.render, sourcepos: true } };
 /** The tags whose `id` and `name` GitHub keeps (measured 2026-12-20); it strips any other tag with its attributes. */
 const ANCHOR_TAGS = new Set(
   (
@@ -102,13 +104,19 @@ const FILTERED_TAG =
 /** An `&` that opens no decimal or hexadecimal reference and no named entity ending in `;`. */
 const BARE_AMPERSAND = /&(?!#[0-9]|#[xX][0-9a-fA-F]|[A-Za-z][A-Za-z0-9]*;)/g;
 
+/** The number of lines the YAML front matter of `lines` takes, its two `---` lines included; 0 when it has none. */
+function frontMatterLength(file: string, lines: readonly string[]): number {
+  if (lines[0] !== "---") return 0;
+  const close = lines.findIndex((line, index) => index > 0 && FRONT_MATTER_END.test(line));
+  if (close === -1) throw new Error(`${file}: the front matter opened on line 1 is never closed`);
+  return close + 1;
+}
+
 /** `source` with the lines of its YAML front matter made blank. */
 function withoutFrontMatter(file: string, source: string): string {
   const lines = source.split(/\r?\n/);
-  if (lines[0] !== "---") return source;
-  const close = lines.findIndex((line, index) => index > 0 && FRONT_MATTER_END.test(line));
-  if (close === -1) throw new Error(`${file}: the front matter opened on line 1 is never closed`);
-  return "\n".repeat(close + 1) + lines.slice(close + 1).join("\n");
+  const length = frontMatterLength(file, lines);
+  return length === 0 ? source : "\n".repeat(length) + lines.slice(length).join("\n");
 }
 
 interface Heading {
@@ -218,4 +226,100 @@ export function explicitAnchors(file: string, source: string): string[] {
 export function markdownAnchors(file: string, source: string): ReadonlySet<string> {
   const { texts, explicit } = read(file, source);
   return new Set([...numbered(texts), ...explicit]);
+}
+
+/** How a line of a Markdown document is read for links: as prose, as raw HTML, or not at all. */
+type LineKind = "prose" | "html" | "none";
+
+/** The written heading text after an ATX heading's opening marks: its closing run of marks, after a space, left out. */
+const ATX_HEADING = /^#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
+/** An HTML block whose content GitHub renders as text or code: CommonMark's first kind of HTML block, and a comment. */
+const NOT_PROSE_HTML = /^[ \t]*<(?:(?:pre|script|style|textarea)(?=[ \t>]|$)|!--)/i;
+const SOURCEPOS = /^(\d+):(\d+)-(\d+):\d+$/;
+
+/** Where a block starts and ends in its source: one-based lines and the one-based byte column it starts at. */
+interface Span {
+  readonly start: number;
+  readonly column: number;
+  readonly end: number;
+}
+
+function span(sourcepos: string | undefined): Span {
+  const match = SOURCEPOS.exec(sourcepos ?? "");
+  if (match === null) throw new Error(`comrak gave a block no source position <line>:<column>-<line>:<column>`);
+  const [, start, column, end] = match.map(Number);
+  return { start, column, end };
+}
+
+/** `line` from its one-based byte `column` on, as comrak counts columns. */
+function fromColumn(line: string, column: number): string {
+  return Buffer.from(line, "utf8")
+    .subarray(column - 1)
+    .toString("utf8");
+}
+
+/**
+ * The block structure of `source` that a line reader needs, read from one render to comrak's CommonMark XML with the
+ * source position of each block, the front matter taken as `headingTexts` takes it:
+ * - `headings`, each Markdown heading (ATX or setext, in a block quote or a list item too, not an HTML `<h1>` to
+ *   `<h6>`) as written: an ATX heading's line after its `#` marks and before a closing run of marks that follows a
+ *   space, a setext heading's lines without the underline, each trimmed and joined by a newline; code spans, emphasis
+ *   and escapes stay as written, so a title cited with its backticks matches;
+ * - `lines`, how each line, indexed from 0, is read for links: `none` for front matter, a fenced or
+ *   indented code block, and an HTML block GitHub prints as text or drops (`<pre>`, `<script>`, `<style>`,
+ *   `<textarea>`, a comment), `html` for any other HTML block, whose Markdown GitHub does not render, and `prose` for
+ *   the rest.
+ *
+ * A fenced code block that is never closed is refused by file and the line it opened on, since it would hide every
+ * line after it; GitHub ends it with its container.
+ */
+export function markdownBlocks(
+  file: string,
+  source: string,
+): { readonly headings: readonly string[]; readonly lines: readonly LineKind[] } {
+  const lines = source.split(/\r?\n/);
+  const kinds: LineKind[] = lines.map(() => "prose");
+  const mark = (from: number, to: number, kind: LineKind): void => {
+    kinds.fill(kind, from - 1, to);
+  };
+  mark(1, frontMatterLength(file, lines), "none");
+  const headings: string[] = [];
+  let block: { readonly name: string; readonly span: Span; text: string } | null = null;
+  const parser = new Parser(
+    {
+      onopentag(name, attributes) {
+        if (name === "heading" || name === "code_block" || name === "html_block")
+          block = { name, span: span(attributes.sourcepos), text: "" };
+      },
+      ontext(text) {
+        if (block !== null) block.text += text;
+      },
+      onclosetag(name) {
+        if (block === null || name !== block.name) return;
+        const { start, column, end } = block.span;
+        if (name === "heading") {
+          const atx = ATX_HEADING.exec(fromColumn(lines[start - 1], column));
+          headings.push(
+            atx === null
+              ? lines
+                  .slice(start - 1, end - 1)
+                  .map((line, index) => (index === 0 ? fromColumn(line, column) : line).trim())
+                  .join("\n")
+              : (atx[1] ?? ""),
+          );
+        } else if (name === "html_block") mark(start, end, NOT_PROSE_HTML.test(block.text) ? "none" : "html");
+        else {
+          // A code block spans its content lines, a fenced one its opening fence too and its closing fence when it
+          // has one, so a block one line longer than its content is a fence never closed.
+          if (end - start + 1 - (block.text.match(/\n/g)?.length ?? 0) === 1)
+            throw new Error(`${file}: the code fence opened on line ${start} is never closed`);
+          mark(start, end, "none");
+        }
+        block = null;
+      },
+    },
+    { xmlMode: true },
+  );
+  parser.end(markdownToCommonmarkXml(withoutFrontMatter(file, source), BLOCK_OPTIONS));
+  return { headings, lines: kinds };
 }
