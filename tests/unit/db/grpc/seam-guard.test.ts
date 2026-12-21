@@ -33,7 +33,7 @@ import * as ts from "typescript/ast";
 import { GRPC_SEAM_HOLDINGS, type GrpcSeamHolding, heldByARow } from "../../../helpers/grpc-seam-holdings";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
 import { type TypeScriptProject, withTypeScriptProject } from "../../../helpers/typescript-project";
-import { withSyntaxParser } from "../../../../scripts/typescript-syntax.mjs";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 /** The specifier of the SDK's grpc entry, which no file under src/ imports. */
@@ -61,12 +61,6 @@ interface Repository {
   readonly files: readonly RepositoryFile[];
 }
 
-/**
- * How many files are parsed at once: the replies to a parse of every file of the repository at once took 3.5 GB, more
- * than twice what the whole run took before.
- */
-const PARSE_BATCH = 200;
-
 /** Every file git lists in the repository at `root`: tracked, or untracked and not ignored. */
 async function readRepository(root: string, env?: NodeJS.ProcessEnv): Promise<Repository> {
   const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
@@ -78,15 +72,7 @@ async function readRepository(root: string, env?: NodeJS.ProcessEnv): Promise<Re
   const sources = paths
     .filter((path) => SOURCE_FILE.test(path))
     .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
-  const trees = await withSyntaxParser(async (parser) => {
-    const parsed: ts.SourceFile[] = [];
-    for (let start = 0; start < sources.length; start += PARSE_BATCH) {
-      const batch = sources.slice(start, start + PARSE_BATCH);
-      // oxlint-disable-next-line no-await-in-loop -- one batch at a time bounds the memory the replies take.
-      parsed.push(...(await Promise.all(batch.map(({ path, text }) => parser.parse(path, text)))));
-    }
-    return parsed;
-  });
+  const trees = await parseSources(sources);
   const files = sources.map(({ path, text }, index) => ({ path, text, sf: trees[index] }));
   return { paths, files };
 }
