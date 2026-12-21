@@ -83,8 +83,9 @@
  * A driver some core module still imports, which Next.js then traces into the payload, is excepted by
  * `CORE_IMPORTED_DRIVERS`, a closed list naming the importer: a declared driver listed there is not compared. Every
  * run checks every entry: its importer must be a repository path under one of the isolation ratchet's core roots
- * (src, bin, scripts, vscode-extension/src), exist, and import a module of the driver, read by the TypeScript
- * compiler's public `preProcessFile` (static and dynamic imports, `require` and re-exports alike); a stale entry is
+ * (src, bin, scripts, vscode-extension/src), exist, and import a module of the driver, read from its syntax tree by
+ * `importedModuleNames` of scripts/typescript-syntax.mts (static and dynamic imports, `require` and re-exports alike,
+ * every importer parsed in one batch); a stale entry is
  * refused naming it, and so is an entry whose driver no checked package declares, since it would except nothing. The
  * list is empty while no core module imports a provider package's driver. The core import refusal of
  * tests/unit/package-imports.test.ts reads the same list, `DRIVER_FIELDS` and `exceptionProblem`, so a core import of a
@@ -118,10 +119,10 @@ import {
 import path from "node:path";
 import grantRegisterSchema from "@/lib/grant-register/register.schema.json";
 import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
-import ts from "@typescript/typescript6";
 import { MANIFEST_FILE_NAME } from "../src/lib/provider-host/provider-artifact";
 import { packageNameOf } from "./check-lib-load.mjs";
 import { BUNDLED_LOCKFILE, bundledSet } from "./bundled-set.mjs";
+import { importedModuleNames, parseSources } from "./typescript-syntax.mjs";
 
 const USAGE =
   "Usage: bun scripts/check-build-output.ts --standalone <absolute directory> [<absolute package directory> ...]";
@@ -511,7 +512,31 @@ const exceptionRefusal = (entry: CoreImportedDriver, why: string): string =>
   `${PREFIX}: the exception for ${entry.driver} imported by ${entry.importer}: ${why}`;
 
 /** The problem with an exception, or null when its importer is a core module that imports a module of its driver. */
-export function exceptionProblem(entry: CoreImportedDriver, repositoryRoot: string): string | null {
+export async function exceptionProblem(entry: CoreImportedDriver, repositoryRoot: string): Promise<string | null> {
+  return (await exceptionProblems([entry], repositoryRoot))[0] as string | null;
+}
+
+/** The problem with each of `entries`, in their order, as `exceptionProblem` reads it, every importer parsed at once. */
+async function exceptionProblems(
+  entries: readonly CoreImportedDriver[],
+  repositoryRoot: string,
+): Promise<(string | null)[]> {
+  const importers = entries.map((entry) => exceptionImporter(entry, repositoryRoot));
+  const read = importers.filter((importer) => typeof importer !== "string");
+  const trees = await parseSources(read);
+  return importers.map((importer, at) => {
+    if (typeof importer === "string") return importer;
+    const entry = entries[at] as CoreImportedDriver;
+    const specifiers = importedModuleNames(trees[read.indexOf(importer)] as (typeof trees)[number]);
+    const imports = specifiers.some(
+      (specifier) => !specifier.startsWith(".") && packageNameOf(specifier) === entry.driver,
+    );
+    return imports ? null : exceptionRefusal(entry, `the importer imports no module of ${entry.driver}`);
+  });
+}
+
+/** The importer of exception `entry` with its text, or the refusal of an importer that is no core module. */
+function exceptionImporter(entry: CoreImportedDriver, repositoryRoot: string): string | { path: string; text: string } {
   const refuse = (why: string) => exceptionRefusal(entry, why);
   const normal = path.posix.normalize(entry.importer);
   if (normal !== entry.importer || !CORE_ROOTS.some((root) => under(normal, root))) {
@@ -525,12 +550,7 @@ export function exceptionProblem(entry: CoreImportedDriver, repositoryRoot: stri
   // The importer's type comes from its parent's listing and its bytes through one descriptor (CodeQL
   // js/file-system-race): no path is checked and then read.
   if (!listedAsFile(file)) return refuse("the importer does not exist");
-  const text = readRegularFile(file).toString("utf8");
-  const specifiers = ts.preProcessFile(text, true, true).importedFiles.map((ref) => ref.fileName);
-  const imports = specifiers.some(
-    (specifier) => !specifier.startsWith(".") && packageNameOf(specifier) === entry.driver,
-  );
-  return imports ? null : refuse(`the importer imports no module of ${entry.driver}`);
+  return { path: normal, text: readRegularFile(file).toString("utf8") };
 }
 
 /** The directory of package `name` as Node.js finds it from `from`, its real path; null when none holds it. */
@@ -788,7 +808,7 @@ function missingDirectory(standalone: string, directory: string): string | null 
 }
 
 /** Checks the standalone `options` names against its packages; see the module's docblock. */
-export function checkBuildOutput(options: CheckOptions): CheckResult {
+export async function checkBuildOutput(options: CheckOptions): Promise<CheckResult> {
   const { repositoryRoot, standalone } = options;
   const refusals: string[] = [];
   for (const directory of [".next", "node_modules"]) {
@@ -800,8 +820,7 @@ export function checkBuildOutput(options: CheckOptions): CheckResult {
     const missing = missingDirectory(standalone, ".next/static");
     if (missing !== null) refusals.push(missing);
   }
-  for (const entry of options.exceptions) {
-    const problem = exceptionProblem(entry, repositoryRoot);
+  for (const problem of await exceptionProblems(options.exceptions, repositoryRoot)) {
     if (problem !== null) refusals.push(problem);
   }
 
@@ -904,14 +923,14 @@ function commandLine(argv: readonly string[]): { standalone: string; packageDire
   return { standalone, packageDirectories };
 }
 
-export function main(argv: readonly string[]): number {
+export async function main(argv: readonly string[]): Promise<number> {
   const line = commandLine(argv);
   if (line === null) {
     console.error(USAGE);
     return 2;
   }
   const repositoryRoot = realpathSync.native(path.resolve(import.meta.dir, ".."));
-  const { problems, lines } = checkBuildOutput({
+  const { problems, lines } = await checkBuildOutput({
     repositoryRoot,
     standalone: line.standalone,
     packageDirectories: line.packageDirectories,
@@ -923,4 +942,4 @@ export function main(argv: readonly string[]): number {
   return problems.length > 0 ? 1 : 0;
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)));
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));
