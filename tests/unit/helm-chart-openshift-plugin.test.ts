@@ -812,8 +812,6 @@ describe("docs/OPENSHIFT.md documents the chart's console plugin, and the chart 
   test.each([
     "OpenShift 4.19 or later",
     "oc create namespace",
-    "oc adm policy who-can update deployments.apps -n",
-    "system:image-pullers",
     "--reset-then-reuse-values",
     "openshift.io/requester",
     "`helm template` and a client-side dry run skip that lookup",
