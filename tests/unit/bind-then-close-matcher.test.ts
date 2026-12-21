@@ -128,6 +128,17 @@ describe("a port read after the listener closed", () => {
     expect(await found(text)).toEqual(["a refused dial | server | read after close"]);
   });
 
+  test("a port a listen helper returned, bound past a hole in an array pattern", async () => {
+    const text = `
+      test("a refused dial", async () => {
+        const server = createServer();
+        const [, port] = await listenOn(server);
+        await new Promise((resolve) => server.close(resolve));
+        await dial(port);
+      });`;
+    expect(await found(text)).toEqual(["a refused dial | server | read after close"]);
+  });
+
   test("a use inside a callback nested after the close", async () => {
     const text = `
       test("a refused dial", async () => {
