@@ -15,6 +15,8 @@
  * so a child that hangs is killed and one that grows dies at the heap limit; either fails its case with its exit and the
  * first line of its standard error, within seconds. The spawn's timeout is the case's own budget plus one start allowance
  * shared by every case, so a file states only what its case needs and never guesses what node's start costs.
+ * A test that calls `run` passes `test()` a bound above the start allowance plus its case budget, since bun's per-test
+ * default is 5 s on Linux: without it a hang fails on bun's timeout with no child exit named.
  *
  * The case function runs from its text, so it names nothing outside itself and reaches its imports only through the
  * `deps` record the child builds. It covers nothing in the test process, by design.
@@ -51,7 +53,10 @@ export interface ChildSpec {
   readonly runCase: (deps: any, name: string) => unknown;
   /** The old space the child may use, in MiB. */
   readonly heapLimitMiB: number;
-  /** How long the case may run once the child has started; the spawn kills the child at this plus the start allowance. */
+  /**
+   * The case's share of the spawn's timeout: the child is killed at the start allowance plus this, counted from the
+   * spawn.
+   */
   readonly caseBudgetMs: number;
   /** The modules the bundle takes in place of the real ones, by exact specifier; none when left out. */
   readonly stubs?: readonly ChildStub[];
@@ -71,12 +76,15 @@ export interface BoundedChild {
  * the case's own budget, so a slow start on a loaded runner is not read as the case hanging.
  *
  * Measured 2026-12-21 on linux-x64 (node 24.24.0, bun 1.4.5), from the spawn to a line the child writes just before its
- * case runs, under coverage on one core (`taskset -c 0`, the shape #3464 used): four copies at once of three of the files
- * that use this helper, and all of them at once with `--jobs=4`, three times each. The start took at most 158 ms over
- * 156 runs (median 85 ms), and no run, start and case together, took more than 411 ms. A loaded windows-latest runner
- * took over an order of magnitude more: a case whose own work is about 150 ms was killed at its 3 s spawn timeout
- * (#3687), so its start passed 2.85 s. 10 s is about 3.5 times that start and 60 times the Linux one, and a child that
- * hangs still fails within seconds of it.
+ * case runs, under coverage on one core (`taskset -c 0`, the shape #3464 used): four copies at once of three of the
+ * files that use this helper, and all fifteen with `--jobs=4`, three times each. The start took at most 158 ms over 156
+ * runs (median 85 ms), and no run, start and case together, took more than 411 ms. One spawn on a loaded windows-latest
+ * runner took far longer: the child of a case whose own work is about 100 ms was killed at its 3 s spawn timeout with
+ * nothing on its standard error (#3687), so its start is inferred from that one kill, not measured, to have passed
+ * about 2.9 s. 10 s is about 3.5 times that floor and 60 times the largest Linux start, and a child that hangs still
+ * fails within seconds of it. Over eight windows-latest jobs of main's CI, four files at a time, each file that only
+ * runs bounded children took 0.4 to 2.4 s whole, bun's start, the bundle and every child included, which supports 10 s
+ * better than the single floor does.
  */
 const CHILD_START_ALLOWANCE_MS = 10_000;
 
