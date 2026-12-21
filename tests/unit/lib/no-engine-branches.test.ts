@@ -31,7 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { publishedEngineIds } from "../../helpers/served-subjects";
 import { shippedEngines } from "../../helpers/shipped-engines";
-import { type BranchFinding, findEngineBranches } from "./no-engine-branches/scan";
+import { type BranchFinding, findEngineBranches, findEngineBranchesIn } from "./no-engine-branches/scan";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
@@ -204,9 +204,11 @@ function scannedFiles(): string[] {
 }
 
 /** Every branch on a type id in the source files outside the provider layer. */
-function branches(): BranchFinding[] {
-  return scannedFiles().flatMap((path) =>
-    findEngineBranches(path, readFileSync(join(ROOT, path), "utf8"), TYPE_IDS, readModule),
+function branches(): Promise<BranchFinding[]> {
+  return findEngineBranchesIn(
+    scannedFiles().map((path) => ({ path, source: readFileSync(join(ROOT, path), "utf8") })),
+    TYPE_IDS,
+    readModule,
   );
 }
 
@@ -220,7 +222,7 @@ describe("the guard's subject", () => {
     expect([...TYPE_IDS]).toEqual([...published]);
   });
 
-  test("finds a planted core file that compares each published engine id, and no list holds it", () => {
+  test("finds a planted core file that compares each published engine id, and no list holds it", async () => {
     const path = "src/lib/planted-engine-branch.ts";
     const published = publishedEngineIds();
     const source = [
@@ -229,7 +231,7 @@ describe("the guard's subject", () => {
       "  return -1;",
       "}",
     ].join("\n");
-    const planted = findEngineBranches(path, source, TYPE_IDS);
+    const planted = await findEngineBranches(path, source, TYPE_IDS);
     expect(planted.map((finding) => [finding.declaration, finding.shape])).toEqual(
       published.map(() => ["plantedEngineBranch", "comparison"]),
     );
@@ -240,9 +242,9 @@ describe("the guard's subject", () => {
   });
 });
 
-describe("type-id branches outside the provider layer", () => {
-  const found = branches();
+const found = await branches();
 
+describe("type-id branches outside the provider layer", () => {
   test("scan the VS Code extension's sources as well as src/", () => {
     expect(scannedFiles().filter((path) => path.startsWith("vscode-extension/src/")).length).toBeGreaterThan(0);
   });
