@@ -1,9 +1,11 @@
 /**
  * The anchors GitHub generates for a Markdown document, so a link or a citation that names `<document>#<anchor>` can
- * be checked without a network call. `tests/unit/markdown-anchors.test.ts` holds each rule to GitHub's rendering: of a
- * file of this repository for a case that names one (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept:
- * application/vnd.github.html"`, whose headings carry `id="user-content-<anchor>"`), and of the case's own input
- * (`gh api markdown`) for the others.
+ * be checked without a network call. `tests/unit/markdown-anchors.test.ts` holds the rules below to GitHub's rendering:
+ * of a file of this repository for a case that names one (`gh api repos/libredb/libredb-studio/contents/<path> -H
+ * "Accept: application/vnd.github.html"`, whose headings carry `id="user-content-<anchor>"`), and of the case's own
+ * input (`gh api markdown`) for the others. Two rules have no case: the reference-style link rule, which states what
+ * the reader does rather than what GitHub renders, and the rule on a letter or mark Unicode assigned after version
+ * 13, which stands on the measurement it names.
  *
  * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same anchors):
  * - YAML front matter is not read: a first line `---` opens it and the next `---` line closes it (GitHub renders it
@@ -15,12 +17,16 @@
  * - a blank line holds only spaces and tabs; a paragraph is open after a line of text that is not blank, a heading,
  *   a thematic break, part of an HTML block, a list item or block quote line (every `>` line, and a list marker
  *   line; with a paragraph open only a bullet, `1.` or `1)` with text, or a `>`, interrupts it), part of a table, or
- *   a line indented four spaces with no paragraph open (indented code, whose text holds no anchor);
- * - a list item or block quote line opens a container: a list item's container holds the lines indented under it
- *   (across a blank line) and its lazy lines, and a block quote's holds its lazy lines and ends at a blank line; a
- *   lazy line is an unindented text line while a paragraph is open in the container. A paragraph inside a container
- *   is not open for a line outside it, so a lone tag after a lazy line opens an HTML block of type 7, as GitHub's
- *   parser does; a line indented under a list item is never indented code there;
+ *   indented code (a line indented four spaces past the text column of the list item it is in, or past the line
+ *   start outside one, with no paragraph open; its text holds no anchor);
+ * - a list item or block quote line opens a container. A list item's text column is past its marker and the spaces
+ *   after it, or one past the marker when its text is empty or starts with five spaces (a tab advances to a multiple
+ *   of four); its container holds the lines indented to that column (across a blank line) and its lazy lines, and a
+ *   line indented less is outside the item: inside an outer item whose column it reaches, or outside the list. A
+ *   block quote's container holds its lazy lines and ends at a blank line. A lazy line is a text line outside the
+ *   item, or after a `>` line, while a paragraph is open in the container. A paragraph inside a container is not
+ *   open for a line outside it, so a lone tag after a lazy line, or indented less than the item's text column,
+ *   opens an HTML block of type 7, as GitHub's parser does;
  * - a table opens at a delimiter row (cells of hyphens with optional colons, not hyphens alone) under a paragraph
  *   line with as many cells, counted at the unescaped pipes, and runs to a blank line or a line that opens another
  *   block; it holds no paragraph;
@@ -29,9 +35,10 @@
  *   by file and line, since it would hide every later heading), with a block-level tag of GFM (type 6: `<div>`,
  *   `<details>`, `<h2>`, `</table>` and the other names of CommonMark 0.29's list, so `<source>` and not `<search>`),
  *   or, with no paragraph open, holding only a complete open or closing tag (type 7: `<img src="x.png">`,
- *   `</span>`); types 6 and 7 run to the next blank line. Types 1, 3, 4 and 5 (`<pre>`, `<script>`, `<style>`, `<?`,
- *   `<!X`, `<![CDATA[`) are not told apart, so a `<pre>` line alone is read as type 7 and an ATX line under one of
- *   the others reads as a heading GitHub does not render;
+ *   `</span>`); types 6 and 7 run to the next blank line, or, opened in a list item, to a line indented less than its
+ *   text column. Types 1, 3, 4 and 5 (`<pre>`, `<script>`, `<style>`, `<?`, `<!X`, `<![CDATA[`) are not told apart,
+ *   so a `<pre>` line alone is read as type 7 and an ATX line under one of the others reads as a heading GitHub does
+ *   not render;
  * - an HTML comment is not read: its text holds no anchor, and the `-->` that closes it may overlap the `<!--`, so
  *   `<!-->` is a whole comment. A `<!--` inside an HTML block runs to the next `-->` whatever lies between, and one
  *   that a blank line reaches while the HTML block of type 6 or 7 it opened in ends there is refused by file and
@@ -57,14 +64,18 @@
  *   or not (`ID=x` is read and a later `id="y"` of the same tag is not, as GitHub reads them); an attribute that only
  *   ends in one (`data-id`) is not read.
  *
- * Known gaps, each measured on GitHub on 2026-12-20 and held by no tracked document. The reader misses an anchor
- * GitHub renders, so a link to it fails the check rather than passing it, for a setext heading, a heading nested in a
- * block quote or past a list item's indentation, an `id` on a tag split over lines, and a heading after a lone tag
- * line that follows an unindented line under a list item whose first line is a heading (`- # h`), which it reads as
- * lazy. It reports an anchor GitHub does not render, so a broken link passes, for an ATX line under an HTML block of
- * type 1, 3, 4 or 5, an `id` in code indented eight spaces under a list item, an `id` on a table part (`<td>`,
- * `<tr>`) outside a table, where GitHub drops it, and a heading after a line `<div` whose `>` never comes, which
- * GitHub's HTML swallows.
+ * Known gaps, each measured on GitHub on 2026-12-20 or 2026-12-21 and held by no tracked document. The reader misses
+ * an anchor GitHub renders, so a link to it fails the check rather than passing it, for a setext heading, a heading
+ * nested in a block quote, past a list item's indentation or on a list item's first line (`- # h`), an `id` on a tag
+ * split over lines, a heading after a lone tag line that follows an unindented line under a `- # h` item, which it
+ * reads as lazy, a heading right after a `<pre>` or `<script>` block that closes on its next line, which it reads to
+ * the next blank line, a heading between two fence lines indented four spaces outside a list item, which GitHub
+ * reads as indented code, and an ATX heading holding a backslash-escaped tag (`# One \<h2>Two</h2>` is `one-h2two`
+ * to GitHub). It reports an anchor GitHub does not render, so a broken link passes, for an ATX line under an HTML
+ * block of type 1, 3, 4 or 5 or under `<textarea>`, an HTML heading or an `id` after a backslash (`\<h2>`,
+ * `\<a id="x">`), which GitHub renders as text, an `id` in a fenced block inside a block quote, a heading after a lone
+ * tag line under a setext underline, which ends GitHub's paragraph, an `id` on a table part (`<td>`, `<tr>`) outside a
+ * table, where GitHub drops it, and a heading after a line `<div` whose `>` never comes, which GitHub's HTML swallows.
  *
  * A heading's text is what GitHub renders: a code span keeps its content as written; a link keeps its text and loses
  * its destination; an image contributes nothing, since its alt text is an attribute and not text (so a heading
@@ -120,12 +131,10 @@ const ANCHOR_TAGS = new Set(
 const ANCHOR_ATTRIBUTE = /(?:^|\s)(id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const FRONT_MATTER_END = /^---[ \t]*$/;
 const BLANK = /^[ \t]*$/;
-const INDENTED = /^(?: {4}| {0,3}\t)/;
 const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const LIST_ITEM_OR_QUOTE = /^ {0,3}(>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))(.*)$/;
 /** A list item or block quote line that may interrupt a paragraph: a bullet or `1` with content, or any `>`. */
 const INTERRUPTING_ITEM_OR_QUOTE = /^ {0,3}(>|(?:[-+*]|1[.)])(?=[ \t]+\S))(.*)$/;
-const LEADING_SPACE = /^[ \t]/;
 /** A line of hyphens alone underlines a setext heading rather than delimiting a table. */
 const SETEXT_DASHES = /^ {0,3}-+[ \t]*$/;
 const DELIMITER_ROW = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
@@ -146,6 +155,27 @@ const LONE_TAG = new RegExp(
 );
 
 const blank = (text: string): string => " ".repeat(text.length);
+
+/** The column `text` reaches from `column` past its leading spaces and tabs, a tab advancing to a multiple of four. */
+function columnPast(text: string, column: number): number {
+  let reached = column;
+  for (const char of text) {
+    if (char === " ") reached++;
+    else if (char === "\t") reached += 4 - (reached % 4);
+    else break;
+  }
+  return reached;
+}
+
+/**
+ * The text column of the list item `raw` opens with `marker` and `text`: past the marker and the spaces after it, or
+ * one past the marker when the text is empty or starts with indented code (five spaces or more).
+ */
+function itemColumn(raw: string, marker: string, text: string): number {
+  const marked = columnPast(raw, 0) + marker.length;
+  const column = columnPast(text, marked);
+  return text.trim() === "" || column - marked > 4 ? marked + 1 : column;
+}
 
 /** The number of cells of a table row: split at each unescaped pipe, past one leading and one trailing pipe. */
 function cellCount(row: string): number {
@@ -221,10 +251,17 @@ function proseLines(file: string, source: string): ProseLine[] {
   /** The list item or block quote the last lines belong to, and whether a paragraph is open inside it. */
   let container: "list" | "quote" | null = null;
   let inner = false;
+  /** The text columns of the open list items, outermost first. */
+  let columns: number[] = [];
+  /** The text column of the list item the open HTML block is in, or 0 outside a list item. */
+  let blockColumn = 0;
   let table = false;
   for (let index = first; index < raws.length; index++) {
     const line = index + 1;
     const raw = raws[index];
+    const indent = columnPast(raw, 0);
+    /** The text columns of the open list items the line is indented under. */
+    const inside: number[] = container === "list" ? columns.filter((column) => column <= indent) : [];
     let prefix = "";
     let rest = raw;
     let htmlBlock: boolean = block;
@@ -241,7 +278,7 @@ function proseLines(file: string, source: string): ProseLine[] {
       prefix = blank(raw.slice(0, end + 3));
       rest = raw.slice(end + 3);
       htmlBlock = block || comment.block;
-    } else if (block) {
+    } else if (block && (BLANK.test(raw) || indent >= blockColumn)) {
       block = !BLANK.test(raw);
       htmlBlock = block;
     } else {
@@ -257,18 +294,21 @@ function proseLines(file: string, source: string): ProseLine[] {
       }
       if (opensFence(opener)) {
         fence = { marker: opener[1], line };
+        block = false;
         paragraph = false;
         table = false;
         inner = false;
-        if (container !== "list" || !LEADING_SPACE.test(raw)) container = null;
+        columns = inside;
+        if (inside.length === 0) container = null;
         continue;
       }
-      const continuesInner: boolean = container === "list" && inner && LEADING_SPACE.test(raw);
+      const continuesInner: boolean = inner && inside.length > 0 && inside.length === columns.length;
       block = BLOCK_TAG.test(raw) || (!paragraph && !continuesInner && LONE_TAG.test(raw));
+      blockColumn = inside.at(-1) ?? 0;
       htmlBlock = block || COMMENT_BLOCK.test(raw);
     }
     const atx: boolean = !htmlBlock && ATX.test(raw);
-    const text: boolean = paragraph || container === "list" || !INDENTED.test(raw);
+    const text: boolean = paragraph || inner || indent - (inside.at(-1) ?? 0) < 4;
     const code = rest.replace(CODE_SPAN, blank);
     const scanned = blankComments(code);
     let visible = scanned.visible;
@@ -288,10 +328,12 @@ function proseLines(file: string, source: string): ProseLine[] {
     else if (item !== null) {
       container = item[1] === ">" ? "quote" : "list";
       inner = item[2].trim() !== "";
-    } else if (container === "list" && LEADING_SPACE.test(raw)) inner = textLine;
+      columns = container === "list" ? [...inside, itemColumn(raw, item[1], item[2])] : [];
+    } else if (inside.length > 0 && inside.length === columns.length) inner = textLine;
     else if (!(container !== null && inner && textLine)) {
-      container = null;
-      inner = false;
+      columns = inside;
+      container = inside.length > 0 ? container : null;
+      inner = inside.length > 0 && textLine;
     }
     if (table) table = textLine && item === null;
     else

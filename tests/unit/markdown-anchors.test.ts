@@ -2,14 +2,16 @@
  * The Markdown anchor reader (tests/helpers/markdown-anchors.ts), held to the anchors GitHub generated for this
  * repository's own documents.
  *
- * Each expected anchor of a case that names a file, and of the repeated headings, was read from GitHub's rendering
- * of that file on main (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept: application/vnd.github.html"`,
- * the `id="user-content-..."` of each heading), so the test pins GitHub's behaviour without a network call. The other
- * cases hold the rules the helper's docblock states, each held to GitHub's rendering of the case's own input
- * (`gh api markdown -f mode=markdown -f text=<input>`) on 2026-12-20. That endpoint reads no front matter, so of the
- * front matter cases a `----` first line and a `---` after a blank first line, which open none, are held to it; that a
- * `...` line closes nothing stands on GitHub's rendering of a public file whose front matter closes with `...`; and
- * that a `--- x` line closes nothing stands on the rule alone, not yet confirmed on GitHub.
+ * Each expected anchor of a case that names a file was read from GitHub's rendering of that file on main
+ * (`gh api repos/libredb/libredb-studio/contents/<path> -H "Accept: application/vnd.github.html"`, the
+ * `id="user-content-..."` of each heading), so the test pins GitHub's behaviour without a network call. Each other
+ * case holds one of the rules the helper's docblock states to GitHub's rendering of the case's own input
+ * (`gh api markdown -f mode=markdown -f text=<input>`) on 2026-12-20, or on the date a comment above it names; the
+ * slug cases that name no file, and the repeated headings, were held to it on 2026-12-21. That endpoint reads no
+ * front matter, so of the front matter cases a `----` first line and a `---` after a blank first line, which open
+ * none, are held to it; that a `...` line closes nothing stands on GitHub's rendering of a public file whose front
+ * matter closes with `...`; and that a `--- x` line closes nothing stands on the rule alone, not yet confirmed on
+ * GitHub.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -27,23 +29,23 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
       "# Distribution & Install Guide",
       "distribution--install-guide",
     ],
-    ["a colon and an ampersand (docs/STORAGE.md)", "# Part 1: Setup & Configuration", "part-1-setup--configuration"],
-    ["parentheses (docs/DISTRIBUTION.md)", "### Network exposure (bind address)", "network-exposure-bind-address"],
+    ["a colon and an ampersand", "# Part 1: Setup & Configuration", "part-1-setup--configuration"],
+    ["parentheses (docs/DISTRIBUTION.md)", "## Network exposure (bind address)", "network-exposure-bind-address"],
     [
       "a number and a slash (docs/HELM_CHART.md)",
-      "## 6. ConfigMap / Environment Variables",
+      "### 6. ConfigMap / Environment Variables",
       "6-configmap--environment-variables",
     ],
-    ["a dot inside a number (docs/OIDC.md)", "### Adding SAML 2.0", "adding-saml-20"],
+    ["a dot inside a number", "### Adding SAML 2.0", "adding-saml-20"],
     [
-      "a code span keeping its underscores (docs/STORAGE.md)",
+      "a code span keeping its underscores",
       "### A Named Schema (`STORAGE_POSTGRES_SCHEMA`)",
       "a-named-schema-storage_postgres_schema",
     ],
-    ["a code span with an asterisk (docs/STORAGE.md)", "### Why Not `NEXT_PUBLIC_*`?", "why-not-next_public_"],
+    ["a code span with an asterisk", "### Why Not `NEXT_PUBLIC_*`?", "why-not-next_public_"],
     ["an intraword underscore", "### Terraform (helm_release)", "terraform-helm_release"],
     [
-      "quotes and a colon (docs/STORAGE.md)",
+      "quotes and a colon",
       '### Store Outage: 503 "ACCOUNT_STORE_UNAVAILABLE"',
       "store-outage-503-account_store_unavailable",
     ],
@@ -76,11 +78,13 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
       "database-agent-read-only",
     ],
     ["an HTML heading (README.md)", '<h1 align="center">LibreDB Studio</h1>', "libredb-studio"],
+    // Held to GitHub's rendering on 2026-12-21.
+    ["an emoji shortcode, kept as written", "## :rocket: Launch", "rocket-launch"],
   ])("%s", (_name, source, anchor) => {
     expect(headingAnchors("x.md", source)).toEqual([anchor]);
   });
 
-  test("numbers a repeated heading in document order (docs/STORAGE.md)", () => {
+  test("numbers a repeated heading in document order", () => {
     const source = [
       "### What Happens Automatically",
       "### Verify",
@@ -230,6 +234,82 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
       "a line holding only a tag, after a table and a blank line",
       '| a |\n|---|\n\ntext\n<img src="x.png">\n# A',
       ["a"],
+    ],
+    // Held to GitHub's rendering on 2026-12-21.
+    [
+      "a line holding only a tag, indented less than the text of an item holding a thematic break",
+      '-   ***\n  <img src="x.png">\n# A',
+      [],
+    ],
+    ["a line holding only a tag, indented less than a bullet item's text", '- item\n <img src="x.png">\n# A', []],
+    [
+      "a line holding only a tag, indented less than the text a tab after the marker starts",
+      '-\titem\n  <img src="x.png">\n# A',
+      [],
+    ],
+    [
+      "a line holding only a tag, indented inside an item whose text starts with indented code",
+      '-     code\n  <img src="x.png">\n# A',
+      ["a"],
+    ],
+    ["a line holding only a tag, indented less than an ordered item's text", '1. item\n  <img src="x.png">\n# A', []],
+    [
+      "a line indented less than a list item's text past a blank line, which ends the item",
+      '- item\n\n text\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a fence indented less than a list item's text, which ends the item",
+      '- item\n ```\n x\n ```\n  more\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag in an outer list item, which an unindented heading ends",
+      '- a\n  - b\n  <img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag in an outer list item, which an indented heading does not end",
+      '- a\n  - b\n  <img src="x.png">\n  # A',
+      [],
+    ],
+    [
+      "a line holding only a tag in a list item past a blank line, which an unindented heading ends",
+      '- item\n\n  <img src="x.png">\n# A',
+      ["a"],
+    ],
+    ["a block-level tag in a list item, which an unindented heading ends", "- item\n  <div>\n# A", ["a"]],
+    ["a line holding only a tag under an empty list item", '-\n  <img src="x.png">\n# A', ["a"]],
+    ["a delimiter row under a heading, which opens no table", '# H\n|---|\ntext\n<img src="x.png">\n# A', ["h", "a"]],
+    ["a table that a heading ends", '| a |\n|---|\n# H\ntext\n<img src="x.png">\n# A', ["h", "a"]],
+    ["a table that a fence ends", '| a |\n|---|\n```\nx\n```\ntext\n<img src="x.png">\n# A', ["a"]],
+    ["a table that an empty list item ends", '| a |\n|---|\n-\ntext\n<img src="x.png">\n# A', ["a"]],
+    ["a line opening with a hyphen and no space, which is text", '-x\n<img src="x.png">\n# A', ["a"]],
+    ["a line opening with strong emphasis, which is text", '**bold** text\n<img src="x.png">\n# A', ["a"]],
+    [
+      "a fence indented under a list item, which keeps the item",
+      '- item\n  ```\n  x\n  ```\n  more\n<img src="x.png">\n# A',
+      [],
+    ],
+    [
+      "an unindented fence under a list item, which ends the item",
+      '- item\n```\nx\n```\n  more\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a lone tag indented in a list item after a blank line, with an indented heading",
+      '- item\n\n  <img src="x.png">\n  # A',
+      [],
+    ],
+    [
+      "an unindented line after a heading indented in a list item, which is not lazy",
+      '- item\n  # H\nmore\n<img src="x.png">\n# A',
+      ["h", "a"],
+    ],
+    [
+      "an indented line after a block quote, which is no lazy text line for the tag",
+      '> q\n    more\n<img src="x.png">\n# A',
+      [],
     ],
   ])("reads %s as GitHub does", (_name, source, anchors) => {
     expect(headingAnchors("x.md", source)).toEqual(anchors);
@@ -425,6 +505,8 @@ describe("explicitAnchors and markdownAnchors", () => {
       'text <!-- <a id="a"></a>\n2. item --> <a id="b"></a>',
       ["b"],
     ],
+    // Held to GitHub's rendering on 2026-12-21.
+    ["an empty bullet, which does not end it", 'text <!-- <a id="a"></a>\n*\n--> <a id="b"></a>', ["b"]],
   ])("reads the attributes around a comment opener whose paragraph %s may end", (_name, source, anchors) => {
     expect(explicitAnchors("x.md", source)).toEqual(anchors);
   });
@@ -432,6 +514,21 @@ describe("explicitAnchors and markdownAnchors", () => {
   test("leaves out an attribute in indented code, and reads one indented inside a list item", () => {
     expect(explicitAnchors("x.md", '    <a id="x"></a>\n\n# A')).toEqual([]);
     expect(explicitAnchors("x.md", '- item\n\n    <a id="x"></a>')).toEqual(["x"]);
+  });
+
+  // Held to GitHub's rendering on 2026-12-21.
+  test("reads an attribute indented under a list item's text column, and leaves out one in code past it or past the item", () => {
+    expect(explicitAnchors("x.md", '- item\n\n      <a id="x"></a>')).toEqual([]);
+    expect(explicitAnchors("x.md", '-\n     <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '-\n      <a id="x"></a>')).toEqual([]);
+    expect(explicitAnchors("x.md", '- a\n  - b\n\n  text\n\n     <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '1.   item\n\n    <a id="x"></a>')).toEqual([]);
+    expect(explicitAnchors("x.md", '- item\n\n text\n\n    <a id="x"></a>')).toEqual([]);
+  });
+
+  // Held to GitHub's rendering on 2026-12-21.
+  test("reads an attribute on an indented lazy line of a block quote", () => {
+    expect(explicitAnchors("x.md", '> q\n    <a id="x"></a>')).toEqual(["x"]);
   });
 
   test("reads an attribute only of a tag GitHub keeps, and leaves out an empty one", () => {
