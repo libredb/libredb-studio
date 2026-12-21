@@ -282,7 +282,7 @@
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "pngjs": "^7.0.0",
-    "rollup": "^4.70.2",
+    "rollup": "^5.0.2",
     "rollup-plugin-dts": "^6.5.1",
     "tailwindcss": "^4.3.5",
     "tsup": "^9.0.0",
