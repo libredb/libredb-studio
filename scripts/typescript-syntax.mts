@@ -4,7 +4,9 @@
  * TypeScript 7.1 parses only through its API: `typescript/async` starts the native compiler as a child process
  * (`tsc --api`), and each parse is a request to it. Its other client, `typescript/sync`, does not start under Bun
  * 1.4.5. `withSyntaxParser` starts one such process for its callback and stops it when the callback settles, by
- * returning or by throwing, so no process outlives the work that started it, and a parse after that is refused.
+ * returning or by throwing, so no process outlives the work that started it, and a parse after that is refused. A
+ * parser keeps at most `REQUESTS_IN_FLIGHT` requests in flight and starts the others as those settle, in the order they
+ * were asked for, so a batch of any size holds the memory of that many files at once.
  *
  * A tree is the client's own copy: the parser releases the compiler's copy as soon as the tree arrives (the API keeps
  * a parsed file only while its lease is held), and the tree stays readable after the process stops. Its nodes are
@@ -30,6 +32,12 @@ const ROOT = resolve(import.meta.dirname, "..");
 
 /** The options of the program that reads one file's syntax errors: that file alone, with no library or import. */
 const SYNTAX_PROGRAM_OPTIONS: RawCompilerOptions = { allowJs: true, noLib: true, noResolve: true, types: [] };
+
+/**
+ * The most requests a parser has in flight. Sent all at once, the 2766 files of `src/` and `tests/` took the API's
+ * process to 3.2 GB and this one to 1.6 GB; 32 at a time took them to 162 MB and 529 MB, in less time.
+ */
+const REQUESTS_IN_FLIGHT = 32;
 
 /** One file to parse. */
 export interface SourceText {
@@ -74,23 +82,42 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
     removeFile: serverFS.error,
   };
   const api = new API({ cwd: ROOT, fs });
+  /** How many requests are in flight, and the starts of those waiting for one of them to settle, oldest first. */
+  let inFlight = 0;
+  const waiting: (() => void)[] = [];
+  /** Sends `request` once fewer than `REQUESTS_IN_FLIGHT` others are in flight, and hands its place on when it settles. */
+  const inTurn = async <T,>(request: () => Promise<T>): Promise<T> => {
+    if (inFlight < REQUESTS_IN_FLIGHT) inFlight++;
+    else await new Promise<void>((start) => waiting.push(start));
+    try {
+      return await request();
+    } finally {
+      const next = waiting.shift();
+      if (next === undefined) inFlight--;
+      else next();
+    }
+  };
   const parser: SyntaxParser = {
-    async parse(path, text, kind) {
-      const retained = await api.createSourceFile(path, text, kind === undefined ? undefined : { scriptKind: kind });
-      await retained.dispose();
-      return retained.sourceFile;
+    parse(path, text, kind) {
+      return inTurn(async () => {
+        const retained = await api.createSourceFile(path, text, kind === undefined ? undefined : { scriptKind: kind });
+        await retained.dispose();
+        return retained.sourceFile;
+      });
     },
     async syntaxErrors(path, text) {
       const file = resolve(ROOT, path).replaceAll("\\", "/");
       if (programTexts.has(file)) throw new Error(`${path} is already being read for its syntax errors`);
       programTexts.set(file, text);
       try {
-        const program = await api.createProgram([file], SYNTAX_PROGRAM_OPTIONS);
-        try {
-          return await program.getSyntacticDiagnostics(file);
-        } finally {
-          await program.dispose();
-        }
+        return await inTurn(async () => {
+          const program = await api.createProgram([file], SYNTAX_PROGRAM_OPTIONS);
+          try {
+            return await program.getSyntacticDiagnostics(file);
+          } finally {
+            await program.dispose();
+          }
+        });
       } finally {
         programTexts.delete(file);
       }

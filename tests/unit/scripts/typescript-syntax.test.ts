@@ -64,6 +64,23 @@ describe("withSyntaxParser", () => {
     expect(errors.missing[0]?.startPosition).toEqual({ line: 0, character: 17 });
   });
 
+  test("more requests than a parser keeps in flight all settle, each with its own file's answer", async () => {
+    const sources = Array.from({ length: 40 }, (_, i) => ({
+      path: `src/m${i}.ts`,
+      text: i % 2 === 0 ? `export const m${i} = ${i};\n` : `export const m${i} = ;\n`,
+    }));
+    const [trees, errors] = await withSyntaxParser((parser) =>
+      Promise.all([
+        Promise.all(sources.map((source) => parser.parse(source.path, source.text))),
+        Promise.all(sources.map((source) => parser.syntaxErrors(source.path, source.text))),
+      ]),
+    );
+    expect(trees.map((tree) => tree.statements[0]?.getText(tree))).toEqual(sources.map(({ text }) => text.trim()));
+    expect(errors.map((list) => list.map((error) => error.code))).toEqual(
+      sources.map((_, i) => (i % 2 === 0 ? [] : [1109])),
+    );
+  });
+
   test("two syntax error reads of one path at once are refused, since the file holds one text", async () => {
     await expect(
       withSyntaxParser((parser) =>
