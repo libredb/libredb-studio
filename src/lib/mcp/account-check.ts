@@ -6,8 +6,8 @@ import { MCP_PATH } from "./config";
 
 /**
  * Whether the account behind a verified MCP token still backs it (#784). A token lives for days,
- * so a disabled, demoted, deleted or password-reset account must lose it at the next call, exactly
- * as its session does. Called by the route only: src/proxy.ts is a separately compiled entry that
+ * so an account that is disabled, demoted, deleted, has its password reset or has a passkey removed
+ * must lose it at the next call, exactly as its session does. Called by the route only: src/proxy.ts is a separately compiled entry that
  * must not load the storage drivers, and stays a signature check.
  *
  * In oidc mode a token must name its owner's provider subject, as a cookie session must (src/lib/auth.ts): one minted by

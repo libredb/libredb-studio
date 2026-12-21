@@ -416,7 +416,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "A Chart.yaml comment names docs/SECURITY_CONTROLS.md, the security controls page's new name; no template, value or default moves"
+    - "The mcp.tokenLabel description in values.yaml and the README no longer calls a label change the only way to revoke MCP tokens; no template, value or default moves"
 dependencies:
   - name: postgresql
     version: "16.x.x"
