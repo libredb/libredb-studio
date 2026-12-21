@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 /**
  * The protected read path has one core caller.
@@ -53,14 +54,34 @@ function sourceFiles(directory: string): string[] {
   return found;
 }
 
-function parse(file: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
+/** The trees of `sources`, in their order, from one parse: a `.tsx` file is read as TSX, any other by its extension. */
+function parseAll(sources: readonly { readonly file: string; readonly text: string }[]): Promise<ts.SourceFile[]> {
+  return parseSources(
+    sources.map(({ file, text }) => ({
+      path: file,
+      text,
+      kind: file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
+    })),
   );
+}
+
+async function parse(file: string, text: string): Promise<ts.SourceFile> {
+  const [source] = await parseAll([{ file, text }]);
+  return source;
+}
+
+/** Every source file under `SOURCE_ROOTS`, parsed once for every scan below, by its path as `sourceFiles` spells it. */
+const SOURCE_TREES: ReadonlyMap<string, ts.SourceFile> = await (async () => {
+  const files = SOURCE_ROOTS.flatMap(sourceFiles);
+  const trees = await parseAll(files.map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") })));
+  return new Map(files.map((file, index) => [file, trees[index]]));
+})();
+
+/** The tree of a source file under `SOURCE_ROOTS`. */
+function sourceTree(file: string): ts.SourceFile {
+  const source = SOURCE_TREES.get(file);
+  if (source === undefined) throw new Error(`${file} is no source file under ${SOURCE_ROOTS.join(" or ")}`);
+  return source;
 }
 
 /** Whether `node` only wraps an expression without changing its value: parentheses, `!`, `as`, `satisfies`, `<T>`. */
@@ -70,7 +91,7 @@ function isTransparent(node: ts.Node): boolean {
     ts.isNonNullExpression(node) ||
     ts.isAsExpression(node) ||
     ts.isSatisfiesExpression(node) ||
-    ts.isTypeAssertionExpression(node)
+    ts.isTypeAssertion(node)
   );
 }
 
@@ -107,14 +128,14 @@ function isAssignmentPatternEntry(node: ts.Node): node is ts.ShorthandPropertyAs
 function readsMember(node: ts.Node, name: string): boolean {
   if (ts.isPropertyAccessExpression(node)) return node.name.text === name;
   if (ts.isElementAccessExpression(node)) {
-    return ts.isStringLiteralLike(node.argumentExpression) && node.argumentExpression.text === name;
+    return ts.isStringLiteralLikeNode(node.argumentExpression) && node.argumentExpression.text === name;
   }
   if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
     const key = node.propertyName ?? node.name;
-    return (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && key.text === name;
+    return (ts.isIdentifier(key) || ts.isStringLiteralLikeNode(key)) && key.text === name;
   }
   if (isAssignmentPatternEntry(node)) {
-    return (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name)) && node.name.text === name;
+    return (ts.isIdentifier(node.name) || ts.isStringLiteralLikeNode(node.name)) && node.name.text === name;
   }
   return false;
 }
@@ -177,9 +198,8 @@ interface Finding {
   readonly typeofTest: boolean;
 }
 
-/** Every read of a member called `name` in `text`, with whether it is called and whether it is only a `typeof` test. */
-function memberReads(file: string, text: string, name: string): Finding[] {
-  const source = parse(file, text);
+/** Every read of a member called `name` in `source`, with whether it is called and whether it is only a `typeof` test. */
+function memberReads(file: string, source: ts.SourceFile, name: string): Finding[] {
   const found: Finding[] = [];
   const visit = (node: ts.Node) => {
     if (readsMember(node, name)) {
@@ -192,26 +212,26 @@ function memberReads(file: string, text: string, name: string): Finding[] {
         typeofTest: parent !== undefined && ts.isTypeOfExpression(parent),
       });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
 }
 
 /** The reads of `queryReadOnly` that are more than a test of whether it exists. */
-function queryReadOnlyUses(file: string, text: string): Finding[] {
-  return memberReads(file, text, "queryReadOnly").filter((finding) => !finding.typeofTest);
+function queryReadOnlyUses(file: string, source: ts.SourceFile): Finding[] {
+  return memberReads(file, source, "queryReadOnly").filter((finding) => !finding.typeofTest);
 }
 
 /** The calls of a method named `query`. */
-function queryCalls(file: string, text: string): Finding[] {
-  return memberReads(file, text, "query").filter((finding) => finding.called);
+function queryCalls(file: string, source: ts.SourceFile): Finding[] {
+  return memberReads(file, source, "query").filter((finding) => finding.called);
 }
 
 const label = (finding: Finding) => `${finding.file} in ${finding.declaration}`;
 
 describe("control 3.4: the protected read path", () => {
-  test("the scan finds every form of a queryReadOnly call, and not a comment that names one", () => {
+  test("the scan finds every form of a queryReadOnly call, and not a comment that names one", async () => {
     const planted = [
       "function direct(p) { return p.queryReadOnly('SELECT 1', budget); }",
       "function optional(p) { return p.queryReadOnly?.('SELECT 1', budget); }",
@@ -225,28 +245,20 @@ describe("control 3.4: the protected read path", () => {
       "function tested(p) { return typeof p.queryReadOnly === 'function'; }",
       "/** p.queryReadOnly('SELECT 1', budget) */ // p.queryReadOnly?.('SELECT 1')",
     ].join("\n");
-    expect(queryReadOnlyUses("planted.ts", planted).map((finding) => finding.declaration)).toEqual([
-      "direct",
-      "optional",
-      "bound",
-      "called",
-      "applied",
-      "indexed",
-      "destructured",
-      "assigned",
-      "renamed",
-    ]);
+    expect(
+      queryReadOnlyUses("planted.ts", await parse("planted.ts", planted)).map((finding) => finding.declaration),
+    ).toEqual(["direct", "optional", "bound", "called", "applied", "indexed", "destructured", "assigned", "renamed"]);
   });
 
   test("no module calls queryReadOnly", () => {
     // The scan is not vacuous: the case above plants every form of a read and finds each.
     const outside = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(outside.length).toBeGreaterThan(0);
-    const uses = outside.flatMap((file) => queryReadOnlyUses(file, readFileSync(join(ROOT, file), "utf8")));
+    const uses = outside.flatMap((file) => queryReadOnlyUses(file, sourceTree(file)));
     expect(uses.map(label)).toEqual([]);
   }, 60_000);
 
-  test("the scan finds a query() call, and not a comment that names one", () => {
+  test("the scan finds a query() call, and not a comment that names one", async () => {
     const planted = [
       "function direct(p) { return p.query('SELECT 1'); }",
       "function optional(p) { return p.query?.('SELECT 1'); }",
@@ -262,7 +274,7 @@ describe("control 3.4: the protected read path", () => {
       "function field(entry) { return { text: entry.query }; }",
       "/** p.query('SELECT 1') */ // p.query('SELECT 1')",
     ].join("\n");
-    expect(queryCalls("planted.ts", planted).map((finding) => finding.declaration)).toEqual([
+    expect(queryCalls("planted.ts", await parse("planted.ts", planted)).map((finding) => finding.declaration)).toEqual([
       "direct",
       "optional",
       "bound",
@@ -281,7 +293,7 @@ describe("control 3.4: the protected read path", () => {
     // The scan is not vacuous: the case above plants every form of a call and finds each.
     const files = AGENT_AND_MCP_SOURCES.flatMap(sourceFiles);
     expect(files.length).toBeGreaterThan(0);
-    const calls = files.flatMap((file) => queryCalls(file, readFileSync(join(ROOT, file), "utf8")));
+    const calls = files.flatMap((file) => queryCalls(file, sourceTree(file)));
     expect(calls.map(label)).toEqual([]);
   });
 });
@@ -303,8 +315,8 @@ const PACKAGE_SESSION_BUILDER = "readOnlyStatementSession";
 /** The core statement call MCP was the last to use, removed with that use. */
 const RETIRED = "runReadOnlyStatement";
 
-/** Whether `text` declares, calls or imports a binding named `name`; a comment that names it is none of these. */
-function declaresOrCalls(file: string, text: string, name: string): boolean {
+/** Whether `source` declares, calls or imports a binding named `name`; a comment that names it is none of these. */
+function declaresOrCalls(source: ts.SourceFile, name: string): boolean {
   let found = false;
   const visit = (node: ts.Node) => {
     if (found) return;
@@ -312,9 +324,9 @@ function declaresOrCalls(file: string, text: string, name: string): boolean {
       found = true;
       return;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  visit(parse(file, text));
+  visit(source);
   return found;
 }
 
@@ -342,9 +354,8 @@ interface FunctionCall {
   readonly names: ReadonlySet<string>;
 }
 
-/** Every call of the function named `name` in `text`, with the identifiers its innermost named function names. */
-function functionCalls(file: string, text: string, name: string): FunctionCall[] {
-  const source = parse(file, text);
+/** Every call of the function named `name` in `source`, with the identifiers its innermost named function names. */
+function functionCalls(file: string, source: ts.SourceFile, name: string): FunctionCall[] {
   const found: FunctionCall[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && ts.isIdentifier(inner(node.expression))) {
@@ -354,13 +365,13 @@ function functionCalls(file: string, text: string, name: string): FunctionCall[]
         const names = new Set<string>();
         const collect = (at: ts.Node) => {
           if (ts.isIdentifier(at)) names.add(at.text);
-          ts.forEachChild(at, collect);
+          at.forEachChild(collect);
         };
         if (scope !== undefined) collect(scope);
         found.push({ file, declaration: enclosingDeclaration(node), names });
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
@@ -368,20 +379,18 @@ function functionCalls(file: string, text: string, name: string): FunctionCall[]
 
 /** Every call of `name` in the tracked sources. */
 function sourceCalls(name: string): FunctionCall[] {
-  return SOURCE_ROOTS.flatMap(sourceFiles).flatMap((file) =>
-    functionCalls(file, readFileSync(join(ROOT, file), "utf8"), name),
-  );
+  return SOURCE_ROOTS.flatMap(sourceFiles).flatMap((file) => functionCalls(file, sourceTree(file), name));
 }
 
 describe("control 3.4: the agent's statements and the hand-over replay on the host core", () => {
   test("the agent, the hand-over and MCP call no runReadOnlyStatement, and no module declares it: every statement runs through the host core's read-only execute", () => {
     const files = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(files.length).toBeGreaterThan(0);
-    const named = files.filter((file) => declaresOrCalls(file, readFileSync(join(ROOT, file), "utf8"), RETIRED));
+    const named = files.filter((file) => declaresOrCalls(sourceTree(file), RETIRED));
     expect(named).toEqual([]);
     const callersOf = (facade: string) =>
       AGENT_AND_MCP_SOURCES.flatMap(sourceFiles)
-        .flatMap((file) => functionCalls(file, readFileSync(join(ROOT, file), "utf8"), facade))
+        .flatMap((file) => functionCalls(file, sourceTree(file), facade))
         .map((call) => `${call.file} in ${call.declaration}`)
         .sort();
     expect(callersOf("runReadOnlyExecute")).toEqual(
@@ -452,19 +461,22 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
     ]);
   }, 60_000);
 
-  test("no MCP module calls a provider's prepareQuery: run_read_query's page is applied by the read-only statement session", () => {
+  test("no MCP module calls a provider's prepareQuery: run_read_query's page is applied by the read-only statement session", async () => {
     const files = sourceFiles(join("src", "lib", "mcp"));
     expect(files).toContain(MCP_STATEMENT);
     const reads = files
       .map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") }))
       .filter(({ text }) => text.includes("prepareQuery"))
-      .flatMap(({ file, text }) => memberReads(file, text, "prepareQuery"));
+      .flatMap(({ file }) => memberReads(file, sourceTree(file), "prepareQuery"));
     expect(reads.map(label)).toEqual([]);
     // The rule is not vacuous: the scan finds a planted call of a provider's prepare.
     const planted = "function paged(p) { return p.prepareQuery('SELECT 1', { limit: 10 }); }";
-    expect(memberReads("planted.ts", planted, "prepareQuery").map((read) => [read.declaration, read.called])).toEqual([
-      ["paged", true],
-    ]);
+    expect(
+      memberReads("planted.ts", await parse("planted.ts", planted), "prepareQuery").map((read) => [
+        read.declaration,
+        read.called,
+      ]),
+    ).toEqual([["paged", true]]);
   });
 
   test("only the data profile's reads call a console target's composed read, and only the profile route opens them", () => {
@@ -473,7 +485,7 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
     const targetReads = SOURCE_ROOTS.flatMap(sourceFiles)
       .map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") }))
       .filter(({ text }) => text.includes(TARGET_COMPOSED_READ))
-      .flatMap(({ file, text }) => memberReads(file, text, TARGET_COMPOSED_READ))
+      .flatMap(({ file }) => memberReads(file, sourceTree(file), TARGET_COMPOSED_READ))
       .filter((read) => read.called);
     expect(targetReads.map(label)).toEqual([`${PROFILE_READS} in composed`]);
     expect(
@@ -504,11 +516,11 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
   }, 60_000);
 
   test("the data profile route calls no provider statement member: its reads run through the host core", () => {
-    const text = readFileSync(join(ROOT, PROFILE_ROUTE), "utf8");
+    const source = sourceTree(PROFILE_ROUTE);
     const reached = [
-      ...queryCalls(PROFILE_ROUTE, text).map((finding) => `query in ${finding.declaration}`),
+      ...queryCalls(PROFILE_ROUTE, source).map((finding) => `query in ${finding.declaration}`),
       ...PROVIDER_STATEMENT_MEMBERS.flatMap((member) =>
-        memberReads(PROFILE_ROUTE, text, member).map((finding) => `${member} in ${finding.declaration}`),
+        memberReads(PROFILE_ROUTE, source, member).map((finding) => `${member} in ${finding.declaration}`),
       ),
     ];
     expect(reached).toEqual([]);
@@ -531,11 +543,11 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
 
 /** The function declared as `name` in `file`, parsed from the source. */
 function declaredFunction(file: string, name: string): ts.FunctionDeclaration {
-  const source = parse(file, readFileSync(join(ROOT, file), "utf8"));
+  const source = sourceTree(file);
   let found: ts.FunctionDeclaration | undefined;
   const visit = (node: ts.Node) => {
     if (ts.isFunctionDeclaration(node) && node.name?.text === name) found = node;
-    else ts.forEachChild(node, visit);
+    else node.forEachChild(visit);
   };
   visit(source);
   if (found === undefined) throw new Error(`${file} declares no function ${name}`);
@@ -565,7 +577,7 @@ function firstCall(node: ts.Node, callee: string): number {
         return;
       }
     }
-    ts.forEachChild(at, visit);
+    at.forEachChild(visit);
   };
   visit(node);
   return first;
@@ -601,7 +613,7 @@ function refusalOf(statement: ts.Statement): PresenceTest["refusal"] {
   return ts.isCallExpression(error) &&
     ts.isIdentifier(error.expression) &&
     error.expression.text === "ownWordsError" &&
-    ts.isStringLiteralLike(reason)
+    ts.isStringLiteralLikeNode(reason)
     ? "returned-refusal"
     : null;
 }
@@ -624,7 +636,11 @@ function absenceRefusal(test: ts.TypeOfExpression): PresenceTest["refusal"] {
     return null;
   }
   const other = inner(comparison.left) === test ? comparison.right : comparison.left;
-  if (!ts.isStringLiteralLike(inner(other)) || (inner(other) as ts.StringLiteralLike).text !== "function") return null;
+  if (
+    !ts.isStringLiteralLikeNode(inner(other)) ||
+    (inner(other) as ts.StringLiteral | ts.NoSubstitutionTemplateLiteral).text !== "function"
+  )
+    return null;
   let at: ts.Node = comparison;
   let parent = at.parent;
   while (
@@ -647,15 +663,14 @@ interface PresenceTest {
   readonly refusal: "throw" | "returned-refusal" | null;
 }
 
-/** Every `typeof` test of a member called `queryReadOnly` in `text`, with how it refuses the absence. */
-function presenceTests(file: string, text: string): PresenceTest[] {
-  const source = parse(file, text);
+/** Every `typeof` test of a member called `queryReadOnly` in `source`, with how it refuses the absence. */
+function presenceTests(file: string, source: ts.SourceFile): PresenceTest[] {
   const found: PresenceTest[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isTypeOfExpression(node) && readsMember(inner(node.expression), "queryReadOnly")) {
       found.push({ file, declaration: enclosingDeclaration(node), refusal: absenceRefusal(node) });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
@@ -673,7 +688,7 @@ const KNOWN_PRESENCE_TESTS: readonly string[] = [];
 const RETURNED_REFUSALS: readonly string[] = [];
 
 describe("control 3.42: the review record gates the protected read path", () => {
-  test("the scan finds a presence test that opens, and not one that refuses the absence", () => {
+  test("the scan finds a presence test that opens, and not one that refuses the absence", async () => {
     const planted = [
       "function opens(p) { if (typeof p.queryReadOnly === 'function') run(); }",
       "function ternary(p) { return typeof p.queryReadOnly === 'function' ? run() : refuse(); }",
@@ -689,8 +704,9 @@ describe("control 3.42: the review record gates the protected read path", () => 
       "function otherTuple(p) { if (typeof p.queryReadOnly !== 'function') return [result, 'mcp_execution_failed']; }",
       "function tuple(p) { if (typeof p.queryReadOnly !== 'function') { const refusal = text(); return [ownWordsError(refusal), 'mcp_execution_failed']; } }",
     ].join("\n");
+    const source = await parse("planted.ts", planted);
     expect(
-      presenceTests("planted.ts", planted)
+      presenceTests("planted.ts", source)
         .filter((found) => found.refusal === null)
         .map((found) => found.declaration),
     ).toEqual([
@@ -706,7 +722,7 @@ describe("control 3.42: the review record gates the protected read path", () => 
       "otherTuple",
     ]);
     expect(
-      presenceTests("planted.ts", planted)
+      presenceTests("planted.ts", source)
         .filter((found) => found.refusal !== null)
         .map((found) => [found.declaration, found.refusal]),
     ).toEqual([
@@ -719,7 +735,7 @@ describe("control 3.42: the review record gates the protected read path", () => 
   test("no module decides from the presence of queryReadOnly", () => {
     const outside = SOURCE_ROOTS.flatMap(sourceFiles);
     expect(outside.length).toBeGreaterThan(0);
-    const found = outside.flatMap((file) => presenceTests(file, readFileSync(join(ROOT, file), "utf8")));
+    const found = outside.flatMap((file) => presenceTests(file, sourceTree(file)));
     expect(found.filter((test) => test.refusal === null).map((test) => `${test.file} in ${test.declaration}`)).toEqual(
       [],
     );
@@ -731,9 +747,9 @@ describe("control 3.42: the review record gates the protected read path", () => 
     expect(found.map((test) => `${test.file} in ${test.declaration}`).sort()).toEqual([...KNOWN_PRESENCE_TESTS]);
   }, 60_000);
 
-  test("the scan finds a choke point that reaches the provider before the record is read", () => {
+  test("the scan finds a choke point that reaches the provider before the record is read", async () => {
     const file = "planted.ts";
-    const planted = parse(
+    const planted = await parse(
       file,
       [
         "async function late(c) { const p = await createDatabaseProvider(c); assertStatementsReviewed(c.type); return p; }",
