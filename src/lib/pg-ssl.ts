@@ -4,29 +4,33 @@
  *
  * pg merges the query keys of a connection string over the options it is given, and a pg release can change what it
  * makes of a TLS key. So Studio alone decides: it reads `sslmode`, `sslrootcert`, `sslcert` and `sslkey` itself,
- * removes them from the string pg gets, refuses every other TLS key, and always sets `ssl`, which also leaves
- * `PGSSLMODE` unread. Every other key reaches pg exactly as written.
+ * removes them from the string pg gets, refuses every other TLS key, and always sets `ssl` and `sslnegotiation`, so
+ * neither `PGSSLMODE` nor `PGSSLNEGOTIATION` is read. Every other key reaches pg exactly as written.
  *
  * Without `sslmode`, the host pg connects to decides, read with pg's own parser from the string pg gets: a local host
  * gets no TLS, any other host TLS without checks.
  *
  * Studio first removes what URL parsing removes from its input: leading and trailing control characters and blanks,
  * and every tab and line break. It reads that string and hands pg the same, so a value read from a file with a trailing
- * line break reads as written, and Studio and pg read one string.
+ * line break reads as written, and Studio and pg read one string. A URL of only blanks and control characters is
+ * refused as empty.
  *
- * A refusal names the variable and the fix, and never quotes the URL, which carries the password: it quotes a key or
- * an `sslmode` value only when that is a plain token.
+ * A refusal names the variable and the fix, and never quotes the URL, which carries the password: it quotes a key only
+ * when its lower case is a TLS key name below, and an `sslmode` value only when its lower case is one of the six modes,
+ * `allow` or `prefer`.
  */
 import { createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { ConnectionOptions } from "node:tls";
+import type { ClientConfig } from "pg";
 import { parse } from "pg-connection-string";
 import { readCertificateFile } from "@/lib/db/trust-material";
 
-/** The string pg may parse, with no TLS key in it, and the one `ssl` option Studio decided. */
+/** The string pg may parse, with no TLS key in it, the one `ssl` option Studio decided and pg's TLS negotiation. */
 export interface PgConnection {
   readonly connectionString: string;
   readonly ssl: false | ConnectionOptions;
+  readonly sslnegotiation: NonNullable<ClientConfig["sslnegotiation"]>;
 }
 
 const MODES = new Set(["disable", "require", "verify-ca", "verify-full", "verify-system", "no-verify"]);
@@ -36,8 +40,27 @@ const ROOTCERT_MODES = new Set<string | undefined>(["require", "verify-ca", "ver
 const FILE_KEYS = ["sslrootcert", "sslcert", "sslkey"] as const;
 const READ_KEYS = new Set<string>(["sslmode", ...FILE_KEYS]);
 const TLS_KEYS_SENTENCE = "TLS is set with sslmode, sslrootcert, sslcert and sslkey only";
-/** A key or value a refusal may quote: anything else could hold part of a malformed URL's password or host. */
-const PLAIN_TOKEN = /^[A-Za-z0-9_-]{1,40}$/;
+/** The TLS key names a refusal may quote, in lower case: any other key could hold part of the password or host. */
+const KNOWN_TLS_KEYS = new Set([
+  "ssl",
+  "sslmode",
+  "sslcert",
+  "sslkey",
+  "sslrootcert",
+  "sslpassword",
+  "sslcrl",
+  "sslcrldir",
+  "sslsni",
+  "sslcompression",
+  "sslcertmode",
+  "sslnegotiation",
+  "ssl_min_protocol_version",
+  "ssl_max_protocol_version",
+  "requiressl",
+  "uselibpqcompat",
+]);
+/** The `sslmode` values a refusal may quote, in lower case. */
+const KNOWN_MODES = new Set([...MODES, "allow", "prefer"]);
 
 const LOCAL_HOSTS = new Set([
   "localhost",
@@ -87,6 +110,7 @@ export function pgConnection(variable: string, written: string): PgConnection {
     throw new Error(`${variable} ${reason}`);
   };
   const url = asUrlParsingReads(written);
+  if (url === "") refuse("is empty");
 
   // Each `&`-separated part of the query, decoded as URL parsing decodes it; the parts Studio reads are taken out.
   const span = querySpan(url);
@@ -101,7 +125,7 @@ export function pgConnection(variable: string, written: string): PgConnection {
       continue;
     }
     if (entry !== undefined && isTlsKey(entry[0])) {
-      const shown = PLAIN_TOKEN.test(entry[0]) ? entry[0] : "a TLS key";
+      const shown = KNOWN_TLS_KEYS.has(entry[0].toLowerCase()) ? entry[0] : "a TLS key";
       refuse(`sets ${shown}, which Studio does not take: ${TLS_KEYS_SENTENCE}`);
     }
     kept.push(part);
@@ -109,7 +133,7 @@ export function pgConnection(variable: string, written: string): PgConnection {
 
   const mode = read.get("sslmode");
   if (mode !== undefined && !MODES.has(mode)) {
-    const shown = PLAIN_TOKEN.test(mode) ? `sslmode=${mode}` : "an sslmode value";
+    const shown = KNOWN_MODES.has(mode.toLowerCase()) ? `sslmode=${mode}` : "an sslmode value";
     refuse(`sets ${shown}, which Studio does not take: ${MODES_SENTENCE}`);
   }
   const withoutMode = FILE_KEYS.find((key) => mode === undefined && read.has(key));
@@ -129,23 +153,26 @@ export function pgConnection(variable: string, written: string): PgConnection {
       ? url
       : `${url.slice(0, span.start - 1)}${query === "" ? "" : `?${query}`}${url.slice(span.end)}`;
 
-  // pg's own reading of the string it gets: the host it connects to.
+  // pg's own reading of the string it gets: the host it connects to, and the proof that pg reads no TLS key in it.
   let parsed: ReturnType<typeof parse>;
   try {
     parsed = parse(connectionString);
   } catch {
     return refuse("is not a connection string pg can read");
   }
+  if (Object.keys(parsed).some(isTlsKey)) refuse(`holds a TLS key Studio cannot read: ${TLS_KEYS_SENTENCE}`);
 
+  const sslnegotiation = "postgres";
   if (mode === undefined) {
-    return { connectionString, ssl: isLocalHost(parsed.host ?? "") ? false : { rejectUnauthorized: false } };
+    const ssl = isLocalHost(parsed.host ?? "") ? false : { rejectUnauthorized: false };
+    return { connectionString, ssl, sslnegotiation };
   }
-  if (mode === "disable") return { connectionString, ssl: false };
+  if (mode === "disable") return { connectionString, ssl: false, sslnegotiation };
   const files: ConnectionOptions = {};
   if (rootcert !== undefined) files.ca = [...certificateFile(refuse, "sslrootcert", rootcert)];
   if (cert !== undefined) files.cert = certificateFile(refuse, "sslcert", cert).join("\n");
   if (key !== undefined) files.key = privateKeyFile(refuse, key);
-  return { connectionString, ssl: { rejectUnauthorized: mode !== "no-verify", ...files } };
+  return { connectionString, ssl: { rejectUnauthorized: mode !== "no-verify", ...files }, sslnegotiation };
 }
 
 /** The certificate blocks of the file a file key names, read and refused as the NODE_EXTRA_CA_CERTS file is. */

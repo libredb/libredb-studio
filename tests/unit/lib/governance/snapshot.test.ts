@@ -305,6 +305,7 @@ describe("the governance pool", () => {
     expect(onlyPool().config).toEqual({
       connectionString: "postgresql://libredb_studio:example-only-url-password@db.internal:5432/libredb",
       ssl: { rejectUnauthorized: true },
+      sslnegotiation: "postgres",
       max: 4,
       connectionTimeoutMillis: 5000,
       query_timeout: 15000,

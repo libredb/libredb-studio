@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Client } from "pg";
 import { parse } from "pg-connection-string";
 import { type PgConnection, pgConnection } from "@/lib/pg-ssl";
 import { loadTlsFixtures } from "../../helpers/tls-fixtures";
@@ -147,7 +148,6 @@ describe("pgConnection", () => {
       // pg reads no query in a string that starts with `/`, nor after a `#`, so neither holds a TLS key for pg.
       "/var/run/postgresql?sslmode=disable app",
       at("db.example.com#fragment?sslmode=disable"),
-      "",
     ]) {
       expect(pgConnection(VARIABLE, url).connectionString).toBe(url);
     }
@@ -216,21 +216,71 @@ describe("pgConnection", () => {
     }
   });
 
-  test("a refusal quotes a key or an sslmode value only when it is a plain token, so no part of the URL leaks", () => {
+  test("a refusal quotes a key only when its lower case is a known TLS key name, and an sslmode value only when its lower case is a mode, allow or prefer", () => {
+    const tlsKey = `${VARIABLE} sets a TLS key, which Studio does not take: TLS is set with sslmode, sslrootcert, sslcert and sslkey only`;
     const refused: Array<[string, string]> = [
-      [
-        "postgresql://u:hunter?sslTail@db.example.com/app",
-        `${VARIABLE} sets a TLS key, which Studio does not take: TLS is set with sslmode, sslrootcert, sslcert and sslkey only`,
-      ],
+      ["postgresql://u:hunter?sslTail@db.example.com/app", tlsKey],
+      ["postgresql://u:hunter?sslTail=x@db.example.com/app", tlsKey],
+      ["postgresql://u:hunter?sslTail&x@db.example.com/app", tlsKey],
+      ["postgresql://u:hunter?sslTail#x@db.example.com/app", tlsKey],
       [
         "postgresql://u:pw@db.example.com/app?sslmode=prefer@hunter2",
+        `${VARIABLE} sets an sslmode value, which Studio does not take: use disable, require, verify-ca, verify-full, verify-system or no-verify`,
+      ],
+      [
+        "postgresql://u:pw?sslmode=Hunter2&x@db.example.com/app",
         `${VARIABLE} sets an sslmode value, which Studio does not take: use disable, require, verify-ca, verify-full, verify-system or no-verify`,
       ],
     ];
     for (const [url, message] of refused) {
       expect({ url, message: refusal(url) }).toEqual({ url, message });
-      expect(refusal(url)).not.toContain("hunter");
+      expect(refusal(url).toLowerCase()).not.toContain("hunter");
       expect(refusal(url)).not.toContain("db.example.com");
+    }
+
+    const named: Array<[string, string]> = [
+      ["SSLMODE=require", "sets SSLMODE, which"],
+      ["sslmode=Require", "sets sslmode=Require, which"],
+      ["sslmode=prefer", "sets sslmode=prefer, which"],
+    ];
+    for (const [query, reason] of named) {
+      expect(refusal(at("db.example.com", query))).toStartWith(`${VARIABLE} ${reason}`);
+    }
+  });
+
+  test("a URL that holds nothing once read as URL parsing reads it is refused as empty", () => {
+    for (const url of ["", "\n", " \t\r\n"]) {
+      expect({ url, message: refusal(url) }).toEqual({ url, message: `${VARIABLE} is empty` });
+    }
+  });
+
+  test("a TLS key pg would read once Studio takes its own key out is refused", () => {
+    // URL parsing drops a control character that ends the string, which ends it once Studio's key is taken out.
+    for (const query of [
+      "uselibpqcompat\u0000&sslmode=require",
+      "requiressl\u001f&sslmode=disable",
+      "application_name=x&useLibpqCompat\u000b&sslmode=no-verify",
+    ]) {
+      expect({ query, message: refusal(at("db.example.com", query)) }).toEqual({
+        query,
+        message: `${VARIABLE} holds a TLS key Studio cannot read: TLS is set with sslmode, sslrootcert, sslcert and sslkey only`,
+      });
+    }
+  });
+
+  test("pg reads no PGSSLNEGOTIATION, because Studio sets sslnegotiation beside ssl", () => {
+    const before = process.env.PGSSLNEGOTIATION;
+    process.env.PGSSLNEGOTIATION = "direct";
+    try {
+      for (const url of [at("localhost"), at("db.example.com", "sslmode=verify-full")]) {
+        const client = new Client({ ...pgConnection(VARIABLE, url) });
+        const { sslnegotiation } = (client as unknown as { connectionParameters: { sslnegotiation?: string } })
+          .connectionParameters;
+        expect({ url, sslnegotiation }).toEqual({ url, sslnegotiation: "postgres" });
+      }
+    } finally {
+      if (before === undefined) delete process.env.PGSSLNEGOTIATION;
+      else process.env.PGSSLNEGOTIATION = before;
     }
   });
 

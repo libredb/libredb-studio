@@ -103,11 +103,16 @@ describe("PostgresStorageProvider", () => {
   });
 
   /** The options of the one Pool initialize built. */
-  const poolConfig = (): { connectionString?: string; ssl?: unknown } =>
-    (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as { connectionString?: string; ssl?: unknown };
+  const poolConfig = (): { connectionString?: string; ssl?: unknown; sslnegotiation?: unknown } =>
+    (mockPoolConstructor.mock.calls as unknown[][])[0]?.[0] as {
+      connectionString?: string;
+      ssl?: unknown;
+      sslnegotiation?: unknown;
+    };
 
-  // Studio alone decides the pool's TLS (src/lib/pg-ssl.ts): the pool gets the URL without its TLS keys and the
-  // one `ssl` option Studio decided, so pg's own reading of those keys never applies.
+  // Studio alone decides the pool's TLS (src/lib/pg-ssl.ts): the pool gets the URL without its TLS keys, the one
+  // `ssl` option Studio decided and `sslnegotiation`, so pg's own reading of those keys and of the environment never
+  // applies.
   test("initialize gives the pool the URL without its TLS keys and the ssl option Studio decided", async () => {
     const cases: Array<[string, string, unknown]> = [
       ["postgresql://localhost:5432/test", "postgresql://localhost:5432/test", false],
@@ -140,10 +145,12 @@ describe("PostgresStorageProvider", () => {
       const built = new PostgresStorageProvider(url);
       // oxlint-disable-next-line no-await-in-loop -- each case reads the one Pool its initialize built.
       await built.initialize();
-      expect({ url, connectionString: poolConfig().connectionString, ssl: poolConfig().ssl }).toEqual({
+      const { sslnegotiation } = poolConfig();
+      expect({ url, connectionString: poolConfig().connectionString, ssl: poolConfig().ssl, sslnegotiation }).toEqual({
         url,
         connectionString,
         ssl,
+        sslnegotiation: "postgres",
       });
       // oxlint-disable-next-line no-await-in-loop -- closed before the next case builds its own.
       await built.close();
@@ -161,6 +168,17 @@ describe("PostgresStorageProvider", () => {
     );
     expect(mockPoolConstructor).not.toHaveBeenCalled();
     await refused.close();
+  });
+
+  test("initialize refuses a URL of only blanks and line breaks as empty, and builds no pool", async () => {
+    const blank = new PostgresStorageProvider(" \t\r\n");
+    const error = await blank.initialize().then(
+      () => undefined,
+      (thrown: unknown) => thrown as Error,
+    );
+    expect(error?.message).toBe("STORAGE_POSTGRES_URL is empty");
+    expect(mockPoolConstructor).not.toHaveBeenCalled();
+    await blank.close();
   });
 
   test("getAllData returns parsed collections", async () => {

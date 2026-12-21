@@ -57,4 +57,12 @@ describe("verifyStorageUrlAtBoot", () => {
     expect(printed).not.toContain(PASSWORD);
     expect(printed).not.toContain("db.example.com");
   });
+
+  test("refuses a URL of only blanks and line breaks as empty", () => {
+    for (const url of ["\n", " \t\r\n"]) {
+      const { ok, exits, printed } = boot({ STORAGE_POSTGRES_URL: url });
+      expect({ url, ok, exits }).toEqual({ url, ok: false, exits: [1] });
+      expect(printed).toContain("STORAGE_POSTGRES_URL is empty");
+    }
+  });
 });

@@ -1168,6 +1168,13 @@ describe("exceptions", () => {
       reason: "the governance source's PostgreSQL store, a backend Studio writes its own events to, not the engine",
     },
     {
+      kind: "the pg driver's TLS negotiation",
+      ids: ["postgres"],
+      files: /^src\/lib\/pg-ssl\.ts$/,
+      reason:
+        "the pg driver's sslnegotiation value for the SSLRequest handshake, which Studio sets so pg reads no PGSSLNEGOTIATION, not the engine",
+    },
+    {
       kind: "frozen governance sample data",
       ids: ["postgres", "mysql", "mssql", "oracle", "mongodb", "redis"],
       files: /^scripts\/generate-governance-(manifest|vectors)\.ts$/,

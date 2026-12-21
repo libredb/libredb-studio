@@ -156,6 +156,7 @@ describe("the connection", () => {
     expect(latest().config).toEqual({
       connectionString: "postgresql://libredb_studio@db.internal:5432/libredb",
       ssl: { rejectUnauthorized: true },
+      sslnegotiation: "postgres",
       keepAlive: true,
       connectionTimeoutMillis: 5000,
       application_name: "libredb-studio-governance-listener",

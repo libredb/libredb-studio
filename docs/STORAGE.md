@@ -94,13 +94,14 @@ Studio alone decides the TLS of this connection from the URL's `sslmode`, `sslro
 | `no-verify` | Required | Not checked | None |
 | not set | None for a local host, required for any other | Not checked | None |
 
+Studio sets the driver's `ssl` and `sslnegotiation` options itself, so the driver reads neither `PGSSLMODE` nor `PGSSLNEGOTIATION`.
 A local host is `localhost`, `127.x`, `::1`, Docker's host names such as `host.docker.internal`, or a unix socket.
 `sslcert` and `sslkey` name a client certificate and its key, and go together.
 Studio reads the URL as URL parsing does, dropping leading and trailing blanks and every tab and line break, so a value read from a file with a trailing line break reads as written.
 
 Studio refuses to start on any other TLS setting in the URL, and names the variable and the fix.
-That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl` in any letter case, `uselibpqcompat` and `requiressl` in any letter case, one of the four keys given twice, a file key without `sslmode`, `sslcert` without `sslkey` or the reverse, `sslrootcert` with `disable`, `no-verify` or `verify-system`, `sslcert` with `disable`, an empty file value, and a file that cannot be read or holds no PEM certificate or key.
-A URL the driver cannot parse stops the boot too.
+That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl` in any letter case, `uselibpqcompat` and `requiressl` in any letter case, one of the four keys given twice, a file key without `sslmode`, `sslcert` without `sslkey` or the reverse, `sslrootcert` with `disable`, `no-verify` or `verify-system`, `sslcert` with `disable`, an empty file value, and a file that cannot be read, holds no PEM certificate or key, or holds a certificate under the legacy `X509 CERTIFICATE` label.
+A URL of only blanks and line breaks, or one the driver cannot parse, stops the boot too.
 
 A compose file with its own database:
 

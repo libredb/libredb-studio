@@ -82,8 +82,7 @@ async function fakePostgres(host: string, pair: TlsKeyPair): Promise<FakePostgre
 /** What the fake saw, and the error code the pool's first query ended with. */
 async function attempt(fake: FakePostgres, url: string): Promise<Seen & { code: string }> {
   fake.seen = { sslRequest: false, startupOverTls: false, plaintextStartup: false };
-  const { connectionString, ssl } = pgConnection("STORAGE_POSTGRES_URL", url);
-  const pool = new Pool({ connectionString, ssl, max: 1, connectionTimeoutMillis: 5000 });
+  const pool = new Pool({ ...pgConnection("STORAGE_POSTGRES_URL", url), max: 1, connectionTimeoutMillis: 5000 });
   pool.on("error", () => {});
   let code: string;
   try {
