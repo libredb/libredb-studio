@@ -38,9 +38,8 @@ interface Refresher {
 }
 
 /**
- * Where the refresher lives. Next.js bundles instrumentation, which starts it, apart from each route handler that
- * asks for a load, so the single flight is kept in a global under a registered symbol, one per process
- * (src/lib/governance/keyring.ts does the same).
+ * Where the refresher lives: a global under a registered symbol, one per process, so every bundle that loads this
+ * module shares one single flight (src/lib/governance/keyring.ts does the same).
  */
 const REFRESHER_KEY = Symbol.for("libredb-studio.governance-refresher");
 

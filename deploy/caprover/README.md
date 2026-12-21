@@ -18,7 +18,7 @@ The first two files are submitted as a PR to
 the official listing, merged and live.
 The catalog keeps every app under `public/v5` since [caprover/one-click-apps#1390](https://github.com/caprover/one-click-apps/pull/1390), so both files are now at `public/v5/apps/` and `public/v5/logos/`.
 
-The auto-connect variant went upstream the same way, as `public/v4/apps/libredb-studio-autoconnect.yml` and `public/v4/logos/libredb-studio-autoconnect.png` ([caprover/one-click-apps#1346](https://github.com/caprover/one-click-apps/pull/1346)), and is listed there too (see [Auto-connect variant](#auto-connect-variant)).
+The auto-connect variant went upstream the same way ([caprover/one-click-apps#1346](https://github.com/caprover/one-click-apps/pull/1346)), as `public/v5/apps/libredb-studio-autoconnect.yml` and `public/v5/logos/libredb-studio-autoconnect.png`, and is listed there too (see [Auto-connect variant](#auto-connect-variant)).
 
 ## Install (official one-click apps catalog)
 

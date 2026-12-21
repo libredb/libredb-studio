@@ -206,10 +206,8 @@ const realWorkflowAvailability = realManifest.workflowAvailability;
 const mockWorkflowAvailability = mock(realWorkflowAvailability);
 
 /**
- * Re-applied in `beforeEach` as well as at import time: `mock.module` replaces a
- * module process-wide, and another agent route test may mock the same runtime
- * module in the same process. Re-registering makes the file
- * that is currently running own the module, whatever order the runner loaded them in.
+ * Re-applied in `beforeEach` as well as at import time, so each test starts from the modules as this file
+ * registers them.
  */
 function installMocks(): void {
   // Spread over the real modules rather than listing their exports: a partial
@@ -244,8 +242,7 @@ function installMocks(): void {
       unpause: mockUnpause,
     })),
     driveAgentRun: mockDriveAgentRun,
-    // Listed although this file's routes never call it: the replacement is
-    // process-wide, and `tests/api/agent/artifacts.test.ts` imports a route that does.
+    // Listed although this file's routes never call it: the stub stands in for the whole module.
     readAgentArtifact: mock(() => undefined),
   }));
 }

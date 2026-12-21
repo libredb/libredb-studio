@@ -670,10 +670,7 @@ describe("POST /api/admin/fleet-health fan-out cap", () => {
   });
 });
 
-// The role denial's audit line is asserted in tests/security/route-auth.test.ts, not here: this
-// file's process neighbours mock @/lib/audit process-wide (tests/api/db/maintenance.test.ts among
-// them), so an assertion on the authoritative stdout line would read whichever mock happened to
-// win the module registry. Nothing under tests/security mocks that module.
+// The role denial's audit line is asserted in tests/security/route-auth.test.ts, not here.
 
 /**
  * What fleet health answers today, at the provider's own `getHealth` and `getOverview`, which the host core keeps when

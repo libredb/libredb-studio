@@ -11,7 +11,7 @@ services:
     name: libredb-studio
     runtime: docker
     dockerfilePath: ./Dockerfile
-    # Health check endpoint (matches the Dockerfile HEALTHCHECK and fly.toml).
+    # Health check endpoint, the same one fly.toml checks.
     healthCheckPath: /api/db/health
     # Redeploy on push to the connected branch. `autoDeployTrigger` replaces
     # the deprecated `autoDeploy: true`; use `off` to deploy manually.

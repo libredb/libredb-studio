@@ -172,14 +172,15 @@ caproverOneClickApp:
             Enable HTTPS from the CapRover dashboard for production use. This app
             ships with AUTH_COOKIE_SECURE set to false, because CapRover serves
             plain http until you do that and a browser discards a Secure session
-            cookie over http, which returns you to the sign-in page with no error.
+            cookie over http, so sign-in stops with an error that names
+            AUTH_COOKIE_SECURE.
             The session cookie therefore travels in cleartext until HTTPS is on,
             and so does the password on every sign-in, so keep this app on a
             trusted network until you have switched.
             When you switch, turn on "Force HTTPS" as well. Enabling HTTPS on its
             own leaves http answering on the same domain, and AUTH_COOKIE_SECURE
-            set to true then returns that same silent sign-in loop to anyone who
-            arrives over http. Then set AUTH_COOKIE_SECURE to true under the
+            set to true then stops sign-in with that error for anyone who arrives
+            over http. Then set AUTH_COOKIE_SECURE to true under the
             app's "App Configs" tab and restart. It does not switch back on its
             own.
 

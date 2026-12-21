@@ -205,9 +205,7 @@ function walkMetadata(): ProviderMetadata {
 }
 
 describe("Sidebar", () => {
-  // The version tests mutate a process-wide value. The file happens to run alone
-  // in its group today, but that isolation is incidental - restore it explicitly
-  // so a later regrouping cannot turn this into an order-dependent flake.
+  // The version tests change a process-wide value, so each test restores it.
   const originalAppVersion = process.env.NEXT_PUBLIC_APP_VERSION;
 
   afterEach(() => {

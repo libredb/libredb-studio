@@ -31,8 +31,9 @@ const POOL_OPTIONS = {
 
 /**
  * Where the pool lives. Next.js bundles instrumentation, which starts the loads, apart from each route handler that
- * may ask for one, so a module-level variable would open one pool per bundle; a global under a registered symbol
- * opens one per process (src/lib/governance/keyring.ts does the same).
+ * records a query event through it (src/lib/query-events/postgres-sink.ts), so a module-level variable would open one
+ * pool per bundle; a global under a registered symbol opens one per process (src/lib/governance/keyring.ts does the
+ * same).
  */
 const POOL_KEY = Symbol.for("libredb-studio.governance-pool");
 

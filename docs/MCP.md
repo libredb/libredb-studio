@@ -87,7 +87,8 @@ A token carries its owner's role at minting time and is valid until it expires o
 With OIDC sign-in it also names its owner's subject at the identity provider, and a token without one, such as one 2.3.0 or an earlier release minted, answers 401: mint another.
 Nothing about a token is stored, so there is no list of tokens and no per-token revocation.
 Changing `LIBREDB_MCP_TOKEN_LABEL` revokes every token at once.
-A token outlives a deleted or disabled account, so to offboard a person, stop them signing in, then change the label once ten minutes have passed.
+Without server storage, or with OIDC or OpenShift sign-in, a token outlives the person's removal, so to offboard one, stop them signing in, then change the label once ten minutes have passed.
+A token of an account in the server store ends sooner, at its next call once the account is deleted, disabled, given another role or has its password reset.
 A token is a bearer credential: give an https address unless Studio runs on the same computer.
 
 ## Tools

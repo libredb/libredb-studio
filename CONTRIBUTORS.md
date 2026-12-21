@@ -10,7 +10,9 @@ Everyone whose work is in `main` is here, maintainers included. Bots and coding 
 
 Within each rung, people are in the order they first landed a change.
 
-Every entry ends with a link to all of that person's merged pull requests, or to all their pull requests where their work landed through someone else's, so it is never out of date. Where someone has landed more than two changes, the links above it are a sample.
+Every entry except a maintainer's ends with a link to all of that person's merged pull requests, or to all their pull requests where their work landed through someone else's, so it is never out of date.
+A maintainer's entry holds a sample only.
+Where someone has landed more than two changes, the links above that last one are a sample.
 
 ## Maintainer
 

@@ -37,12 +37,12 @@
 > یہ README انگریزی README کا ترجمہ ہے اور اس سے پیچھے رہ سکتا ہے۔
 > دونوں میں فرق ہو تو [انگریزی نسخہ](../../README.md) معتبر ہے۔
 
-LibreDB Studio ٹیموں کے لیے browser میں چلنے والا database IDE ہے، جو آپ کے databases کے پاس deploy ہوتا ہے: container، Helm chart، OpenShift operator، آپ کے PaaS پر one-click template، یا آپ کے اپنے product کے اندر library کی صورت میں۔
+&rlm;LibreDB Studio ٹیموں کے لیے browser میں چلنے والا database IDE ہے، جو آپ کے databases کے پاس deploy ہوتا ہے: container، Helm chart، OpenShift operator، آپ کے PaaS پر one-click template، یا آپ کے اپنے product کے اندر library کی صورت میں۔
 Studio ہر database تک اسی کے network کے اندر سے پہنچتا ہے، اس لیے کسی database کا port internet کے سامنے کھولنا نہیں پڑتا۔
 ہر engine ایک provider package کی صورت میں جڑتا ہے، اس لیے وہی explorer، editor اور results grid SQL اور NoSQL databases، message brokers، object storage اور industrial protocols سب پر کام کرتے ہیں۔
 Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license کے تحت دستیاب ہیں۔
 
-LibreDB Studio کو PostgreSQL project نے اپنی فہرست میں شامل کیا ہے، اور یہ Oracle، MySQL، Redis، ClickHouse، MariaDB، DuckDB اور [بہت سے دوسرے projects](../LISTINGS.md) کی documentation یا ecosystem pages میں بھی درج ہے۔
+&rlm;LibreDB Studio کو PostgreSQL project نے اپنی فہرست میں شامل کیا ہے، اور یہ Oracle، MySQL، Redis، ClickHouse، MariaDB، DuckDB اور [بہت سے دوسرے projects](../LISTINGS.md) کی documentation یا ecosystem pages میں بھی درج ہے۔
 
 ## خصوصیات
 
@@ -55,7 +55,7 @@ LibreDB Studio کو PostgreSQL project نے اپنی فہرست میں شامل 
 - Two-factor codes اور passkeys کے ساتھ local accounts، یا OpenID Connect یا OpenShift کے ذریعے single sign-on، admin اور user roles اور audit log کے ساتھ۔
 - جہاں engine سپورٹ کرے وہاں admins کے لیے monitoring اور maintenance، اور seed connections جو پہلے sign-in پر ہی team کو اس کے databases دے دیتے ہیں ([seed connections](../SEED_CONNECTIONS.md))۔
 
-Studio جو کچھ کرتا ہے، شعبہ وار، وہ سب [docs/FEATURES.md](../FEATURES.md) میں ہے۔
+&rlm;Studio جو کچھ کرتا ہے، شعبہ وار، وہ سب [docs/FEATURES.md](../FEATURES.md) میں ہے۔
 
 </div>
 
@@ -71,7 +71,7 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 
 <div dir="rtl" align="right">
 
-http://localhost:3000 کھولیں اور `admin@libredb.org` کے طور پر اس password سے sign in کریں جو پہلی بار چلنے پر terminal میں پرنٹ ہوتا ہے۔
+&rlm;http://localhost:3000 کھولیں اور `admin@libredb.org` کے طور پر اس password سے sign in کریں جو پہلی بار چلنے پر terminal میں پرنٹ ہوتا ہے۔
 Docker کے بغیر، Node.js 24 یا اس سے نئے version کے ساتھ، `npx @libredb/studio` یہی کام کرتا ہے۔
 
 > اگر browser Studio تک localhost یا HTTPS کے علاوہ کسی اور پتے سے پہنچتا ہے (مثلاً LAN پر `http://192.168.x.x:3000`)، تو Studio کو HTTPS پر چلائیں، یا کسی بھروسہ مند network پر `AUTH_COOKIE_SECURE=false` set کریں۔
@@ -158,27 +158,27 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 ## تعاون
 
-[CONTRIBUTING.md](../../CONTRIBUTING.md) اور کسی [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue) سے شروع کریں؛ ہر issue بتاتا ہے کہ اس کے مکمل ہونے کی جانچ کیسے کی جائے۔
+&rlm;[CONTRIBUTING.md](../../CONTRIBUTING.md) اور کسی [good first issue](https://github.com/libredb/libredb-studio/labels/good%20first%20issue) سے شروع کریں؛ ہر issue بتاتا ہے کہ اس کے مکمل ہونے کی جانچ کیسے کی جائے۔
 ہر تبدیلی اپنے tests کے ساتھ شامل ہوتی ہے، اور جس کسی نے بھی کوئی تبدیلی کی ہے اس کا نام [CONTRIBUTORS.md](../../CONTRIBUTORS.md) میں درج ہے۔
 سوالات اور خیالات کا [Discussions](https://github.com/libredb/libredb-studio/discussions) میں خیرمقدم ہے۔
 
 ## اسپانسرز
 
-LibreDB Studio مفت ہے، اور [اس کی sponsorship](https://github.com/sponsors/libredb) سے maintenance، fixes اور نئے providers کے اخراجات پورے ہوتے ہیں۔
+&rlm;LibreDB Studio مفت ہے، اور [اس کی sponsorship](https://github.com/sponsors/libredb) سے maintenance، fixes اور نئے providers کے اخراجات پورے ہوتے ہیں۔
 
-Docker، BrowserStack اور Tailscale اپنے open source programs کے ذریعے اس project کو چلانے کے اخراجات اٹھاتے ہیں، اور ان کی مکمل تفصیل [libredb.org/supporters](https://libredb.org/supporters/) پر درج ہے۔
+&rlm;Docker، BrowserStack اور Tailscale اپنے open source programs کے ذریعے اس project کو چلانے کے اخراجات اٹھاتے ہیں، اور ان کی مکمل تفصیل [libredb.org/supporters](https://libredb.org/supporters/) پر درج ہے۔
 یہاں جگہ خریدی نہیں جا سکتی، اور ان میں سے کوئی بھی LibreDB Studio کی توثیق نہیں کرتا۔
 
-- [Docker](https://www.docker.com/community/open-source/): Docker-Sponsored Open Source program، جو Docker Hub سے image pull کرنے والے ہر شخص کے لیے pull rate limits ختم کر دیتا ہے۔
+- &rlm;[Docker](https://www.docker.com/community/open-source/): Docker-Sponsored Open Source program، جو Docker Hub سے image pull کرنے والے ہر شخص کے لیے pull rate limits ختم کر دیتا ہے۔
 - [BrowserStack](https://www.browserstack.com/open-source): Safari، پرانے WebKit اور mobile layout کے لیے اصلی browsers اور devices۔
   یہ project BrowserStack کے ساتھ test کیا جاتا ہے۔
 - [Tailscale](https://tailscale.com/opensource): وہ private network جس کے ذریعے maintainers database test hosts کے ports کھولے بغیر ان تک پہنچتے ہیں۔
 
 ## لائسنس
 
-LibreDB Studio کا لائسنس MIT ہے ([LICENSE](../../LICENSE))؛ ایک dependency، `elkjs`، EPL-2.0 کے تحت ہے ([تیسرے فریق کے licenses](../THIRD_PARTY_LICENSES.md))۔
+&rlm;LibreDB Studio کا لائسنس MIT ہے ([LICENSE](../../LICENSE))؛ ایک dependency، `elkjs`، EPL-2.0 کے تحت ہے ([تیسرے فریق کے licenses](../THIRD_PARTY_LICENSES.md))۔
 
-<span dir="ltr">Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.</span>
+&rlm;<span dir="ltr">Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.</span>
 LibreDB Studio کا The Apache Software Foundation، Broadcom یا یہاں مذکور کسی بھی product کے کسی دوسرے مالک سے کوئی تعلق نہیں، اور نہ ہی ان میں سے کسی نے اس کی توثیق کی ہے۔
 باقی تمام product names اپنے اپنے مالکان کے trademarks ہیں اور یہاں صرف یہ بتانے کے لیے لیے گئے ہیں کہ LibreDB Studio کن systems سے جڑتا ہے۔
 
