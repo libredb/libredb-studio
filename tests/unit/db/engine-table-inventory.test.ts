@@ -15,7 +15,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const PROVIDER_DIRECTORY = "src/lib/db/providers/";
@@ -54,12 +55,13 @@ const KEYS_OF_RECORD = /\btype BundledEngineId = keyof typeof (\w+);/;
  * declares the bundled ids as a record's keys is parsed, which skips none: a table's type names `DatabaseType`,
  * `BundledEngineId` or `EngineId` in its own text, and the record whose keys are `BundledEngineId` is named there.
  */
-function perEngineTables(files: readonly SourceText[]): Table[] {
+async function perEngineTables(files: readonly SourceText[]): Promise<Table[]> {
   const tables: Table[] = [];
-  for (const file of files) {
+  const scanned = files.filter((file) => KEYED_BY_TYPE.test(file.text) || KEYS_OF_RECORD.test(file.text));
+  const sources = await parseSources(scanned);
+  for (const [index, file] of scanned.entries()) {
     const keysOf = KEYS_OF_RECORD.exec(file.text)?.[1];
-    if (!KEYED_BY_TYPE.test(file.text) && keysOf === undefined) continue;
-    const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true);
+    const source = sources[index];
     for (const statement of source.statements) {
       if (!ts.isVariableStatement(statement)) continue;
       for (const declaration of statement.declarationList.declarations) {
@@ -70,7 +72,7 @@ function perEngineTables(files: readonly SourceText[]): Table[] {
             const typeArguments = node.typeArguments.map((argument) => argument.getText(source)).join(", ");
             types.push(`${node.expression.getText(source)}<${typeArguments}>`);
           }
-          ts.forEachChild(node, visit);
+          node.forEachChild(visit);
         };
         if (declaration.initializer) visit(declaration.initializer);
         if (types.some((type) => KEYED_BY_TYPE.test(type)) || declaration.name.getText(source) === keysOf) {
@@ -85,7 +87,7 @@ function perEngineTables(files: readonly SourceText[]): Table[] {
 const key = ({ module, name }: Table): string => `${module} ${name}`;
 
 describe("the per-engine tables of src", () => {
-  test("are none", () => {
+  test("are none", async () => {
     const files = sourceFiles();
 
     // Vacuity: the scan reads the source tree, which holds the module that declares the served record's `EngineId`, a
@@ -94,10 +96,10 @@ describe("the per-engine tables of src", () => {
     expect(
       files.some((file) => file.path === "src/lib/db/server-catalog.ts" && /\btype EngineId\b/.test(file.text)),
     ).toBe(true);
-    expect(perEngineTables(files).map(key)).toEqual([]);
+    expect((await perEngineTables(files)).map(key)).toEqual([]);
   });
 
-  test("a planted table fails by module and name", () => {
+  test("a planted table fails by module and name", async () => {
     const planted: SourceText[] = [
       {
         path: "src/lib/planted.ts",
@@ -130,7 +132,7 @@ describe("the per-engine tables of src", () => {
       },
       { path: "src/lib/unrelated.ts", text: "export const X = 1;\n" },
     ];
-    const plantedTables = perEngineTables(planted);
+    const plantedTables = await perEngineTables(planted);
 
     expect(plantedTables.map(key)).toEqual([
       "src/lib/planted-bundled.ts BUNDLED_FROZEN",
