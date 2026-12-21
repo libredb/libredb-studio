@@ -644,7 +644,7 @@ It is listed, and opened by any route, only for a session the review allows to `
   So a Secret readable only through those groups is denied in Studio although Rancher allows it.
 - Every error, timeout, answer that is not 2xx, malformed answer, or answer that does not echo the asked attributes denies; a session without a subject or a groups record is denied without a request.
 - A denied connection answers exactly as an unknown id, `404 CONNECTION_NOT_FOUND`, and so does a seed the caller's role may not see; each miss is audited as `permission_denied` on `kubernetes-access/connection`.
-  Only the timing differs: an open of an existing reviewed id with no answer cached, from a list or an earlier open, waits one review round trip, which an unknown id never does.
+  Only the timing differs: an open of an existing reviewed id that the review is asked about, with no answer cached from a list or an earlier open, waits one review round trip, which an unknown id never does.
 - An answer is kept for `KUBERNETES_ACCESS_REVIEW_CACHE_SECONDS`, 30 by default and at most 60, per subject, groups and Secret, so a removed binding reaches the next list or open within that time.
 - One list runs at most 16 reviews at a time.
 
@@ -745,7 +745,7 @@ The server also refuses to boot in this mode when `KUBERNETES_ACCESS_REVIEW` is 
 Known limits:
 
 - Within the cache lifetime a removed right still answers from the cache.
-- An open of an existing reviewed id with no answer cached, from a list or an earlier open, waits one review round trip, which an unknown id never does.
+- An open of an existing reviewed id that the review is asked about, with no answer cached from a list or an earlier open, waits one review round trip, which an unknown id never does.
 - An outage of the cluster's OAuth API makes the API server answer 401 for every token, so every session signs in again after it recovers.
 - API server load grows with people times reviewed connections over the cache lifetime; Studio keeps at most 10,000 answers.
 - Token records and answers live in one process, so this mode runs one replica.
@@ -842,7 +842,7 @@ A built-in sample shows Unavailable for the reasons [above](#a-sample-that-could
 A managed connection picks up a change after `SEED_CACHE_TTL_MS`, or after `VAULT_CACHE_TTL_MS` for a Vault value.
 An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, and the agent rail does not start a run on a copy whose fields no longer reach the seed's database.
 To bring a copy up to date with browser storage, remove it from the browser's `libredb_connections` storage key and its id from `libredb_dismissed_seeds`, then reload, because deleting it in the sidebar only dismisses it.
-With server storage the next load restores both from the server, so edit the copy's fields to match the file instead.
+With server storage the next load restores both from the server, so edit the copy's fields to match the file instead, or, with `ALLOW_CUSTOM_CONNECTIONS` off and Edit hidden, delete the copy and undo its dismissal as below.
 A deleted unmanaged seed that does not come back is in `libredb_dismissed_seeds`: with browser storage, remove its id there and reload.
 With server storage the next load restores that list from the server too, so replace it with `PUT /api/storage/dismissed_seeds` and a body of `{"data": [...]}` holding only the ids to keep, sent from the signed-in browser, then reload.
 
