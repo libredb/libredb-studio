@@ -1,13 +1,14 @@
 /**
- * The library's declaration build (scripts/build-lib-declarations.ts): rollup with rollup-plugin-dts, run by
- * `build:lib` after tsup, whose own declaration step is off. It takes tsup's entries and externals from
- * tsup.config.ts, keeps every dependency and peer dependency of package.json external as tsup's declaration step did,
- * and writes each entry's declarations under the names the package.json exports map gives its `types` conditions.
+ * The library's declaration build (scripts/build-lib-declarations.ts): rolldown with rolldown-plugin-dts and its
+ * TypeScript 7 generator, run by `build:lib` after tsup, whose own declaration step is off. It takes tsup's entries and
+ * externals from tsup.config.ts, keeps every dependency and peer dependency of package.json external as tsup's
+ * declaration step did, and writes each entry's declarations under the names the package.json exports map gives its
+ * `types` conditions.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { ExternalOption } from "rollup";
+import type { ExternalOption } from "rolldown";
 import tsupConfig from "../../../tsup.config";
 import { declarationBuild } from "../../../scripts/build-lib-declarations";
 
@@ -28,7 +29,7 @@ const TSUP = tsupConfig;
 
 const build = declarationBuild(TSUP, PACKAGE);
 
-/** Whether rollup keeps `id` external under an array option: a string matches the id exactly, a pattern tests it. */
+/** Whether rolldown keeps `id` external under an array option: a string matches the id exactly, a pattern tests it. */
 function externalUnder(option: ExternalOption | undefined, id: string): boolean {
   if (!Array.isArray(option)) throw new Error("the declaration build's external option is not a list");
   return option.some((entry) => (typeof entry === "string" ? entry === id : entry.test(id)));
@@ -37,6 +38,15 @@ function externalUnder(option: ExternalOption | undefined, id: string): boolean 
 describe("the declaration build follows tsup.config.ts and package.json", () => {
   test("builds tsup's entries", () => {
     expect(build.input.input).toEqual(TSUP.entry as Record<string, string>);
+  });
+
+  test("emits only declarations, with TypeScript 7's generator over tsconfig.lib.json, running no external code", () => {
+    expect(build.dts).toEqual({
+      tsconfig: "tsconfig.lib.json",
+      dtsOnly: true,
+      generator: "tsgo",
+      tsgo: { runExternalCode: false },
+    });
   });
 
   test("keeps tsup's externals external", () => {

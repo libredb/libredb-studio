@@ -179,8 +179,8 @@ A build has no deadline, since ending a process tree differs on every platform; 
 
 `bun run build:lib` builds the npm package `@libredb/studio` with tsup ([`tsup.config.ts`](../tsup.config.ts)) as both ES modules and CommonJS.
 tsup's own declaration step is off, since it calls TypeScript 6's compiler API from the `typescript` package, which is TypeScript 7 here.
-[`scripts/build-lib-declarations.ts`](../scripts/build-lib-declarations.ts) then bundles the declarations with rollup and rollup-plugin-dts, the plugin tsup's step bundles, with tsup's entries and externals.
-The plugin loads `@typescript/typescript6` where `typescript` lacks TypeScript 6's compiler API, as TypeScript 7 does, and writes the `.d.mts` and `.d.ts` files the `package.json` exports map names.
+[`scripts/build-lib-declarations.ts`](../scripts/build-lib-declarations.ts) then bundles the declarations with rolldown and rolldown-plugin-dts, with tsup's entries and externals.
+The plugin's `tsgo` generator emits each module's declaration through TypeScript 7's asynchronous API over `tsconfig.lib.json`, and the step writes the `.d.mts` and `.d.ts` files the `package.json` exports map names.
 Around tsup, [`scripts/library-providers.ts`](../scripts/library-providers.ts) stages the bundled provider packages, admits them through the server's own boot admission, and places them in `dist/providers/`; the library's providers entry imports each one by a literal path, so a host that bundles the library carries the packages with it.
 `bun run build` (Next.js) does not update the package's `dist`, so a change reachable from `src/exports/` is followed by `build:lib`.
 `bun run attw` checks type resolution on the packed tarball, and `bun run lib:closure` checks what each entry's closure of chunks holds.
