@@ -16,17 +16,23 @@
  *   fence is refused by file and line;
  * - a blank line holds only spaces and tabs; a paragraph is open after a line of text that is not blank, a heading,
  *   a thematic break, part of an HTML block, a list item or block quote line (every `>` line, and a list marker
- *   line; with a paragraph open only a bullet, `1.` or `1)` with text, or a `>`, interrupts it), part of a table, or
- *   indented code (a line indented four spaces past the text column of the list item it is in, or past the line
- *   start outside one, with no paragraph open; its text holds no anchor);
- * - a list item or block quote line opens a container. A list item's text column is past its marker and the spaces
- *   after it, or one past the marker when its text is empty or starts with five spaces (a tab advances to a multiple
- *   of four); its container holds the lines indented to that column (across a blank line) and its lazy lines, and a
- *   line indented less is outside the item: inside an outer item whose column it reaches, or outside the list. A
- *   block quote's container holds its lazy lines and ends at a blank line. A lazy line is a text line outside the
- *   item, or after a `>` line, while a paragraph is open in the container. A paragraph inside a container is not
- *   open for a line outside it, so a lone tag after a lazy line, or indented less than the item's text column,
- *   opens an HTML block of type 7, as GitHub's parser does;
+ *   line; with a paragraph open, outside a list item or in the one whose text column the line reaches, only a
+ *   bullet, `1.` or `1)` with text, or a `>`, interrupts it), part of a table, or indented code (a line indented four
+ *   spaces past the text column of the list item it is in, or past the line start outside one, with no paragraph
+ *   open; its text holds no anchor);
+ * - a list item or block quote line opens a container: its marker comes after at most three spaces past the text
+ *   column of the innermost list item the line is indented under (so `    - b` under `- a` opens a nested item), and
+ *   a thematic break line (`* * *`) opens none. A list item's text column is past its marker and the spaces after
+ *   it, or one past the marker when its text is empty or starts with five spaces (a tab advances to a multiple of
+ *   four); its container holds the lines indented to that column (across a blank line, except one right after the
+ *   marker line of an empty item, which ends the item) and its lazy lines, and a line indented less is outside the
+ *   item: inside an outer item whose column it reaches, or outside the list. A block quote's container holds its lazy
+ *   lines and ends at a blank line. A marker line opens a paragraph in its container only when its text, read
+ *   through a marker nested on the line, is not blank and opens no heading, thematic break, fence, HTML block or
+ *   comment; a `>` line under a paragraph of its block quote keeps it open unless its text interrupts it. A lazy line
+ *   is a text line outside the item, or after a `>` line, while a paragraph is open in the container. A paragraph
+ *   inside a container is not open for a line outside it, so a lone tag after a lazy line, or indented less than the
+ *   item's text column, opens an HTML block of type 7, as GitHub's parser does;
  * - a table opens at a delimiter row (cells of hyphens with optional colons, not hyphens alone) under a paragraph
  *   line with as many cells, counted at the unescaped pipes, and runs to a blank line or a line that opens another
  *   block; it holds no paragraph;
@@ -67,15 +73,21 @@
  * Known gaps, each measured on GitHub on 2026-12-20 or 2026-12-21 and held by no tracked document. The reader misses
  * an anchor GitHub renders, so a link to it fails the check rather than passing it, for a setext heading, a heading
  * nested in a block quote, past a list item's indentation or on a list item's first line (`- # h`), an `id` on a tag
- * split over lines, a heading after a lone tag line that follows an unindented line under a `- # h` item, which it
- * reads as lazy, a heading right after a `<pre>` or `<script>` block that closes on its next line, which it reads to
- * the next blank line, a heading between two fence lines indented four spaces outside a list item, which GitHub
+ * split over lines, a heading right after a `<pre>` or `<script>` block that closes on its next line, which it reads
+ * to the next blank line, a heading between two fence lines indented four spaces outside a list item, which GitHub
  * reads as indented code, and an ATX heading holding a backslash-escaped tag (`# One \<h2>Two</h2>` is `one-h2two`
  * to GitHub). It reports an anchor GitHub does not render, so a broken link passes, for an ATX line under an HTML
  * block of type 1, 3, 4 or 5 or under `<textarea>`, an HTML heading or an `id` after a backslash (`\<h2>`,
- * `\<a id="x">`), which GitHub renders as text, an `id` in a fenced block inside a block quote, a heading after a lone
- * tag line under a setext underline, which ends GitHub's paragraph, an `id` on a table part (`<td>`, `<tr>`) outside a
- * table, where GitHub drops it, and a heading after a line `<div` whose `>` never comes, which GitHub's HTML swallows.
+ * `\<a id="x">`), which GitHub renders as text (so `# One \<h2>Two</h2>` gives `one-` and `two`), an `id` in a fenced
+ * block inside a block quote, a heading after a lone tag line, or an `id` in indented code, under a setext underline,
+ * in a block quote too, which ends GitHub's paragraph, an `id` in indented code after a table in a block quote, which
+ * it reads as a lazy line, a heading in a list item after a first line that opens an HTML block (`- <div>`), or after
+ * a lone tag line under a first line that opens a block quote or a nested list item (`- > q`, `- - a`), a heading in
+ * a list item after a block-level tag indented four spaces or more from the line start, which GitHub reads as an HTML
+ * block, a heading or an `id` after a fence closer indented four spaces or more, which GitHub reads as fence content,
+ * a heading after a fence in a list item that an unindented fence line closes, which GitHub reads as opening a new
+ * fence, an `id` on a table part (`<td>`, `<tr>`) outside a table, where GitHub drops it, and a heading after a line
+ * `<div` whose `>` never comes, which GitHub's HTML swallows.
  *
  * A heading's text is what GitHub renders: a code span keeps its content as written; a link keeps its text and loses
  * its destination; an image contributes nothing, since its alt text is an attribute and not text (so a heading
@@ -177,6 +189,24 @@ function itemColumn(raw: string, marker: string, text: string): number {
   return text.trim() === "" || column - marked > 4 ? marked + 1 : column;
 }
 
+/**
+ * True when a paragraph is open after the text that follows a list or quote marker, read through a marker nested on
+ * the same line: the text is not blank and opens no heading, thematic break, fence, HTML block or comment. With
+ * `open`, a paragraph is open before the text, which a lone tag or a list item that cannot interrupt it continues.
+ */
+function holdsParagraph(text: string, open: boolean): boolean {
+  if (BLANK.test(text) || THEMATIC_BREAK.test(text)) return false;
+  const nested = (open ? INTERRUPTING_ITEM_OR_QUOTE : LIST_ITEM_OR_QUOTE).exec(text);
+  if (nested !== null) return holdsParagraph(nested[2], false);
+  return !(
+    ATX.test(text) ||
+    opensFence(FENCE.exec(text)) ||
+    BLOCK_TAG.test(text) ||
+    (!open && LONE_TAG.test(text)) ||
+    COMMENT_BLOCK.test(text)
+  );
+}
+
 /** The number of cells of a table row: split at each unescaped pipe, past one leading and one trailing pipe. */
 function cellCount(row: string): number {
   return row
@@ -255,6 +285,8 @@ function proseLines(file: string, source: string): ProseLine[] {
   let columns: number[] = [];
   /** The text column of the list item the open HTML block is in, or 0 outside a list item. */
   let blockColumn = 0;
+  /** True after a list item or block quote line with no text past its marker: a blank line next ends an empty item. */
+  let empty = false;
   let table = false;
   for (let index = first; index < raws.length; index++) {
     const line = index + 1;
@@ -262,6 +294,8 @@ function proseLines(file: string, source: string): ProseLine[] {
     const indent = columnPast(raw, 0);
     /** The text columns of the open list items the line is indented under. */
     const inside: number[] = container === "list" ? columns.filter((column) => column <= indent) : [];
+    /** True when the line reaches the innermost open list item while a paragraph is open in it. */
+    const continuesInner: boolean = inner && inside.length > 0 && inside.length === columns.length;
     let prefix = "";
     let rest = raw;
     let htmlBlock: boolean = block;
@@ -302,7 +336,6 @@ function proseLines(file: string, source: string): ProseLine[] {
         if (inside.length === 0) container = null;
         continue;
       }
-      const continuesInner: boolean = inner && inside.length > 0 && inside.length === columns.length;
       block = BLOCK_TAG.test(raw) || (!paragraph && !continuesInner && LONE_TAG.test(raw));
       blockColumn = inside.at(-1) ?? 0;
       htmlBlock = block || COMMENT_BLOCK.test(raw);
@@ -321,16 +354,26 @@ function proseLines(file: string, source: string): ProseLine[] {
     }
     if (prefix === "" && !htmlBlock && !text) visible = blank(raw);
     const textLine: boolean = !htmlBlock && !atx && text && !BLANK.test(raw) && !THEMATIC_BREAK.test(raw);
-    const item: RegExpExecArray | null = htmlBlock
-      ? null
-      : (paragraph ? INTERRUPTING_ITEM_OR_QUOTE : LIST_ITEM_OR_QUOTE).exec(raw);
-    if (BLANK.test(raw)) inner = false;
-    else if (item !== null) {
+    /** The line with its indentation counted from the text column of the innermost list item it is indented under. */
+    const relative = " ".repeat(indent - (inside.at(-1) ?? 0)) + raw.replace(/^[ \t]*/, "");
+    const item: RegExpExecArray | null =
+      htmlBlock || THEMATIC_BREAK.test(raw)
+        ? null
+        : (paragraph || continuesInner ? INTERRUPTING_ITEM_OR_QUOTE : LIST_ITEM_OR_QUOTE).exec(relative);
+    if (BLANK.test(raw)) {
+      inner = false;
+      if (empty) columns = columns.slice(0, -1);
+      empty = false;
+    } else if (item !== null) {
+      inner = holdsParagraph(item[2], item[1] === ">" && container === "quote" && inner);
       container = item[1] === ">" ? "quote" : "list";
-      inner = item[2].trim() !== "";
+      empty = BLANK.test(item[2]);
       columns = container === "list" ? [...inside, itemColumn(raw, item[1], item[2])] : [];
-    } else if (inside.length > 0 && inside.length === columns.length) inner = textLine;
-    else if (!(container !== null && inner && textLine)) {
+    } else if (inside.length > 0 && inside.length === columns.length) {
+      inner = textLine;
+      empty = false;
+    } else if (!(container !== null && inner && textLine)) {
+      empty = false;
       columns = inside;
       container = inside.length > 0 ? container : null;
       inner = inside.length > 0 && textLine;

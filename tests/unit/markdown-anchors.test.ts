@@ -311,6 +311,62 @@ describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
       '> q\n    more\n<img src="x.png">\n# A',
       [],
     ],
+    ["a lone tag under an empty list item past a blank line, which ends the item", '-\n\n  <img src="x.png">\n# A', []],
+    ["a block-level tag under an empty list item past a blank line", "-\n\n  <div>\n# A", []],
+    ["a lone tag under an empty ordered item past a blank line", '1.\n\n   <img src="x.png">\n# A', []],
+    ["a lone tag under an empty list item past two blank lines", '-\n\n\n  <img src="x.png">\n# A', []],
+    ["a block-level tag indented under a spaced thematic break, which opens no item", "* * *\n  <div>\n# A", []],
+    ["a block-level tag past a blank line under a spaced thematic break", "- - -\n\n  <div>\n# A", []],
+    ["a block-level tag under a spaced thematic break after a paragraph", "text\n\n* * *\n  <div>\n# A", []],
+    ["a block-level tag after a lazy line under an item holding a thematic break", "- ***\nmore\n  <div>\n# A", []],
+    // GitHub also reads `h`, the known gap of a heading on a list item's first line.
+    ["a block-level tag after a lazy line under an item holding a heading", "- # h\nmore\n  <div>\n# A", []],
+    // GitHub also reads `h`, as above.
+    [
+      "a line holding only a tag after an unindented line under an item holding a heading, which is not lazy",
+      '- # h\nmore\n<img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag, indented to the column a tab after the marker reaches",
+      '- \titem\n   <img src="x.png">\n# A',
+      [],
+    ],
+    [
+      "a fence after a block-level tag in a list item, which ends the HTML block",
+      "- item\n  <div>\n```\nx\n```\n  # B",
+      ["b"],
+    ],
+    [
+      "a line holding only a tag in a list item that follows a nested one",
+      '- a\n  - b\n- c\n  <img src="x.png">\n  # A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag after a paragraph that returns from a nested item",
+      '- a\n  - b\n\n  text\n  <img src="x.png">\n  # A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag after an item numbered 2, which cannot interrupt a list item's paragraph",
+      '- a\n  2. b\n  <img src="x.png">\n  # A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag after a paragraph under an empty list item past a blank line",
+      '-\n  more\n\n  <img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag after a line that ends an empty nested list item",
+      '- a\n\n  -\n  b\n\n  <img src="x.png">\n# A',
+      ["a"],
+    ],
+    [
+      "a line holding only a tag after a paragraph that follows a list item holding only a tag",
+      '- a\n- <img src="x.png">\nmore\n<img src="x.png">\n# A',
+      ["a"],
+    ],
   ])("reads %s as GitHub does", (_name, source, anchors) => {
     expect(headingAnchors("x.md", source)).toEqual(anchors);
   });
@@ -527,8 +583,42 @@ describe("explicitAnchors and markdownAnchors", () => {
   });
 
   // Held to GitHub's rendering on 2026-12-21.
+  test("leaves out an attribute in indented code after a table", () => {
+    expect(explicitAnchors("x.md", '| a |\n|---|\n    <a id="x"></a>')).toEqual([]);
+  });
+
+  // Held to GitHub's rendering on 2026-12-21.
+  test("reads an attribute indented under a nested list item's text column, and leaves out one in code past it", () => {
+    expect(explicitAnchors("x.md", '-    item\n\n      <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '- a\n  - b\n\n      <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '- a\n  - b\n\n  text\n\n      <a id="x"></a>')).toEqual([]);
+    expect(explicitAnchors("x.md", '- a\n    - b\n\n      <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '- a\n\n    - b\n\n        <a id="x"></a>')).toEqual(["x"]);
+  });
+
+  // Held to GitHub's rendering on 2026-12-21.
   test("reads an attribute on an indented lazy line of a block quote", () => {
     expect(explicitAnchors("x.md", '> q\n    <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '> - item\n    <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '> q\n> <img src="x.png">\n    <a id="x"></a>')).toEqual(["x"]);
+    expect(explicitAnchors("x.md", '> q\n> 2. # h\n    <a id="x"></a>')).toEqual(["x"]);
+  });
+
+  // Held to GitHub's rendering on 2026-12-21.
+  test.each([
+    ["an empty quote line", '>\n    <a id="x"></a>'],
+    ["a blank line", '> q\n\n    <a id="x"></a>'],
+    ["a thematic break", '> ***\n    <a id="x"></a>'],
+    ["a block-level tag", '> <div>\n    <a id="x"></a>'],
+    ["a block-level tag before text", '> <div> text\n    <a id="x"></a>'],
+    ["only a tag", '> <img src="x.png">\n    <a id="x"></a>'],
+    ["a comment", '> <!-- c -->\n    <a id="x"></a>'],
+    ["a fence", '> ```\n> x\n> ```\n    <a id="x"></a>'],
+    ["a heading", '> # h\n    <a id="x"></a>'],
+    ["a heading in a list item", '- a\n  > # h\n      <a id="x"></a>'],
+    ["a list item holding a heading", '> - # h\n    <a id="x"></a>'],
+  ])("leaves out an attribute in indented code after a block quote line holding %s", (_name, source) => {
+    expect(explicitAnchors("x.md", source)).toEqual([]);
   });
 
   test("reads an attribute only of a tag GitHub keeps, and leaves out an empty one", () => {
