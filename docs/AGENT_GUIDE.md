@@ -37,10 +37,12 @@ Agent mode opens only on an engine whose provider package grants agent execution
 
 ### What a Plan run hands you
 
-A Plan run finishes with one statement on a card at the top of the rail, with two checks shown beside it:
+A Plan run finishes with one statement on a card above the timeline, with two checks shown beside it:
 
-- **Names your inventory does not hold.** They are listed beside the statement. Columns are not checked, so an unmarked statement is one where nothing was found missing, not one known to be correct.
-- **Whether it only reads.** A statement the guard did not classify as a read is marked `not classified as a read`, on the card and in the button's accessible name. That can mean it writes, and it can equally mean the guard could not settle the text.
+- **Names your inventory does not hold.** They are listed beside the statement.
+  Columns are not checked, so an unmarked statement is one where nothing was found missing, not one known to be correct.
+- **Whether it only reads.** A statement the guard did not classify as a read is marked `not classified as a read`, on the card and in the button's accessible name.
+  That can mean it writes, and it can equally mean the guard could not settle the text.
 
 On an engine whose statements are not SQL, the SQL checks cannot read the draft.
 The draft is then judged by the engine's own request check on the server, with nothing executed: the card says *refused by the request check* with its reason, or *not refused by the request check*.
@@ -61,7 +63,7 @@ Those blocks get none of the checks above, so read one before you run it.
 The workflow decides what a run is for, which tools it gets and what counts as an answer.
 It is **Automatic** unless you name one under **Advanced**, and all five are offered in both modes.
 
-| Workflow | Ask it | It has answered when |
+| Workflow | Ask it | In Agent mode it has answered when |
 | --- | --- | --- |
 | **Investigate** | A question about the database. | The report makes at least one claim, and the claims do not rest only on empty results. |
 | **Optimize** | Why a statement is slow. It can compare two plans it read and recommend one index or rewrite. | The Investigate bar is met and the recommendation rests on a plan the run read. |
@@ -69,12 +71,17 @@ It is **Automatic** unless you name one under **Advanced**, and all five are off
 | **Operate** | How the server is running now: sessions, slow queries, table and index statistics, storage, health. It names a reading its engine declares rather than writing a statement. | The report cites at least one reading. A reading that came back empty counts, because a healthy server has no blocked sessions. |
 | **Analyze** | A question about the data, such as which region sold most last quarter. It presents one result it read as the answer, as a chart or a table. | The run presented an answer and its report cites that result. |
 
+A Plan run has answered when it drafts a statement or says why it cannot ([What a Plan run hands you](#what-a-plan-run-hands-you)); a plan that hands back prose, such as an Operate plan, has answered once it says anything.
+
 What each workflow will not do, and says so:
 
-- **Optimize** plans are estimates. The comparison entry says *"Estimates only: these plans were described, not executed."*, because the executing form of a plan is refused.
-- **Optimize** never applies a recommendation. Each one carries *"Not applied: nothing here runs this statement."*, and **Apply to editor** only puts the text in your editor.
+- **Optimize** plans are estimates.
+  The comparison entry says *"Estimates only: these plans were described, not executed."*, because the executing form of a plan is refused.
+- **Optimize** never applies a recommendation.
+  Each one carries *"Not applied: nothing here runs this statement."*, and **Apply to editor** only puts the text in your editor.
 - **Assess** records counts, never values: row counts, distinct counts and how many values match a shape, computed inside the database.
-- **Operate** readings are a moment, not a history, and the entry says so. It cannot propose an operational action such as ending a session; that is a claim in its report.
+- **Operate** readings are a moment, not a history, and the entry says so.
+  It cannot propose an operational action such as ending a session; that is a claim in its report.
 - **Analyze** is the only workflow that can hand its answer to your editor; see [Auto-execute](#auto-execute).
 
 ### Automatic
@@ -109,7 +116,7 @@ Switching connection or reloading the page also ends the conversation, and the r
 Where the operator has turned conversations off, every question opens on its own, and the rail tells you the first time you ask a follow-up.
 
 A run reaches a connection the server can open itself: a seed connection it lists, or a connection you keep in Studio's server storage where the operator allows it.
-For any other connection the rail names, under **Start**, each condition that keeps it off, and offers no Start that must fail.
+For any other connection the rail names, above **Start**, each condition that keeps it off, and offers no Start that must fail.
 
 ## The posture strip
 
@@ -131,11 +138,14 @@ On *Cannot execute on `<engine>`* an amber card above **Start** offers **Switch 
 
 ## What you see while a run goes
 
-From the top, the rail holds:
+Below **Start**, the rail holds:
 
-- **The answer**: in Plan mode the drafted statement and its checks, in Agent mode the report's claims, while the run goes the step it is on. It stays even when the run then fails, so a statement drafted just before a time limit is still yours to apply.
-- **Run details**: a fold holding the [meter](#the-meter). It is open while a run is live, and its summary shows the figures that move.
-- **The timeline**: one line per event the run recorded. It follows the newest entry until you scroll up, and when the run ends it brings the answer into view.
+- **Run details**: a fold holding the [meter](#the-meter).
+  It is open while a run is live, and its summary shows the figures that move.
+- **The answer**: in Plan mode the drafted statement and its checks, in Agent mode the report's claims, while the run goes the step it is on.
+  It stays even when the run then fails, so a statement drafted just before a time limit is still yours to apply.
+- **The timeline**: one line per event the run recorded.
+  It follows the newest entry until you scroll up, and when the run ends it brings the answer into view.
 
 The entries that only say a run began (`Run opened`, `Run started`, `Driven by`, and the schema capture) fold into one *Run setup* line.
 
@@ -148,7 +158,7 @@ The entries that only say a run began (`Run opened`, `Run started`, `Driven by`,
 | `Schema captured in part` / `Schema reused in part` | Some reads were refused; the entry names the parts the run was not given. Not folded. |
 | `Schema not captured` | No inventory could be read. A Plan run is then asked to refuse rather than invent names. |
 | `Tool invoked` / `Result stored` | A call, then its result: rows, columns, elapsed time and the result's id. |
-| `Statement drafted` | Plan mode: the statement the run wrote, with a one-line summary of the checks. The statement itself is in the answer at the top. A suffix such as `not classified as a read` carries the guard's mark. |
+| `Statement drafted` | Plan mode: the statement the run wrote, with a one-line summary of the checks; the statement itself is in the answer. Agent mode: each statement the model drafts, quoted with its rationale and an **Apply to editor** button. A suffix such as `not classified as a read` carries the guard's mark. |
 | `Plans compared` / `Index recommended` / `Rewrite recommended` | Optimize. |
 | `Profiled <table>` | Assess: counts and findings. |
 | `Answer composed` | Analyze: the result the run named as its answer, and whether it is shown as a chart or a table. |
@@ -158,7 +168,8 @@ The entries that only say a run began (`Run opened`, `Run started`, `Driven by`,
 | `Refused before the database` | Studio refused a call before anything reached the database, in Studio's own words. |
 | `The database refused the statement` | The engine's own message, quoted. |
 | `Held back <tool>` / `Declined <tool>` | The server did not run a call and said what it wanted instead. |
-| `Asked to …` / `Told …` | The server guided the model on a turn, for example `Told this is its last turn`. |
+| `Asked to …`, `Told …` and similar | The server guided the model on a turn, for example `Told this is its last turn`. |
+| `Stopped after saying` | The model ended without filing a report; the entry quotes what it said last. |
 | `Paused` / `Resumed` / `Stop requested` | Your controls. After a stop the run takes no further database step, but work already in hand, such as a report, still finishes. |
 | `Run answered` / `Run did not answer` | The run's ending; see [What "answered" means](#what-answered-means). |
 
@@ -169,7 +180,8 @@ The closing statement is rendered as simple markdown (headings, lists, bold, inl
 The controls under an entry:
 
 - **Apply to editor** puts a statement into your editor and runs nothing.
-- **Show result** opens a stored result in the bottom panel: the grid, the plan view or a chart, as the run recorded it, with a badge naming the run. It works only while the run is live, because a run's stored rows are released when it ends.
+- **Show result** opens a stored result in the bottom panel: the grid, the plan view or a chart, as the run recorded it, with a badge naming the run.
+  It works only while the run is live, because a run's stored rows are released when it ends.
 - **Copy all** copies the model's whole prose.
 
 An Analyze answer opens in the bottom panel on its own as it arrives, since a chart described in a sentence is not an answer.
@@ -190,7 +202,8 @@ Nothing is added to the statement, not even a row limit.
 It runs only when all three hold:
 
 1. The run executed that exact statement itself.
-2. The engine's plan for it reads as cheap: an indexed access path within the cost bound, or an indexed search at every step. Anything it cannot read counts as risky.
+2. The engine's plan for it reads as cheap: an indexed access path within the cost bound, or an indexed search at every step.
+   Anything it cannot read counts as risky.
 3. The run's own execution of it took 2 seconds or less.
 
 Otherwise the statement is put in your editor unrun, with a sentence beginning *"Not run for you:"* that names the condition that failed.
@@ -206,7 +219,7 @@ So the last entry reads **Run answered** or **Run did not answer**, against the 
 When it did not answer, one sentence names what is missing, for example *"No table was profiled, so the state of the data was never established."*
 A run you stopped says it was stopped rather than listing what it lacked.
 A run with no shortfall says how it ended instead, for example that it reached its step limit and what it gathered is above.
-A run that failed for a reason outside the answer (the model provider unreachable, rate limited or refusing the key, a connection that no longer resolves, an engine without a read-only path) says so in the timeline and again next to **Start**, so you can fix it first.
+A run that failed for a reason outside the answer (the model provider unreachable, rate limited or refusing the key, a connection that no longer resolves, an engine without a read-only path) says so in the timeline and again above **Start**, so you can fix it first.
 Where a provider package refused in its own words, the rail quotes them.
 
 ## The meter
@@ -241,7 +254,9 @@ A model that cannot be driven either way is refused, and the rail shows *"This m
 
 - **The probe could not establish:** one chip per missing capability, such as tool calling or streaming.
 - The server's sentence, the only place the model's name and the endpoint's own words appear.
-- What to try next. Usually that is **Switch to Plan mode**, since Plan mode uses no tools and is never probed; the rail says it *may* still work, not that it does. If the endpoint was seen answering without streaming, Plan mode is not offered, because it reads the same stream.
+- What to try next.
+  Usually that is **Switch to Plan mode**, since Plan mode uses no tools and is never probed; the rail says it *may* still work, not that it does.
+  If the endpoint was seen answering without streaming, Plan mode is not offered, because it reads the same stream.
 
 A bad key, a rate limit or an unavailable provider is not a refusal of the model: the run starts and fails with its own sentence.
 To set up a local or hosted model, see [llms/setup.md](./llms/setup.md); the models measured to work are listed in [llms/README.md](./llms/README.md).
@@ -253,7 +268,8 @@ Each row shows the latest question, the number of steps, whether it answered and
 
 - Open a conversation to read every step's question, claims and closing words without starting a run.
 - The list is yours alone and shows finished runs only; a run still going is the live timeline.
-- The list keeps the 50 newest conversations and loads them in pages with **Load more**. Older runs leave the list, not the record.
+- The list keeps the 50 newest conversations and loads them in pages with **Load more**.
+  Older runs leave the list, not the record.
 - A run recorded by a Studio with a language, workflow or rule this one does not have is listed, and opening it says what is missing.
 
 ## Limits
@@ -261,7 +277,8 @@ Each row shows the latest question, the number of steps, whether it answered and
 - **The agent cannot write.** Every read goes through its audited pipeline under the engine's read-only boundary, and writes are refused before they reach the database.
 - **That pipeline is the agent's only.** A statement you run in the editor does not pass through it and is not in the agent's audit trail.
 - **Agent mode runs only where the engine's provider grants it.** Plan mode opens everywhere.
-- **Each statement is bounded** by the rows and seconds the posture strip states. A read over a bound is refused, never cut short, so a cited result is always the whole result.
+- **Each statement is bounded** by the rows and seconds the posture strip states.
+  A read over a bound is refused, never cut short, so a cited result is always the whole result.
 - **It never executes a recommendation.** Auto-execute is the one exception, for an answer, under the conditions above.
 - **Stop takes effect at the next database step.** A report already being written still finishes.
 - **A run's stored rows do not outlive it.** A report can outlive the rows it cites, and a result shown from a run cannot be exported.

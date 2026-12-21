@@ -316,7 +316,7 @@ describe.each(TEMPLATES)("$name: what this repository requires of the template",
     // are two separate controls, a button (caprover-frontend, apps.app_active_ssl_button)
     // and a checkbox (apps.force_http_text, "Force HTTPS by redirecting all HTTP traffic to
     // HTTPS"), so turning the flag on after the first and before the second returns the same
-    // silent loop to anyone arriving over http.
+    // sign-in error to anyone arriving over http.
     expect(instructionsEnd).toMatch(/set AUTH_COOKIE_SECURE to true/i);
     expect(instructionsEnd).toContain("App Configs");
     expect(instructionsEnd).toContain("Force HTTPS");

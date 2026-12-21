@@ -63,10 +63,8 @@ beforeEach(() => {
   process.env.RATE_LIMIT_AI_MAX = "3";
 });
 
-// Symmetric with the "an unauthenticated probe" test's own delete of RATE_LIMIT_ANON_MAX: an
-// env var set for this file's own tests must not leak into whichever file bun happens to run
-// next in the same process. Left unrestored, the failure mode is a 429 in a test that has
-// nothing to do with rate limiting, in whichever file runs after this one.
+// Symmetric with the "an unauthenticated probe" test's own delete of RATE_LIMIT_ANON_MAX: the variable
+// this file's beforeEach sets is removed after each test.
 afterEach(() => {
   delete process.env.RATE_LIMIT_AI_MAX;
 });

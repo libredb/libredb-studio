@@ -9,38 +9,13 @@
  *
  * WHY THIS FILE LIVES UNDER `tests/isolated/` AND NOT `tests/unit/db/` (#789).
  *
- * It can only pass while it is the FIRST thing in its bun process to evaluate
- * `@/lib/db/factory`. Two of its setup steps happen exactly once per process and cannot be
- * repeated: the `mock.module()` calls below, which stand in for `@/lib/ssh/tunnel` and the
- * connect budgets, and the
- * `await import("@/lib/db/factory")` under a temporary `NODE_ENV=production`, which shows by
- * diffing `process.listeners` that the import adds no SIGTERM or SIGINT listener even under
- * production.
- *
- * If any other file in the same process has already evaluated the factory, this file inherits
- * an already-built module. Its import then evaluates nothing at an observable moment, so the
- * `importing the factory` tests prove nothing; and `getOrCreateProvider` caches a provider
- * built on unmocked drivers, whose entry then throws inside the `clearProviderCache()` in
- * `beforeEach` and fails every remaining test in the file.
- *
- * MEASURED 2026-09-13, so the claim is not an inference from the design:
- *
- * - This file alone: 99 pass 0 fail.
- * - Plus a three-line probe under `tests/unit/` whose only content is
- *   `import { createDatabaseProvider } from "@/lib/db/factory"`: 44 pass 56 fail. Three of the
- *   56 are the shutdown tests and 53 are the cascade from the `beforeEach`.
- * - The same probe importing `@/lib/ssh/tunnel` instead, or `@/lib/db/compatibility`, or doing
- *   nothing at all: 100 pass 0 fail. So it is the factory specifier and nothing else.
- * - Both CLI orders give the same 56. bun does not run test files in the order they are
- *   listed, measured by tracing the console output, so which file wins is not something the
- *   other file can arrange.
- *
- * The old component runner named this hazard from the other side and fixed it by moving the
- * OTHER file out of the group. That stopped working when #789 added two `tests/unit` files that
- * construct every provider through the real factory: a fleet census cannot do its job without
- * importing it. So the requirement sits on the file that needs it, which is this paragraph, and
- * the runner is what enforces it: one bun process per test file, no directory and no
- * registration, and `bun test tests/unit` is clean again.
+ * The `importing the factory` test diffs `process.listeners` around an
+ * `await import("@/lib/db/factory")` under a temporary `NODE_ENV=production`, to show that the
+ * import adds no SIGTERM or SIGINT listener even under production. It observes the import only
+ * while this file is the first thing in its bun process to evaluate the factory, which
+ * `tests/run-tests.ts` allows by running each test file in its own process: after an earlier
+ * evaluation the import evaluates nothing, and that test passes without proving anything. The
+ * file's other tests pass either way.
  */
 import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { randomUUID } from "node:crypto";

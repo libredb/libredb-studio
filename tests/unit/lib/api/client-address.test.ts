@@ -83,10 +83,7 @@ describe("clientAddress", () => {
   // TRUST_PROXY_HEADERS value must not silently flip which failure mode this deployment picked.
   test("keeps trusting headers, and warns once, when the value is unrecognized rather than off", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    // `bun run test` shares this process (and therefore logger.warn) with every other file. A
-    // debounced localStorage write elsewhere in the suite can flush into this spy's history the
-    // instant it is installed, so the baseline is cleared before exercising the code under test
-    // rather than assumed to start empty.
+    // The spy's history is cleared before the code under test runs, so only this test's calls are counted.
     warn.mockClear();
     try {
       process.env.TRUST_PROXY_HEADERS = "maybe";

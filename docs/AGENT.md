@@ -101,6 +101,7 @@ Each workflow has one frozen row in `AGENT_WORKFLOW_BUDGETS` (`src/lib/agent/exe
 | `data-analysis` | 60 | 42 | 180 s | 900 s |
 
 Every statement in every workflow runs one at a time and is held to 10 seconds, 200 rows and 256 KiB.
+Where an engine's provider wires no interrupt, the time bound is checked when the statement returns, and a result past it is refused rather than served.
 A read that would pass a bound is refused, never truncated, so a cited result is always the whole result.
 The turns and the wall clock are sized together: a turn ceiling without the wall clock to reach it would be decoration, so each row's wall clock pays for its turns at the slow end of measured model latency.
 The statement count covers the whole run across its drives, grounding reads and repairs included.
@@ -127,6 +128,7 @@ That limit bounds how often runs start, not what one run costs; the rows above b
 
 A `data-analysis` run in Agent mode may hand its answer's statement to the editor.
 The user consents before the run opens, and only where the workflow's variant on that engine can auto-execute.
+The start request carries that consent as `autoExecute`, off when absent, and `POST /api/agent/runs` answers 400 to `true` in Plan mode, on another workflow, or where the engine's variant cannot auto-execute.
 
 The statement is run in the editor only when all three conditions of `src/lib/agent/auto-execute.ts` hold:
 

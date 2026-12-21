@@ -78,9 +78,8 @@ const mockResolveConnection = mock(async (body: { connectionId?: string }) => ({
 }));
 
 /**
- * Re-applied in `beforeEach` as well as at import time: `mock.module` replaces a
- * module process-wide, so the file currently running has to own the module whatever
- * order the runner loaded the agent suites in.
+ * Re-applied in `beforeEach` as well as at import time, so each test starts from the modules as this file
+ * registers them.
  */
 function installMocks(): void {
   mock.module("@/lib/auth", () => ({

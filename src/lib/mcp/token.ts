@@ -12,8 +12,10 @@ import { McpConfigError, readMcpTokenLabel, readMcpTokenTtlDays, readMcpUrl } fr
  *    JWT_SECRET under "libredb.mcp.token:" plus the configured label, so a session token does not
  *    verify here and an MCP token does not verify as a session. The fixed prefix frames the label,
  *    so no configured value can reproduce the session key.
- *  - Revoked only by rotating LIBREDB_MCP_TOKEN_LABEL, which changes the key under every token at
- *    once. Nothing about a token is stored, so there is no per-token revocation and no list.
+ *  - Revoked as a whole only by rotating LIBREDB_MCP_TOKEN_LABEL, which changes the key under every
+ *    token at once; the route also refuses the token of a stored account that changed since it was
+ *    minted (./account-check.ts). Nothing about a token is stored, so there is no per-token
+ *    revocation and no list.
  *  - Bound to one deployment: aud is the canonical LIBREDB_MCP_URL, read from configuration and
  *    never from a request's Host, so two deployments sharing a JWT_SECRET refuse each other's.
  *  - It names its owner as the session it was minted from did: `sub` is the username, for display,

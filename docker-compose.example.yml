@@ -11,8 +11,8 @@
 #   3. docker compose up -d
 #   4. open http://localhost:3000
 #
-# Every supported environment variable is listed below. Commonly-used ones are
-# active; less-frequently-used ones are shown commented out — uncomment as needed.
+# The commonly used variables are set below and some others are shown commented
+# out; .env.example documents every variable.
 # Secrets are read from the .env file via ${VAR} interpolation and are never
 # hardcoded in this file.
 # =============================================================================

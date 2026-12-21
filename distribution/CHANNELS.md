@@ -1,7 +1,7 @@
 # Distribution channels
 
 Every place LibreDB Studio can be obtained from, generated from [`channels.yaml`](channels.yaml) by `bun run distribution:matrix`; do not edit the marked regions by hand.
-How to install through a channel is in its Guide link.
+How to install through a channel is in its Guide link, or, for a catalog listing its Guide does not name, on the listing itself.
 A `pending` channel has a submission or first listing in progress, or a listing waiting to come back, and a `deprecated` one was closed or declined.
 Platform counts cover live channels only and count a channel once per platform it serves, so they overlap.
 

@@ -405,9 +405,7 @@ const openAdvanced = (view: { getByTestId: (id: string) => HTMLElement }): void 
 };
 
 /**
- * `useIsMobile` reads `window.matchMedia`, so the breakpoint is driven here rather
- * than by mocking the hook: `mock.module` is process-wide, and this file shares its
- * process with other component suites that use the real hook.
+ * `useIsMobile` reads `window.matchMedia`, so the breakpoint is driven here rather than by mocking the hook.
  */
 function installMatchMedia() {
   const listeners = new Set<() => void>();

@@ -216,7 +216,7 @@ sudo snap logs libredb-studio   # the first run prints the generated admin passw
 The snap runs a daemon on port 3000, for amd64 and arm64, with SQLite storage and the generated credentials in `$SNAP_DATA` (`/var/snap/libredb-studio/current`).
 It is strictly confined to the `network` and `network-bind` interfaces, so it reaches databases over TCP only.
 Releases go to `stable` and `candidate`, a release candidate to `candidate` only (`--candidate`); the store updates the snap itself.
-The `.snap` attached to each release installs offline with `sudo snap install --dangerous libredb-studio_<version>_amd64.snap`, which skips the store's own verification.
+The `.snap` attached to each release installs with `sudo snap install --dangerous libredb-studio_<version>_amd64.snap`, which skips the store's own verification.
 
 Set variables in a systemd drop-in, then restart:
 
@@ -335,6 +335,7 @@ Most templates pin an image tag, so a new release reaches them when the template
 ### Fly.io
 
 Fly.io has no template gallery, so [`fly.toml`](../fly.toml) at the repository root is the recipe: the published image, SQLite on a volume at `/app/data`, a health check on `/api/db/health`, and a machine that stops when idle and wakes on the next request.
+First set the image tag in `fly.toml` to the release you deploy: the file in the repository is not moved at every release.
 With [flyctl](https://fly.io/docs/flyctl/install/):
 
 ```bash
@@ -411,7 +412,8 @@ When `JWT_SECRET` is not set, and under local sign-in when `ADMIN_PASSWORD` is n
 
 `AUTH_BOOTSTRAP=off` turns generation off and requires explicit `JWT_SECRET` and `ADMIN_PASSWORD`; use it in production.
 A missing `ADMIN_PASSWORD` then shows as an error on the login page, and a missing `JWT_SECRET` stops the server at start.
-Every channel that starts the server itself, the Helm chart included, defaults to zero-config; any other `AUTH_BOOTSTRAP` value logs a warning and keeps it on.
+Zero-config is the default of every channel that starts the server itself, the Helm chart included, except the Sealos template and the AWS and Azure Marketplace images, which set `AUTH_BOOTSTRAP=off` with explicit credentials.
+Any other `AUTH_BOOTSTRAP` value logs a warning and keeps zero-config on.
 
 ## Network exposure (bind address)
 

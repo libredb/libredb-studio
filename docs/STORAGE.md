@@ -663,7 +663,7 @@ Changing the key in use makes every stored credential unreadable: rotating `JWT_
 - The connection survives; only the unreadable fields are left out, so the password box is empty.
 - The server log names each value: `Stored connection secrets could not be decrypted: N field(s) were omitted: <id> <field> (unopenable), ...`.
 - Nothing is deleted by the read.
-- An account with a second factor cannot sign in until the key is restored or an admin clears the factor; for the environment admin, `ADMIN_PASSWORD_RESET` ([Accounts](#accounts)).
+- An account with a second factor cannot sign in with its password until the key is restored or an admin clears the factor; for the environment admin, `ADMIN_PASSWORD_RESET` ([Accounts](#accounts)).
 
 To recover, restore the previous key and restart before anyone uses the app: the first save of that collection writes the list without the missing values, and they are gone.
 Without the old key, re-enter the affected passwords once; Agent, Plan and MCP refuse such a connection until then, naming the field.
@@ -702,7 +702,7 @@ The re-seal refuses, rolls back and stops the start with a banner in these cases
 - An element of a `connections` row cannot be re-sealed or written back; the banner names the owner and the element.
 - The value of `STORAGE_ENCRYPTION_RESEAL` is not one of `true`, `1`, `on`, `leave-unopened`, `false`, `0`, `off` or empty, `STORAGE_PROVIDER` is `local`, `STORAGE_ENCRYPTION_REQUIRE_V2` is set on a store with no `credential_envelope` row, the server has no usable key, the store cannot be opened, or the backup cannot be written.
 
-Opening the store, which every start does first, creates the tables this version adds when they are missing, so a refused start can leave them, empty, in a store an earlier version wrote.
+Opening the store, which a start with `STORAGE_ENCRYPTION_RESEAL` or `STORAGE_ENCRYPTION_REQUIRE_V2` on does first, creates the tables this version adds when they are missing, so a refused start can leave them, empty, in a store an earlier version wrote.
 
 A malformed value, or a `v2` value that opens nowhere, never stops the run: it is left as it is and named.
 To start without re-sealing, remove `STORAGE_ENCRYPTION_RESEAL`; version 1 stays accepted and nothing is lost.

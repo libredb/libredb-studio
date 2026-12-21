@@ -382,9 +382,8 @@ describe("AgentRunService — finishing a run", () => {
     // the operator's first instrument is the server log, and until this line the log
     // could tell you a run had FINISHED but not whether it had ANSWERED. Reported
     // rather than persisted: the status vocabulary is B24's, and the owner's.
-    // Spied on the logger OBJECT, not on `console.info`: `tests/api/db/disconnect.test.ts`
-    // replaces `@/lib/logger` process-wide, and `bun run test` puts it in this process.
-    // Spying the export works whether the module is the real one or that stub.
+    // Spied on the logger OBJECT, not on `console.info`: the assertion reads the call the code
+    // makes, whatever the logger then writes.
     const info = spyOn(logger, "info").mockImplementation(() => {});
     try {
       const h = harness();

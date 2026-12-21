@@ -44,9 +44,7 @@ import {
  * failure that says nothing about the model (a bad key, a rate limit, a 5xx, a
  * broken socket) is inconclusive and throws instead of producing a verdict.
  *
- * Shares Group 0f with the other agent model tests: the probe maps failures onto
- * the REAL `@/lib/llm` error classes, and `tests/api/ai/*.test.ts` replaces those
- * with stubs through process-wide `mock.module`.
+ * The probe maps failures onto the REAL `@/lib/llm` error classes.
  */
 
 /**

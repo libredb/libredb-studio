@@ -43,7 +43,7 @@ With Terraform, the `helm` provider's `helm_release` resource installs the chart
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.138 \
+  --version 0.1.139 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -483,7 +483,7 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | `agent.modelTuning.configMapKey` | The key the document sits under, which is also the file name it is mounted as | `model-tuning.json` |
 | `mcp.enabled` | Serve the MCP endpoint at `/api/mcp` (docs/MCP.md). `false` writes no `LIBREDB_MCP_*` variable; `true` writes all four as strings and requires `mcp.url` and `mcp.tokenLabel`, and the render fails without them | `false` |
 | `mcp.url` | The address MCP clients use, which every token is bound to: an absolute http(s) URL ending in `/api/mcp`, with `config.basePath` when one is set | `""` |
-| `mcp.tokenLabel` | Any non-empty value; changing it revokes every MCP token at once, which is the only revocation | `""` |
+| `mcp.tokenLabel` | Any non-empty value; changing it revokes every MCP token at once | `""` |
 | `mcp.tokenTtlDays` | Days a minted MCP token stays valid, 1 to 365 | `30` |
 | `providers.install.enabled` | Install `providers.install.set` from the npm registry in the init container `install-providers` at every pod start, and point `LIBREDB_PROVIDERS_DIR` at it ([Provider packages](#provider-packages)). Needs an image after 2.0.0 | `false` |
 | `providers.install.set` | The provider set, a `libredb.provider-set/1` document; the render fails when it names no package | `{}` |
