@@ -9,7 +9,8 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 export const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 export const REGISTRY = "src/lib/db/migration-ddl/index.ts";
@@ -41,8 +42,8 @@ export function engineOfPath(path: string): string {
 }
 
 /** Every module the registry imports from a provider directory, with the bindings it imports, in path order. */
-export function engineModules(): EngineModule[] {
-  const sf = ts.createSourceFile(REGISTRY, readFileSync(join(ROOT, REGISTRY), "utf8"), ts.ScriptTarget.Latest, true);
+export async function engineModules(): Promise<EngineModule[]> {
+  const [sf] = await parseSources([{ path: REGISTRY, text: readFileSync(join(ROOT, REGISTRY), "utf8") }]);
   const modules: EngineModule[] = [];
   for (const statement of sf.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
