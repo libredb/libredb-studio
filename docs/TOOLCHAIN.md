@@ -61,6 +61,9 @@ These need a check by hand before a bump:
   fcose takes `cytoscape` as a peer and has had no release since 2023, so a Cytoscape bump is checked against it too.
 - `@zumer/snapdom` captures the schema diagram and chart image exports (`src/components/schema-diagram/export.ts` and `src/components/DataCharts.tsx`).
   A bump is checked by exporting twice in a row, after the content changes and after a theme switch.
+- `comrak-wasm` and `htmlparser2` render a Markdown document and read its anchors as GitHub does, for the link and citation tests (`tests/helpers/markdown-anchors.ts`).
+  A bump can change the anchors, so it is checked against `tests/unit/markdown-anchors.test.ts`, whose cases hold GitHub's rendering, and against the anchors of every tracked Markdown file.
+  For those, print `markdownAnchors` of each file `git ls-files '*.md'` lists before and after the bump, and diff the two: they stay the same.
 
 The agent's `ai`, `@ai-sdk/*` and `workflow` pins are held by `tests/unit/agent-dependency-boundary.test.ts`.
 

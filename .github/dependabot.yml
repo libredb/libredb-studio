@@ -70,7 +70,8 @@ updates:
       # Measured pins stay out of both groups below, so each arrives as a pull
       # request of its own. These are the drivers Studio's own code loads (pg,
       # ssh2, yaml, @grpc/grpc-js), the pins docs/TOOLCHAIN.md says are
-      # checked by hand before a bump (cytoscape and its fcose layout), and
+      # checked by hand before a bump (cytoscape and its fcose layout, and
+      # comrak-wasm and htmlparser2, which read the Markdown anchors), and
       # monaco-editor, whose version
       # tests/isolated/monaco-language-ids.test.ts pins and whose language
       # table is generated (bun run editor:languages). Inside a group, any one
@@ -111,6 +112,8 @@ updates:
           - "@grpc/grpc-js"
           - "cytoscape"
           - "cytoscape-fcose"
+          - "comrak-wasm"
+          - "htmlparser2"
           - "monaco-editor"
         update-types: ["minor", "patch"]
 
@@ -126,6 +129,8 @@ updates:
           - "@grpc/grpc-js"
           - "cytoscape"
           - "cytoscape-fcose"
+          - "comrak-wasm"
+          - "htmlparser2"
           - "monaco-editor"
         update-types: ["minor", "patch"]
 
