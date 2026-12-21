@@ -22,6 +22,7 @@ import {
   loadCytoscape,
 } from "@/components/results-graph/cytoscape-host";
 import { importedModuleNames, parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
+import { platformTimeoutMs } from "../../helpers/platform-timeout";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const HOST = "src/components/results-graph/cytoscape-host.ts";
@@ -205,14 +206,20 @@ describe("fitGraph", () => {
 });
 
 describe("the host is the only way in", () => {
-  test("no source file but the host imports cytoscape or cytoscape-fcose, even for types", async () => {
-    const others = sourceFiles("src").filter((path) => path !== HOST);
-    const imported = await importedPackages(
-      others.map((path) => ({ path, text: readFileSync(join(ROOT, path), "utf8") })),
-    );
-    const offenders = others.filter((_, index) => (imported[index] as string[]).length > 0);
-    expect(offenders).toEqual([]);
-  });
+  // Parses every module under src/: 4.8 s to 5.0 s as one of four copies of this file on one core with coverage, at
+  // bun's 5 s default, where it timed out once.
+  test(
+    "no source file but the host imports cytoscape or cytoscape-fcose, even for types",
+    async () => {
+      const others = sourceFiles("src").filter((path) => path !== HOST);
+      const imported = await importedPackages(
+        others.map((path) => ({ path, text: readFileSync(join(ROOT, path), "utf8") })),
+      );
+      const offenders = others.filter((_, index) => (imported[index] as string[]).length > 0);
+      expect(offenders).toEqual([]);
+    },
+    platformTimeoutMs(40_000),
+  );
 
   test("the host loads both packages, and only through a dynamic import", async () => {
     const source = readFileSync(join(ROOT, HOST), "utf8");

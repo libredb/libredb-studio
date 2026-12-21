@@ -30,6 +30,7 @@ import {
 } from "../../scripts/check-build-output";
 import { PLANTED_VERSION, plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../helpers/planted-package";
+import { platformTimeoutMs } from "../helpers/platform-timeout";
 import { isSourcePath, moduleSpecifiers, type SourceText } from "./lib/db/provider-imports/scan";
 
 const SDK = "@libredb/provider-sdk";
@@ -266,9 +267,15 @@ describe("the core import rule", () => {
     }
   });
 
-  test("core imports no provider package by name", async () => {
-    expect(await providerPackageImportFailures(REPOSITORY_ROOT)).toEqual([]);
-  });
+  // Parses every core file that names a provider package: past bun's 5 s default under CI's coverage run, and 7.8 s to
+  // 8.3 s as one of four copies of this file on one core with coverage.
+  test(
+    "core imports no provider package by name",
+    async () => {
+      expect(await providerPackageImportFailures(REPOSITORY_ROOT)).toEqual([]);
+    },
+    platformTimeoutMs(40_000),
+  );
 
   test("a planted core file importing a provider package by name fails by file and specifier, installed or not", async () => {
     const ALPHA = "@libredb/provider-alpha";
