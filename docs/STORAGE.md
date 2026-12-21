@@ -95,13 +95,17 @@ Studio alone decides the TLS of this connection from the URL's `sslmode`, `sslro
 | not set | None for a local host, required for any other | Not checked | None |
 
 Studio sets the driver's `ssl` and `sslnegotiation` options itself, so the driver reads neither `PGSSLMODE` nor `PGSSLNEGOTIATION`.
-A local host is `localhost`, `127.x`, `::1`, Docker's host names such as `host.docker.internal`, or a unix socket.
+A local host is `localhost`, an IPv4 address that starts with `127.`, `::1`, Docker's host names such as `host.docker.internal`, or a unix socket.
+A host name that starts with `127.`, such as `127.db.example.com`, and a short form such as `127.1` are not local hosts.
 `sslcert` and `sslkey` name a client certificate and its key, and go together.
 Studio reads the URL as URL parsing does, dropping leading and trailing blanks and every tab and line break, so a value read from a file with a trailing line break reads as written.
 
 Studio refuses to start on any other TLS setting in the URL, and names the variable and the fix.
-That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl` in any letter case, `uselibpqcompat` and `requiressl` in any letter case, one of the four keys given twice, a file key without `sslmode`, `sslcert` without `sslkey` or the reverse, `sslrootcert` with `disable`, `no-verify` or `verify-system`, `sslcert` with `disable`, an empty file value, and a file that cannot be read, holds no PEM certificate or key, or holds a certificate under the legacy `X509 CERTIFICATE` label.
+That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl` in any letter case, `uselibpqcompat` and `requiressl` in any letter case, one of the four keys given twice, a file key without `sslmode`, `sslcert` without `sslkey` or the reverse, `sslrootcert` with `disable`, `no-verify` or `verify-system`, `sslcert` with `disable`, an empty file value, and a file that cannot be read, holds no PEM certificate or key, holds a certificate under the legacy `X509 CERTIFICATE` label, or leaves a certificate block unclosed.
 A URL of only blanks and line breaks, or one the driver cannot parse, stops the boot too.
+So does a URL that would end in a blank or control character once Studio takes the four keys out, since URL parsing drops what ends a string.
+Studio reads no `PGHOST`, so a URL that names no host stops the boot, as does one without a scheme such as `postgresql://` or one that holds only the four keys.
+A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host.
 
 A compose file with its own database:
 
@@ -459,8 +463,8 @@ Further accounts are created under **Admin, Accounts**.
   If a delete bypassed the foreign keys, creating an account under that email removes the passkeys left behind and logs a warning.
 - The last enabled admin cannot be disabled, demoted or deleted, and the store decides this inside the write, so two requests at once cannot each remove one of the last two admins.
 
-A session follows its account: it ends at its next request when the account is disabled, deleted, demoted or promoted, or has its password reset by an admin.
-An admin who changes their own role or password keeps the session that made the change.
+A session follows its account: it ends at its next request when the account is disabled, deleted, demoted or promoted, has its password reset by an admin, or has a passkey removed.
+An admin who changes their own role or password keeps the session that made the change, and so does anyone who removes their own passkey.
 MCP tokens of a stored account stop working the same way.
 Removing passkeys and resetting a password are described in [PASSKEYS.md](PASSKEYS.md#admin-actions-and-recovery).
 

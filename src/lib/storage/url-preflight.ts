@@ -1,8 +1,8 @@
 /**
  * The boot check of STORAGE_POSTGRES_URL's TLS keys (docs/STORAGE.md, PostgreSQL), which the auth preflight
- * (src/lib/config/auth-preflight.ts) runs with its other storage checks while STORAGE_PROVIDER selects that store. A TLS
- * setting Studio does not take (`@/lib/pg-ssl`) refuses the boot by name, instead of failing at the first storage
- * request. An unset URL is left to that request, which names it.
+ * (src/lib/config/auth-preflight.ts) runs with its other storage checks while STORAGE_PROVIDER selects that store. A URL
+ * that `@/lib/pg-ssl` refuses, such as one with a TLS setting Studio does not take or one that names no host, stops the
+ * boot by name, instead of failing at the first storage request. An unset URL is left to that request, which names it.
  */
 import { pgConnection } from "@/lib/pg-ssl";
 

@@ -30,6 +30,20 @@ delete process.env.AGENT_MODEL_TUNING_PATH;
 */
 delete process.env.SEED_LITERAL_VALUES;
 /*
+  And for the LLM provider and key. A developer's `.env` that sets LLM_API_KEY, or LLM_PROVIDER to a provider
+  that needs no key, configures a model, so the agent runtime counts as available and the provider install
+  screen's restart cost gains the agent's local ledger case; its suites fail on a machine whose code is fine.
+  The tests that need a model set it themselves.
+*/
+delete process.env.LLM_PROVIDER;
+delete process.env.LLM_API_KEY;
+/*
+  And for the seed file. A developer's `.env` that names SEED_CONFIG_PATH makes the governance boot refuse
+  to start, because governance reads connections from its own source only. The tests that need a seed file
+  set it themselves.
+*/
+delete process.env.SEED_CONFIG_PATH;
+/*
   And for the Kubernetes access review, its switch and every setting beside it. A developer's `.env` that switches it on
   would refuse every OIDC session without a groups record, hide reviewed connections and hold MCP and the agent off, and
   one that only names its sign-in review or cache lifetime would change what the review suites ask; either way suites

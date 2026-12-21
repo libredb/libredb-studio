@@ -5,10 +5,15 @@
  * pg merges the query keys of a connection string over the options it is given, and a pg release can change what it
  * makes of a TLS key. So Studio alone decides: it reads `sslmode`, `sslrootcert`, `sslcert` and `sslkey` itself,
  * removes them from the string pg gets, refuses every other TLS key, and always sets `ssl` and `sslnegotiation`, so
- * neither `PGSSLMODE` nor `PGSSLNEGOTIATION` is read. Every other key reaches pg exactly as written.
+ * neither `PGSSLMODE` nor `PGSSLNEGOTIATION` is read. Every other key reaches pg exactly as written: a string that
+ * would end in a blank or control character once those four keys are out, which URL parsing drops, is refused.
+ *
+ * Studio reads no `PGHOST`, which pg reads for a string that names no host, and pg reads a string with no scheme
+ * against a base of its own. So a string that names no host, has no scheme or holds only those four keys is refused; a
+ * unix socket directory in `host=` names a host.
  *
  * Without `sslmode`, the host pg connects to decides, read with pg's own parser from the string pg gets: a local host
- * gets no TLS, any other host TLS without checks.
+ * gets no TLS, any other host TLS without checks. `127.` makes a host local only in an IPv4 address written in full.
  *
  * Studio first removes what URL parsing removes from its input: leading and trailing control characters and blanks,
  * and every tab and line break. It reads that string and hands pg the same, so a value read from a file with a trailing
@@ -16,11 +21,12 @@
  * refused as empty.
  *
  * A refusal names the variable and the fix, and never quotes the URL, which carries the password: it quotes a key only
- * when its lower case is a TLS key name below, and an `sslmode` value only when its lower case is one of the six modes,
- * `allow` or `prefer`.
+ * when it is written in ASCII letters and `_` and its lower case is a TLS key name below, and an `sslmode` value only
+ * when its lower case is one of the six modes, `allow` or `prefer`.
  */
 import { createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isIPv4 } from "node:net";
 import type { ConnectionOptions } from "node:tls";
 import type { ClientConfig } from "pg";
 import { parse } from "pg-connection-string";
@@ -40,6 +46,14 @@ const ROOTCERT_MODES = new Set<string | undefined>(["require", "verify-ca", "ver
 const FILE_KEYS = ["sslrootcert", "sslcert", "sslkey"] as const;
 const READ_KEYS = new Set<string>(["sslmode", ...FILE_KEYS]);
 const TLS_KEYS_SENTENCE = "TLS is set with sslmode, sslrootcert, sslcert and sslkey only";
+const NO_HOST =
+  "names no host, and Studio reads no PGHOST: write the host in the URL, such as postgresql://studio@db.example.com/studio, or a unix socket directory as ?host=/var/run/postgresql";
+const ONLY_TLS_KEYS =
+  "holds only sslmode, sslrootcert, sslcert and sslkey, so it names no host, and Studio reads no PGHOST: write the host, user and database before them, such as postgresql://studio@db.example.com/studio?sslmode=verify-full";
+const ENDS_IN_BLANK =
+  "would end in a blank or control character once Studio takes out sslmode, sslrootcert, sslcert and sslkey, and URL parsing drops what ends a string: remove it or percent-encode it";
+/** A URL scheme, as URL parsing reads one: without it, the string is read against a base. */
+const SCHEME = /^[A-Za-z][A-Za-z\d+.-]*:/;
 /** The TLS key names a refusal may quote, in lower case: any other key could hold part of the password or host. */
 const KNOWN_TLS_KEYS = new Set([
   "ssl",
@@ -78,10 +92,15 @@ function isTlsKey(key: string): boolean {
   return lower.startsWith("ssl") || lower === "uselibpqcompat" || lower === "requiressl";
 }
 
-/** A loopback name or address, or a unix socket directory. */
+/** A loopback name, an IPv4 loopback address written in full, or a unix socket directory. */
 function isLocalHost(host: string): boolean {
   const name = host.toLowerCase();
-  return LOCAL_HOSTS.has(name) || name.startsWith("127.") || name.startsWith("/");
+  return LOCAL_HOSTS.has(name) || (isIPv4(name) && name.startsWith("127.")) || name.startsWith("/");
+}
+
+/** A key a refusal may quote: written in ASCII letters and `_`, with a known TLS key name as its lower case. */
+function isQuotableKey(key: string): boolean {
+  return /^[A-Za-z_]+$/.test(key) && KNOWN_TLS_KEYS.has(key.toLowerCase());
 }
 
 /**
@@ -125,7 +144,7 @@ export function pgConnection(variable: string, written: string): PgConnection {
       continue;
     }
     if (entry !== undefined && isTlsKey(entry[0])) {
-      const shown = KNOWN_TLS_KEYS.has(entry[0].toLowerCase()) ? entry[0] : "a TLS key";
+      const shown = isQuotableKey(entry[0]) ? entry[0] : "a TLS key";
       refuse(`sets ${shown}, which Studio does not take: ${TLS_KEYS_SENTENCE}`);
     }
     kept.push(part);
@@ -152,6 +171,7 @@ export function pgConnection(variable: string, written: string): PgConnection {
     span === undefined || read.size === 0
       ? url
       : `${url.slice(0, span.start - 1)}${query === "" ? "" : `?${query}`}${url.slice(span.end)}`;
+  if (connectionString === "") refuse(ONLY_TLS_KEYS);
 
   // pg's own reading of the string it gets: the host it connects to, and the proof that pg reads no TLS key in it.
   let parsed: ReturnType<typeof parse>;
@@ -161,10 +181,16 @@ export function pgConnection(variable: string, written: string): PgConnection {
     return refuse("is not a connection string pg can read");
   }
   if (Object.keys(parsed).some(isTlsKey)) refuse(`holds a TLS key Studio cannot read: ${TLS_KEYS_SENTENCE}`);
+  // URL parsing drops what ends the string, which Studio's taking its keys out can leave there.
+  if (connectionString.charCodeAt(connectionString.length - 1) <= 0x20) refuse(ENDS_IN_BLANK);
+  // pg reads a string with no scheme against a base of its own, `postgres://base`, and one that names no host as PGHOST
+  // or localhost; Studio reads neither, so the host is the one the string names.
+  const host = SCHEME.test(connectionString) || connectionString.startsWith("/") ? parsed.host : undefined;
+  if (!host) return refuse(NO_HOST);
 
   const sslnegotiation = "postgres";
   if (mode === undefined) {
-    const ssl = isLocalHost(parsed.host ?? "") ? false : { rejectUnauthorized: false };
+    const ssl = isLocalHost(host) ? false : { rejectUnauthorized: false };
     return { connectionString, ssl, sslnegotiation };
   }
   if (mode === "disable") return { connectionString, ssl: false, sslnegotiation };

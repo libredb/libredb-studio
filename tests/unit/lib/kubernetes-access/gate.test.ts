@@ -258,7 +258,7 @@ describe("control 0.10, 3.28: one connection", () => {
   });
 });
 
-describe("the role at sign-in", () => {
+describe("control 1.12: the role at sign-in", () => {
   const updateStudio = {
     verb: "update",
     apiGroup: "apps",
