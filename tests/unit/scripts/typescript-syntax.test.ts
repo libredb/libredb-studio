@@ -93,6 +93,34 @@ describe("withSyntaxParser", () => {
     ).rejects.toThrow("src/a.ts");
   });
 
+  test("the syntax errors of many files read at once are the errors each file has read alone", async () => {
+    const files = [
+      { path: "src/a.ts", text: "export const a = 1;\n" },
+      { path: "src/b.ts", text: "export const b = ;\n" },
+      { path: "src/c.d.ts", text: "export declare const c: ;\n" },
+      { path: "src/d.ts", text: 'const d = <Icon type="x" />;\n' },
+      { path: "src/e.tsx", text: 'const e = <Icon type="x" />;\n' },
+      { path: "src/f.js", text: "const f: number = 1;\n" },
+    ];
+    const { alone, together } = await withSyntaxParser(async (parser) => ({
+      alone: await Promise.all(files.map((file) => parser.syntaxErrors(file.path, file.text))),
+      together: await parser.syntaxErrorsOf(files),
+    }));
+    expect(together.map((errors) => errors.length > 0)).toEqual([false, true, true, true, false, true]);
+    expect(JSON.stringify(together)).toBe(JSON.stringify(alone));
+  });
+
+  test("a path given twice in one read of syntax errors is refused", async () => {
+    await expect(
+      withSyntaxParser((parser) =>
+        parser.syntaxErrorsOf([
+          { path: "src/a.ts", text: "const a = 1;\n" },
+          { path: "src/a.ts", text: "const a = ;\n" },
+        ]),
+      ),
+    ).rejects.toThrow("src/a.ts");
+  });
+
   test("the parser stops when its callback throws, and a parse after that is refused", async () => {
     let escaped: { parse(path: string, text: string): Promise<unknown> } | undefined;
     await expect(

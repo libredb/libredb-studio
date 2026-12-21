@@ -5,8 +5,9 @@
  * (`tsc --api`), and each parse is a request to it. Its other client, `typescript/sync`, does not start under Bun
  * 1.4.5. `withSyntaxParser` starts one such process for its callback and stops it when the callback settles, by
  * returning or by throwing, so no process outlives the work that started it, and a parse after that is refused. A
- * parser keeps at most `REQUESTS_IN_FLIGHT` requests in flight and starts the others as those settle, in the order they
- * were asked for, so a batch of any size holds the memory of that many files at once.
+ * parser has at most `REQUESTS_IN_FLIGHT` parses and syntax error reads in flight (a read of several files is one), and
+ * starts the others as those settle, in the order they were asked for, so a batch of parses of any size holds no more
+ * than that many files at once.
  *
  * A tree is the client's own copy: the parser releases the compiler's copy as soon as the tree arrives (the API keeps
  * a parsed file only while its lease is held), and the tree stays readable after the process stops. Its nodes are
@@ -15,8 +16,8 @@
  * separators, so a finding names its file by that path rather than by `fileName`.
  *
  * The syntax errors of a file are the compiler's parse errors for the text read as that file: those of a program that
- * holds the file alone, with no library and no import read. The program reads the file's text from the parser, and
- * every other path from the disk.
+ * holds the files read together, with no library and no import read, and a file's parse errors do not depend on the
+ * other files of the program. The program reads those files' texts from the parser, and every other path from the disk.
  *
  * The file is an `.mts` module so that the scripts Node runs load it as an ES module, by Node's own type stripping,
  * without guessing its module type; a TypeScript importer names it `typescript-syntax.mjs`, as TypeScript resolves
@@ -30,12 +31,13 @@ import { type FileSystemCallbacks, serverFS } from "typescript/fs";
 /** The repository root, which a relative path is resolved against. */
 const ROOT = resolve(import.meta.dirname, "..");
 
-/** The options of the program that reads one file's syntax errors: that file alone, with no library or import. */
+/** The options of the program that reads files' syntax errors: those files alone, with no library or import read. */
 const SYNTAX_PROGRAM_OPTIONS: RawCompilerOptions = { allowJs: true, noLib: true, noResolve: true, types: [] };
 
 /**
- * The most requests a parser has in flight. Sent all at once, the 2766 files of `src/` and `tests/` took the API's
- * process to 3.2 GB and this one to 1.6 GB; 32 at a time took them to 162 MB and 529 MB, in less time.
+ * The most parses and syntax error reads a parser has in flight. Sent all at once, the 2766 files of `src/` and
+ * `tests/` took the API's process to 3.2 GB and this one to 1.6 GB; 32 at a time took them to 162 MB and 529 MB, in
+ * less time.
  */
 const REQUESTS_IN_FLIGHT = 32;
 
@@ -56,6 +58,13 @@ export interface SyntaxParser {
    * reads the path's text from the parser.
    */
   syntaxErrors(path: string, text: string): Promise<readonly Diagnostic[]>;
+  /**
+   * The parse errors of each of `files`, in their order, from one program, which is cheaper than one read per file.
+   * A path given twice, or being read by another call, is refused.
+   */
+  syntaxErrorsOf(
+    files: readonly { readonly path: string; readonly text: string }[],
+  ): Promise<(readonly Diagnostic[])[]>;
 }
 
 /** Starts a parser for `work` and stops it when `work` settles, with the value or the error `work` settles with. */
@@ -106,20 +115,28 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
       });
     },
     async syntaxErrors(path, text) {
-      const file = resolve(ROOT, path).replaceAll("\\", "/");
-      if (programTexts.has(file)) throw new Error(`${path} is already being read for its syntax errors`);
-      programTexts.set(file, text);
+      const [errors] = await parser.syntaxErrorsOf([{ path, text }]);
+      return errors as readonly Diagnostic[];
+    },
+    async syntaxErrorsOf(files) {
+      const added: string[] = [];
       try {
+        for (const { path, text } of files) {
+          const file = resolve(ROOT, path).replaceAll("\\", "/");
+          if (programTexts.has(file)) throw new Error(`${path} is already being read for its syntax errors`);
+          programTexts.set(file, text);
+          added.push(file);
+        }
         return await inTurn(async () => {
-          const program = await api.createProgram([file], SYNTAX_PROGRAM_OPTIONS);
+          const program = await api.createProgram(added, SYNTAX_PROGRAM_OPTIONS);
           try {
-            return await program.getSyntacticDiagnostics(file);
+            return await Promise.all(added.map((file) => program.getSyntacticDiagnostics(file)));
           } finally {
             await program.dispose();
           }
         });
       } finally {
-        programTexts.delete(file);
+        for (const file of added) programTexts.delete(file);
       }
     },
   };
