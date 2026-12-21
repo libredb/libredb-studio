@@ -339,13 +339,14 @@ const RULES: readonly (readonly [string, Rule])[] = [
 // -- the real tree --------------------------------------------------------------------------------------------------
 
 describe("the real tree holds every rule", () => {
-  // G14 parses every file in the tree: 7.8 s under CI's coverage run, past bun's 5 s default.
+  // G14 parses every file in the tree: 14.3 s to 15.5 s as one of four copies of this file on one core with coverage,
+  // past bun's 5 s default.
   test.each(RULES)(
     "%s",
     async (_name, rule) => {
       expect(await rule(ROOT)).toEqual([]);
     },
-    platformTimeoutMs(30_000),
+    platformTimeoutMs(40_000),
   );
 
   test("G11 the registry is sound", async () => {
