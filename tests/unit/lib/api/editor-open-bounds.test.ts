@@ -62,7 +62,7 @@ const child = boundedChild({
     }
   },
   heapLimitMiB: 256,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
   stubs: [{ specifier: "planted:connect-budget", source: `export const BUDGET = ${DEFAULT_CONNECT_BUDGET_MS};\n` }],
 });
 
@@ -77,5 +77,5 @@ afterAll(() => {
 describe("the editor call's open allowance in a bounded child", () => {
   test("an open that never settles is cut at the call's open allowance, not-sent", async () => {
     expect(await child.run<string>("never-opens")).toBe("StudioTimeoutRefusal studio-timeout-refusal not-sent");
-  });
+  }, 20_000);
 });

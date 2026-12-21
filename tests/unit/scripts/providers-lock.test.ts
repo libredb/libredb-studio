@@ -71,7 +71,7 @@ const nodeCommand = boundedChild({
     }
   },
   heapLimitMiB: 512,
-  timeoutMs: 60_000,
+  caseBudgetMs: 50_000,
 });
 
 /**
@@ -97,7 +97,7 @@ const ruleChild = boundedChild({
     return { count: loads.length, last: loads.at(-1)?.line ?? null };
   },
   heapLimitMiB: 512,
-  timeoutMs: 30_000,
+  caseBudgetMs: 20_000,
 });
 
 beforeAll(async () => {
@@ -909,9 +909,9 @@ describe("the lock command", () => {
   });
 
   test("the lock's rule judges a module of 200,000 runtime loads within its time", async () => {
-    // Each line is found once, so the work grows with the module's length; the child's 30 s timeout is about a hundred
-    // times what the rule needs over this 1.8 MB module, and a line count that walks the text from its start for every
-    // load needs minutes.
+    // Each line is found once, so the work grows with the module's length; the case's 20 s budget is about fifty times
+    // what the rule needs over this 1.8 MB module, and a line count that walks the text from its start for every load
+    // needs minutes.
     expect(await ruleChild.run<{ count: number; last: number | null }>("200000")).toEqual({
       count: 200_000,
       last: 200_000,

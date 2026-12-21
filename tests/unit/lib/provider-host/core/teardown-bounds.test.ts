@@ -40,7 +40,7 @@ const child = boundedChild({
     return deps.teardownWithin({ rollback: hangs, close: hangs }, { rollbackMs: 50, closeMs: 100 });
   },
   heapLimitMiB: 128,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
 });
 
 beforeAll(async () => {
@@ -54,5 +54,5 @@ afterAll(() => {
 describe("the teardown's deadlines in a bounded child", () => {
   test("a close that never settles is cut by the teardown's own deadline", async () => {
     expect(await child.run<unknown>("never-settles")).toEqual({ rollback: "timed-out", close: "timed-out" });
-  });
+  }, 20_000);
 });

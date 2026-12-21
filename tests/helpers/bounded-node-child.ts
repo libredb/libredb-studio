@@ -13,7 +13,8 @@
  * promise nothing settles keeps the child alive until the spawn timeout kills it, instead of letting Node exit early with
  * an unsettled top-level await. `run` spawns the node on PATH under `--max-old-space-size` with a timeout on the spawn,
  * so a child that hangs is killed and one that grows dies at the heap limit; either fails its case with its exit and the
- * first line of its standard error, within seconds.
+ * first line of its standard error, within seconds. The spawn's timeout is the case's own budget plus one start allowance
+ * shared by every case, so a file states only what its case needs and never guesses what node's start costs.
  *
  * The case function runs from its text, so it names nothing outside itself and reaches its imports only through the
  * `deps` record the child builds. It covers nothing in the test process, by design.
@@ -50,8 +51,8 @@ export interface ChildSpec {
   readonly runCase: (deps: any, name: string) => unknown;
   /** The old space the child may use, in MiB. */
   readonly heapLimitMiB: number;
-  /** How long the child may run before the spawn kills it. */
-  readonly timeoutMs: number;
+  /** How long the case may run once the child has started; the spawn kills the child at this plus the start allowance. */
+  readonly caseBudgetMs: number;
   /** The modules the bundle takes in place of the real ones, by exact specifier; none when left out. */
   readonly stubs?: readonly ChildStub[];
 }
@@ -64,6 +65,20 @@ export interface BoundedChild {
   /** Removes the child's temporary directory; call in `afterAll`. */
   remove(): void;
 }
+
+/**
+ * What a child may spend before its case starts: node's start and the load of the bundle. The spawn's timeout adds it to
+ * the case's own budget, so a slow start on a loaded runner is not read as the case hanging.
+ *
+ * Measured 2026-12-21 on linux-x64 (node 24.24.0, bun 1.4.5), from the spawn to a line the child writes just before its
+ * case runs, under coverage on one core (`taskset -c 0`, the shape #3464 used): four copies at once of three of the files
+ * that use this helper, and all of them at once with `--jobs=4`, three times each. The start took at most 158 ms over
+ * 156 runs (median 85 ms), and no run, start and case together, took more than 411 ms. A loaded windows-latest runner
+ * took over an order of magnitude more: a case whose own work is about 150 ms was killed at its 3 s spawn timeout
+ * (#3687), so its start passed 2.85 s. 10 s is about 3.5 times that start and 60 times the Linux one, and a child that
+ * hangs still fails within seconds of it.
+ */
+const CHILD_START_ALLOWANCE_MS = 10_000;
 
 /** The node on PATH; no node fails by name. */
 function nodeBinary(label: string): string {
@@ -118,7 +133,7 @@ export function boundedChild(spec: ChildSpec): BoundedChild {
     async run<Report>(name: string): Promise<Report> {
       const child = Bun.spawn(
         [nodeBinary(spec.label), `--max-old-space-size=${spec.heapLimitMiB}`, path.join(dir, "child.js"), name],
-        { cwd: dir, stdout: "pipe", stderr: "pipe", timeout: spec.timeoutMs },
+        { cwd: dir, stdout: "pipe", stderr: "pipe", timeout: CHILD_START_ALLOWANCE_MS + spec.caseBudgetMs },
       );
       const [stdout, stderr, exitCode] = await Promise.all([
         new Response(child.stdout).text(),

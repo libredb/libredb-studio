@@ -125,7 +125,7 @@ const child = boundedChild({
     }
   },
   heapLimitMiB: 256,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
 });
 
 beforeAll(async () => {
@@ -141,5 +141,5 @@ describe("an object edit apply in a bounded child", () => {
     expect(await child.run<unknown>("never-answers")).toBe(
       "TimeoutError studio-timeout-refusal unknown The object edit apply did not answer within the statement timeout of 1 second and 10 seconds more for the engine's own answer, so Studio stopped waiting for it. ended stopped",
     );
-  });
+  }, 20_000);
 });
