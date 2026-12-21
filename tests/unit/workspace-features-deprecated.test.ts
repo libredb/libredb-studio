@@ -193,9 +193,10 @@ const scan = (): Promise<Scan> => {
 };
 
 // The first test to run parses the files of src/workspace/ and the planted one through one `tsc --api` process: the
-// whole file took 0.57 s to 0.61 s as one of four copies of it on one core with coverage, so 10 s leaves CI's slower
-// runners a wide margin and still reports a hung parser as this test rather than as the file's kill.
-const BOUND = platformTimeoutMs(10_000);
+// whole file took 0.57 s to 0.61 s as one of four copies of it on one core with coverage. 40 s is the bound the other
+// whole-tree scans set: it leaves CI's slower runners a wide margin, still reports a hung parser as this test rather
+// than as the file's kill, and doubled on Windows stays above the 60 s the runner gives every test there.
+const BOUND = platformTimeoutMs(40_000);
 
 describe("WorkspaceFeatures members the embedded workspace does not read are deprecated", () => {
   test(
