@@ -20,6 +20,11 @@ function write(files: Readonly<Record<string, string>>): void {
   }
 }
 
+/** `path` under the fixture root, written as the compiler writes a path: with `/` separators. */
+function compilerPath(path: string): string {
+  return join(root, path).replaceAll("\\", "/");
+}
+
 beforeAll(() => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), "typescript-project-")));
   write({
@@ -57,10 +62,10 @@ describe("withTypeScriptProject", () => {
         project.resolveModuleName("no-such-module", page),
       ]),
     );
-    expect(alias?.resolvedFileName).toBe(join(root, "src/lib/index.ts"));
+    expect(alias?.resolvedFileName).toBe(compilerPath("src/lib/index.ts"));
     expect(alias?.isExternalLibraryImport).toBe(false);
-    expect(relative?.resolvedFileName).toBe(join(root, "src/lib/shapes.ts"));
-    expect(library?.resolvedFileName).toBe(join(root, "node_modules/library/index.d.ts"));
+    expect(relative?.resolvedFileName).toBe(compilerPath("src/lib/shapes.ts"));
+    expect(library?.resolvedFileName).toBe(compilerPath("node_modules/library/index.d.ts"));
     expect(library?.isExternalLibraryImport).toBe(true);
     expect(missing).toBeUndefined();
   });

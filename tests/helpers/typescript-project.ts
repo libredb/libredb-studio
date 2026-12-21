@@ -29,7 +29,10 @@ export interface TypeScriptProgram {
 export interface TypeScriptProject {
   /** The compiler options the configuration file states. */
   readonly options: CompilerOptions;
-  /** The module the name `specifier`, written in the file `containingFile`, resolves to, or undefined for none. */
+  /**
+   * The module the name `specifier`, written in the file `containingFile`, resolves to, or undefined for none. Its
+   * `resolvedFileName` is written as the compiler writes a path, with `/` separators.
+   */
   resolveModuleName(specifier: string, containingFile: string): Promise<ResolvedModule | undefined>;
   /** A program over `rootFiles` with the configuration's options, each of `overrides` in place of the stated one. */
   createProgram(rootFiles: readonly string[], overrides?: RawCompilerOptions): Promise<TypeScriptProgram>;

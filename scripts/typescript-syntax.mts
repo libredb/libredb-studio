@@ -40,6 +40,15 @@ import { type FileSystemCallbacks, serverFS } from "typescript/fs";
 /** The repository root, which a relative path is resolved against. */
 const ROOT = resolve(import.meta.dirname, "..");
 
+/**
+ * `path` resolved against the repository root and written with `/` separators: the name a parse and a syntax error read
+ * both give the compiler for it. The compiler resolves a path itself too, but it leaves a Windows path rooted without a
+ * drive letter, such as `/b.ts`, without one.
+ */
+function compilerPath(path: string): string {
+  return resolve(ROOT, path).replaceAll("\\", "/");
+}
+
 /** The options of the program that reads files' syntax errors: those files alone, with no library or import read. */
 const SYNTAX_PROGRAM_OPTIONS: RawCompilerOptions = { allowJs: true, noLib: true, noResolve: true, types: [] };
 
@@ -118,7 +127,8 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
   const parser: SyntaxParser = {
     parse(path, text, kind) {
       return inTurn(async () => {
-        const retained = await api.createSourceFile(path, text, kind === undefined ? undefined : { scriptKind: kind });
+        const options = kind === undefined ? undefined : { scriptKind: kind };
+        const retained = await api.createSourceFile(compilerPath(path), text, options);
         await retained.dispose();
         return retained.sourceFile;
       });
@@ -131,7 +141,7 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
       const added: string[] = [];
       try {
         for (const { path, text } of files) {
-          const file = resolve(ROOT, path).replaceAll("\\", "/");
+          const file = compilerPath(path);
           if (programTexts.has(file)) throw new Error(`${path} is already being read for its syntax errors`);
           programTexts.set(file, text);
           added.push(file);

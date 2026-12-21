@@ -44,7 +44,7 @@ describe("withSyntaxParser", () => {
       { path: "/elsewhere/b.ts", text: "" },
     ]);
     expect<string>(relative.fileName).toBe(path.join(ROOT, "src/a.ts").replaceAll("\\", "/"));
-    expect<string>(absolute.fileName).toBe(path.resolve("/elsewhere/b.ts").replaceAll("\\", "/"));
+    expect<string>(absolute.fileName).toBe(path.resolve(ROOT, "/elsewhere/b.ts").replaceAll("\\", "/"));
   });
 
   test("the syntax errors of a file are its parse errors, in a declaration file as in any other", async () => {
