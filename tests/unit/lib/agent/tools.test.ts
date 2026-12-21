@@ -7929,7 +7929,7 @@ describe("a provider that answers past the run's budget", () => {
   });
 });
 
-describe("an engine the review record does not list", () => {
+describe("control 3.42: an engine the review record does not list", () => {
   test("a statement on it is refused by core with PROFILE_ENGINE_NOT_REVIEWED for a connection of that type whatever acquirer hands its provider over, and the provider's queryReadOnly is never called", async () => {
     // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
     const h = harness({ connection: { ...connection, type: "postgres" } });

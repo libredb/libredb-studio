@@ -65,12 +65,10 @@ const PLAYWRIGHT_CONFIG = `export default defineConfig({ testDir: "./e2e", proje
 
 /**
  * A planted engine layout, the shape `readEngineLayout` reads from the repository: engine ids (one with a hyphen, as an
- * id may have), a legacy provider directory whose name is not an id, and a
- * statement language the grant register grants to one engine alone.
+ * id may have), and a statement language the grant register grants to one engine alone.
  */
 const LAYOUT = {
   engineIds: new Set(["acme", "acme-cloud"]),
-  legacyDirectories: new Set(["acmefam"]),
   singleEngineLanguages: new Set(["acmeql"]),
 };
 
@@ -223,8 +221,17 @@ describe("checkPosture", () => {
     ["a reference-style link", "See [the proxy][proxy]"],
     ["a collapsed reference-style link", "See [proxy][]"],
     ["an autolink", "See <https://example.com/x>"],
+    ["a mailto autolink", "See <mailto:security@example.com>"],
+    // Only the autolink pattern catches this one: no `http://`, no dotted domain for the bare email pattern, and a
+    // colon the email autolink's name does not hold.
+    ["a mailto autolink to a host with no dot", "See <mailto:security@localhost>"],
+    ["an email autolink", "Mail <security@example.com>"],
+    // Only the email autolink pattern catches this one: no dotted domain for the bare email pattern.
+    ["an email autolink to a host with no dot", "Mail <security@localhost>"],
     ["an HTML anchor", 'See <a href="../src/proxy.ts">the proxy</a>'],
     ["a bare URL", "See https://example.com/x"],
+    ["a bare www. address", "See www.example.com"],
+    ["a bare email address", "Mail security@example.com"],
   ])("TABLE: %s in a cell is refused", (_, control) => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Implemented", control);
@@ -234,9 +241,41 @@ describe("checkPosture", () => {
     ]);
   });
 
+  test("TABLE: a shortcut reference in a cell is refused through the definition that makes it a link", () => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", "See [proxy]");
+    const posture = [page(rows), "[proxy]: ../src/proxy.ts", ""].join("\n");
+    const line = posture.split("\n").indexOf("[proxy]: ../src/proxy.ts") + 1;
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line ${line} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+    ]);
+  });
+
+  test("TABLE: a link reference definition anywhere on the page is refused, with or without a blank after its colon", () => {
+    // GitHub reads `[policy]:https://...` as a definition too, measured with `gh api markdown -f mode=gfm`.
+    const posture = page(cleanRows()).replace("## Controls\n", "## Controls\n\n[policy]:https://example.com/p\n");
+    const line = posture.split("\n").indexOf("[policy]:https://example.com/p") + 1;
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line ${line} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+    ]);
+  });
+
+  test("TABLE: prose in angle brackets with a blank, and an address with no dot in its domain, are not links", () => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", "Bound to <host: port>, run as user@host");
+
+    expect(run({ posture: page(rows) })).toEqual([]);
+  });
+
   test("TABLE: a URL inside a code span is text, not a link", () => {
     const rows = cleanRows();
-    rows[0] = row("0.1", "Implemented", "Only `https://example.com/x` and `<https://example.com/y>` are reached");
+    rows[0] = row(
+      "0.1",
+      "Implemented",
+      "Only `https://example.com/x`, `<https://example.com/y>`, `www.example.com` and `security@example.com` are reached",
+    );
 
     expect(run({ posture: page(rows) })).toEqual([]);
   });
@@ -318,11 +357,6 @@ describe("checkPosture", () => {
 });
 
 describe("engineOwner", () => {
-  test("a legacy provider's file is an engine's", () => {
-    expect(engineOwner("src/lib/db/providers/sql/acme.ts", LAYOUT)).toBe("a legacy provider's file");
-    expect(engineOwner("src/lib/db/providers/sql/acmefam/client.ts", LAYOUT)).toBe("a legacy provider's file");
-  });
-
   test("an engine declaration and an agent overlay, file or directory, are an engine's", () => {
     expect(engineOwner("src/lib/db/engine-declarations/acme.json", LAYOUT)).toBe("an engine declaration");
     expect(engineOwner("src/lib/agent/languages/sql/engines/acme.ts", LAYOUT)).toBe("an engine's agent overlay");
@@ -340,26 +374,22 @@ describe("engineOwner", () => {
     expect(engineOwner("src/lib/db/operations/read-only-statement.ts", LAYOUT)).toBeNull();
   });
 
-  test("a test in an engine's tree is an engine's, by its id or its legacy directory name", () => {
+  test("a test in an engine's tree is an engine's, by its id", () => {
     expect(engineOwner("tests/unit/db/acme/x.test.ts", LAYOUT)).toBe("a test in an engine's test tree");
     expect(engineOwner("tests/unit/db/acme-cloud/x.test.ts", LAYOUT)).toBe("a test in an engine's test tree");
-    expect(engineOwner("tests/unit/db/acmefam/x.test.ts", LAYOUT)).toBe("a test in an engine's test tree");
     expect(engineOwner("tests/unit/db/http/x.test.ts", LAYOUT)).toBeNull();
   });
 
-  test("an integration test is an engine's only when its name starts with an engine id or directory name and a hyphen", () => {
+  test("an integration test is an engine's only when its name starts with an engine id and a hyphen", () => {
     const rule = "a test in an engine's test tree";
     expect(engineOwner("tests/integration/db/acme-provider.test.ts", LAYOUT)).toBe(rule);
     expect(engineOwner("tests/integration/db/acme-trust-material.test.ts", LAYOUT)).toBe(rule);
     expect(engineOwner("tests/integration/db/acme-cloud-provider.test.ts", LAYOUT)).toBe(rule);
-    expect(engineOwner("tests/integration/db/acmefam-provider.test.ts", LAYOUT)).toBe(rule);
     expect(engineOwner("tests/integration/db/acmex-provider.test.ts", LAYOUT)).toBeNull();
     expect(engineOwner("tests/integration/db/reserved-storage-paths.test.ts", LAYOUT)).toBeNull();
   });
 
   test("an engine's directory linked without a trailing slash is an engine's, under every directory rule", () => {
-    expect(engineOwner("src/lib/db/providers", LAYOUT)).toBe("a legacy provider's file");
-    expect(engineOwner("src/lib/db/providers/sql/acmefam", LAYOUT)).toBe("a legacy provider's file");
     expect(engineOwner("src/lib/db/engine-declarations", LAYOUT)).toBe("an engine declaration");
     const language = "a module of a statement language one engine alone speaks";
     expect(engineOwner("src/lib/languages/acmeql", LAYOUT)).toBe(language);
@@ -464,26 +494,16 @@ describe("readEngineLayout", () => {
     }
   });
 
-  test("reads the legacy provider directory names and the languages the register grants to one engine alone", () => {
-    const root = plant({
-      ...NO_PACKAGES,
-      "src/lib/db/providers/sql/acmefam/client.ts": "",
-      "src/lib/db/providers/sql/shared.ts": "",
-      "src/lib/grant-register/register.json": REGISTER,
-    });
+  test("reads the languages the register grants to one engine alone", () => {
+    const root = plant({ ...NO_PACKAGES, "src/lib/grant-register/register.json": REGISTER });
 
-    const layout = readEngineLayout(root);
-
-    expect([...layout.legacyDirectories]).toEqual(["acmefam"]);
-    expect([...layout.singleEngineLanguages]).toEqual(["acmeql"]);
+    expect([...readEngineLayout(root).singleEngineLanguages]).toEqual(["acmeql"]);
   });
 
   test("a root that bundles no package and has none of the rest reads empty sets", () => {
     const layout = readEngineLayout(plant(NO_PACKAGES));
 
-    expect([layout.engineIds, layout.legacyDirectories, layout.singleEngineLanguages].map((s) => s.size)).toEqual([
-      0, 0, 0,
-    ]);
+    expect([layout.engineIds, layout.singleEngineLanguages].map((s) => s.size)).toEqual([0, 0]);
   });
 
   test("refuses a register that is not an array of rows with a string engine and a grants object, naming the file", () => {
@@ -513,11 +533,11 @@ describe("the ENGINE check", () => {
   });
 
   test("sabotage: a prose link to an engine's directory with no trailing slash is refused, naming the line", () => {
-    const posture = [page(cleanRows()), "See [the providers](../src/lib/db/providers).", ""].join("\n");
+    const posture = [page(cleanRows()), "See [acme's tests](../tests/unit/db/acme).", ""].join("\n");
     const line = posture.split("\n").findIndex((l) => l.startsWith("See ")) + 1;
 
     expect(run({ posture })).toEqual([
-      `${POSTURE}: line ${line} links src/lib/db/providers, which is an engine's (a legacy provider's file): the page links only Studio's own files and tests`,
+      `${POSTURE}: line ${line} links tests/unit/db/acme, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
     ]);
   });
 
@@ -586,6 +606,7 @@ describe("readDeclarations", () => {
       `describe.skipIf(process.platform === "win32")("control 3.1: conditional", () => ${TEST});`,
       `describe.if(true)("control 3.2: conditional", () => ${TEST});`,
       `describe(\`control 3.6: a template without substitutions\`, () => ${TEST});`,
+      `describe.skipIf(false)("control 3.7: conditional", () => ${TEST});`,
     ].join("\n");
 
     expect(await read(source)).toEqual({
@@ -600,6 +621,7 @@ describe("readDeclarations", () => {
           ids: ["3.6"],
           title: "control 3.6: a template without substitutions",
         },
+        { file: "tests/unit/x.test.ts", line: 8, ids: ["3.7"], title: "control 3.7: conditional" },
       ],
       refusals: [],
     });
@@ -706,7 +728,7 @@ describe("readDeclarations", () => {
   });
 
   const PLACEMENT =
-    "a declaration sits only at the file's top level or directly in the callback of a describe, describe.skipIf, describe.if or test.describe placed the same way";
+    "a declaration sits only at the file's top level or directly in the callback of a describe, describe.skipIf, describe.if or test.describe that runs, placed the same way";
   const DECLARING = `describe("control 0.2: x", () => {\n    ${TEST};\n  });`;
   for (const [what, source, inside] of [
     ["inside a parked describe.skip", `describe.skip("parked", () => {\n  ${DECLARING}\n});`, "describe.skip"],
@@ -730,6 +752,22 @@ describe("readDeclarations", () => {
       "describe.skip",
     ],
     ["as the value of an expression", `const suite = ${DECLARING}`, "a VariableDeclaration"],
+    [
+      "inside a function passed as a describe's first argument",
+      `describe(() => {\n  ${DECLARING}\n}, () => ${TEST});`,
+      "a function that is not a describe's callback",
+    ],
+    [
+      "inside describe.skipIf(true)",
+      `describe.skipIf(true)("parked", () => {\n  ${DECLARING}\n});`,
+      "describe.skipIf(true)",
+    ],
+    ["inside describe.if(false)", `describe.if(false)("parked", () => {\n  ${DECLARING}\n});`, "describe.if(false)"],
+    [
+      "under a describe that sits inside describe.if(false)",
+      `describe.if(false)("parked", () => {\n  describe("inner", () => {\n  ${DECLARING}\n  });\n});`,
+      "describe.if(false)",
+    ],
   ]) {
     test(`refuses a declaration ${what}, naming what it sits in`, async () => {
       const line = source.split("\n").findIndex((text) => text.includes("control 0.2")) + 1;
@@ -756,6 +794,24 @@ describe("readDeclarations", () => {
       ],
     });
   });
+
+  for (const [form, call] of [
+    ["describe.skipIf(true)", 'describe.skipIf(true)("control 0.2: x", () => {\n  test("t", () => {});\n});'],
+    ["describe.if(false)", 'describe.if(false)("control 0.2: x", () => {\n  test("t", () => {});\n});'],
+  ]) {
+    test(`refuses a declaration on ${form}, which never runs, naming the form and its literal`, async () => {
+      expect(await read(call)).toEqual({
+        declarations: [],
+        refusals: [
+          {
+            file: "tests/unit/x.test.ts",
+            line: 1,
+            reason: `${form} declares a control but never runs: declare it on a describe that runs`,
+          },
+        ],
+      });
+    });
+  }
 
   for (const [what, body] of [
     ["only a hook", "beforeEach(() => {});"],
@@ -792,7 +848,7 @@ describe("readDeclarations", () => {
     });
   }
 
-  test("counts a test bare or followed by .each(), .skipIf(), .if(), .concurrent or .failing, under describe.each too", async () => {
+  test("counts a test bare or followed by .each(), .skipIf(), .if(), .concurrent or .failing, under every holding describe form", async () => {
     const source = [
       `describe("control 0.1: each", () => {\n  test.each([1])("t %d", () => {});\n});`,
       `describe("control 0.2: skipIf", () => {\n  it.skipIf(process.platform === "win32")("t", () => {});\n});`,
@@ -801,10 +857,12 @@ describe("readDeclarations", () => {
       `describe("control 0.5: failing", () => {\n  it.failing("t", () => {});\n});`,
       `describe("control 0.6: nested", () => {\n  describe.skipIf(false)("inner", () => {\n    ${TEST};\n  });\n});`,
       `describe("control 0.7: table", () => {\n  describe.each([1])("row %d", () => {\n    ${TEST};\n  });\n});`,
+      `describe("control 0.8: playwright", () => {\n  test.describe("inner", () => {\n    ${TEST};\n  });\n});`,
+      `describe("control 0.9: if", () => {\n  describe.if(true)("inner", () => {\n    ${TEST};\n  });\n});`,
     ].join("\n");
 
     expect(await read(source)).toEqual({
-      declarations: ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"].map((id) => {
+      declarations: ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9"].map((id) => {
         const line = source.split("\n").findIndex((text) => text.includes(`"control ${id}: `));
         return {
           file: "tests/unit/x.test.ts",
