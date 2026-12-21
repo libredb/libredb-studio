@@ -562,22 +562,22 @@ describe("readDeclarations", () => {
   /** A test a declaring describe registers, so its callback is not empty. */
   const TEST = 'test("t", () => {})';
 
-  test("a plain describe titled 'control <id>: ...' declares that id, at the line of its call", () => {
+  test("a plain describe titled 'control <id>: ...' declares that id, at the line of its call", async () => {
     expect(
-      read(`import { describe, test } from "bun:test";\n\ndescribe("control 1.1: x", () => {\n  ${TEST}\n});\n`),
+      await read(`import { describe, test } from "bun:test";\n\ndescribe("control 1.1: x", () => {\n  ${TEST}\n});\n`),
     ).toEqual({
       declarations: [{ file: "tests/unit/x.test.ts", line: 3, ids: ["1.1"], title: "control 1.1: x" }],
       refusals: [],
     });
   });
 
-  test("a title may declare several ids, comma and space separated", () => {
-    expect(read(`describe("control 3.32, 3.33: x", () => ${TEST});`).declarations.map((d) => d.ids)).toEqual([
+  test("a title may declare several ids, comma and space separated", async () => {
+    expect((await read(`describe("control 3.32, 3.33: x", () => ${TEST});`)).declarations.map((d) => d.ids)).toEqual([
       ["3.32", "3.33"],
     ]);
   });
 
-  test("a nested describe, test.describe and describe.skipIf and describe.if declare too", () => {
+  test("a nested describe, test.describe and describe.skipIf and describe.if declare too", async () => {
     const source = [
       'describe("outer", () => {',
       `  describe("control 1.2: nested", () => ${TEST});`,
@@ -588,7 +588,7 @@ describe("readDeclarations", () => {
       `describe(\`control 3.6: a template without substitutions\`, () => ${TEST});`,
     ].join("\n");
 
-    expect(read(source)).toEqual({
+    expect(await read(source)).toEqual({
       declarations: [
         { file: "tests/unit/x.test.ts", line: 2, ids: ["1.2"], title: "control 1.2: nested" },
         { file: "tests/unit/x.test.ts", line: 4, ids: ["1.3"], title: "control 1.3: playwright" },
@@ -605,16 +605,16 @@ describe("readDeclarations", () => {
     });
   });
 
-  test("a declaration inside a comment does not count", () => {
+  test("a declaration inside a comment does not count", async () => {
     const source = ['// describe("control 1.1: x", () => {});', '/* describe("control 1.2: y", () => {}); */'].join(
       "\n",
     );
 
-    expect(read(source)).toEqual({ declarations: [], refusals: [] });
+    expect(await read(source)).toEqual({ declarations: [], refusals: [] });
   });
 
-  test("a title that names a control in the middle is prose, not a declaration", () => {
-    expect(read('describe("the seal of control 3.6: x", () => {});')).toEqual({ declarations: [], refusals: [] });
+  test("a title that names a control in the middle is prose, not a declaration", async () => {
+    expect(await read('describe("the seal of control 3.6: x", () => {});')).toEqual({ declarations: [], refusals: [] });
   });
 
   for (const [what, call, reason] of [
@@ -666,23 +666,23 @@ describe("readDeclarations", () => {
       "a declaration whose title has substitutions cannot be read without running it",
     ],
   ]) {
-    test(`refuses ${what} by file and line`, () => {
-      expect(read(`\n${call}`)).toEqual({
+    test(`refuses ${what} by file and line`, async () => {
+      expect(await read(`\n${call}`)).toEqual({
         declarations: [],
         refusals: [{ file: "tests/unit/x.test.ts", line: 2, reason }],
       });
     });
   }
 
-  test("a .tsx file parses as TSX, so JSX text the TS kind reads as a comment does not hide a declaration", () => {
+  test("a .tsx file parses as TSX, so JSX text the TS kind reads as a comment does not hide a declaration", async () => {
     // Read as TS, `<code>` is a type assertion and the `/*` in its text opens a comment that runs to the end.
     const source = `const hint = <code>tests/*.test.ts</code>;\n\ndescribe("control 0.1: x", () => {\n  ${TEST};\n});\n`;
 
-    expect(read(source, "tests/security/x.test.tsx").declarations.map((d) => d.ids)).toEqual([["0.1"]]);
-    expect(read(source, "tests/security/x.TEST.TSX").declarations.map((d) => d.ids)).toEqual([["0.1"]]);
+    expect((await read(source, "tests/security/x.test.tsx")).declarations.map((d) => d.ids)).toEqual([["0.1"]]);
+    expect((await read(source, "tests/security/x.TEST.TSX")).declarations.map((d) => d.ids)).toEqual([["0.1"]]);
   });
 
-  test("a declaration on a nested describe is read when every describe around it is an admitted form", () => {
+  test("a declaration on a nested describe is read when every describe around it is an admitted form", async () => {
     const source = [
       'describe("outer", () => {',
       '  describe.skipIf(process.platform === "win32")("conditional", () => {',
@@ -696,7 +696,7 @@ describe("readDeclarations", () => {
       `describe("concise", () => describe("control 0.3: x", () => ${TEST}));`,
     ].join("\n");
 
-    expect(read(source)).toEqual({
+    expect(await read(source)).toEqual({
       declarations: [
         { file: "tests/unit/x.test.ts", line: 5, ids: ["0.2"], title: "control 0.2: nested" },
         { file: "tests/unit/x.test.ts", line: 10, ids: ["0.3"], title: "control 0.3: x" },
@@ -731,10 +731,10 @@ describe("readDeclarations", () => {
     ],
     ["as the value of an expression", `const suite = ${DECLARING}`, "a VariableDeclaration"],
   ]) {
-    test(`refuses a declaration ${what}, naming what it sits in`, () => {
+    test(`refuses a declaration ${what}, naming what it sits in`, async () => {
       const line = source.split("\n").findIndex((text) => text.includes("control 0.2")) + 1;
 
-      expect(read(source)).toEqual({
+      expect(await read(source)).toEqual({
         declarations: [],
         refusals: [
           { file: "tests/unit/x.test.ts", line, reason: `describe declares a control inside ${inside}: ${PLACEMENT}` },
@@ -743,12 +743,12 @@ describe("readDeclarations", () => {
     });
   }
 
-  test("refuses a declaring describe whose callback registers no test, beside the describe that holds the tests", () => {
+  test("refuses a declaring describe whose callback registers no test, beside the describe that holds the tests", async () => {
     const source = `describe("control 0.2: x", () => {});\ndescribe("the real tests", () => ${TEST});\ndescribe("control 0.3: y");`;
     const reason =
       "describe declares a control but registers no test: declare it on the describe whose tests verify the control";
 
-    expect(read(source)).toEqual({
+    expect(await read(source)).toEqual({
       declarations: [],
       refusals: [
         { file: "tests/unit/x.test.ts", line: 1, reason },
@@ -777,8 +777,8 @@ describe("readDeclarations", () => {
     ["only Playwright's test.describe.configure", 'test.describe.configure({ mode: "serial" });'],
     ["only an empty nested test.describe", 'test.describe("inner", () => {});'],
   ]) {
-    test(`refuses a declaring describe that holds ${what}, since no test of it runs`, () => {
-      expect(read(`describe("control 0.2: x", () => {\n  ${body}\n});`)).toEqual({
+    test(`refuses a declaring describe that holds ${what}, since no test of it runs`, async () => {
+      expect(await read(`describe("control 0.2: x", () => {\n  ${body}\n});`)).toEqual({
         declarations: [],
         refusals: [
           {
@@ -792,7 +792,7 @@ describe("readDeclarations", () => {
     });
   }
 
-  test("counts a test bare or followed by .each(), .skipIf(), .if(), .concurrent or .failing, under describe.each too", () => {
+  test("counts a test bare or followed by .each(), .skipIf(), .if(), .concurrent or .failing, under describe.each too", async () => {
     const source = [
       `describe("control 0.1: each", () => {\n  test.each([1])("t %d", () => {});\n});`,
       `describe("control 0.2: skipIf", () => {\n  it.skipIf(process.platform === "win32")("t", () => {});\n});`,
@@ -803,7 +803,7 @@ describe("readDeclarations", () => {
       `describe("control 0.7: table", () => {\n  describe.each([1])("row %d", () => {\n    ${TEST};\n  });\n});`,
     ].join("\n");
 
-    expect(read(source)).toEqual({
+    expect(await read(source)).toEqual({
       declarations: ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"].map((id) => {
         const line = source.split("\n").findIndex((text) => text.includes(`"control ${id}: `));
         return {
@@ -1098,48 +1098,48 @@ describe("runCheck", () => {
   /** A file that declares the retired control 3.9 on a describe holding a test. */
   const DECLARES_RETIRED = 'describe("control 3.9: x", () => {\n  test("t", () => {});\n});\n';
 
-  test("a repository in sync passes, read from the files git tracks", () => {
-    expect(runCheck(fixture(), [])).toEqual({
+  test("a repository in sync passes, read from the files git tracks", async () => {
+    expect(await runCheck(fixture(), [])).toEqual({
       status: 0,
       stdout: `OK: ${CONTROL_IDS.length} controls, 1 declarations in 1 test files, 1 security tests accounted for\n`,
       stderr: "",
     });
   });
 
-  test("a declaration of a retired id fails the run", () => {
-    const result = runCheck(fixture({ [EXTRA]: DECLARES_RETIRED }), []);
+  test("a declaration of a retired id fails the run", async () => {
+    const result = await runCheck(fixture({ [EXTRA]: DECLARES_RETIRED }), []);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`ERROR: ${EXTRA}:1: declares control 3.9, a retired id of ${POSTURE}\n`);
   });
 
-  test("a page with no 'Retired ids:' line fails the run", () => {
-    const result = runCheck(fixture({ [POSTURE]: page(cleanRows(), null) }), []);
+  test("a page with no 'Retired ids:' line fails the run", async () => {
+    const result = await runCheck(fixture({ [POSTURE]: page(cleanRows(), null) }), []);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`ERROR: ${POSTURE}: no 'Retired ids:' line`);
   });
 
-  test("a repository without the page is refused by name", () => {
+  test("a repository without the page is refused by name", async () => {
     const root = fixture();
     rmSync(path.join(root, POSTURE));
 
-    expect(runCheck(root, [])).toEqual({
+    expect(await runCheck(root, [])).toEqual({
       status: 1,
       stdout: "",
       stderr: `ERROR: ${POSTURE} not found in ${root}\n`,
     });
   });
 
-  test("a refusal of the reader fails the run", () => {
-    const result = runCheck(fixture({ [EXTRA]: 'test("control 0.1: x", () => {});\n' }), []);
+  test("a refusal of the reader fails the run", async () => {
+    const result = await runCheck(fixture({ [EXTRA]: 'test("control 0.1: x", () => {});\n' }), []);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`ERROR: ${EXTRA}:1: test declares a control: declare it on a describe\n`);
   });
 
-  test("a declaration with substitutions or spelled with escapes is read and refused, whatever the file's text holds", () => {
-    const result = runCheck(
+  test("a declaration with substitutions or spelled with escapes is read and refused, whatever the file's text holds", async () => {
+    const result = await runCheck(
       fixture({
         "tests/unit/substituted.test.ts": "describe(`control ${id}: x`, () => {});\n",
         "tests/unit/escaped.test.ts": 'describe("\\u0043ontrol 0.1: x", () => {});\n',
@@ -1156,8 +1156,8 @@ describe("runCheck", () => {
     );
   });
 
-  test("a declaration that spells Control in upper case with no escape is read and refused", () => {
-    const result = runCheck(
+  test("a declaration that spells Control in upper case with no escape is read and refused", async () => {
+    const result = await runCheck(
       fixture({ [EXTRA]: 'describe("Control 0.1: x", () => {\n  test("t", () => {});\n});\n' }),
       [],
     );
@@ -1182,14 +1182,14 @@ describe("runCheck", () => {
     CLI_TIMEOUT,
   );
 
-  test("a helper, a disabled test and a script of any suffix or case are read, so their declarations are refused", () => {
+  test("a helper, a disabled test and a script of any suffix or case are read, so their declarations are refused", async () => {
     const files = [
       "tests/helpers/suite.ts",
       "tests/unit/a.test.ts.bak2",
       "tests/unit/b.test.ts.DISABLED",
       "tests/unit/C.TEST.TS",
     ];
-    const result = runCheck(fixture(Object.fromEntries(files.map((file) => [file, DECLARES]))), []);
+    const result = await runCheck(fixture(Object.fromEntries(files.map((file) => [file, DECLARES]))), []);
 
     expect(result.status).toBe(1);
     for (const file of files) {
@@ -1199,11 +1199,11 @@ describe("runCheck", () => {
     }
   });
 
-  test("a tracked file missing from the working tree is named, not thrown", () => {
+  test("a tracked file missing from the working tree is named, not thrown", async () => {
     const root = fixture({ [EXTRA]: DECLARES });
     rmSync(path.join(root, EXTRA));
 
-    const result = runCheck(root, []);
+    const result = await runCheck(root, []);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
@@ -1211,8 +1211,8 @@ describe("runCheck", () => {
     );
   });
 
-  test("--list prints the listing and still fails the run on a violation", () => {
-    const result = runCheck(fixture({ [EXTRA]: 'test("control 0.1: x", () => {});\n' }), ["--list"]);
+  test("--list prints the listing and still fails the run on a violation", async () => {
+    const result = await runCheck(fixture({ [EXTRA]: 'test("control 0.1: x", () => {});\n' }), ["--list"]);
 
     expect(result.status).toBe(1);
     expect(result.stdout).toStartWith(`0.1  Implemented\n  ${ALL}:1  control 0.1, `);
