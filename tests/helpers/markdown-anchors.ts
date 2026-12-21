@@ -14,8 +14,8 @@
  * line closes it (GitHub renders it as a table, with no anchor, and a `...` line closes nothing); its lines are read
  * as blank lines, and an unclosed one is refused by file.
  *
- * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it. A self-closed tag (`<span/>`) closes
- * at once, as on GitHub, so it holds nothing that follows it (measured 2026-12-21). An `&` that opens no numeric
+ * The HTML is then read with htmlparser2 as GitHub's post-processing leaves it. A tag self-closed by `/>` (`<span/>`)
+ * closes at once, as on GitHub, so it holds nothing that follows it (measured 2026-12-21). An `&` that opens no numeric
  * reference and no named entity ending in `;` is made text first, as GitHub keeps a legacy entity with no semicolon
  * (`&copy`) as written where htmlparser2 would resolve it, and resolves a numeric one with no semicolon (`&#65`) as
  * htmlparser2 does (measured 2026-12-21). A comment is dropped; an `id` or a `name` attribute is kept only on a tag
@@ -52,6 +52,9 @@
  * - a filtered tag name followed by `/` and an attribute (`<iframe/ src="x">`) inside an HTML block is not printed
  *   as text by GFM's tag filter and is dropped by GitHub, and htmlparser2 reads it as the start of raw text, so the
  *   anchors after it are lost (measured 2026-12-21);
+ * - a `/` followed by white space before a tag's `>` (`<span/ >`) is ignored by GitHub and read as self-closing here,
+ *   so the tag closes at once here, and `<plaintext/ >`, `<style/ >` and `<script/ >` hide what follows on GitHub
+ *   and not here (measured 2026-12-21);
  * - `script` followed by a non-ASCII space (`<script\u00a0x>`) inside an HTML block is a tag on GitHub, which then
  *   drops everything after it, and here the rest is read on (measured 2026-12-21);
  * - a `table` that opens inside an open HTML heading, or an `li` directly inside the heading, ends the heading on

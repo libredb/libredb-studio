@@ -923,10 +923,11 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
     ],
     ["a self-closed tag GitHub's tag filter prints as text", "## a <script/> b", ["a-script-b"]],
     [
-      "a filtered tag name followed by a slash and a space, which GitHub drops",
+      "a title, textarea, xmp, iframe, noembed or noframes tag followed by a slash and a space, which GitHub drops",
       "<div>U <title/ > v</div>\n\n## After Slash Title",
       ["after-slash-title"],
     ],
+    ["a filtered tag name followed by a space and an attribute", '## A <SCRIPT SRC="x.js"> b', ["a-script-srcxjs-b"]],
     ["a filtered tag name followed by a tab", "## K <title\tx> l", ["k-titlex-l"]],
     ["a filtered tag name followed by a newline", '<h2>G <IFRAME\nSRC="x"></IFRAME> h</h2>', ["g-iframesrcxiframe-h"]],
     [
@@ -995,6 +996,22 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
   // of the document.
   test("known gap: a filtered tag name followed by a slash and an attribute hides what follows it", () => {
     expect(headingAnchors("x.md", '<div>E <iframe/ src="x"> f</div>\n\n## After Iframe')).toEqual([]);
+  });
+
+  // GitHub gives ["spaced-para-one-tail-one", "slash-space-title", "tail-heading"] for the first input and [] for
+  // each of the other three (2026-12-21): it ignores a `/` followed by white space before a tag's `>` and keeps the
+  // tag open, so `<plaintext/ >`, `<style/ >` and `<script/ >` hide what follows them, and htmlparser2 reads the tag
+  // as self-closing, so it closes at once.
+  test("known gap: a slash followed by white space before a tag's > closes the tag", () => {
+    expect(
+      headingAnchors(
+        "x.md",
+        "<h2><span/ >Spaced <p>para one</p> tail one</h2>\n\n<h2 / >Slash Space Title</h2>\n\n## Tail Heading",
+      ),
+    ).toEqual(["spaced-", "tail-heading"]);
+    expect(headingAnchors("x.md", "<div>K <plaintext/ > l</div>\n\n## After Plaintext")).toEqual(["after-plaintext"]);
+    expect(headingAnchors("x.md", "<div>M <style/ > n</div>\n\n## After Style")).toEqual(["after-style"]);
+    expect(headingAnchors("x.md", "<div>O <script/ > p</div>\n\n## After Script")).toEqual(["after-script"]);
   });
 
   // GitHub gives ["q-"] (2026-12-21): its tag filter leaves `script` followed by a non-ASCII space a tag, which it
