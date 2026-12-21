@@ -231,10 +231,16 @@ export function markdownAnchors(file: string, source: string): ReadonlySet<strin
 /** How a line of a Markdown document is read for links: as prose, as raw HTML, or not at all. */
 type LineKind = "prose" | "html" | "none";
 
-/** The written heading text after an ATX heading's opening marks: its closing run of marks, after a space, left out. */
-const ATX_HEADING = /^#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
-/** An HTML block whose content GitHub renders as text or code: CommonMark's first kind of HTML block, and a comment. */
-const NOT_PROSE_HTML = /^[ \t]*<(?:(?:pre|script|style|textarea)(?=[ \t>]|$)|!--)/i;
+/**
+ * The written heading text after an ATX heading's opening marks: its closing run of marks, after a space, left out,
+ * so an empty heading with a closing run (`# #`) is empty.
+ */
+const ATX_HEADING = /^#{1,6}(?=[ \t]|$)[ \t]*(.*?)[ \t]*(?:(?<=[ \t])#+[ \t]*)?$/;
+/**
+ * An HTML block GitHub drops: one or more comments and white space alone. A comment ends at its first `-->`, so a
+ * tag between two comments on one line is not taken for comment text.
+ */
+const NOT_PROSE_HTML = /^(?:[ \t]*<!--(?:(?!-->)[\s\S])*-->)+[ \t]*\r?\n?$/;
 const SOURCEPOS = /^(\d+):(\d+)-(\d+):\d+$/;
 
 /** Where a block starts and ends in its source: one-based lines and the one-based byte column it starts at. */
@@ -263,21 +269,26 @@ function fromColumn(line: string, column: number): string {
  * source position of each block, the front matter taken as `headingTexts` takes it:
  * - `headings`, each Markdown heading (ATX or setext, in a block quote or a list item too, not an HTML `<h1>` to
  *   `<h6>`) as written: an ATX heading's line after its `#` marks and before a closing run of marks that follows a
- *   space, a setext heading's lines without the underline, each trimmed and joined by a newline; code spans, emphasis
- *   and escapes stay as written, so a title cited with its backticks matches;
- * - `lines`, how each line, indexed from 0, is read for links: `none` for front matter, a fenced or
- *   indented code block, and an HTML block GitHub prints as text or drops (`<pre>`, `<script>`, `<style>`,
- *   `<textarea>`, a comment), `html` for any other HTML block, whose Markdown GitHub does not render, and `prose` for
- *   the rest.
+ *   space, a setext heading's lines without the underline, each trimmed and joined by a newline; only the first line
+ *   is cut at the block's column, so a later line inside a block quote keeps its `>` marker; code spans, emphasis and
+ *   escapes stay as written, so a title cited with its backticks matches;
+ * - `lines`, how each line, indexed from 0, is read for links: `none` for front matter, a fenced or indented code
+ *   block, and an HTML block of comments alone, which GitHub drops; `html` for any other HTML block, whose Markdown
+ *   GitHub does not render and whose tags it does, those inside `<pre>`, `<script>`, `<style>` and `<textarea>` and
+ *   after a comment's `-->` on its line included; and `prose` for the rest.
  *
  * A fenced code block that is never closed is refused by file and the line it opened on, since it would hide every
- * line after it; GitHub ends it with its container.
+ * line after it; GitHub ends it with its container. A carriage return with no line feed after it is refused by file
+ * and line, since comrak ends a line there and the lines here would no longer match comrak's.
  */
 export function markdownBlocks(
   file: string,
   source: string,
 ): { readonly headings: readonly string[]; readonly lines: readonly LineKind[] } {
   const lines = source.split(/\r?\n/);
+  // A carriage return left in a line has no line feed after it: comrak ends a line there and the split does not.
+  const bare = lines.findIndex((line) => line.includes("\r"));
+  if (bare !== -1) throw new Error(`${file}: line ${bare + 1} holds a carriage return with no line feed`);
   const kinds: LineKind[] = lines.map(() => "prose");
   const mark = (from: number, to: number, kind: LineKind): void => {
     kinds.fill(kind, from - 1, to);
@@ -305,13 +316,16 @@ export function markdownBlocks(
                   .slice(start - 1, end - 1)
                   .map((line, index) => (index === 0 ? fromColumn(line, column) : line).trim())
                   .join("\n")
-              : (atx[1] ?? ""),
+              : atx[1],
           );
         } else if (name === "html_block") mark(start, end, NOT_PROSE_HTML.test(block.text) ? "none" : "html");
         else {
-          // A code block spans its content lines, a fenced one its opening fence too and its closing fence when it
-          // has one, so a block one line longer than its content is a fence never closed.
-          if (end - start + 1 - (block.text.match(/\n/g)?.length ?? 0) === 1)
+          // An indented code block spans its content lines alone and a closed fence its two fence lines besides, so
+          // any other count beside the content is a fence never closed: one at the end of a file spans its opening
+          // fence besides, and one that an ending list item holds spans its opening line alone.
+          const content = block.text === "" ? 0 : block.text.split("\n").length - (block.text.endsWith("\n") ? 1 : 0);
+          const beside = end - start + 1 - content;
+          if (beside !== 0 && beside !== 2)
             throw new Error(`${file}: the code fence opened on line ${start} is never closed`);
           mark(start, end, "none");
         }

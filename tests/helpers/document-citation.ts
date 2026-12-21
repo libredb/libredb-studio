@@ -105,9 +105,10 @@ const TITLE_AFTER = /^`?(?:,\s*|\s*\(\s*)"([^"\n]+)"/;
 /**
  * An anchor directly after a document path: `#`, then the characters a slug keeps (`githubSlug` of
  * `tests/helpers/markdown-anchors.ts`: alphabetic characters, marks, decimal digits and connector punctuation), `-`,
- * and `%` for escapes.
+ * and `%` for escapes, and every other number (`²`, `½`, `①`), which a slug drops, so an anchor holding one is
+ * missing rather than cut before it.
  */
-const ANCHOR_AFTER = /^#([\p{Alphabetic}\p{M}\p{Nd}\p{Pc}%-]+)/u;
+const ANCHOR_AFTER = /^#([\p{Alphabetic}\p{M}\p{N}\p{Pc}%-]+)/u;
 
 /**
  * A link to this repository's tree, with its anchor: the root, with or without a trailing slash and a query (group 1
@@ -115,7 +116,7 @@ const ANCHOR_AFTER = /^#([\p{Alphabetic}\p{M}\p{Nd}\p{Pc}%-]+)/u;
  * ref, `${REPOSITORY}/blob/${VERSION}/` (group 2).
  */
 const MAIN_BRANCH_ANCHOR =
-  /https:\/\/github\.com\/(?:libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md)|\/?(?:\?[^\s#"'`<>()]*)?)|\$\{\w+\}\/(?:blob|tree)\/(?:main|\$\{\w+\})\/([^\s#?"'`<>()]+\.md))#([\p{Alphabetic}\p{M}\p{Nd}\p{Pc}%-]+)/gu;
+  /https:\/\/github\.com\/(?:libredb\/libredb-studio(?:\/(?:blob|tree)\/main\/([^\s#?"'`<>()]+\.md)|\/?(?:\?[^\s#"'`<>()]*)?)|\$\{\w+\}\/(?:blob|tree)\/(?:main|\$\{\w+\})\/([^\s#?"'`<>()]+\.md))#([\p{Alphabetic}\p{M}\p{N}\p{Pc}%-]+)/gu;
 
 /**
  * The anchor as written, percent-decoded; null when it does not decode, which names no anchor of any document, so a

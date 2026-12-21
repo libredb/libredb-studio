@@ -4,14 +4,16 @@
  *
  * What is read: every tracked file whose path ends in `.md`, as `git ls-files` lists it.
  *
- * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same links):
+ * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same links, and a carriage return
+ * with no line feed is refused by file and line):
  * - a link is an inline link or image `[text](target ...)` or `![alt](target ...)`, an angle-bracket target
  *   `(<target>)`, a reference definition `[label]: target`, or an HTML `href="..."` or `src="..."` attribute;
  *   an image nested in a link's text, as in a linked badge `[![alt](image)](target)`, is read besides the link;
  * - which lines are prose is read by `markdownBlocks` of `tests/helpers/markdown-anchors.ts`, from comrak's parse of
  *   the whole document, as GitHub renders it: the lines of front matter, of a fenced or indented code block and of an
- *   HTML block GitHub prints as text or drops (`<pre>`, `<script>`, `<style>`, `<textarea>`, a comment) are not read;
- *   in any other HTML block only the `href` and `src` attributes are read, as GitHub renders no Markdown link there;
+ *   HTML block of comments alone, which GitHub drops, are not read; in any other HTML block only the `href` and `src`
+ *   attributes are read, as GitHub renders no Markdown link there and renders the HTML tags, inside `<pre>`,
+ *   `<script>`, `<style>` and `<textarea>` and after a comment's `-->` on its line too;
  *   an unclosed front matter or code fence is refused by file (and the line the fence opened on), since it would hide
  *   every link after it;
  * - an inline code span is blanked before its line is read;
@@ -306,11 +308,55 @@ describe("the link reader finds each link form and nothing else", () => {
     ["inside an inline code span", "write `[x](gone.md)` for a link"],
     ["inside front matter", '---\nsee: "[a](gone-front.md)"\n---'],
     ["inside a <pre> block", "<pre>\n[x](gone-pre.md)\n</pre>"],
-    ["inside a <script> block", "<script>\nconst a = \"<a href='gone.md'>\";\n</script>"],
     ["inside an HTML comment", "<!--\n[x](gone.md) <a href='gone.md'>\n-->"],
+    ["inside an HTML comment followed by white space", "<!-- <a href='gone.md'> -->  \n"],
     ["inside an indented code block", "text\n\n    [x](gone.md)"],
   ])("finds no link %s", (_name, text) => {
     expect(readLinks("x.md", text)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "inside a <pre> block, and no Markdown link",
+      '<pre>\n<a href="real-in-pre.md">x</a> [m](md-in-pre.md)\n</pre>',
+      [{ line: 2, target: "real-in-pre.md" }],
+    ],
+    [
+      "inside a <script> block",
+      "<script>\nconst a = \"<a href='gone.md'>\";\n</script>",
+      [{ line: 2, target: "gone.md" }],
+    ],
+    [
+      "inside a <style> block",
+      "<style>\na { color: red } <a href='in-style.md'>s</a>\n</style>",
+      [{ line: 2, target: "in-style.md" }],
+    ],
+    [
+      "inside a <textarea> block, and no Markdown link",
+      "<textarea>\n<a href='in-textarea.md'>t</a> [m](md-in-textarea.md)\n</textarea>",
+      [{ line: 2, target: "in-textarea.md" }],
+    ],
+    [
+      "after a comment's closing on its line, and no Markdown link",
+      '<!-- c --> <a href="after-comment.md">x</a> [t](text-after-comment.md)',
+      [{ line: 1, target: "after-comment.md" }],
+    ],
+    [
+      "after a comment of several lines, on its closing line",
+      '<!--\nnote\n--> <a href="after-multiline-comment.md">y</a>',
+      [{ line: 3, target: "after-multiline-comment.md" }],
+    ],
+    [
+      "between two comments on one line",
+      '<!-- a --> <a href="between-comments.md">x</a> <!-- b -->',
+      [{ line: 1, target: "between-comments.md" }],
+    ],
+  ])("reads the href GitHub renders as a link %s", (_name, text, links) => {
+    expect(readLinks("x.md", text)).toEqual(links);
+  });
+
+  test("finds no link in a block of comments alone, as GitHub drops it", () => {
+    expect(readLinks("x.md", '<!-- a --> <!-- <a href="in-second-comment.md">x</a> -->')).toEqual([]);
   });
 
   test("reads the line after front matter and after a <pre> block", () => {
@@ -338,11 +384,15 @@ describe("the link reader finds each link form and nothing else", () => {
 
   test("reads the line after a closed fence, and a backtick line whose info string holds a backtick opens no fence", () => {
     expect(readLinks("x.md", "```\ncode\n```\n[x](after.md)")).toEqual([{ line: 4, target: "after.md" }]);
+    expect(readLinks("x.md", "```\n```\n[x](after.md)")).toEqual([{ line: 3, target: "after.md" }]);
     expect(readLinks("x.md", "```a`b\n[x](after.md)")).toEqual([{ line: 2, target: "after.md" }]);
   });
 
   test("reads a CRLF text as it reads an LF one", () => {
     expect(readLinks("x.md", "a\r\n[x](b.md)\r\n")).toEqual([{ line: 2, target: "b.md" }]);
+    expect(readLinks("x.md", "<!-- <a href='gone.md'> -->\r\n\r\n[x](b.md)\r\n")).toEqual([
+      { line: 3, target: "b.md" },
+    ]);
   });
 
   test("an unclosed front matter is refused by file", () => {
@@ -351,9 +401,23 @@ describe("the link reader finds each link form and nothing else", () => {
     );
   });
 
-  test("an unclosed code fence is refused by file and the line it opened on", () => {
-    expect(() => readLinks("docs/x.md", "text\n```ts\n[x](a.md)\n")).toThrow(
-      "docs/x.md: the code fence opened on line 2 is never closed",
+  test.each([
+    ["at the end of a file that ends in a newline", "text\n```ts\n[x](a.md)\n", 2],
+    ["at the end of a file with no final newline", "text\n```ts\n[x](gone.md)\n[y](gone2.md)", 2],
+    [
+      "in a list item that the item ends",
+      "1. step\n\n   ```sh\n   # not a heading\n   [x](in-code.md)\n\nAfter [y](ok.md)\n",
+      3,
+    ],
+  ])("an unclosed code fence %s is refused by file and the line it opened on", (_name, text, line) => {
+    expect(() => readLinks("docs/x.md", text)).toThrow(
+      `docs/x.md: the code fence opened on line ${line} is never closed`,
+    );
+  });
+
+  test("a carriage return with no line feed is refused by file and line", () => {
+    expect(() => readLinks("docs/x.md", "# A\n\na\rb\n\n```\ncode\n```\n[x](gone.md)\n")).toThrow(
+      "docs/x.md: line 3 holds a carriage return with no line feed",
     );
   });
 
