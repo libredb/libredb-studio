@@ -14,8 +14,9 @@
  * a deliberate sabotage turns red:
  *
  *   TABLE    the control table is the one whose header is exactly `ID | Control | Status`, no cell of it holds a link of
- *            a form `CELL_LINKS` names, and the page holds no link reference definition, which would make a `[text]` in a
- *            cell a link
+ *            a form `CELL_LINKS` names, and no line of the page has the shape of a link reference definition
+ *            (`LINK_DEFINITION`), at the top level or in a list item or blockquote, which would make a `[text]` in a
+ *            cell a link; both refuse some text GitHub renders as prose, which a code span in the cell carries
  *   CLAIM    a status is one of Implemented, Partial and Not implemented, and no test declares a Not implemented row
  *   COVER    the page has a `Retired ids:` line and at least one row, every id is `<group>.<number>` with no leading
  *            zero, and in each group the ids from 1 to the highest are exactly the rows and the retired ids, so a row
@@ -71,6 +72,11 @@ const CONTROL_ID = /^(\d+)\.(\d+)$/;
  * `<name@host>`, an HTML anchor `<a ...>`, and the addresses GitHub links on its own: a bare `http://` or `https://`
  * URL, a bare `www.` address and a bare email address. A shortcut reference `[text]` is a link only when the page
  * defines it, so `LINK_DEFINITION` refuses the definition instead. `<host: port>` is prose, as GitHub renders it.
+ *
+ * The patterns are wider than GitHub's rule on purpose, so the check fails closed: they also refuse a bare address
+ * ending in a digit (`provider-sdk@0.7.0`, `admin@10.0.0.5`), `<user@host:22>`, `<user@host_name>` and an autolink
+ * of a scheme GitHub does not link (`<host:port>`, `<localhost:8080>`). A code span is the way to put such text in a
+ * cell.
  */
 const CELL_LINKS = [
   /\]\(/,
@@ -79,15 +85,22 @@ const CELL_LINKS = [
   /<[\w.!#$%&'*+/=?^`{|}~-]+@[^\s<>]+>/,
   /<a[\s>]/i,
   /https?:\/\//i,
-  /\bwww\./i,
+  /(?<![a-z0-9])www\./i,
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/,
 ];
 
 /**
- * A link reference definition, `[label]: destination`, with or without a blank after the colon: GitHub links a
- * `[label]` anywhere on the page to it, a cell of the control table included.
+ * A link reference definition, `[label]: destination`, with or without a blank after the colon, at any indentation
+ * and behind any run of blockquote and list item markers, with an escaped bracket allowed in its label: GitHub links a
+ * `[label]` anywhere on the page to it, a cell of the control table included, wherever the definition stands. A task
+ * list item `- [x] done` and an alert `> [!NOTE]` have no colon after the bracket and are not refused, nor is a
+ * `[text]: ` in the middle of a line.
+ *
+ * It reads one line at a time, so a label broken across two lines is not read. It is wider than GitHub's rule on
+ * purpose: the line shape is refused wherever it stands, inside a fenced code block, an HTML comment or a paragraph's
+ * continuation, and with no destination. A code span is the way to put such text on the page.
  */
-const LINK_DEFINITION = /^ {0,3}\[[^\]]+\]:/;
+const LINK_DEFINITION = /^[ \t]*(?:(?:>|[-+*]|\d{1,9}[.)])[ \t]*)*\[(?:\\.|[^\]\\])+\]:/;
 
 /** Whether a table cell holds a link, ignoring a code span, where a URL is text. */
 function holdsLink(cell) {
@@ -477,7 +490,7 @@ export const SDK_EVIDENCE = {
 
 /**
  * The admitted describe forms: a declaration's own describe is one of them, and so is every describe around it. Each
- * registers a describe that runs.
+ * registers a describe that runs unless its literal condition skips it (`neverRuns`).
  */
 const DECLARING_FORMS = new Set(["describe", "describe.skipIf()", "describe.if()", "test.describe"]);
 
@@ -617,11 +630,10 @@ function registersTest(call) {
  * `test.describe.skip` and the like), has substitutions, is malformed, sits on a `describe.skipIf(true)` or
  * `describe.if(false)`, sits inside anything else (an if, a loop, a function no admitted describe calls after its
  * title, a test, a describe form that is not admitted, a `describe.skipIf(true)` or `describe.if(false)`, an
- * expression), or registers no test that runs. Only
- * a literal title on a call whose callee is a chain of names rooted at `describe`, `test` or `it` is read: a title
- * built from a variable or a concatenation, or a call through an alias, is neither counted nor refused, so RUN counts
- * nothing it holds. A `.tsx` or `.jsx` file, in any case and
- * with any suffix after it, is parsed as TSX.
+ * expression), or registers no test that runs. Only a literal title on a call whose callee is a chain of names rooted
+ * at `describe`, `test` or `it` is read: a title built from a variable or a concatenation, or a call through an alias,
+ * is neither counted nor refused, so RUN counts nothing it holds. A `.tsx` or `.jsx` file, in any case and with any
+ * suffix after it, is parsed as TSX.
  */
 export async function readDeclarations(file, source) {
   const [read] = await readDeclarationsIn([{ file, source }]);

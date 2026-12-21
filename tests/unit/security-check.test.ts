@@ -262,6 +262,63 @@ describe("checkPosture", () => {
     ]);
   });
 
+  // Each of these defines `[proxy]` for the whole page, measured with `gh api markdown -f mode=markdown`: a cell
+  // `See [proxy]` renders as a link.
+  test.each([
+    ["indented by three blanks", ["   [proxy]: https://example.com/p"]],
+    ["in a bullet item", ["- [proxy]: https://example.com/p"]],
+    ["in an ordered item", ["1. [proxy]: https://example.com/p"]],
+    ["in a blockquote", ["> [proxy]: https://example.com/p"]],
+    ["in a list item's continuation paragraph", ["- item", "", "    [proxy]: https://example.com/p"]],
+    ["with an escaped bracket in its label", ["[pro\\]xy]: https://example.com/p"]],
+  ])("TABLE: a link reference definition %s is refused", (_, definition) => {
+    const posture = [page(cleanRows()), ...definition, ""].join("\n");
+    const line = posture.split("\n").indexOf(definition[definition.length - 1]) + 1;
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line ${line} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+    ]);
+  });
+
+  test("TABLE: a task list item, an alert and a bracket before a colon in prose define no link reference", () => {
+    // Measured with `gh api markdown -f mode=markdown`: a cell `See [x]`, `See [ ]` or `See [!NOTE]` stays prose
+    // beside these lines, and so does `See [a]` beside `see [a]: b`.
+    const posture = [
+      page(cleanRows()),
+      "- [x] done",
+      "- [ ] todo",
+      "",
+      "> [!NOTE]",
+      "> A note.",
+      "",
+      "see [a]: b",
+      "",
+    ].join("\n");
+
+    expect(run({ posture })).toEqual([]);
+  });
+
+  test.each([
+    // GitHub links a `www.` address after an underscore, measured with `gh api markdown -f mode=markdown`.
+    ["a www. address in underscore emphasis", "See _www.example.com_"],
+    // mode=markdown links it; mode=gfm leaves it prose.
+    ["an upper-case WWW. address", "See WWW.EXAMPLE.COM"],
+  ])("TABLE: %s in a cell is refused", (_, control) => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", control);
+
+    expect(run({ posture: page(rows) })).toEqual([
+      `${POSTURE}: control 0.1 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+    ]);
+  });
+
+  test("TABLE: www. after a letter is prose, as GitHub renders it", () => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", "See xwww.example.com");
+
+    expect(run({ posture: page(rows) })).toEqual([]);
+  });
+
   test("TABLE: prose in angle brackets with a blank, and an address with no dot in its domain, are not links", () => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Implemented", "Bound to <host: port>, run as user@host");
