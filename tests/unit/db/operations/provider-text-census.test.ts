@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, sep } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 /**
  * The one scrub of provider text, and who wrote a refusal, held by the syntax tree.
@@ -66,13 +67,14 @@ function sourceFiles(directory: string): string[] {
   return found;
 }
 
-function parse(file: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
+/** The trees of `sources`, in their order, from one parse: a `.tsx` file is read as TSX, any other by its extension. */
+function parseAll(sources: readonly { readonly file: string; readonly text: string }[]): Promise<ts.SourceFile[]> {
+  return parseSources(
+    sources.map(({ file, text }) => ({
+      path: file,
+      text,
+      kind: file.endsWith(".tsx") ? ts.ScriptKind.TSX : undefined,
+    })),
   );
 }
 
@@ -216,7 +218,7 @@ function caughtValues(call: ts.CallExpression, source: ts.SourceFile): string[] 
       values.push(`${node.getText(source)}${withheldArgument(node) ? ", scrub" : ""}`);
       return;
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   for (const argument of call.arguments) visit(argument);
   return values;
@@ -236,8 +238,13 @@ function givenScrub(context: ts.Expression | undefined): boolean {
   );
 }
 
-function scan(file: string, text: string): Census {
-  const source = parse(file, text);
+async function scan(file: string, text: string): Promise<Census> {
+  const [source] = await parseAll([{ file, text }]);
+  return scanSource(file, source);
+}
+
+/** The census of one parsed source file, as `scan` takes it. */
+function scanSource(file: string, source: ts.SourceFile): Census {
   const found: Census = {
     constructions: new Map(),
     identifiers: new Set(),
@@ -310,16 +317,17 @@ function scan(file: string, text: string): Census {
         found.calls.set(declaration, (found.calls.get(declaration) ?? new Set()).add(name));
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
 }
 
-const FILES = SOURCE_ROOTS.flatMap(sourceFiles).map((file) => ({
-  file,
-  census: scan(file, readFileSync(join(ROOT, file), "utf8")),
-}));
+const FILES = await (async () => {
+  const files = SOURCE_ROOTS.flatMap(sourceFiles);
+  const sources = await parseAll(files.map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") })));
+  return files.map((file, index) => ({ file, census: scanSource(file, sources[index]) }));
+})();
 
 const CENSUS = new Map(FILES.map(({ file, census }) => [file, census]));
 
@@ -336,13 +344,15 @@ function constructed(className: string, where: (file: { file: string }) => boole
 }
 
 describe("control 3.43: who wrote a refusal", () => {
-  test("the scan finds a construction and not a comment naming one", () => {
+  test("the scan finds a construction and not a comment naming one", async () => {
     const planted = [
       "// new ExecutionProfileError('x', 'UNSUPPORTED_PROFILE')",
       "/** new ExecutionProfileError */",
       "function acquire() { throw new ExecutionProfileError('x', 'UNSUPPORTED_PROFILE'); }",
     ].join("\n");
-    expect(scan("planted.ts", planted).constructions.get("ExecutionProfileError")).toEqual(["planted.ts: acquire"]);
+    expect((await scan("planted.ts", planted)).constructions.get("ExecutionProfileError")).toEqual([
+      "planted.ts: acquire",
+    ]);
   });
 
   test("no module but the answer of a package's raised kind constructs a plain ExecutionProfileError", () => {
@@ -748,7 +758,7 @@ const FACTORY_LOG_NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
 };
 
 describe("control 3.43: the one scrub of provider text", () => {
-  test("the scan finds a provider text read, an error handed to a log line or an error response, and not a comment naming one", () => {
+  test("the scan finds a provider text read, an error handed to a log line or an error response, and not a comment naming one", async () => {
     const planted = [
       "// catch (error) { error.message; logger.error('x', error); createErrorResponse(error) }",
       "function answer(result) {",
@@ -764,7 +774,7 @@ describe("control 3.43: the one scrub of provider text", () => {
       "}",
       "function read(provider) { return provider.getMonitoringData(); }",
     ].join("\n");
-    expect(scan("planted.ts", planted).providerTextReads).toEqual([
+    expect((await scan("planted.ts", planted)).providerTextReads).toEqual([
       "planted.ts: answer: logger.error(error)",
       "planted.ts: answer: createErrorResponse(error)",
       "planted.ts: answer: failure.message",
@@ -839,7 +849,7 @@ describe("control 3.43: the one scrub of provider text", () => {
     expect(withoutTheirScrubs).toEqual([]);
   });
 
-  test("the scan finds a log line that renders a caught failure, marked when withholdProviderError withholds it", () => {
+  test("the scan finds a log line that renders a caught failure, marked when withholdProviderError withholds it", async () => {
     const planted = [
       "function closeAll(entry, settled) {",
       "  try { run(); } catch (error) {",
@@ -852,7 +862,7 @@ describe("control 3.43: the one scrub of provider text", () => {
       '  logger.info("u", { error: other.error });',
       "}",
     ].join("\n");
-    expect(scan("planted.ts", planted).caughtLogs).toEqual([
+    expect((await scan("planted.ts", planted)).caughtLogs).toEqual([
       "planted.ts: closeAll: logger.warn(error)",
       "planted.ts: closeAll: logger.warn(error, scrub)",
       "planted.ts: closeAll: logger.error(error)",
