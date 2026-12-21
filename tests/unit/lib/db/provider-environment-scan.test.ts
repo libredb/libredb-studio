@@ -242,7 +242,7 @@ describe("control 3.44: the operator's CA bundle is read by core alone, and no p
     expect(importersOfTheTrustReader()).toEqual([CA_PREFLIGHT, PACKAGE_OPEN_CONTEXT, STORE_TLS].sort());
   });
 
-  test("no module under src/lib/db/providers/ reaches a module that reads NODE_EXTRA_CA_CERTS, or the CA bundle preflight, through its imports", async () => {
+  test("no module under src/lib/db/providers/ reaches a module that reads NODE_EXTRA_CA_CERTS, or the CA bundle preflight, through its imports", () => {
     const reaching = providerModules().filter((name) => {
       const { modules } = valueImportClosure(name);
       return [TRUST_READER, TOKEN_TRUST_READER, CA_PREFLIGHT].some((module) => modules.includes(module));
