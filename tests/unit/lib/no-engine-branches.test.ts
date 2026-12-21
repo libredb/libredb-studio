@@ -9,7 +9,7 @@
  * lists, and each entry names how many findings its declaration holds, so a branch added inside a listed declaration
  * fails as one added anywhere else does:
  *
- * The provider layer is `src/lib/db/providers/**` and the statement-language packs under `src/lib/agent/languages/**`.
+ * The provider layer is the statement-language packs under `src/lib/agent/languages/**`.
  * The rest of `src/lib/db/` is a shared core like any other and is scanned, the engine contract directories with it:
  * their index tables, which collect one row per engine declared beside its provider, are listed as registries, as are
  * the other tables keyed by type id, and `factory.ts` as the composition root.
@@ -44,7 +44,7 @@ const CONTRACT_DIRECTORIES = [
   "src/lib/db/sql-grammar/",
   "src/lib/db/sql-writing/",
 ];
-const PROVIDER_LAYER = ["src/lib/db/providers/", "src/lib/agent/languages/"];
+const PROVIDER_LAYER = ["src/lib/agent/languages/"];
 const THIS_FILE = "tests/unit/lib/no-engine-branches.test.ts";
 const CREATE_TABLE_MODAL = "src/components/CreateTableModal.tsx";
 /**
@@ -265,7 +265,6 @@ describe("type-id branches outside the provider layer", () => {
     for (const shared of ["src/lib/mcp/", "src/components/"]) {
       expect(scanned.filter((path) => path.startsWith(shared)).length, shared).toBeGreaterThan(0);
     }
-    expect(scanned.filter((path) => path.startsWith("src/lib/db/providers/"))).toEqual([]);
   });
 
   test("are each held by exactly one list", () => {

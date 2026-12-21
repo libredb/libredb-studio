@@ -13,7 +13,12 @@
  * syntax tree and never by running it. `--list` prints each row with the declarations of it. The checks, each of which
  * a deliberate sabotage turns red:
  *
- *   TABLE    the control table is the one whose header is exactly `ID | Control | Status`, and no cell of it holds a link
+ *   TABLE    the control table is the one whose header is exactly `ID | Control | Status`, no cell of it holds a link of
+ *            a form `CELL_LINKS` names, and no line of the page has the shape of a link reference definition
+ *            (`LINK_DEFINITION`), at the top level or in a list item or blockquote, which would make a `[text]` in a
+ *            cell a link, and a cell holds no character reference (`CHARACTER_REFERENCE`); the forms are the ones
+ *            measured on GitHub, not every way to write a link, and they refuse some text GitHub renders as prose,
+ *            which is written in a code span instead
  *   CLAIM    a status is one of Implemented, Partial and Not implemented, and no test declares a Not implemented row
  *   COVER    the page has a `Retired ids:` line and at least one row, every id is `<group>.<number>` with no leading
  *            zero, and in each group the ids from 1 to the highest are exactly the rows and the retired ids, so a row
@@ -21,7 +26,8 @@
  *            no gap, NAME refuses each declaration of it that is left, and a highest row deleted together with every
  *            declaration of it is not caught
  *   UNIQUE   no id appears twice among the rows and the retired ids together
- *   FORM     a declaration sits on an admitted describe form, in a file a runner executes (`isExecuted`)
+ *   FORM     a declaration sits on an admitted describe form that runs, in a file a runner executes (`isExecuted`): a
+ *            `describe.skipIf(true)` or `describe.if(false)`, as the declaring describe or around it, is refused
  *   NAME     a declaration names a row; a retired id and an unknown one are refused
  *   RUN      every Implemented or Partial row is declared by a test a runner executes
  *   ACCOUNT  every tests/security/*.test.ts(x) file declares a control
@@ -51,7 +57,6 @@ const TEST_RUNNER = "tests/run-tests.ts";
 const PLAYWRIGHT_CONFIG = "playwright.config.ts";
 const SECURITY_TEST_DIR = "tests/security";
 const ENGINE_DECLARATIONS = "src/lib/db/engine-declarations";
-const LEGACY_PROVIDERS = "src/lib/db/providers";
 const GRANT_REGISTER = "src/lib/grant-register/register.json";
 
 /** The header that identifies the control table, matched structurally rather than by heading text. */
@@ -64,16 +69,71 @@ const RETIRED_LINE = /^Retired ids: (.*?)\.?$/m;
 const CONTROL_ID = /^(\d+)\.(\d+)$/;
 
 /**
- * Every form of link a table cell can hold, read outside its code spans: an inline link `[text](target)`, a
- * reference-style link `[text][ref]` or `[text][]`, an autolink `<scheme:...>`, an HTML anchor `<a ...>`, and a bare
- * `http://` or `https://` URL, which GitHub links on its own.
+ * The forms of link a table cell is refused for, read outside its code spans: an inline link `[text](target)`, a
+ * reference-style link `[text][ref]` or `[text][]`, an autolink `<scheme:...>` with no blank in it, an email autolink
+ * `<name@host>`, an HTML anchor `<a ...>`, and the addresses GitHub links on its own: a bare `http://` or `https://`
+ * URL, a bare `www.` address and a bare email address. A shortcut reference `[text]` is a link only when the page
+ * defines it, so `LINK_DEFINITION` refuses the definition instead. `<host: port>` is prose, as GitHub renders it.
+ *
+ * GitHub drops a backslash before an ASCII punctuation character and decodes a character reference before it looks
+ * for an address, so `www\.example.com` and `&#119;ww.example.com` are links. The patterns are read with each such
+ * backslash removed, and a character reference (`CHARACTER_REFERENCE`) is refused in a cell on its own: a cell writes
+ * the character itself, since a code span would show the reference's source. A pipe cannot be written in a cell at
+ * all, escaped or in a code span, while `cells` splits a row on every pipe.
+ *
+ * These are the forms measured on GitHub with `gh api markdown -f mode=markdown`, not every way GitHub can be made to
+ * link a cell. The patterns are wider than GitHub's rule on purpose, so the check fails closed: they also refuse, for
+ * example, a bare address ending in a digit (`provider-sdk@0.7.0`, `admin@10.0.0.5`), `<user@host:22>`,
+ * `<user@host_name>`, an autolink of a scheme GitHub does not link (`<host:port>`, `<localhost:8080>`) and an escaped
+ * link syntax (`\[text\]\(x\)`). A code span is the way to put such text in a cell.
  */
-const CELL_LINKS = [/\]\(/, /\]\[/, /<[a-z][a-z0-9+.-]*:/i, /<a[\s>]/i, /https?:\/\//i];
+const CELL_LINKS = [
+  /\]\(/,
+  /\]\[/,
+  /<[a-z][a-z0-9+.-]{1,31}:[^\s<>]*>/i,
+  /<[\w.!#$%&'*+/=?^`{|}~-]+@[^\s<>]+>/,
+  /<a[\s>]/i,
+  /https?:\/\//i,
+  /(?<![a-z0-9])www\./i,
+  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/,
+];
 
-/** Whether a table cell holds a link, ignoring a code span, where a URL is text. */
-function holdsLink(cell) {
-  const prose = cell.replace(/(`+)[\s\S]*?\1/g, "");
-  return CELL_LINKS.some((pattern) => pattern.test(prose));
+/**
+ * A link reference definition, `[label]: destination`, with or without a blank after the colon, at any indentation
+ * and behind any run of blockquote and list item markers, with an escaped character allowed in its label, a bracket
+ * or a line separator included: GitHub links a `[label]` anywhere on the page to it, a cell of the control table
+ * included, wherever the definition stands. A task list item `- [x] done` and an alert `> [!NOTE]` have no colon after
+ * the bracket and are not refused, nor is a `[text]: ` in the middle of a line.
+ *
+ * A list marker is one only with a blank or a tab after it, so `- **[Deferred]:** text` and `-[label]: url` are not
+ * refused; a blockquote marker needs none.
+ *
+ * The shapes are the ones measured on GitHub with `gh api markdown -f mode=markdown`, not every way to write a
+ * definition: it reads one line at a time, so a label broken across two lines is not read. It is wider than GitHub's
+ * rule on purpose: the line shape is refused, for example, inside a fenced code block, an HTML comment or a
+ * paragraph's continuation, and with no destination. In prose such text is written in a code span; in a code block
+ * the line is reworded.
+ */
+const LINK_DEFINITION = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^\]\\])+\]:/s;
+
+/**
+ * A decimal, hexadecimal or named character reference, which GitHub decodes before it looks for a link. A numeric one
+ * is read with any number of digits: GitHub decodes up to eight, leading zeros included.
+ */
+const CHARACTER_REFERENCE = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31});/i;
+
+/** A table cell's text outside its code spans, where a URL or a character reference is text. */
+function outsideCodeSpans(cell) {
+  return cell.replace(/(`+)[\s\S]*?\1/g, "");
+}
+
+/**
+ * Whether a table cell's text outside its code spans (`outsideCodeSpans`) holds a link, read with the backslash before
+ * each ASCII punctuation character removed.
+ */
+function holdsLink(prose) {
+  const unescaped = prose.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  return CELL_LINKS.some((pattern) => pattern.test(unescaped));
 }
 
 export const STATUSES = new Set(["Implemented", "Partial", "Not implemented"]);
@@ -87,15 +147,6 @@ function readLayoutJson(root, file) {
   }
 }
 
-/** The names of the directories directly under `dir`, or none when `dir` does not exist. */
-function directoriesIn(dir) {
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name);
-}
-
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
@@ -104,20 +155,17 @@ const isObject = (value) => typeof value === "object" && value !== null && !Arra
  *
  * - `engineIds`: every `engines[].id` of the manifest of every package the bundled set lists, read through
  *   `bundledPackages` (scripts/bundled-set.mjs), the one reader of the bundled list;
- * - `legacyDirectories`: every directory `src/lib/db/providers/<family>/<name>/`, whose name is not
- *   always an engine id;
  * - `singleEngineLanguages`: every `grants.statementLanguage` the grant register grants to exactly
  *   one engine.
  *
  * A bundled list the bundled set refuses is thrown with its refusal, and a manifest that is not JSON
  * or has no `engines` array of string ids is refused with an Error naming the file, so the engine ids
- * are never read as empty. The legacy provider directories and the register read as empty where they
- * do not exist. A register that exists but does not have the shape read here is refused with an Error
- * naming the file, so the check never passes on data it could not read.
+ * are never read as empty. The register reads as empty where it does not exist. A register that exists
+ * but does not have the shape read here is refused with an Error naming the file, so the check never
+ * passes on data it could not read.
  */
 export function readEngineLayout(root) {
   const engineIds = new Set();
-  const legacyDirectories = new Set();
   const singleEngineLanguages = new Set();
 
   for (const { manifestFile } of bundledPackages(root)) {
@@ -128,10 +176,6 @@ export function readEngineLayout(root) {
       throw new Error(`${file}: expected an engines array whose every entry has a string id`);
     }
     for (const { id } of engines) engineIds.add(id);
-  }
-
-  for (const family of directoriesIn(path.join(root, LEGACY_PROVIDERS))) {
-    for (const name of directoriesIn(path.join(root, LEGACY_PROVIDERS, family))) legacyDirectories.add(name);
   }
 
   if (fs.existsSync(path.join(root, GRANT_REGISTER))) {
@@ -158,20 +202,19 @@ export function readEngineLayout(root) {
     for (const [language, engines] of speakers) if (engines.size === 1) singleEngineLanguages.add(language);
   }
 
-  return { engineIds, legacyDirectories, singleEngineLanguages };
+  return { engineIds, singleEngineLanguages };
 }
 
 /**
  * Which rule makes a repository-relative path an engine's own, or null when it is Studio's. The rules,
  * over the layout `readEngineLayout` reads:
  *
- * - a legacy provider's file: `src/lib/db/providers`;
  * - an engine declaration: `src/lib/db/engine-declarations`;
  * - an engine's agent overlay: `src/lib/agent/languages/<language>/engines`;
  * - a module of a statement language one engine alone speaks: `src/lib/languages/<language>`,
  *   `src/lib/agent/languages/<language>` or the file `src/lib/db/operations/<language>-admission.ts`;
  * - a test in an engine's test tree: `tests/unit/db/<name>`, or the file `tests/integration/db/<name>-<rest>`,
- *   where `<name>` is an engine id or a legacy provider directory name.
+ *   where `<name>` is an engine id.
  *
  * Each directory rule matches the directory itself, with or without a trailing slash, and every path
  * under it, so a link to an engine's directory is refused as a link to one of its files is.
@@ -179,7 +222,6 @@ export function readEngineLayout(root) {
  */
 export function engineOwner(target, layout) {
   const within = (dir) => target === dir || target.startsWith(`${dir}/`);
-  if (within(LEGACY_PROVIDERS)) return "a legacy provider's file";
   if (within(ENGINE_DECLARATIONS)) return "an engine declaration";
   if (/^src\/lib\/agent\/languages\/[^/]+\/engines(\/|$)/.test(target)) return "an engine's agent overlay";
   const language =
@@ -188,7 +230,7 @@ export function engineOwner(target, layout) {
   if (language !== undefined && layout.singleEngineLanguages.has(language)) {
     return "a module of a statement language one engine alone speaks";
   }
-  const names = [...layout.engineIds, ...layout.legacyDirectories];
+  const names = [...layout.engineIds];
   const unitTree = /^tests\/unit\/db\/([^/]+)(\/|$)/.exec(target)?.[1];
   if (unitTree !== undefined && names.includes(unitTree)) return "a test in an engine's test tree";
   const integration = /^tests\/integration\/db\/([^/]+)$/.exec(target)?.[1];
@@ -381,13 +423,31 @@ export function checkPosture({ posture, engineLayout }) {
       );
     }
     row.forEach((cell, index) => {
-      if (holdsLink(cell)) {
+      const prose = outsideCodeSpans(cell);
+      if (holdsLink(prose)) {
         violations.push(
           `${POSTURE}: control ${id} holds a link in its ${table.header[index] ?? `column ${index + 1}`} cell: the control table links nothing, and a test declares the control it verifies`,
         );
       }
+      if (CHARACTER_REFERENCE.test(prose)) {
+        violations.push(
+          `${POSTURE}: control ${id} holds a character reference in its ${table.header[index] ?? `column ${index + 1}`} cell: the control table writes each character as itself`,
+        );
+      }
     });
   }
+
+  // GitHub drops a leading byte order mark and ends a line at a lone carriage return too.
+  posture
+    .replace(/^\uFEFF/, "")
+    .split(/\r\n?|\n/)
+    .forEach((text, index) => {
+      if (LINK_DEFINITION.test(text)) {
+        violations.push(
+          `${POSTURE}: line ${index + 1} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+        );
+      }
+    });
 
   const retired = readRetiredIds(posture);
   if (retired === null) {
@@ -468,7 +528,7 @@ export const SDK_EVIDENCE = {
 
 /**
  * The admitted describe forms: a declaration's own describe is one of them, and so is every describe around it. Each
- * registers a describe that runs.
+ * registers a describe that runs unless its literal condition skips it (`neverRuns`).
  */
 const DECLARING_FORMS = new Set(["describe", "describe.skipIf()", "describe.if()", "test.describe"]);
 
@@ -517,8 +577,9 @@ function enclosing(node) {
 
 /**
  * What a declaring call sits in that keeps it from running where it is written, or null when nothing does: the call
- * is a statement of the file's top level, or a statement (or the whole body) of a function passed to an enclosing
- * call on one of the `DECLARING_FORMS` that is placed the same way, up to the top level.
+ * is a statement of the file's top level, or a statement (or the whole body) of a function passed after the title to
+ * an enclosing call on one of the `DECLARING_FORMS` that runs (`neverRuns`) and is placed the same way, up to the top
+ * level. An enclosing call that never runs is named with its literal condition (`neverRunningForm`).
  */
 function misplacement(call) {
   let node = call;
@@ -537,6 +598,7 @@ function misplacement(call) {
     const outer = callback.parent;
     if (!ts.isCallExpression(outer) || !outer.arguments.slice(1).includes(callback)) return enclosing(callback);
     if (!DECLARING_FORMS.has(calleeName(outer.expression))) return enclosing(outer);
+    if (neverRuns(outer)) return neverRunningForm(outer);
     node = outer;
   }
 }
@@ -567,6 +629,15 @@ function neverRuns(call) {
 }
 
 /**
+ * A call `neverRuns` holds, as a refusal names it with its literal condition: `describe.skipIf(true)` or
+ * `describe.if(false)`, since `.skipIf` skips on `true` and `.if` on `false`.
+ */
+function neverRunningForm(call) {
+  const form = calleeName(call.expression).replace(/\(\)/g, "");
+  return `${form}(${call.expression.expression.name.text === "skipIf"})`;
+}
+
+/**
  * Whether a describe call's callback registers a test that runs (`RUNNING_TEST`), at any depth, looking into a nested
  * describe only when it is on one of the `HOLDING_FORMS`. A skipping condition that is a literal never runs, so
  * `it.skipIf(true)` and a describe under `describe.skipIf(true)` register nothing; a hook, `test.skip`, `test.todo` and
@@ -588,18 +659,19 @@ function registersTest(call) {
 /**
  * The controls one source file declares, read from its syntax tree and never by running it, so a comment
  * never counts and no test runs. A declaration is a describe whose title starts `control <id>, <id>: `
- * (`DECLARATION`) on one of the `DECLARING_FORMS`, placed where it runs: at the file's top level, or directly in the
- * callback of an enclosing describe on one of the `DECLARING_FORMS` that is itself placed so, at any depth
- * (`misplacement`), and whose callback registers a test that runs (`registersTest`). Returned as `declarations`, each
- * `{ file, line, ids, title }` at the line of its call, and `refusals`, each `{ file, line, reason }`: a title that
- * sets out to declare (`DECLARATION_START`) and sits on a test or on a describe form that is not admitted
- * (`describe.skip`, `describe.todo`, `describe.each`, `describe.only`, `describe.concurrent`, `test.describe.skip`
- * and the like), has substitutions, is malformed, sits inside anything else (an if, a loop, a function no admitted
- * describe calls, a test, a describe form that is not admitted, an expression), or registers no test that runs. Only
- * a literal title on a call whose callee is a chain of names rooted at `describe`, `test` or `it` is read: a title
- * built from a variable or a concatenation, or a call through an alias, is neither counted nor refused, so RUN counts
- * nothing it holds. A `.tsx` or `.jsx` file, in any case and
- * with any suffix after it, is parsed as TSX.
+ * (`DECLARATION`) on one of the `DECLARING_FORMS` that runs (`neverRuns`), placed where it runs: at the file's top
+ * level, or directly in the callback of an enclosing describe on one of the `DECLARING_FORMS` that runs and is itself
+ * placed so, at any depth (`misplacement`), and whose callback registers a test that runs (`registersTest`). Returned
+ * as `declarations`, each `{ file, line, ids, title }` at the line of its call, and `refusals`, each
+ * `{ file, line, reason }`: a title that sets out to declare (`DECLARATION_START`) and sits on a test or on a describe
+ * form that is not admitted (`describe.skip`, `describe.todo`, `describe.each`, `describe.only`, `describe.concurrent`,
+ * `test.describe.skip` and the like), has substitutions, is malformed, sits on a `describe.skipIf(true)` or
+ * `describe.if(false)`, sits inside anything else (an if, a loop, a function no admitted describe calls after its
+ * title, a test, a describe form that is not admitted, a `describe.skipIf(true)` or `describe.if(false)`, an
+ * expression), or registers no test that runs. Only a literal title on a call whose callee is a chain of names rooted
+ * at `describe`, `test` or `it` is read: a title built from a variable or a concatenation, or a call through an alias,
+ * is neither counted nor refused, so RUN counts nothing it holds. A `.tsx` or `.jsx` file, in any case and with any
+ * suffix after it, is parsed as TSX.
  */
 export async function readDeclarations(file, source) {
   const [read] = await readDeclarationsIn([{ file, source }]);
@@ -674,11 +746,17 @@ function declarationsOf(file, sourceFile) {
               line,
               reason: `malformed declaration '${text}': expected 'control <id>, <id>: <text>' with ids ascending`,
             });
+          } else if (neverRuns(node)) {
+            refusals.push({
+              file,
+              line,
+              reason: `${neverRunningForm(node)} declares a control but never runs: declare it on a describe that runs`,
+            });
           } else if (misplaced !== null) {
             refusals.push({
               file,
               line,
-              reason: `${form} declares a control inside ${misplaced}: a declaration sits only at the file's top level or directly in the callback of a ${ADMITTED} placed the same way`,
+              reason: `${form} declares a control inside ${misplaced}: a declaration sits only at the file's top level or directly in the callback of a ${ADMITTED} that runs, placed the same way`,
             });
           } else if (!registersTest(node)) {
             refusals.push({

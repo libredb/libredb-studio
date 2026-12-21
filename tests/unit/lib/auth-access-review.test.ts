@@ -135,7 +135,7 @@ describe("what the review leaves alone", () => {
 
 // Whenever the auth cookies are Secure, the marker is __Host-access-review-retry at Path=/, and a plain-named marker
 // is never read.
-describe("the retry marker with host-prefixed names", () => {
+describe("control 1.13: the retry marker with host-prefixed names", () => {
   beforeEach(() => {
     process.env.AUTH_COOKIE_SECURE = "true";
   });
