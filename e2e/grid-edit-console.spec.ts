@@ -13,6 +13,10 @@
  * of its own with one row; no other spec reads it.
  * The editor runs that CREATE without its safety dialog, so the console read here is the grid edit's and the run's.
  * Login and sample conventions match explain-sqlite.spec.ts.
+ *
+ * Typing in the cell editor changes the text where the caret is.
+ * Each keystroke used to replace the editor's input, whose caret then sat at the end of the value and whose IME
+ * composition stayed behind as typed text (#3698).
  */
 import { type APIRequestContext, expect, test, type Page } from "@playwright/test";
 
@@ -141,5 +145,47 @@ test.describe("Results grid row edit", () => {
       "ask-as-result",
       "token",
     ]);
+  });
+
+  test("typing in the cell editor inserts at the caret and leaves no composing text behind (#3698)", async ({
+    page,
+  }) => {
+    await loginAsAdmin(page);
+    const sample = page.locator("text=Sample (Employees)").first();
+    await expect(sample).toBeVisible({ timeout: SAMPLE_APPEAR_TIMEOUT });
+    await sample.click();
+    const created = page.waitForRequest((request) => request.postDataJSON()?.sql === CREATE);
+    await runAndWait(page, CREATE);
+    const { connection } = (await created).postDataJSON() as { connection: unknown };
+    try {
+      await runQuery(page, STATEMENT);
+      await expect(page.getByText(ORIGINAL, { exact: true }).filter({ visible: true }).first()).toBeVisible({
+        timeout: 20_000,
+      });
+      await page.getByTitle("Enable inline data editing").click();
+      await page.getByText(ORIGINAL, { exact: true }).filter({ visible: true }).first().dblclick();
+      const editor = page.locator("input:focus");
+      await expect(editor).toHaveValue(ORIGINAL);
+
+      await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.type("XY");
+      await expect(editor).toHaveValue("beXYfore");
+
+      // A composition through CDP's emulation of an input method: "k", then "ka", committed as one kana.
+      // This suite runs Chromium only, which is what a CDP session needs.
+      await page.keyboard.press("End");
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.imeSetComposition", { text: "k", selectionStart: 1, selectionEnd: 1 });
+      await cdp.send("Input.imeSetComposition", { text: "ka", selectionStart: 2, selectionEnd: 2 });
+      await cdp.send("Input.insertText", { text: "\u304b" });
+      await expect(editor).toHaveValue("beXYfore\u304b");
+
+      await page.keyboard.press("Escape");
+      await expect(page.getByText(ORIGINAL, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    } finally {
+      await dropTable(page.request, connection);
+    }
   });
 });

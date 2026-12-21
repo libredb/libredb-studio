@@ -1949,15 +1949,47 @@ describe("ResultsGrid", () => {
 
       const editInput = findEditInput(container)!;
       fireEvent.change(editInput, { target: { value: "Alicia" } });
-
-      // Re-query after state change (columns memo recomputes on editValue change)
-      const updatedEditInput = findEditInput(container)!;
-      fireEvent.keyDown(updatedEditInput, { key: "Enter" });
+      fireEvent.keyDown(editInput, { key: "Enter" });
 
       expect(onCellChange).toHaveBeenCalledTimes(1);
       const callArg = (onCellChange.mock.calls as unknown[][])[0][0] as Record<string, unknown>;
       expect(callArg.newValue).toBe("Alicia");
       expect(callArg.originalValue).toBe("Alice");
+    });
+
+    test("typing in the cell editor keeps its input, its focus and the other cells mounted (#3698)", () => {
+      // Each keystroke used to build new column definitions, and flexRender mounts a new cell
+      // function as a new component type, so the editor's input was replaced on every key: in a
+      // browser the caret jumped to the end and an IME composition left its text behind.
+      const onCellChange = mock(() => {});
+      const { container, getByTestId } = render(
+        React.createElement(ResultsGrid, {
+          result: mockResult,
+          editingEnabled: true,
+          onCellChange,
+          pendingChanges: [],
+        }),
+      );
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.doubleClick(findDesktopCell(container, "Alice")!);
+
+      const editor = findEditInput(container)!;
+      const otherCell = findDesktopCell(container, "Bob")!;
+      expect(document.activeElement).toBe(editor);
+      for (const value of ["Alicia", "Aliciaa"]) {
+        fireEvent.change(editor, { target: { value } });
+        expect(findEditInput(container)).toBe(editor);
+        expect(document.activeElement).toBe(editor);
+        expect(editor.value).toBe(value);
+        expect(findDesktopCell(container, "Bob")).toBe(otherCell);
+      }
+
+      fireEvent.keyDown(editor, { key: "Enter" });
+      expect(onCellChange).toHaveBeenCalledTimes(1);
+      expect((onCellChange.mock.calls as unknown[][])[0][0]).toMatchObject({
+        originalValue: "Alice",
+        newValue: "Aliciaa",
+      });
     });
 
     test("Escape key cancels edit without calling onCellChange", () => {
@@ -1975,7 +2007,6 @@ describe("ResultsGrid", () => {
       fireEvent.doubleClick(container.querySelector("[data-index]:not([data-testid]) .cursor-text")!);
 
       const editInput = findEditInput(container)!;
-      // Press Escape directly (no value change to avoid stale ref)
       fireEvent.keyDown(editInput, { key: "Escape" });
 
       expect(onCellChange).not.toHaveBeenCalled();
@@ -2051,10 +2082,7 @@ describe("ResultsGrid", () => {
 
       const editInput = findEditInput(container)!;
       fireEvent.change(editInput, { target: { value: "Alicia" } });
-
-      // Re-query after state change
-      const updatedEditInput = findEditInput(container)!;
-      fireEvent.blur(updatedEditInput);
+      fireEvent.blur(editInput);
 
       expect(onCellChange).toHaveBeenCalledTimes(1);
       const callArg = (onCellChange.mock.calls as unknown[][])[0][0] as Record<string, unknown>;
@@ -3260,11 +3288,9 @@ describe("ResultsGrid", () => {
       );
       fireEvent.mouseDown(gridCell(container, "Bob"), { button: 0 });
       press(container, "Enter");
-      fireEvent.change(desktopGrid(container).querySelector<HTMLInputElement>("input")!, {
-        target: { value: "Robert" },
-      });
-      // Re-queried: the columns memo recomputes on every edit keystroke and remounts the input.
-      fireEvent.keyDown(desktopGrid(container).querySelector<HTMLInputElement>("input")!, { key: "Enter" });
+      const editor = desktopGrid(container).querySelector<HTMLInputElement>("input")!;
+      fireEvent.change(editor, { target: { value: "Robert" } });
+      fireEvent.keyDown(editor, { key: "Enter" });
       expect(onCellChange).toHaveBeenCalledTimes(1);
       expect(document.activeElement).toBe(desktopGrid(container));
       expect(desktopGrid(container).querySelector("input")).toBeNull();

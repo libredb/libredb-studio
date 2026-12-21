@@ -131,6 +131,38 @@ function rowDetailColumnId(fields: string[]): string {
   return id;
 }
 
+interface CellEditorProps {
+  value: string;
+  onChange: (value: string) => void;
+  /** Enter and a blur: the grid hands the text on and closes the editor. */
+  onCommit: () => void;
+  /** Escape: the grid closes the editor and drops the text. */
+  onCancel: () => void;
+}
+
+/**
+ * The inline editor of one cell, which the grid renders in place of the cell's content rather than through the
+ * column's `cell` function: the column definitions are memoized, and holding the edit state in them built new ones on
+ * every keystroke, which flexRender mounted as new component types, replacing this input each time (#3698).
+ */
+function CellEditor({ value, onChange, onCommit, onCancel }: CellEditorProps) {
+  return (
+    <div role="presentation" className="flex items-center gap-1 w-full" onClick={(e) => e.stopPropagation()}>
+      <input
+        autoFocus
+        className="w-full bg-overlay border border-brand-tint rounded px-1 py-0.5 text-fg outline-none"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onCommit();
+          if (e.key === "Escape") onCancel();
+        }}
+        onBlur={onCommit}
+      />
+    </div>
+  );
+}
+
 /**
  * TanStack Table 9 does not ship every feature to every table: each one is
  * opted into here, and only the opted-in features contribute code, state slices
@@ -833,10 +865,9 @@ export function ResultsGridView({
       },
       cell: ({ row, column, getValue }) => {
         const val = getValue();
-        const isEditing = editingCell?.rowIndex === row.index && editingCell?.columnId === column.id;
         // A pending change is addressed by its position in `result.rows`, not by the one
-        // the filtered table is iterating, so the lookup and the emission below both go
-        // through the map rather than through `row.index`.
+        // the filtered table is iterating, so the lookup here and the edit `commitEdit`
+        // emits both go through the map rather than through `row.index`.
         // `row.index` only where it is provably the same number: no filter, so the table
         // iterates `result.rows` itself. Under a filter it is the position this map exists
         // to stop using, and falling back to it there would restore the wrong-row write in
@@ -845,44 +876,6 @@ export function ResultsGridView({
         // refuses rather than writing somewhere.
         const sourceIndex = resolveSourceIndex(row.original, row.index);
         const pendingChange = getCellChange(sourceIndex, column.id);
-
-        if (isEditing) {
-          return (
-            <div role="presentation" className="flex items-center gap-1 w-full" onClick={(e) => e.stopPropagation()}>
-              <input
-                autoFocus
-                className="w-full bg-overlay border border-brand-tint rounded px-1 py-0.5 text-fg outline-none"
-                value={editValue}
-                onChange={(e) => setEditValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    if (editValue !== String(val ?? "") && onCellChange && editingEnabled) {
-                      onCellChange({
-                        rowIndex: sourceIndex,
-                        columnId: column.id,
-                        originalValue: val,
-                        newValue: editValue,
-                      });
-                    }
-                    setEditingCell(null);
-                  }
-                  if (e.key === "Escape") setEditingCell(null);
-                }}
-                onBlur={() => {
-                  if (editValue !== String(val ?? "") && onCellChange && editingEnabled) {
-                    onCellChange({
-                      rowIndex: sourceIndex,
-                      columnId: column.id,
-                      originalValue: val,
-                      newValue: editValue,
-                    });
-                  }
-                  setEditingCell(null);
-                }}
-              />
-            </div>
-          );
-        }
 
         // Apply masking if enabled
         const sensitivePattern = sensitiveColumns.get(column.id);
@@ -987,13 +980,10 @@ export function ResultsGridView({
     numericSortFns,
     result.columnTypes,
     result.vectorColumns,
-    editingCell,
-    editValue,
     effectiveMaskingEnabled,
     sensitiveColumns,
     editingEnabled,
     editRefusals,
-    onCellChange,
     getCellChange,
     getDisplayedCellValue,
     resolveSourceIndex,
@@ -1195,6 +1185,17 @@ export function ResultsGridView({
     const value = Object.hasOwn(row.original, field) ? row.original[field] : undefined;
     setEditingCell({ rowIndex: row.index, columnId: field });
     setEditValue(pendingChange ? pendingChange.newValue : String(value ?? ""));
+  };
+
+  /**
+   * Hands the editor's text to the pending changes when it differs from the cell's value, then closes the editor.
+   * `sourceIndex` is the row's place in `result.rows`, for the reason the cell's own pending-change lookup uses it.
+   */
+  const commitEdit = (sourceIndex: number, columnId: string, originalValue: unknown) => {
+    if (editValue !== String(originalValue ?? "") && onCellChange && editingEnabled) {
+      onCellChange({ rowIndex: sourceIndex, columnId, originalValue, newValue: editValue });
+    }
+    setEditingCell(null);
   };
 
   const handleGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1701,7 +1702,16 @@ export function ResultsGridView({
                                 {virtualRow.index + 1}
                               </span>
                             )}
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                            {editingCell?.rowIndex === row.index && editingCell.columnId === cell.column.id ? (
+                              <CellEditor
+                                value={editValue}
+                                onChange={setEditValue}
+                                onCommit={() => commitEdit(sourceIndex, cell.column.id, cell.getValue())}
+                                onCancel={() => setEditingCell(null)}
+                              />
+                            ) : (
+                              flexRender(cell.column.columnDef.cell, cell.getContext())
+                            )}
                           </div>
                         );
                       })}
