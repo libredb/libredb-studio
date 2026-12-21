@@ -3132,7 +3132,7 @@ services:
     pull_policy: build
     container_name: libredb-minio
     profiles: ["s3-minio"]
-    # Frozen and unpatched: never restarted by the daemon (the MinIO kit's README).
+    # Frozen and unpatched: never restarted by the daemon (the MinIO fixture README).
     restart: "no"
     environment: &minio-env
       MINIO_ROOT_USER: libredb
@@ -3205,7 +3205,7 @@ services:
     pull_policy: build
     container_name: libredb-minio-region
     profiles: ["s3-region"]
-    # Frozen and unpatched: never restarted by the daemon (the MinIO kit's README).
+    # Frozen and unpatched: never restarted by the daemon (the MinIO fixture README).
     restart: "no"
     environment:
       <<: *minio-env

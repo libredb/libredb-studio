@@ -155,7 +155,8 @@ A chart prefix that differs from the image's fails readiness.
 
 Register the OIDC callback `https://example.com/tools/libredb/api/auth/oidc/callback` and allow the logout return URL `https://example.com/tools/libredb/login` at the identity provider.
 Over plain HTTP the session and OIDC state cookies use `/tools/libredb` as their path, and the passkey ceremony cookies `/tools/libredb/api/auth/passkey` ([PASSKEYS.md](PASSKEYS.md)).
-Over HTTPS every Studio cookie has a `__Host-` name, which a browser accepts only at `Path=/`, so the name carries the base path instead: `/tools/libredb` gives `__Host-auth-token.tools.libredb`, and two Studios under different base paths on one host keep separate cookies.
+Over HTTPS every Studio cookie has a `__Host-` name, which a browser accepts only at `Path=/`, so the name carries the base path instead: `/tools/libredb` gives `__Host-auth-token.tools.libredb`, and two Studios under different base paths on one host keep separate cookies, with one exception.
+Base paths that differ only in a slash or a dot share one name: `/a.b` and `/a/b` both give `__Host-auth-token.a.b`.
 At `Path=/` the browser also sends Studio's cookies to other applications on the same host.
 
 The default Monaco asset URL becomes `/tools/libredb/monaco/vs`.

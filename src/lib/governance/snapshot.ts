@@ -62,7 +62,7 @@ import {
 
 /**
  * The deadline of one whole load, from asking the pool for a connection to COMMIT
- * (docs/GOVERNANCE.md#snapshot-protocol).
+ * (docs/GOVERNANCE.md#operating-notes).
  */
 const LOAD_DEADLINE_MS = 20_000;
 

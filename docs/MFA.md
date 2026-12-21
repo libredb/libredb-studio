@@ -124,7 +124,7 @@ An admin clears someone else's factor with `PATCH /api/admin/accounts/<email>` `
 The API is `POST /api/auth/totp` with `{"action":"begin","password":"..."}`, then `{"action":"confirm","code":"123456"}`, and `{"action":"disable","password":"...","code":"123456"}`; `GET /api/auth/totp` says whether the signed-in account has a factor.
 
 The stored secrets are sealed with the storage encryption key, as connection passwords are.
-Rotating `JWT_SECRET` or `STORAGE_ENCRYPTION_KEY` therefore makes every stored factor unreadable, and an account whose factor cannot be opened cannot sign in until an admin clears it (or `ADMIN_PASSWORD_RESET` does, for the env admin): the factor is locked, never silently turned off.
+Rotating `JWT_SECRET` or `STORAGE_ENCRYPTION_KEY` therefore makes every stored factor unreadable, and an account whose factor cannot be opened cannot sign in with its password until an admin clears it (or `ADMIN_PASSWORD_RESET` does, for the env admin): the factor is locked, never silently turned off.
 
 `STORAGE_PROVIDER=local` has no row to write, so the environment variables stay the only switch, including blanking one and restarting.
 OIDC mode does not enrol here.

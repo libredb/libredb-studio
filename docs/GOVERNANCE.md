@@ -371,7 +371,7 @@ How an instance keeps its snapshot current:
 
 - Studio starts its first load when the server starts, without delaying the start, so data routes answer 503 `GOVERNANCE_UNAVAILABLE` until that load succeeds.
 - It loads again whenever the snapshot reaches the age `GOVERNANCE_REFRESH_MS`, and every 4 to 6 seconds while it has no snapshot or one older than that, whether or not any request arrives.
-- One load runs at a time: a load the refresher asks for while another is under way joins that load, and a change notification that arrives while a load runs gets a load of its own after that one.
+- One load runs at a time: a scheduled load that comes due while another is under way joins that load, and a change notification that arrives while a load runs gets a load of its own after that one.
 - A snapshot's age counts from the moment its load started, so its data is never older than its age says.
 - A load that finds the schema, an object or a column missing, or a privilege of Studio's role missing, makes the state `misconfigured` at once, even when the snapshot in use is recent, and data routes answer 503 until a load succeeds.
   The message of that failure, in the log and in the [admin status](#admin-status)'s `lastError`, names the object Studio read, then the server's message and SQLSTATE, such as `bridge.grants_v1: permission denied for view grants_v1 (SQLSTATE 42501)`.
@@ -708,7 +708,7 @@ Exactly one terminal row ends a transaction; its `statement_type` is `OTHER`, ex
 | `committed` | `COMMIT` | `success` | The person's commit. |
 | `rolled-back` | `ROLLBACK` | `success` | The person's rollback. |
 | `rolled-back` | `ROLLBACK` | `success`, or `error` when Studio could not confirm the rollback | Studio's own rollback after the grant level or credential under the transaction changed (409 `TRANSACTION_CREDENTIAL_CHANGED`). |
-| `rolled-back` | `ROLLBACK` | `success` | A reload took the grant away or changed it, and closed the person's providers. |
+| `rolled-back` | `ROLLBACK` | `success` | A reload took the person's access to the connection away or changed it, and closed their providers. |
 | `rolled-back` | `COMMIT` | `error` | A `COMMIT` failed, the transaction ended, and the `COMMIT` cannot have reached the database. |
 | `rolled-back` | `ROLLBACK` | `error` | A `ROLLBACK` failed and the transaction ended with it. |
 | `rolled-back` | the statement's own text | `error` | A statement failed and left no transaction open: a typed `COMMIT` the server ended in failure, or a statement answered 503 `TRANSACTION_LOST` because the transaction's database session ended. |
@@ -719,7 +719,7 @@ Exactly one terminal row ends a transaction; its `statement_type` is `OTHER`, ex
 | `unknown` | `COMMIT` | `error` | A `COMMIT` failed after it may have reached the database and left no transaction: the database may have committed it or rolled it back, so check the data before the work runs again. |
 | `unknown` | NULL | `success` | A statement or script the person ran answered, after its `open` row, and left no transaction open: it may have ended the transaction itself, a typed `COMMIT` or `ROLLBACK` or an implicit commit, or the driver's five-minute limit may have ended it while the statement ran. |
 
-A `COMMIT` Studio stopped waiting for may have committed, so after such a call neither `timed-out` nor `rolled-back` is claimed: any other end Studio sees in that state is recorded `unknown` too, Studio's own rollback included when it found no transaction or could not be confirmed.
+A `COMMIT` Studio stopped waiting for may have committed, so after such a call `timed-out` is never claimed, and `rolled-back` only for Studio's own rollback that answered once that call had settled: every other end Studio sees in that state is recorded `unknown`.
 A reload's close that fails records nothing and keeps the transaction's record, because the transaction may still be open, and is logged as `Governance teardown failed` with `transactionOutcome` `unknown`; the path that later sees the transaction end records its row.
 
 The other rules of a transaction's rows:

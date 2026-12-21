@@ -161,6 +161,6 @@ A place here cannot be bought, and none of them endorses LibreDB Studio.
 
 LibreDB Studio is MIT licensed ([LICENSE](LICENSE)); one dependency, `elkjs`, is under EPL-2.0 ([third-party licenses](docs/THIRD_PARTY_LICENSES.md)).
 
-Apache, Apache Kafka, Kafka, Apache Cassandra, Cassandra, Apache Druid, Druid, Apache Doris, Doris, Apache Cloudberry, Cloudberry, Apache Spark, Spark and the Apache feather logo are either registered trademarks or trademarks of The Apache Software Foundation in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
+Apache, [Apache Kafka](https://kafka.apache.org/), Kafka, [Apache Cassandra](https://cassandra.apache.org/), Cassandra, [Apache Druid](https://druid.apache.org/), Druid, [Apache Doris](https://doris.apache.org/), Doris, [Apache Cloudberry](https://cloudberry.apache.org/), Cloudberry, [Apache Spark](https://spark.apache.org/), Spark and the Apache feather logo are either registered trademarks or trademarks of [The Apache Software Foundation](https://www.apache.org/) in the United States and/or other countries, and RabbitMQ is a trademark of Broadcom Inc.
 LibreDB Studio has no affiliation with and is not endorsed by The Apache Software Foundation, Broadcom or any other owner of a product named here.
 All other product names are trademarks of their respective owners and are named here only to say which systems LibreDB Studio connects to.

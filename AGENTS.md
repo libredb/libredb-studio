@@ -61,7 +61,7 @@ The required `Secret Scan`, `Engine Smoke - Build Payload` and `Out-of-tree Prov
 ## Rules
 
 - Never branch on an engine type id: a per-engine fact is a row of a contract registry read from the engine's manifest record ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) lists them).
-  `tests/unit/lib/no-engine-branches.test.ts` fails on such a branch, and `tests/unit/isolation-ratchet.test.ts` on engine knowledge added anywhere in Studio's source, so a new per-engine fact moves into a contract.
+  `tests/unit/lib/no-engine-branches.test.ts` fails on such a branch, and `tests/unit/isolation-ratchet.test.ts` on engine knowledge added to Studio's source outside `src/lib/grant-register/`, so a new per-engine fact moves into a contract.
 - `src/lib/db/providers/` is gone; `tests/unit/lib/db/provider-imports.test.ts` fails on a core import of any file that comes back there.
 - `NEXT_PUBLIC_AUTH_PROVIDER` (`local`, `oidc` or `openshift`) is read only through `src/lib/config/auth-provider.ts` (`tests/unit/lib/config/auth-provider-single-reader.test.ts`), and any other value stops the boot.
 - `src/proxy.ts` enforces RBAC and is the only list of the public routes (`tests/api/proxy.test.ts` pins it); do not restate it.
