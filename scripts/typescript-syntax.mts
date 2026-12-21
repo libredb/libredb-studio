@@ -166,10 +166,8 @@ function literalText(node: ts.Node | undefined, template: boolean): string | und
  * import declaration (`import type` included), `export ... from` declaration and `import x = require()` (exported or
  * not), and the string or substitution-free template literal argument of every `import()` call, `require()` call and
  * `typeof import()` type. A call or type whose argument is anything else names nothing, and so do comments and
- * strings, a type written in a JSDoc comment included. Over every source file of `src/`, `tests/`, `scripts/`, `bin/`
- * and `vscode-extension/src/` this is the list TypeScript's `preProcessFile` scanner found; that scanner also counted
- * a `declare module "x"` name in a module and a `.require()` method call, and missed a `require()` inside a template
- * substitution, and no file there holds a case where the two lists differ.
+ * strings, a type written in a JSDoc comment included. A `declare module "x"` name and a `.require()` method call
+ * name nothing either, and a `require()` call inside a template substitution does name its module.
  */
 export function importedModuleNames(source: ts.SourceFile): string[] {
   const names: string[] = [];
