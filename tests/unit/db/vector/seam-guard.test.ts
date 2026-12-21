@@ -167,7 +167,7 @@ async function seamFindings(sources: readonly SourceText[]): Promise<string[]> {
   return withTypeScriptProject(join(ROOT, "tsconfig.json"), async (project) => {
     const findings: string[] = [];
     for (const [index, { path, text }] of sources.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- one file's findings at a time keep their order.
+      // oxlint-disable-next-line no-await-in-loop -- the files run in turn, so the API serves one file at a time.
       findings.push(...(await fileSeamFindings(project, path, text, trees[index])));
     }
     return findings;
@@ -214,7 +214,7 @@ async function fileSeamFindings(
       }
       continue;
     }
-    // oxlint-disable-next-line no-await-in-loop -- each reference's findings keep their order.
+    // oxlint-disable-next-line no-await-in-loop -- the references resolve in turn, one API request at a time.
     const target = await resolved(project, specifier, join(ROOT, file));
     if (target !== undefined && typesOnly.has(target)) {
       if (!typeOnly)

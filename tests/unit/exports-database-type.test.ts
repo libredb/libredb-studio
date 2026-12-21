@@ -10,8 +10,8 @@
  * could only be refused once Studio read no grammar by type id.
  *
  * HOW IT READS. A TypeScript program over the package's entries with tsconfig.lib.json's options, built by each test
- * that reads it through TypeScript's API (tests/helpers/typescript-project.ts). It reads source, not the built `dist/`, so it runs in `bun run test` on every platform
- * without a build.
+ * that reads it through TypeScript's API (tests/helpers/typescript-project.ts). It reads source, not the built `dist/`,
+ * so it runs in `bun run test` on every platform without a build.
  *
  * WHAT A DIFFERENCE MEANS. A position written as anything but `string` names the ids again in a published type, which
  * moves engine knowledge back into core; a position that moved or was renamed fails by name, and its new place is

@@ -604,15 +604,14 @@ describe("control 3.43: who relayed a fence's content", () => {
     expect(await nullRelays([{ path: "planted.ts", text: planted }])).toEqual(["planted.ts: thread"]);
   });
 
-  // Parsed once from the moment the file loads, so no test pays the whole tree's parse inside its own time budget.
-  const SOURCE_FINDINGS = nullRelays(
-    sourceFiles("src").map((file) => ({ path: file, text: readFileSync(join(ROOT, file), "utf8") })),
-  );
-
+  // This test parses every file of src/ through TypeScript's API, so it takes a budget beyond the default.
   test("only the conversation's earlier steps and the standalone AI routes fence content no provider relayed", async () => {
-    expect([...(await SOURCE_FINDINGS)].sort()).toEqual([
+    const findings = await nullRelays(
+      sourceFiles("src").map((file) => ({ path: file, text: readFileSync(join(ROOT, file), "utf8") })),
+    );
+    expect(findings.sort()).toEqual([
       `${join("src", "lib", "agent", "investigation.ts")}: describeThreadContext`,
       `${join("src", "lib", "ai", "prompt-fence.ts")}: fenceForPrompt`,
     ]);
-  });
+  }, 60_000);
 });

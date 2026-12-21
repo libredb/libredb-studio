@@ -728,7 +728,8 @@ function fileFacts(file: string, sourceFile: ts.SourceFile): FileFacts {
       }
       return;
     }
-    // A heritage clause's entry (`extends Base`) is read as a type, as the walk has always read it.
+    // A class's `extends` entry (`extends Base`) is an expression with type arguments, which `isTypeNode` leaves
+    // out, and is read as a type.
     if (ts.isTypeNode(node) || ts.isExpressionWithTypeArguments(node)) return;
     if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer !== undefined) {
       const load = unwrapped(node.initializer);

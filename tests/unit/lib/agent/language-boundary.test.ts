@@ -449,12 +449,12 @@ const namesEngine = (name: string): boolean => {
   );
 };
 
-/** A binding element that binds a name, as every binding element did before TypeScript 7. */
+/** A binding element that binds a name: any binding element but a hole in an array pattern. */
 type NamedBindingElement = ts.BindingElement & { readonly name: ts.BindingName };
 
 /**
- * Whether `node` is a binding element that binds a name. TypeScript 7 reads an array pattern's hole (`[, b]`) as a
- * binding element with no name, where TypeScript 6 read an omitted expression, so a hole is no binding element here.
+ * Whether `node` is a binding element that binds a name. A hole in an array pattern (`[, b]`) is a binding element
+ * with no name, and binds nothing.
  */
 const isNamedBindingElement = (node: ts.Node): node is NamedBindingElement =>
   ts.isBindingElement(node) && node.name !== undefined;
@@ -534,7 +534,8 @@ async function coreFileFindings(
   };
   /** Whether `specifier`'s import declaration imports from the module that exports the tool rules' accessor. */
   const importsServerEntry = (node: ts.ImportSpecifier | ts.NamespaceImport): boolean => {
-    // TypeScript 7 types a parent as any node; these parents are an import declaration's parts, as TypeScript 6 typed them.
+    // A parent is typed as any node, and the third ancestor of an import specifier, like the second of a namespace
+    // import, is always its import declaration.
     const declaration = (
       ts.isImportSpecifier(node) ? node.parent.parent.parent : node.parent.parent
     ) as ts.ImportDeclaration;

@@ -349,8 +349,9 @@ describe("the server's declared language registries", () => {
       const source = trees[index];
       const found: string[] = [];
       const visit = (node: ts.Node): void => {
-        // A function's body runs when it is called, never when its module loads, and a type is no value. A heritage
-        // clause's entry (`extends Error`) is read as a type too, as the walk has always read it.
+        // A function's body runs when it is called, never when its module loads, and a type is no value. A class's
+        // `extends` entry (`extends Error`), an expression with type arguments that `isTypeNode` leaves out, is read
+        // as a type too.
         if (ts.isFunctionLike(node) || ts.isTypeNode(node) || ts.isExpressionWithTypeArguments(node)) return;
         if (ts.isIdentifier(node) && COMPOSERS.has(node.text)) found.push(`${file}: ${node.text}`);
         node.forEachChild(visit);
