@@ -128,8 +128,7 @@ export type AgentLanguageMcpComposedFacet = AgentLanguageMcpFacet & { readonly t
  * from a language's data, with its tool's name branded.
  */
 export type AgentLanguageMcpDeclaredFacet =
-  | NonNullable<(typeof MODULE_MCP_FACETS)[AgentModuleLanguageId]>
-  | AgentLanguageMcpComposedFacet;
+  NonNullable<(typeof MODULE_MCP_FACETS)[AgentModuleLanguageId]> | AgentLanguageMcpComposedFacet;
 
 /** Each composition of `agentLanguageMcpFacets`, by the branded list of declared languages it was composed from. */
 const SERVED_MCP_FACETS = new WeakMap<

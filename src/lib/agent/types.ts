@@ -145,11 +145,7 @@ export type AgentRunMode = "planning" | "agent";
  * but because there is no parameter through which a workflow could arrive twice.
  */
 export type AgentRunWorkflowType =
-  | "investigation"
-  | "query-optimization"
-  | "database-assessment"
-  | "operations"
-  | "data-analysis";
+  "investigation" | "query-optimization" | "database-assessment" | "operations" | "data-analysis";
 
 /**
  * What a run is for when nothing said.
@@ -961,10 +957,7 @@ export interface AgentContextSnapshot extends AgentInventory {
  * package's own (`AgentDeclaredReadingDenyCode`), stored bare and read by the run's language.
  */
 export type AgentReadingDenyCode =
-  | "KIND_UNSUPPORTED_BY_PROVIDER"
-  | "READING_OVER_BUDGET"
-  | AgentPackReadingDenyCode
-  | AgentDeclaredReadingDenyCode;
+  "KIND_UNSUPPORTED_BY_PROVIDER" | "READING_OVER_BUDGET" | AgentPackReadingDenyCode | AgentDeclaredReadingDenyCode;
 
 /**
  * Why a tool call produced no result. The four variants are distinct in TYPE,

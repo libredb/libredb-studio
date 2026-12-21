@@ -21,8 +21,7 @@ import type { ReactNode } from "react";
  * keys the tree pattern already gives, and announcing them here would say every row twice.
  */
 export type StickyStripSlot<T> =
-  | { readonly kind: "gap"; readonly slot: number }
-  | { readonly kind: "row"; readonly slot: number; readonly item: T };
+  { readonly kind: "gap"; readonly slot: number } | { readonly kind: "row"; readonly slot: number; readonly item: T };
 
 export interface StickyStripProps<T> {
   /** The test id for the strip, one per surface so two of them on one page stay tellable apart. */

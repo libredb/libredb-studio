@@ -408,10 +408,7 @@ export type PasskeyRegistrationConflictReason =
   | "user_handle_changed"
   | "credential_registered";
 export type PasskeySignInConflictReason =
-  | "account_changed"
-  | "challenge_spent"
-  | "counter_not_increased"
-  | "credential_missing";
+  "account_changed" | "challenge_spent" | "counter_not_increased" | "credential_missing";
 export type PasskeyRemovalConflictReason = "session_changed" | "credential_missing";
 
 /** A registration the store refused on its own invariants. Nothing was written. */
@@ -731,13 +728,7 @@ export type OwnerConnectionsReseal = (stored: string) => ResealedOwnerConnection
  * subject has rows of its own, which a move would have to merge.
  */
 export type OwnerClaimConflictReason =
-  | "claim-missing"
-  | "claim-settled"
-  | "claim-open"
-  | "subject-bound"
-  | "contested"
-  | "key-empty"
-  | "subject-has-rows";
+  "claim-missing" | "claim-settled" | "claim-open" | "subject-bound" | "contested" | "key-empty" | "subject-has-rows";
 
 /** An owner claim write the store refused on its own invariants. Nothing was written. */
 export class OwnerClaimConflict extends Error {

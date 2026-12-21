@@ -68,9 +68,7 @@ export interface AgentSession {
  * How an agent reading ended: answered with what the SDK's check read, refused before or after the call, or stopped.
  */
 export type AgentReadingRecord =
-  | RefusedRecord
-  | StoppedRecord
-  | { readonly kind: "answered"; readonly answer: DeclaredAgentReadingAnswer };
+  RefusedRecord | StoppedRecord | { readonly kind: "answered"; readonly answer: DeclaredAgentReadingAnswer };
 
 /** The session's reading; a host defect when the session offers it and holds no function for it. */
 function sessionReading(

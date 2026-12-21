@@ -844,8 +844,7 @@ export function readPackageCardCheck(engine: EngineRecord, values: AgentCardValu
 
 /** What a seed check came to: the refusals it answered, none where it admits the entry, or its failure. */
 export type PackageSeedCheck =
-  | { readonly kind: "read"; readonly refusals: readonly SeedRefusal[] }
-  | { readonly kind: "failed" };
+  { readonly kind: "read"; readonly refusals: readonly SeedRefusal[] } | { readonly kind: "failed" };
 
 /**
  * Runs the seed check the package serving `engine` exports for its connection string
@@ -1035,8 +1034,7 @@ export function readPackageConnectionImport(engine: EngineRecord, text: string):
 
 /** What a paste reader's call came to: its reading, every field one its engine takes, or its failure. */
 export type PackagePasteReading =
-  | { readonly kind: "read"; readonly reading: PasteReading }
-  | { readonly kind: "failed" };
+  { readonly kind: "read"; readonly reading: PasteReading } | { readonly kind: "failed" };
 
 /** The field of a paste reading that fills the TLS mode, which the dialog holds apart from the connection fields. */
 const PASTE_TLS_FIELD = "sslMode";
@@ -1247,8 +1245,7 @@ export function readPackageResourceConnection(
 
 /** What an inventory check came to: its answer, as Studio's frozen copy, or its failure. */
 export type PackageInventoryCheck =
-  | { readonly kind: "answered"; readonly answer: InventoryCheckAnswer }
-  | { readonly kind: "failed" };
+  { readonly kind: "answered"; readonly answer: InventoryCheckAnswer } | { readonly kind: "failed" };
 
 /**
  * Checks `text`, a request the run's language admitted or a plan draft, against `inventory`, Studio's deep-frozen copy

@@ -55,11 +55,7 @@ export interface StagedPackage {
 }
 
 export type OutputProblem =
-  | "out-exists"
-  | "parent-missing"
-  | "parent-not-a-directory"
-  | "parent-unwritable"
-  | "leftover-staging";
+  "out-exists" | "parent-missing" | "parent-not-a-directory" | "parent-unwritable" | "leftover-staging";
 
 /** A refusal of the output: its problem and the path it is about. */
 export interface OutputRefusal {

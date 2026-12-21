@@ -122,8 +122,7 @@ export interface PasskeySetup {
 }
 
 export type PasskeySetupResult =
-  | { ok: true; setup: PasskeySetup }
-  | { ok: false; message: string; codeRequired: boolean };
+  { ok: true; setup: PasskeySetup } | { ok: false; message: string; codeRequired: boolean };
 
 /** Confirms the password (and code) once; the setup it returns lets a cancelled prompt be retried without them. */
 export async function beginPasskeyCreation(
@@ -146,8 +145,7 @@ export async function beginPasskeyCreation(
 }
 
 export type PasskeyCreateResult =
-  | { ok: true; passkey: PublicPasskey }
-  | { ok: false; message: string | null; retry: boolean };
+  { ok: true; passkey: PublicPasskey } | { ok: false; message: string | null; retry: boolean };
 
 export async function finishPasskeyCreation(
   setup: PasskeySetup,

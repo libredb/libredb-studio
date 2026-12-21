@@ -25,8 +25,7 @@ export const SEED_CONFIG_UNREADABLE_REASON = "seed-config-unreadable";
  * failure. The load state is part of the value so that no caller can forget to ask.
  */
 export type ServedSeeds =
-  | { readonly loaded: true; readonly seeds: readonly ManagedConnectionPayload[] }
-  | { readonly loaded: false };
+  { readonly loaded: true; readonly seeds: readonly ManagedConnectionPayload[] } | { readonly loaded: false };
 
 /** The seed list before anything has been served: loaded, and genuinely empty. */
 export const NO_SERVED_SEEDS: ServedSeeds = { loaded: true, seeds: [] };

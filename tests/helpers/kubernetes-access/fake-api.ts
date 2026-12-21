@@ -60,11 +60,7 @@ export interface ScriptedAnswer {
  * per review.
  */
 export type FakeAnswer =
-  | "grants"
-  | "hang"
-  | UpgradeAnswer
-  | ScriptedAnswer
-  | ((body: ReviewBody) => ScriptedAnswer | "grants");
+  "grants" | "hang" | UpgradeAnswer | ScriptedAnswer | ((body: ReviewBody) => ScriptedAnswer | "grants");
 
 export const REVIEW_PATH = "/apis/authorization.k8s.io/v1/subjectaccessreviews";
 export const PLATFORM_PATH = "/apis/config.openshift.io/v1";

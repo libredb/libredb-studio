@@ -102,10 +102,7 @@ export type EndOutcome = AnsweredCall | FailedCall | UnansweredCall | NotSentCal
 
 /** What a statement inside the transaction answers: its page's body when it answered. */
 export type StatementOutcome =
-  | (AnsweredCall & { readonly body: EditorQueryBody })
-  | FailedCall
-  | UnansweredCall
-  | NotSentCall;
+  (AnsweredCall & { readonly body: EditorQueryBody }) | FailedCall | UnansweredCall | NotSentCall;
 
 /** One statement inside the transaction: its text, its bound params, its page options and the connection's scrub. */
 export interface TransactionStatement {
@@ -193,8 +190,7 @@ function transactionOn(
 
 /** A state read, or the error of a read the host stopped waiting for or refused before the call. */
 type StateRead =
-  | { readonly kind: "read"; readonly sessionState: SessionState }
-  | { readonly kind: "unread"; readonly error: Error };
+  { readonly kind: "read"; readonly sessionState: SessionState } | { readonly kind: "unread"; readonly error: Error };
 
 /**
  * Reads the session state of `target` until `deadline` under `signal`.

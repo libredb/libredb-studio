@@ -32,8 +32,7 @@ export type StatementRoute = "query" | "multi-query";
 
 /** What the person types before a confirmed statement runs, compared exactly, case and whitespace included. */
 export type TypedConfirmation =
-  | { type: "text"; expected: string }
-  | { type: "connection-name"; expected: string; targets: string[] };
+  { type: "text"; expected: string } | { type: "connection-name"; expected: string; targets: string[] };
 
 /**
  * What Run does with the text. Every key a variant lists is present, and no other key is.

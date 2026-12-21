@@ -28,8 +28,7 @@ export const INVALID_RUN_CONFIRMATION_SETTING = "Invalid LIBREDB_RUN_CONFIRMATIO
 
 /** The mode and whether the operator set it, or the value as written when it is none of the accepted spellings. */
 export type RunConfirmationSetting =
-  | { readonly mode: RunConfirmationMode; readonly source: "default" | "set" }
-  | { readonly invalid: string };
+  { readonly mode: RunConfirmationMode; readonly source: "default" | "set" } | { readonly invalid: string };
 
 /** Trims, then strips one pair of matching surrounding quotes, as an env file may keep them. */
 function unquote(raw: string): string {

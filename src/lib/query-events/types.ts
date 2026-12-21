@@ -17,13 +17,7 @@ import type { RuntimeSettingValues } from "@/lib/governance/settings";
  * only, so a control plane shows a source it does not know as it is; these are the sources of this release.
  */
 export type QueryEventSource =
-  | "editor"
-  | "multi-query"
-  | "transaction"
-  | "object-edit"
-  | "maintenance"
-  | "profile"
-  | "key-scan";
+  "editor" | "multi-query" | "transaction" | "object-edit" | "maintenance" | "profile" | "key-scan";
 
 /** How the unit ended. `refused` is a request Studio turned away before the unit ran. */
 export type QueryEventStatus = "success" | "error" | "cancelled" | "refused";

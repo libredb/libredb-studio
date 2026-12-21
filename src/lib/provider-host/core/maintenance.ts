@@ -72,18 +72,14 @@ export interface MaintenanceSession {
  * stopped.
  */
 export type MaintenanceRunRecord =
-  | RefusedRecord
-  | StoppedRecord
-  | { readonly kind: "answered"; readonly answer: MaintenanceRunAnswer };
+  RefusedRecord | StoppedRecord | { readonly kind: "answered"; readonly answer: MaintenanceRunAnswer };
 
 /**
  * How a maintenance preview call ended: answered with the session's own preview, refused before or after the call, or
  * stopped.
  */
 export type MaintenancePreviewRecord =
-  | RefusedRecord
-  | StoppedRecord
-  | { readonly kind: "answered"; readonly answer: MaintenancePreview };
+  RefusedRecord | StoppedRecord | { readonly kind: "answered"; readonly answer: MaintenancePreview };
 
 /**
  * `fn`, the session's function for `facet`, called on `session` with `request` and `ctx`; a host defect when the session

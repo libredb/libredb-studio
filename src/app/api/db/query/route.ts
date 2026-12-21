@@ -41,8 +41,7 @@ const ROUTE = "api/db/query";
 const EXPLAIN_REQUEST_MESSAGE = 'explain must be { "mode": "estimate" } or { "mode": "analyze" }';
 
 type ExplainRequestResult =
-  | { valid: true; explain: { mode: PlanMode } | undefined }
-  | { valid: false; message: string };
+  { valid: true; explain: { mode: PlanMode } | undefined } | { valid: false; message: string };
 
 /**
  * Read a request's `explain` field: the ASK for a plan, not a statement (#574).

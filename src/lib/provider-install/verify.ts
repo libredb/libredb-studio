@@ -39,10 +39,7 @@ import trustedRoot from "./sigstore-trusted-root.json";
 
 /** The rule ids of the four checks, as the installer prints them. */
 export type VerifyRule =
-  | "install-integrity"
-  | "install-registry-signature"
-  | "install-provenance"
-  | "install-trusted-publisher";
+  "install-integrity" | "install-registry-signature" | "install-provenance" | "install-trusted-publisher";
 
 /** One package version, as the set names it. */
 export interface PackageVersion {

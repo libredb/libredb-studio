@@ -76,9 +76,7 @@ export interface TestConnectionSession {
 
 /** How a check call ended: answered with Studio's copy of the cautions, refused before or after the call, or stopped. */
 export type TestConnectionCheckRecord =
-  | RefusedRecord
-  | StoppedRecord
-  | { readonly kind: "answered"; readonly cautions: readonly CheckCaution[] };
+  RefusedRecord | StoppedRecord | { readonly kind: "answered"; readonly cautions: readonly CheckCaution[] };
 
 /**
  * One `testConnection.check` call on `session`: checked, the facet included, frozen, waited for until `ctx.signal`, its

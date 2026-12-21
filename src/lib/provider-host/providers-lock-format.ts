@@ -156,8 +156,7 @@ export interface LockGrant {
 
 /** Where an entry's package came from: put there by an operator, or fetched and verified with its integrity. */
 export type LockSource =
-  | { readonly source: typeof LOCAL_SOURCE }
-  | { readonly source: typeof REGISTRY_SOURCE; readonly integrity: string };
+  { readonly source: typeof LOCAL_SOURCE } | { readonly source: typeof REGISTRY_SOURCE; readonly integrity: string };
 
 /** One entry of the lock. */
 export type LockEntry = LockEntryMembers & LockSource;
@@ -177,8 +176,7 @@ interface LockEntryMembers {
 
 /** The lock's checked entries, or its refusal. */
 export type LockCheck =
-  | { readonly ok: true; readonly entries: readonly LockEntry[] }
-  | { readonly ok: false; readonly refusal: LockRefusal };
+  { readonly ok: true; readonly entries: readonly LockEntry[] } | { readonly ok: false; readonly refusal: LockRefusal };
 
 const TOP_KEYS: readonly string[] = ["lockVersion", "entries"];
 const ENTRY_KEYS: readonly string[] = ["name", "version", "engines", "entry", "digest", "source", "imports"];

@@ -101,9 +101,7 @@ export type TargetEntry = Pick<CachedSession, "opened" | "engine" | "lastUsed" |
  * threw, which has settled.
  */
 export type CallEnd =
-  | { readonly kind: "answered" | "refused" | "page" }
-  | Pick<StoppedRecord, "kind" | "settled">
-  | undefined;
+  { readonly kind: "answered" | "refused" | "page" } | Pick<StoppedRecord, "kind" | "settled"> | undefined;
 
 /** A session a caller facade runs its calls on, and what each call of it is given. */
 export interface SessionTarget<Session> {
@@ -917,12 +915,7 @@ function packageTarget<Session>(
  * its request's action.
  */
 export type ObjectRead =
-  | "tree read"
-  | "source read"
-  | "key scan"
-  | "object edit plan"
-  | "object edit current read"
-  | "object edit apply";
+  "tree read" | "source read" | "key scan" | "object edit plan" | "object edit current read" | "object edit apply";
 
 /**
  * What `recordingRaised` records a raised value by: the read of the session's member that raised it, or the open of a

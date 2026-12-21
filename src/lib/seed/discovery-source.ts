@@ -104,9 +104,7 @@ export interface DiscoverySource<C, D, T> {
 }
 
 type FileOutcome<E> =
-  | { kind: "missing"; since: number }
-  | { kind: "error"; error: DiscoveryError }
-  | { kind: "parsed"; data: E };
+  { kind: "missing"; since: number } | { kind: "error"; error: DiscoveryError } | { kind: "parsed"; data: E };
 
 interface Snapshot<E, C, S> {
   readAt: number;

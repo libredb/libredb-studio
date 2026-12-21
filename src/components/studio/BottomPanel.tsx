@@ -86,16 +86,7 @@ export const RESULT_FORMATS: readonly ResultFormatEntry[] = [
 const SQL_TABLE_FORMATS: ReadonlySet<ResultExportFormat> = new Set<ResultExportFormat>(["sql-insert", "sql-ddl"]);
 
 export type BottomPanelMode =
-  | "results"
-  | "graph"
-  | "explain"
-  | "history"
-  | "saved"
-  | "charts"
-  | "pivot"
-  | "docs"
-  | "schemadiff"
-  | "dashboard";
+  "results" | "graph" | "explain" | "history" | "saved" | "charts" | "pivot" | "docs" | "schemadiff" | "dashboard";
 
 /*
   The panel's heavy views, split out of the first load.

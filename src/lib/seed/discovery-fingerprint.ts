@@ -144,9 +144,7 @@ export function detectEngine(service: DiscoveredService): Detection {
  * image.
  */
 export type MappingResult =
-  | { ok: true; connection: SeedFileConnection }
-  | { ok: false; reason: string }
-  | { ok: false; notMatched: true };
+  { ok: true; connection: SeedFileConnection } | { ok: false; reason: string } | { ok: false; notMatched: true };
 
 /** The refusal of a service whose engine no admitted provider package serves. */
 function unserved(engine: string): MappingResult {

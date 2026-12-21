@@ -176,8 +176,7 @@ export type RunGateDecision =
 
 /** What a run route does: `RunGateDecision`, or the 200 result of a request sent with `ASK_AS_RESULT`. */
 export type HttpRunGateDecision =
-  | RunGateDecision
-  | { readonly kind: "answer"; readonly status: 200; readonly body: RunConfirmationResultBody };
+  RunGateDecision | { readonly kind: "answer"; readonly status: 200; readonly body: RunConfirmationResultBody };
 
 type ConfirmationField =
   | { readonly kind: "absent" }

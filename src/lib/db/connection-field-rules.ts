@@ -32,8 +32,7 @@ import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
  * fields, or a record of the fields the form holds, the fields its engine declares for itself among them.
  */
 export type DialogFieldValues =
-  | Readonly<Partial<Record<ConnectionField, unknown>>>
-  | Readonly<Partial<Record<DialogField, unknown>>>;
+  Readonly<Partial<Record<ConnectionField, unknown>>> | Readonly<Partial<Record<DialogField, unknown>>>;
 
 /**
  * The value `values` holds in `field`. A declared name is read the same way, since the SDK's validator holds it to a

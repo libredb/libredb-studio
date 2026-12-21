@@ -323,8 +323,7 @@ export interface GrantedRead {
 
 /** What a granted panel read answers: the panel's member by reference, or that the session does not offer the panel. */
 export type GrantedPanel<P extends MonitoringPanelRequest["panel"]> =
-  | { readonly kind: "answered"; readonly member: PanelMember<P> }
-  | { readonly kind: "not-offered" };
+  { readonly kind: "answered"; readonly member: PanelMember<P> } | { readonly kind: "not-offered" };
 
 /**
  * The caller signal of one call the agent's drive makes, a granted read or a statement (`runReadOnlyExecute`): a signal

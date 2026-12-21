@@ -36,9 +36,7 @@ const SIGN_IN_MODE_HOLD_PROBLEM = `NEXT_PUBLIC_AUTH_PROVIDER is not local or oid
 const URL_FIX = "set it to the address clients use, such as https://studio.example.com/api/mcp";
 
 export type McpSwitchReading =
-  | { readonly state: "on" }
-  | { readonly state: "off" }
-  | { readonly state: "invalid"; readonly raw: string };
+  { readonly state: "on" } | { readonly state: "off" } | { readonly state: "invalid"; readonly raw: string };
 
 export type McpSetting<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problem: string };
 
