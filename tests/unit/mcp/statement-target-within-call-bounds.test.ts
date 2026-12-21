@@ -36,7 +36,7 @@ const child = boundedChild({
     return answered.kind;
   },
   heapLimitMiB: 256,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
 });
 
 beforeAll(async () => {
@@ -50,5 +50,5 @@ afterAll(() => {
 describe("an MCP read-only statement session open's wait in a bounded child", () => {
   test("an MCP open whose session never settles ends at the call's deadline", async () => {
     expect(await child.run<string>("never-opens")).toBe("timeout");
-  });
+  }, 20_000);
 });

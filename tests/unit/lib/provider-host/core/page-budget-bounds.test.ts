@@ -103,7 +103,7 @@ const child = boundedChild({
     };
   },
   heapLimitMiB: 128,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
 });
 
 beforeAll(async () => {
@@ -123,5 +123,5 @@ describe("a large page in a bounded child", () => {
       held: 1,
       waiting: 0,
     });
-  });
+  }, 20_000);
 });

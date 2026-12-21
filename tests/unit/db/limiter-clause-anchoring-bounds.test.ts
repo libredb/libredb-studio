@@ -72,7 +72,7 @@ function childPlanting(label: string, source: string): BoundedChild {
       };
     },
     heapLimitMiB: 256,
-    timeoutMs: 10_000,
+    caseBudgetMs: 5_000,
     stubs: [{ specifier: "planted:grammar-facts", source: plantedFacts(source) }],
   });
 }

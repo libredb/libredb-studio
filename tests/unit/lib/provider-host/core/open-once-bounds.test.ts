@@ -64,7 +64,7 @@ const child = boundedChild({
     }
   },
   heapLimitMiB: 128,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
 });
 
 beforeAll(async () => {
@@ -78,11 +78,11 @@ afterAll(() => {
 describe("a caller's wait in a bounded child", () => {
   test("a caller's signal frees it from an open that never settles", async () => {
     expect(await child.run<unknown>("never-settles")).toEqual({ answered: "TimeoutError" });
-  });
+  }, 20_000);
 });
 
 describe("an open's own deadline in a bounded child", () => {
   test("an open that never settles is ended by its own deadline", async () => {
     expect(await child.run<unknown>("deadline-ends-open")).toEqual({ answered: "OpenExpired" });
-  });
+  }, 20_000);
 });

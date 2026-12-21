@@ -101,7 +101,7 @@ const child = boundedChild({
     }
   },
   heapLimitMiB: 256,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
 });
 
 beforeAll(async () => {
@@ -115,9 +115,9 @@ afterAll(() => {
 describe("Test connection's deadline in a bounded child", () => {
   test("an open that never settles is cut at the test's deadline", async () => {
     expect(await child.run<string>("never-connects")).toBe("ConnectionError");
-  });
+  }, 20_000);
 
   test("a health read that never settles is cut at the test's deadline", async () => {
     expect(await child.run<string>("never-answers-health")).toBe("ConnectionError");
-  });
+  }, 20_000);
 });

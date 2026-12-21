@@ -66,7 +66,7 @@ function childPlanting(label: string, source: string): BoundedChild {
         columnTypes: { x: "Float64" },
       }).content,
     heapLimitMiB: 256,
-    timeoutMs: 10_000,
+    caseBudgetMs: 5_000,
     stubs: [{ specifier: PLANTED, source: plantedEngineModule(source) }],
   });
 }
