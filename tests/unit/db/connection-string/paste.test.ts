@@ -5,9 +5,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 import { withUrlForm } from "../../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 import { shippedEngineIds } from "../../../helpers/shipped-engines";
@@ -15,9 +16,10 @@ import { shippedEngineIds } from "../../../helpers/shipped-engines";
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const PARSER = "src/lib/connection-string-parser.ts";
 
-function sourceOf(path: string, text: string): ts.SourceFile {
+async function sourceOf(path: string, text: string): Promise<ts.SourceFile> {
   const kind = path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
+  const [file] = await parseSources([{ path, text, kind }]);
+  return file;
 }
 
 describe("the Paste URL box's formats", () => {
@@ -66,25 +68,25 @@ describe("the Paste URL box's declared formats", () => {
  * The type ids and schemes a source text spells as a string literal, import and export specifiers aside, and each type
  * id it spells as a name, such as a registry row read as `CONNECTION_STRING.libredb`.
  */
-function engineLiterals(path: string, text: string): string[] {
+async function engineLiterals(path: string, text: string): Promise<string[]> {
   // Every shipped engine's id, a provider package's included: the registry's rows held them all until LibreDB, the last
   // bundled engine, moved into its provider package (#3182), and the registry holds none since.
   const ids = new Set<string>(shippedEngineIds());
-  const file = sourceOf(path, text);
+  const file = await sourceOf(path, text);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     const specifier =
       (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)) &&
       node.parent.moduleSpecifier === node;
-    if (!specifier && (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node))) {
+    if (!specifier && (ts.isStringLiteralLikeNode(node) || ts.isTemplateLiteralToken(node))) {
       const value = node.text;
       if (ids.has(value) || /[a-z][a-z0-9+.-]*:\/\//i.test(value)) found.push(value);
     } else if (ts.isIdentifier(node) && ids.has(node.text)) {
       found.push(node.text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  ts.forEachChild(file, visit);
+  file.forEachChild(visit);
   return found;
 }
 
@@ -108,7 +110,7 @@ const PARSER_REEXPORTS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Each import or re-export in a source text outside the closed lists above, and each `import()` or `require()`. */
-function moduleFaults(path: string, text: string): string[] {
+async function moduleFaults(path: string, text: string): Promise<string[]> {
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
@@ -130,22 +132,22 @@ function moduleFaults(path: string, text: string): string[] {
     ) {
       found.push(`${node.expression.getText()}()`);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  visit(sourceOf(path, text));
+  visit(await sourceOf(path, text));
   return found;
 }
 
 describe("the parser names no engine", () => {
-  test(`${PARSER} spells no type id and no scheme as a literal, and no type id as a name`, () => {
-    expect(engineLiterals(PARSER, readFileSync(join(ROOT, PARSER), "utf8"))).toEqual([]);
+  test(`${PARSER} spells no type id and no scheme as a literal, and no type id as a name`, async () => {
+    expect(await engineLiterals(PARSER, readFileSync(join(ROOT, PARSER), "utf8"))).toEqual([]);
   });
 
-  test(`${PARSER} imports only the registry and its types, and re-exports only the listed names`, () => {
-    expect(moduleFaults(PARSER, readFileSync(join(ROOT, PARSER), "utf8"))).toEqual([]);
+  test(`${PARSER} imports only the registry and its types, and re-exports only the listed names`, async () => {
+    expect(await moduleFaults(PARSER, readFileSync(join(ROOT, PARSER), "utf8"))).toEqual([]);
   });
 
-  test("the module scan finds an engine import, an unlisted re-export, a dynamic import and a require", () => {
+  test("the module scan finds an engine import, an unlisted re-export, a dynamic import and a require", async () => {
     const plantedText = [
       'import { isAcmePaste } from "@/lib/db/providers/sql/acme/paste";',
       "",
@@ -154,7 +156,7 @@ describe("the parser names no engine", () => {
       'const m = await import("@/lib/db/providers/sql/snowflake/paste");',
       'const r = require("@/lib/db/providers/sql/snowflake/paste");',
     ].join("\n");
-    expect(moduleFaults("planted.ts", plantedText)).toEqual([
+    expect(await moduleFaults("planted.ts", plantedText)).toEqual([
       "import @/lib/db/providers/sql/acme/paste",
       "export parseAcmeURL from @/lib/db/providers/sql/acme/paste",
       "export * from @/lib/db/connection-string",
@@ -163,7 +165,7 @@ describe("the parser names no engine", () => {
     ]);
   });
 
-  test("the scan finds a type id, a scheme, a template scheme and a registry row read by name, and skips module specifiers", () => {
+  test("the scan finds a type id, a scheme, a template scheme and a registry row read by name, and skips module specifiers", async () => {
     const planted = [
       'import { x } from "@/lib/db/providers/sql/postgres-connection-string";',
       'const a = "libredb";',
@@ -173,6 +175,12 @@ describe("the parser names no engine", () => {
       "if (CONNECTION_STRING.libredb.paste.claims(text)) return null;",
       "const { libredb } = CONNECTION_STRING;",
     ].join("\n");
-    expect(engineLiterals("planted.ts", planted)).toEqual(["libredb", "rediss://", "jdbc:sc://", "libredb", "libredb"]);
+    expect(await engineLiterals("planted.ts", planted)).toEqual([
+      "libredb",
+      "rediss://",
+      "jdbc:sc://",
+      "libredb",
+      "libredb",
+    ]);
   });
 });

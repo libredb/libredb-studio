@@ -89,9 +89,9 @@ function plantedRoot(label: string, name: string, files: Record<string, string>)
 }
 
 describe("the child admission's module", () => {
-  test("the built module imports only node: built-ins, bundles only its allowlist's packages and holds the child admission", () => {
+  test("the built module imports only node: built-ins, bundles only its allowlist's packages and holds the child admission", async () => {
     const text = fs.readFileSync(built.outfile, "utf8");
-    const { specifiers, computed } = moduleSpecifiers(text, ADMIT_MODULE_FILE);
+    const { specifiers, computed } = await moduleSpecifiers(text, ADMIT_MODULE_FILE);
     // The loader imports a package's entry by its file URL, a computed specifier, the one lib:load names.
     expect(computed).toHaveLength(1);
     expect(computedImportFailures(ADMIT_MODULE_FILE, computed)).toEqual([]);

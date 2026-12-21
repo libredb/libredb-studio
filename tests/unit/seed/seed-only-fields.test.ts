@@ -2,12 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { SeedConfigSchema } from "@/lib/seed/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { parseSources } from "../../../scripts/typescript-syntax.mjs";
 import { seedBase } from "../db/connection-string/fixtures";
 import { admittedFor, admittedManifest, packageRow, withOperatorOnlyFields } from "../../helpers/package-catalog";
 import { servingCommittedPackagesBeside } from "../../helpers/committed-package-catalog";
@@ -120,23 +121,23 @@ describe("no engine named in a comparison", () => {
     ts.SyntaxKind.ExclamationEqualsToken,
   ]);
 
-  const ownerLiterals = (file: string): string[] => {
+  const ownerLiterals = async (file: string): Promise<string[]> => {
     const path = join(import.meta.dir, "../../../src/lib/seed", file);
-    const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+    const [source] = await parseSources([{ path, text: readFileSync(path, "utf8") }]);
     const found: string[] = [];
-    const isOwner = (n: ts.Node) => ts.isStringLiteralLike(n) && OWNERS.has(n.text);
+    const isOwner = (n: ts.Node) => ts.isStringLiteralLikeNode(n) && OWNERS.has(n.text);
     const visit = (node: ts.Node): void => {
       if (ts.isBinaryExpression(node) && COMPARISONS.has(node.operatorToken.kind)) {
         for (const side of [node.left, node.right]) if (isOwner(side)) found.push(side.getText(source));
       }
       if (ts.isCaseClause(node) && isOwner(node.expression)) found.push(node.expression.getText(source));
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
     return found;
   };
 
-  test.each(["types.ts", "connection-filter.ts"])("%s", (file) => {
-    expect(ownerLiterals(file)).toEqual([]);
+  test.each(["types.ts", "connection-filter.ts"])("%s", async (file) => {
+    expect(await ownerLiterals(file)).toEqual([]);
   });
 });

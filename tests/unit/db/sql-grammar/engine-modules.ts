@@ -5,7 +5,8 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 export const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 export const REGISTRY_DIR = join(ROOT, "src", "lib", "db", "sql-grammar");
@@ -27,14 +28,25 @@ export interface EngineModule {
 }
 
 /** Every import of a file, including re-exports and calls, so none can reach past the seam unread. */
-export function importsOf(path: string): ModuleImport[] {
-  const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+export async function importsOf(path: string): Promise<ModuleImport[]> {
+  const [found] = await importsOfFiles([path]);
+  return found;
+}
+
+/** The imports of each of `paths`, as `importsOf` reads them, in their order, from one parse. */
+export async function importsOfFiles(paths: readonly string[]): Promise<ModuleImport[][]> {
+  const sources = await parseSources(paths.map((path) => ({ path, text: readFileSync(path, "utf8") })));
+  return sources.map(importsIn);
+}
+
+/** Every import of one parsed file. */
+function importsIn(source: ts.SourceFile): ModuleImport[] {
   const found: ModuleImport[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const clause = node.importClause;
       const names: string[] = [];
-      let typeOnly = clause?.isTypeOnly ?? false;
+      let typeOnly = clause?.phaseModifier === ts.SyntaxKind.TypeKeyword;
       if (clause?.name) names.push(clause.name.text);
       const bindings = clause?.namedBindings;
       if (bindings && ts.isNamedImports(bindings)) {
@@ -63,10 +75,10 @@ export function importsOf(path: string): ModuleImport[] {
         (ts.isIdentifier(node.expression) && node.expression.text === "require"))
     ) {
       const [argument] = node.arguments;
-      const specifier = argument && ts.isStringLiteralLike(argument) ? argument.text : "<computed>";
+      const specifier = argument && ts.isStringLiteralLikeNode(argument) ? argument.text : "<computed>";
       found.push({ specifier, typeOnly: false, names: ["*"] });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
@@ -93,9 +105,9 @@ const FUNCTION_SUFFIXES = ["_REDACTION_READER", "_FORMAT_SEGMENT", "_READ_QUOTED
  * Every function module the registry imports from a provider directory, one per engine, with the bindings it imports
  * from it: the modules that hold an engine's grammar functions.
  */
-export function engineModules(): EngineModule[] {
+export async function engineModules(): Promise<EngineModule[]> {
   const modules: EngineModule[] = [];
-  for (const entry of importsOf(REGISTRY_INDEX)) {
+  for (const entry of await importsOf(REGISTRY_INDEX)) {
     if (!entry.specifier.startsWith("@/lib/db/providers/")) continue;
     const path = resolveSpecifier(entry.specifier, REGISTRY_INDEX) as string;
     const prefixes = new Set(

@@ -1,10 +1,11 @@
 /**
- * The value inputs of a module, read from its text by the TypeScript parser: every name it imports or re-exports, by
+ * The value inputs of a module, read from its syntax tree by TypeScript 7's API: every name it imports or re-exports, by
  * the specifier it names and the repository module that specifier resolves to. tests/unit/db/claim-grants.test.ts
  * reads the grant reader's inputs with it.
  */
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
 
 export interface Input {
   /** `<name> from <specifier>`, or the call that loads a module at run time. */
@@ -58,8 +59,8 @@ function locallyExported(source: ts.SourceFile): ReadonlySet<string> {
  * over. An input is exported when it is an `export ... from` or its import's local binding is exported again. The text
  * is parsed in the script kind of `file`'s extension, so a `.tsx` module parses as TSX.
  */
-export function valueInputs(file: string, text: string): readonly Input[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+export async function valueInputs(file: string, text: string): Promise<readonly Input[]> {
+  const [source] = (await parseSources([{ path: file, text }])) as [ts.SourceFile];
   const exportedLocals = locallyExported(source);
   const inputs: Input[] = [];
   const add = (name: string, specifier: string, exported: boolean) =>
@@ -70,7 +71,7 @@ export function valueInputs(file: string, text: string): readonly Input[] {
       const clause = statement.importClause;
       const reexported = (local: ts.Identifier) => exportedLocals.has(local.text);
       if (clause === undefined) add("(side effect)", specifier, false);
-      else if (!clause.isTypeOnly) {
+      else if (clause.phaseModifier !== ts.SyntaxKind.TypeKeyword) {
         if (clause.name !== undefined) add("default", specifier, reexported(clause.name));
         const bindings = clause.namedBindings;
         if (bindings !== undefined && ts.isNamespaceImport(bindings)) add("*", specifier, reexported(bindings.name));
@@ -105,10 +106,10 @@ export function valueInputs(file: string, text: string): readonly Input[] {
         (ts.isIdentifier(node.expression) && node.expression.text === "require"))
     ) {
       const argument = node.arguments[0];
-      const specifier = argument !== undefined && ts.isStringLiteralLike(argument) ? argument.text : "";
+      const specifier = argument !== undefined && ts.isStringLiteralLikeNode(argument) ? argument.text : "";
       inputs.push({ input: node.getText(source), module: resolved(file, specifier), exported: false });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return inputs;

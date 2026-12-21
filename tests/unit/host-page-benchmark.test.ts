@@ -10,8 +10,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import * as ts from "typescript/ast";
 import {
   assertWholePage,
   type CaseReport,
@@ -24,6 +24,7 @@ import {
   type Shape,
 } from "../../scripts/host-page-benchmark/case";
 import { THRESHOLDS, verdicts } from "../../scripts/host-page-benchmark";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
 import { moduleSpecifiers } from "./lib/db/provider-imports/scan";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -36,8 +37,8 @@ const CASE_FILE = path.join(import.meta.dir, "..", "..", "scripts", "host-page-b
 const OWN_PUMP = new Set(["pumpPage", "rowsSource", "encodedRowBytes"]);
 
 /** Every name the module declares as a function, a variable or a method, at any depth. */
-function declaredNames(text: string): string[] {
-  const source = ts.createSourceFile(CASE_FILE, text, ts.ScriptTarget.Latest, true);
+async function declaredNames(text: string): Promise<string[]> {
+  const [source] = await parseSources([{ path: CASE_FILE, text }]);
   const names: string[] = [];
   const visit = (node: ts.Node): void => {
     if (
@@ -47,21 +48,24 @@ function declaredNames(text: string): string[] {
     ) {
       names.push(node.name.text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  visit(source);
+  visit(source as ts.SourceFile);
   return names;
 }
 
 describe("the host page benchmark", () => {
-  test("the benchmark runs the production facade, session target and core, with no pump of its own", () => {
+  test("the benchmark runs the production facade, session target and core, with no pump of its own", async () => {
     const text = readFileSync(CASE_FILE, "utf8");
 
-    expect(moduleSpecifiers(text)).toEqual(
+    expect((await moduleSpecifiers([{ path: CASE_FILE, text }]))[0]).toEqual(
       expect.arrayContaining(["@/lib/api/editor-query", "@/lib/api/session-target", "@/lib/provider-host/instance"]),
     );
-    expect(declaredNames(text).filter((name) => OWN_PUMP.has(name))).toEqual([]);
-    expect(declaredNames("function pumpPage() {}\nconst rowsSource = () => 1;")).toEqual(["pumpPage", "rowsSource"]);
+    expect((await declaredNames(text)).filter((name) => OWN_PUMP.has(name))).toEqual([]);
+    expect(await declaredNames("function pumpPage() {}\nconst rowsSource = () => 1;")).toEqual([
+      "pumpPage",
+      "rowsSource",
+    ]);
   });
 
   test("the host answers every generated row of a page past the default limit, with no next page", async () => {

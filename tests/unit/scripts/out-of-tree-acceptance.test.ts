@@ -874,9 +874,10 @@ describe("the out-of-tree fixture", () => {
     expect(filesNaming(files, [...ids, fixture.language.name], readText)).toEqual([]);
   });
 
-  test("its entry imports only the SDK's calls, errors and values subpaths and its own manifest", () => {
+  test("its entry imports only the SDK's calls, errors and values subpaths and its own manifest", async () => {
     const entry = readText(path.join(FIXTURE, fixture.acceptance.entrySource));
-    expect(moduleSpecifiers(entry).sort()).toEqual([
+    const [specifiers] = await moduleSpecifiers([{ path: fixture.acceptance.entrySource, text: entry }]);
+    expect((specifiers as string[]).sort()).toEqual([
       "../libredb-provider.json",
       "@libredb/provider-sdk/calls",
       "@libredb/provider-sdk/errors",
@@ -884,7 +885,7 @@ describe("the out-of-tree fixture", () => {
     ]);
   });
 
-  test("nothing in the repository imports a file of the fixture", () => {
+  test("nothing in the repository imports a file of the fixture", async () => {
     const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
     expect(listed.exitCode).toBe(0);
     const code = new TextDecoder()
@@ -892,13 +893,13 @@ describe("the out-of-tree fixture", () => {
       .split("\0")
       .filter((file) => /\.(c|m)?(t|j)sx?$/.test(file) && !file.startsWith("tests/fixtures/out-of-tree-provider/"));
     expect(code.length).toBeGreaterThan(1000);
-    const importing = code.filter((file) => {
-      const text = readText(path.join(ROOT, file));
-      return (
-        text.includes("out-of-tree-provider") &&
-        moduleSpecifiers(text).some((specifier) => specifier.includes("out-of-tree-provider"))
-      );
-    });
+    const naming = code
+      .map((file) => ({ path: file, text: readText(path.join(ROOT, file)) }))
+      .filter((file) => file.text.includes("out-of-tree-provider"));
+    const specifiers = await moduleSpecifiers(naming);
+    const importing = naming
+      .filter((_, at) => (specifiers[at] as string[]).some((specifier) => specifier.includes("out-of-tree-provider")))
+      .map((file) => file.path);
     expect(importing).toEqual([]);
   });
 
@@ -2410,10 +2411,11 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
   // built with path.join and taken by real path, so macOS's /var to /private/var link changes nothing.
   test.skipIf(process.platform === "win32")(
     "step 3 builds the fixture through the pack step",
-    () => {
+    async () => {
       // Studio holds no bundler configuration of its fixture: the acceptance imports no esbuild and names no option.
       const source = readText(SCRIPT);
-      expect(moduleSpecifiers(source).filter((specifier) => specifier.startsWith("esbuild"))).toEqual([]);
+      const [specifiers] = await moduleSpecifiers([{ path: SCRIPT, text: source }]);
+      expect((specifiers as string[]).filter((specifier) => specifier.startsWith("esbuild"))).toEqual([]);
       for (const option of ["--bundle", "--format=", "--platform=", "--target="]) {
         expect([option, source.includes(option)]).toEqual([option, false]);
       }
@@ -2672,7 +2674,7 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
     }
   });
 
-  test("the no-argument mode places the build's .next/static in the standalone it built, as the payload script does, so the build output step reads the client chunks there", () => {
+  test("the no-argument mode places the build's .next/static in the standalone it built, as the payload script does, so the build output step reads the client chunks there", async () => {
     // A build as `bun run build` leaves it: Next.js writes the client tree beside the standalone output, not in it.
     const build = realpathSync(mkdtempSync(path.join(tmpdir(), "acceptance-static-")));
     try {
@@ -2686,10 +2688,17 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
       const standalone = path.join(build, "standalone");
       write("standalone/.next/server/chunks/core.js", "export const core = 1;\n");
       write("standalone/node_modules/clean-dep/index.js", "module.exports = {};\n");
-      const checked = () =>
-        checkBuildOutput({ repositoryRoot: ROOT, standalone, packageDirectories: [], exceptions: [], host: hostOf() })
-          .problems;
-      expect(checked()).toEqual([`check-build-output: ${standalone} holds no .next/static directory`]);
+      const checked = async () =>
+        (
+          await checkBuildOutput({
+            repositoryRoot: ROOT,
+            standalone,
+            packageDirectories: [],
+            exceptions: [],
+            host: hostOf(),
+          })
+        ).problems;
+      expect(await checked()).toEqual([`check-build-output: ${standalone} holds no .next/static directory`]);
 
       // A client tree an earlier run left in the standalone is replaced, not merged into.
       write("standalone/.next/static/stale.js", "self.stale = 1;\n");
@@ -2700,7 +2709,7 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
         ".next/static/chunks/app.js",
         ".next/static/media/font.woff2",
       ]);
-      expect(checked()).toEqual([]);
+      expect(await checked()).toEqual([]);
 
       // A build that wrote no client tree is refused by name.
       rmSync(path.join(build, "static"), { recursive: true });

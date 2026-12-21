@@ -19,12 +19,13 @@ const EXEMPTIONS: Readonly<Record<string, string>> = {};
 
 const key = (finding: { file: string; declaration: string }): string => `${finding.file}: ${finding.declaration}`;
 
-function railFindings() {
-  return railProseFiles(ROOT).flatMap((file) => dashFindings(file, readFileSync(resolve(ROOT, file), "utf8")));
+async function railFindings() {
+  const files = await railProseFiles(ROOT);
+  return dashFindings(files.map((file) => ({ path: file, text: readFileSync(resolve(ROOT, file), "utf8") })));
 }
 
 describe("no dash in the agent rail's prose", () => {
-  test("the scanner finds a dash in a string, in each part of a template and in JSX text, and none in a comment", () => {
+  test("the scanner finds a dash in a string, in each part of a template and in JSX text, and none in a comment", async () => {
     const source = [
       "// a comment \u2014 never prose",
       "/* a block comment \u2013 never prose */",
@@ -38,7 +39,9 @@ describe("no dash in the agent rail's prose", () => {
       "  return <p>JSX text \u2014 read too {clean}</p>;",
       "}",
     ].join("\n");
-    const found = dashFindings("planted.tsx", source).map((finding) => `${finding.declaration}: ${finding.text}`);
+    const found = (await dashFindings([{ path: "planted.tsx", text: source }])).map(
+      (finding) => `${finding.declaration}: ${finding.text}`,
+    );
     expect(found).toEqual([
       "plain: a string \u2014 with a dash",
       "bare: a template \u2013 with no substitution",
@@ -49,8 +52,8 @@ describe("no dash in the agent rail's prose", () => {
     ]);
   });
 
-  test("the rail's files are the rail's directory and the library modules it reaches by value", () => {
-    const files = railProseFiles(ROOT);
+  test("the rail's files are the rail's directory and the library modules it reaches by value", async () => {
+    const files = await railProseFiles(ROOT);
     expect(files).toContain("src/components/agent/AgentRail.tsx");
     expect(files).toContain("src/lib/agent/posture.ts");
     expect(files.every((file) => file.startsWith("src/components/agent/") || file.startsWith("src/lib/agent/"))).toBe(
@@ -58,15 +61,15 @@ describe("no dash in the agent rail's prose", () => {
     );
   });
 
-  test("no string or JSX text of the agent rail's modules holds an em or en dash", () => {
-    const found = railFindings()
+  test("no string or JSX text of the agent rail's modules holds an em or en dash", async () => {
+    const found = (await railFindings())
       .filter((finding) => !Object.hasOwn(EXEMPTIONS, key(finding)))
       .map((finding) => `${key(finding)}: ${finding.text}`);
     expect(found, "write the sentence with a comma, a colon or a full stop").toEqual([]);
   });
 
-  test("every exemption still holds a dash", () => {
-    const held = new Set(railFindings().map(key));
+  test("every exemption still holds a dash", async () => {
+    const held = new Set((await railFindings()).map(key));
     const stale = Object.keys(EXEMPTIONS).filter((exempt) => !held.has(exempt));
     expect(stale, "the dash is gone: delete the exemption").toEqual([]);
   });

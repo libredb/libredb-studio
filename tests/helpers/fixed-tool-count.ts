@@ -13,7 +13,7 @@
  * title, an expected value and a pattern all count. Only
  * English count words are read: a translated README that states a count would pass, and no README states one.
  */
-import { codeExtension, codeText, type TextLine } from "./comment-text";
+import { type CodeText, codeExtension, codeTexts, type TextLine } from "./comment-text";
 import { matchesAny, namedLabels } from "./repo-text-scope";
 
 export interface CountFinding {
@@ -93,7 +93,23 @@ const TOOL_LIST_SIZE = 3;
  * The fixed counts and literal lists in one file. `labels` are the engine display labels, which tell a "Runs on"
  * engine list from prose that happens to start the same way.
  */
-export function countFindings(path: string, source: string, labels: readonly string[]): CountFinding[] {
+export function countFindings(path: string, source: string, labels: readonly string[]): Promise<CountFinding[]> {
+  return countFindingsIn([{ path, text: source }], labels);
+}
+
+/** The fixed counts and literal lists in each of `files`, in their order, the code files parsed through one parser. */
+export async function countFindingsIn(
+  files: readonly { readonly path: string; readonly text: string }[],
+  labels: readonly string[],
+): Promise<CountFinding[]> {
+  const code = files.filter(({ path }) => codeExtension(path) !== null);
+  const texts = await codeTexts(code);
+  const textOf = new Map(code.map((file, at) => [file, texts[at] as CodeText]));
+  return files.flatMap((file) => findingsIn(file.path, file.text, labels, textOf.get(file) ?? null));
+}
+
+/** The fixed counts and literal lists in one file, given its comment and string text when it is a code file. */
+function findingsIn(path: string, source: string, labels: readonly string[], code: CodeText | null): CountFinding[] {
   const lines = source.split("\n");
   const everyLine = isMcpOwned(path);
   const onMcpLine = (line: number): boolean => everyLine || MCP_LINE_MARKER.test(lines[line]);
@@ -102,11 +118,9 @@ export function countFindings(path: string, source: string, labels: readonly str
     found.push({ path, line: line + 1, text: text.trim() });
   };
 
-  const extension = codeExtension(path);
   const whole = lines.map((text, line) => ({ line, text }));
   let read: readonly TextLine[] = whole;
-  if (extension !== null) {
-    const code = codeText(source, path);
+  if (code !== null) {
     if (!isTestFile(path)) read = readsMcpStrings(path) ? [...code.comments, ...code.strings] : code.comments;
     else {
       for (const array of code.arrays) {

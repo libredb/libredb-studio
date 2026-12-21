@@ -35,34 +35,34 @@ function plantedRoot(files: Record<string, string>): string {
 }
 
 describe("tests import no built artifact", () => {
-  test("fails a root test that imports the root's dist/", () => {
+  test("fails a root test that imports the root's dist/", async () => {
     const root = plantedRoot({ "tests/unit/a.test.ts": 'import { x } from "../../dist/index.mjs";\n' });
 
-    expect(builtArtifactImports(root)).toEqual([
+    expect(await builtArtifactImports(root)).toEqual([
       expect.stringMatching(/^tests\/unit\/a\.test\.ts imports "\.\.\/\.\.\/dist\/index\.mjs"/),
     ]);
   });
 
-  test("fails the root package by name", () => {
+  test("fails the root package by name", async () => {
     const root = plantedRoot({
       "tests/unit/a.test.ts": 'import "@libredb/studio";\nimport "@libredb/studio/types";\n',
     });
 
-    expect(builtArtifactImports(root)).toEqual([
+    expect(await builtArtifactImports(root)).toEqual([
       expect.stringContaining('tests/unit/a.test.ts imports "@libredb/studio"'),
       expect.stringContaining('tests/unit/a.test.ts imports "@libredb/studio/types"'),
     ]);
   });
 
-  test("passes a third-party dist/ subpath and dist text inside a template literal", () => {
+  test("passes a third-party dist/ subpath and dist text inside a template literal", async () => {
     const root = plantedRoot({
       "tests/unit/a.test.ts": 'import "@xyflow/react/dist/style.css";\nconst text = `import "../../dist/index.mjs"`;\n',
     });
 
-    expect(builtArtifactImports(root)).toEqual([]);
+    expect(await builtArtifactImports(root)).toEqual([]);
   });
 
-  test("the repository keeps the rule", () => {
-    expect(builtArtifactImports(REPOSITORY_ROOT)).toEqual([]);
+  test("the repository keeps the rule", async () => {
+    expect(await builtArtifactImports(REPOSITORY_ROOT)).toEqual([]);
   });
 });

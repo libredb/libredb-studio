@@ -10,8 +10,8 @@ import { describe, expect, test } from "bun:test";
 import { countFindings, inCountScope, isMcpOwned } from "../helpers/fixed-tool-count";
 
 const LABELS = ["PostgreSQL", "SQLite", "DuckDB", "Neo4j"];
-const hits = (path: string, source: string): string[] =>
-  countFindings(path, source, LABELS).map((finding) => finding.text);
+const hits = async (path: string, source: string): Promise<string[]> =>
+  (await countFindings(path, source, LABELS)).map((finding) => finding.text);
 
 describe("scope", () => {
   test("reads READMEs, every doc, the plugins' Markdown, source, tests, end-to-end specs and the env example, never fixtures", () => {
@@ -79,8 +79,8 @@ describe("countFindings", () => {
       "tests/integration/mcp/x.test.ts",
       'expect(tools).toEqual([["a", "run_read_query"], ["b", "run_redis_read"], ["c", "inspect_schema"]]);',
     ],
-  ])("finds a fixed count or list in %s: %s", (path, source) => {
-    expect(hits(path, source)).not.toEqual([]);
+  ])("finds a fixed count or list in %s: %s", async (path, source) => {
+    expect(await hits(path, source)).not.toEqual([]);
   });
 
   test.each([
@@ -103,12 +103,12 @@ describe("countFindings", () => {
       'it.each([["run_read_query", null], ["inspect_schema", []], ["list_connections", null]])("%s", () => {});',
     ],
     ["src/lib/agent/x.ts", 'const lead = "the two tools its verdict accepts";'],
-  ])("leaves a look-alike alone in %s: %s", (path, source) => {
-    expect(hits(path, source)).toEqual([]);
+  ])("leaves a look-alike alone in %s: %s", async (path, source) => {
+    expect(await hits(path, source)).toEqual([]);
   });
 
-  test("names the one-based line of each finding", () => {
-    expect(countFindings("docs/MCP.md", "intro\n- Fifteen tools", LABELS)).toEqual([
+  test("names the one-based line of each finding", async () => {
+    expect(await countFindings("docs/MCP.md", "intro\n- Fifteen tools", LABELS)).toEqual([
       { path: "docs/MCP.md", line: 2, text: "- Fifteen tools" },
     ]);
   });

@@ -58,7 +58,7 @@ function runNode(source: string): { status: number | null; out: string[]; err: s
 describe("the lock command's module", () => {
   test("the built lock module imports only node: built-ins, bundles acorn alone and names no engine id, and a planted module naming one is named", async () => {
     const text = fs.readFileSync(built.outfile, "utf8");
-    const { specifiers, computed } = moduleSpecifiers(text, "providers-lock.mjs");
+    const { specifiers, computed } = await moduleSpecifiers(text, "providers-lock.mjs");
     expect(computed).toEqual([]);
     expect([...new Set(specifiers)].sort()).toEqual(["node:crypto", "node:fs", "node:path"]);
     expect(built.imports).toEqual(["node:crypto", "node:fs", "node:path"]);

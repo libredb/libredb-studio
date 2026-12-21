@@ -41,7 +41,8 @@ The guard reads the source before the run instead, and reports a file and a line
 `bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree, with TypeScript 7, whose `tsc` is a native program.
 `next build` runs the same `tsc` for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
 TypeScript 7.1 ships an API of its own under `typescript/sync`, `typescript/async` and other subpaths, not the compiler API of TypeScript 6, and its synchronous client fails to start under Bun 1.4.5.
-So the scripts and tests that read source through a compiler API import `@typescript/typescript6`, TypeScript 6 under its own package name, and the `typescript` package at the top of `node_modules` is TypeScript 7.
+So the scripts and tests that read source as a syntax tree parse it through the asynchronous client, which runs `tsc --api` as a child process, with [`scripts/typescript-syntax.mts`](../scripts/typescript-syntax.mts), whose doc comment names the shapes of TypeScript 7's trees that catch a walker out.
+The tests that resolve module names or ask the type checker read their project through [`tests/helpers/typescript-project.ts`](../tests/helpers/typescript-project.ts).
 A Node.js heap option bounds no native program, so the type check runs without one.
 `next build` runs on Node.js's default heap too: its own processes completed from a cold `.next` under a 768 MiB heap, and the 8 GB raise it carried was needed only while TypeScript 6 checked the tree inside Node.js.
 [`tests/unit/ci-node-heap.test.ts`](../tests/unit/ci-node-heap.test.ts) holds every workflow step that builds the app or runs the type check, and both scripts, to no heap.

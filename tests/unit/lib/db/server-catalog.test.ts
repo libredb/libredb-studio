@@ -74,7 +74,7 @@ import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { SqlWrittenOnServerError } from "@/lib/db/sql-writing";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import {
   admittedFor,
   admittedManifest,
@@ -110,6 +110,7 @@ import {
   withUrlForm,
   withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { plantedDialect } from "../../../helpers/package-engine-capabilities";
 import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
@@ -172,15 +173,15 @@ const OFFER_KEYS = [
 ];
 
 /** The names `module` (repository-relative) imports by value from `specifier`, read with the TypeScript compiler. */
-function valueNamesImported(module: string, specifier: string): string[] {
+async function valueNamesImported(module: string, specifier: string): Promise<string[]> {
   const file = path.join(ROOT, module);
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+  const [source] = await parseSources([{ path: file, text: readFileSync(file, "utf8"), kind: ts.ScriptKind.TS }]);
   const names: string[] = [];
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     if (statement.moduleSpecifier.text !== specifier) continue;
     const clause = statement.importClause;
-    if (clause === undefined || clause.isTypeOnly) continue;
+    if (clause === undefined || clause.phaseModifier === ts.SyntaxKind.TypeKeyword) continue;
     const bindings = clause.namedBindings;
     if (bindings === undefined || !ts.isNamedImports(bindings)) throw new Error(`${module} imports ${specifier} whole`);
     for (const element of bindings.elements) if (!element.isTypeOnly) names.push(element.name.text);
@@ -575,8 +576,8 @@ describe("one engine record for every engine", () => {
     });
   });
 
-  test("serverEngine reads no isDatabaseType: an id outside the catalog's map is refused with typeIdRefusal's answer, unchanged", () => {
-    expect(valueNamesImported("src/lib/db/server-catalog.ts", "./type-id")).toEqual(["typeIdRefusal"]);
+  test("serverEngine reads no isDatabaseType: an id outside the catalog's map is refused with typeIdRefusal's answer, unchanged", async () => {
+    expect(await valueNamesImported("src/lib/db/server-catalog.ts", "./type-id")).toEqual(["typeIdRefusal"]);
     const values: unknown[] = [undefined, null, "", 5, ["postgres"], "constructor", "__proto__", "acmenosuch"];
     for (const value of values) {
       expect<unknown>(serverEngine(value)).toEqual({ kind: "refused", refusal: typeIdRefusal(value) });

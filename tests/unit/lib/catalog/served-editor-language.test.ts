@@ -12,12 +12,13 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import { servedEngines } from "@/lib/db/server-catalog";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 import { withCatalog, withEngineRecord } from "../../../helpers/package-catalog";
 import { publishedServerCatalogWithFunctions } from "../../../helpers/planted-client-catalog";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
@@ -26,9 +27,9 @@ const ROOT = path.resolve(import.meta.dir, "../../../..");
 const MODULE = "src/lib/catalog/served-editor-language.ts";
 
 /** Every name `module` imports by an import declaration, as `<specifier> :: <imported name>`, type imports included. */
-function importedNames(module: string): string[] {
+async function importedNames(module: string): Promise<string[]> {
   const text = readFileSync(path.join(ROOT, module), "utf8");
-  const source = ts.createSourceFile(module, text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+  const [source] = await parseSources([{ path: module, text, kind: ts.ScriptKind.TS }]);
   return source.statements.flatMap((statement) => {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) return [];
     const bindings = statement.importClause?.namedBindings;
@@ -49,7 +50,7 @@ function entryOf(catalog: ReturnType<typeof servedClientCatalog>["catalog"], id:
 
 describe("the server's reader of a connection's editor language", () => {
   test("the server reads a tab type's editor language with the browser's own reader, over the served records", async () => {
-    expect(importedNames(MODULE)).toContain("@/lib/catalog/editor-facts :: editorLanguageOfTabType");
+    expect(await importedNames(MODULE)).toContain("@/lib/catalog/editor-facts :: editorLanguageOfTabType");
     const loaded = valueImportsOf(MODULE);
     expect(loaded.filter((module) => module.endsWith(".generated.ts"))).toEqual([]);
 

@@ -2,13 +2,13 @@
  * The source plane's rule, as a function over a root so tests/unit/source-plane.test.ts can hold the repository to it
  * and prove it on a planted root.
  *
- * Specifiers are read with the same TypeScript-parser walk as the packed library check
+ * Specifiers are read with the same syntax-tree walk as the packed library check
  * (`moduleSpecifiers` in scripts/check-lib-load.mjs), so text inside a string or a template literal is never taken
  * for an import. Paths are compared by `path.relative` segments, never by a string holding a separator.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { moduleSpecifiers, packageNameOf } from "../../scripts/check-lib-load.mjs";
+import { moduleSpecifiersIn, packageNameOf } from "../../scripts/check-lib-load.mjs";
 
 /** A file whose module specifiers the parser reads. */
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/;
@@ -39,17 +39,18 @@ function isBuiltPath(relative: string): boolean {
  * One sentence per literal specifier, in a code file under `tests/`, that resolves into a built artifact: the root's
  * `dist/` or the root package by name.
  */
-export function builtArtifactImports(root: string): string[] {
+export async function builtArtifactImports(root: string): Promise<string[]> {
   const rootName = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).name as string;
-  const files = codeFilesUnder(path.join(root, "tests"));
+  // A specifier that resolves into a built artifact has `dist` as a whole path segment or names the root package, so
+  // a file whose text holds neither holds none, and only the files that could are parsed.
+  const files = codeFilesUnder(path.join(root, "tests"))
+    .map((file) => ({ fileName: file, text: readFileSync(file, "utf8") }))
+    .filter(({ text }) => BUILT_SEGMENT.test(text) || text.includes(rootName));
+  const read = await moduleSpecifiersIn(files);
   const failures: string[] = [];
-  for (const file of files) {
-    const text = readFileSync(file, "utf8");
-    // A specifier that resolves into a built artifact has `dist` as a whole path segment or names the root package, so
-    // a file whose text holds neither holds none, and only the files that could are parsed.
-    if (!BUILT_SEGMENT.test(text) && !text.includes(rootName)) continue;
+  for (const [index, { fileName: file }] of files.entries()) {
     const relativeFile = path.relative(root, file).split(path.sep).join("/");
-    for (const specifier of moduleSpecifiers(text, file).specifiers) {
+    for (const specifier of read[index].specifiers) {
       const built = specifier.startsWith(".")
         ? isBuiltPath(path.relative(root, path.resolve(path.dirname(file), specifier)))
         : packageNameOf(specifier) === rootName;

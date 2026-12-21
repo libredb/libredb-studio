@@ -190,7 +190,7 @@ function run(
     chunkSize?: number;
     host?: check.Host;
   } = {},
-): check.CheckResult {
+): Promise<check.CheckResult> {
   return check.checkBuildOutput({
     repositoryRoot,
     standalone: standaloneDirectory,
@@ -229,18 +229,18 @@ const pinned = (directory: string, driver: string): string | null => {
 };
 
 describe("the build output check", () => {
-  test("a payload holding a file of a provider package or its driver fails by file", () => {
+  test("a payload holding a file of a provider package or its driver fails by file", async () => {
     const root = repository();
-    const clean = run(root, standalone());
+    const clean = await run(root, standalone());
     expect(clean.problems).toEqual([]);
 
     const copied = standalone({ ".next/server/app/page.js": SOURCE_TEXT });
-    expect(run(root, copied).problems).toEqual([
+    expect((await run(root, copied)).problems).toEqual([
       `${path.join(copied, ".next", "server", "app", "page.js")} equals ${PACKAGE_NAME}'s src/index.ts`,
     ]);
 
     const traced = standalone({ "node_modules/alpha-driver/index.js": DRIVER_TEXT });
-    expect(run(root, traced).problems).toEqual([
+    expect((await run(root, traced)).problems).toEqual([
       `${path.join(traced, "node_modules", "alpha-driver", "index.js")} equals alpha-driver index.js, a driver ${PACKAGE_NAME} declares`,
     ]);
 
@@ -251,10 +251,10 @@ describe("the build output check", () => {
       "node_modules/local-tool/index.js": "the package's own install\n",
       "node_modules/nested-dep/index.js": "the driver's own dependency\n",
     });
-    expect(run(root, unrelated).problems).toEqual([]);
+    expect((await run(root, unrelated)).problems).toEqual([]);
   });
 
-  test("a file that is an empty ES module, as tsc emits for a module of types only, identifies nothing and is not compared, like an empty file", () => {
+  test("a file that is an empty ES module, as tsc emits for a module of types only, identifies nothing and is not compared, like an empty file", async () => {
     const root = repository({
       extra: {
         [`${PACKAGE_DIRECTORY}/src/types.js`]: "export {};\n",
@@ -265,19 +265,19 @@ describe("the build output check", () => {
       "node_modules/other-package/lib/types.d.ts": "export {};\n",
       ".next/server/types.js": "export {};",
     });
-    expect(run(root, payload).problems).toEqual([]);
+    expect((await run(root, payload)).problems).toEqual([]);
 
     // A module that holds anything besides is compared.
     const typed = repository({
       extra: { [`${PACKAGE_DIRECTORY}/src/types.js`]: "export {};\nexport const typed = 1;\n" },
     });
     const copied = standalone({ ".next/server/typed.js": "export {};\nexport const typed = 1;\n" });
-    expect(run(typed, copied).problems).toEqual([
+    expect((await run(typed, copied)).problems).toEqual([
       `${path.join(copied, ".next", "server", "typed.js")} equals ${PACKAGE_NAME}'s src/types.js`,
     ]);
   });
 
-  test("a file that is an empty CommonJS module, as tsc emits for a module of types only, identifies nothing and is not compared, like an empty ES module", () => {
+  test("a file that is an empty CommonJS module, as tsc emits for a module of types only, identifies nothing and is not compared, like an empty ES module", async () => {
     const empty = '"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\n';
     const root = repository({
       extra: {
@@ -289,18 +289,18 @@ describe("the build output check", () => {
       "node_modules/other-package/lib/types.js": empty,
       ".next/server/types.js": empty.trimEnd(),
     });
-    expect(run(root, payload).problems).toEqual([]);
+    expect((await run(root, payload)).problems).toEqual([]);
 
     // A module that holds anything besides is compared.
     const exported = `${empty}exports.typed = 1;\n`;
     const typed = repository({ extra: { [`${PACKAGE_DIRECTORY}/src/types.js`]: exported } });
     const copied = standalone({ ".next/server/typed.js": exported });
-    expect(run(typed, copied).problems).toEqual([
+    expect((await run(typed, copied)).problems).toEqual([
       `${path.join(copied, ".next", "server", "typed.js")} equals ${PACKAGE_NAME}'s src/types.js`,
     ]);
   });
 
-  test("a driver a core module still imports is excepted only by its listed importer", () => {
+  test("a driver a core module still imports is excepted only by its listed importer", async () => {
     const importer = "src/lib/uses-alpha.ts";
     const root = repository({
       beta: true,
@@ -313,8 +313,8 @@ describe("the build output check", () => {
     const payload = standalone({ "node_modules/alpha-driver/index.js": DRIVER_TEXT });
     const copy = `${path.join(payload, "node_modules", "alpha-driver", "index.js")} equals alpha-driver index.js, a driver ${PACKAGE_NAME} declares`;
 
-    expect(run(root, payload).problems).toEqual([copy]);
-    const excepted = run(root, payload, { exceptions: [{ driver: "alpha-driver", importer }] });
+    expect((await run(root, payload)).problems).toEqual([copy]);
+    const excepted = await run(root, payload, { exceptions: [{ driver: "alpha-driver", importer }] });
     expect(excepted.problems).toEqual([]);
     expect(excepted.lines).toContain(`${PACKAGE_NAME}: alpha-driver not compared, since ${importer} imports it`);
 
@@ -327,7 +327,8 @@ describe("the build output check", () => {
         "is not under src/, bin/, scripts/ or vscode-extension/src/",
       ],
     ] as const) {
-      expect(run(root, payload, { exceptions: [entry] }).problems).toEqual([
+      // oxlint-disable-next-line no-await-in-loop -- each entry's check starts its own compiler process, one at a time
+      expect((await run(root, payload, { exceptions: [entry] })).problems).toEqual([
         `check-build-output: the exception for ${entry.driver} imported by ${entry.importer}: the importer ${why}`,
       ]);
     }
@@ -337,7 +338,8 @@ describe("the build output check", () => {
       extra: { "src/lib/uses-beta.ts": 'import { driver } from "beta-driver";\nexport default driver;\n' },
     });
     expect(
-      run(unused, standalone(), { exceptions: [{ driver: "beta-driver", importer: "src/lib/uses-beta.ts" }] }).problems,
+      (await run(unused, standalone(), { exceptions: [{ driver: "beta-driver", importer: "src/lib/uses-beta.ts" }] }))
+        .problems,
     ).toEqual([
       "check-build-output: the exception for beta-driver imported by src/lib/uses-beta.ts: no checked package declares beta-driver",
     ]);
@@ -347,7 +349,7 @@ describe("the build output check", () => {
       "node_modules/alpha-driver/index.js": DRIVER_TEXT,
       "node_modules/beta-driver/index.js": BETA_TEXT,
     });
-    expect(run(root, both, { exceptions: [{ driver: "alpha-driver", importer }] }).problems).toEqual([
+    expect((await run(root, both, { exceptions: [{ driver: "alpha-driver", importer }] })).problems).toEqual([
       `${path.join(both, "node_modules", "beta-driver", "index.js")} equals beta-driver index.js, a driver ${PACKAGE_NAME} declares`,
     ]);
   });
@@ -356,28 +358,28 @@ describe("the build output check", () => {
   testIf(
     process.platform === "win32" ? "a file link needs a privilege on Windows" : null,
     "an importer that is a symbolic link is refused as not existing, its target never read",
-    () => {
+    async () => {
       const importer = "src/lib/uses-alpha.ts";
       const root = repository({
         extra: { [importer]: 'import { driver } from "alpha-driver";\nexport default driver;\n' },
       });
       fs.symlinkSync(path.join(root, ...importer.split("/")), path.join(root, "src", "lib", "linked.ts"));
       const entry = { driver: "alpha-driver", importer: "src/lib/linked.ts" };
-      expect(run(root, standalone(), { exceptions: [entry] }).problems).toEqual([
+      expect((await run(root, standalone(), { exceptions: [entry] })).problems).toEqual([
         "check-build-output: the exception for alpha-driver imported by src/lib/linked.ts: the importer does not exist",
       ]);
     },
   );
 
-  test("a payload file holding a provider package's name fails by file, across a chunk boundary, and a clean payload passes naming each package and its counts", () => {
+  test("a payload file holding a provider package's name fails by file, across a chunk boundary, and a clean payload passes naming each package and its counts", async () => {
     const root = repository();
     const across = standalone({ ".next/server/chunks/named.js": `${"a".repeat(6)}${PACKAGE_NAME}${"b".repeat(9)}` });
-    expect(run(root, across, { chunkSize: 4 }).problems).toEqual([
+    expect((await run(root, across, { chunkSize: 4 })).problems).toEqual([
       `${path.join(across, ".next", "server", "chunks", "named.js")} holds ${PACKAGE_NAME}`,
     ]);
 
     const clean = standalone();
-    const passed = run(root, clean, { chunkSize: 4 });
+    const passed = await run(root, clean, { chunkSize: 4 });
     expect(passed.problems).toEqual([]);
     // Three payload files, one of them a client chunk; the package's source holds three files that are not empty
     // (package.json, the manifest and src/index.ts); alpha-driver holds two outside its nested node_modules. The planted
@@ -406,19 +408,19 @@ describe("the build output check", () => {
     expect(check.scanProblems([], [PACKAGE_NAME], new Map(), 4)).toEqual(["the build scan found no file to read"]);
   });
 
-  test("a payload file naming a provider package is refused wherever it names it", () => {
+  test("a payload file naming a provider package is refused wherever it names it", async () => {
     // A grant row naming the package by its key is no exception: the payload names the package there too.
     const root = repository();
     const key = { name: PACKAGE_NAME, version: "1.0.0", digest: `sha256:${"a".repeat(64)}` };
     const registered = standalone({
       ".next/server/chunks/register.js": `JSON.parse('[{"package":${JSON.stringify(key)},"engine":"alpha"}]')`,
     });
-    expect(run(root, registered, { chunkSize: 4 }).problems).toEqual([
+    expect((await run(root, registered, { chunkSize: 4 })).problems).toEqual([
       `${path.join(registered, ".next", "server", "chunks", "register.js")} holds ${PACKAGE_NAME}`,
     ]);
   });
 
-  test("the packages are every bundled package of the repository and each one named, each once, and none at all is refused", () => {
+  test("the packages are every bundled package of the repository and each one named, each once, and none at all is refused", async () => {
     const root = repository();
     const named = planted("named", {
       "package.json": `${JSON.stringify({ name: "named-provider", version: "1.0.0" })}\n`,
@@ -426,7 +428,7 @@ describe("the build output check", () => {
       "src/index.ts": "export const named = 1;\n",
     });
     const payload = standalone();
-    const result = run(root, payload, {
+    const result = await run(root, payload, {
       packageDirectories: [named, path.join(root, ...PACKAGE_DIRECTORY.split("/")), named],
     });
     expect(result.problems).toEqual([]);
@@ -434,7 +436,7 @@ describe("the build output check", () => {
     expect(result.lines[1]).toContain("one of its 3 source files or 0 files of its drivers (none)");
 
     const empty = planted("empty-repository", { "package.json": "{}\n", ...plantedBundledList([]) });
-    expect(run(empty, payload).problems).toEqual([
+    expect((await run(empty, payload)).problems).toEqual([
       "check-build-output: no provider package to compare: the bundled list names none and none was named",
     ]);
     // A bundled list naming a package the install does not hold is refused by the bundled set's sentence.
@@ -442,14 +444,14 @@ describe("the build output check", () => {
       "package.json": "{}\n",
       ...plantedBundledList([PACKAGE_NAME]),
     });
-    expect(run(uninstalled, payload, { packageDirectories: [named] }).problems).toEqual([
+    expect((await run(uninstalled, payload, { packageDirectories: [named] })).problems).toEqual([
       `bundled-providers: ${path.join(uninstalled, ...PACKAGE_DIRECTORY.split("/"), "package.json")}: the installed package.json is missing, so the bundled install does not hold the listed package "${PACKAGE_NAME}"; run bun run bundled:install`,
     ]);
-    expect(run(empty, payload, { packageDirectories: [path.join(scratch, "absent")] }).problems).toEqual([
+    expect((await run(empty, payload, { packageDirectories: [path.join(scratch, "absent")] })).problems).toEqual([
       `check-build-output: ${path.join(scratch, "absent")}: the package directory does not exist`,
     ]);
     const file = path.join(planted("not-a-directory", { "package.json": "{}\n" }), "package.json");
-    expect(run(empty, payload, { packageDirectories: [file] }).problems).toEqual([
+    expect((await run(empty, payload, { packageDirectories: [file] })).problems).toEqual([
       `check-build-output: ${file} is not a directory`,
     ]);
   });
@@ -458,7 +460,7 @@ describe("the build output check", () => {
   // refusals), about 0.1 s each: 0.85 s idle, 1.0 to 1.9 s beside an 8-job unit run, 5,031 ms in a local gate at load 28
   // and past 5,000 ms on CI (run 46327584015), so 60 s is about twelve times the slowest recorded run. Past it bun ends
   // the test and kills the running child, so the nine 60 s spawn limits never add up.
-  test("the command line takes --standalone with absolute directories, and a standalone without .next or node_modules, a link in a package, an undeclared name or a driver not installed is refused by name", () => {
+  test("the command line takes --standalone with absolute directories, and a standalone without .next or node_modules, a link in a package, an undeclared name or a driver not installed is refused by name", async () => {
     const spawn = (args: readonly string[]) => {
       const child = Bun.spawnSync([process.execPath, SCRIPT, ...args], {
         cwd: ROOT,
@@ -533,7 +535,7 @@ describe("the build output check", () => {
       `check-build-output: ${noNext} holds no .next directory`,
     ]);
     const noModules = planted("no-modules", { ".next/BUILD_ID": "x\n", ".next/static/chunks/app.js": CLIENT_TEXT });
-    expect(run(repository(), noModules).problems).toEqual([
+    expect((await run(repository(), noModules)).problems).toEqual([
       `check-build-output: ${noModules} holds no node_modules directory`,
     ]);
 
@@ -542,12 +544,12 @@ describe("the build output check", () => {
       "libredb-provider.json": EMPTY_MANIFEST,
     });
     fs.symlinkSync(path.join(named, "src"), path.join(linked, "src"), "junction");
-    expect(run(repository(), payload, { packageDirectories: [linked] }).problems).toEqual([
+    expect((await run(repository(), payload, { packageDirectories: [linked] })).problems).toEqual([
       `check-build-output: ${path.join(linked, "src")} is a symbolic link or junction inside linked-provider's directory, so the check would not compare its target`,
     ]);
 
     const unnamed = planted("unnamed", { "package.json": `${JSON.stringify({ version: "1.0.0" })}\n` });
-    expect(run(repository(), payload, { packageDirectories: [unnamed] }).problems).toEqual([
+    expect((await run(repository(), payload, { packageDirectories: [unnamed] })).problems).toEqual([
       `check-build-output: ${path.join(unnamed, "package.json")} is not a JSON object with a package name`,
     ]);
 
@@ -555,7 +557,7 @@ describe("the build output check", () => {
       "package.json": `${JSON.stringify({ name: "missing-driver-provider", dependencies: { "absent-driver": "1.0.0" } })}\n`,
       "libredb-provider.json": EMPTY_MANIFEST,
     });
-    expect(run(repository(), payload, { packageDirectories: [missingDriver] }).problems).toEqual([
+    expect((await run(repository(), payload, { packageDirectories: [missingDriver] })).problems).toEqual([
       `check-build-output: absent-driver, a driver missing-driver-provider declares, is not installed in any node_modules above ${missingDriver}`,
     ]);
     // An optional driver the install did not place because the bundled lock locks it for another platform, as another
@@ -577,7 +579,7 @@ describe("the build output check", () => {
       "package.json": `${JSON.stringify({ name: "optional-driver-provider", optionalDependencies: { "absent-driver": "1.0.0", "other-absent": "1.0.0", "not-windows": "1.0.0" } })}\n`,
       "libredb-provider.json": EMPTY_MANIFEST,
     });
-    const optional = run(locked, payload, { packageDirectories: [optionalDriver] });
+    const optional = await run(locked, payload, { packageDirectories: [optionalDriver] });
     expect(optional.problems).toEqual([]);
     expect(optional.lines).toContain(
       `optional-driver-provider: none of 3 files under ${path.join(payload, ".next")} and node_modules equals one of its 2 source files or 0 files of its drivers (none), or holds its name; its optional drivers absent-driver, not-windows, other-absent are locked for another os, cpu or libc and not installed, so not compared`,
@@ -588,24 +590,24 @@ describe("the build output check", () => {
     });
     const notLockedAway = (driver: string) =>
       `check-build-output: ${driver}, an optional driver failed-install-provider declares, is not installed in any node_modules above ${failedInstall}, and ${BUNDLED_LOCKFILE} does not lock it only for another os, cpu or libc than this host's (linux, x64, glibc)`;
-    expect(run(locked, payload, { packageDirectories: [failedInstall] }).problems).toEqual([
+    expect((await run(locked, payload, { packageDirectories: [failedInstall] })).problems).toEqual([
       notLockedAway("everywhere"),
       notLockedAway("for-this-host"),
       notLockedAway("unlocked"),
     ]);
-    expect(run(repository(), payload, { packageDirectories: [failedInstall] }).problems).toEqual([
+    expect((await run(repository(), payload, { packageDirectories: [failedInstall] })).problems).toEqual([
       `check-build-output: ${BUNDLED_LOCKFILE} is not a JSONC object with a packages object, so no optional driver that is not installed can be read as locked for another host`,
     ]);
     const both = planted("both-driver", {
       "package.json": `${JSON.stringify({ name: "both-driver-provider", optionalDependencies: { "absent-driver": "1.0.0" }, peerDependencies: { "absent-driver": "1.0.0" } })}\n`,
       "libredb-provider.json": EMPTY_MANIFEST,
     });
-    expect(run(repository(), payload, { packageDirectories: [both] }).problems).toEqual([
+    expect((await run(repository(), payload, { packageDirectories: [both] })).problems).toEqual([
       `check-build-output: absent-driver, a driver both-driver-provider declares, is not installed in any node_modules above ${both}`,
     ]);
   }, 60_000);
 
-  test("a link in the payload whose target lies inside its .next and node_modules is accepted, its target still read where it lives", () => {
+  test("a link in the payload whose target lies inside its .next and node_modules is accepted, its target still read where it lives", async () => {
     // The shapes mirror Turbopack's external aliases measured on Studio's payload: two unscoped, one scoped.
     const payload = standalone({
       "node_modules/gamma-driver/package.json": `${JSON.stringify({ name: "gamma-driver" })}\n`,
@@ -621,19 +623,19 @@ describe("the build output check", () => {
     for (const [alias, target] of aliases) plantLink(payload, alias, target);
 
     const root = repository();
-    const passed = run(root, payload);
+    const passed = await run(root, payload);
     expect(passed.problems).toEqual([]);
     // The three clean files and the four under the aliases' targets, each read once where it lives.
     expect(passed.lines[0]).toContain(`none of 7 files under ${path.join(payload, ".next")} and node_modules`);
 
     // An accepted link is no hole: a provider package's file under its target fails by the target's path.
     writeFile(payload, "node_modules/gamma-driver/lib/copied.js", SOURCE_TEXT);
-    expect(run(root, payload).problems).toEqual([
+    expect((await run(root, payload)).problems).toEqual([
       `${path.join(payload, "node_modules", "gamma-driver", "lib", "copied.js")} equals ${PACKAGE_NAME}'s src/index.ts`,
     ]);
   });
 
-  test("a link in the payload whose target lies outside its .next and node_modules, or does not exist, is a problem naming the link and its target", () => {
+  test("a link in the payload whose target lies outside its .next and node_modules, or does not exist, is a problem naming the link and its target", async () => {
     const outside = planted("link-target", { "index.js": SOURCE_TEXT });
     const payload = standalone({ "public/logo.txt": "a public file\n", "node_modules/gone/index.js": "gone\n" });
     const away = plantLink(payload, ".next/node_modules/outside-0123456789abcdef", outside);
@@ -646,7 +648,7 @@ describe("the build output check", () => {
 
     const leaves = (link: string, target: string) =>
       `check-build-output: ${link} is a symbolic link or junction in the standalone to ${target}, which lies outside its .next and node_modules, so the check would not read it`;
-    expect(run(repository(), payload).problems).toEqual([
+    expect((await run(repository(), payload)).problems).toEqual([
       leaves(chained, path.join(payload, "node_modules", "outside")),
       `check-build-output: ${dangling} is a symbolic link or junction in the standalone to ${path.join(payload, "node_modules", "gone")}, which does not exist`,
       leaves(away, outside),
@@ -655,11 +657,11 @@ describe("the build output check", () => {
     ]);
   });
 
-  test("a link in a declared driver's directory is accepted inside it, and is a problem naming the link and its target outside it, in its nested node_modules or dangling", () => {
+  test("a link in a declared driver's directory is accepted inside it, and is a problem naming the link and its target outside it, in its nested node_modules or dangling", async () => {
     const root = repository({ extra: { "node_modules/alpha-driver/lib/inner.js": "exports.inner = 1;\n" } });
     const driver = path.join(root, "node_modules", "alpha-driver");
     plantLink(driver, "alias", "./lib");
-    const accepted = run(root, standalone());
+    const accepted = await run(root, standalone());
     expect(accepted.problems).toEqual([]);
     // package.json, index.js and lib/inner.js, read once where they live.
     expect(accepted.lines[0]).toContain("3 files of its drivers (alpha-driver)");
@@ -673,7 +675,7 @@ describe("the build output check", () => {
     const prefix = (link: string) =>
       `check-build-output: ${link} is a symbolic link or junction inside alpha-driver's directory, a driver ${PACKAGE_NAME} declares, to`;
     const leaves = "which lies outside that directory or in its nested node_modules, so the check would not compare it";
-    expect(run(root, standalone()).problems).toEqual([
+    expect((await run(root, standalone())).problems).toEqual([
       `${prefix(away)} ${outside}, ${leaves}`,
       `${prefix(dangling)} ${path.join(driver, "gone")}, which does not exist`,
       `${prefix(nested)} ${path.join(driver, "node_modules", "nested-dep")}, ${leaves}`,
@@ -700,7 +702,7 @@ describe("the build output check", () => {
     );
   });
 
-  test("a package's drivers are its dependencies, optionalDependencies and peerDependencies, never its devDependencies", () => {
+  test("a package's drivers are its dependencies, optionalDependencies and peerDependencies, never its devDependencies", async () => {
     const declaringRoot = planted("declaring", {
       "node_modules/alpha-driver/package.json": `${JSON.stringify({ name: "alpha-driver", version: "1.0.0" })}\n`,
       "node_modules/alpha-driver/index.js": DRIVER_TEXT,
@@ -718,15 +720,19 @@ describe("the build output check", () => {
       "node_modules/beta-driver/index.js": BETA_TEXT,
     });
     // The drivers are found from the named package's directory, in the node_modules above it.
-    const result = run(planted("bare-repository", { "package.json": "{}\n", ...plantedBundledList([]) }), payload, {
-      packageDirectories: [path.join(declaringRoot, "provider")],
-    });
+    const result = await run(
+      planted("bare-repository", { "package.json": "{}\n", ...plantedBundledList([]) }),
+      payload,
+      {
+        packageDirectories: [path.join(declaringRoot, "provider")],
+      },
+    );
     expect(result.problems).toEqual([
       `${path.join(payload, "node_modules", "alpha-driver", "index.js")} equals alpha-driver index.js, a driver declaring-provider declares`,
     ]);
   });
 
-  test("with no core importer of a declared driver the exception list is empty, and an entry is refused as stale", () => {
+  test("with no core importer of a declared driver the exception list is empty, and an entry is refused as stale", async () => {
     // The repository bundles provider packages, and core imports none of their drivers, so no importer is listed.
     expect(bundledPackages(ROOT).length).toBeGreaterThan(0);
     expect(check.CORE_IMPORTED_DRIVERS).toEqual([]);
@@ -734,7 +740,7 @@ describe("the build output check", () => {
     // check every run makes refuses it naming it.
     const declaring = bundledPackages(ROOT).filter(({ directory }) => pinned(directory, "oracledb") !== null);
     expect(declaring.length).toBeGreaterThan(0);
-    expect(check.exceptionProblem({ driver: "oracledb", importer: "src/lib/types.ts" }, ROOT)).toBe(
+    expect(await check.exceptionProblem({ driver: "oracledb", importer: "src/lib/types.ts" }, ROOT)).toBe(
       "check-build-output: the exception for oracledb imported by src/lib/types.ts: the importer imports no module of oracledb",
     );
   });
@@ -745,7 +751,7 @@ describe("the client chunk rule", () => {
   const sentenceLabel = (run: string, member: string) =>
     `the text "${run}" of ${PACKAGE_NAME}'s engine alpha, from statementLanguageData.agent.${member}`;
 
-  test("a client chunk holding a register row fails by chunk and marker", () => {
+  test("a client chunk holding a register row fails by chunk and marker", async () => {
     const root = repository({ engines: [ALPHA_ENGINE] });
     // The row as each writer puts it in a chunk: its JSON text, and the single-quoted JSON.parse text a client chunk
     // of Turbopack holds, where every backslash and apostrophe of the JSON text is escaped.
@@ -755,13 +761,13 @@ describe("the client chunk rule", () => {
       ".next/static/chunks/leak.js": `self.grants = ${json};\n`,
       ".next/static/chunks/parsed.js": `self.grants = JSON.parse('${quoted}');\n`,
     });
-    expect(run(root, payload, { chunkSize: 16 }).problems).toEqual([
+    expect((await run(root, payload, { chunkSize: 16 })).problems).toEqual([
       leakLine(payload, ".next/static/chunks/leak.js", grantsLabel),
       leakLine(payload, ".next/static/chunks/parsed.js", grantsLabel),
     ]);
   });
 
-  test("a client chunk holding a server-only sentence fails", () => {
+  test("a client chunk holding a server-only sentence fails", async () => {
     const root = repository({ engines: [ALPHA_ENGINE] });
     // Each sentence as a bundler writes it: JSON text, or a JavaScript string whose quotes are escaped.
     const payload = standalone({
@@ -771,7 +777,7 @@ describe("the client chunk rule", () => {
       ".next/static/chunks/grounding.js": `self.g = [${JSON.stringify(SENTENCES.grounding)}];\n`,
       ".next/static/chunks/writtenIn.js": `self.w = JSON.parse(${JSON.stringify(JSON.stringify(SENTENCES.writtenIn))});\n`,
     });
-    expect(run(root, payload, { chunkSize: 16 }).problems).toEqual([
+    expect((await run(root, payload, { chunkSize: 16 })).problems).toEqual([
       leakLine(
         payload,
         ".next/static/chunks/advice.js",
@@ -788,13 +794,13 @@ describe("the client chunk rule", () => {
     ]);
   });
 
-  test("a client chunk holding the grant register schema's or the provider manifest schema's $id fails", () => {
+  test("a client chunk holding the grant register schema's or the provider manifest schema's $id fails", async () => {
     const root = repository();
     const payload = standalone({
       ".next/static/chunks/register.js": `self.s = ${JSON.stringify({ $id: grantRegisterSchema.$id })};\n`,
       ".next/static/chunks/manifest.js": `self.s = ${JSON.stringify({ $id: manifestSchema.$id })};\n`,
     });
-    expect(run(root, payload).problems).toEqual([
+    expect((await run(root, payload)).problems).toEqual([
       leakLine(
         payload,
         ".next/static/chunks/manifest.js",
@@ -808,7 +814,7 @@ describe("the client chunk rule", () => {
     ]);
   });
 
-  test("a chunk holding only browser-safe data passes", () => {
+  test("a chunk holding only browser-safe data passes", async () => {
     const root = repository({ engines: [ALPHA_ENGINE] });
     // The browser holds the confirmation, the posture and the card; a register's key names and short codes are its
     // vocabulary too. A server chunk holding the grants is not this rule's: the server reads them.
@@ -822,60 +828,62 @@ describe("the client chunk rule", () => {
       ].join("\n"),
       ".next/server/chunks/x.js": `export const grants = ${JSON.stringify(ALPHA_GRANTS)};\n`,
     });
-    const passed = run(root, payload);
+    const passed = await run(root, payload);
     expect(passed.problems).toEqual([]);
     // One grant row; five sentences, one per server-only member of the planted agent part.
     expect(passed.lines.at(-1)).toBe(clientLine(payload, 2, 1, 5));
   });
 
-  test("a standalone without .next/static, or a package whose manifest has no engines list, is refused by name", () => {
+  test("a standalone without .next/static, or a package whose manifest has no engines list, is refused by name", async () => {
     const root = repository();
     const bare = planted("no-static", {
       ".next/server/chunks/core.js": "export const core = 1;\n",
       "node_modules/clean-dep/index.js": "module.exports = {};\n",
     });
-    expect(run(root, bare).problems).toEqual([`check-build-output: ${bare} holds no .next/static directory`]);
+    expect((await run(root, bare)).problems).toEqual([`check-build-output: ${bare} holds no .next/static directory`]);
 
     const payload = standalone();
-    const refusedManifest = (manifest: string | null) => {
+    const refusedManifest = async (manifest: string | null) => {
       const directory = planted("manifest", {
         "package.json": `${JSON.stringify({ name: "manifest-provider", version: "1.0.0" })}\n`,
         ...(manifest === null ? {} : { "libredb-provider.json": manifest }),
       });
       return {
         file: path.join(directory, "libredb-provider.json"),
-        problems: run(root, payload, { packageDirectories: [directory] }).problems,
+        problems: (await run(root, payload, { packageDirectories: [directory] })).problems,
       };
     };
-    for (const manifest of [null, "not json\n", '{ "runtime": {} }\n', '{ "engines": [{ "displayName": "x" }] }\n']) {
-      const { file, problems } = refusedManifest(manifest);
+    const manifests = [null, "not json\n", '{ "runtime": {} }\n', '{ "engines": [{ "displayName": "x" }] }\n'];
+    const refusals = await Promise.all(manifests.map(refusedManifest));
+    for (const [at, { file, problems }] of refusals.entries()) {
+      const manifest = manifests[at];
       expect([manifest, problems]).toEqual([
         manifest,
         [`check-build-output: ${file} is not a JSON object whose engines are objects each with a string id`],
       ]);
     }
-    const grants = refusedManifest(manifestText([{ id: "alpha", grants: "all" }]));
+    const grants = await refusedManifest(manifestText([{ id: "alpha", grants: "all" }]));
     expect(grants.problems).toEqual([
       `check-build-output: ${grants.file}: its engine alpha states a grants member that is not an object`,
     ]);
     // A grant row holding no string run long enough to be a marker could leak unseen, so it is refused.
-    const short = refusedManifest(manifestText([{ id: "alpha", grants: { grants: { statementRead: true } } }]));
+    const short = await refusedManifest(manifestText([{ id: "alpha", grants: { grants: { statementRead: true } } }]));
     expect(short.problems).toEqual([
       `check-build-output: ${short.file}: its engine alpha states grants holding no string with a run of 32 bytes free of escapable characters, so no client chunk could be searched for them`,
     ]);
     const SHAPE =
       "states a statementLanguageData member that is not an object, or a statementLanguageData.agent member that is neither an object nor null";
-    const agent = refusedManifest(manifestText([{ id: "alpha", statementLanguageData: { agent: "none" } }]));
+    const agent = await refusedManifest(manifestText([{ id: "alpha", statementLanguageData: { agent: "none" } }]));
     expect(agent.problems).toEqual([`check-build-output: ${agent.file}: its engine alpha ${SHAPE}`]);
     // A statement language stated as null is no object: an engine with none leaves the member out (#3253).
-    const nullLanguage = refusedManifest(manifestText([{ id: "alpha", statementLanguageData: null }]));
+    const nullLanguage = await refusedManifest(manifestText([{ id: "alpha", statementLanguageData: null }]));
     expect(nullLanguage.problems).toEqual([`check-build-output: ${nullLanguage.file}: its engine alpha ${SHAPE}`]);
     // A statement language left out, or a null agent part, states no sentence: the manifest schema allows both.
     const none = planted("manifest", {
       "package.json": `${JSON.stringify({ name: "manifest-provider", version: "1.0.0" })}\n`,
       "libredb-provider.json": manifestText([{ id: "alpha" }, { id: "beta", statementLanguageData: { agent: null } }]),
     });
-    expect(run(root, payload, { packageDirectories: [none] }).problems).toEqual([]);
+    expect((await run(root, payload, { packageDirectories: [none] })).problems).toEqual([]);
   });
 
   test("the markers are read from the repository's committed data", () => {

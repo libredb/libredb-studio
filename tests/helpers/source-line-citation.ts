@@ -10,7 +10,14 @@
  * and Go files, and, in code, the strings that name a tracked path with a line suffix past its first. A string naming
  * anything else, or line one of a file, is a computed report or a bind and is never read. A pasted stack frame inside a fence is quoted output.
  */
-import { codeExtension, codeText, hashCommentLines, slashCommentLines, type TextLine } from "./comment-text";
+import {
+  type CodeText,
+  codeExtension,
+  codeTexts,
+  hashCommentLines,
+  slashCommentLines,
+  type TextLine,
+} from "./comment-text";
 import { matchesAny } from "./repo-text-scope";
 
 export interface CitationFinding {
@@ -126,6 +133,27 @@ export function citationFindings(
   path: string,
   source: string,
   resolves: (token: string) => boolean,
+): Promise<CitationFinding[]> {
+  return citationFindingsIn([{ path, text: source }], resolves);
+}
+
+/** The line-number citations in each of `files`, in their order, the code files parsed through one parser. */
+export async function citationFindingsIn(
+  files: readonly { readonly path: string; readonly text: string }[],
+  resolves: (token: string) => boolean,
+): Promise<CitationFinding[]> {
+  const code = files.filter(({ path }) => citationSyntax(path) === "code");
+  const texts = await codeTexts(code);
+  const textOf = new Map(code.map((file, at) => [file, texts[at] as CodeText]));
+  return files.flatMap((file) => findingsIn(file.path, file.text, resolves, textOf.get(file) ?? null));
+}
+
+/** The line-number citations in one file, given its comment and string text when it is read as code. */
+function findingsIn(
+  path: string,
+  source: string,
+  resolves: (token: string) => boolean,
+  code: CodeText | null,
 ): CitationFinding[] {
   const syntax = citationSyntax(path);
   if (syntax === null) return [];
@@ -169,7 +197,7 @@ export function citationFindings(
     for (const piece of syntax === "hash" ? hashCommentLines(source) : slashCommentLines(source))
       readProse(piece, true);
   } else {
-    const code = codeText(source, path);
+    if (code === null) throw new Error(`${path} is read as code, but its comment and string text was not read`);
     for (const piece of code.comments) readProse(piece, true);
     for (const piece of code.strings) {
       for (const match of piece.text.match(PATH_LINE) ?? []) {

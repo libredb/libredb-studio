@@ -9,9 +9,9 @@
  * `src/lib/types.ts :: DatabaseConnection.type`; and that `ResultsGrid`'s props hold no `databaseType`, an input that
  * could only be refused once Studio read no grammar by type id.
  *
- * HOW IT READS. One TypeScript program over the package's entries with tsconfig.lib.json's options, built once and
- * shared by the tests below. It reads source, not the built `dist/`, so it runs in `bun run test` on every platform
- * without a build.
+ * HOW IT READS. A TypeScript program over the package's entries with tsconfig.lib.json's options, built by each test
+ * that reads it through TypeScript's API (tests/helpers/typescript-project.ts). It reads source, not the built `dist/`,
+ * so it runs in `bun run test` on every platform without a build.
  *
  * WHAT A DIFFERENCE MEANS. A position written as anything but `string` names the ids again in a published type, which
  * moves engine knowledge back into core; a position that moved or was renamed fails by name, and its new place is
@@ -20,8 +20,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import tsupConfig from "../../tsup.config";
+import { type TypeScriptProgram, withTypeScriptProject } from "../helpers/typescript-project";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -121,57 +122,45 @@ function publishedTypesExports(exports: Record<string, unknown>): Record<string,
 // The program
 // ============================================================================
 
-function compilerOptions(): ts.CompilerOptions {
-  const config = ts.readConfigFile(join(ROOT, "tsconfig.lib.json"), ts.sys.readFile);
-  if (config.error !== undefined) {
-    throw new Error(
-      `tsconfig.lib.json cannot be read: ${ts.flattenDiagnosticMessageText(config.error.messageText, "\n")}`,
-    );
-  }
-  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, ROOT);
-  return { ...parsed.options, noEmit: true, incremental: false };
+/**
+ * Runs `work` with the package's program and its checker: the program over tsup's entries with tsconfig.lib.json's
+ * options, which emits nothing.
+ *
+ * @throws {Error} When tsconfig.lib.json cannot be read.
+ */
+function withSurface<T>(work: (surface: TypeScriptProgram) => Promise<T>): Promise<T> {
+  return withTypeScriptProject(join(ROOT, "tsconfig.lib.json"), async (project) =>
+    work(
+      await project.createProgram(
+        Object.values(tsupEntries()).map((source) => join(ROOT, source)),
+        { noEmit: true, incremental: false },
+      ),
+    ),
+  );
 }
 
-interface Surface {
-  readonly program: ts.Program;
-  readonly checker: ts.TypeChecker;
-}
-
-let surface: Surface | undefined;
-
-function theSurface(): Surface {
-  if (surface === undefined) {
-    const program = ts.createProgram({
-      rootNames: Object.values(tsupEntries()).map((source) => join(ROOT, source)),
-      options: compilerOptions(),
-    });
-    surface = { program, checker: program.getTypeChecker() };
-  }
-  return surface;
-}
-
-function sourceFileOf(file: string): ts.SourceFile {
-  const source = theSurface().program.getSourceFile(join(ROOT, file));
+async function sourceFileOf({ program }: TypeScriptProgram, file: string): Promise<ts.SourceFile> {
+  const source = await program.getSourceFile(join(ROOT, file));
   if (source === undefined) throw new Error(`${file} is not in the package's program`);
   return source;
 }
 
 /** The names an entry module exports, as the checker resolves them. */
-function exportedNames(modulePath: string): string[] {
-  const { checker } = theSurface();
-  const moduleSymbol = checker.getSymbolAtLocation(sourceFileOf(modulePath));
+async function exportedNames(surface: TypeScriptProgram, modulePath: string): Promise<string[]> {
+  const { checker } = surface;
+  const moduleSymbol = await checker.getSymbolAtLocation(await sourceFileOf(surface, modulePath));
   if (moduleSymbol === undefined) throw new Error(`${modulePath} is not a module`);
-  return checker.getExportsOfModule(moduleSymbol).map((symbol) => symbol.name);
+  return (await checker.getExportsOfModule(moduleSymbol)).map((symbol) => symbol.name);
 }
 
 /** The name a declaration kind contributes to an owner path, or `undefined` for a node that names no owner. */
 function ownerSegment(node: ts.Node): string | undefined {
   const named =
-    ts.isPropertySignature(node) ||
+    ts.isPropertySignatureDeclaration(node) ||
     ts.isPropertyDeclaration(node) ||
-    ts.isMethodSignature(node) ||
+    ts.isMethodSignatureDeclaration(node) ||
     ts.isMethodDeclaration(node) ||
-    ts.isParameter(node) ||
+    ts.isParameterDeclaration(node) ||
     ts.isInterfaceDeclaration(node) ||
     ts.isTypeAliasDeclaration(node) ||
     ts.isFunctionDeclaration(node) ||
@@ -193,12 +182,12 @@ function ownerPath(node: ts.Node): string {
 /** The type a declaration is written with: a property's, a parameter's or a variable's, an alias's, or a return type. */
 function declaredTypeNode(node: ts.Node): ts.TypeNode | undefined {
   if (
-    ts.isPropertySignature(node) ||
+    ts.isPropertySignatureDeclaration(node) ||
     ts.isPropertyDeclaration(node) ||
-    ts.isParameter(node) ||
+    ts.isParameterDeclaration(node) ||
     ts.isVariableDeclaration(node) ||
     ts.isTypeAliasDeclaration(node) ||
-    ts.isMethodSignature(node) ||
+    ts.isMethodSignatureDeclaration(node) ||
     ts.isMethodDeclaration(node) ||
     ts.isFunctionDeclaration(node)
   ) {
@@ -214,14 +203,14 @@ function declaredTypeNode(node: ts.Node): ts.TypeNode | undefined {
  * @throws {Error} When the file is not in the program, or when no declaration or more than one at that path is written
  * with a type.
  */
-function writtenTypeAt(file: string, path: string): string {
+async function writtenTypeAt(surface: TypeScriptProgram, file: string, path: string): Promise<string> {
   const written: string[] = [];
   const visit = (node: ts.Node): void => {
     const type = ownerSegment(node) === undefined ? undefined : declaredTypeNode(node);
     if (type !== undefined && ownerPath(node) === path) written.push(type.getText().replace(/\s+/g, " "));
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  visit(sourceFileOf(file));
+  visit(await sourceFileOf(surface, file));
   if (written.length !== 1) {
     throw new Error(`${file} declares ${written.length} written types at ${path}, where this test reads exactly one`);
   }
@@ -234,15 +223,14 @@ function writtenTypeAt(file: string, path: string): string {
  *
  * @throws {Error} When the file declares no interface or type alias of that name.
  */
-function propertiesOf(file: string, name: string): string[] {
-  const { checker } = theSurface();
-  const declaration = sourceFileOf(file).statements.find(
+async function propertiesOf(surface: TypeScriptProgram, file: string, name: string): Promise<string[]> {
+  const { checker } = surface;
+  const declaration = (await sourceFileOf(surface, file)).statements.find(
     (statement): statement is ts.InterfaceDeclaration | ts.TypeAliasDeclaration =>
       (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) && statement.name.text === name,
   );
   if (declaration === undefined) throw new Error(`${file} declares no interface or type alias ${name}`);
-  return checker
-    .getPropertiesOfType(checker.getTypeAtLocation(declaration.name))
+  return (await checker.getPropertiesOfType(await checker.getTypeAtLocation(declaration.name)))
     .map((property) => property.name)
     .sort();
 }
@@ -265,9 +253,13 @@ describe("an engine id in the published surface is text", () => {
 
   test(
     "no entry of the package exports DatabaseType",
-    () => {
-      const exporting = Object.entries(tsupEntries())
-        .filter(([, source]) => exportedNames(source).includes("DatabaseType"))
+    async () => {
+      const entries = Object.entries(tsupEntries());
+      const names = await withSurface((surface) =>
+        Promise.all(entries.map(([, source]) => exportedNames(surface, source))),
+      );
+      const exporting = entries
+        .filter((_entry, index) => names[index].includes("DatabaseType"))
         .map(([entry]) => entry);
 
       expect(exporting).toEqual([]);
@@ -277,18 +269,22 @@ describe("an engine id in the published surface is text", () => {
 
   test.each(TEXT_POSITIONS.map((position) => [position]))(
     "every published engine id position is written as text: %s",
-    (position) => {
+    async (position) => {
       const [file, path] = position.split(" :: ");
 
-      expect(`${position}: ${writtenTypeAt(file, path)}`).toBe(`${position}: string`);
+      expect(`${position}: ${await withSurface((surface) => writtenTypeAt(surface, file, path))}`).toBe(
+        `${position}: string`,
+      );
     },
     PROGRAM_TIMEOUT_MS,
   );
 
   test(
     "ResultsGridProps declares no databaseType",
-    () => {
-      const properties = propertiesOf("src/components/ResultsGrid.tsx", "ResultsGridProps");
+    async () => {
+      const properties = await withSurface((surface) =>
+        propertiesOf(surface, "src/components/ResultsGrid.tsx", "ResultsGridProps"),
+      );
 
       expect(properties.length).toBeGreaterThan(0);
       expect(properties).not.toContain("databaseType");

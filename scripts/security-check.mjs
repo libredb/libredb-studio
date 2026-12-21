@@ -42,7 +42,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { withSyntaxParser } from "./typescript-syntax.mts";
 import { bundledPackages } from "./bundled-set.mjs";
 
 const POSTURE = "docs/SECURITY_CONTROLS.md";
@@ -579,7 +580,7 @@ function registersTest(call) {
       if (RUNNING_TEST.test(callee)) return !neverRuns(node);
       if (DESCRIBE_CALL.test(callee) && (!HOLDING_FORMS.has(callee) || neverRuns(node))) return false;
     }
-    return ts.forEachChild(node, holds) ?? false;
+    return node.forEachChild(holds) ?? false;
   };
   return callback !== undefined && holds(callback.body);
 }
@@ -600,9 +601,39 @@ function registersTest(call) {
  * nothing it holds. A `.tsx` or `.jsx` file, in any case and
  * with any suffix after it, is parsed as TSX.
  */
-export function readDeclarations(file, source) {
-  const kind = /\.[jt]sx(?:\.|$)/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+export async function readDeclarations(file, source) {
+  const [read] = await readDeclarationsIn([{ file, source }]);
+  return read;
+}
+
+/** How many files one parse holds at once: a tree is dropped once its declarations are read, which bounds the memory. */
+const PARSE_CHUNK = 200;
+
+/**
+ * The declarations and refusals of each of `files`, in their order, as `readDeclarations` reads them, through one
+ * parser.
+ * @param {readonly { file: string, source: string }[]} files
+ */
+export function readDeclarationsIn(files) {
+  return withSyntaxParser(async (parser) => {
+    /** @type {ReturnType<typeof declarationsOf>[]} */
+    const read = [];
+    for (let start = 0; start < files.length; start += PARSE_CHUNK) {
+      const chunk = files.slice(start, start + PARSE_CHUNK);
+      // oxlint-disable-next-line no-await-in-loop -- the chunks are parsed in turn to bound the memory
+      const trees = await Promise.all(
+        chunk.map(({ file, source }) =>
+          parser.parse(file, source, /\.[jt]sx(?:\.|$)/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS),
+        ),
+      );
+      chunk.forEach(({ file }, index) => read.push(declarationsOf(file, trees[index])));
+    }
+    return read;
+  });
+}
+
+/** The declarations and refusals of `sourceFile`, the tree of `file`. */
+function declarationsOf(file, sourceFile) {
   const declarations = [];
   const refusals = [];
   const visit = (node) => {
@@ -661,7 +692,7 @@ export function readDeclarations(file, source) {
         }
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return { declarations, refusals };
@@ -687,10 +718,9 @@ const MAY_DECLARE = /control|\\/i;
  * a disabled test are read too, so a declaration no runner executes is refused rather than missed. A tracked file
  * missing from the working tree is returned in `missing`, so it is named rather than read.
  */
-function declarationsFromRepository(root) {
+async function declarationsFromRepository(root) {
   const listed = execFileSync("git", ["ls-files", "-z", "--", "tests", "e2e"], { cwd: root, encoding: "utf8" });
-  const declarations = [];
-  const refusals = [];
+  const candidates = [];
   const missing = [];
   for (const file of listed.split("\0")) {
     if (!DECLARATION_CANDIDATE.test(file) || TYPE_DECLARATION.test(file)) continue;
@@ -699,12 +729,14 @@ function declarationsFromRepository(root) {
       continue;
     }
     const source = fs.readFileSync(path.join(root, file), "utf8");
-    if (!MAY_DECLARE.test(source)) continue;
-    const read = readDeclarations(file, source);
-    declarations.push(...read.declarations);
-    refusals.push(...read.refusals);
+    if (MAY_DECLARE.test(source)) candidates.push({ file, source });
   }
-  return { declarations, refusals, missing };
+  const read = await readDeclarationsIn(candidates);
+  return {
+    declarations: read.flatMap((each) => each.declarations),
+    refusals: read.flatMap((each) => each.refusals),
+    missing,
+  };
 }
 
 /**
@@ -815,7 +847,7 @@ export function formatListing({ posture, declarations, sdkEvidence }) {
  * the repository holds, with `--list` in `argv` printing `formatListing` first. Returns `{ status, stdout, stderr }`:
  * status 0 and the OK line when nothing is violated, else status 1 and one ERROR line per violation, `--list` or not.
  */
-export function runCheck(root, argv) {
+export async function runCheck(root, argv) {
   const out = [];
   const err = [];
   const posturePath = path.join(root, POSTURE);
@@ -836,7 +868,7 @@ export function runCheck(root, argv) {
   if (discovered.error) return { status: 1, stdout: "", stderr: `ERROR: ${discovered.error}\n` };
   const discoveredTests = discovered.files;
   const playwrightConfig = fs.readFileSync(path.join(root, PLAYWRIGHT_CONFIG), "utf8");
-  const { declarations, refusals, missing } = declarationsFromRepository(root);
+  const { declarations, refusals, missing } = await declarationsFromRepository(root);
   const engineLayout = readEngineLayout(root);
 
   if (argv.includes("--list")) out.push(formatListing({ posture, declarations, sdkEvidence: SDK_EVIDENCE }));
@@ -871,10 +903,10 @@ export function runCheck(root, argv) {
   return { status: 0, stdout: out.join(""), stderr: "" };
 }
 
-function main(argv) {
+async function main(argv) {
   const rootFlag = argv.indexOf("--root");
   const root = rootFlag === -1 ? path.resolve(import.meta.dirname, "..") : argv[rootFlag + 1];
-  const { status, stdout, stderr } = runCheck(root, argv);
+  const { status, stdout, stderr } = await runCheck(root, argv);
   process.stdout.write(stdout);
   process.stderr.write(stderr);
   process.exitCode = status;
@@ -882,5 +914,5 @@ function main(argv) {
 
 // CLI entry only when executed directly (the unit test imports this module).
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2));
+  await main(process.argv.slice(2));
 }

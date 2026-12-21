@@ -84,8 +84,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { ADMIT_MODULE_FILE } from "./build-admit-module.mjs";
+import { withSyntaxParser } from "./typescript-syntax.mts";
 
 /** The entries whose closures are loaded: the package root and the providers entry, in both formats. */
 const ENTRIES = ["index.mjs", "index.js", "providers.mjs", "providers.js"];
@@ -128,20 +129,53 @@ const ADMISSION_PROGRAM_HOLDS = `the provider installer's admission program (scr
 const OPEN_SETTINGS = ["DB_HTTP_BLOCK_PRIVATE_HOSTS", "LIBREDB_ENABLED_PROVIDERS"];
 
 /**
- * Every module specifier in a file, read with the TypeScript parser: import and export declarations, `import x =
- * require("y")`, `import()`, `require()`, `require.resolve()`, import type nodes and triple-slash `types` references.
- * `computed` holds, in source order, the text of the argument of each `import()`, `require()` and `require.resolve()`
- * call whose argument is not a literal, empty when the call has none.
+ * How many files one parse holds at once: a tree is dropped once its specifiers are read, which bounds the memory. A
+ * dist bundle is megabytes of text, and ten at a time held the scan of the packed dist under 0.8 GB.
+ */
+const PARSE_CHUNK = 10;
+
+/**
+ * Every module specifier in a file, read from its syntax tree by TypeScript 7's API: import and export declarations,
+ * `import x = require("y")`, `import()`, `require()`, `require.resolve()`, import type nodes and triple-slash `types`
+ * references. `computed` holds, in source order, the text of the argument of each `import()`, `require()` and
+ * `require.resolve()` call whose argument is not a literal, empty when the call has none.
  * @param {string} text
  * @param {string} fileName decides how the text is parsed, by its extension
+ * @returns {Promise<{ specifiers: string[], computed: string[] }>}
+ */
+export async function moduleSpecifiers(text, fileName) {
+  const [found] = await moduleSpecifiersIn([{ text, fileName }]);
+  return found;
+}
+
+/**
+ * The module specifiers of each of `files`, in their order, as `moduleSpecifiers` reads them, through one parser.
+ * @param {readonly { text: string, fileName: string }[]} files
+ * @returns {Promise<{ specifiers: string[], computed: string[] }[]>}
+ */
+export function moduleSpecifiersIn(files) {
+  return withSyntaxParser(async (parser) => {
+    const found = [];
+    for (let start = 0; start < files.length; start += PARSE_CHUNK) {
+      const chunk = files.slice(start, start + PARSE_CHUNK);
+      // oxlint-disable-next-line no-await-in-loop -- the chunks are parsed in turn to bound the memory
+      const trees = await Promise.all(chunk.map(({ text, fileName }) => parser.parse(fileName, text)));
+      found.push(...trees.map(specifiersOf));
+    }
+    return found;
+  });
+}
+
+/**
+ * The module specifiers of the tree `source`, as `moduleSpecifiers` names them.
+ * @param {ts.SourceFile} source
  * @returns {{ specifiers: string[], computed: string[] }}
  */
-export function moduleSpecifiers(text, fileName) {
-  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+function specifiersOf(source) {
   const specifiers = source.typeReferenceDirectives.map((reference) => reference.fileName);
   const computed = [];
 
-  const literal = (node) => (node !== undefined && ts.isStringLiteralLike(node) ? node.text : undefined);
+  const literal = (node) => (node !== undefined && ts.isStringLiteralLikeNode(node) ? node.text : undefined);
   const isRequire = (expression) =>
     (ts.isIdentifier(expression) && expression.text === "require") ||
     (ts.isPropertyAccessExpression(expression) &&
@@ -150,6 +184,9 @@ export function moduleSpecifiers(text, fileName) {
       expression.name.text === "resolve");
 
   const visit = (node) => {
+    // What TypeScript builds from a JSDoc comment, an `@import` tag included, loads nothing, so the walk does not
+    // enter it: the root of each such part is flagged `Reparsed`.
+    if ((node.flags & ts.NodeFlags.Reparsed) !== 0) return;
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier !== undefined) {
       specifiers.push(literal(node.moduleSpecifier));
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
@@ -164,7 +201,7 @@ export function moduleSpecifiers(text, fileName) {
       if (specifier === undefined) computed.push(node.arguments[0]?.getText(source) ?? "");
       else specifiers.push(specifier);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return { specifiers, computed };
@@ -207,9 +244,9 @@ function namesDistDeclaration(file, specifier, distFiles) {
  * file of the dist in a form the build writes.
  * @param {string} distDir
  * @param {{ dependencies?: Record<string, string>, peerDependencies?: Record<string, string> }} manifest
- * @returns {{ files: number, failures: string[] }}
+ * @returns {Promise<{ files: number, failures: string[] }>}
  */
-export function undeclaredSpecifiers(distDir, manifest) {
+export async function undeclaredSpecifiers(distDir, manifest) {
   const declared = new Set([
     ...Object.keys(manifest.dependencies ?? {}),
     ...Object.keys(manifest.peerDependencies ?? {}),
@@ -218,8 +255,11 @@ export function undeclaredSpecifiers(distDir, manifest) {
   const distFileSet = new Set(distFiles);
   const files = distFiles.filter((file) => SCANNED.test(file));
   const failures = [];
-  for (const file of files) {
-    const { specifiers, computed } = moduleSpecifiers(fs.readFileSync(path.join(distDir, file), "utf8"), file);
+  const found = await moduleSpecifiersIn(
+    files.map((file) => ({ text: fs.readFileSync(path.join(distDir, file), "utf8"), fileName: file })),
+  );
+  for (const [index, file] of files.entries()) {
+    const { specifiers, computed } = found[index];
     for (const specifier of specifiers) {
       if (specifier.startsWith(".") || specifier.startsWith("/")) {
         if (!DECLARATION.test(file) || namesDistDeclaration(file, specifier, distFileSet)) continue;
@@ -458,17 +498,23 @@ function openArguments(packages) {
  * The failures of step 4 over `distDir`, one sentence each: a composed specifier that is no lock entry's, and a lock
  * entry no `.mjs` file, or no `.js` file, of the dist outside `providers/` imports.
  * @param {string} distDir
- * @returns {string[]}
+ * @returns {Promise<string[]>}
  */
-export function composedSpecifierFailures(distDir) {
+export async function composedSpecifierFailures(distDir) {
   const packages = lockedPackages(distDir);
   const expected = new Set(packages.map(({ specifier }) => specifier));
   const failures = [];
   const found = { mjs: new Set(), js: new Set() };
-  for (const file of filesUnder(distDir)) {
-    const format = file.endsWith(".mjs") ? "mjs" : file.endsWith(".js") ? "js" : undefined;
-    if (format === undefined || file.startsWith(`${COMPOSED_PREFIX.slice(2)}`)) continue;
-    const { specifiers } = moduleSpecifiers(fs.readFileSync(path.join(distDir, file), "utf8"), file);
+  const formatOf = (file) => (file.endsWith(".mjs") ? "mjs" : file.endsWith(".js") ? "js" : undefined);
+  const scanned = filesUnder(distDir).filter(
+    (file) => formatOf(file) !== undefined && !file.startsWith(`${COMPOSED_PREFIX.slice(2)}`),
+  );
+  const read = await moduleSpecifiersIn(
+    scanned.map((file) => ({ text: fs.readFileSync(path.join(distDir, file), "utf8"), fileName: file })),
+  );
+  for (const [index, file] of scanned.entries()) {
+    const format = formatOf(file);
+    const { specifiers } = read[index];
     for (const specifier of specifiers.filter((name) => name.startsWith(COMPOSED_PREFIX))) {
       found[format].add(specifier);
       if (!expected.has(specifier)) {
@@ -642,7 +688,7 @@ function nodePrefixLibrary() {
   return path.join(prefix, "lib", "node");
 }
 
-function check(root, temp) {
+async function check(root, temp) {
   const ancestor = ancestorNodeModules(temp, fs.existsSync);
   if (ancestor !== null) {
     return [
@@ -665,12 +711,12 @@ function check(root, temp) {
   }
 
   const failures = [];
-  const scan = undeclaredSpecifiers(path.join(packageDir, "dist"), manifest);
+  const scan = await undeclaredSpecifiers(path.join(packageDir, "dist"), manifest);
   failures.push(...scan.failures);
   linkDeclaredDependencies(manifest, path.join(root, "node_modules"), path.join(temp, "node_modules"));
   const load = loadFailures(packageDir, ENTRIES, { env: childEnvironment(process.env, home) });
   failures.push(...load.failures);
-  failures.push(...composedSpecifierFailures(path.join(packageDir, "dist")));
+  failures.push(...(await composedSpecifierFailures(path.join(packageDir, "dist"))));
   const admission = admissionFailures(packageDir, { env: childEnvironment(process.env, home) });
   failures.push(...admission.failures);
   const bundled = bundledHostFailures(packageDir, temp, { env: childEnvironment(process.env, home) });
@@ -683,7 +729,7 @@ function check(root, temp) {
   return failures;
 }
 
-function main() {
+async function main() {
   const started = performance.now();
   const root = process.cwd();
   if (!fs.existsSync(path.join(root, "dist"))) {
@@ -695,7 +741,7 @@ function main() {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "lib-load-"));
   let failures;
   try {
-    failures = check(root, temp);
+    failures = await check(root, temp);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
@@ -719,5 +765,5 @@ function isDirectExecution(argv1) {
 }
 
 if (isDirectExecution(process.argv[1])) {
-  main();
+  await main();
 }

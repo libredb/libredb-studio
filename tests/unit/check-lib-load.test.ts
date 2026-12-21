@@ -61,7 +61,7 @@ function write(root: string, files: Record<string, string>): string {
 }
 
 describe("moduleSpecifiers", () => {
-  test("reports every static, dynamic and CommonJS form, in source order", () => {
+  test("reports every static, dynamic and CommonJS form, in source order", async () => {
     const text = [
       'import a from "static-import";',
       'export { b } from "export-from";',
@@ -71,41 +71,54 @@ describe("moduleSpecifiers", () => {
       'const e = require.resolve("require-resolve");',
     ].join("\n");
 
-    expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({
+    expect(await moduleSpecifiers(text, "chunk.mjs")).toEqual({
       specifiers: ["static-import", "export-from", "side-effect", "dynamic-import", "require-call", "require-resolve"],
       computed: [],
     });
   });
 
-  test("reports an import-equals require, an import type node and a triple-slash types reference in a declaration", () => {
+  test("reports an import-equals require, an import type node and a triple-slash types reference in a declaration", async () => {
     const text = [
       '/// <reference types="triple-slash" />',
       'import x = require("import-equals");',
       'export declare const y: import("import-type").Shape;',
     ].join("\n");
 
-    expect(moduleSpecifiers(text, "index.d.ts").specifiers.sort()).toEqual(
+    expect((await moduleSpecifiers(text, "index.d.ts")).specifiers.sort()).toEqual(
       ["import-equals", "import-type", "triple-slash"].sort(),
     );
   });
 
-  test("reports nothing for specifier-like text inside a string or a template literal", () => {
+  test("reports nothing for specifier-like text inside a string or a template literal", async () => {
     const text = [
       "const sql = 'select * from \"AS\"';",
       'const note = `import "inside-template"; require("inside-template")`;',
       "const quoted = \"import x from 'inside-string'\";",
     ].join("\n");
 
-    expect(moduleSpecifiers(text, "chunk.js")).toEqual({ specifiers: [], computed: [] });
+    expect(await moduleSpecifiers(text, "chunk.js")).toEqual({ specifiers: [], computed: [] });
   });
 
-  test("reports the text of each import() and require() argument that is computed, in source order", () => {
+  test("reports nothing for what a JSDoc comment writes in a JavaScript chunk, an @import tag included", async () => {
+    const text = [
+      '/** @import { Shape } from "jsdoc-import" */',
+      '/** @typedef {import("jsdoc-typedef").T} T */',
+      '/** @param {import("jsdoc-param").P} p */',
+      "export function f(p) {",
+      '  return /** @type {import("jsdoc-cast").C} */ (p);',
+      "}",
+    ].join("\n");
+
+    expect(await moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: [] });
+  });
+
+  test("reports the text of each import() and require() argument that is computed, in source order", async () => {
     const text = "const n = 'x';\nimport(n);\nrequire(n);\nrequire.resolve(`a${n}`);\nimport();\n";
 
-    expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: ["n", "n", "`a${n}`", ""] });
+    expect(await moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: ["n", "n", "`a${n}`", ""] });
   });
 
-  test("reports a bare specifier and counts a computed import() in a module minified with names kept", () => {
+  test("reports a bare specifier and counts a computed import() in a module minified with names kept", async () => {
     // A provider package's build minifies with names kept: specifiers are string literals, which minification keeps,
     // and the computed argument stays an expression, renamed or not.
     const text = [
@@ -118,7 +131,7 @@ describe("moduleSpecifiers", () => {
     const minified = transformSync(text, { format: "esm", minify: true, keepNames: true }).code;
 
     expect(minified.split("\n").filter((line) => line !== "")).toHaveLength(1);
-    const { specifiers, computed } = moduleSpecifiers(minified, "chunk.mjs");
+    const { specifiers, computed } = await moduleSpecifiers(minified, "chunk.mjs");
     expect(specifiers).toEqual(["static-bare", "dynamic-bare"]);
     expect(computed).toHaveLength(1);
   });
@@ -141,69 +154,71 @@ describe("undeclaredSpecifiers", () => {
     return write(scratch("lib-load-dist-"), files);
   }
 
-  test("names the file and the specifier of an undeclared static import", () => {
+  test("names the file and the specifier of an undeclared static import", async () => {
     const dist = distWith({ "chunk-p.mjs": 'import "@libredb/planted";\n' });
 
-    expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+    expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual([
       expect.stringContaining('dist/chunk-p.mjs imports "@libredb/planted"'),
     ]);
   });
 
-  test("names an undeclared require inside a function", () => {
+  test("names an undeclared require inside a function", async () => {
     const dist = distWith({ "chunk-p.js": 'function later() { return require("@libredb/planted"); }\n' });
 
-    expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+    expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual([
       expect.stringContaining('dist/chunk-p.js imports "@libredb/planted"'),
     ]);
   });
 
-  test("names an undeclared re-export in a declaration file", () => {
+  test("names an undeclared re-export in a declaration file", async () => {
     const dist = distWith({ "providers.d.ts": 'export { x } from "@libredb/planted";\n' });
 
-    expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+    expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual([
       expect.stringContaining('dist/providers.d.ts imports "@libredb/planted"'),
     ]);
   });
 
-  test("names a file with a computed import() as one it cannot check", () => {
+  test("names a file with a computed import() as one it cannot check", async () => {
     const dist = distWith({ "chunk-q.mjs": "const name = 'x';\nawait import(name);\n" });
 
-    expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+    expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual([
       expect.stringContaining("dist/chunk-q.mjs has 1 computed import() or require()"),
     ]);
   });
 
-  test("passes a declared package's subpath, a peer, the Node builtins and a Bun runtime module", () => {
+  test("passes a declared package's subpath, a peer, the Node builtins and a Bun runtime module", async () => {
     const dist = distWith({
       "a.mjs": 'import "yaml/util";\nimport "node:fs";\nimport "fs";\nconst s = () => import("node:sqlite");\n',
       "b.mjs": 'const b = () => import("bun:sqlite");\n',
       "c.d.ts": 'import type { FC } from "react";\n',
     });
 
-    expect(undeclaredSpecifiers(dist, manifest)).toEqual({ files: 3, failures: [] });
-    expect(undeclaredSpecifiers(distWith({ "c.d.mts": 'import type { FC } from "react";\n' }), peerOnly)).toEqual({
-      files: 1,
-      failures: [],
-    });
+    expect(await undeclaredSpecifiers(dist, manifest)).toEqual({ files: 3, failures: [] });
+    expect(await undeclaredSpecifiers(distWith({ "c.d.mts": 'import type { FC } from "react";\n' }), peerOnly)).toEqual(
+      {
+        files: 1,
+        failures: [],
+      },
+    );
   });
 
-  test("fails the builtin sqlite without its node: prefix, which Node does not have", () => {
+  test("fails the builtin sqlite without its node: prefix, which Node does not have", async () => {
     const dist = distWith({ "a.mjs": 'const s = () => import("sqlite");\n' });
 
-    expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+    expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual([
       expect.stringContaining('dist/a.mjs imports "sqlite"'),
     ]);
   });
 
-  test("a declaration's relative specifier that names no declaration file of the dist is refused, naming the file and the specifier", () => {
+  test("a declaration's relative specifier that names no declaration file of the dist is refused, naming the file and the specifier", async () => {
     const dist = distWith({ "index.d.ts": "export * from './manifest';\n" });
 
-    expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+    expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual([
       expect.stringContaining('dist/index.d.ts imports "./manifest", which names no declaration file of the dist'),
     ]);
   });
 
-  test("a declaration's relative specifier in the forms the build writes passes", () => {
+  test("a declaration's relative specifier in the forms the build writes passes", async () => {
     const dist = distWith({
       "index.d.ts": 'export * from "./types-abc.js";\n',
       "types-abc.d.ts": "export type A = 1;\n",
@@ -212,31 +227,33 @@ describe("undeclaredSpecifiers", () => {
       "chunk.mjs": 'import "./not-checked-here.mjs";\n',
     });
 
-    expect(undeclaredSpecifiers(dist, manifest)).toEqual({ files: 5, failures: [] });
+    expect(await undeclaredSpecifiers(dist, manifest)).toEqual({ files: 5, failures: [] });
   });
 
-  test("a declaration's .js specifier whose .d.ts is missing is refused", () => {
+  test("a declaration's .js specifier whose .d.ts is missing is refused", async () => {
     const dist = distWith({ "providers.d.ts": 'export * from "./index.js";\n', "index.d.mts": "export {};\n" });
 
-    expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+    expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual([
       expect.stringContaining('dist/providers.d.ts imports "./index.js", which names no declaration file of the dist'),
     ]);
   });
 
-  test("a computed import fails in every dist file, the bundled providers directory's included", () => {
+  test("a computed import fails in every dist file, the bundled providers directory's included", async () => {
     const loader = "const load = (url) => import(url);\nmodule.exports = { load };\n";
-    expect(undeclaredSpecifiers(distWith({ "anchor.cjs": 'require("node:path");\n' }), manifest)).toEqual({
+    expect(await undeclaredSpecifiers(distWith({ "anchor.cjs": 'require("node:path");\n' }), manifest)).toEqual({
       files: 1,
       failures: [],
     });
     expect(
-      undeclaredSpecifiers(
-        distWith({
-          "provider-loader.cjs": loader,
-          "other.cjs": 'require("@libredb/planted");\nconst load = (url) => import(url);\n',
-          "providers/@acme/provider-listed/1.0.0/dist/index.mjs": "export default await import(globalThis.name);\n",
-        }),
-        manifest,
+      (
+        await undeclaredSpecifiers(
+          distWith({
+            "provider-loader.cjs": loader,
+            "other.cjs": 'require("@libredb/planted");\nconst load = (url) => import(url);\n',
+            "providers/@acme/provider-listed/1.0.0/dist/index.mjs": "export default await import(globalThis.name);\n",
+          }),
+          manifest,
+        )
       ).failures,
     ).toEqual([
       'dist/other.cjs imports "@libredb/planted", which is not a dependencies or peerDependencies name of the packed package.json, a Node builtin or a Bun runtime module.',
@@ -251,41 +268,41 @@ describe("undeclaredSpecifiers", () => {
     // provider loader's import(pathToFileURL(entry).href), which esbuild may rename with a numeric suffix.
     const loaderImport = "export const load = (entry) => import(pathToFileURL2(entry).href);\n";
 
-    test("passes with its one computed import, the provider loader's import of an entry's file URL", () => {
+    test("passes with its one computed import, the provider loader's import of an entry's file URL", async () => {
       const dist = distWith({ "providers-admit.mjs": `import "node:url";\n${loaderImport}` });
 
-      expect(undeclaredSpecifiers(dist, manifest)).toEqual({ files: 1, failures: [] });
+      expect(await undeclaredSpecifiers(dist, manifest)).toEqual({ files: 1, failures: [] });
       expect(
-        undeclaredSpecifiers(
+        await undeclaredSpecifiers(
           distWith({ "providers-admit.mjs": loaderImport.replace("pathToFileURL2", "pathToFileURL") }),
           manifest,
         ),
       ).toEqual({ files: 1, failures: [] });
     });
 
-    test("fails by name with any other count of computed imports", () => {
+    test("fails by name with any other count of computed imports", async () => {
       const two = distWith({
         "providers-admit.mjs": `${loaderImport}export const again = (entry) => import(entry);\n`,
       });
       const none = distWith({ "providers-admit.mjs": 'export const load = () => import("node:fs");\n' });
 
-      expect(undeclaredSpecifiers(two, manifest).failures).toEqual([
+      expect((await undeclaredSpecifiers(two, manifest)).failures).toEqual([
         "dist/providers-admit.mjs has 2 computed import() or require(), and the provider installer's admission program (scripts/build-admit-module.mjs) holds exactly 1, the provider loader's import(pathToFileURL(entry).href) of a staged package's entry.",
       ]);
-      expect(undeclaredSpecifiers(none, manifest).failures).toEqual([
+      expect((await undeclaredSpecifiers(none, manifest)).failures).toEqual([
         "dist/providers-admit.mjs has 0 computed import() or require(), and the provider installer's admission program (scripts/build-admit-module.mjs) holds exactly 1, the provider loader's import(pathToFileURL(entry).href) of a staged package's entry.",
       ]);
     });
 
-    test("fails by name when its one computed import loads anything but an entry's file URL", () => {
+    test("fails by name when its one computed import loads anything but an entry's file URL", async () => {
       const dist = distWith({ "providers-admit.mjs": "export const load = (name) => import(name);\n" });
 
-      expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
+      expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual([
         "dist/providers-admit.mjs's computed import() or require() loads name, and the provider installer's admission program (scripts/build-admit-module.mjs) loads only pathToFileURL(entry).href, the provider loader's import of a staged package's entry.",
       ]);
     });
 
-    test("the same computed import fails in any other file, the installer's and a nested providers-admit.mjs included", () => {
+    test("the same computed import fails in any other file, the installer's and a nested providers-admit.mjs included", async () => {
       const dist = distWith({
         "providers-install.mjs": loaderImport,
         "other.mjs": loaderImport,
@@ -293,7 +310,7 @@ describe("undeclaredSpecifiers", () => {
         "providers/@acme/provider-listed/1.0.0/providers-admit.mjs": loaderImport,
       });
 
-      expect(undeclaredSpecifiers(dist, manifest).failures).toEqual(
+      expect((await undeclaredSpecifiers(dist, manifest)).failures).toEqual(
         [
           "bin/providers-admit.mjs",
           "other.mjs",
@@ -307,14 +324,14 @@ describe("undeclaredSpecifiers", () => {
     });
   });
 
-  test("scans a file in a subdirectory and reads no source map or stylesheet", () => {
+  test("scans a file in a subdirectory and reads no source map or stylesheet", async () => {
     const dist = distWith({
       "deep/chunk.js": 'require("undeclared-deep");\n',
       "chunk.mjs.map": '{"sourcesContent":["import \\"undeclared-map\\";"]}',
       "styles.css": '@import "undeclared-css";\n',
     });
 
-    expect(undeclaredSpecifiers(dist, manifest)).toEqual({
+    expect(await undeclaredSpecifiers(dist, manifest)).toEqual({
       files: 1,
       failures: [expect.stringContaining('dist/deep/chunk.js imports "undeclared-deep"')],
     });
@@ -917,13 +934,13 @@ describe("the packed library's admission and opens", () => {
     );
   });
 
-  test("a composed providers specifier that names no lock entry's entry file, or a lock entry no specifier names, fails by name", () => {
+  test("a composed providers specifier that names no lock entry's entry file, or a lock entry no specifier names, fails by name", async () => {
     const entries = [LISTED];
     const clean = plantedLibrary(entries, {
       esm: providersEntry("esm", MATCHING, ""),
       cjs: providersEntry("cjs", MATCHING, ""),
     });
-    expect(composedSpecifierFailures(path.join(clean.packageDir, "dist"))).toEqual([]);
+    expect(await composedSpecifierFailures(path.join(clean.packageDir, "dist"))).toEqual([]);
 
     const misnamed = plantedLibrary(entries, {
       esm: providersEntry("esm", MATCHING, "").replace(
@@ -932,7 +949,7 @@ describe("the packed library's admission and opens", () => {
       ),
       cjs: "exports.admitBundledProviders = async () => ({ admitted: [], refused: [] });\n",
     });
-    expect(composedSpecifierFailures(path.join(misnamed.packageDir, "dist"))).toEqual([
+    expect(await composedSpecifierFailures(path.join(misnamed.packageDir, "dist"))).toEqual([
       'dist/providers.mjs imports "./providers/@acme/provider-other/1.0.0/dist/index.mjs", which is the entry file of no package of the packed lock dist/providers/providers.lock.json.',
       `no .mjs file of the packed dist imports "${LISTED_ENTRY}", the entry file of @acme/provider-listed 1.0.0 of the packed lock, so the ESM library does not carry it.`,
       `no .js file of the packed dist imports "${LISTED_ENTRY}", the entry file of @acme/provider-listed 1.0.0 of the packed lock, so the CommonJS library does not carry it.`,

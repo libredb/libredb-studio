@@ -33,9 +33,11 @@ import {
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { isSdkSpecifier, SDK_BROWSER_ENTRIES } from "../../../helpers/sdk-browser-entries";
 import { shippedEngines } from "../../../helpers/shipped-engines";
+import { type TypeScriptProject, withTypeScriptProject } from "../../../helpers/typescript-project";
+import { parseSources, type SourceText } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const DIRECTORIES = ["src/lib/db/vector", "src/lib/db/console"];
@@ -100,13 +102,12 @@ function browserSafeFiles(root = ROOT): string[] {
 
 const canonical = (path: string): string => realpathSync.native(path).split("\\").join("/");
 
-let compilerOptions: ts.CompilerOptions | undefined;
-function resolved(specifier: string, containing: string): string | undefined {
-  if (compilerOptions === undefined) {
-    const config = ts.readConfigFile(join(ROOT, "tsconfig.json"), ts.sys.readFile).config;
-    compilerOptions = ts.parseJsonConfigFileContent(config, ts.sys, ROOT).options;
-  }
-  const resolution = ts.resolveModuleName(specifier, containing, compilerOptions, ts.sys).resolvedModule;
+async function resolved(
+  project: TypeScriptProject,
+  specifier: string,
+  containing: string,
+): Promise<string | undefined> {
+  const resolution = await project.resolveModuleName(specifier, containing);
   return resolution === undefined ? undefined : canonical(resolution.resolvedFileName);
 }
 
@@ -116,17 +117,26 @@ interface Reference {
 }
 
 /** Every module a file loads: an import, a re-export, an import type, import() and require(). */
-function references(file: string, text: string): Reference[] {
+async function references(file: string, text: string): Promise<Reference[]> {
+  const [source] = await parseSources([{ path: file, text }]);
+  return referencesIn(source);
+}
+
+/** Every module a parsed file loads: an import, a re-export, an import type, import() and require(). */
+function referencesIn(source: ts.SourceFile): Reference[] {
   const found: Reference[] = [];
   const plain = (node: ts.Node | undefined) =>
-    node !== undefined && ts.isStringLiteralLike(node) ? node.text : undefined;
+    node !== undefined && ts.isStringLiteralLikeNode(node) ? node.text : undefined;
   const visit = (node: ts.Node) => {
+    // A JavaScript file's tree also holds the types its JSDoc writes, reparsed as nodes (`@param {import("x").T}`); the
+    // guard reads the code alone, as it always has.
+    if (node.flags & ts.NodeFlags.Reparsed) return;
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause;
       const bindings = clause?.namedBindings;
       const typeOnly =
         clause !== undefined &&
-        (clause.isTypeOnly ||
+        (clause.phaseModifier === ts.SyntaxKind.TypeKeyword ||
           (clause.name === undefined &&
             bindings !== undefined &&
             ts.isNamedImports(bindings) &&
@@ -145,21 +155,39 @@ function references(file: string, text: string): Reference[] {
     ) {
       found.push({ specifier: plain(node.arguments[0]), typeOnly: false });
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
+  visit(source);
   return found;
 }
 
-/** What one file of the set does that the set does not allow, as findings. */
-function seamFindings(file: string, text: string): string[] {
+/** What the given files of the set do that the set does not allow, as findings, file by file. */
+async function seamFindings(sources: readonly SourceText[]): Promise<string[]> {
+  const trees = await parseSources(sources);
+  return withTypeScriptProject(join(ROOT, "tsconfig.json"), async (project) => {
+    const findings: string[] = [];
+    for (const [index, { path, text }] of sources.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- the files run in turn, so the API serves one file at a time.
+      findings.push(...(await fileSeamFindings(project, path, text, trees[index])));
+    }
+    return findings;
+  });
+}
+
+/** What one file of the set, parsed as `source`, does that the set does not allow, as findings. */
+async function fileSeamFindings(
+  project: TypeScriptProject,
+  file: string,
+  text: string,
+  source: ts.SourceFile,
+): Promise<string[]> {
   const members = new Set(browserSafeFiles().map((member) => canonical(join(ROOT, member))));
   const shared = (paths: ReadonlySet<string>) =>
     new Set([...paths].filter((path) => existsSync(join(ROOT, path))).map((path) => canonical(join(ROOT, path))));
   const typesOnly = shared(TYPES_ONLY);
   const anyImport = shared(ANY_IMPORT);
   const findings: string[] = [];
-  for (const { specifier, typeOnly } of references(file, text)) {
+  for (const { specifier, typeOnly } of referencesIn(source)) {
     if (specifier === undefined) {
       findings.push(`browser-safe set: ${file} loads a module whose name is not a plain string`);
       continue;
@@ -186,7 +214,8 @@ function seamFindings(file: string, text: string): string[] {
       }
       continue;
     }
-    const target = resolved(specifier, join(ROOT, file));
+    // oxlint-disable-next-line no-await-in-loop -- the references resolve in turn, one API request at a time.
+    const target = await resolved(project, specifier, join(ROOT, file));
     if (target !== undefined && typesOnly.has(target)) {
       if (!typeOnly)
         findings.push(
@@ -204,34 +233,39 @@ function seamFindings(file: string, text: string): string[] {
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
 
 describe("the browser-safe set imports nothing but itself (spec 3.2)", () => {
-  test("every file of the set holds the rule", () => {
+  test("every file of the set holds the rule", async () => {
     const files = browserSafeFiles();
     expect(files).toContain(EDITOR_FILE);
     expect(files).toContain("src/lib/db/console/parser.ts");
     expect(files).toContain("src/lib/db/vector/sparse.ts");
-    expect(files.flatMap((file) => seamFindings(file, read(file)))).toEqual([]);
+    expect(await seamFindings(files.map((file) => ({ path: file, text: read(file) })))).toEqual([]);
   });
 
   test("every SDK entry a member may import is one of Studio's browser SDK entries", () => {
     expect([...SDK_ANY_IMPORT, ...SDK_TYPES_ONLY].filter((entry) => !SDK_BROWSER_ENTRIES.includes(entry))).toEqual([]);
   });
 
-  test("the detector reads real code: the set's own imports name members, the shared modules and the SDK's entries", () => {
-    expect(references("sparse.ts", read("src/lib/db/vector/sparse.ts"))).toContainEqual({
+  test("the detector reads real code: the set's own imports name members, the shared modules and the SDK's entries", async () => {
+    expect(await references("sparse.ts", read("src/lib/db/vector/sparse.ts"))).toContainEqual({
       specifier: "@libredb/provider-sdk/vector",
       typeOnly: false,
     });
-    expect(references("types.ts", read("src/lib/db/vector/types.ts"))).toContainEqual({
+    expect(await references("types.ts", read("src/lib/db/vector/types.ts"))).toContainEqual({
       specifier: "@libredb/provider-sdk/calls",
       typeOnly: true,
     });
-    expect(references("dialect.ts", read("src/lib/db/console/dialect.ts"))).toContainEqual({
+    expect(await references("dialect.ts", read("src/lib/db/console/dialect.ts"))).toContainEqual({
       specifier: "@/lib/db/errors",
       typeOnly: false,
     });
-    expect(references(EDITOR_FILE, read(EDITOR_FILE))).toContainEqual({ specifier: "monaco-editor", typeOnly: true });
+    expect(await references(EDITOR_FILE, read(EDITOR_FILE))).toContainEqual({
+      specifier: "monaco-editor",
+      typeOnly: true,
+    });
     expect(
-      references("tagged-json.ts", read("src/lib/db/console/tagged-json.ts")).map((reference) => reference.specifier),
+      (await references("tagged-json.ts", read("src/lib/db/console/tagged-json.ts"))).map(
+        (reference) => reference.specifier,
+      ),
     ).toEqual(["@libredb/provider-sdk/console"]);
   });
 });
@@ -298,20 +332,21 @@ describe("planted violations fail by name", () => {
       "// zillizcloud\n",
       "browser-safe set: src/lib/db/vector/sparse.ts names the engine zilliz",
     ],
-  ])("%s with %p fails", (file, planted, finding) => {
-    expect(seamFindings(file, planted + read(file))).toEqual([finding]);
+  ])("%s with %p fails", async (file, planted, finding) => {
+    expect(await seamFindings([{ path: file, text: planted + read(file) }])).toEqual([finding]);
   });
 
-  test("an external engine's name planted in a real file fails by name, for every engine the repository ships", () => {
+  test("an external engine's name planted in a real file fails by name, for every engine the repository ships", async () => {
     const file = "src/lib/db/vector/types.ts";
     for (const word of externalEngineIds()) {
-      expect(seamFindings(file, `const label = "${word}";\n${read(file)}`)).toContain(
+      // oxlint-disable-next-line no-await-in-loop -- each engine's name is planted alone.
+      expect(await seamFindings([{ path: file, text: `const label = "${word}";\n${read(file)}` }])).toContain(
         `browser-safe set: ${file} names the engine ${word}`,
       );
     }
   });
 
-  test("an engine's name fails in any case and inside an identifier: lower and upper case, an identifier's first and later part, a constant", () => {
+  test("an engine's name fails in any case and inside an identifier: lower and upper case, an identifier's first and later part, a constant", async () => {
     const word = isolatedEngineId();
     const capitalised = word[0].toUpperCase() + word.slice(1);
     const file = "src/lib/db/vector/sparse.ts";
@@ -322,7 +357,10 @@ describe("planted violations fail by name", () => {
       [`const is${capitalised} = false;\n`, capitalised],
       [`const ${word.toUpperCase()}_PREFIX = "";\n`, word.toUpperCase()],
     ]) {
-      expect(seamFindings(file, planted + read(file))).toEqual([`browser-safe set: ${file} names the engine ${named}`]);
+      // oxlint-disable-next-line no-await-in-loop -- each form is planted alone.
+      expect(await seamFindings([{ path: file, text: planted + read(file) }])).toEqual([
+        `browser-safe set: ${file} names the engine ${named}`,
+      ]);
     }
   });
 
@@ -342,8 +380,8 @@ describe("planted violations fail by name", () => {
     ["src/lib/db/console/completion.ts", 'import type { SparseVector } from "@/lib/db/vector/sparse";\n'],
     ["src/lib/db/vector/types.ts", 'import { probeVector } from "@libredb/provider-sdk/vector";\n'],
     ["src/lib/db/console/completion.ts", 'import type { CallContext } from "@libredb/provider-sdk/calls";\n'],
-  ])("%s with %p passes", (file, planted) => {
-    expect(seamFindings(file, planted + read(file))).toEqual([]);
+  ])("%s with %p passes", async (file, planted) => {
+    expect(await seamFindings([{ path: file, text: planted + read(file) }])).toEqual([]);
   });
 });
 
@@ -367,12 +405,14 @@ describe("the set is every file under its directories", () => {
     }
   });
 
-  test("a .tsx member is read as the rule reads a .ts one", () => {
+  test("a .tsx member is read as the rule reads a .ts one", async () => {
     expect(
-      seamFindings(
-        "src/lib/db/vector/cell.tsx",
-        'import { readFileSync } from "node:fs";\nexport const cell = <b />;\n',
-      ),
+      await seamFindings([
+        {
+          path: "src/lib/db/vector/cell.tsx",
+          text: 'import { readFileSync } from "node:fs";\nexport const cell = <b />;\n',
+        },
+      ]),
     ).toEqual(["browser-safe set: src/lib/db/vector/cell.tsx imports node:fs, a runtime built-in"]);
   });
 });

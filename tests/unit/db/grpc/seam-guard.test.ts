@@ -29,9 +29,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
 import { GRPC_SEAM_HOLDINGS, type GrpcSeamHolding, heldByARow } from "../../../helpers/grpc-seam-holdings";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
+import { type TypeScriptProject, withTypeScriptProject } from "../../../helpers/typescript-project";
+import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 /** The specifier of the SDK's grpc entry, which no file under src/ imports. */
@@ -59,30 +61,25 @@ interface Repository {
   readonly files: readonly RepositoryFile[];
 }
 
-function parse(path: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-}
-
 /** Every file git lists in the repository at `root`: tracked, or untracked and not ignored. */
-function readRepository(root: string, env?: NodeJS.ProcessEnv): Repository {
+async function readRepository(root: string, env?: NodeJS.ProcessEnv): Promise<Repository> {
   const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     cwd: root,
     encoding: "utf8",
     env,
   });
   const paths = [...new Set(listed.split("\0"))].filter((path) => path !== "" && existsSync(join(root, path))).sort();
-  const files = paths
+  const sources = paths
     .filter((path) => SOURCE_FILE.test(path))
-    .map((path) => {
-      const text = readFileSync(join(root, path), "utf8");
-      return { path, text, sf: parse(path, text) };
-    });
+    .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
+  const trees = await parseSources(sources);
+  const files = sources.map(({ path, text }, index) => ({ path, text, sf: trees[index] }));
   return { paths, files };
 }
 
 /** Each repository, read once for every rule of a run. */
-const repositories = new Map<string, Repository>();
-function repositoryOf(root: string, env?: NodeJS.ProcessEnv): Repository {
+const repositories = new Map<string, Promise<Repository>>();
+function repositoryOf(root: string, env?: NodeJS.ProcessEnv): Promise<Repository> {
   let repository = repositories.get(root);
   if (repository === undefined) {
     repository = readRepository(root, env);
@@ -94,22 +91,16 @@ function repositoryOf(root: string, env?: NodeJS.ProcessEnv): Repository {
 // Reading and parsing every file of the repository is this file's one costly step, and repositoryOf keeps the result:
 // pay it once here, under its own budget, so no test spends bun's per-test budget on it.
 // Under a 15% CPU quota with coverage it took 63.1s and 71.3s, past the 60s it had.
-beforeAll(() => {
-  repositoryOf(ROOT);
+beforeAll(async () => {
+  await repositoryOf(ROOT);
 }, platformTimeoutMs(120_000));
 
-/** How TypeScript resolves a module name in the repository at `root`, with that repository's tsconfig.json. */
-const resolvers = new Map<string, { readonly options: ts.CompilerOptions; readonly cache: ts.ModuleResolutionCache }>();
-function resolverFor(root: string) {
-  let resolver = resolvers.get(root);
-  if (resolver === undefined) {
-    const config = ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile).config;
-    const options = ts.parseJsonConfigFileContent(config, ts.sys, root).options;
-    resolver = { options, cache: ts.createModuleResolutionCache(root, (name) => name, options) };
-    resolvers.set(root, resolver);
-  }
-  return resolver;
-}
+/**
+ * Runs `work` with how TypeScript resolves a module name in the repository at `root`, with that repository's
+ * tsconfig.json.
+ */
+const withResolver = <T>(root: string, work: (project: TypeScriptProject) => Promise<T>): Promise<T> =>
+  withTypeScriptProject(join(root, "tsconfig.json"), work);
 
 /** A file's one name: symlinks followed, with `/` separators. */
 function canonical(path: string): string {
@@ -117,23 +108,31 @@ function canonical(path: string): string {
 }
 
 /** The file a module name written in `containing` resolves to, by its canonical name, or undefined. */
-function resolvedFile(specifier: string, containing: string, root: string): string | undefined {
-  const { options, cache } = resolverFor(root);
-  const resolved = ts.resolveModuleName(specifier, containing, options, ts.sys, cache).resolvedModule;
+async function resolvedFile(
+  project: TypeScriptProject,
+  specifier: string,
+  containing: string,
+): Promise<string | undefined> {
+  const resolved = await project.resolveModuleName(specifier, containing);
   return resolved === undefined ? undefined : canonical(resolved.resolvedFileName);
 }
 
 /** Whether a module name loads the package `name`: it names it, or resolves inside its directory. */
-function loadsPackage(name: string, specifier: string, containing: string, root: string): boolean {
+async function loadsPackage(
+  project: TypeScriptProject,
+  name: string,
+  specifier: string,
+  containing: string,
+): Promise<boolean> {
   if (specifier === name || specifier.startsWith(`${name}/`)) return true;
-  return resolvedFile(specifier, containing, root)?.includes(`/node_modules/${name}/`) === true;
+  return (await resolvedFile(project, specifier, containing))?.includes(`/node_modules/${name}/`) === true;
 }
 
 // -- module references ----------------------------------------------------------------------------------------------
 
 /** The name a node writes, when it is a plain string: a string literal or a template with no substitution. */
 function plainString(node: ts.Node | undefined): string | undefined {
-  return node !== undefined && ts.isStringLiteralLike(node) ? node.text : undefined;
+  return node !== undefined && ts.isStringLiteralLikeNode(node) ? node.text : undefined;
 }
 
 /** A call of require or of what createRequire answers, the two forms a CommonJS load takes in these files. */
@@ -163,6 +162,9 @@ function moduleNames(sf: ts.SourceFile): ModuleName[] {
     if (node !== undefined && specifier !== undefined) names.push({ node, specifier });
   };
   const visit = (node: ts.Node) => {
+    // A JavaScript file's tree also holds the types its JSDoc writes, reparsed as nodes (`@param {import("x").T}`); the
+    // guard reads the code alone, as it always has.
+    if (node.flags & ts.NodeFlags.Reparsed) return;
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       add(node.moduleSpecifier);
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
@@ -175,42 +177,54 @@ function moduleNames(sf: ts.SourceFile): ModuleName[] {
     ) {
       add(node.arguments[0]);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sf);
   return names;
 }
 
 const importsPackage =
-  (name: string, root: string) =>
-  ({ path, sf }: RepositoryFile): boolean =>
-    moduleNames(sf).some(({ specifier }) => loadsPackage(name, specifier, join(root, path), root));
+  (project: TypeScriptProject, name: string, root: string) =>
+  async ({ path, sf }: RepositoryFile): Promise<boolean> =>
+    (
+      await Promise.all(
+        moduleNames(sf).map(({ specifier }) => loadsPackage(project, name, specifier, join(root, path))),
+      )
+    ).some((loads) => loads);
 
 // -- the rules ------------------------------------------------------------------------------------------------------
 
 /** One rule of the guard: its findings over the repository at `root`, each starting with the rule's name. */
-type Rule = (root: string, env?: NodeJS.ProcessEnv) => string[];
+type Rule = (root: string, env?: NodeJS.ProcessEnv) => Promise<string[]>;
 
 /** The source files of Studio's own in the repository at `root`: every listed one. */
-function studioFiles(root: string, env?: NodeJS.ProcessEnv): readonly RepositoryFile[] {
-  return repositoryOf(root, env).files;
+async function studioFiles(root: string, env?: NodeJS.ProcessEnv): Promise<readonly RepositoryFile[]> {
+  return (await repositoryOf(root, env)).files;
 }
 
 /** G1: no file under src/ loads @grpc/grpc-js, type-only included, or imports the SDK's grpc entry by its name. */
-const g1NoGrpcUnderSrc: Rule = (root, env) =>
-  repositoryOf(root, env)
-    .files.filter(({ path }) => path.startsWith("src/"))
-    .flatMap((file) => {
-      const findings = importsPackage(GRPC_JS, root)(file)
-        ? [`grpc under src: ${file.path} imports ${GRPC_JS}, and no file under src/ may`]
-        : [];
-      if (
-        moduleNames(file.sf).some(({ specifier }) => specifier === SDK_ENTRY || specifier.startsWith(`${SDK_ENTRY}/`))
-      ) {
-        findings.push(`grpc under src: ${file.path} imports ${SDK_ENTRY}, and no file under src/ may`);
-      }
-      return findings;
-    });
+const g1NoGrpcUnderSrc: Rule = async (root, env) => {
+  const files = (await repositoryOf(root, env)).files.filter(({ path }) => path.startsWith("src/"));
+  return withResolver(root, async (project) =>
+    (
+      await Promise.all(
+        files.map(async (file) => {
+          const findings = (await importsPackage(project, GRPC_JS, root)(file))
+            ? [`grpc under src: ${file.path} imports ${GRPC_JS}, and no file under src/ may`]
+            : [];
+          if (
+            moduleNames(file.sf).some(
+              ({ specifier }) => specifier === SDK_ENTRY || specifier.startsWith(`${SDK_ENTRY}/`),
+            )
+          ) {
+            findings.push(`grpc under src: ${file.path} imports ${SDK_ENTRY}, and no file under src/ may`);
+          }
+          return findings;
+        }),
+      )
+    ).flat(),
+  );
+};
 
 /** The lines of every listed file among `paths` that match `pattern`, as findings of `rule`. */
 function textFindings(rule: string, root: string, paths: readonly string[], pattern: RegExp): string[] {
@@ -225,13 +239,13 @@ function textFindings(rule: string, root: string, paths: readonly string[], patt
 }
 
 /** Every listed file under src/. */
-const underSrc = (root: string, env?: NodeJS.ProcessEnv) =>
-  repositoryOf(root, env).paths.filter((path) => path.startsWith("src/"));
+const underSrc = async (root: string, env?: NodeJS.ProcessEnv) =>
+  (await repositoryOf(root, env)).paths.filter((path) => path.startsWith("src/"));
 
 /** G8, check 1 of the pull request: no file of src/ spells the package as a module name. */
 const GRPC_JS_NAME = /['"]@grpc\/grpc-js['"]/;
-const g8NoGrpcJsName: Rule = (root, env) =>
-  textFindings("no third copy, check 1", root, underSrc(root, env), GRPC_JS_NAME);
+const g8NoGrpcJsName: Rule = async (root, env) =>
+  textFindings("no third copy, check 1", root, await underSrc(root, env), GRPC_JS_NAME);
 
 /**
  * G9, check 2: no file of src/ holds the channel's own code, any channel option key included,
@@ -239,12 +253,16 @@ const g8NoGrpcJsName: Rule = (root, env) =>
  */
 const CHANNEL_CODE =
   /class ClosingCredentials|function (closingConnector|pickNotice|cancelOnAbort|channelCredentials|verifyOptions|unaryCall|openStream)\b|['"]grpc(-node)?\.[a-z_]+['"]|\[`grpc(-node)?\.[a-z_]+`\]|make(Unary|ServerStream|BidiStream)Request|createFromMetadataGenerator|createSsl\(|createInsecure\(/;
-const g9NoChannelCode: Rule = (root, env) =>
-  textFindings("no third copy, check 2", root, underSrc(root, env), CHANNEL_CODE);
+const g9NoChannelCode: Rule = async (root, env) =>
+  textFindings("no third copy, check 2", root, await underSrc(root, env), CHANNEL_CODE);
 
 /** G11: the registry is sound, over the files of the repository at `root`. */
-function g11Registry(root: string, env?: NodeJS.ProcessEnv, holdings: Holdings = GRPC_SEAM_HOLDINGS): string[] {
-  const { paths } = repositoryOf(root, env);
+async function g11Registry(
+  root: string,
+  env?: NodeJS.ProcessEnv,
+  holdings: Holdings = GRPC_SEAM_HOLDINGS,
+): Promise<string[]> {
+  const { paths } = await repositoryOf(root, env);
   const findings: string[] = [];
   for (const [row, holding] of Object.entries(holdings)) {
     for (const pattern of holding.held) {
@@ -275,28 +293,41 @@ const GENERATOR_MODULE = /(?:^|\/)generate-[\w-]*descriptor\.mjs$/;
  * under src/, scripts/ or tests/, is a new seam its row must name first. A
  * descriptor and a generator are read by the module name as written and as it resolves.
  */
-const g14HeldByARow: Rule = (root, env) =>
-  studioFiles(root, env)
-    .filter(({ path }) => !heldByARow(path))
-    .flatMap((file) => {
-      const { path, sf } = file;
-      const rule = "nothing outside a holding row loads gRPC";
-      const packages = [GRPC_JS, PROTO_LOADER]
-        .filter((name) => importsPackage(name, root)(file))
-        .map((name) => `${rule}: ${path} imports ${name}`);
-      const names = moduleNames(sf);
-      const descriptors = names
-        .filter(
-          ({ specifier }) =>
-            DESCRIPTOR_MODULE.test(specifier) ||
-            DESCRIPTOR_MODULE.test(resolvedFile(specifier, join(root, path), root) ?? ""),
-        )
-        .map(({ specifier }) => `${rule}: ${path} imports a descriptor, ${specifier}`);
-      const generators = names
-        .filter(({ specifier }) => GENERATOR_MODULE.test(specifier))
-        .map(({ specifier }) => `${rule}: ${path} imports a descriptor generator, ${specifier}`);
-      return packages.concat(descriptors, generators);
-    });
+const g14HeldByARow: Rule = async (root, env) => {
+  const files = (await studioFiles(root, env)).filter(({ path }) => !heldByARow(path));
+  return withResolver(root, async (project) =>
+    (
+      await Promise.all(
+        files.map(async (file) => {
+          const { path, sf } = file;
+          const rule = "nothing outside a holding row loads gRPC";
+          const imported = await Promise.all(
+            [GRPC_JS, PROTO_LOADER].map((name) => importsPackage(project, name, root)(file)),
+          );
+          const packages = [GRPC_JS, PROTO_LOADER]
+            .filter((_name, index) => imported[index])
+            .map((name) => `${rule}: ${path} imports ${name}`);
+          const names = moduleNames(sf);
+          const resolved = await Promise.all(
+            names.map(({ specifier }) =>
+              DESCRIPTOR_MODULE.test(specifier) ? undefined : resolvedFile(project, specifier, join(root, path)),
+            ),
+          );
+          const descriptors = names
+            .filter(
+              ({ specifier }, index) =>
+                DESCRIPTOR_MODULE.test(specifier) || DESCRIPTOR_MODULE.test(resolved[index] ?? ""),
+            )
+            .map(({ specifier }) => `${rule}: ${path} imports a descriptor, ${specifier}`);
+          const generators = names
+            .filter(({ specifier }) => GENERATOR_MODULE.test(specifier))
+            .map(({ specifier }) => `${rule}: ${path} imports a descriptor generator, ${specifier}`);
+          return packages.concat(descriptors, generators);
+        }),
+      )
+    ).flat(),
+  );
+};
 
 const RULES: readonly (readonly [string, Rule])[] = [
   ["G1 no grpc under src", g1NoGrpcUnderSrc],
@@ -311,18 +342,18 @@ describe("the real tree holds every rule", () => {
   // G14 parses every file in the tree: 7.8 s under CI's coverage run, past bun's 5 s default.
   test.each(RULES)(
     "%s",
-    (_name, rule) => {
-      expect(rule(ROOT)).toEqual([]);
+    async (_name, rule) => {
+      expect(await rule(ROOT)).toEqual([]);
     },
     platformTimeoutMs(30_000),
   );
 
-  test("G11 the registry is sound", () => {
-    expect(g11Registry(ROOT)).toEqual([]);
+  test("G11 the registry is sound", async () => {
+    expect(await g11Registry(ROOT)).toEqual([]);
   });
 
-  test("the rules read files, so none passes over nothing", () => {
-    const files = studioFiles(ROOT).map(({ path }) => path);
+  test("the rules read files, so none passes over nothing", async () => {
+    const files = (await studioFiles(ROOT)).map(({ path }) => path);
     for (const path of [REGISTRY, "src/lib/db/http/node-transport.ts", "tests/unit/db/grpc/sdk-binding.test.ts"]) {
       expect([path, files.includes(path)]).toEqual([path, true]);
     }
@@ -351,10 +382,10 @@ const TSCONFIG = JSON.stringify({
 });
 
 /** Runs `check` over a temporary git repository holding `files` and a tsconfig.json, then removes it. */
-function inPlantedRepository<T>(
+async function inPlantedRepository<T>(
   files: Readonly<Record<string, string>>,
-  check: (root: string, env: NodeJS.ProcessEnv) => T,
-): T {
+  check: (root: string, env: NodeJS.ProcessEnv) => Promise<T>,
+): Promise<T> {
   const home = mkdtempSync(join(tmpdir(), "grpc-seam-guard-"));
   try {
     const root = join(home, "repository");
@@ -365,7 +396,7 @@ function inPlantedRepository<T>(
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), text);
     }
-    return check(root, env);
+    return await check(root, env);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -386,30 +417,32 @@ const planted = (files: Readonly<Record<string, string>>, rule: Rule) =>
 describe("planted violations: each rule fails by name", () => {
   test.each(RULES)(
     "%s: the holding repository passes",
-    (_name, rule) => {
-      expect(planted({}, rule)).toEqual([]);
+    async (_name, rule) => {
+      expect(await planted({}, rule)).toEqual([]);
     },
     platformTimeoutMs(40_000),
   );
 
   test(
     "G1: a src file loading @grpc/grpc-js, by value, by require and by type, and one importing the SDK's grpc entry",
-    () => {
+    async () => {
       const adapter = "src/lib/db/planted/connection-options.ts";
-      expect(planted({ [adapter]: `import { Client } from "${GRPC_JS}";\n` }, g1NoGrpcUnderSrc)).toEqual([
+      expect(await planted({ [adapter]: `import { Client } from "${GRPC_JS}";\n` }, g1NoGrpcUnderSrc)).toEqual([
         `grpc under src: ${adapter} imports ${GRPC_JS}, and no file under src/ may`,
       ]);
       const route = "src/app/api/stray/route.ts";
       expect(
-        planted({ [route]: `const grpc = require("${GRPC_JS}/build/src/index.js");\n` }, g1NoGrpcUnderSrc),
+        await planted({ [route]: `const grpc = require("${GRPC_JS}/build/src/index.js");\n` }, g1NoGrpcUnderSrc),
       ).toEqual([`grpc under src: ${route} imports ${GRPC_JS}, and no file under src/ may`]);
-      expect(planted({ [adapter]: `import type { VerifyOptions } from "${GRPC_JS}";\n` }, g1NoGrpcUnderSrc)).toEqual([
-        `grpc under src: ${adapter} imports ${GRPC_JS}, and no file under src/ may`,
-      ]);
-      expect(planted({ [adapter]: `import { open } from "${SDK_ENTRY}";\n` }, g1NoGrpcUnderSrc)).toEqual([
+      expect(
+        await planted({ [adapter]: `import type { VerifyOptions } from "${GRPC_JS}";\n` }, g1NoGrpcUnderSrc),
+      ).toEqual([`grpc under src: ${adapter} imports ${GRPC_JS}, and no file under src/ may`]);
+      expect(await planted({ [adapter]: `import { open } from "${SDK_ENTRY}";\n` }, g1NoGrpcUnderSrc)).toEqual([
         `grpc under src: ${adapter} imports ${SDK_ENTRY}, and no file under src/ may`,
       ]);
-      expect(planted({ "scripts/stray.ts": `import { open } from "${SDK_ENTRY}";\n` }, g1NoGrpcUnderSrc)).toEqual([]);
+      expect(await planted({ "scripts/stray.ts": `import { open } from "${SDK_ENTRY}";\n` }, g1NoGrpcUnderSrc)).toEqual(
+        [],
+      );
     },
     platformTimeoutMs(40_000),
   );
@@ -417,17 +450,17 @@ describe("planted violations: each rule fails by name", () => {
   const COPY = "src/lib/db/providers/keyvalue/third/grpc-client.ts";
   test(
     "G8: an untracked copy naming the package, in a comment too",
-    () => {
-      expect(planted({ [COPY]: `export {};\n// import { Client } from '${GRPC_JS}';\n` }, g8NoGrpcJsName)).toEqual([
-        `no third copy, check 1: ${COPY}:2 holds '@grpc/grpc-js'`,
-      ]);
+    async () => {
+      expect(
+        await planted({ [COPY]: `export {};\n// import { Client } from '${GRPC_JS}';\n` }, g8NoGrpcJsName),
+      ).toEqual([`no third copy, check 1: ${COPY}:2 holds '@grpc/grpc-js'`]);
     },
     platformTimeoutMs(40_000),
   );
 
   test(
     "G9: the adapter's old credentials function, and a channel option literal",
-    () => {
+    async () => {
       const credentialsCopy = [
         "function channelCredentials(tls) {",
         "  if (tls === undefined) return credentials.createInsecure();",
@@ -435,14 +468,14 @@ describe("planted violations: each rule fails by name", () => {
         "}",
         "",
       ].join("\n");
-      expect(planted({ [COPY]: credentialsCopy }, g9NoChannelCode)).toEqual([
+      expect(await planted({ [COPY]: credentialsCopy }, g9NoChannelCode)).toEqual([
         `no third copy, check 2: ${COPY}:1 holds function channelCredentials`,
         `no third copy, check 2: ${COPY}:2 holds createInsecure(`,
         `no third copy, check 2: ${COPY}:3 holds createSsl(`,
       ]);
-      expect(planted({ [COPY]: 'export const options = { "grpc.enable_retries": 0 };\n' }, g9NoChannelCode)).toEqual([
-        `no third copy, check 2: ${COPY}:1 holds "grpc.enable_retries"`,
-      ]);
+      expect(
+        await planted({ [COPY]: 'export const options = { "grpc.enable_retries": 0 };\n' }, g9NoChannelCode),
+      ).toEqual([`no third copy, check 2: ${COPY}:1 holds "grpc.enable_retries"`]);
       const keys = [
         "export const options = {",
         "  'grpc.keepalive_permit_without_calls': 1,",
@@ -452,12 +485,12 @@ describe("planted violations: each rule fails by name", () => {
         "/** Set as `grpc.ssl_target_name_override` in prose. */",
         "",
       ].join("\n");
-      expect(planted({ [COPY]: keys }, g9NoChannelCode)).toEqual([
+      expect(await planted({ [COPY]: keys }, g9NoChannelCode)).toEqual([
         `no third copy, check 2: ${COPY}:2 holds 'grpc.keepalive_permit_without_calls'`,
         `no third copy, check 2: ${COPY}:3 holds [\`grpc.default_authority\`]`,
         `no third copy, check 2: ${COPY}:4 holds "grpc-node.max_session_memory"`,
       ]);
-      expect(planted({ [COPY]: "export const call = client.makeUnaryRequest;\n" }, g9NoChannelCode)).toEqual([
+      expect(await planted({ [COPY]: "export const call = client.makeUnaryRequest;\n" }, g9NoChannelCode)).toEqual([
         `no third copy, check 2: ${COPY}:1 holds makeUnaryRequest`,
       ]);
     },
@@ -466,18 +499,18 @@ describe("planted violations: each rule fails by name", () => {
 
   test(
     "G11: an unanchored pattern, a pattern over nothing, a file held twice",
-    () => {
+    async () => {
       const sound: Holdings = { guards: { held: [/^tests\/unit\/db\/grpc\//] } };
       const check = (holdings: Holdings) =>
         inPlantedRepository(HOLDING, (root, env) => g11Registry(root, env, holdings));
-      expect(check(sound)).toEqual([]);
-      expect(check({ guards: { held: [/tests\/unit\/db\/grpc\//] } })).toEqual([
+      expect(await check(sound)).toEqual([]);
+      expect(await check({ guards: { held: [/tests\/unit\/db\/grpc\//] } })).toEqual([
         "the registry: guards holds /tests\\/unit\\/db\\/grpc\\//, which is not anchored with ^",
       ]);
-      expect(check({ ...sound, second: { held: [/^tests\/live\/second-/] } })).toEqual([
+      expect(await check({ ...sound, second: { held: [/^tests\/live\/second-/] } })).toEqual([
         "the registry: second holds /^tests\\/live\\/second-/, which matches no file",
       ]);
-      expect(check({ ...sound, second: { held: [/^tests\/unit\/db\/grpc\/planted\.test\.ts$/] } })).toEqual([
+      expect(await check({ ...sound, second: { held: [/^tests\/unit\/db\/grpc\/planted\.test\.ts$/] } })).toEqual([
         "the registry: tests/unit/db/grpc/planted.test.ts is held by guards and second",
       ]);
     },
@@ -486,31 +519,31 @@ describe("planted violations: each rule fails by name", () => {
 
   test(
     "G14: nothing outside a holding row imports @grpc/grpc-js or @grpc/proto-loader, a provider's descriptor or its generator",
-    () => {
+    async () => {
       const rule = "nothing outside a holding row loads gRPC";
       const stray = "tests/helpers/stray.ts";
-      expect(planted({ [stray]: `import { fromJSON } from "${PROTO_LOADER}";\n` }, g14HeldByARow)).toEqual([
+      expect(await planted({ [stray]: `import { fromJSON } from "${PROTO_LOADER}";\n` }, g14HeldByARow)).toEqual([
         `${rule}: ${stray} imports ${PROTO_LOADER}`,
       ]);
       const script = "scripts/stray.mjs";
-      expect(planted({ [script]: `const grpc = require("${GRPC_JS}");\n` }, g14HeldByARow)).toEqual([
+      expect(await planted({ [script]: `const grpc = require("${GRPC_JS}");\n` }, g14HeldByARow)).toEqual([
         `${rule}: ${script} imports ${GRPC_JS}`,
       ]);
       const typed = "src/lib/stray.ts";
-      expect(planted({ [typed]: `import type { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([
+      expect(await planted({ [typed]: `import type { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([
         `${rule}: ${typed} imports ${GRPC_JS}`,
       ]);
       const descriptor = "./proto/descriptor";
-      expect(planted({ [typed]: `import { D } from "${descriptor}";\n` }, g14HeldByARow)).toEqual([
+      expect(await planted({ [typed]: `import { D } from "${descriptor}";\n` }, g14HeldByARow)).toEqual([
         `${rule}: ${typed} imports a descriptor, ${descriptor}`,
       ]);
       const generator = "../scripts/generate-third-descriptor.mjs";
-      expect(planted({ [stray]: `import { load } from "${generator}";\n` }, g14HeldByARow)).toEqual([
+      expect(await planted({ [stray]: `import { load } from "${generator}";\n` }, g14HeldByARow)).toEqual([
         `${rule}: ${stray} imports a descriptor generator, ${generator}`,
       ]);
       // A file a row holds is that row's guard's to read: the same import there passes G14.
       const heldFile = "tests/helpers/grpc-stray.ts";
-      expect(planted({ [heldFile]: `import { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([]);
+      expect(await planted({ [heldFile]: `import { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([]);
     },
     platformTimeoutMs(40_000),
   );

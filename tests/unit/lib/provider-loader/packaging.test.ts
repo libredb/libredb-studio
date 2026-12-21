@@ -9,8 +9,8 @@
  * `bun install`, and this file fails until it does.
  *
  * Only the loader's own tests import its source path, which is how its lines are measured; any other path import would
- * be bundled. Specifiers are read with the scanner of `tests/unit/lib/db/provider-imports/scan.ts` (the TypeScript
- * compiler's `preProcessFile`), so a path in a comment or a string is never one, and only files whose text names
+ * be bundled. Specifiers are read with the scanner of `tests/unit/lib/db/provider-imports/scan.ts` (each file's syntax
+ * tree, read by TypeScript 7's API), so a path in a comment or a string is never one, and only files whose text names
  * `provider-loader` are parsed.
  */
 import { describe, expect, test } from "bun:test";
@@ -48,11 +48,12 @@ function filesNamingTheLoader(): SourceText[] {
 }
 
 /** Each import of the loader's source by path, outside the loader's own tests, named by file and specifier. */
-function sourcePathImports(files: readonly SourceText[]): string[] {
+async function sourcePathImports(files: readonly SourceText[]): Promise<string[]> {
   const failures: string[] = [];
-  for (const file of files) {
-    if (file.path.startsWith(OWN_TESTS)) continue;
-    for (const specifier of moduleSpecifiers(file.text)) {
+  const scanned = files.filter((file) => !file.path.startsWith(OWN_TESTS));
+  const specifiers = await moduleSpecifiers(scanned);
+  for (const [at, file] of scanned.entries()) {
+    for (const specifier of specifiers[at] as string[]) {
       let target: string;
       if (specifier.startsWith("@/")) target = path.posix.join("src", specifier.slice(2));
       else if (specifier.startsWith(".")) target = path.posix.join(path.posix.dirname(file.path), specifier);
@@ -114,14 +115,14 @@ describe("the provider loader is installed as a directory and reached by its nam
     expect(externals).toContain(`"${NAME}"`);
   });
 
-  test("Studio reaches the loader only by its package name, and only the loader's own tests import its source", () => {
+  test("Studio reaches the loader only by its package name, and only the loader's own tests import its source", async () => {
     const files = filesNamingTheLoader();
     expect(files.map((file) => file.path)).toContain(`${OWN_TESTS}load.test.ts`);
 
-    expect(sourcePathImports(files)).toEqual([]);
+    expect(await sourcePathImports(files)).toEqual([]);
   });
 
-  test("the import scan names a planted file that imports the loader's source by path", () => {
+  test("the import scan names a planted file that imports the loader's source by path", async () => {
     const planted: SourceText[] = [
       { path: "src/app/api/planted/route.ts", text: 'import { loadPackage } from "@/lib/provider-loader/index.cjs";' },
       { path: "src/lib/planted.ts", text: 'const loader = require("./provider-loader");' },
@@ -132,7 +133,7 @@ describe("the provider loader is installed as a directory and reached by its nam
       { path: `${OWN_TESTS}planted.test.ts`, text: 'import * as loader from "@/lib/provider-loader/index.cjs";' },
     ];
 
-    expect(sourcePathImports(planted)).toEqual([
+    expect(await sourcePathImports(planted)).toEqual([
       `src/app/api/planted/route.ts imports "@/lib/provider-loader/index.cjs", the loader's source: import "${NAME}" instead`,
       `src/lib/planted.ts imports "./provider-loader", the loader's source: import "${NAME}" instead`,
       `src/instrumentation.ts imports "./lib/provider-loader/index.cjs", the loader's source: import "${NAME}" instead`,

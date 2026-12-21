@@ -24,7 +24,9 @@
  * take its branches out of sight.
  *
  * Each file is parsed in the syntax its extension names, and a file that does not parse fails the scan, because a
- * broken tree would hide every branch after the error.
+ * broken tree would hide every branch after the error. A module a scanned file imports is parsed before the walk, as
+ * is every module it reaches in turn, but one that does not parse fails the scan only when the walk follows a name into
+ * it, as it would if it were parsed only then.
  *
  * Comments, plain arguments, object keys and values, JSX attributes and longer words are never a finding: spec 6.4
  * names the four shapes above, and an object keyed or valued by type ids is data (a parser's result, a fence tag, a
@@ -33,7 +35,9 @@
  * `DatabaseConnection` is not resolved either, since that needs the type checker rather than the syntax tree.
  */
 import { posix } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import type { Diagnostic } from "typescript/async";
+import { withSyntaxParser } from "../../../../scripts/typescript-syntax.mjs";
 
 export type BranchShape = "keyed-table" | "type-id-array" | "comparison" | "case-label" | "default-position";
 
@@ -85,7 +89,16 @@ interface Module {
   readonly constants: ReadonlyMap<string, readonly ts.Expression[]>;
   readonly bindings: ReadonlyMap<string, Binding>;
   readonly starExports: readonly string[];
+  /** Every specifier the walk may resolve: those of `bindings` and `starExports`, and of each `import()` type. */
+  readonly specifiers: readonly string[];
 }
+
+/** Where a specifier of a module led when `read` was asked: a module and its source, none, or what `read` threw. */
+type Located = { readonly path: string; readonly source: string } | { readonly thrown: unknown } | undefined;
+
+/** A module parsed with its source: its tree, or the error of a source that does not parse. */
+type Loaded =
+  { readonly source: string; readonly module: Module } | { readonly source: string; readonly error: string };
 
 /** The rightmost name of a type reference, so `types.DatabaseType` reads as `DatabaseType`. */
 function referenceName(name: ts.EntityName): string {
@@ -104,24 +117,49 @@ function scriptKind(path: string): ts.ScriptKind {
   throw new Error(`${path} has no TypeScript or JavaScript extension to scan it by`);
 }
 
-const modules = new Map<string, Module>();
+/** Each module parsed so far, by its path and then by the source it was parsed from. */
+const modules = new Map<string, Map<string, Loaded>>();
 
-/** Parses a file in the syntax its extension names, and fails when it does not parse, since a broken tree hides branches. */
-function parseModule(path: string, source: string): Module {
-  const cached = modules.get(path);
-  if (cached !== undefined && cached.source === source) return cached;
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, scriptKind(path));
-  const { parseDiagnostics } = file as unknown as { readonly parseDiagnostics: readonly ts.Diagnostic[] };
-  const first = parseDiagnostics[0];
+const loadedModule = (path: string, source: string): Loaded | undefined => modules.get(path)?.get(source);
+
+/** The module of `path` parsed from `source`, which `loadModules` has parsed; throws when that source does not parse. */
+function parsedModule(path: string, source: string): Module {
+  const loaded = loadedModule(path, source);
+  if (loaded === undefined) throw new Error(`${path} was read but not parsed before the walk`);
+  if ("error" in loaded) throw new Error(loaded.error);
+  return loaded.module;
+}
+
+/** The first module a specifier of `from` names that `read` finds, with its source; none for a package. */
+function locate(from: string, specifier: string, read: ReadModule): { path: string; source: string } | undefined {
+  const base = specifier.startsWith("@/")
+    ? `src/${specifier.slice(2)}`
+    : specifier.startsWith(".")
+      ? posix.normalize(posix.join(posix.dirname(from), specifier))
+      : undefined;
+  if (base === undefined) return undefined;
+  for (const suffix of MODULE_SUFFIXES) {
+    const path = `${base}${suffix}`;
+    if (suffix === "" && !/\.(c|m)?(t|j)sx?$/.test(path)) continue;
+    const source = read(path);
+    if (source !== undefined) return { path, source };
+  }
+  return undefined;
+}
+
+/** The module of a file's tree, or the error of the first of its syntax errors. */
+function moduleOf(path: string, source: string, file: ts.SourceFile, errors: readonly Diagnostic[]): Loaded {
+  const first = errors[0];
   if (first !== undefined) {
-    const line = file.getLineAndCharacterOfPosition(first.start ?? 0).line + 1;
-    throw new Error(`${path}:${line} does not parse: ${ts.flattenDiagnosticMessageText(first.messageText, " ")}`);
+    const line = file.getLineAndCharacterOfPosition(first.pos).line + 1;
+    return { source, error: `${path}:${line} does not parse: ${first.text}` };
   }
 
   const aliases = new Map<string, ts.TypeNode>();
   const bindings = new Map<string, Binding>();
   const starExports: string[] = [];
   for (const statement of file.statements) {
+    if ((statement.flags & ts.NodeFlags.Reparsed) !== 0) continue;
     if (ts.isTypeAliasDeclaration(statement)) aliases.set(statement.name.text, statement.type);
     const from =
       (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
@@ -140,7 +178,9 @@ function parseModule(path: string, source: string): Module {
   }
 
   const constants = new Map<string, ts.Expression[]>();
+  const typeImports: string[] = [];
   const collect = (node: ts.Node): void => {
+    if ((node.flags & ts.NodeFlags.Reparsed) !== 0) return;
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
@@ -150,14 +190,73 @@ function parseModule(path: string, source: string): Module {
     ) {
       constants.set(node.name.text, [...(constants.get(node.name.text) ?? []), node.initializer]);
     }
-    ts.forEachChild(node, collect);
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && node.qualifier !== undefined) {
+      const specifier = stringText(node.argument.literal);
+      if (specifier !== undefined) typeImports.push(specifier);
+    }
+    node.forEachChild(collect);
   };
   collect(file);
 
-  const parsed = { path, source, file, aliases, constants, bindings, starExports };
-  modules.set(path, parsed);
-  return parsed;
+  const specifiers = [
+    ...new Set([...[...bindings.values()].map((binding) => binding.from), ...starExports, ...typeImports]),
+  ];
+  return { source, module: { path, source, file, aliases, constants, bindings, starExports, specifiers } };
 }
+
+/**
+ * Parses each file of `files` and every module they reach through the specifiers the walk may resolve, as `read`
+ * finds them, keeping a module already parsed from the same source. Gives where each of those specifiers led, by
+ * `locatedKey`, so the walk meets an error of `read` only where it follows a name, as it would if it read only then.
+ */
+function loadModules(files: readonly ScannedFile[], read: ReadModule): Promise<Map<string, Located>> {
+  return withSyntaxParser(async (parser) => {
+    const located = new Map<string, Located>();
+    const where = (from: string, specifier: string): Located => {
+      try {
+        return locate(from, specifier, read);
+      } catch (thrown) {
+        return { thrown };
+      }
+    };
+    const seen = new Set<string>();
+    let frontier = files.map(({ path, source }) => ({ path, source }));
+    while (frontier.length > 0) {
+      const unique = frontier.filter(({ path, source }) => {
+        const key = `${path}\0${source}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const parsing = unique.filter(({ path, source }) => loadedModule(path, source) === undefined);
+      // Which modules come next depends on what this level imports, so each level waits for the one before it.
+      // oxlint-disable-next-line no-await-in-loop -- the next level is read from this level's trees
+      const [trees, errors] = await Promise.all([
+        Promise.all(parsing.map(({ path, source }) => parser.parse(path, source, scriptKind(path)))),
+        parser.syntaxErrorsOf(parsing.map(({ path, source }) => ({ path, text: source }))),
+      ]);
+      parsing.forEach(({ path, source }, at) => {
+        const sources = modules.get(path) ?? new Map<string, Loaded>();
+        sources.set(source, moduleOf(path, source, trees[at] as ts.SourceFile, errors[at] as readonly Diagnostic[]));
+        modules.set(path, sources);
+      });
+      frontier = unique.flatMap(({ path, source }) => {
+        const loaded = loadedModule(path, source) as Loaded;
+        if ("error" in loaded) return [];
+        return loaded.module.specifiers.flatMap((specifier) => {
+          const key = locatedKey(path, specifier);
+          if (!located.has(key)) located.set(key, where(path, specifier));
+          const found = located.get(key);
+          return found === undefined || "thrown" in found ? [] : [found];
+        });
+      });
+    }
+    return located;
+  });
+}
+
+/** The key of a specifier of the module `from` among the places `loadModules` gives. */
+const locatedKey = (from: string, specifier: string): string => `${from}\0${specifier}`;
 
 /**
  * A type id spelled in one module and read in another, followed through `import`, `export ... from` and the `@/`
@@ -166,23 +265,16 @@ function parseModule(path: string, source: string): Module {
 class Resolver {
   constructor(
     private readonly typeIds: ReadonlySet<string>,
-    private readonly read: ReadModule,
+    private readonly located: ReadonlyMap<string, Located>,
   ) {}
 
   private resolve(from: Module, specifier: string): Module | undefined {
-    const base = specifier.startsWith("@/")
-      ? `src/${specifier.slice(2)}`
-      : specifier.startsWith(".")
-        ? posix.normalize(posix.join(posix.dirname(from.path), specifier))
-        : undefined;
-    if (base === undefined) return undefined;
-    for (const suffix of MODULE_SUFFIXES) {
-      const path = `${base}${suffix}`;
-      if (suffix === "" && !/\.(c|m)?(t|j)sx?$/.test(path)) continue;
-      const source = this.read(path);
-      if (source !== undefined) return parseModule(path, source);
-    }
-    return undefined;
+    const key = locatedKey(from.path, specifier);
+    if (!this.located.has(key)) throw new Error(`${specifier} of ${from.path} was not read before the walk`);
+    const found = this.located.get(key);
+    if (found === undefined) return undefined;
+    if ("thrown" in found) throw found.thrown;
+    return parsedModule(found.path, found.source);
   }
 
   /** Each module and name a name in `from` comes from, when it is no declaration of `from` itself. */
@@ -218,7 +310,7 @@ class Resolver {
       ts.isParenthesizedExpression(inner) ||
       ts.isAsExpression(inner) ||
       ts.isSatisfiesExpression(inner) ||
-      ts.isTypeAssertionExpression(inner) ||
+      ts.isTypeAssertion(inner) ||
       ts.isNonNullExpression(inner)
     ) {
       inner = inner.expression;
@@ -316,13 +408,14 @@ function declaredType(node: ts.Expression): ts.TypeNode | undefined {
   let current: ts.Node = node;
   while (ts.isParenthesizedExpression(current.parent)) current = current.parent;
   const parent = current.parent;
+  let type: ts.TypeNode | undefined;
   if (ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)) {
-    return parent.initializer === current ? parent.type : undefined;
+    type = parent.initializer === current ? parent.type : undefined;
+  } else if (ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent) || ts.isTypeAssertion(parent)) {
+    type = parent.type;
   }
-  if (ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent) || ts.isTypeAssertionExpression(parent)) {
-    return parent.type;
-  }
-  return undefined;
+  // In a JavaScript file a JSDoc `@type` is the declaration's or the cast's type, and a comment is never a finding.
+  return type !== undefined && (type.flags & ts.NodeFlags.Reparsed) === 0 ? type : undefined;
 }
 
 const isObjectIs = (node: ts.CallExpression): boolean =>
@@ -331,15 +424,41 @@ const isObjectIs = (node: ts.CallExpression): boolean =>
   node.expression.expression.text === "Object" &&
   node.expression.name.text === "is";
 
+/** One file to scan: its path from the repository root and its source. */
+export interface ScannedFile {
+  readonly path: string;
+  readonly source: string;
+}
+
+/** The branches of each of `files`, in their order, from one parser. */
+export async function findEngineBranchesIn(
+  files: readonly ScannedFile[],
+  typeIds: ReadonlySet<string>,
+  read: ReadModule = () => undefined,
+): Promise<BranchFinding[]> {
+  const located = await loadModules(files, read);
+  return files.flatMap(({ path, source }) => branchesOf(path, source, typeIds, located));
+}
+
+/** The branches of the file `path`. */
 export function findEngineBranches(
   path: string,
   source: string,
   typeIds: ReadonlySet<string>,
   read: ReadModule = () => undefined,
+): Promise<BranchFinding[]> {
+  return findEngineBranchesIn([{ path, source }], typeIds, read);
+}
+
+function branchesOf(
+  path: string,
+  source: string,
+  typeIds: ReadonlySet<string>,
+  located: ReadonlyMap<string, Located>,
 ): BranchFinding[] {
-  const scanned = parseModule(path, source);
+  const scanned = parsedModule(path, source);
   const { file } = scanned;
-  const resolver = new Resolver(typeIds, read);
+  const resolver = new Resolver(typeIds, located);
   const findings: BranchFinding[] = [];
   const isTypeId = (node: ts.Expression): boolean => resolver.isTypeId(scanned, node);
   const isEngineType = (node: ts.TypeNode): boolean => resolver.isEngineType(scanned, node);
@@ -378,6 +497,8 @@ export function findEngineBranches(
   };
 
   const visit = (node: ts.Node): void => {
+    // A part TypeScript builds from a JavaScript file's JSDoc is a comment: neither it nor its subtree is a finding.
+    if ((node.flags & ts.NodeFlags.Reparsed) !== 0) return;
     if (ts.isTypeReferenceNode(node) && KEYED_COLLECTIONS.has(referenceName(node.typeName))) {
       const key = node.typeArguments?.[0];
       if (key !== undefined && isEngineType(key)) report(node, "keyed-table");
@@ -407,10 +528,10 @@ export function findEngineBranches(
       if (isTypeId(node.expression)) report(node.expression, "case-label");
     } else if (ts.isConditionalExpression(node)) {
       if (isTypeId(node.whenTrue) || isTypeId(node.whenFalse)) report(node, "default-position");
-    } else if (ts.isParameter(node) || ts.isBindingElement(node)) {
+    } else if (ts.isParameterDeclaration(node) || ts.isBindingElement(node)) {
       if (node.initializer !== undefined && isTypeId(node.initializer)) report(node, "default-position");
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
 
   visit(file);
