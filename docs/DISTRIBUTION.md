@@ -412,7 +412,7 @@ When `JWT_SECRET` is not set, and under local sign-in when `ADMIN_PASSWORD` is n
 
 `AUTH_BOOTSTRAP=off` turns generation off and requires explicit `JWT_SECRET` and `ADMIN_PASSWORD`; use it in production.
 A missing `ADMIN_PASSWORD` then shows as an error on the login page, and a missing `JWT_SECRET` stops the server at start.
-Zero-config is the default of every channel that starts the server itself, the Helm chart included, except the AWS and Azure Marketplace images, which write `AUTH_BOOTSTRAP=off` and explicit credentials on first boot.
+Zero-config is the default of every channel that starts the server itself, the Helm chart included, except the Sealos template and the AWS and Azure Marketplace images, which set `AUTH_BOOTSTRAP=off` with explicit credentials.
 Any other `AUTH_BOOTSTRAP` value logs a warning and keeps zero-config on.
 
 ## Network exposure (bind address)

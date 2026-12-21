@@ -63,8 +63,8 @@ beforeEach(() => {
   process.env.RATE_LIMIT_AI_MAX = "3";
 });
 
-// Symmetric with the "an unauthenticated probe" test's own delete of RATE_LIMIT_ANON_MAX: a variable
-// one test sets must not reach the next test of this file.
+// Symmetric with the "an unauthenticated probe" test's own delete of RATE_LIMIT_ANON_MAX: the variable
+// this file's beforeEach sets is removed after each test.
 afterEach(() => {
   delete process.env.RATE_LIMIT_AI_MAX;
 });

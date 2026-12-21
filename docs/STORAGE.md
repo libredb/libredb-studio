@@ -702,7 +702,7 @@ The re-seal refuses, rolls back and stops the start with a banner in these cases
 - An element of a `connections` row cannot be re-sealed or written back; the banner names the owner and the element.
 - The value of `STORAGE_ENCRYPTION_RESEAL` is not one of `true`, `1`, `on`, `leave-unopened`, `false`, `0`, `off` or empty, `STORAGE_PROVIDER` is `local`, `STORAGE_ENCRYPTION_REQUIRE_V2` is set on a store with no `credential_envelope` row, the server has no usable key, the store cannot be opened, or the backup cannot be written.
 
-Opening the store, which a re-sealing start does first, creates the tables this version adds when they are missing, so a refused start can leave them, empty, in a store an earlier version wrote.
+Opening the store, which a start with `STORAGE_ENCRYPTION_RESEAL` or `STORAGE_ENCRYPTION_REQUIRE_V2` on does first, creates the tables this version adds when they are missing, so a refused start can leave them, empty, in a store an earlier version wrote.
 
 A malformed value, or a `v2` value that opens nowhere, never stops the run: it is left as it is and named.
 To start without re-sealing, remove `STORAGE_ENCRYPTION_RESEAL`; version 1 stays accepted and nothing is lost.

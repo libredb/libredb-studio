@@ -83,12 +83,12 @@ The screen reads its status from `GET /api/mcp/token`, which reads the seed file
 Its count of the connections a token reaches includes the user's own ticked connections while the server allows them.
 When a read fails the count is unknown, and the answer's problems name the read that failed, the seed file or the stored connections; the count sentence on the screen does not say which.
 
-A token carries its owner's role at minting time and is valid until it expires or the label changes.
+A token carries its owner's role at minting time and is valid at most until it expires or the label changes.
 With OIDC sign-in it also names its owner's subject at the identity provider, and a token without one, such as one 2.3.0 or an earlier release minted, answers 401: mint another.
 Nothing about a token is stored, so there is no list of tokens and no per-token revocation.
 Changing `LIBREDB_MCP_TOKEN_LABEL` revokes every token at once.
 Without server storage, or with OIDC or OpenShift sign-in, a token outlives the person's removal, so to offboard one, stop them signing in, then change the label once ten minutes have passed.
-A token of an account in the server store ends sooner, at its next call once the account is deleted, disabled, given another role or has its password reset.
+A token of an account in the server store ends sooner, at its next call once the account is deleted, disabled, given another role, has its password reset or has a passkey removed.
 A token is a bearer credential: give an https address unless Studio runs on the same computer.
 
 ## Tools

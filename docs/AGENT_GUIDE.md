@@ -116,7 +116,7 @@ Switching connection or reloading the page also ends the conversation, and the r
 Where the operator has turned conversations off, every question opens on its own, and the rail tells you the first time you ask a follow-up.
 
 A run reaches a connection the server can open itself: a seed connection it lists, or a connection you keep in Studio's server storage where the operator allows it.
-For any other connection the rail names, under **Start**, each condition that keeps it off, and offers no Start that must fail.
+For any other connection the rail names, above **Start**, each condition that keeps it off, and offers no Start that must fail.
 
 ## The posture strip
 
@@ -219,7 +219,7 @@ So the last entry reads **Run answered** or **Run did not answer**, against the 
 When it did not answer, one sentence names what is missing, for example *"No table was profiled, so the state of the data was never established."*
 A run you stopped says it was stopped rather than listing what it lacked.
 A run with no shortfall says how it ended instead, for example that it reached its step limit and what it gathered is above.
-A run that failed for a reason outside the answer (the model provider unreachable, rate limited or refusing the key, a connection that no longer resolves, an engine without a read-only path) says so in the timeline and again under **Start**, so you can fix it first.
+A run that failed for a reason outside the answer (the model provider unreachable, rate limited or refusing the key, a connection that no longer resolves, an engine without a read-only path) says so in the timeline and again above **Start**, so you can fix it first.
 Where a provider package refused in its own words, the rail quotes them.
 
 ## The meter
