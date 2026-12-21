@@ -20,7 +20,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "@typescript/typescript6";
+import * as ts from "typescript/ast";
+import { parseSources, type SourceText } from "../../../../scripts/typescript-syntax.mjs";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
@@ -101,12 +102,23 @@ const EXPORTS: Readonly<Record<string, readonly string[]>> = {
 const sortedNames = (names: Iterable<string>): string[] => [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
 /** The names a file exports: declarations marked export, and the names of export lists; `*` for a star re-export. */
-function exportedNames(file: string, text: string): string[] {
+async function exportedNames(file: string, text: string): Promise<string[]> {
+  const [names] = await exportedNamesOf([{ path: file, text }]);
+  return names;
+}
+
+/** The names each of `sources` exports, as `exportedNames` reads them, in their order, from one parse. */
+async function exportedNamesOf(sources: readonly SourceText[]): Promise<string[][]> {
+  return (await parseSources(sources)).map(exportedNamesIn);
+}
+
+/** The names one parsed file exports. */
+function exportedNamesIn(source: ts.SourceFile): string[] {
   const names = new Set<string>();
   const exported = (node: ts.Node) =>
     ts.canHaveModifiers(node) &&
-    (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
-  for (const statement of ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true).statements) {
+    (node.getModifiers() ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
+  for (const statement of source.statements) {
     if (ts.isExportDeclaration(statement)) {
       const clause = statement.exportClause;
       if (clause === undefined) names.add("*");
@@ -149,17 +161,26 @@ function contentFindings(file: string, text: string, engineNamesOnly = false): s
   return findings;
 }
 
-function exportFindings(file: string, text: string): string[] {
-  const listed = new Set(EXPORTS[file] ?? []);
-  const found = exportedNames(file, text);
-  return [
-    ...found
-      .filter((name) => !listed.has(name))
-      .map((name) => `exports: ${file} exports ${name}, which this guard's list does not hold`),
-    ...[...listed]
-      .filter((name) => !found.includes(name))
-      .map((name) => `exports: ${file} no longer exports ${name}, which this guard's list holds`),
-  ];
+async function exportFindings(file: string, text: string): Promise<string[]> {
+  const [findings] = await exportFindingsOf([{ path: file, text }]);
+  return findings;
+}
+
+/** The export findings of each of `sources`, as `exportFindings` names them, in their order, from one parse. */
+async function exportFindingsOf(sources: readonly SourceText[]): Promise<string[][]> {
+  const names = await exportedNamesOf(sources);
+  return sources.map(({ path: file }, index) => {
+    const listed = new Set(EXPORTS[file] ?? []);
+    const found = names[index];
+    return [
+      ...found
+        .filter((name) => !listed.has(name))
+        .map((name) => `exports: ${file} exports ${name}, which this guard's list does not hold`),
+      ...[...listed]
+        .filter((name) => !found.includes(name))
+        .map((name) => `exports: ${file} no longer exports ${name}, which this guard's list holds`),
+    ];
+  });
 }
 
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
@@ -184,13 +205,15 @@ describe("the shared vector and console modules (spec 3.2)", () => {
     expect(sharedFiles().flatMap((file) => contentFindings(file, read(file)))).toEqual([]);
   });
 
-  test("export exactly the listed symbols", () => {
-    expect(sharedFiles().flatMap((file) => exportFindings(file, read(file)))).toEqual([]);
+  test("export exactly the listed symbols", async () => {
+    expect((await exportFindingsOf(sharedFiles().map((file) => ({ path: file, text: read(file) })))).flat()).toEqual(
+      [],
+    );
   });
 
-  test("server-text.ts names no engine and exports exactly secretForms and holdsSecretForm", () => {
+  test("server-text.ts names no engine and exports exactly secretForms and holdsSecretForm", async () => {
     expect(contentFindings(SERVER_TEXT, read(SERVER_TEXT), true)).toEqual([]);
-    expect(exportedNames(SERVER_TEXT, read(SERVER_TEXT))).toEqual(["holdsSecretForm", "secretForms"]);
+    expect(await exportedNames(SERVER_TEXT, read(SERVER_TEXT))).toEqual(["holdsSecretForm", "secretForms"]);
   });
 });
 
@@ -255,18 +278,21 @@ describe("planted violations fail by name, and the near misses pass", () => {
     for (const id of embedded) expect(refusedNames()).not.toContain(id);
   });
 
-  test("an export the list does not hold fails, and so does one the file stopped exporting", () => {
-    expect(exportFindings(score, `${read(score)}\nexport const oneReader = 1;\n`)).toEqual([
+  test("an export the list does not hold fails, and so does one the file stopped exporting", async () => {
+    expect(await exportFindings(score, `${read(score)}\nexport const oneReader = 1;\n`)).toEqual([
       "exports: src/lib/db/vector/sparse.ts exports oneReader, which this guard's list does not hold",
     ]);
-    expect(exportFindings(score, read(score).replace(", sparseFromCell }", " }"))).toEqual([
+    expect(await exportFindings(score, read(score).replace(", sparseFromCell }", " }"))).toEqual([
       "exports: src/lib/db/vector/sparse.ts no longer exports sparseFromCell, which this guard's list holds",
     ]);
   });
 
-  test("a re-export counts, by name and as a star", () => {
+  test("a re-export counts, by name and as a star", async () => {
     expect(
-      exportedNames("x.ts", 'export { a, b as c } from "./y";\nexport * from "./z";\nexport * as w from "./v";\n'),
+      await exportedNames(
+        "x.ts",
+        'export { a, b as c } from "./y";\nexport * from "./z";\nexport * as w from "./v";\n',
+      ),
     ).toEqual(["*", "a", "c", "w"]);
   });
 
