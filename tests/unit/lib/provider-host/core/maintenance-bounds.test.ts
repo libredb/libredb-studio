@@ -63,7 +63,7 @@ const child = boundedChild({
     return record.kind === "stopped" ? `stopped ${(record.reason as Error).name}` : record.kind;
   },
   heapLimitMiB: 128,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
 });
 
 beforeAll(async () => {
@@ -77,9 +77,9 @@ afterAll(() => {
 describe("a maintenance call in a bounded child", () => {
   test("a maintenance run that never settles is stopped at the call's deadline", async () => {
     expect(await child.run<unknown>("run")).toBe("stopped TimeoutError");
-  });
+  }, 20_000);
 
   test("a maintenance preview that never settles is stopped at the call's deadline", async () => {
     expect(await child.run<unknown>("preview")).toBe("stopped TimeoutError");
-  });
+  }, 20_000);
 });

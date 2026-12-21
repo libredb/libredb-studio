@@ -899,7 +899,7 @@ const child = boundedChild({
     return deps.teardownContractSession(session, env, undefined, undefined, { rollbackMs: 50, closeMs: 100 });
   },
   heapLimitMiB: 128,
-  timeoutMs: 3_000,
+  caseBudgetMs: 2_000,
 });
 
 describe("the teardown of a package's session in a bounded child", () => {
@@ -912,5 +912,5 @@ describe("the teardown of a package's session in a bounded child", () => {
 
   test("teardown cuts a close that never settles at the deadline, in a child with its own heap and timeout", async () => {
     expect(await child.run("cut")).toEqual({ rollback: "none", close: "timed-out" });
-  });
+  }, 20_000);
 });
