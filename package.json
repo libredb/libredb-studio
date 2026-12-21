@@ -269,7 +269,6 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/ssh2": "^1.15.6",
-    "@typescript/typescript6": "^6.0.2",
     "@workflow/world-local": "5.7.1",
     "@workflow/world-postgres": "5.8.0",
     "acorn": "8.19.2",
