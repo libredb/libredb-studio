@@ -55,7 +55,6 @@ const mockHandleLogout = mock(() => {});
 const mockSetConnections = mock(() => {});
 /** The hook's setter answers whether it selected: true for every pick here unless a test refuses one (FND-1). */
 const mockSetActiveConnection = mock<(next: unknown) => boolean>(() => true);
-const mockSetSchema = mock(() => {});
 const mockFetchSchema = mock(() => {});
 const mockLoadObjects = mock(() => {});
 const mockMarkActiveUsed = mock(() => {});
@@ -165,7 +164,6 @@ mock.module("@/hooks/use-connection-manager", () => ({
     isLoadingSchema: false,
     setConnections: mockSetConnections,
     setActiveConnection: mockSetActiveConnection,
-    setSchema: mockSetSchema,
     fetchSchema: mockFetchSchema,
     objectScanDeferred: false,
     loadObjects: mockLoadObjects,
@@ -666,7 +664,6 @@ describe("Studio", () => {
     mockMarkActiveUsed.mockClear();
     mockActivateFallback.mockClear();
     mockSetActiveConnection.mockClear();
-    mockSetSchema.mockClear();
     mockFetchSchema.mockClear();
     mockSetTabs.mockClear();
     mockUpdateCurrentTab.mockClear();
@@ -2976,11 +2973,6 @@ describe("Studio", () => {
     expect(mockHandleDiscardChanges).toHaveBeenCalled();
     expect(mockFetchSchema).toHaveBeenCalledWith(pgConn);
     expect(mockSetTabs).toHaveBeenCalled();
-  });
-
-  test("connection-change effect clears schema when no active connection", () => {
-    render(<Studio />);
-    expect(mockSetSchema).toHaveBeenCalledWith([]);
   });
 
   test("connection-change effect fetches schema once even after metadata arrives late (#1402)", () => {
