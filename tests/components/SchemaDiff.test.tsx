@@ -191,7 +191,7 @@ const mockGetConnections = mock(() => [
 ]);
 
 // The database a server-level connection's studio chose last (#1530).
-let mockActiveCatalog: string | null = null;
+let mockActiveCatalog: string | null | ((connectionId: string) => string | null) = null;
 
 mock.module("@/lib/storage", () => ({
   storage: {
@@ -199,7 +199,8 @@ mock.module("@/lib/storage", () => ({
     saveSchemaSnapshot: mockSaveSchemaSnapshot,
     deleteSchemaSnapshot: mockDeleteSchemaSnapshot,
     getConnections: mockGetConnections,
-    getActiveCatalog: () => mockActiveCatalog,
+    getActiveCatalog: (connectionId: string) =>
+      typeof mockActiveCatalog === "function" ? mockActiveCatalog(connectionId) : mockActiveCatalog,
   },
 }));
 
@@ -4716,7 +4717,8 @@ describe("SchemaDiff", () => {
 
 /** A server-level connection's schema is one database's, never every database's (#1530). */
 describe("SchemaDiff on a server-level connection", () => {
-  function serverReads(listing: { ok: boolean; body: unknown }) {
+  /** `firstInventory` holds the first inventory's answer until it resolves. */
+  function serverReads(listing: { ok: boolean; body: unknown }, firstInventory: Promise<void> = Promise.resolve()) {
     const orig = globalThis.fetch;
     const inventoryBodies: Record<string, unknown>[] = [];
     globalThis.fetch = mock((url: string, init?: RequestInit) => {
@@ -4736,7 +4738,8 @@ describe("SchemaDiff on a server-level connection", () => {
         return answer(true, [{ path: [...parent, "public"], name: "public" }]);
       }
       inventoryBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return answer(true, { objects: [], details: [] });
+      const inventory = answer(true, { objects: [], details: [] });
+      return inventoryBodies.length === 1 ? firstInventory.then(() => inventory) : inventory;
     }) as unknown as typeof fetch;
     return { inventoryBodies, restore: () => void (globalThis.fetch = orig) };
   }
@@ -4804,6 +4807,44 @@ describe("SchemaDiff on a server-level connection", () => {
       view.rerender(<SchemaDiff schema={mockSchema} connection={edited} activeCatalog="analytics" />);
       await act(async () => {});
       expect(read()).toHaveLength(4);
+
+      // Left for another server while on the database chosen last, which that server reports in its turn.
+      mockActiveCatalog = "shop";
+      const other = { ...mockPostgresConnection, id: "other", host: "other" };
+      for (const activeCatalog of [undefined, "shop"]) {
+        view.rerender(<SchemaDiff schema={mockSchema} connection={other} activeCatalog={activeCatalog} />);
+        await act(async () => {});
+      }
+      expect(read().slice(4)).toEqual(["shop"]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a compared connection's read does not stand for the opening read (#3811)", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { inventoryBodies, restore } = serverReads(
+      { ok: true, body: [{ name: "analytics" }, { name: "shop" }] },
+      held,
+    );
+    // The compared server was left on another database than the open one.
+    mockActiveCatalog = (connectionId) => (connectionId === "remote-1" ? "shop" : null);
+    try {
+      const view = renderDiff();
+      await act(async () => {});
+      await act(async () => {
+        getTargetCallback()?.("conn:remote-1");
+      });
+      // The opening read, the compared connection's, and the one a chosen target takes of the open connection.
+      const read = inventoryBodies.map((body) => (body.containers as string[][])[0][0]);
+      expect(read).toEqual(["analytics", "shop", "analytics"]);
+
+      view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog="analytics" />);
+      await act(async () => release());
+      expect(inventoryBodies).toHaveLength(3);
     } finally {
       restore();
     }
