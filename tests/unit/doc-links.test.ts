@@ -16,9 +16,10 @@
  *   `<script>`, `<style>` and `<textarea>` too;
  *   an unclosed front matter, code fence or HTML comment of an HTML block is refused by file (and the line the fence
  *   or the comment opened on), since it would hide every link after it;
- * - an inline code span is blanked before a line outside an HTML block is read;
- * - a link split over two lines, or a code span that spans lines, is read per line: this is a line reader, not a
- *   CommonMark parser;
+ * - an inline code span and an HTML comment are blanked before a line outside an HTML block is read, whichever opens
+ *   first, and a `<!--` in a code span, after a backslash, in a tag's attribute or never closed on its line is text;
+ * - a link split over two lines, or a code span or a comment that spans lines, is read per line, and a code span or a
+ *   comment is read across the cells of a table row: this is a line reader, not a CommonMark parser;
  * - a target with a URI scheme (`https:`, `mailto:`), a protocol-relative `//` target and an anchor alone are not
  *   relative; a relative target loses its `#anchor` and `?query` for resolution (its anchor is checked apart, below)
  *   and is percent-decoded, and a malformed escape is refused by file and line.
@@ -62,7 +63,13 @@ interface Link {
   readonly target: string;
 }
 
-const CODE_SPAN = /(`+)(?:.*?[^`])?\1(?!`)/g;
+/**
+ * What a prose line holds that is read whole, the first to open winning, as on GitHub: an escaped character, an HTML tag,
+ * a code span (`code`) and an HTML comment (`comment`). A comment is one only when a `-->` that no hyphen precedes
+ * closes it on the line, and it ends where the browser ends it: at `<!-->`, `<!--->`, or the first `-->` or `--!>`.
+ */
+const INLINE_UNIT =
+  /\\[!-/:-@[-`{-~]|<\/?[a-z](?:"[^"]*"|'[^']*'|[^'"<>])*>|(?<code>(?<ticks>`+)(?:.*?[^`])?\k<ticks>(?!`))|(?<comment><!--(?:-?>|(?=-->|.*?[^-]-->).*?--!?>))/gi;
 const INLINE = /!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const NESTED_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const REFERENCE = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g;
@@ -84,7 +91,10 @@ function readLinks(file: string, text: string): Link[] {
       for (const match of blocks.markup[index].matchAll(HTML)) push(match[1]);
       continue;
     }
-    const scanned = lines[index].replace(CODE_SPAN, (span) => " ".repeat(span.length));
+    const scanned = lines[index].replace(INLINE_UNIT, (unit, ...rest) => {
+      const { code, comment } = rest.at(-1) as { readonly code?: string; readonly comment?: string };
+      return code === undefined && comment === undefined ? unit : " ".repeat(unit.length);
+    });
     for (const match of scanned.matchAll(INLINE)) {
       push(match[2]);
       for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
@@ -444,6 +454,10 @@ describe("the link reader finds each link form and nothing else", () => {
     ["whose only --> follows a hyphen", "text <!-- [y](y.md) ---> more"],
   ])("a <!-- %s is text, so the link after it is read", (_name, text) => {
     expect(readLinks("x.md", text)).toEqual([{ line: 1, target: "y.md" }]);
+  });
+
+  test("a backtick after a backslash opens no code span, so the link after it is read", () => {
+    expect(readLinks("x.md", "a \\` [y](y.md) \\` b")).toEqual([{ line: 1, target: "y.md" }]);
   });
 
   test("known gap: a comment that spans lines on prose lines is read per line, so the link inside it is read", () => {

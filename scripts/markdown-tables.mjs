@@ -3,9 +3,9 @@
  * to GitHub's rendering (`gh api markdown -f mode=gfm`, measured 2026-12-22) by tests/unit/security-check.test.ts and
  * tests/unit/readme-check.test.ts.
  *
- * It reads lines, not the page's block structure, so it differs from GitHub in two ways, each of which reads more than
- * GitHub shows: a table inside a code block or an HTML block is read, and a line is read alike at any indentation, so
- * one indented as a code block after a table's rows is read as a row.
+ * It reads lines, not the page's block structure, so it can read a table or a row that GitHub does not show: inside a
+ * code block or an HTML block, on a line that continues a paragraph of a block quote, a list item or a footnote, and on
+ * a line indented as a code block after a table's rows, since a line is read alike at any indentation.
  */
 
 /**
@@ -42,7 +42,7 @@ const BLOCK_TAGS =
  * HTML block. A line of a single tag that is not block-level (`<span>`) ends a table on GitHub and is read as a row here.
  */
 const NOT_TABLE_LINES = [
-  /^[ \t]*\|?[ \t]*$/,
+  /^[ \t]*(?:\|[ \t]*)?$/,
   /^[ \t]*>/,
   /^[ \t]*#{1,6}(?:[ \t]|$)/,
   /^[ \t]*(?:`{3,}[^`]*$|~{3})/,
