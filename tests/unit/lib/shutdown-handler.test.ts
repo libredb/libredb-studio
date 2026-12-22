@@ -857,7 +857,7 @@ describe("exitOwnerAtBoot", () => {
 
   test("the banner says a canary counts as its core version, the only version it reports", () => {
     expect(ownerWith("true", { node: "26.12.1", bun: "1.4.5" }).banner).toContain(
-      "a canary counts as its core version",
+      "a canary counts as\n      its core version",
     );
   });
 });
