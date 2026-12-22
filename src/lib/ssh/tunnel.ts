@@ -246,11 +246,15 @@ function fingerprintOf(hostKey: Buffer): string {
  * send runs in, where nothing catches it and it ends the process (#3812).
  *
  * ssh2 encrypts and writes a packet synchronously inside the call that sends it, so a cipher that fails throws there.
- * These five are the only calls of its Channel that send (ssh2 2.0.0, `lib/Channel.js`): `_write` sends data, `_read`
- * of the channel and of its stderr send the window adjust, `eof` runs on 'finish', and `close` ends the channel. ssh2
- * and node reach each of them through the instance, some from a later tick, so a `try` around `pipe` or around an
- * 'end' listener would miss them. Node catches a throw from `_write` or `_read` and destroys the channel instead,
- * which on a channel that has waited for window credit can defer its close for ever and report nothing.
+ * These five are the only calls of a forwarded channel that send (ssh2 2.0.0, `lib/Channel.js`): `_write` sends data,
+ * `_read` of the channel and of its stderr send the window adjust, `eof` runs on 'finish', and `close` ends the
+ * channel. ssh2's client also sends a window adjust itself while it delivers data (`lib/client.js`), inside its own
+ * `try`, which reports a throw as 'error'.
+ *
+ * ssh2 and node reach each of the five through the instance, some from a later tick, so a `try` around `pipe` or
+ * around an 'end' listener would miss them. `pipe` catches a throw from `_write`, and node one from `_read`, and each
+ * destroys the channel instead, which on a channel that has waited for window credit can defer its close for ever and
+ * report nothing.
  *
  * A `_write` that threw never calls back: the channel takes no more data, and `sendFailed` ends its connection.
  */
@@ -340,7 +344,7 @@ export async function createSSHTunnel(
     let acceptedFingerprint: string | undefined;
     // Whether this call has handed its tunnel out, which happens once the loopback listener is up.
     let handedOut = false;
-    // Set by the first cleanup. The session's end reaches cleanup again after the owner closed the
+    // Set by the first closeTunnel. The session's end reaches closeTunnel again after the owner closed the
     // tunnel, and by then a newer forward may hold this pool key, so only the first run may act.
     let closed = false;
 
@@ -381,6 +385,8 @@ export async function createSSHTunnel(
     // The end of a session lost by an error. ssh2 only half-closes its socket then, so the connection and its file
     // descriptor would stay for as long as the peer kept its own side open. ssh2 emits 'error' before that
     // half-close, and its destroy() does nothing after it, so this has to run before the 'error' listener returns.
+    // For the same reason it has no effect on a session ssh2 has already half-closed, the one forwardOut answers with
+    // 'Not connected': that session keeps its socket until the peer closes.
     const destroySession = () => {
       sshClient.destroy();
     };
@@ -395,8 +401,8 @@ export async function createSSHTunnel(
       });
     };
 
-    // The SSH session is gone or can no longer open channels. Cleanup takes the forward out of the pool
-    // and closes its loopback listener, so the provider that used it meets a refused connection on its
+    // The SSH session is gone, or can no longer open channels or send on them. closeTunnel takes the forward out of
+    // the pool and closes its loopback listener, so the provider that used it meets a refused connection on its
     // next dial, and the next request for the forward opens a new session. Once the tunnel was handed
     // out, the loss is logged once here, since the event that ended the session reaches no caller. Before
     // that, the same event is the dial's own failure, which the caller receives as the rejection.
