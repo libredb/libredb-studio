@@ -680,7 +680,7 @@ function MigrationConfirmationSection({
         )}
       >
         {plan.transactional
-          ? "Runs in one transaction. If a statement fails, everything is rolled back."
+          ? "Runs in one transaction. If a statement fails, the transaction is rolled back."
           : `Runs one ${plan.unit} at a time. If one fails, the ones before it stay applied.`}
         {plan.wrapperNotSent && " The BEGIN and COMMIT shown in the SQL are not sent."}
       </p>

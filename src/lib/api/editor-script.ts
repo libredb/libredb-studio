@@ -4,6 +4,7 @@ import {
   type EndScopeAnswer,
   type ExecuteRequest,
 } from "@libredb/provider-sdk/calls";
+import type { SessionState } from "@libredb/provider-sdk/errors";
 import {
   withCallContext,
   endEditorScope,
@@ -152,7 +153,11 @@ interface ScriptRunState {
 }
 
 /** The answer of a unit's execute: the record of a refusal or a stop, or the builder's value or the unit's error. */
-type UnitCall<T> = RefusedRecord | StoppedRecord | ScriptUnitOutcome<T>;
+type UnitCall<T> =
+  | RefusedRecord
+  | StoppedRecord
+  | ScriptUnitOutcome<T>
+  | { readonly kind: "answered"; readonly value: T; readonly sessionState?: SessionState };
 
 /** The marks of a unit's call on the cache entry its session lives in. */
 type UnitMarks = Pick<SessionTarget<unknown>, "started" | "ended">;
@@ -179,7 +184,9 @@ async function callUnit<T>(
     record = await core.executeCall(unit.session, request, ctx, unit.pumpLimits, ports);
     if (record.kind !== "page") return record;
     try {
-      return { kind: "answered", value: build(unit.answered(record)) };
+      const value = build(unit.answered(record));
+      const { sessionState } = record;
+      return { kind: "answered", value, ...(sessionState === undefined ? {} : { sessionState }) };
     } finally {
       record.release();
     }
@@ -302,11 +309,12 @@ export interface TransactionScriptRun {
 }
 
 /**
- * How one unit inside a transaction ended: the builder's answer; the unit's error, by reference, after which the
- * session's state can be read; or unanswered, its state unknown until `settled` resolves.
+ * How one unit inside a transaction ended: the builder's answer, with the state the provider says its session is in
+ * after it; the unit's error, by reference, after which the session's state can be read; or unanswered, its state
+ * unknown until `settled` resolves.
  */
 export type TransactionUnitOutcome<T> =
-  | { readonly kind: "answered"; readonly value: T }
+  | { readonly kind: "answered"; readonly value: T; readonly sessionState?: SessionState }
   | { readonly kind: "failed"; readonly error: unknown }
   | UnansweredCall;
 

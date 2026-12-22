@@ -1295,7 +1295,7 @@ describe("openTransactionScript", () => {
       return [first, second] as const;
     });
 
-    expect(answered).toEqual({ kind: "answered", value: result });
+    expect(answered).toEqual({ kind: "answered", value: result, sessionState: "in-transaction" });
     expect(answered.kind === "answered" && answered.value).toEqual(result);
     expect(releasedAtBuild).toBe(0);
     expect(failedInTransaction(failed)).toBe(thrown);
@@ -1380,7 +1380,8 @@ describe("openTransactionScript", () => {
           warnings: [],
           executionTimeMs: 6,
           pageApplied: true,
-          sessionState: "in-transaction",
+          // The second unit leaves no transaction open, as a server that commits DDL by itself does.
+          sessionState: seen.length === 1 ? "in-transaction" : "not-in-transaction",
         };
       },
     };
@@ -1417,8 +1418,13 @@ describe("openTransactionScript", () => {
       {
         kind: "answered",
         value: { rows: [{ n: 1 }, { n: 2 }], fields: ["n"], rowCount: 2, executionTime: 6 },
+        sessionState: "in-transaction",
       },
-      { kind: "answered", value: { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 6 } },
+      {
+        kind: "answered",
+        value: { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 6 },
+        sessionState: "not-in-transaction",
+      },
     ]);
     expect(entry.lastUsed > 0).toBe(true);
   });

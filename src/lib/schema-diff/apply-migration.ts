@@ -80,6 +80,7 @@ export function mayHaveChangedSchema(outcome: MigrationOutcome): boolean {
  *
  * Never the connection's database alone. A connection can read, and so change, more databases than the one it opens
  * with: where one session reaches a whole server, a connection to its administrative database reads every other one.
+ * And never its `database` beside a connection string, which is what decides the database a session opens.
  */
 function placesOf(
   connection: DatabaseConnection,
@@ -88,7 +89,7 @@ function placesOf(
   diff: SchemaDiff,
 ): MigrationPlace[] {
   const places = new Map<string, MigrationPlace>();
-  const opened = catalog ?? connection.database;
+  const opened = catalog ?? (connection.connectionString ? undefined : connection.database);
   if (opened) places.set("Database", { label: "Database", names: [opened] });
   if (connection.schema) places.set("Schema", { label: "Schema", names: [connection.schema] });
 

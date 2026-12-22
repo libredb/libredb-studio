@@ -253,7 +253,8 @@ export async function POST(req: NextRequest) {
       sessionPrincipal(guard.session),
       subject,
       providerKey,
-      subject === undefined
+      // Statement by statement no transaction is opened, so none may be recorded as ended.
+      subject === undefined || strategy.strategy === "sequential"
         ? undefined
         : { principal: events.principal, connection: resolvedConnection(connection), clientIp: events.clientIp },
       subject === undefined ? undefined : connectionScrub,

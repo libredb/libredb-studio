@@ -3385,7 +3385,7 @@ describe("QuerySafetyDialog: a schema migration (#3595)", () => {
   test("says before it runs whether a failure undoes the earlier statements", () => {
     const oneByOne = "Runs one statement at a time. If one fails, the ones before it stay applied.";
     const cases: [Partial<MigrationPlan>, string][] = [
-      [{}, "Runs in one transaction. If a statement fails, everything is rolled back."],
+      [{}, "Runs in one transaction. If a statement fails, the transaction is rolled back."],
       [{ transactional: false }, oneByOne],
       [
         { transactional: false, wrapperNotSent: true },

@@ -43,6 +43,7 @@ import {
   transactionKey,
   transactionOwner,
 } from "@/lib/api/transaction-ownership";
+import { endRevokedTransactions } from "@/lib/governance/grant-diff";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { logger } from "@/lib/logger";
 import { ownConnectionsStore } from "@/lib/own-connections/store";
@@ -986,9 +987,51 @@ describe("POST /api/db/schema-migration: a migration in one transaction", () => 
       unansweredStatements: [],
       notExecutedStatements: [3],
       rollback: { attempted: true, outcome: "confirmed" },
-      schemaRefreshRecommended: false,
+      // A stale reading may be why it failed, and a server may keep DDL its transaction was to undo.
+      schemaRefreshRecommended: true,
+      message: "Migration failed at statement 3, and its transaction was rolled back.",
     });
     expect(JSON.stringify(body)).not.toContain("super-secret-db-password");
+  });
+
+  describe("on a server that commits a DDL statement by itself, which ends the transaction Studio opened", () => {
+    beforeEach(() => {
+      executes.mockImplementation(async (req) => {
+        callLog.push(`exec:${req.statement}`);
+        txSessionState = "not-in-transaction";
+        return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
+      });
+    });
+
+    test("stops at that statement, says what stays applied, and sends neither a COMMIT nor a ROLLBACK", async () => {
+      const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_FOUR_STEP });
+      const body = await parseResponseJSON<MigrationResponse>(applyRes);
+      expect(callLog).toEqual(["tx:state", "tx:begin", 'exec:CREATE TABLE "public"."t1" ("id" INTEGER PRIMARY KEY)']);
+      expect(body).toMatchObject({
+        status: "partial_failure",
+        strategy: "transactional",
+        appliedStatements: [0],
+        rolledBackStatements: [],
+        unconfirmedStatements: [],
+        notExecutedStatements: [1, 2, 3],
+        rollback: { attempted: false, outcome: "not-needed" },
+        schemaRefreshRecommended: true,
+        message:
+          "This server committed the transaction by itself at statement 1, so Studio could no longer undo a failure and stopped there.",
+      });
+      expect(body.failedStatement).toBeUndefined();
+      expect(transactionOwner(transactionKey("inline-pg"))).toBeNull();
+    });
+
+    test("a migration that ends with that statement was applied", async () => {
+      const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_DDL });
+      expect(await parseResponseJSON<MigrationResponse>(applyRes)).toMatchObject({
+        status: "applied",
+        appliedStatements: [0],
+        schemaRefreshRecommended: true,
+      });
+      expect(callLog.filter((call) => call === "tx:commit" || call === "tx:rollback")).toEqual([]);
+    });
   });
 
   test("a batch dialect is sent whole batches, and the result counts and names them as batches", async () => {
@@ -1017,7 +1060,7 @@ describe("POST /api/db/schema-migration: a migration in one transaction", () => 
         statementCount: 2,
         rolledBackStatements: [0],
         failedStatement: { index: 1 },
-        message: "Migration failed at batch 2. All changes were rolled back.",
+        message: "Migration failed at batch 2, and its transaction was rolled back.",
       });
       expect(callLog.filter((call) => call.startsWith("exec:"))).toHaveLength(2);
     } finally {
@@ -2383,7 +2426,9 @@ describe("POST /api/db/schema-migration: one migration at a time, and what an ab
   });
 
   /** What was logged of a ROLLBACK sent after the request was gone, once there is any. */
-  async function lateRollbackFailures(errLog: { readonly mock: { readonly calls: unknown[][] } }): Promise<unknown[][]> {
+  async function lateRollbackFailures(errLog: {
+    readonly mock: { readonly calls: unknown[][] };
+  }): Promise<unknown[][]> {
     const logged = () =>
       errLog.mock.calls.filter(
         ([message]) => message === "Studio could not roll back a migration it had stopped waiting for",
@@ -2542,6 +2587,43 @@ describe("POST /api/db/schema-migration: one migration at a time, and what an ab
     } finally {
       warn.mockRestore();
       errLog.mockRestore();
+    }
+  });
+
+  test("a grant taken away while a migration runs statement by statement records no transaction, for there is none", async () => {
+    process.env.GOVERNANCE_SOURCE = "postgres";
+    process.env.GOVERNANCE_INSTANCE_ID = "studio-test";
+    const orders = admittedConnection("orders", { write: true });
+    recordGovernanceSnapshot(grantedSnapshot([orders], [{ subject: "sub-admin", connection: orders, level: "write" }]));
+    currentSession = { ...SESSION_ADMIN, idpSubject: "sub-admin", idpIssuer: "https://idp.example" };
+    openRefinement = { calls: { console: { transaction: "not-offered" } } };
+    const recorded: QueryEventInput[] = [];
+    const recordSpy = spyOn(querySink, "recordQueryEvent").mockImplementation((input) => {
+      recorded.push(input);
+    });
+    const admitSpy = spyOn(admission, "admitQueryExecution").mockImplementation(() => {});
+    try {
+      const statement = holdNextStatement();
+      const applying = confirmAndApply(
+        { connectionId: "seed:orders", sql: WRAPPED_DDL },
+        { typed: "Connection orders" },
+      );
+      await statement.reached;
+      endRevokedTransactions([{ subject: "sub-admin", connectionId: "orders" }]);
+      statement.release();
+      expect(await parseResponseJSON<MigrationResponse>((await applying).applyRes)).toMatchObject({
+        status: "applied",
+        strategy: "sequential",
+      });
+      expect(recorded.map((event) => [event.source, event.statement])).toEqual([
+        ["schema-migration", SAFE_DDL.slice(0, -1)],
+      ]);
+    } finally {
+      openRefinement = undefined;
+      admitSpy.mockRestore();
+      recordSpy.mockRestore();
+      delete process.env.GOVERNANCE_INSTANCE_ID;
+      await clearProviderCache();
     }
   });
 

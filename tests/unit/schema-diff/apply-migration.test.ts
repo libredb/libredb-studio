@@ -86,6 +86,13 @@ describe("planMigration: where the migration runs", () => {
     expect(plan.catalog).toBeUndefined();
   });
 
+  test("a connection string decides the database a session opens, so the record's own field is not named", () => {
+    const connection = { database: "staging", connectionString: "postgres://db.local/prod" };
+    expect(placesText(planned("postgres", { connection, tables: [table(["public", "customers"])] }))).toEqual([
+      "Schema: public",
+    ]);
+  });
+
   test("a server-level connection runs it in the database the panel read", () => {
     const plan = planned("postgres", {
       tables: [table(["analytics", "public", "customers"])],
