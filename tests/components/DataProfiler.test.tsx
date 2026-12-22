@@ -1128,6 +1128,23 @@ describe("DataProfiler", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  test("draws the summary's markdown as elements, and an HTML payload in it as text (#3833)", async () => {
+    const payload = '<img src=x onerror="steal()">';
+    const onProfile = mock(async () => mockProfileResponse);
+    const onDescribeSchema = mock(async () => `## Purpose\n- **Stores** users\n- ${payload}\n\nA closing line.`);
+    const { container } = render(<DataProfiler {...createDefaultProps({ onProfile, onDescribeSchema })} />);
+    const view = within(container);
+
+    await waitFor(() => expect(view.queryByRole("heading", { name: "Purpose" })).not.toBeNull());
+    expect([...container.querySelectorAll("ul > li")].map((item) => item.textContent)).toEqual([
+      "Stores users",
+      payload,
+    ]);
+    expect(container.querySelector("li strong")?.textContent).toBe("Stores");
+    expect(view.queryByText("A closing line.")?.tagName).toBe("P");
+    expect(container.querySelector("img")).toBeNull();
+  });
+
   test("hands onProfile the columns of the object's schema row", async () => {
     const onProfile = mock(async () => mockProfileResponse);
     const { container } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);

@@ -2344,6 +2344,49 @@ describe("QuerySafetyDialog and a column the engine only inferred from sampled d
   });
 });
 
+describe("QuerySafetyDialog and the row counts it hands a model (#3833)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  test("a row count is written only where it is known, a real 0 is one, and a read range is not sent", async () => {
+    const onAnalyzeSafety = mock(async (_input: { query: string; schemaContext: string }) => ({
+      riskLevel: "high" as const,
+      summary: "Deletes every row.",
+      warnings: [],
+      affectedRows: "unknown",
+      cascadeEffects: "none",
+      recommendation: "Check first.",
+    }));
+    const table = (name: string, rowCount?: number) => ({
+      name,
+      kind: "table",
+      path: [name],
+      columns: [{ name: "id", type: "int", nullable: false, isPrimary: true }],
+      indexes: [],
+      readRanges: [{ prefix: "a-read-range-the-model-never-sees" }],
+      ...(rowCount === undefined ? {} : { rowCount }),
+    });
+    render(
+      <QuerySafetyDialog
+        isOpen
+        query="DELETE FROM orders"
+        schemaContext={schemaContextOf([table("orders"), table("drafts", 0), table("users", 100)])}
+        databaseType="postgres"
+        onClose={() => {}}
+        onProceed={() => {}}
+        onAnalyzeSafety={onAnalyzeSafety}
+      />,
+    );
+    await waitFor(() => {
+      expect(onAnalyzeSafety).toHaveBeenCalled();
+    });
+    expect(onAnalyzeSafety.mock.calls[0][0].schemaContext).toBe(
+      "orders: id (int)\ndrafts (0 rows): id (int)\nusers (100 rows): id (int)",
+    );
+  });
+});
+
 // The dialog reads the connection's engine from the page's engine catalog: a planted package engine's entry is read as
 // the browser's gate reads it, an engine only refused packages name draws the server's sentence, and the published
 // export renders inside the library's catalog with no provider of the host's.
