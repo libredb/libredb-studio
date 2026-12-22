@@ -438,6 +438,7 @@ describe("useAuth", () => {
     });
 
     test("server mode: pending pushes go out, then the session ends, then the copy is cleared", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       const order: string[] = [];
       mockGlobalFetch({
         "/api/auth/me": { ok: true, json: { user: { role: "user" } } },

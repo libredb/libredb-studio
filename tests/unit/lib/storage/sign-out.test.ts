@@ -72,6 +72,7 @@ describe("releaseAccountWorkspace", () => {
 
   test("server mode: pushes what is pending, ends the session, then clears this browser's copy", async () => {
     serverMode(true);
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
     const order: string[] = [];
     const unregister = registerWorkspaceSync({
       flush: async () => {
@@ -263,6 +264,7 @@ describe("releaseAccountWorkspace", () => {
 
   test("server mode: a refused or failed sign-out after which no session is left clears the copy", async () => {
     serverMode(true, "ended");
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
     let resumed = 0;
     const unregister = registerWorkspaceSync({ flush: async () => {}, resume: () => (resumed += 1) });
 

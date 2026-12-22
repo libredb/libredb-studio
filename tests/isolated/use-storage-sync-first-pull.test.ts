@@ -388,6 +388,52 @@ describe("a push the server did not take", () => {
     expect(unsaved()).toBeNull();
   });
 
+  test("what another tab recorded as unsent stays recorded when this tab's push fails and then lands", async () => {
+    heldCopy();
+    await load();
+    server.pushAnswer = down;
+    act(() => storage.toggleFavoriteConnection("c1"));
+    await waitFor(() => expect(unsaved()).toEqual(["favorite_connections"]), { timeout: 2000 });
+    // The other tab holds a change it may not send yet.
+    localStorage.setItem(UNSAVED_KEY, JSON.stringify(["favorite_connections", "saved_queries"]));
+
+    server.pushAnswer = null;
+    await untilRetried(() => expect(server.rows.favorite_connections).toEqual(["c1"]));
+    expect(unsaved()).toEqual(["saved_queries"]);
+  });
+
+  test("a change another tab makes while the push is out stays recorded when the push lands", async () => {
+    heldCopy();
+    await load();
+    server.pushAnswer = down;
+    save("first");
+    await waitFor(() => expect(unsaved()).toEqual(["saved_queries"]), { timeout: 2000 });
+    const push = late(() => ({ json: { ok: true } }));
+    server.pushAnswer = push.answer;
+    await untilRetried(() => expect(puts()).toHaveLength(2));
+    localStorage.setItem(
+      "libredb_saved_queries",
+      JSON.stringify([query("server"), query("first"), query("other-tab")]),
+    );
+
+    await push.release();
+    await wait(50);
+    expect(unsaved()).toEqual(["saved_queries"]);
+  });
+
+  test("a sign-out in a tab with nothing to send keeps what another tab recorded as unsent", async () => {
+    heldCopy();
+    storage.saveQuery(query("server") as never);
+    await load();
+    storage.saveQuery(query("other-tab") as never);
+    await pastDebounce();
+    localStorage.setItem(UNSAVED_KEY, JSON.stringify(["saved_charts"]));
+
+    expect(await signOut()).toMatchObject({ signedOut: true, changesKept: true });
+    expect(unsaved()).toEqual(["saved_charts"]);
+    expect(savedIds()).toEqual(["server", "other-tab"]);
+  });
+
   test("a browser that cannot record it says that a reload loses it, and still sends it again", async () => {
     heldCopy();
     const result = await load();

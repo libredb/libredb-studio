@@ -109,13 +109,7 @@ export async function releaseAccountWorkspace(signOut: () => Promise<Response>):
   if (mode !== "server") return endSession(signOut, null, false);
 
   const sync = mountedSync;
-  // A page with no sync (the admin dashboard) can push neither what an earlier sign-out kept nor
-  // local-mode data, so it keeps the copy for this account rather than clear them. A copy the
-  // server takes nothing from has no such changes: what was made in it stays in this browser until
-  // the sign-out, as the notice says.
-  let changesKept = !sync && unsentCollections().length > 0 && !isServerStorageRefused();
-  // Local-mode data no page has claimed (the launch page has no gate) stays for the account that signs out.
-  if (changesKept && !isServerBoundCopy()) await claimForSignedInAccount();
+  let changesKept = false;
   if (sync) {
     try {
       await sync.flush();
@@ -124,6 +118,14 @@ export async function releaseAccountWorkspace(signOut: () => Promise<Response>):
       if (await sessionHasEnded()) return { signedOut: true, response: null, changesKept };
     }
   }
+  // A page with no sync (the admin dashboard) can push neither what an earlier sign-out kept nor
+  // local-mode data, and one with a sync does not push what another tab could not, so the copy is
+  // kept for this account rather than cleared with them. A copy the
+  // server takes nothing from has no such changes: what was made in it stays in this browser until
+  // the sign-out, as the notice says.
+  if (unsentCollections().length > 0 && !isServerStorageRefused()) changesKept = true;
+  // Local-mode data no page has claimed (the launch page has no gate) stays for the account that signs out.
+  if (changesKept && !isServerBoundCopy()) await claimForSignedInAccount();
   const result = await endSession(signOut, sync, changesKept);
   if (result.signedOut && !changesKept) resetAccountWorkspace(null);
   return result;

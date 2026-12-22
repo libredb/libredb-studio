@@ -170,16 +170,33 @@ export const SOURCE_DRAFTS_KEY = `${KEY_PREFIX}source_drafts_v1`;
 export const AGENT_THREAD_KEY = `${KEY_PREFIX}agent_thread`;
 
 /**
- * The collections a sign-out could not push (`useStorageSync`). Their changes stay in the copy,
- * and the same account's next sign-in on this browser pushes them before it pulls.
+ * The collections the server has not taken (`useStorageSync`): a push of them failed, or they changed while the copy was
+ * held. Their changes stay in the copy, and the account's next load on this browser sends them.
  */
 export const UNSAVED_COLLECTIONS_KEY = `${KEY_PREFIX}unsaved_collections`;
 
-/** Record the collections a sign-out could not push, while the copy is still this tab's. */
+/** Record these collections as the only ones the server has not taken, while the copy is still this tab's. */
 export function keepUnsavedCollections(collections: readonly string[]): void {
   if (!isClient() || !holdsAccountWorkspace()) return;
   if (collections.length === 0) localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
   else localStorage.setItem(UNSAVED_COLLECTIONS_KEY, JSON.stringify(collections));
+}
+
+/** Add collections to the record. Every tab of the account shares it, so what another tab recorded stays. */
+export function addUnsavedCollections(collections: readonly string[]): void {
+  if (!isClient()) return;
+  keepUnsavedCollections([
+    ...new Set([...unsavedNames(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)), ...collections]),
+  ]);
+}
+
+/** Take collections the server has taken now out of the record, and leave the others in it. */
+export function removeUnsavedCollections(collections: readonly string[]): void {
+  if (!isClient()) return;
+  const left = unsavedNames(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).filter(
+    (name) => !collections.includes(name),
+  );
+  keepUnsavedCollections(left);
 }
 
 /** Write a collection as the server answered it: a string as it is, any other value as JSON, null or undefined as no value. */
@@ -190,7 +207,7 @@ export function writeCollection(collection: string, data: unknown): void {
 }
 
 /**
- * The collections a sign-out could not push, removed from the copy: the caller pushes them now.
+ * The recorded unsaved collections, with the record removed from the copy: the caller pushes them now.
  * Only names of collections the sync knows come back; a record that is not a list of names (a copy
  * edited by hand) is dropped with a warning rather than failing the sync that reads it.
  */

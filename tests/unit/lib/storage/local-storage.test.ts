@@ -6,6 +6,8 @@ if (typeof globalThis.window === "undefined") {
 }
 
 import {
+  addUnsavedCollections,
+  removeUnsavedCollections,
   readJSON,
   writeJSON,
   readString,
@@ -199,6 +201,8 @@ describe("local-storage: writes while another tab changed whose copy this is", (
 });
 
 describe("local-storage: the collections a sign-out could not push", () => {
+  const unsentRecord = () => JSON.parse(localStorage.getItem(UNSAVED_COLLECTIONS_KEY) ?? "null") as unknown;
+
   beforeEach(() => {
     localStorage.clear();
   });
@@ -233,15 +237,28 @@ describe("local-storage: the collections a sign-out could not push", () => {
     }
   });
 
+  test("are added to and taken out by name, so what another tab recorded stays", () => {
+    keepUnsavedCollections(["history"]);
+
+    addUnsavedCollections(["connections", "history"]);
+    expect(unsentRecord()).toEqual(["history", "connections"]);
+    removeUnsavedCollections(["history", "saved_charts"]);
+    expect(unsentRecord()).toEqual(["connections"]);
+    removeUnsavedCollections(["connections"]);
+    expect(unsentRecord()).toBeNull();
+  });
+
   test("are neither kept nor taken once the copy belongs to a different account", () => {
     holdWorkspaceOwner("ana@libredb.org");
     localStorage.setItem(WORKSPACE_OWNER_KEY, "bob@libredb.org");
 
     keepUnsavedCollections(["history"]);
+    addUnsavedCollections(["history"]);
     expect(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).toBeNull();
 
     localStorage.setItem(UNSAVED_COLLECTIONS_KEY, '["connections"]');
     expect(takeUnsavedCollections()).toEqual([]);
+    removeUnsavedCollections(["connections"]);
     expect(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).toBe('["connections"]');
   });
 });
