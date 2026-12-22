@@ -52,6 +52,7 @@ import { downloadText } from "@/lib/export/download";
 import { writeToClipboard } from "@/components/copy-button";
 import { newLocalId } from "@/lib/ids";
 import { buildConnectionPayload, catalogField, resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
+import { useStudioMigration } from "@/hooks/use-studio-migration";
 import { isMobileViewport, useIsMobile } from "@/hooks/use-mobile";
 import { useAgentCapability } from "@/hooks/use-agent-capability";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
@@ -525,6 +526,20 @@ export default function Studio() {
     },
     [openQueryTab, applyInFlight, refuseWhileApplying],
   );
+
+  const migration = useStudioMigration(
+    conn.activeConnection,
+    conn.activeCatalog,
+    metadata?.capabilities,
+    applyInFlight,
+    refuseWhileApplying,
+  );
+
+  const { activeConnection: activeConnForMigration, fetchSchema: fetchSchemaForMigration } = conn;
+  const handleMigrationSchemaChanged = useCallback(async () => {
+    if (activeConnForMigration) await fetchSchemaForMigration(activeConnForMigration);
+    objectsChanged();
+  }, [activeConnForMigration, fetchSchemaForMigration, objectsChanged]);
 
   // 5. Query Execution
   const queryExec = useQueryExecution({
@@ -1976,6 +1991,8 @@ export default function Studio() {
                         agentArtifact={agentArtifact.artifact}
                         onDismissAgentArtifact={agentArtifact.dismiss}
                         onOpenMigrationInEditor={openMigrationInEditor}
+                        {...migration}
+                        onSchemaChanged={handleMigrationSchemaChanged}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>

@@ -597,6 +597,36 @@ describe("control 1.4: AuditTab", () => {
     });
   });
 
+  test("changing the type filter to Schema Migrations refetches with type=schema_migration", async () => {
+    let renderResult: ReturnType<typeof render>;
+    await act(async () => {
+      renderResult = render(<AuditTab />);
+    });
+    const { container, baseElement } = renderResult!;
+
+    await waitFor(() => {
+      expect(auditCalls(fetchMock).length).toBe(1);
+    });
+
+    const selectTrigger = container.querySelector('[data-slot="select-trigger"]') as HTMLElement;
+    await act(async () => {
+      fireEvent.keyDown(selectTrigger, { key: "ArrowDown" });
+    });
+
+    const options = Array.from(baseElement.querySelectorAll('[role="option"]'));
+    const migrationOption = options.find((o) => o.textContent?.trim() === "Schema Migrations") as HTMLElement;
+    expect(migrationOption).not.toBeNull();
+    await act(async () => {
+      fireEvent.keyDown(migrationOption, { key: "Enter" });
+    });
+
+    await waitFor(() => {
+      const calls = auditCalls(fetchMock);
+      expect(calls.length).toBe(2);
+      expect(calls[1]).toContain("type=schema_migration");
+    });
+  });
+
   test("the Refresh button refetches the audit events", async () => {
     const user = userEvent.setup();
     let renderResult: ReturnType<typeof render>;

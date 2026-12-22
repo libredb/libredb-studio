@@ -109,6 +109,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/db/health` | GET, POST | GET public, POST session | GET is liveness; POST checks one connection's database. |
 | `/api/db/provider-meta` | POST | session | A connection's engine facts, without opening it. |
 | `/api/db/query` | POST | session | Runs a statement in the editor's session and answers one page of rows. |
+| `/api/db/schema-migration` | POST | session | Requests single-use confirmation or applies a confirmed migration in the editor's session and reports each statement's outcome. |
 | `/api/db/multi-query` | POST | session | Runs a script statement by statement. |
 | `/api/db/transaction` | POST | session | Begins a transaction, runs a statement in it, commits or rolls it back. |
 | `/api/db/cancel` | POST | session | Cancels a running query by its id. |

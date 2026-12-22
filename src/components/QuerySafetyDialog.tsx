@@ -23,6 +23,8 @@ import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 import { hasUnreadableRun } from "@/lib/sql/dangerous-query";
+import type { MigrationConfirmationContext } from "@/lib/schema-diff/apply-migration";
+import { migrationWarningText } from "@/lib/schema-diff/migration-safety";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 
 // The gate lives in `@/lib/sql/dangerous-query` so the VS Code extension's child, which bundles no component, asks
@@ -73,6 +75,8 @@ interface QuerySafetyDialogProps {
    * drew none. The field compares exactly, so the value handed on is the expected value it matched.
    */
   onProceed: (typed?: string) => void;
+  /** Optional schema migration confirmation metadata when confirming an Apply Migration action. */
+  migrationConfirmation?: MigrationConfirmationContext;
   /**
    * Optional API adapter: when provided, bypasses the built-in /api/ai/query-safety fetch. `signal` aborts when the
    * dialog stops waiting (the person skipped the analysis, the wait ran out, or the dialog closed); an adapter that
@@ -165,6 +169,7 @@ export function QuerySafetyDialog({
   typedConfirmation,
   onClose,
   onProceed,
+  migrationConfirmation,
   onAnalyzeSafety,
 }: QuerySafetyDialogProps) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -233,8 +238,8 @@ export function QuerySafetyDialog({
   // QUERY_SAFETY_ANALYSIS_TIMEOUT_MS ends it anyway, so a slow or hung model can no longer hold every write back.
   // A refused type never proceeds.
   const proceedBlocked = typeRefusal !== null || isAnalyzing || (typedAsk !== undefined && !typedMatches);
-  // False keeps the statement on this device (#1089, E10), and a refused type sends nothing either.
-  const sendsToModel = typeRefusal === null && vocabularySendsToModel(engine);
+  // False keeps the statement on this device (#1089, E10), and migration confirmations never auto-send DDL to AI.
+  const sendsToModel = typeRefusal === null && migrationConfirmation === undefined && vocabularySendsToModel(engine);
 
   /**
    * Stops waiting for `run`, the analysis in flight: aborts its request, drops what it streamed so far (half a
@@ -381,7 +386,9 @@ export function QuerySafetyDialog({
         <div className="flex items-center justify-between px-5 py-3 border-b border-hairline">
           <div className="flex items-center gap-2">
             <ShieldAlert strokeWidth={1.5} className="w-3.5 h-3.5 text-warning" />
-            <AlertDialogTitle className="text-xs font-medium text-fg">Query Safety Check</AlertDialogTitle>
+            <AlertDialogTitle className="text-xs font-medium text-fg">
+              {migrationConfirmation !== undefined ? "Confirm Schema Migration" : "Query Safety Check"}
+            </AlertDialogTitle>
           </div>
           <button
             onClick={onClose}
@@ -441,7 +448,13 @@ export function QuerySafetyDialog({
               </div>
             )}
 
-            {!sendsToModel && <p className="mb-3 text-xs text-fg-tertiary">{LOCAL_CLASSIFICATION}</p>}
+            {migrationConfirmation !== undefined && (
+              <MigrationConfirmationSection confirmation={migrationConfirmation} />
+            )}
+
+            {!sendsToModel && migrationConfirmation === undefined && (
+              <p className="mb-3 text-xs text-fg-tertiary">{LOCAL_CLASSIFICATION}</p>
+            )}
 
             {isAnalyzing && (
               <div className="flex items-center justify-center gap-2 py-8 text-fg-muted">
@@ -597,14 +610,86 @@ export function QuerySafetyDialog({
             )}
           >
             <Play strokeWidth={1.5} className="w-3 h-3 fill-current" />
-            {analysis?.riskLevel === "critical"
-              ? "Execute Anyway"
-              : analysis?.riskLevel === "high"
-                ? "Proceed with Caution"
-                : "Execute Query"}
+            {migrationConfirmation !== undefined
+              ? "Apply Migration"
+              : analysis?.riskLevel === "critical"
+                ? "Execute Anyway"
+                : analysis?.riskLevel === "high"
+                  ? "Proceed with Caution"
+                  : "Execute Query"}
           </button>
         </div>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+function MigrationConfirmationSection({ confirmation }: { confirmation: MigrationConfirmationContext }) {
+  const { summary, summaryUnavailable } = confirmation;
+  return (
+    <div data-testid="migration-confirmation-details" className="mb-3 space-y-2.5 text-xs">
+      <div className="rounded-lg border border-hairline bg-surface p-3 space-y-1">
+        <div>
+          <span className="text-fg-muted">Connection: </span>
+          <span className="font-medium text-fg">{confirmation.connectionName}</span>
+        </div>
+        {confirmation.database && (
+          <div>
+            <span className="text-fg-muted">Database: </span>
+            <span className="font-mono text-fg-secondary">{confirmation.database}</span>
+          </div>
+        )}
+        {confirmation.schema && (
+          <div>
+            <span className="text-fg-muted">Schema: </span>
+            <span className="font-mono text-fg-secondary">{confirmation.schema}</span>
+          </div>
+        )}
+      </div>
+
+      {summary !== null && (
+        <div className="rounded-lg border border-hairline bg-surface p-3 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2">
+            <span className="font-medium text-fg">Migration Summary:</span>
+            <span className="text-fg-muted">
+              {`${summary.statementCount} ${summary.statementCount === 1 ? "statement" : "statements"}`}
+            </span>
+          </div>
+          <div className="text-fg-muted">{`Creates: ${summary.createdTables.length === 0 ? "none" : summary.createdTables.join(", ")}`}</div>
+          <div className="text-fg-muted">{`Alters: ${summary.alteredTables.length === 0 ? "none" : summary.alteredTables.join(", ")}`}</div>
+          <div className="text-fg-muted">{`Drops: ${summary.droppedTables.length === 0 ? "none" : summary.droppedTables.join(", ")}`}</div>
+          {summary.warnings.length > 0 && (
+            <ul className="mt-1.5 space-y-1 text-warning">
+              {summary.warnings.map((w, idx) => (
+                // oxlint-disable-next-line react/no-array-index-key -- fixed summary snapshot order for confirmation view.
+                <li key={idx} className="flex items-start gap-1.5">
+                  <TriangleAlert strokeWidth={1.5} className="w-3 h-3 mt-0.5 shrink-0" />
+                  <span>{migrationWarningText(w)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {summaryUnavailable && (
+        <div className="flex items-start gap-2 rounded-lg border border-warning-tint/20 bg-warning-tint/10 p-2.5 text-warning">
+          <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          <span>Migration statement summary is unavailable for this engine; review SQL carefully before applying.</span>
+        </div>
+      )}
+
+      <div
+        className={cn(
+          "rounded-lg border p-3 space-y-1",
+          confirmation.transactionalDdl
+            ? "border-hairline bg-surface text-fg-secondary"
+            : "border-warning-tint/20 bg-warning-tint/10 text-warning",
+        )}
+      >
+        <div className="font-medium">{confirmation.strategyDescription}</div>
+        <div className="text-fg-muted">{confirmation.partialApplicationRisk}</div>
+      </div>
+    </div>
   );
 }

@@ -7,6 +7,7 @@ import { editorCacheKey } from "@/lib/db/factory";
 import type { QueryPrepareOptions } from "@/lib/db/types";
 import { createErrorResponse } from "@/lib/api/errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
+import { enterSessionCall, sessionScopeKey } from "@/lib/api/session-exclusivity";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
@@ -415,6 +416,7 @@ export async function POST(req: NextRequest) {
   // The session state a statement, COMMIT or ROLLBACK that failed left, held out here for the `catch` below: until one
   // fails there is none to answer.
   let stateAfterFailure: SessionState | undefined;
+  let releaseSessionCall: (() => void) | undefined;
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
     const body = await readJsonObject(req);
@@ -517,6 +519,30 @@ export async function POST(req: NextRequest) {
     const execution = editorExecutionContext(guard.session, connection);
     const subject = execution.owner;
     const owned = transactionKey(connection.id, catalog, subject);
+    const principal = sessionPrincipal(guard.session);
+    const scopeKey = sessionScopeKey(connection, catalog, subject);
+    if (scopeKey !== undefined) {
+      const access = enterSessionCall(scopeKey, principal, "transaction");
+      if (!access.ok) {
+        if (action === "status") {
+          return NextResponse.json({
+            inTransaction: null,
+            ownedByYou: access.samePrincipal,
+            heldByAnotherSession: !access.samePrincipal,
+            startedAt: new Date(access.startedAt).toISOString(),
+          });
+        }
+
+        return NextResponse.json(
+          {
+            error: "A schema migration is currently running on this connection.",
+            code: access.samePrincipal ? ApiErrorCode.TRANSACTION_CALL_RUNNING : ApiErrorCode.TRANSACTION_NOT_OWNED,
+          },
+          { status: 409 },
+        );
+      }
+      releaseSessionCall = access.release;
+    }
     // Under governance the provider's cache key also frames the credential of the caller's grant level, and the record
     // keeps the key its begin resolved (src/lib/api/transaction-ownership.ts). A transaction the caller's key no longer
     // names is rolled back where it runs and answered here, for every action, before a provider of the new credential
@@ -611,7 +637,6 @@ export async function POST(req: NextRequest) {
       // still runs no read releases it, whatever state it finds.
       owner = resolveTransaction(owned, owner, sessionState, readMark);
     }
-    const principal = sessionPrincipal(guard.session);
     const ownedByYou = owner !== null && owner.principal === principal;
     const heldByAnother = owner !== null && !ownedByYou;
 
@@ -919,5 +944,6 @@ export async function POST(req: NextRequest) {
     );
   } finally {
     if (counted !== undefined) finishOwnerCall(counted);
+    releaseSessionCall?.();
   }
 }

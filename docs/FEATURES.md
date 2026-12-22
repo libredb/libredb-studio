@@ -66,8 +66,11 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Keys panel:** a key browser for engines whose objects are keys or paths.
 - **Source tab:** an object's definition opens read-only, and where the engine declares an edit it is applied after a preview.
 - **ER diagram:** tables and their foreign keys, laid out automatically, with search, a minimap below a few hundred tables, and PNG or SVG export.
-- **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it.
+- **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it, a per-statement safety summary, Open in Editor, and guarded Apply Migration in standalone Studio.
   The DDL is a draft to review before it runs: the diff holds no constraint names, so a foreign key is written and dropped as `fk_<table>_<column>` whatever its real name, and a removed table is dropped before any other change.
+  - **Explicit confirmation and authorization:** Apply Migration is offered only when the comparison source is the live connection and requires confirming in the destructive-statement confirmation dialog (showing the connection, database/schema, migration safety summary, and transaction/partial-application risks, plus typed connection-name confirmation for production targets). Execution routes through `POST /api/db/schema-migration` with single-use HMAC confirmation tokens, session/role/governance checks, and read-only enforcement.
+  - **Transactional DDL and sequential fallback:** when the connected provider declares a `transactionWrapper`, offers live session transactions, passes `sandboxRefusal`, and has no open user transaction, statements run sequentially inside a server-managed transaction that rolls back on failure and reports confirmed rollback status. Otherwise statements run sequentially, stop at the first failure, and never claim an unverified rollback.
+  - **Failure reporting and schema refresh:** results distinguish applied, rolled-back, failed, not-executed, and unconfirmed statements, and leave interrupted/rollback-failed outcomes locked against blind retries until the user inspects the database and refreshes. Completed, partial, and uncertain runs refresh both the Schema Diff view and workspace schema; refresh failures are reported separately without masking the execution result.
 - **Snapshot timeline:** saved snapshots on a timeline; any two are compared.
 
 ## Administration
@@ -76,7 +79,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Monitoring:** Overview, Performance, Queries, Sessions, Tables, Storage and Pool panels, each drawn where the engine reports it and named where it does not.
 - **Trends and thresholds:** live metric charts with healthy, warning and critical colours and a refresh interval from 5 to 60 seconds.
 - **Maintenance:** the maintenance operations the engine declares, each confirmed before it runs.
-- **Audit:** sign-ins, refusals, maintenance, object edits and agent and MCP operations, exported as CSV or JSON ([governance](GOVERNANCE.md)).
+- **Audit:** sign-ins, refusals, maintenance, object edits, schema migrations (`schema_migration` decision and outcome events linked by a shared correlation ID, without logging raw SQL or credentials), and agent and MCP operations, exported as CSV or JSON ([governance](GOVERNANCE.md)).
 - **Accounts:** local accounts in the server store are created and disabled, and their second factor and passkeys cleared, from the Accounts tab.
 
 ## Display masking (preview)

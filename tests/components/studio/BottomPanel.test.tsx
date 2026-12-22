@@ -950,6 +950,33 @@ describe("BottomPanel", () => {
     expect(capturedSchemaDiffProps.onOpenInEditor).toBe(onOpenMigrationInEditor);
   });
 
+  test("Diff tab forwards standalone apply props (onApplyMigration, capabilities, activeCatalog, onSchemaChanged, unresolvedMigration) to SchemaDiff", () => {
+    const onApplyMigration = mock(async () => ({}) as never);
+    const onSchemaChanged = mock(async () => {});
+    const onUnresolvedMigrationChange = mock(() => {});
+    const unresolvedMigration = {
+      sessionKey: "pg::",
+      inFlight: false,
+      status: "interrupted" as const,
+      transactionState: "unknown" as const,
+      message: "Outcome could not be verified.",
+    };
+    const props = createDefaultProps({
+      mode: "schemadiff",
+      onApplyMigration,
+      onSchemaChanged,
+      activeCatalog: "analytics",
+      unresolvedMigration,
+      onUnresolvedMigrationChange,
+    });
+    render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+    expect(capturedSchemaDiffProps.onApplyMigration).toBe(onApplyMigration);
+    expect(capturedSchemaDiffProps.onSchemaChanged).toBe(onSchemaChanged);
+    expect(capturedSchemaDiffProps.activeCatalog).toBe("analytics");
+    expect(capturedSchemaDiffProps.unresolvedMigration).toEqual(unresolvedMigration);
+    expect(capturedSchemaDiffProps.onUnresolvedMigrationChange).toBe(onUnresolvedMigrationChange);
+  });
+
   test('Explain tab renders VisualExplain when mode="explain" even with result=null (real explain-run shape)', () => {
     const props = createDefaultProps({
       mode: "explain",

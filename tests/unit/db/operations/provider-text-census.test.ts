@@ -514,6 +514,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [dbRoute("multi-query"), "POST", "connectionTextScrub"],
   [dbRoute("multi-query"), "runStatement", "withScrubbedWarnings"],
   [dbRoute("multi-query"), "statementError", "withholdProviderError"],
+  [dbRoute("schema-migration"), "POST", "connectionTextScrub"],
   [dbRoute("transaction"), "POST", "connectionTextScrub"],
   [dbRoute("transaction"), "runScriptInTransaction", "withholdProviderError"],
   [dbRoute("transaction"), "eventError", "withheldProviderError"],

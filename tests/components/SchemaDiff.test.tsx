@@ -57,7 +57,7 @@ const mockDiffNoChanges = {
   hasChanges: false,
 };
 
-const mockDiffSchemas = mock(() => structuredClone(mockDiffWithChanges));
+const mockDiffSchemas = mock((_source?: unknown, _target?: unknown) => structuredClone(mockDiffWithChanges));
 const mockGenerateMigrationSQL = mock(() => "CREATE TABLE new_table (\n  id integer\n);\nDROP TABLE old_table;");
 
 mock.module("@/lib/schema-diff/diff-engine", () => ({
@@ -219,17 +219,20 @@ mock.module("@/lib/storage", () => ({
  */
 let stateWrites: string[] | null = null;
 const realUseState = ReactNS.useState;
+const wrappedSetters = new WeakMap<(...args: unknown[]) => void, (next: unknown) => void>();
 const watchedReact = {
   ...ReactNS,
   useState: (initial: unknown) => {
     const [value, set] = (realUseState as (i: unknown) => [unknown, (v: unknown) => void])(initial);
-    return [
-      value,
-      (next: unknown) => {
+    let stableSetter = wrappedSetters.get(set);
+    if (!stableSetter) {
+      stableSetter = (next: unknown) => {
         if (stateWrites) stateWrites.push(typeof next === "function" ? "fn" : String(JSON.stringify(next)));
         return set(next);
-      },
-    ];
+      };
+      wrappedSetters.set(set, stableSetter);
+    }
+    return [value, stableSetter];
   },
 };
 mock.module("react", () => ({ ...watchedReact, default: watchedReact }));
@@ -250,7 +253,7 @@ import { SchemaDiff } from "@/components/SchemaDiff";
 import { logger } from "@/lib/logger";
 import { mockSchema } from "../fixtures/schemas";
 import { mockSecondPostgresConnection, mockPostgresConnection } from "../fixtures/connections";
-import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
@@ -5734,6 +5737,1527 @@ describe("SchemaDiff on a session-container engine", () => {
       expect(view.getByTestId("select-db:analytics")).toBeTruthy();
     } finally {
       restore();
+    }
+  });
+});
+
+describe("SchemaDiff: Apply Migration (Phase D & E)", () => {
+  const SAFE_MIGRATION_SQL = 'CREATE TABLE "new_table" ("id" INTEGER);\nDROP TABLE "old_table";';
+  let restoreFetch: (() => void) | undefined;
+
+  beforeEach(() => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = mock((url: string) =>
+      Promise.resolve(
+        String(url).includes("provider-meta")
+          ? {
+              ok: true,
+              json: () =>
+                Promise.resolve({
+                  capabilities: {
+                    queryLanguage: "sql",
+                    supportsTransactions: true,
+                    objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+                  },
+                }),
+            }
+          : String(url).includes("/api/db/transaction")
+            ? {
+                ok: true,
+                json: () => Promise.resolve({ inTransaction: false }),
+              }
+            : {
+                ok: true,
+                json: () =>
+                  Promise.resolve({
+                    objects: mockSchema.map((t) => ({ name: t.name, kind: "table", path: ["public", t.name] })),
+                    details: mockSchema.map((t) => ({
+                      path: ["public", t.name],
+                      columns: t.columns,
+                      indexes: t.indexes,
+                      foreignKeys: t.foreignKeys,
+                    })),
+                  }),
+              },
+      ),
+    ) as unknown as typeof fetch;
+    restoreFetch = () => {
+      globalThis.fetch = origFetch;
+    };
+  });
+
+  afterEach(() => {
+    restoreFetch?.();
+    restoreFetch = undefined;
+  });
+
+  async function openMigrationTab(overrides: Parameters<typeof renderDiff>[0] = {}) {
+    mockGenerateMigrationSQL.mockImplementation(() => SAFE_MIGRATION_SQL);
+    const utils = renderDiff(overrides);
+    changeTarget("snap-1");
+    fireEvent.click(await utils.findByText("SQL Migration"));
+    return utils;
+  }
+
+  test("omits Apply Migration when onApplyMigration is absent (embedded workspace) or migration has no executable SQL", async () => {
+    const { queryByTestId } = await openMigrationTab();
+    expect(queryByTestId("schema-diff-migration-apply")).toBeNull();
+
+    cleanup();
+    mockGenerateMigrationSQL.mockImplementationOnce(() => "-- Studio's server is writing this migration.");
+    const res2 = renderDiff({ onApplyMigration: mock(async () => ({}) as never) });
+    changeTarget("snap-1");
+    fireEvent.click(await res2.findByText("SQL Migration"));
+    expect(res2.queryByTestId("schema-diff-migration-apply")).toBeNull();
+  });
+
+  test("disables Apply Migration when source is not Current Schema, connection is read-only, or writeReach is none", async () => {
+    const onApplyMigration = mock(async () => ({}) as never);
+    const view1 = await openMigrationTab({ onApplyMigration });
+    changeSource("snap-1");
+    changeTarget("current");
+    const btn1 = view1.getByTestId("schema-diff-migration-apply") as HTMLButtonElement;
+    expect(btn1.disabled).toBe(true);
+    fireEvent.click(btn1);
+    expect(onApplyMigration).not.toHaveBeenCalled();
+
+    cleanup();
+    const roConn = { ...mockPostgresConnection, readOnly: true };
+    const view2 = await openMigrationTab({ connection: roConn, onApplyMigration });
+    expect((view2.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+
+    cleanup();
+    const roGrantConn = { ...mockPostgresConnection, access: "read" as const } as unknown as DatabaseConnection;
+    const view3 = await openMigrationTab({ connection: roGrantConn, onApplyMigration });
+    expect((view3.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("confirmation opens QuerySafetyDialog with summary/connection/risks, Cancel fires zero requests, and duplicate clicks do not double-execute", async () => {
+    let releaseApply!: () => void;
+    const applyGate = new Promise<void>((resolve) => {
+      releaseApply = resolve;
+    });
+    const onApplyMigration = mock(async () => {
+      await applyGate;
+      return {
+        status: "applied" as const,
+        strategy: "transactional" as const,
+        statementCount: 2,
+        appliedStatements: [0, 1],
+        rolledBackStatements: [],
+        unconfirmedStatements: [],
+        unansweredStatements: [],
+        notExecutedStatements: [],
+        rollback: { attempted: false, outcome: "not-needed" as const },
+        schemaRefreshRecommended: true,
+        correlationId: "corr-ui-1",
+        durationMs: 12,
+        message: "Migration applied successfully.",
+      };
+    });
+    const onSchemaChanged = mock(async () => {});
+    const prodConn: DatabaseConnection = { ...mockPostgresConnection, environment: "production", name: "Prod PG" };
+
+    const view = await openMigrationTab({ onApplyMigration, onSchemaChanged, connection: prodConn });
+    const applyBtn = view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement;
+    fireEvent.click(applyBtn);
+
+    // Zero execution requests sent prior to user confirmation
+    expect(onApplyMigration).not.toHaveBeenCalled();
+
+    const details = await view.findByTestId("migration-confirmation-details");
+    expect(details.textContent).toContain("Prod PG");
+    expect(details.textContent).toContain("testdb");
+    expect(details.textContent).toContain("2 statements");
+    expect(details.textContent).toContain("Dropped table old_table");
+
+    // Cancel sends zero requests
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    expect(onApplyMigration).not.toHaveBeenCalled();
+
+    // Open again, satisfy production typed confirmation, and proceed
+    fireEvent.click(applyBtn);
+    const confirmInput = await view.findByLabelText("Type Prod PG to confirm");
+    const confirmApplyBtn = view.getByRole("button", { name: "Apply Migration" }) as HTMLButtonElement;
+    expect(confirmApplyBtn.disabled).toBe(true);
+    fireEvent.change(confirmInput, { target: { value: "Prod PG" } });
+    expect(confirmApplyBtn.disabled).toBe(false);
+
+    fireEvent.click(confirmApplyBtn);
+    fireEvent.click(confirmApplyBtn);
+    await waitFor(() => expect(onApplyMigration).toHaveBeenCalledTimes(1));
+
+    // Clicking toolbar Apply while execution is in flight cannot trigger a duplicate submission
+    expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+    expect(onApplyMigration).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      releaseApply();
+    });
+
+    await waitFor(() => {
+      expect(view.getByTestId("schema-diff-migration-result").textContent).toContain("Migration applied successfully.");
+      expect(onSchemaChanged).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test("distinguishes refresh failure from successful migration without encouraging unsafe retry", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const onApplyMigration = mock(async () => ({
+      status: "applied" as const,
+      strategy: "transactional" as const,
+      statementCount: 1,
+      appliedStatements: [0],
+      rolledBackStatements: [],
+      unconfirmedStatements: [],
+      unansweredStatements: [],
+      notExecutedStatements: [],
+      rollback: { attempted: false, outcome: "not-needed" as const },
+      schemaRefreshRecommended: true,
+      correlationId: "corr-ref-err",
+      durationMs: 5,
+      message: "Migration applied successfully.",
+    }));
+    const onSchemaChanged = mock(async () => {
+      throw new Error("catalog refresh timed out");
+    });
+
+    try {
+      const view = await openMigrationTab({ onApplyMigration, onSchemaChanged });
+      fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+
+      await waitFor(() => {
+        expect(view.getByTestId("schema-diff-migration-result").textContent).toContain(
+          "Migration applied successfully.",
+        );
+        expect(view.getByTestId("schema-diff-migration-refresh-error").textContent).toContain("refresh");
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("surfaces partial application accurately and refreshes schema; blocks blind retry on uncertain outcomes", async () => {
+    const onSchemaChanged = mock(async () => {});
+    const onApplyMigration = mock(async () => ({
+      status: "partial_failure" as const,
+      strategy: "sequential" as const,
+      statementCount: 4,
+      appliedStatements: [0, 1],
+      rolledBackStatements: [],
+      unconfirmedStatements: [],
+      failedStatement: { index: 2, sql: "ALTER TABLE t2 ADD COLUMN name TEXT", error: "column exists" },
+      unansweredStatements: [],
+      notExecutedStatements: [3],
+      rollback: { attempted: false, outcome: "not-needed" as const },
+      schemaRefreshRecommended: true,
+      correlationId: "corr-partial",
+      durationMs: 11,
+      message: "Migration failed at statement 3. Earlier statements (2) remain applied.",
+      error: "column exists",
+    }));
+
+    const view = await openMigrationTab({ onApplyMigration, onSchemaChanged });
+    fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+    fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+
+    await waitFor(() => {
+      const banner = view.getByTestId("schema-diff-migration-result");
+      expect(banner.textContent).toContain("statement 3");
+      expect(banner.textContent).toContain("column exists");
+      expect(banner.textContent).toContain("1 not executed");
+      expect(onSchemaChanged).toHaveBeenCalledTimes(1);
+    });
+
+    // Interrupted / uncertain outcome locks re-running until schema refreshed or SQL changes
+    cleanup();
+    onSchemaChanged.mockClear();
+    const uncertainApply = mock(async () => ({
+      status: "interrupted" as const,
+      strategy: "transactional" as const,
+      statementCount: 2,
+      appliedStatements: [],
+      rolledBackStatements: [],
+      unconfirmedStatements: [0],
+      unansweredStatements: [{ index: 1, sql: "DROP TABLE old_table", error: "Connection lost" }],
+      notExecutedStatements: [],
+      rollback: { attempted: false, outcome: "unknown" as const },
+      schemaRefreshRecommended: true,
+      correlationId: "corr-uncertain",
+      durationMs: 99,
+      message:
+        "The database execution outcome could not be verified. Check the database state before attempting another migration.",
+      error: "Connection lost",
+    }));
+
+    const view2 = await openMigrationTab({ onApplyMigration: uncertainApply, onSchemaChanged });
+    fireEvent.click(view2.getByTestId("schema-diff-migration-apply"));
+    fireEvent.click(await view2.findByRole("button", { name: "Apply Migration" }));
+
+    await waitFor(() => {
+      expect(view2.getByTestId("schema-diff-migration-result").textContent).toContain("could not be verified");
+      expect((view2.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+      expect(onSchemaChanged).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test("rolled_back skips unnecessary schema refresh and shows rollback summary", async () => {
+    const onSchemaChanged = mock(async () => {});
+    const onApplyMigration = mock(async () => ({
+      status: "rolled_back" as const,
+      strategy: "transactional" as const,
+      statementCount: 2,
+      appliedStatements: [],
+      rolledBackStatements: [0],
+      unconfirmedStatements: [],
+      failedStatement: { index: 1, sql: "DROP TABLE old_table", error: "dependency conflict" },
+      unansweredStatements: [],
+      notExecutedStatements: [],
+      rollback: { attempted: true, outcome: "confirmed" as const },
+      schemaRefreshRecommended: false,
+      correlationId: "corr-rb",
+      durationMs: 8,
+      message: "Migration failed at statement 2. All changes were rolled back.",
+      error: "dependency conflict",
+    }));
+
+    const view = await openMigrationTab({ onApplyMigration, onSchemaChanged });
+    fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+    fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+
+    await waitFor(() => {
+      const banner = view.getByTestId("schema-diff-migration-result");
+      expect(banner.textContent).toContain("rolled back");
+      expect(banner.textContent).toContain("dependency conflict");
+    });
+    expect(onSchemaChanged).not.toHaveBeenCalled();
+    // Since rollback succeeded cleanly, retry remains possible
+    expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("re-reads live schema inventory on successful apply and distinguishes live inventory failure from execution success", async () => {
+    let phase: "before" | "after" | "fail-inventory" = "before";
+    const updatedSchema = [
+      {
+        name: "users",
+        kind: "table",
+        path: ["public", "users"],
+        columns: [{ name: "email", type: "varchar(255)", nullable: true, isPrimary: false }],
+        indexes: [],
+        foreignKeys: [],
+      },
+    ];
+    let diffReadsAfter = false;
+    mockDiffSchemas.mockImplementation((src?: unknown) => {
+      if (
+        Array.isArray(src) &&
+        src.some(
+          (t: { name?: string; columns?: readonly { type?: string }[] }) =>
+            t.name === "users" && t.columns?.[0]?.type === "varchar(255)",
+        )
+      ) {
+        diffReadsAfter = true;
+        return structuredClone(mockDiffNoChanges);
+      }
+      return structuredClone(mockDiffWithChanges);
+    });
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = mock((url: RequestInfo | URL) => {
+      if (String(url).includes("provider-meta")) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              capabilities: {
+                queryLanguage: "sql",
+                supportsTransactions: true,
+                objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+              },
+            }),
+        });
+      }
+      if (phase === "fail-inventory") {
+        return Promise.resolve({
+          ok: false,
+          json: () => Promise.resolve({ error: "inventory endpoint down" }),
+        });
+      }
+      const list = phase === "after" ? updatedSchema : mockSchema;
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            objects: list.map((t) => ({ name: t.name, kind: "table", path: ["public", t.name] })),
+            details: list.map((t) => ({
+              path: ["public", t.name],
+              columns: t.columns,
+              indexes: t.indexes,
+              foreignKeys: t.foreignKeys,
+            })),
+          }),
+      });
+    }) as unknown as typeof fetch;
+
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const onApplyMigration = mock(async () => {
+        phase = "after";
+        return {
+          status: "applied" as const,
+          strategy: "transactional" as const,
+          statementCount: 1,
+          appliedStatements: [0],
+          rolledBackStatements: [],
+          unconfirmedStatements: [],
+          unansweredStatements: [],
+          notExecutedStatements: [],
+          rollback: { attempted: false, outcome: "not-needed" as const },
+          schemaRefreshRecommended: true,
+          correlationId: "corr-live-refresh",
+          durationMs: 6,
+          message: "Migration applied successfully.",
+        };
+      });
+
+      const view = await openMigrationTab({ onApplyMigration });
+      fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+
+      await waitFor(() => {
+        expect(diffReadsAfter).toBe(true);
+        expect(view.getByTestId("schema-diff-migration-result").textContent).toContain(
+          "Migration applied successfully.",
+        );
+        expect(view.queryByTestId("schema-diff-migration-refresh-error")).toBeNull();
+      });
+
+      cleanup();
+      phase = "before";
+      const onApplyFailsInventory = mock(async () => {
+        phase = "fail-inventory";
+        return {
+          status: "applied" as const,
+          strategy: "transactional" as const,
+          statementCount: 1,
+          appliedStatements: [0],
+          rolledBackStatements: [],
+          unconfirmedStatements: [],
+          unansweredStatements: [],
+          notExecutedStatements: [],
+          rollback: { attempted: false, outcome: "not-needed" as const },
+          schemaRefreshRecommended: true,
+          correlationId: "corr-live-fail",
+          durationMs: 4,
+          message: "Migration applied successfully.",
+        };
+      });
+      const view2 = await openMigrationTab({ onApplyMigration: onApplyFailsInventory });
+      fireEvent.click(view2.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await view2.findByRole("button", { name: "Apply Migration" }));
+
+      await waitFor(() => {
+        expect(view2.getByTestId("schema-diff-migration-result").textContent).toContain(
+          "Migration applied successfully.",
+        );
+        expect(view2.getByTestId("schema-diff-migration-refresh-error").textContent).toContain(
+          "inventory endpoint down",
+        );
+      });
+    } finally {
+      warn.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test("disables production connection missing a name, writeReach none engines, surfaces MigrationApplyError uncertainty until manual refresh, and allows dismissing non-uncertain errors", async () => {
+    const readOnlyEngine = publishedClientCatalog().engines.find(
+      (e) => e.grants.writeReach === "none" && e.sqlText !== null,
+    );
+    if (readOnlyEngine) {
+      const noWriteConn = { ...mockPostgresConnection, type: readOnlyEngine.id };
+      const roEngineView = await openMigrationTab({
+        connection: noWriteConn,
+        onApplyMigration: mock(async () => ({}) as never),
+      });
+      const roBtn = roEngineView.getByTestId("schema-diff-migration-apply") as HTMLButtonElement;
+      expect(roBtn.disabled).toBe(true);
+      expect(roBtn.title).toContain("cannot be applied directly");
+      cleanup();
+    }
+
+    const unnamedProd = { ...mockPostgresConnection, environment: "production" as const, name: "   " };
+    const view1 = await openMigrationTab({
+      connection: unnamedProd,
+      onApplyMigration: mock(async () => ({}) as never),
+    });
+    const disabledBtn = view1.getByTestId("schema-diff-migration-apply") as HTMLButtonElement;
+    expect(disabledBtn.disabled).toBe(true);
+    expect(disabledBtn.title).toContain("connection name");
+
+    cleanup();
+    const { MigrationApplyError } = await import("@/lib/schema-diff/apply-migration");
+    const onSchemaChanged = mock(async () => {});
+    const onApplyMigration = mock(async () => {
+      throw new MigrationApplyError("Gateway timeout", true);
+    });
+    const view2 = await openMigrationTab({ onApplyMigration, onSchemaChanged });
+    fireEvent.click(view2.getByTestId("schema-diff-migration-apply"));
+    fireEvent.click(await view2.findByRole("button", { name: "Apply Migration" }));
+
+    await waitFor(() => {
+      expect(view2.getByTestId("schema-diff-migration-result").textContent).toContain("Gateway timeout");
+      expect((view2.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+      expect(onSchemaChanged).toHaveBeenCalledTimes(1);
+    });
+
+    // Clicking manual Refresh clears the uncertain retry lock once schema is re-read
+    const rBtn = refreshButton(view2);
+    expect(rBtn).toBeDefined();
+    fireEvent.click(rBtn!);
+    await waitFor(() => {
+      expect((view2.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    // Dismissing banner removes result report; non-uncertain rejection skips schema refresh
+    fireEvent.click(view2.getByRole("button", { name: "Dismiss" }));
+    expect(view2.queryByTestId("schema-diff-migration-result")).toBeNull();
+
+    cleanup();
+    onSchemaChanged.mockClear();
+    const plainReject = mock(async () => {
+      throw new Error("Permission denied");
+    });
+    const view3 = await openMigrationTab({ onApplyMigration: plainReject, onSchemaChanged });
+    fireEvent.click(view3.getByTestId("schema-diff-migration-apply"));
+    fireEvent.click(await view3.findByRole("button", { name: "Apply Migration" }));
+
+    await waitFor(() => {
+      expect(view3.getByTestId("schema-diff-migration-result").textContent).toContain("Permission denied");
+      expect((view3.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(false);
+    });
+    expect(onSchemaChanged).not.toHaveBeenCalled();
+  });
+
+  test("Phase 3 (C3): unresolved lock survives banner dismiss, SQL/snapshot/source/target changes, cosmetic rename, and auto-refresh", async () => {
+    const onSchemaChanged = mock(async () => {});
+    const onApplyMigration = mock(async () => ({
+      status: "interrupted" as const,
+      strategy: "transactional" as const,
+      statementCount: 2,
+      appliedStatements: [],
+      rolledBackStatements: [],
+      unconfirmedStatements: [0],
+      unansweredStatements: [{ index: 1, sql: "DROP TABLE old_table", error: "Connection lost" }],
+      notExecutedStatements: [],
+      rollback: { attempted: false, outcome: "unknown" as const },
+      schemaRefreshRecommended: true,
+      correlationId: "corr-c3-persist",
+      durationMs: 42,
+      message:
+        "The database execution outcome could not be verified. Check the database state before attempting another migration.",
+      error: "Connection lost",
+    }));
+
+    // Seed a second snapshot before mount so snapshots state includes both snap-1 and snap-2
+    savedSnapshots.push({
+      id: "snap-2",
+      connectionId: "test-pg-1",
+      connectionName: "TestDB",
+      databaseType: "postgres",
+      schema: [],
+      createdAt: new Date("2026-01-11T10:00:00Z"),
+      label: "Second snapshot",
+    });
+
+    const view = await openMigrationTab({ onApplyMigration, onSchemaChanged });
+    fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+    fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+
+    // Auto-refresh ran, yet unresolved lock must remain in place
+    await waitFor(() => {
+      expect(onSchemaChanged).toHaveBeenCalledTimes(1);
+      expect(view.getByTestId("schema-diff-unresolved-lock")).toBeTruthy();
+      expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    // 1. Dismissing the execution banner must NOT clear the lock
+    fireEvent.click(view.getByRole("button", { name: "Dismiss" }));
+    expect(view.queryByTestId("schema-diff-migration-result")).toBeNull();
+    expect(view.getByTestId("schema-diff-unresolved-lock")).toBeTruthy();
+    expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+
+    // 2. Switching to another target snapshot & changing generated SQL must NOT clear the lock
+    mockGenerateMigrationSQL.mockImplementation(() => "CREATE TABLE another_table (id integer);");
+    act(() => {
+      selectCallbacks.get("snap-1")?.("snap-2");
+    });
+    await waitFor(() => {
+      expect(view.getByTestId("schema-diff-unresolved-lock")).toBeTruthy();
+      expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    // 3. Changing source/target away and back must NOT clear the lock
+    changeSource("snap-1");
+    act(() => {
+      selectCallbacks.get("snap-2")?.("current");
+    });
+    act(() => {
+      selectCallbacks.get("snap-1")?.("current");
+      selectCallbacks.get("current")?.("snap-1");
+    });
+    expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+
+    // 4. Cosmetic rename of the same underlying connection must NOT clear the lock
+    view.rerender(
+      React.createElement(SchemaDiff, {
+        schema: mockSchema,
+        connection: { ...mockPostgresConnection, name: "Renamed PG Label" },
+        onApplyMigration,
+        onSchemaChanged,
+      }),
+    );
+    expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+    expect(onApplyMigration).toHaveBeenCalledTimes(1);
+  });
+
+  test("Phase 3 (C3): Refresh keeps lock when transaction status is open, unknown, or fails, or when onSchemaChanged fails", async () => {
+    let txStatusMode: "open" | "null" | "error" | "closed" = "open";
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = mock((url: RequestInfo | URL) => {
+      const target = String(url);
+      if (target.includes("provider-meta")) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              capabilities: {
+                queryLanguage: "sql",
+                supportsTransactions: true,
+                objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+              },
+            }),
+        });
+      }
+      if (target.includes("/api/db/transaction")) {
+        if (txStatusMode === "error") {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: () => Promise.resolve({ error: "status probe down" }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              inTransaction: txStatusMode === "open" ? true : txStatusMode === "null" ? null : false,
+            }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            objects: mockSchema.map((t) => ({ name: t.name, kind: "table", path: ["public", t.name] })),
+            details: mockSchema.map((t) => ({
+              path: ["public", t.name],
+              columns: t.columns,
+              indexes: t.indexes,
+              foreignKeys: t.foreignKeys,
+            })),
+          }),
+      });
+    }) as unknown as typeof fetch;
+
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      let failSchemaChanged = false;
+      const onSchemaChanged = mock(async () => {
+        if (failSchemaChanged) throw new Error("sidebar reload failed");
+      });
+      const onApplyMigration = mock(async () => ({
+        status: "interrupted" as const,
+        strategy: "transactional" as const,
+        statementCount: 1,
+        appliedStatements: [],
+        rolledBackStatements: [],
+        unconfirmedStatements: [0],
+        unansweredStatements: [],
+        notExecutedStatements: [],
+        rollback: { attempted: false, outcome: "unknown" as const },
+        schemaRefreshRecommended: true,
+        correlationId: "corr-tx-open",
+        durationMs: 10,
+        message: "Outcome unknown.",
+      }));
+
+      const view = await openMigrationTab({ onApplyMigration, onSchemaChanged });
+      fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+
+      await waitFor(() => {
+        expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+      });
+
+      // Inventory succeeds, yet transaction is STILL OPEN -> lock must stay active
+      fireEvent.click(refreshButton(view)!);
+      await waitFor(() => {
+        expect(view.getByTestId("schema-diff-unresolved-lock").textContent).toMatch(/transaction|open|Roll Back/i);
+        expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+      });
+
+      // Inventory succeeds, yet transaction state is null -> lock must stay active
+      txStatusMode = "null";
+      fireEvent.click(view.getByTestId("schema-diff-migration-verify-unlock"));
+      await waitFor(() => {
+        expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+        expect(view.getByTestId("schema-diff-unresolved-lock")).toBeTruthy();
+      });
+
+      // Inventory succeeds, yet /api/db/transaction fails -> lock must stay active
+      txStatusMode = "error";
+      fireEvent.click(refreshButton(view)!);
+      await waitFor(() => {
+        expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+        expect(view.getByTestId("schema-diff-unresolved-lock").textContent).toContain("status probe down");
+      });
+
+      // Transaction is closed, yet onSchemaChanged fails -> lock must stay active until full schema reconciliation
+      txStatusMode = "closed";
+      failSchemaChanged = true;
+      fireEvent.click(refreshButton(view)!);
+      await waitFor(() => {
+        expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+        expect(view.getByTestId("schema-diff-unresolved-lock").textContent).toContain("sidebar reload failed");
+      });
+
+      // Now transaction is closed AND live schema + onSchemaChanged succeed -> lock clears cleanly
+      failSchemaChanged = false;
+      fireEvent.click(view.getByTestId("schema-diff-migration-verify-unlock"));
+      await waitFor(() => {
+        expect(view.queryByTestId("schema-diff-unresolved-lock")).toBeNull();
+        expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(false);
+      });
+    } finally {
+      warn.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test("Phase 3 (C3): rollback_failed exposes explicit Roll Back & Verify recovery and only clears after rollback, closed status, and schema reconcile", async () => {
+    let rollbackActionShouldFail = true;
+    let statusInTransaction = true;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = mock((url: RequestInfo | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes("provider-meta")) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              capabilities: {
+                queryLanguage: "sql",
+                supportsTransactions: true,
+                objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+              },
+            }),
+        });
+      }
+      if (target.includes("/api/db/transaction")) {
+        const parsed = init?.body ? (JSON.parse(String(init.body)) as { action?: string }) : {};
+        if (parsed.action === "rollback") {
+          if (rollbackActionShouldFail) {
+            return Promise.resolve({
+              ok: false,
+              status: 500,
+              json: () => Promise.resolve({ error: "rollback RPC failed", inTransaction: true }),
+            });
+          }
+          statusInTransaction = false;
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ status: "rolled_back" }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ inTransaction: statusInTransaction }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            objects: mockSchema.map((t) => ({ name: t.name, kind: "table", path: ["public", t.name] })),
+            details: mockSchema.map((t) => ({
+              path: ["public", t.name],
+              columns: t.columns,
+              indexes: t.indexes,
+              foreignKeys: t.foreignKeys,
+            })),
+          }),
+      });
+    }) as unknown as typeof fetch;
+
+    try {
+      const onSchemaChanged = mock(async () => {});
+      const onApplyMigration = mock(async () => ({
+        status: "rollback_failed" as const,
+        strategy: "transactional" as const,
+        statementCount: 2,
+        appliedStatements: [],
+        rolledBackStatements: [],
+        unconfirmedStatements: [0],
+        failedStatement: { index: 1, sql: "DROP TABLE old_table", error: "dependency conflict" },
+        unansweredStatements: [],
+        notExecutedStatements: [],
+        rollback: { attempted: true, outcome: "failed" as const, error: "ROLLBACK error" },
+        schemaRefreshRecommended: true,
+        correlationId: "corr-rb-failed",
+        durationMs: 14,
+        message: "Migration failed and transaction rollback failed.",
+      }));
+
+      const view = await openMigrationTab({ onApplyMigration, onSchemaChanged });
+      fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+
+      const recoverBtn = await view.findByTestId("schema-diff-migration-rollback-recover");
+      expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+
+      // Recovery fails while rollback fails
+      fireEvent.click(recoverBtn);
+      await waitFor(() => {
+        expect(view.getByTestId("schema-diff-unresolved-lock").textContent).toContain("rollback RPC failed");
+        expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+      });
+
+      // Rollback succeeds -> status confirms inTransaction: false -> schema reconciles -> lock clears
+      rollbackActionShouldFail = false;
+      fireEvent.click(view.getByTestId("schema-diff-migration-rollback-recover"));
+      await waitFor(() => {
+        expect(view.queryByTestId("schema-diff-unresolved-lock")).toBeNull();
+        expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(false);
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test("Phase 3 (C3): controlled inFlight unresolvedMigration stays locked across Refresh", async () => {
+    const view = await openMigrationTab({
+      onApplyMigration: mock(async () => ({}) as never),
+      unresolvedMigration: {
+        sessionKey: "mock::",
+        inFlight: true,
+        status: "running",
+        transactionState: "unknown",
+        message: "Migration execution is in progress on this session.",
+      },
+    });
+    expect(view.getByTestId("schema-diff-unresolved-lock")).toBeTruthy();
+    expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(refreshButton(view)!);
+    await waitFor(() => {
+      expect((view.getByTestId("schema-diff-migration-apply") as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
+  test("Phase 4 (C1): omits request catalog for db-scoped, connection-string, and session-container connections while keeping confirmation display", async () => {
+    const dbCases = [
+      {
+        label: "Postgres db-scoped",
+        conn: { ...mockPostgresConnection, type: "postgres", database: "appdb" },
+        expectedDisplay: "appdb",
+        meta: {
+          queryLanguage: "sql",
+          supportsTransactions: true,
+          objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+        },
+        containers: null,
+      },
+      {
+        label: "MySQL db-scoped",
+        conn: { ...mockPostgresConnection, id: "my-1", type: "mysql", port: 3306, database: "mydb" },
+        expectedDisplay: "mydb",
+        meta: {
+          queryLanguage: "sql",
+          supportsTransactions: true,
+          objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+        },
+        containers: null,
+      },
+      {
+        label: "SQLite file-backed",
+        conn: {
+          ...mockPostgresConnection,
+          id: "sq-1",
+          type: "sqlite",
+          host: undefined,
+          port: undefined,
+          database: "/tmp/local.db",
+        } as DatabaseConnection,
+        expectedDisplay: "/tmp/local.db",
+        meta: {
+          queryLanguage: "sql",
+          supportsTransactions: true,
+          objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+        },
+        containers: null,
+      },
+      {
+        label: "MSSQL db-scoped",
+        conn: { ...mockPostgresConnection, id: "ms-1", type: "mssql", port: 1433, database: "master" },
+        expectedDisplay: "master",
+        meta: {
+          queryLanguage: "sql",
+          supportsTransactions: true,
+          objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+        },
+        containers: null,
+      },
+      {
+        label: "Postgres connectionString",
+        conn: {
+          ...mockPostgresConnection,
+          id: "cs-1",
+          type: "postgres",
+          database: "",
+          connectionString: "postgres://user:pass@db.local:5432/connstrdb",
+        },
+        expectedDisplay: undefined,
+        meta: {
+          queryLanguage: "sql",
+          supportsTransactions: true,
+          objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+        },
+        containers: null,
+      },
+      {
+        label: "Session-container MySQL",
+        conn: { ...mockPostgresConnection, id: "sc-1", type: "mysql", port: 3306, database: "" },
+        expectedDisplay: "analytics",
+        meta: {
+          queryLanguage: "sql",
+          supportsTransactions: true,
+          schemaDiffScope: "session-container",
+          containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
+          objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+        },
+        containers: [{ name: "analytics", path: ["analytics"], isSessionDefault: true }],
+      },
+    ];
+
+    const origFetch = globalThis.fetch;
+    try {
+      for (const tc of dbCases) {
+        selectCallbacks.clear();
+        globalThis.fetch = mock((url: RequestInfo | URL) => {
+          const target = String(url);
+          if (target.includes("provider-meta")) {
+            return Promise.resolve({ ok: true, json: () => Promise.resolve({ capabilities: tc.meta }) });
+          }
+          if (target.includes("sql-writing")) {
+            return Promise.resolve({ ok: true, json: () => Promise.resolve({ text: SAFE_MIGRATION_SQL }) });
+          }
+          if (target.includes("objects/containers")) {
+            return Promise.resolve({ ok: true, json: () => Promise.resolve(tc.containers ?? []) });
+          }
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                objects: mockSchema.map((t) => ({ name: t.name, kind: "table", path: ["public", t.name] })),
+                details: mockSchema.map((t) => ({
+                  path: ["public", t.name],
+                  columns: t.columns,
+                  indexes: t.indexes,
+                  foreignKeys: t.foreignKeys,
+                })),
+              }),
+          });
+        }) as unknown as typeof fetch;
+
+        let capturedReq: Record<string, unknown> | undefined;
+        const onApplyMigration = mock(async (req: Record<string, unknown>) => {
+          capturedReq = req;
+          return {
+            status: "applied" as const,
+            strategy: "transactional" as const,
+            statementCount: 1,
+            appliedStatements: [0],
+            rolledBackStatements: [],
+            unconfirmedStatements: [],
+            unansweredStatements: [],
+            notExecutedStatements: [],
+            rollback: { attempted: false, outcome: "not-needed" as const },
+            schemaRefreshRecommended: false,
+            correlationId: "corr-c1",
+            durationMs: 2,
+            message: "Migration applied.",
+          };
+        });
+
+        const view = await openMigrationTab({
+          connection: tc.conn,
+          capabilities: tc.meta as never,
+          onApplyMigration: onApplyMigration as never,
+        });
+        await waitFor(() => {
+          expect(view.getByTestId("schema-diff-migration-apply")).toBeTruthy();
+        });
+        fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+        const details = await view.findByTestId("migration-confirmation-details");
+        if (tc.expectedDisplay) {
+          expect(details.textContent).toContain(tc.expectedDisplay);
+        }
+        fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+        await waitFor(() => expect(onApplyMigration).toHaveBeenCalledTimes(1));
+        expect(capturedReq?.catalog).toBeUndefined();
+        expect("catalog" in (capturedReq ?? {})).toBe(false);
+        cleanup();
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test("Phase 4 (C1): sends server-level catalog from activeCatalog or resolved container when catalogSessions is declared", async () => {
+    const serverPgConn: DatabaseConnection = {
+      ...mockPostgresConnection,
+      id: "pg-srv-1",
+      name: "PG Server",
+      database: "",
+    };
+    const serverCaps = {
+      queryLanguage: "sql",
+      supportsTransactions: true,
+      catalogSessions: true,
+      containerLevels: [
+        { id: "catalog", label: "Database", labelPlural: "Databases" },
+        { id: "schema", label: "Schema", labelPlural: "Schemas" },
+      ],
+      objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+    };
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = mock((url: RequestInfo | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes("provider-meta")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ capabilities: serverCaps }) });
+      }
+      if (target.includes("objects/containers")) {
+        const body = init?.body ? (JSON.parse(String(init.body)) as { parent?: string[] }) : {};
+        const parent = body.parent;
+        if (!parent) {
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve([
+                { name: "warehouse", path: ["warehouse"] },
+                { name: "analytics", path: ["analytics"] },
+              ]),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve([{ name: "public", path: [parent[0]!, "public"] }]),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            objects: mockSchema.map((t) => ({ name: t.name, kind: "table", path: ["warehouse", "public", t.name] })),
+            details: mockSchema.map((t) => ({
+              path: ["warehouse", "public", t.name],
+              columns: t.columns,
+              indexes: t.indexes,
+              foreignKeys: t.foreignKeys,
+            })),
+          }),
+      });
+    }) as unknown as typeof fetch;
+
+    try {
+      // 1. activeCatalog prop omitted -> uses resolved catalog from readLiveSchema ("warehouse")
+      let captured1: Record<string, unknown> | undefined;
+      const apply1 = mock(async (req: Record<string, unknown>) => {
+        captured1 = req;
+        return {
+          status: "applied" as const,
+          strategy: "transactional" as const,
+          statementCount: 1,
+          appliedStatements: [0],
+          rolledBackStatements: [],
+          unconfirmedStatements: [],
+          unansweredStatements: [],
+          notExecutedStatements: [],
+          rollback: { attempted: false, outcome: "not-needed" as const },
+          schemaRefreshRecommended: false,
+          correlationId: "corr-srv-1",
+          durationMs: 2,
+          message: "Applied.",
+        };
+      });
+      const v1 = await openMigrationTab({
+        connection: serverPgConn,
+        capabilities: serverCaps as never,
+        onApplyMigration: apply1 as never,
+      });
+      await waitFor(() => expect(v1.getByTestId("schema-diff-migration-apply")).toBeTruthy());
+      fireEvent.click(v1.getByTestId("schema-diff-migration-apply"));
+      expect((await v1.findByTestId("migration-confirmation-details")).textContent).toContain("warehouse");
+      fireEvent.click(await v1.findByRole("button", { name: "Apply Migration" }));
+      await waitFor(() => expect(apply1).toHaveBeenCalledTimes(1));
+      expect(captured1?.catalog).toBe("warehouse");
+      cleanup();
+
+      // 2. activeCatalog explicitly provided ("analytics") -> sends "analytics"
+      let captured2: Record<string, unknown> | undefined;
+      const apply2 = mock(async (req: Record<string, unknown>) => {
+        captured2 = req;
+        return {
+          status: "applied" as const,
+          strategy: "transactional" as const,
+          statementCount: 1,
+          appliedStatements: [0],
+          rolledBackStatements: [],
+          unconfirmedStatements: [],
+          unansweredStatements: [],
+          notExecutedStatements: [],
+          rollback: { attempted: false, outcome: "not-needed" as const },
+          schemaRefreshRecommended: false,
+          correlationId: "corr-srv-2",
+          durationMs: 2,
+          message: "Applied.",
+        };
+      });
+      const v2 = await openMigrationTab({
+        connection: serverPgConn,
+        capabilities: serverCaps as never,
+        activeCatalog: "analytics",
+        onApplyMigration: apply2 as never,
+      });
+      await waitFor(() => expect(v2.getByTestId("schema-diff-migration-apply")).toBeTruthy());
+      fireEvent.click(v2.getByTestId("schema-diff-migration-apply"));
+      expect((await v2.findByTestId("migration-confirmation-details")).textContent).toContain("analytics");
+      fireEvent.click(await v2.findByRole("button", { name: "Apply Migration" }));
+      await waitFor(() => expect(apply2).toHaveBeenCalledTimes(1));
+      expect(captured2?.catalog).toBe("analytics");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test("Phase 5 (C2): wrapped PostgreSQL and MSSQL migrations disclose transactional DDL in confirmation dialog", async () => {
+    const wrappedPgSql = 'BEGIN;\nCREATE TABLE "new_table" ("id" INTEGER);\nDROP TABLE "old_table";\nCOMMIT;';
+    mockGenerateMigrationSQL.mockImplementation(() => wrappedPgSql);
+    const viewPg = renderDiff({ onApplyMigration: mock(async () => ({}) as never) });
+    changeTarget("snap-1");
+    fireEvent.click(await viewPg.findByText("SQL Migration"));
+    fireEvent.click(viewPg.getByTestId("schema-diff-migration-apply"));
+    const detailsPg = await viewPg.findByTestId("migration-confirmation-details");
+    expect(detailsPg.textContent).toContain("Server-managed transaction");
+    expect(detailsPg.textContent).not.toContain("implicitly");
+    cleanup();
+
+    selectCallbacks.clear();
+    const wrappedMssqlSql =
+      "BEGIN TRANSACTION;\nCREATE TABLE [new_table] ([id] INTEGER);\nDROP TABLE [old_table];\nCOMMIT;";
+    mockGenerateMigrationSQL.mockImplementation(() => wrappedMssqlSql);
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = mock((url: RequestInfo | URL) => {
+      const target = String(url);
+      if (target.includes("sql-writing")) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ text: wrappedMssqlSql }) });
+      }
+      if (target.includes("provider-meta")) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              capabilities: {
+                queryLanguage: "sql",
+                supportsTransactions: true,
+                objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+              },
+            }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            objects: mockSchema.map((t) => ({ name: t.name, kind: "table", path: ["dbo", t.name] })),
+            details: mockSchema.map((t) => ({
+              path: ["dbo", t.name],
+              columns: t.columns,
+              indexes: t.indexes,
+              foreignKeys: t.foreignKeys,
+            })),
+          }),
+      });
+    }) as unknown as typeof fetch;
+    try {
+      const viewMs = renderDiff({
+        connection: { ...mockPostgresConnection, id: "ms-c2", type: "mssql", port: 1433, database: "master" },
+        onApplyMigration: mock(async () => ({}) as never),
+      });
+      changeTarget("snap-1");
+      fireEvent.click(await viewMs.findByText("SQL Migration"));
+      fireEvent.click(await viewMs.findByTestId("schema-diff-migration-apply"));
+      const detailsMs = await viewMs.findByTestId("migration-confirmation-details");
+      expect(detailsMs.textContent).toContain("Server-managed transaction");
+      expect(detailsMs.textContent).not.toContain("implicitly");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test("Phase 6: refresh failure after partial_failure, rollback_failed, and interrupted preserves result and durable lock recoveryError", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      // 1. partial_failure + refresh failure
+      const partialFail = mock(async () => ({
+        status: "partial_failure" as const,
+        strategy: "sequential" as const,
+        statementCount: 3,
+        appliedStatements: [0],
+        rolledBackStatements: [],
+        unconfirmedStatements: [],
+        failedStatement: { index: 1, sql: "DROP TABLE old_table", error: "locked table" },
+        unansweredStatements: [],
+        notExecutedStatements: [2],
+        rollback: { attempted: false, outcome: "not-needed" as const },
+        schemaRefreshRecommended: true,
+        correlationId: "corr-p6-partial",
+        durationMs: 7,
+        message: "Migration failed at statement 2. Earlier statements (1) remain applied.",
+      }));
+      const partialSchemaChanged = mock(async () => {
+        throw new Error("partial refresh timed out");
+      });
+      const v1 = await openMigrationTab({ onApplyMigration: partialFail, onSchemaChanged: partialSchemaChanged });
+      fireEvent.click(v1.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await v1.findByRole("button", { name: "Apply Migration" }));
+      await waitFor(() => {
+        expect(v1.getByTestId("schema-diff-migration-result").textContent).toContain("statement 2");
+        expect(v1.getByTestId("schema-diff-migration-refresh-error").textContent).toContain(
+          "partial refresh timed out",
+        );
+      });
+      cleanup();
+      selectCallbacks.clear();
+
+      // 2. rollback_failed + refresh failure -> keeps result, refresh error, and durable lock mentions refresh failure even after Dismiss
+      const rbFail = mock(async () => ({
+        status: "rollback_failed" as const,
+        strategy: "transactional" as const,
+        statementCount: 2,
+        appliedStatements: [],
+        rolledBackStatements: [],
+        unconfirmedStatements: [0],
+        failedStatement: { index: 1, sql: "DROP TABLE old_table", error: "fk block" },
+        unansweredStatements: [],
+        notExecutedStatements: [],
+        rollback: { attempted: true, outcome: "failed" as const, error: "rollback aborted" },
+        schemaRefreshRecommended: true,
+        correlationId: "corr-p6-rb",
+        durationMs: 8,
+        message: "Migration failed at statement 2 and rollback failed.",
+      }));
+      const rbSchemaChanged = mock(async () => {
+        throw new Error("rb refresh offline");
+      });
+      const v2 = await openMigrationTab({ onApplyMigration: rbFail, onSchemaChanged: rbSchemaChanged });
+      fireEvent.click(v2.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await v2.findByRole("button", { name: "Apply Migration" }));
+      await waitFor(() => {
+        expect(v2.getByTestId("schema-diff-migration-result").textContent).toContain("rollback failed");
+        expect(v2.getByTestId("schema-diff-migration-refresh-error").textContent).toContain("rb refresh offline");
+        expect(v2.getByTestId("schema-diff-unresolved-lock")).toBeTruthy();
+      });
+      fireEvent.click(v2.getByRole("button", { name: "Dismiss" }));
+      expect(v2.getByTestId("schema-diff-unresolved-lock").textContent).toContain("rb refresh offline");
+      cleanup();
+      selectCallbacks.clear();
+
+      // 3. interrupted + refresh failure -> keeps result, refresh error, and durable lock mentions refresh failure after Dismiss
+      const intFail = mock(async () => ({
+        status: "interrupted" as const,
+        strategy: "transactional" as const,
+        statementCount: 2,
+        appliedStatements: [],
+        rolledBackStatements: [],
+        unconfirmedStatements: [0],
+        unansweredStatements: [{ index: 1, sql: "DROP TABLE old_table", error: "socket lost" }],
+        notExecutedStatements: [],
+        rollback: { attempted: false, outcome: "unknown" as const },
+        schemaRefreshRecommended: true,
+        correlationId: "corr-p6-int",
+        durationMs: 9,
+        message: "Outcome could not be verified.",
+      }));
+      const intSchemaChanged = mock(async () => {
+        throw new Error("int refresh offline");
+      });
+      const v3 = await openMigrationTab({ onApplyMigration: intFail, onSchemaChanged: intSchemaChanged });
+      fireEvent.click(v3.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await v3.findByRole("button", { name: "Apply Migration" }));
+      await waitFor(() => {
+        expect(v3.getByTestId("schema-diff-migration-result").textContent).toContain("could not be verified");
+        expect(v3.getByTestId("schema-diff-migration-refresh-error").textContent).toContain("int refresh offline");
+      });
+      fireEvent.click(v3.getByRole("button", { name: "Dismiss" }));
+      expect(v3.getByTestId("schema-diff-unresolved-lock").textContent).toContain("int refresh offline");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("Phase 6: whitespace-padded production connection preserves exact expected confirmation string", async () => {
+    const onApplyMigration = mock(async (_req: { sql: string; typedConfirmation?: string; catalog?: string }) => ({
+      status: "applied" as const,
+      strategy: "transactional" as const,
+      statementCount: 2,
+      appliedStatements: [0, 1],
+      rolledBackStatements: [],
+      unconfirmedStatements: [],
+      unansweredStatements: [],
+      notExecutedStatements: [],
+      rollback: { attempted: false, outcome: "not-needed" as const },
+      schemaRefreshRecommended: false,
+      correlationId: "corr-p6-ws",
+      durationMs: 3,
+      message: "Applied.",
+    }));
+    const paddedProdConn: DatabaseConnection = {
+      ...mockPostgresConnection,
+      environment: "production",
+      name: "  Prod Padded  ",
+    };
+    const view = await openMigrationTab({ connection: paddedProdConn, onApplyMigration });
+    fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+    const input = await view.findByLabelText(/Type\s+Prod Padded\s+to confirm/);
+    fireEvent.change(input, { target: { value: "  Prod Padded  " } });
+    fireEvent.click(view.getByRole("button", { name: "Apply Migration" }));
+    await waitFor(() => expect(onApplyMigration).toHaveBeenCalledTimes(1));
+    expect(onApplyMigration.mock.calls[0]?.[0]).toMatchObject({ typedConfirmation: "  Prod Padded  " });
+  });
+
+  test("Phase 7: lock recovery reports fetch rejections for rollback, inventory, tx status, and refresh errors on uncertain throw", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const origFetch = globalThis.fetch;
+    let inventoryReject = false;
+    let txMode: "reject-rollback" | "reject-status" | "ok" = "ok";
+
+    globalThis.fetch = mock((url: RequestInfo | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes("provider-meta")) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              capabilities: {
+                queryLanguage: "sql",
+                supportsTransactions: true,
+                objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+              },
+            }),
+        });
+      }
+      if (target.includes("/api/db/transaction")) {
+        const parsed = init?.body ? (JSON.parse(String(init.body)) as { action?: string }) : {};
+        if (parsed.action === "rollback" && txMode === "reject-rollback") {
+          return Promise.reject(new Error("rb socket down"));
+        }
+        if (parsed.action === "status" && txMode === "reject-status") {
+          return Promise.reject(new Error("status socket down"));
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ inTransaction: false }),
+        });
+      }
+      if (inventoryReject) {
+        return Promise.reject(new Error("inventory offline"));
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            objects: mockSchema.map((t) => ({ name: t.name, kind: "table", path: ["public", t.name] })),
+            details: mockSchema.map((t) => ({
+              path: ["public", t.name],
+              columns: t.columns,
+              indexes: t.indexes,
+              foreignKeys: t.foreignKeys,
+            })),
+          }),
+      });
+    }) as unknown as typeof fetch;
+
+    try {
+      const { MigrationApplyError } = await import("@/lib/schema-diff/apply-migration");
+      const onSchemaChanged = mock(async (): Promise<void> => {
+        throw new Error("sidebar refresh boom");
+      });
+      const onApplyMigration = mock(async () => {
+        throw new MigrationApplyError("Gateway timeout", true);
+      });
+
+      const view = await openMigrationTab({ onApplyMigration, onSchemaChanged });
+      fireEvent.click(view.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await view.findByRole("button", { name: "Apply Migration" }));
+
+      await waitFor(() => {
+        expect(view.getByTestId("schema-diff-migration-refresh-error").textContent).toContain("sidebar refresh boom");
+        expect(view.getByTestId("schema-diff-unresolved-lock").textContent).toContain("sidebar refresh boom");
+      });
+
+      // 1. Inventory fetch rejection during Verify Session & Refresh preserves lock
+      inventoryReject = true;
+      fireEvent.click(view.getByTestId("schema-diff-migration-verify-unlock"));
+      await waitFor(() => {
+        expect(view.getByTestId("schema-diff-unresolved-lock").textContent).toContain("Live schema refresh failed:");
+      });
+
+      // 2. /api/db/transaction status rejection during verify preserves lock
+      inventoryReject = false;
+      onSchemaChanged.mockImplementation(async () => {});
+      txMode = "reject-status";
+      fireEvent.click(view.getByTestId("schema-diff-migration-verify-unlock"));
+      await waitFor(() => {
+        expect(view.getByTestId("schema-diff-unresolved-lock").textContent).toContain("status socket down");
+      });
+
+      // 3. Rollback fetch rejection during Roll Back & Verify preserves lock
+      cleanup();
+      selectCallbacks.clear();
+      const rbRejectView = await openMigrationTab({
+        onApplyMigration: mock(async () => ({
+          status: "rollback_failed" as const,
+          strategy: "transactional" as const,
+          statementCount: 2,
+          appliedStatements: [],
+          rolledBackStatements: [],
+          unconfirmedStatements: [0],
+          failedStatement: { index: 1, sql: "DROP TABLE old_table", error: "fail" },
+          unansweredStatements: [],
+          notExecutedStatements: [],
+          rollback: { attempted: true, outcome: "failed" as const, error: "rollback fail" },
+          schemaRefreshRecommended: true,
+          correlationId: "corr-p7-rb",
+          durationMs: 4,
+          message: "Rollback failed.",
+        })),
+        onSchemaChanged: mock(async () => {}),
+      });
+      fireEvent.click(rbRejectView.getByTestId("schema-diff-migration-apply"));
+      fireEvent.click(await rbRejectView.findByRole("button", { name: "Apply Migration" }));
+      await waitFor(() => expect(rbRejectView.getByTestId("schema-diff-migration-rollback-recover")).toBeTruthy());
+
+      txMode = "reject-rollback";
+      fireEvent.click(rbRejectView.getByTestId("schema-diff-migration-rollback-recover"));
+      await waitFor(() => {
+        expect(rbRejectView.getByTestId("schema-diff-unresolved-lock").textContent).toContain("rb socket down");
+      });
+
+      // 4. Parent updates unresolvedMigration.inFlight = true while status probe is resolving -> keeps lock
+      cleanup();
+      selectCallbacks.clear();
+      txMode = "ok";
+      const externalLock = {
+        sessionKey: "ext-lock-key",
+        inFlight: false,
+        status: "interrupted" as const,
+        transactionState: "unknown" as const,
+        supportsTransactions: true,
+        message: "Unresolved migration.",
+      };
+      const onUnresolvedMigrationChange = mock(() => {});
+      let statusFetchReached: (() => void) | null = null;
+      let releaseStatusFetch: (() => void) | null = null;
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = mock((url: RequestInfo | URL, init?: RequestInit) => {
+        const target = String(url);
+        if (target.includes("/api/db/transaction")) {
+          const parsed = init?.body ? (JSON.parse(String(init.body)) as { action?: string }) : {};
+          if (parsed.action === "status") {
+            return new Promise((resolve) => {
+              statusFetchReached?.();
+              releaseStatusFetch = () =>
+                resolve({
+                  ok: true,
+                  json: () => Promise.resolve({ inTransaction: false }),
+                } as Response);
+            });
+          }
+        }
+        return prevFetch(url, init);
+      }) as unknown as typeof fetch;
+
+      const raceView = await openMigrationTab({
+        onApplyMigration: mock(async () => ({}) as never),
+        onSchemaChanged: mock(async () => {}),
+        unresolvedMigration: externalLock,
+        onUnresolvedMigrationChange,
+      });
+      const statusWait = new Promise<void>((resolve) => {
+        statusFetchReached = resolve;
+      });
+      fireEvent.click(raceView.getByTestId("schema-diff-migration-verify-unlock"));
+      await statusWait;
+      raceView.rerender(
+        <SchemaDiff
+          schema={mockSchema}
+          connection={mockPostgresConnection}
+          onApplyMigration={mock(async () => ({}) as never)}
+          onSchemaChanged={mock(async () => {})}
+          unresolvedMigration={{ ...externalLock, inFlight: true }}
+          onUnresolvedMigrationChange={onUnresolvedMigrationChange}
+        />,
+      );
+      await act(async () => {
+        releaseStatusFetch!();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(onUnresolvedMigrationChange).toHaveBeenLastCalledWith(
+          expect.any(String),
+          expect.objectContaining({ recoveryError: expect.stringContaining("still running") }),
+        );
+      });
+
+      // 5. Stale confirmation dialog guard: if lock engages while dialog is already open, Confirm does not run apply
+      cleanup();
+      selectCallbacks.clear();
+      const applyStale = mock(async () => ({}) as never);
+      const staleView = await openMigrationTab({
+        onApplyMigration: applyStale,
+        unresolvedMigration: null,
+        onUnresolvedMigrationChange: mock(() => {}),
+      });
+      fireEvent.click(staleView.getByTestId("schema-diff-migration-apply"));
+      const confirmBtn = await staleView.findByRole("button", { name: "Apply Migration" });
+      staleView.rerender(
+        <SchemaDiff
+          schema={mockSchema}
+          connection={mockPostgresConnection}
+          onApplyMigration={applyStale}
+          unresolvedMigration={externalLock}
+          onUnresolvedMigrationChange={mock(() => {})}
+        />,
+      );
+      fireEvent.click(confirmBtn);
+      expect(applyStale).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      globalThis.fetch = origFetch;
     }
   });
 });

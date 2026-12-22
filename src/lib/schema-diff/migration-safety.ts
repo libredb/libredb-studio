@@ -147,3 +147,15 @@ export function migrationSafety(
     },
   };
 }
+
+/** Formats one destructive migration safety warning for UI summaries and confirmation dialogs. */
+export function migrationWarningText(warning: MigrationSafetyWarning): string {
+  switch (warning.kind) {
+    case "dropped-table":
+      return `Dropped table ${warning.table}`;
+    case "dropped-column":
+      return `Dropped column ${warning.table}.${warning.column}`;
+    case "type-change":
+      return `Column ${warning.table}.${warning.column} changes from ${warning.fromType} to ${warning.toType}: this may lose data`;
+  }
+}
