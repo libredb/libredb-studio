@@ -54,3 +54,16 @@ export function appendResultPage(shown: ShownResult, page: QueryResult): QueryRe
     rowCount: rows.length,
   };
 }
+
+/**
+ * Whether `next` holds everything `shown` does and only adds to it: every row on screen is the same object at the same
+ * place, and every field is still named. `appendResultPage` keeps the row objects on screen, while a run answers new
+ * row objects even where their values are equal, so this tells a page from a run by the data alone.
+ */
+export function onlyAppendsTo(
+  shown: Pick<QueryResult, "rows" | "fields">,
+  next: Pick<QueryResult, "rows" | "fields">,
+): boolean {
+  const named = new Set(next.fields);
+  return shown.fields.every((field) => named.has(field)) && shown.rows.every((row, index) => next.rows[index] === row);
+}

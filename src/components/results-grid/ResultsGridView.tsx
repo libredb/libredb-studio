@@ -58,6 +58,7 @@ import { pageOfferFor } from "@/components/results-grid/page-offer";
 import { useDismissOnOutsideClick } from "@/hooks/use-dismiss-on-outside-click";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { onlyAppendsTo } from "@/lib/results/append-page";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
 import { exactJson } from "@/lib/results/json-texts";
@@ -474,12 +475,16 @@ export function ResultsGridView({
    * A reveal and the copy menu's cell name a position in one result, whatever the sort and the filters, so a new result
    * ends both. During render, as the filters above do: ended in an effect, one frame drew the new result's masked value
    * in clear at a position revealed in the old one (#3835).
+   *
+   * The open row sheet shows one row of the result under that result's fields and masks, so it ends with the result
+   * too, unless the new one only appends to it (Load More), where its row is still on screen under every field it had.
    */
   const [seenResult, setSeenResult] = useState(result);
   if (seenResult !== result) {
     setSeenResult(result);
     setContextCell(null);
     setRevealedCells(new Set());
+    if (!onlyAppendsTo(seenResult, result)) setSelectedRow(null);
   }
 
   // Per-cell reveal with auto-hide

@@ -267,6 +267,7 @@ import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import { getContentFitColumnSize, RESULT_COLUMN_RESIZE_MAX_SIZE } from "@/components/results-grid/column-sizing";
 import { keepJsonTexts } from "@/lib/results/json-texts";
+import { appendResultPage } from "@/lib/results/append-page";
 import type { QueryResult } from "@/lib/types";
 
 /** The width a field's header alone needs: the content fit over no values. */
@@ -2913,6 +2914,28 @@ describe("ResultsGrid", () => {
       const rowButton = within(mobileMenu).getByRole("button", { name: /Alice/ });
       fireEvent.click(rowButton);
       expect(queryByTestId("row-detail-sheet")).not.toBeNull();
+    });
+
+    test("an open row detail sheet closes with the result it was opened in, and stays open while a page is appended", () => {
+      const { container, getByTestId, queryByTestId, rerender } = render(
+        React.createElement(ResultsGrid, { result: mockResult }),
+      );
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.click(
+        within(findContextMenuForMode(container, "Alice", "mobile")).getByRole("button", { name: /Alice/ }),
+      );
+
+      const paged = appendResultPage(mockResult, {
+        ...mockResult,
+        rows: [{ id: 4, total: 7 }],
+        fields: ["id", "total"],
+      });
+      rerender(React.createElement(ResultsGrid, { result: paged }));
+      expect(queryByTestId("row-detail-sheet")).not.toBeNull();
+
+      const rerun = { ...paged, rows: paged.rows.map((row) => ({ ...row })) };
+      rerender(React.createElement(ResultsGrid, { result: rerun }));
+      expect(queryByTestId("row-detail-sheet")).toBeNull();
     });
 
     test("desktop-table column resize handles are hidden from assistive technology", () => {
