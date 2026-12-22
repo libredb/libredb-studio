@@ -891,12 +891,12 @@ export function ResultsGridView({
         // A pending change is addressed by its position in `result.rows`, not by the one
         // the filtered table is iterating, so the lookup here and the edit `commitEdit`
         // emits both go through the map rather than through `row.index`.
-        // `row.index` only where it is provably the same number: no filter, so the table
-        // iterates `result.rows` itself. Under a filter it is the position this map exists
-        // to stop using, and falling back to it there would restore the wrong-row write in
-        // the one path that reaches the database. Filtering keeps the row objects, so a
-        // miss cannot happen, and if it ever did, -1 addresses no row and the apply
-        // refuses rather than writing somewhere.
+        // `row.index` only where `result.rows` holds this very row at that index, which is
+        // every row with no filter; the map answers the rest. Under a filter `row.index` is
+        // the position the map exists to stop using, and trusting it there would restore the
+        // wrong-row write in the one path that reaches the database. Filtering keeps the row
+        // objects, so a miss cannot happen, and if it ever did, -1 addresses no row and the
+        // apply refuses rather than writing somewhere.
         const sourceIndex = resolveSourceIndex(row.original, row.index);
         const pendingChange = getCellChange(sourceIndex, column.id);
 
