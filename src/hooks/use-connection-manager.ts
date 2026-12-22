@@ -659,7 +659,8 @@ export function useConnectionManager(storageReady = false) {
    * While the same connection is read again this keeps the last read's message until the new read ends, where the
    * embedded workspace withdraws it as the read starts (`readSchema` in src/workspace/hooks/use-connection-adapter.ts).
    * The difference is intended (#3832): here every failed read raises a toast of its own, so a second failure with the
-   * same message is still announced, and the surfaces that draw this keep saying why they are empty meanwhile.
+   * same message is still announced, and the surfaces that draw this keep saying why they are empty meanwhile, all but
+   * the ER diagram, which draws its loading state.
    */
   const schemaError = openRead.error ?? null;
 

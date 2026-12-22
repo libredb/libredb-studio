@@ -404,8 +404,8 @@ export function DataProfiler({
           <div className="flex-1 overflow-auto p-5 space-y-4">
             {/*
               The profile's columns come from the object's schema entry, so with none nothing is read; said here rather
-              than leaving the card empty with no request and no reason. Only a read that answered can say the object is
-              not in it, so a read that failed states its own reason instead.
+              than leaving the card empty with no request and no reason. A read that failed states its own reason instead.
+              A read still running is not told apart here: it draws the first sentence until it ends.
             */}
             {tableSchema === null &&
               (schemaError === null ? (

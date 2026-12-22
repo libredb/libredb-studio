@@ -394,8 +394,8 @@ export function SchemaDiffPanel({
   const [snapshotFailure, setSnapshotFailure] = useState<{
     connectionId: string;
     reason: string;
-    /** Studio's own sentence, which says what to do and is drawn whole; any other reason is bounded (#3832). */
-    studioWrote: boolean;
+    /** True for a scope refusal's sentence and an overtaken save's; any other reason is bounded (#3832). */
+    drawnWhole: boolean;
   } | null>(null);
 
   /**
@@ -868,7 +868,7 @@ export function SchemaDiffPanel({
           setSnapshotFailure({
             connectionId: connection.id,
             reason: "the schema was read again before this finished. Press Save again",
-            studioWrote: true,
+            drawnWhole: true,
           });
         }
         return;
@@ -915,7 +915,7 @@ export function SchemaDiffPanel({
       // rule `fetchRemoteSchema` already states, and it is the only trace left of a read
       // that failed for a panel nobody was watching.
       if (mounted.current)
-        setSnapshotFailure({ connectionId: connection.id, reason, studioWrote: err instanceof ScopeRefusal });
+        setSnapshotFailure({ connectionId: connection.id, reason, drawnWhole: err instanceof ScopeRefusal });
       logger.warn("Nothing was saved for this snapshot", { route: "SchemaDiff", error: reason });
     } finally {
       // In `finally`, not at the end of each branch: a throw between them would otherwise
@@ -1440,7 +1440,7 @@ export function SchemaDiffPanel({
           <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0" />
           <span className="min-w-0 text-xs break-words">
             {"No snapshot was saved: "}
-            {snapshotError.studioWrote ? snapshotError.reason : <BoundedMessage message={snapshotError.reason} />}
+            {snapshotError.drawnWhole ? snapshotError.reason : <BoundedMessage message={snapshotError.reason} />}
           </span>
           {/* The way out, and it is a button rather than a rule about which reads clear the
               report - a rule is what wiped the message in the first place. Nothing else here

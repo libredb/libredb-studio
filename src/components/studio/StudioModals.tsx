@@ -35,7 +35,10 @@ interface StudioModalsProps {
   activeConnection: DatabaseConnection | null;
   schema: readonly DetailedObject[];
   schemaContext: string;
-  /** Why the read behind `schema` failed, or null: the import and the generators say so in place of an empty schema. */
+  /**
+   * Why the read behind `schema` failed, or null: the import, the generators and the profiler say so in place of an
+   * empty schema.
+   */
   schemaError?: string | null;
   capabilities?: ProviderCapabilities;
   databaseType?: DatabaseConnection["type"];

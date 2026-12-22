@@ -415,7 +415,7 @@ function SchemaDiagramInner({
         {overlayClose}
         <CircleAlert strokeWidth={1.5} className="w-8 h-8 text-warning mb-4" />
         <h3 className="text-foreground text-xs font-medium mb-1">The objects could not be read</h3>
-        <p className="max-w-md text-xs text-muted-foreground leading-relaxed">
+        <p className="w-full max-w-md text-xs text-muted-foreground leading-relaxed">
           <BoundedMessage message={schemaError} />
         </p>
         {onRetrySchema !== undefined && (

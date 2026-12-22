@@ -86,8 +86,8 @@ The workspace offers no Explain tab, since Studio's server builds and draws a pl
 The package depends on `sonner` `^2`, so a host that mounts a sonner `<Toaster />` shows the workspace's toasts, such as a failed run's, when its `sonner` resolves to the same copy as the package's.
 A host that mounts none shows none, and a failed run is stated in the results panel either way.
 A rejected `onSchemaFetch` of the open connection's schema is stated on a line above the tabs with its `Error` message, toaster or not, and the Diff tab states a rejected read of its own.
-That line draws three lines of the message, with the whole of it in its tooltip, and its Try again calls `onSchemaFetch` for the open connection again.
-The Docs tab, the Import dialog's table list and the Generate Code and Generate Test Data dialogs state the rejection too, in place of an empty schema, and the editor completes no object names until a read answers.
+That line draws up to six lines of the message, with the whole of it in its tooltip, and its Try again calls `onSchemaFetch` for the open connection again.
+The Docs tab, the data profiler, the Import dialog's table list and the Generate Code and Generate Test Data dialogs state the rejection too, in place of an empty schema, and the editor completes no object names until a read answers.
 
 The published JavaScript imports no stylesheet.
 Import the package's stylesheet once, in the stylesheet that imports Tailwind CSS, after Tailwind, with the cascade layer order named first:

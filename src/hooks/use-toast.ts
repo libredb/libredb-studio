@@ -3,7 +3,7 @@ import { toast as sonnerToast } from "sonner";
 
 interface ToastParams {
   title: string;
-  /** A message Studio did not write goes in a `BoundedMessage`, or the toast grows with it. */
+  /** The toast grows with its text; a `BoundedMessage` keeps a long one from growing it past a few lines. */
   description?: ReactNode;
   /** `loading` is a toast that stays until a later toast with its id replaces it. */
   variant?: "default" | "destructive" | "loading";
