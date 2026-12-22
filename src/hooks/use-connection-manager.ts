@@ -21,7 +21,7 @@ import { storage } from "@/lib/storage";
 import type { UnavailableSample } from "@/lib/seed/types";
 import { logger } from "@/lib/logger";
 import { startManagedListRefresh } from "@/lib/connection-refresh";
-import { type ClientCatalog, engineRefusal } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, declaredFieldNames, engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 import { readOwner } from "@/lib/connection-read-target";
@@ -37,6 +37,7 @@ import {
 } from "@/lib/connection-policy";
 import {
   buildConnectionPayload,
+  connectionReadKey,
   NO_SERVED_SEEDS,
   SEED_CONFIG_UNREADABLE_REASON,
   type ManagedConnectionPayload,
@@ -918,12 +919,25 @@ export function useConnectionManager(storageReady = false) {
       Studio without that provider now serves the list) lists the refreshed record, moves to the
       first available connection, and says why in the refusal's own sentence rather than that the
       connection was removed.
+
+      Nor is it kept when the operator pointed the managed connection somewhere else: its requests
+      name only the seed, which the server now opens at the new place, so rows read at the old one
+      would be edited and paged there. The refreshed record becomes the active connection then, as
+      an edited connection of the user's own does.
     */
     const applyManagedRefresh = (next: DatabaseConnection[]) => {
       const active = activeConnectionRef.current;
       const selectable = availableConnections(engineCatalog, connectionsUnderPolicy(next, currentPolicy));
       const refreshed = active === null ? undefined : next.find((c) => c.id === active.id);
       const refusal = refreshed === undefined ? null : engineRefusal(engineCatalog, refreshed.type);
+      if (active?.managed && refreshed !== undefined && refusal === null) {
+        const declared = declaredFieldNames(engineCatalog, refreshed.type);
+        if (connectionReadKey(active, declared) !== connectionReadKey(refreshed, declared)) {
+          setConnections(next);
+          setActiveConnection(refreshed);
+          return;
+        }
+      }
       setConnections(
         active !== null && refreshed !== undefined && refusal === null
           ? next.map((c) => (c.id === active.id ? active : c))

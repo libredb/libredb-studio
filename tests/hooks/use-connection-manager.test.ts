@@ -1727,6 +1727,41 @@ describe("useConnectionManager", () => {
       expect(mockToastSuccess).not.toHaveBeenCalled();
     });
 
+    test("a refresh in which the open managed connection reaches another place opens the refreshed record", async () => {
+      process.env.NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS = "60000";
+      let served = { ...firstManaged(), host: "db1.example" };
+      mockGlobalFetch({
+        "/api/connections/managed": () => ({ ok: true, json: { connections: [served] } }),
+        "/api/db/health": healthy,
+      });
+
+      const { result } = renderHook(() => useConnectionManager(true));
+      await waitFor(() => {
+        expect(result.current.activeConnection?.host).toBe("db1.example");
+      });
+      const opened = result.current.activeConnection;
+
+      // A change of what the connection is called repoints nothing, so the open object stays.
+      served = { ...served, name: "Renamed DB" };
+      let listed = result.current.connections;
+      focusWindow();
+      await waitFor(() => {
+        expect(result.current.connections).not.toBe(listed);
+      });
+      expect(result.current.activeConnection).toBe(opened);
+
+      served = { ...served, host: "db2.example" };
+      listed = result.current.connections;
+      focusWindow();
+      await waitFor(() => {
+        expect(result.current.connections).not.toBe(listed);
+      });
+      expect(result.current.activeConnection?.host).toBe("db2.example");
+      expect(result.current.connections).toEqual([result.current.activeConnection!]);
+      expect(result.current.connections[0]).toBe(result.current.activeConnection!);
+      expect(mockToastSuccess).not.toHaveBeenCalled();
+    });
+
     test("the user's own active connection stays the list's entry after a refresh with no managed connection", async () => {
       process.env.NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS = "60000";
       storage.saveConnection(makeConnection({ id: "plain-1", name: "Plain" }));

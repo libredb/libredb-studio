@@ -239,7 +239,14 @@ export function connectionResolutionKey(conn: DatabaseConnection, declared: read
   return JSON.stringify(declared.length === 0 ? core : [...core, fields(conn, declared)]);
 }
 
-/** What rows read on `conn` are bound to (`ResultSource.connection`): its id and `connectionResolutionKey`. */
+/**
+ * What rows read on `conn` are bound to (`ResultSource.connection`): its id and `connectionResolutionKey`.
+ *
+ * It is read from the browser's copy, which for a managed connection can be behind the server's: a request names only
+ * the seed. When the operator points a seed elsewhere, an apply sent before the browser's next read of the managed list
+ * (`applyManagedRefresh` in src/hooks/use-connection-manager.ts) still carries the old key and is written at the new
+ * place. So is one after it where only a secret field changed, a connection string included, which that list leaves out.
+ */
 export function connectionReadKey(conn: DatabaseConnection, declared: readonly string[]): string {
   return JSON.stringify([conn.id, connectionResolutionKey(conn, declared)]);
 }
