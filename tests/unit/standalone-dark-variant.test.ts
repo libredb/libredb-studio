@@ -491,6 +491,9 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
     ["the left side of ||", `{RED || "h-7"}`, ["bg-red-500"]],
     ["!x as the other arm of x", `{cn(x ? "bg-red-500" : "h-7", !x ? "h-8" : "dark:bg-red-500")}`, []],
     ["two lookups in one expression", `{cn("bg-red-500", TABLE[x], NAMES[x])}`, ["bg-red-500"]],
+    ["a list used as a table", `{LIST[x]}`, ["bg-red-500"]],
+    ["the twin beside it in an array", `{cn(["bg-red-500", "dark:bg-red-500"])}`, []],
+    ["the right side of ?? beside a condition on its left", `{cn(x ?? "bg-red-500", x && "h-7")}`, ["bg-red-500"]],
     ["a lookup that is its own condition in ||", `{TABLE[x] || "h-7"}`, ["bg-red-500"]],
     ["a lookup that is its own condition in &&", `{TABLE[x] && TABLE[x]}`, ["bg-red-500"]],
     ["a lookup that is its own condition in ?:", `{TABLE[x] ? TABLE[x] : "h-7"}`, ["bg-red-500"]],
@@ -501,10 +504,11 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
       `const RED = "bg-red-500"; const y = "dark:bg-red-500";`,
       `const TABLE = { on: "bg-red-500 dark:bg-red-500", off: "bg-red-500" }; const NONE = {};`,
       `const NAMES = { on: "h-7", off: "h-8" }; const ROWS = [{ tone: "h-7" }, { tone: "h-8" }];`,
+      `const LIST = ["bg-red-500", "dark:bg-red-500"] as const;`,
       `export const Page = ({ x }) => <Input className=${className} />;`,
     ].join("\n");
 
-    expect(plantedFindings({ "page.tsx": source })).toEqual(classes.map((name) => `page.tsx:5 Input ${name}`));
+    expect(plantedFindings({ "page.tsx": source })).toEqual(classes.map((name) => `page.tsx:6 Input ${name}`));
   });
 
   /** A page whose one Input, on its third line, has `className`; `before` is the line above the component. */
@@ -532,14 +536,14 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
 
   test("an expression of ten conditions is read, and one of eleven is refused with its file and line", () => {
     expect(plantedFindings(inputPage(conditions(10)))).toEqual(["page.tsx:3 Input bg-red-500"]);
-    expect(() => plantedFindings(inputPage(conditions(11)))).toThrow(/^src\/components\/page\.tsx:3: .*4096 steps/);
+    expect(() => plantedFindings(inputPage(conditions(11)))).toThrow(/^src\/components\/page\.tsx:3: .*4096 joins/);
   });
 
   test("an expression that gives few class lists after much work is refused too", () => {
     const doubled = Array.from({ length: 12 }, (_, index) => `const C${index + 1} = cn(C${index}, C${index});`);
 
     expect(() => plantedFindings(inputPage("C12", `const C0 = "h-7"; ${doubled.join(" ")}`))).toThrow(
-      /^src\/components\/page\.tsx:3: .*4096 steps/,
+      /^src\/components\/page\.tsx:3: .*4096 joins/,
     );
   });
 
@@ -625,6 +629,11 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
         "d.tsx": `import { Input } from "@/components/ui/input";
           export const Row = ({ className }) => <Input className={className} />;`,
       },
+      ["c.tsx:2 Input bg-red-500"],
+    ],
+    [
+      "an index file's re-export under another name",
+      { "c.tsx": `import { Row as Field } from "./group";`, "group/index.ts": `export { Field as Row } from "../a";` },
       ["c.tsx:2 Input bg-red-500"],
     ],
     [

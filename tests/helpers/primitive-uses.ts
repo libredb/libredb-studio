@@ -377,10 +377,10 @@ interface Read {
 const NOTHING: Alternative[] = [{ arms: new Map(), classes: [] }];
 const EMPTY: Read = { alternatives: NOTHING, parameters: [], unread: [] };
 /**
- * The most nodes read and class lists joined for one expression, eleven independent conditions being too many: more is
- * an expression to split. It bounds the work, which bounds the lists.
+ * The most joins of two class lists for one expression, which eleven independent conditions exceed: it is then one to
+ * split. Every branch that is read joins a list, so this bounds the work as well as the lists.
  */
-const MOST_STEPS = 4096;
+const MOST_JOINS = 4096;
 
 /** The two joined, or undefined when they need different arms of one choice. */
 function joined(first: Alternative, second: Alternative): Alternative | undefined {
@@ -414,7 +414,7 @@ interface Scope {
  * object literals (a lookup table's rows, or the rows an identifier was destructured from); a member access `row.x` is
  * any one property named `x` likewise, and `TABLE[key]` any one value of the constant TABLE. An identifier that is none
  * of these and is a parameter of an enclosing function is passed on: the component forwards it. Anything else is unread.
- * An expression that takes over MOST_STEPS, or that ends with no class list at all, throws.
+ * An expression that takes over MOST_JOINS, or that ends with no class list at all, throws.
  */
 function read({ unit, enclosing, passed }: Scope, expression: Node | null | undefined): Read {
   const parameters: string[] = [];
@@ -425,17 +425,14 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
     const { file, line } = at(unit, expression ?? unit.program);
     throw new Error(`${file}:${line}: ${why}`);
   };
-  let steps = 0;
-  const step = () => {
-    if (++steps > MOST_STEPS) refuse(`a class expression takes over ${MOST_STEPS} steps to read, so split it`);
-  };
+  let joins = 0;
   /** Every class list of parts that are all given, in order. */
   const together = (parts: Alternative[][]): Alternative[] =>
     parts.reduce(
       (before, part) =>
         before.flatMap((first) =>
           part.flatMap((second) => {
-            step();
+            if (++joins > MOST_JOINS) refuse(`a class expression takes over ${MOST_JOINS} joins to read, so split it`);
             return joined(first, second) ?? [];
           }),
         ),
@@ -482,7 +479,6 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
     return table.type === "ArrayExpression" ? (table.elements as Node[]) : undefined;
   };
   const visit = (node: Node | null | undefined): Alternative[] => {
-    step();
     // A node met again inside itself is a constant that names itself.
     if (node === null || node === undefined || open.has(node)) return NOTHING;
     open.add(node);
