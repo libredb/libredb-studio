@@ -202,12 +202,49 @@ describe("an edit is written where its rows were read", () => {
     expectRefused(from, "1 of your 2 edits", result.current.edit.pendingChanges);
   });
 
+  test("an edit of another row, or of another database's equal row, at the same place stands beside the first", async () => {
+    const { result, rerender, run, edit } = mount({ connection, activeCatalog: "app1" });
+    const values = () => result.current.edit.pendingChanges.map((change) => change.newValue);
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rerender({ connection, activeCatalog: "app2" });
+    await run("SELECT * FROM users");
+    edit("closed");
+    expect(values()).toEqual(["blocked", "closed"]);
+
+    rowsOf = () => [{ id: 77, status: "active" }];
+    await run("SELECT * FROM users");
+    edit("paid");
+    expect(values()).toEqual(["blocked", "closed", "paid"]);
+  });
+
+  test("a change is bound to the row it names, not to the row the tab shows when it arrives", async () => {
+    const { result, run, apply } = mount();
+    await run("SELECT * FROM users");
+    act(() =>
+      result.current.edit.handleCellChange({
+        rowIndex: 0,
+        columnId: "status",
+        originalValue: "active",
+        newValue: "blocked",
+        row: { id: 5, status: "active" },
+      }),
+    );
+    const from = sent.length;
+    await apply();
+
+    expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
+  });
+
   test("rows an agent run handed over are written to the table of the run's statement", async () => {
     const history = spyOn(storage, "addToHistory").mockImplementation(() => {});
     const { result, run, edit, apply } = mount();
     await run("SELECT * FROM users");
     act(() => result.current.setTabs((tabs) => tabs.map((tab) => ({ ...tab, runError: "an earlier script stopped" }))));
-    await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER)));
+    await act(
+      async () => void (await result.current.run.executeHandedOverStatement("arun_1", "the text the rail shows")),
+    );
+    // The statement the server ran, not the caller's copy of it.
     expect(result.current.currentTab.resultQuery).toBe(HANDED_OVER);
     // The failure of the run before is not these rows'.
     expect(result.current.currentTab.runError).toBeUndefined();
