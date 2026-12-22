@@ -180,7 +180,7 @@ function typeGenerator(declared: string): { generator: string; example: string }
     return { generator: "uuid", example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" };
   if (type.includes("json")) return { generator: "json", example: "{}" };
   if (/^(?:inet4?|cidr|ipv4)$/.test(type)) return { generator: "ip", example: "192.168.1.1" };
-  // The IPv4 address in its IPv6 form, because an engine may refuse the plain one here (MariaDB before 11.3 does).
+  // The IPv4 address in its IPv6 form, because an engine may refuse the plain one here.
   if (type === "inet6") return { generator: "ipv6", example: "::ffff:192.168.1.1" };
   return { generator: "text", example: "Lorem ipsum" };
 }
