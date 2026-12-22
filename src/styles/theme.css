@@ -569,7 +569,7 @@
  * `border-border`, ...). Each reads the host's variable of that name when the host defines one, as a shadcn/ui
  * app does, and Studio's `--studio-shadcn-*` value otherwise, so a host without shadcn/ui still gets readable
  * menus, listboxes and dialogs, the parts Radix portals to `<body>` outside the workspace's scoped style included.
- * The block is `default`, so a theme key of the same name the host declares itself wins wherever it stands, before
+ * The block is `default`, so a theme key of the same name the host declares in its own `@theme` block wins, before
  * or after this file's import, and the host's own `bg-primary` keeps its colour. Standalone Studio maps the same
  * names again in src/app/globals.css, after importing this file.
  */

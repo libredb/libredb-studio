@@ -51,10 +51,12 @@ describe("every token reference resolves to a declaration", () => {
   /**
    * `@theme inline` is what turns a token into a Tailwind utility. A mapping
    * pointing at a name no palette declares compiles fine and emits a utility that
-   * colours nothing.
+   * colours nothing. The shadcn/ui names sit in their own `@theme default inline`
+   * block, so both blocks are read.
    */
   test("the @theme mapping points only at declared tokens", () => {
-    const mapping = block(stripComments(theme), "@theme inline");
+    const css = stripComments(theme);
+    const mapping = block(css, "@theme inline") + block(css, "@theme default inline");
     const referenced = Array.from(mapping.matchAll(/var\((--studio-[a-z0-9-]+)\)/g), (m) => m[1]);
     expect(referenced.length).toBeGreaterThan(15);
     expect(referenced.filter((token) => !light.has(token))).toEqual([]);

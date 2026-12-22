@@ -123,7 +123,9 @@ Then come `@source "./*.mjs";` and `@source not "./providers";`, which point the
 Then come the studio tokens, and an `@theme default inline` mapping of the shadcn/ui colour names Studio's primitives use: `bg-popover` paints `var(--popover, var(--studio-shadcn-popover))`.
 So the parts Radix portals to `<body>`, outside the workspace's element, read the host's `--popover` when it defines one, as a shadcn/ui app does, and Studio's value when it does not.
 Inside the workspace's element the scoped style sets these names to Studio's values, so Studio's values apply there.
-The mapping is `default`, so a theme key the host declares itself, such as its own `--color-primary`, wins wherever it stands in the entry.
+The mapping is `default`, so a theme key the host declares in its own `@theme` block, such as `--color-primary`, wins over it.
+Such a key with a value of its own paints the workspace too, so Studio's `bg-primary` takes the host's colour inside the workspace's element.
+A key written the shadcn/ui way, `@theme inline { --color-primary: var(--primary); }`, reads `--primary` where it is used, so it keeps Studio's values inside.
 The stylesheet sets no unprefixed custom property, so the host's own components keep their look.
 The published JavaScript imports no stylesheet, because Node cannot load a `.css` import.
 
