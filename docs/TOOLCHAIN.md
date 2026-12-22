@@ -280,7 +280,7 @@ Every number below was measured; `bun compile` was not run, and its reasons come
 - `bun build` in place of tsup and the declaration step: see [The library build](#the-library-build-buildlib).
 - `bun compile`: it would replace Node.js under every channel with an experimental mode that cannot cross-compile and that interprets code loaded from disk, which is how every provider package is loaded.
 - `bun pm fetch` with `bun install --offline` for the root install: the fetch needs `package.json`, so its layer has almost the same key as today's install layer, and fetch plus offline install took 45.6 s against 45.1 s.
-- `bun pm fetch` with `bun install --offline` for the bundled set: it saves about 9 s per image build, against a new cached layer of about 173 MB per variant and architecture in an Actions cache measured at 11.3 GiB against a 10 GiB budget, and an offline install whose target flags differ from the fetch's exits 0 one package short.
+- `bun pm fetch` with `bun install --offline` for the bundled set: it saves about 9 s per image build, but the fetch would be a layer of an intermediate stage, which the image build's cache does not keep, so it would run again on every build that runs the stage, and an offline install whose target flags differ from the fetch's exits 0 one package short.
 - `bun pm cache pack` in CI: it stores 377 MB against 379 MB for the cache directory, restores no faster on Linux (1.6 to 1.9 s against 1.2 s on 4 CPUs), and would turn one cache step into a restore, two unpacks, two packs and a save.
 
 ## VS Code extension
