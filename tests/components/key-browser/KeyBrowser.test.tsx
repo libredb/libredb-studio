@@ -3337,6 +3337,9 @@ describe("a panel listed one level at a time", () => {
      * browser, where the two states were indistinguishable.
      */
     expect(screen.getByTestId("key-browser-folder-failed").getAttribute("title")).toBe("the listing failed");
+    // And says it, since the row is named by reference to its parts.
+    const refused = screen.getByTestId("key-browser-folder-failed");
+    expect(refused.closest('[role="treeitem"]')?.getAttribute("aria-labelledby")?.split(" ")).toContain(refused.id);
     fireEvent.click(twisty("z/"));
     await waitFor(() => {
       expect(rows()).toContain("q@1");

@@ -3,11 +3,12 @@ import { mockToastError, mockToastSuccess } from "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 
 import { KeyBrowser, type KeyBrowserProps } from "@/components/key-browser/KeyBrowser";
+import { KEY_ROW_HEIGHT } from "@/components/key-browser/tree";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -46,6 +47,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   restoreGlobalFetch();
 });
 
@@ -60,11 +62,46 @@ async function open(props: Partial<KeyBrowserProps> = {}) {
   return view;
 }
 
+/** One page of a walk that has more, held back until the test lets it land. */
+function heldPage(first: readonly string[], second: readonly string[]) {
+  let land = (): void => {};
+  let asked = 0;
+  mockGlobalFetch({
+    "/api/db/keys/scan": async () => {
+      asked += 1;
+      const total = first.length + second.length;
+      if (asked === 1) return { json: { keys: first, cursor: "7", total, types: {} } };
+      await new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      return { json: { keys: second, cursor: "0", total, types: {} } };
+    },
+  });
+  return { land: () => act(async () => land()) };
+}
+
+/** The tree's box measured at `height` and scrolled to `scrollTop`, which the DOM here does neither of by itself. */
+function scrollTree(height: number, scrollTop: number): void {
+  const tree = screen.getByRole("tree");
+  Object.defineProperty(tree, "clientHeight", { configurable: true, value: height });
+  tree.scrollTop = scrollTop;
+  fireEvent.scroll(tree);
+}
+
 const row = (title: RegExp): HTMLElement => {
   const found = screen.getAllByRole("treeitem").find((item) => title.test(item.title));
   if (found === undefined) throw new Error(`no row is titled ${String(title)}`);
   return found;
 };
+/**
+ * What a row is announced as, read off the elements it names itself by. The name computation of this DOM leaves a
+ * nested button out where a browser reads it, so it cannot tell a row named by reference from one named by contents.
+ */
+const announced = (item: HTMLElement): string =>
+  (item.getAttribute("aria-labelledby") ?? "")
+    .split(" ")
+    .flatMap((id) => document.getElementById(id)?.textContent ?? [])
+    .join(" ");
 const trigger = (item: HTMLElement): HTMLElement | null => within(item).queryByTestId("tree-row-menu-trigger");
 const items = (): string[] =>
   within(screen.getByRole("menu"))
@@ -212,5 +249,201 @@ describe("the menu of a key's row", () => {
     );
     await screen.findByText("other");
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  test("an engine with another separator is asked, copied and announced by the key's own name", async () => {
+    mockGlobalFetch({ "/api/db/keys/scan": { json: { keys: ["app/env"], cursor: "0", total: 1, types: {} } } });
+    const ran: unknown[] = [];
+    render(
+      <KeyBrowser
+        connection={CONNECTION}
+        capability={{
+          defaultCount: 500,
+          maxCount: 1000,
+          separator: "/",
+          cursor: "opaque",
+          pattern: "prefix",
+          totalScope: "walk",
+        }}
+        rowActions={[{ id: "history", label: "History" }]}
+        onRowAction={(...call) => ran.push(call)}
+      />,
+    );
+    fireEvent.click(await screen.findByText("app/*"));
+    const env = row(/^app\/env$/);
+    expect(trigger(env)?.getAttribute("aria-label")).toBe("Actions for app/env");
+    fireEvent.contextMenu(env);
+    expect(screen.getByRole("menu").getAttribute("aria-label")).toBe("Actions for app/env");
+    choose("Copy name");
+    await waitFor(() => expect(copied).toEqual(["app/env"]));
+    fireEvent.contextMenu(env);
+    choose("History");
+    expect(ran).toEqual([["app/env", "history"]]);
+  });
+
+  test("each item keeps its id, and is drawn with a sign of its own", async () => {
+    await open({ onOpenKey: () => {}, rowActions: [{ id: "describe", label: "Describe" }], onRowAction: () => {} });
+    fireEvent.contextMenu(row(/^app:env$/));
+    const drawn = within(screen.getByRole("menu")).getAllByRole("menuitem");
+    expect(drawn.map((item) => item.dataset.actionId)).toEqual(["open", "copy-name", "row-action:describe"]);
+    expect(new Set(drawn.map((item) => item.querySelector("svg")?.getAttribute("class"))).size).toBe(3);
+  });
+
+  test("a row is named by what it is, without the button it holds", async () => {
+    mockGlobalFetch({
+      "/api/db/keys/scan": {
+        json: { keys: KEYS, cursor: "0", total: 3, types: { "app:env": "string", "user:42": "hash" } },
+      },
+    });
+    render(<KeyBrowser connection={CONNECTION} capability={{ defaultCount: 500, maxCount: 1000 }} />);
+    fireEvent.click(await screen.findByText("app:*"));
+    fireEvent.click(screen.getByText("user:*"));
+    expect(announced(row(/^app:env$/))).toBe("app:env string");
+    // A key that is a folder too says both its type and how many keys the walk holds there.
+    expect(announced(row(/^user:42\b/))).toBe("user:42 hash 2");
+    expect(announced(row(/^app:\*/))).toBe("app:* 1");
+  });
+
+  test("the menu opens at the pointer, under the row for a key press, and at its button for a press on it", async () => {
+    await open();
+    const env = row(/^app:env$/);
+    const button = trigger(env) as HTMLElement;
+    const box = (left: number, top: number) => () => ({ left, top, bottom: top + 24 }) as DOMRect;
+    env.getBoundingClientRect = box(5, 100);
+    button.getBoundingClientRect = box(200, 102);
+    const place = (): string[] => {
+      const { left, top } = screen.getByRole("menu").style;
+      return [left, top];
+    };
+    fireEvent.contextMenu(env, { clientX: 40, clientY: 110 });
+    expect(place()).toEqual(["40px", "110px"]);
+    // `false`: neither key reaches the browser's own menu.
+    expect(fireEvent.keyDown(env, { key: "ContextMenu" })).toBe(false);
+    expect(place()).toEqual(["5px", "124px"]);
+    expect(fireEvent.keyDown(env, { key: "F10", shiftKey: true })).toBe(false);
+    fireEvent.click(button);
+    expect(place()).toEqual(["200px", "126px"]);
+  });
+
+  test("the button is revealed by its own row, and says open for its own menu alone", async () => {
+    await open();
+    const env = row(/^app:env$/);
+    // What `group-hover` and `group-focus-within` on the button look for.
+    expect(env.classList.contains("group")).toBe(true);
+    fireEvent.click(trigger(env) as HTMLElement);
+    expect(trigger(env)?.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger(row(/^user:42\b/))?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("focus returns to the row, not to the button, and stays where a press outside put it", async () => {
+    await open();
+    const user = userEvent.setup();
+    const env = row(/^app:env$/);
+    await user.click(trigger(env) as HTMLElement);
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(env);
+    await user.click(trigger(env) as HTMLElement);
+    const filter = screen.getAllByRole("textbox")[0];
+    await user.click(filter);
+    expect(screen.queryByRole("menu") === null).toBe(true);
+    expect(document.activeElement).toBe(filter);
+    // Nowhere is a place too: the row does not take back a focus the reader dropped.
+    await user.click(trigger(env) as HTMLElement);
+    await user.click(document.body);
+    expect(screen.queryByRole("menu") === null).toBe(true);
+    expect(document.activeElement).not.toBe(env);
+  });
+
+  test("Shift+Tab leaves the menu for the row it was opened from, and Tab leaves it for what follows", async () => {
+    await open();
+    const user = userEvent.setup();
+    const env = row(/^app:env$/);
+    act(() => env.focus());
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.tab({ shift: true });
+    expect(screen.queryByRole("menu") === null).toBe(true);
+    expect(document.activeElement).toBe(env);
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.tab();
+    expect(screen.queryByRole("menu") === null).toBe(true);
+    expect(document.activeElement).not.toBe(env);
+  });
+
+  test("a copy the clipboard refuses, made the older way, leaves the focus on the row", async () => {
+    const legacy = Object.getOwnPropertyDescriptor(document, "execCommand");
+    // A browser focuses a text field whose text is selected; this DOM does not, so the command does it here.
+    const copyCommand = (): boolean => {
+      document.querySelector("textarea")?.focus();
+      return document.activeElement?.tagName === "TEXTAREA";
+    };
+    Object.defineProperty(document, "execCommand", { configurable: true, value: copyCommand });
+    try {
+      clipboard = async () => {
+        throw new Error("denied");
+      };
+      await open();
+      const env = row(/^app:env$/);
+      fireEvent.contextMenu(env);
+      choose("Copy name");
+      await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
+      expect(document.activeElement).toBe(env);
+    } finally {
+      if (legacy === undefined) Reflect.deleteProperty(document, "execCommand");
+      else Object.defineProperty(document, "execCommand", legacy);
+    }
+  });
+
+  test("a page that lands above the row moves neither its tab stop nor its menu", async () => {
+    const late = Array.from({ length: 60 }, (_, index) => `a${String(index).padStart(2, "0")}`);
+    const held = heldPage(["m1", "m2"], late);
+    render(<KeyBrowser connection={CONNECTION} capability={{ defaultCount: 500, maxCount: 1000 }} />);
+    await screen.findByText("m2");
+    scrollTree(240, 0);
+    fireEvent.click(screen.getByText("Scan more"));
+    const m1 = row(/^m1$/);
+    // A right click focuses nothing by itself, so only the open menu keeps the row in the window.
+    fireEvent.contextMenu(m1);
+    await held.land();
+    expect(row(/^m1$/)).toBe(m1);
+    expect(screen.queryByText("a00") === null).toBe(true);
+    expect(screen.getByRole("menu").getAttribute("aria-label")).toBe("Actions for m1");
+    expect(screen.getAllByTestId("tree-row-menu-trigger").filter((button) => button.tabIndex === 0)).toEqual([
+      trigger(m1) as HTMLElement,
+    ]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(document.activeElement).toBe(m1);
+  });
+
+  test("a row the wheel unmounted under its menu is brought back with the focus", async () => {
+    const keys = Array.from({ length: 80 }, (_, index) => `k${String(index).padStart(2, "0")}`);
+    mockGlobalFetch({ "/api/db/keys/scan": { json: { keys, cursor: "0", total: 80, types: {} } } });
+    render(<KeyBrowser connection={CONNECTION} capability={{ defaultCount: 500, maxCount: 1000 }} />);
+    await screen.findByText("k00");
+    scrollTree(240, 0);
+    const k02 = row(/^k02$/);
+    fireEvent.contextMenu(k02);
+    scrollTree(240, 60 * KEY_ROW_HEIGHT);
+    expect(k02.isConnected).toBe(false);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    const back = row(/^k02$/);
+    expect(document.activeElement).toBe(back);
+    // Once: the next render of the row does not take the focus again.
+    const filter = screen.getAllByRole("textbox")[0] as HTMLElement;
+    act(() => filter.focus());
+    scrollTree(240, 60 * KEY_ROW_HEIGHT);
+    scrollTree(240, 0);
+    expect(document.activeElement).toBe(filter);
+  });
+
+  test("a menu that went with its walk does not open again when a later one holds the same key", async () => {
+    const { rerender } = await open();
+    fireEvent.contextMenu(row(/^app:env$/));
+    mockGlobalFetch({ "/api/db/keys/scan": { json: { keys: ["later", ...KEYS], cursor: "0", total: 4, types: {} } } });
+    rerender(
+      <KeyBrowser connection={{ ...CONNECTION, id: "keys-2" }} capability={{ defaultCount: 500, maxCount: 1000 }} />,
+    );
+    await screen.findByText("later");
+    expect(row(/^app:env$/)).toBeTruthy();
+    expect(screen.queryByRole("menu") === null).toBe(true);
   });
 });

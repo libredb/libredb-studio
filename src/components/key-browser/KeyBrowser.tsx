@@ -27,7 +27,7 @@
  * such level: its tree starts at the keys' first segments, and a key that begins with the separator
  * hangs under the separator's own root row (spec 4.6).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
   Database,
@@ -203,6 +203,11 @@ interface StickyRowItem {
   readonly depth: number;
 }
 
+/** What tells one row of the panel from every other, whatever arrives above it: its kind and what it stands for. */
+function panelRowId(row: PanelRow): string {
+  return row.kind === "database" ? row.kind : `${row.kind} ${pathKey(row.kind === "node" ? row.node.path : row.path)}`;
+}
+
 /** The open row menu: whose it is, by `pathKey`, where it was asked for, and the row that gets its focus back. */
 interface KeyMenu {
   readonly key: string;
@@ -215,6 +220,14 @@ function anchorOf(element: HTMLElement): RowMenuAnchor {
   const { left, top, bottom } = element.getBoundingClientRect();
   return { x: left, top, bottom };
 }
+
+/**
+ * The parts of a row that name it, by the suffix of each one's id. The row is named by reference through these rather
+ * than from its contents, because those hold the menu's button, whose own name would be read after the row's on every
+ * move: `TreeRow` records the same of the object tree's rows. A part that is not drawn leaves an id the name
+ * computation skips, so what draws each stays in the JSX alone.
+ */
+const ROW_NAME_PARTS = ["label", "type", "refused", "count"] as const;
 
 /** The outcome is said only once the write has one: a page served over plain HTTP may have no clipboard at all. */
 function copyKeyName(name: string): void {
@@ -597,9 +610,14 @@ export function KeyBrowser({
    * tree is worse for a keyboard reader than none. Scrolling unpins, so the window follows the
    * scrollbar again the moment focus is not what is being kept.
    */
+  const panelId = useId();
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
-  const [focusedRow, setFocusedRow] = useState(-1);
+  /**
+   * The row the reader is on, by what it stands for: a page that arrives above it moves it down, and an index would
+   * then name another row. The index it was last seen at is only where the search starts.
+   */
+  const [focused, setFocused] = useState<{ readonly id: string; readonly index: number } | null>(null);
   const [pinned, setPinned] = useState(false);
   // The box, for the one gesture that moves it: a press on the strip. Its height is measured by the
   // same callback rather than in an effect, for the reason the windowing comment below states.
@@ -623,6 +641,12 @@ export function KeyBrowser({
     if (databaseRow === null) return keyRows;
     return [{ kind: "database", name: databaseRow.name, label: databaseRow.label }, ...keyRows];
   }, [databaseRow, databaseOpen, rows]);
+  const focusedRow = useMemo(() => {
+    if (focused === null) return -1;
+    const last = panelRows[focused.index];
+    if (last !== undefined && panelRowId(last) === focused.id) return focused.index;
+    return panelRows.findIndex((row) => panelRowId(row) === focused.id);
+  }, [panelRows, focused]);
   const [windowStart, windowEnd] = keyTreeWindow(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
 
   /*
@@ -687,14 +711,16 @@ export function KeyBrowser({
    */
   const revealKeyRow = useCallback(
     (index: number, id: string) => {
+      const row = panelRows[index];
+      if (row === undefined) return;
       const top = revealOffset(stripDepths, index, KEY_ROW_HEIGHT);
       if (treeRef.current !== null) treeRef.current.scrollTop = top;
       setScrollTop(top);
-      setFocusedRow(index);
+      setFocused({ id: panelRowId(row), index });
       setPinned(true);
       setFlashKey(id);
     },
-    [stripDepths],
+    [panelRows, stripDepths],
   );
 
   /*
@@ -794,12 +820,31 @@ export function KeyBrowser({
 
   const [menu, setMenu] = useState<KeyMenu | null>(null);
   /** The key the open menu is about, read from the rows drawn now: a key the walk no longer holds has no menu. */
-  const menuRow =
-    menu === null ? undefined : rows.find((row) => row.kind === "node" && pathKey(row.node.path) === menu.key);
+  const menuIndex =
+    menu === null ? -1 : panelRows.findIndex((row) => row.kind === "node" && pathKey(row.node.path) === menu.key);
+  const menuRow = panelRows[menuIndex];
   const menuNode = menuRow?.kind === "node" ? menuRow.node : undefined;
+  // Forgotten and not only undrawn, or a later walk that holds the same key would open the menu by itself.
+  if (menu !== null && menuNode === undefined) setMenu(null);
+  /**
+   * The key's row, once it is mounted again: a page that arrived above it, or a wheel, may have unmounted the element
+   * the menu was opened from, and focus would then fall to the document.
+   */
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const focusReturned = useCallback((element: HTMLDivElement | null) => {
+    if (element === null) return;
+    element.focus();
+    setFocusKey(null);
+  }, []);
   const closeMenu = (restoreFocus: boolean): void => {
-    if (restoreFocus) menu?.row.focus();
     setMenu(null);
+    if (!restoreFocus || menu === null) return;
+    if (menu.row.isConnected) {
+      menu.row.focus();
+      return;
+    }
+    revealKeyRow(menuIndex, menu.key);
+    setFocusKey(menu.key);
   };
 
   return (
@@ -1135,7 +1180,7 @@ export function KeyBrowser({
             // unmounted by the scroll that follows, which would leave focus on a container with
             // nothing under it.
             const focus = (): void => {
-              setFocusedRow(index);
+              setFocused({ id: panelRowId(row), index });
               setPinned(true);
             };
             {
@@ -1290,6 +1335,9 @@ export function KeyBrowser({
             // all in the declared separator (spec 4.6).
             const name = keyName(node.path, shape);
             const names = keyRowNames(node, folder, shape, levels);
+            // By its place, which no other row has while this one is drawn: a name may hold a space, and ids in
+            // `aria-labelledby` are split at spaces.
+            const rowId = `${panelId}-${index}`;
             /*
              * A NODE CAN BE TWO THINGS AT ONCE, and this is the row where that shows: `user:42` is
              * a key AND a prefix of `user:42:profile`, so it has a value to read and children to
@@ -1307,7 +1355,8 @@ export function KeyBrowser({
             };
             // A key's row has a menu, and a folder that is no key has none: it is a name this panel drew, not a thing
             // on the server that could be opened or copied. The row is pinned as a focused one is, so that a page
-            // arriving under the open menu does not unmount the row its focus returns to.
+            // arriving under the open menu does not unmount the row its focus returns to; a wheel unpins it, and
+            // `closeMenu` then brings it back.
             const openMenu = (element: HTMLElement, anchor: RowMenuAnchor): void => {
               focus();
               setMenu({ key, anchor, row: element });
@@ -1315,7 +1364,9 @@ export function KeyBrowser({
             return (
               <div
                 key={key}
+                ref={focusKey === key ? focusReturned : undefined}
                 role="treeitem"
+                aria-labelledby={ROW_NAME_PARTS.map((part) => `${rowId}-${part}`).join(" ")}
                 aria-haspopup={node.isKey ? "menu" : undefined}
                 aria-expanded={folder ? isOpen : undefined}
                 aria-level={ariaLevel(depth)}
@@ -1417,7 +1468,9 @@ export function KeyBrowser({
                 )}
                 {/* A row that is a key says the KEY's name, because that is what activating it
                       addresses; a row that is only a prefix says the prefix it stands for. */}
-                <span className="min-w-0 flex-1 truncate font-mono text-xs">{names.label}</span>
+                <span id={`${rowId}-label`} className="min-w-0 flex-1 truncate font-mono text-xs">
+                  {names.label}
+                </span>
                 {/*
                     A FOLDER COUNTS THE KEYS THE WALK HOLDS UNDER IT, and a leaf carries no number.
 
@@ -1439,6 +1492,7 @@ export function KeyBrowser({
                   */}
                 {folder && node.isKey && (
                   <span
+                    id={`${rowId}-type`}
                     data-testid="key-browser-type"
                     /*
                      * THE TYPE GIVES UP ITS WIDTH BEFORE THE NAME DOES. This cell was `shrink-0`, so
@@ -1463,6 +1517,7 @@ export function KeyBrowser({
                 */}
                 {folder && nodeFailed.has(key) && (
                   <span
+                    id={`${rowId}-refused`}
                     data-testid="key-browser-folder-failed"
                     title={nodeFailed.get(key)}
                     className="ml-auto shrink-0 pl-2 text-[10px] font-medium text-warning"
@@ -1472,6 +1527,7 @@ export function KeyBrowser({
                 )}
                 {folder ? (
                   <span
+                    id={`${rowId}-count`}
                     data-testid="key-browser-folder-count"
                     className={cn(
                       "shrink-0 pl-2 text-[10px] tabular-nums text-muted-foreground",
@@ -1496,6 +1552,7 @@ export function KeyBrowser({
                     the value that nobody made.
                   */
                   <span
+                    id={`${rowId}-type`}
                     data-testid="key-browser-type"
                     /*
                      * THE TYPE GIVES UP ITS WIDTH BEFORE THE NAME DOES. This cell was `shrink-0`, so
