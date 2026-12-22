@@ -288,6 +288,13 @@ describe("a first pull that fails", () => {
   });
 });
 
+test("a copy that has held the server's rows is held as one whose changes are all sent afterwards", async () => {
+  heldCopy();
+  server.ownerAnswer = down;
+  const result = await load();
+  expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
+});
+
 describe("a pull whose answer is older than the copy", () => {
   /** Loads a copy that has held the rows, with the answer of its pull still out. */
   async function openHeld() {
@@ -429,6 +436,25 @@ describe("a push the server did not take", () => {
     expect(await signOut()).toMatchObject({ signedOut: true, changesKept: true });
     expect(unsaved()).toEqual(["saved_charts"]);
     expect(savedIds()).toEqual(["server", "other-tab"]);
+  });
+
+  test("a change made while a sign-out pushes, which the server then refuses, is recorded only until it lands", async () => {
+    heldCopy();
+    await load();
+    const push = late(() => ({ json: { ok: true } }));
+    server.pushAnswer = push.answer;
+    save("first");
+    const signingOut = signOut(500);
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    act(() => storage.toggleFavoriteConnection("c1"));
+    server.pushAnswer = null;
+    await push.release();
+
+    expect(await signingOut).toMatchObject({ signedOut: false });
+    expect(unsaved()).toEqual(["favorite_connections"]);
+    await waitFor(() => expect(server.rows.favorite_connections).toEqual(["c1"]), { timeout: 2000 });
+    await wait(50);
+    expect(unsaved()).toBeNull();
   });
 
   test("a browser that cannot record it says that a reload loses it, and still sends it again", async () => {

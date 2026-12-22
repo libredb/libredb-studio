@@ -395,17 +395,22 @@ describe("useStorageSync", () => {
       expect(requests).toHaveLength(before);
     });
 
-    test("a step that fails for another reason than a full storage gives the browser's message", async () => {
-      localStorage.setItem = (key: string, value: string) => {
-        if (key === "libredb_server_migrated") throw new DOMException("Access is denied.", "SecurityError");
-        originalSetItem.call(localStorage, key, value);
-      };
+    test.each([
+      ["QuotaExceededError", true],
+      ["NS_ERROR_DOM_QUOTA_REACHED", true],
+      ["SecurityError", false],
+    ])(
+      "a step that fails with %s gives the browser's message, and says whether the storage is full",
+      async (name, storageFull) => {
+        localStorage.setItem = (key: string, value: string) => {
+          if (key === "libredb_server_migrated") throw new DOMException("Refused.", name);
+          originalSetItem.call(localStorage, key, value);
+        };
 
-      const { result } = renderSync();
-      await waitFor(() =>
-        expect(result.current?.hold).toEqual({ reason: "failed", error: "Access is denied.", storageFull: false }),
-      );
-    });
+        const { result } = renderSync();
+        await waitFor(() => expect(result.current?.hold).toEqual({ reason: "failed", error: "Refused.", storageFull }));
+      },
+    );
 
     test("a sign-out from a copy that could not be opened keeps the changes for this account", async () => {
       refuseWrites("libredb_server_migrated");
