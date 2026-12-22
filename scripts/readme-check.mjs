@@ -38,8 +38,8 @@
  *      reader that, and names the file that wins when the two disagree.
  *      README.md is exempt: it is the one the banner points at.
  *
- * The install table is located structurally (the table with `docker run` in its
- * second column) rather than by heading text, because the headings are translated.
+ * The install table is located structurally (the table holding `docker run`)
+ * rather than by heading text, because the headings are translated.
  *
  * The localized READMEs live in docs/i18n/ under BCP 47 names. A file LOCALIZED
  * lists that does not exist is a violation naming it, not a skip: a move or a
@@ -78,12 +78,12 @@ const LINK_TARGET = /\]\(\s*(?:<([^>]*)>|([^)\s]+))/g;
 const MISSING_BANNER = `no translation-lag banner (expected a blockquote above the first heading with a relative link that reaches ${CANONICAL}, ../../${CANONICAL} from docs/i18n/)`;
 
 /**
- * The tables with the Docker run command in their command column, in document order, the install table among them. A
- * line of text right under a table is a row of it, so another table can hold the command too: a translation is held to
- * all of them, so none stands in for its install table.
+ * The tables with the Docker run command in any cell, in document order, the install table among them. A line of text
+ * right under a table is a row of it, so another table can hold the command too: a translation is held to all of them,
+ * so none stands in for its install table.
  */
 export function findInstallTables(tables) {
-  return tables.filter((t) => t.rows.some((r) => r[1]?.includes("docker run")));
+  return tables.filter((t) => t.rows.some((r) => r.some((c) => c.includes("docker run"))));
 }
 
 /**

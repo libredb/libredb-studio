@@ -21,7 +21,7 @@
  *   a comment that holds a `|` or a `)` it does not open is read as text too, links included, since its `<!--` may
  *   stand in a link's title or target or in a table cell, where GitHub keeps the links after it live;
  * - a link split over two lines, or a code span or a comment that spans lines, is read per line, and a code span
- *   is read across the cells of a table row: this is a line reader, not a CommonMark parser;
+ *   is read across the cells of a table row and from a backtick in a link's title: this is a line reader, not a CommonMark parser;
  * - a target with a URI scheme (`https:`, `mailto:`), a protocol-relative `//` target and an anchor alone are not
  *   relative; a relative target loses its `#anchor` and `?query` for resolution (its anchor is checked apart, below)
  *   and is percent-decoded, and a malformed escape is refused by file and line.
@@ -484,6 +484,10 @@ describe("the link reader finds each link form and nothing else", () => {
       expect(readLinks("x.md", text)).toEqual([{ line: 1, target: "y.md" }]);
     },
   );
+
+  test("known gap: a lone backtick in a link's title opens a code span, which hides a link before the next backtick", () => {
+    expect(readLinks("x.md", "[m](m.md '`') and [y](y.md) or ` b")).toEqual([{ line: 1, target: "m.md" }]);
+  });
 
   test("a backtick in a target that opens no code span stays in the target", () => {
     expect(readLinks("x.md", "[y](a`b.md)")).toEqual([{ line: 1, target: "a`b.md" }]);

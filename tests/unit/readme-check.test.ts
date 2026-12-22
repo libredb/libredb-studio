@@ -301,9 +301,9 @@ describe("checkReadmes", () => {
   });
 
   test.each([
-    ["prose", `Try \`${COMMANDS[0]}\` first.`],
+    ["a line of text", `Try \`${COMMANDS[0]}\` first.`],
     ["a row with the command in its second cell", `Docker | \`${COMMANDS[0]}\``],
-  ])("rejects a drifted command when %s right under an earlier table names the Docker command", (_name, line) => {
+  ])("rejects a drifted command when %s right under an earlier table holds the Docker command", (_name, line) => {
     const localized = readme(ENGINES, [COMMANDS[0], "snap install libredb-studio"]).replace(
       "\n\nmore prose",
       `\n${line}\n\nmore prose`,
