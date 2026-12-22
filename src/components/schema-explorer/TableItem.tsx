@@ -359,13 +359,13 @@ export const TableItem = React.memo(function TableItem({
             </button>
 
             <div
-              title={table.rowCount === undefined ? undefined : formatRowCountTitle(table.rowCount)}
+              title={table.rowCount === undefined ? undefined : formatRowCountTitle(table.rowCount, labels)}
               // Stacked where hover swaps them, side by side where the button is always shown.
               className="shrink-0 relative w-8 h-6 flex items-center justify-center [@media(hover:none)]:w-auto [@media(hover:none)]:gap-1"
             >
               {table.rowCount !== undefined && (
                 <span
-                  title={formatRowCountTitle(table.rowCount)}
+                  title={formatRowCountTitle(table.rowCount, labels)}
                   className="absolute inset-0 flex items-center justify-center text-[0.625rem] font-mono text-muted-foreground/70 whitespace-nowrap opacity-100 group-hover:opacity-0 transition-opacity pointer-events-none [@media(hover:none)]:static"
                 >
                   {formatRowCount(table.rowCount)}

@@ -6,7 +6,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { ObjectTree } from "@/components/object-tree";
 import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions";
-import type { DatabaseObject } from "@/lib/db/types";
+import type { DatabaseObject, ProviderLabels } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import {
@@ -101,6 +101,24 @@ describe("a provider package's engine in the object tree", () => {
     // The query language's own generators and the profiler its record offers stay; test data, which the answer does not
     // offer, is not drawn.
     expect(menuItems()).toEqual(["Generate Query", "Generate Count Query", "Profile Acme item", "Generate Code"]);
+  });
+
+  test.each([
+    ["states Messages", { rowName: "Message", rowNamePlural: "Messages" }, "3 messages, as the engine reported them"],
+    ["is not loaded yet", undefined, "3 rows, as the engine reported them"],
+  ] as const)("an object row's count is titled in the engine's own noun: its label %s", async (_, noun, title) => {
+    installFetch();
+    const { client } = plantedClientCatalog([PLANTED_CAPABILITY_ENGINES.tree]);
+    render(
+      <ObjectTree
+        connection={connectionOf()}
+        capabilities={packageEngineCapabilities()}
+        labels={noun as ProviderLabels | undefined}
+      />,
+      { catalog: client },
+    );
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Acme items/ }));
+    expect((await screen.findByTestId("tree-row-count")).title).toStartWith(title);
   });
 
   test("a package engine's row menu offers what its own dialect row states", async () => {
