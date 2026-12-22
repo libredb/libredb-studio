@@ -1,7 +1,7 @@
-# The packages the Milvus seed installs, each pinned to the version the research seed's environment held
-# (numpy 2.5.3, ml_dtypes 0.6.0 and their dependencies), except two. pymilvus is 3.0.5, the first 3.0.x release that
-# no longer depends on orjson, whose advisories have no patched release; dnspython is there because pymilvus 3.0.5
-# requires it. docker/lock-requirements.sh writes requirements.txt from this file; change this file, never that one.
+# The packages the Milvus seed installs. Each is pinned to the version the research seed's environment held (numpy
+# 2.5.3, ml_dtypes 0.6.0 and the seed's other dependencies), except pymilvus, at 3.0.5, the first 3.0.x release that no
+# longer depends on orjson, whose advisories have no patched release, and dnspython, which pymilvus 3.0.5 requires.
+# docker/lock-requirements.sh writes requirements.txt from this file; change this file, never that one.
 cachetools==7.2.0
 certifi==2026.10.19
 charset-normalizer==3.5.2
