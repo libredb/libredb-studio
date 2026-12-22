@@ -161,6 +161,9 @@ describe("parseTables and findControlTable", () => {
     ["of a fence whose info string holds a backtick", "``` a`b | c", ["``` a`b", "c"]],
     ["of a list mark followed by a no-break space", "-\u00a0c", ["-\u00a0c"]],
     ["of two pipes", "||", [""]],
+    ["of a tag whose name only starts like a block-level one", "<optional> | c", ["<optional>", "c"]],
+    // GitHub ends the table here and shows the rows below as text, their links and commands live, so they are read.
+    ["of a lone pipe", " | ", [""]],
   ])("reads the line after a table's rows as a row, one %s", (_name, line, row) => {
     expect(parseTables(HEAD + line + AFTER)).toEqual([
       { line: 1, header: ["A", "B"], rows: [["a", "b"], row, ["c", "d"]] },
@@ -176,15 +179,18 @@ describe("parseTables and findControlTable", () => {
     ["a bullet item", "- c | d"],
     ["an empty bullet item", "+"],
     ["an ordered item", "12) c | d"],
-    ["a thematic break", "* * *"],
+    ["a thematic break of hyphens", "---"],
+    ["a thematic break of spaced underscores", "_ _ _"],
+    ["a thematic break of asterisks", "***"],
     ["a comment", "<!-- c | d -->"],
     ["a block-level tag", "</details>"],
+    ["an upper-case block-level tag", "<DIV>"],
     ["a <pre> tag", "<pre>"],
+    ["an upper-case <PRE> tag", "<PRE>"],
     ["a declaration", "<!DOC c | d>"],
     ["a processing instruction", "<?c | d ?>"],
     ["a CDATA section", "<![CDATA[ c ]]>"],
     ["a footnote definition", "[^c]: d | e"],
-    ["a lone pipe", "|"],
   ])("ends a table at %s", (_name, line) => {
     expect(parseTables(HEAD + line + AFTER)).toEqual([{ line: 1, header: ["A", "B"], rows: [["a", "b"]] }]);
   });
@@ -596,6 +602,44 @@ describe("checkPosture", () => {
     expect(violations).toContain(
       `${POSTURE}: control 0.2 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
     );
+  });
+
+  test("TABLE: a control row below a lone pipe is held to every rule of a row", () => {
+    const violations = run({ posture: page([...cleanRows(), "|", "| 3.51 | see [x](x.md) | Bogus |"]) });
+
+    expect(violations).toContain(
+      `${POSTURE}: control 3.51 has status 'Bogus', which is not one of ${[...STATUSES].join(", ")}`,
+    );
+    expect(violations).toContain(
+      `${POSTURE}: control 3.51 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+    );
+  });
+
+  test("ENGINE: a link on the line right after the last control row is refused by its line", () => {
+    const posture = page([...cleanRows(), "> see [x](../tests/unit/db/acme)"]);
+    const line = posture.split("\n").findIndex((text) => text.startsWith("> see ")) + 1;
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line ${line} links tests/unit/db/acme, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
+    ]);
+  });
+
+  test("ENGINE: a link in a row of another table is refused by its line, the row shaped like a control's or not", () => {
+    const posture = `${page(cleanRows())}\n| A | B |\n|---|---|\n| 9.9 | [x](../tests/unit/db/acme) |\n`;
+    const line = posture.split("\n").findIndex((text) => text.startsWith("| 9.9 ")) + 1;
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line ${line} links tests/unit/db/acme, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
+    ]);
+  });
+
+  test("ENGINE: a link in the last control row is refused as the row's link alone", () => {
+    const rows = cleanRows();
+    rows[rows.length - 1] = row(CONTROL_IDS[rows.length - 1], "Implemented", "[x](../tests/unit/db/acme)");
+
+    expect(run({ posture: page(rows) })).toEqual([
+      `${POSTURE}: control ${CONTROL_IDS[rows.length - 1]} holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+    ]);
   });
 
   test("ENGINE: a link in a control row is refused as the row's link alone, with a leading pipe or not", () => {

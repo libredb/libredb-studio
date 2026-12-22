@@ -459,6 +459,47 @@ describe("the link reader finds each link form and nothing else", () => {
     expect(readLinks("x.md", "a \\` [y](y.md) \\` b")).toEqual([{ line: 1, target: "y.md" }]);
   });
 
+  // Held to GitHub's rendering on 2026-12-22: a tag holds no backtick outside its quoted values.
+  test.each([
+    ["is live before a code span that holds a >", "When n <m, write `a > b`; then [y](y.md) and `c`.", ["y.md"]],
+    ["is live after a < and a lone backtick", "Pass <name `x -> y`; see [y](y.md) or `z`.", ["y.md"]],
+    ["stands in a code span before a >", "When n <m, write `[x](x.md)` for x > y.", []],
+    ["follows a quoted attribute that holds a > and a backtick", "a <b title='> `'> [y](y.md) ` c", ["y.md"]],
+    ["follows an upper-case tag that holds a backtick", 'a <B title="`"> [y](y.md) ` c', ["y.md"]],
+  ])(
+    "a < before a letter opens a tag only when one closes, so a link that %s is read as on GitHub",
+    (_n, text, live) => {
+      expect(readLinks("x.md", text)).toEqual(live.map((target) => ({ line: 1, target })));
+    },
+  );
+
+  // Held to GitHub's rendering on 2026-12-22.
+  test.each(["Use `` as in [y](y.md) or `x`.", "a ``` b [y](y.md) ` c", "a ` b [y](y.md) `` c"])(
+    "a run of backticks with no closing run of its length is text, so the link after it is read: %s",
+    (text) => {
+      expect(readLinks("x.md", text)).toEqual([{ line: 1, target: "y.md" }]);
+    },
+  );
+
+  test("a backtick in a target that opens no code span stays in the target", () => {
+    expect(readLinks("x.md", "[y](a`b.md)")).toEqual([{ line: 1, target: "a`b.md" }]);
+  });
+
+  // GitHub renders y.md as a live link in each, since the <!-- stands in another link's title or target, or in a cell.
+  test.each([
+    ["a link's title", 'See [m](m.md "<!--") and [y](y.md), closed by -->.', ["m.md", "y.md"]],
+    ["a link's title in parentheses", "See [m](m.md (<!--)) and [y](y.md), closed by -->.", ["m.md", "y.md"]],
+    ["a link's target", "See [m](m<!--.md) and [y](y.md), closed by -->.", ["m<!--.md", "y.md"]],
+    ["another cell of a row", "| a <!-- | [y](y.md) | --> |", ["y.md"]],
+  ])("a <!-- in %s hides no link before the next -->", (_name, text, targets) => {
+    expect(readLinks("x.md", text)).toEqual(targets.map((target) => ({ line: 1, target })));
+  });
+
+  test("known gap: a link in a comment that also holds a | or a ) it does not open is read, though GitHub hides it", () => {
+    expect(readLinks("x.md", "text <!-- a | [x](x.md) --> more")).toEqual([{ line: 1, target: "x.md" }]);
+    expect(readLinks("x.md", "text <!-- a) [x](x.md) --> more")).toEqual([{ line: 1, target: "x.md" }]);
+  });
+
   test("known gap: a comment that spans lines on prose lines is read per line, so the link inside it is read", () => {
     expect(readLinks("x.md", "text <!-- a\n[x](x.md)\nb --> [y](y.md)")).toEqual([
       { line: 2, target: "x.md" },
