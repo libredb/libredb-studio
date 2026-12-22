@@ -561,7 +561,7 @@ In server mode each change is sent to the server half a second after the last on
 
 In server mode the copy is recorded as the signed-in account's, and every page that reads it checks the account first.
 
-- The same account signing in again keeps the copy, sends what it had not sent yet, then pulls.
+- The same account signing in again keeps the copy, sends the changes [recorded as unsent](#when-the-server-cannot-be-reached), then pulls.
   A copy that has never held the account's server data pulls first and sends only what it adds.
 - A different account clears the copy first, open editor tabs and drafts included, and starts from its own server data.
 - Signing out sends the pending changes while the session is still valid, ends the session, and then clears the copy.
@@ -592,7 +592,7 @@ The notice says that changes made meanwhile stay in this browser.
 A copy that has never held the account's server data also needs the reload: the notice says that the saved work is ready.
 When the user's rows have moved, the next load replaces the copy with them.
 Otherwise a copy that has held the account's server data sends the changes made meanwhile as usual, and one that never held it only adds new entries.
-An entry or a setting the account already has then keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept; the notice says so.
+An entry or a setting the account already has then keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept; the notice of a failed read and the one that the saved work is ready say so.
 Signing out while an administrator's decision or the issuer is awaited clears the copy, with the changes made meanwhile.
 While the server has only not answered, they are kept for the account, and the sign-out says they were not saved.
 
@@ -600,8 +600,11 @@ While the server has only not answered, they are kept for the account, and the s
 
 The pages keep working on the browser copy.
 A change the server did not take shows "Changes could not be saved." above the editor and stays in the browser.
-The browser records it, so a reload or the same account's next sign-in there sends it too.
-After a 5xx, 401, 408 or 429 answer, or none, it is sent again after 1 second, doubling up to 30 seconds, while the page is open; any other refusal is not sent again until that collection changes.
+After a 5xx, 401, 408 or 429 answer, or none, it is sent again after 1 second, doubling up to 30 seconds, while the page is open.
+A page closed or reloaded before that succeeds can lose the change, since the next load takes the server's rows.
+Any other refusal is not sent again until that collection changes, and the browser records the collection as unsent, as it does for the changes a sign-out keeps.
+The next load of that account there sends a recorded collection whole before it reads the server's rows, so it replaces what another computer saved to that collection meanwhile.
+A page that opens within about half a second of a change in another tab can read the server's rows before that change is sent, and then replaces it.
 The server log names a refused connection write as `Connection write refused`, with the list index and the field.
 
 A page reads `GET /api/storage/config` once each time it opens, before it shows anything, and the editor takes that answer; a sign-out reads it again.
