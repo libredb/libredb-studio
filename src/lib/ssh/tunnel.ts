@@ -439,6 +439,9 @@ export async function createSSHTunnel(
         try {
           sshClient.forwardOut("127.0.0.1", 0, remoteHost, remotePort, (err, stream) => {
             if (err) {
+              // ssh2 calls back a second time, once the session closed, for an open whose send threw. That failure
+              // was reported when it threw.
+              if (socket.destroyed) return;
               failOpen(err);
               return;
             }

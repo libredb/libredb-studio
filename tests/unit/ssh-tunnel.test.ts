@@ -811,6 +811,45 @@ describe("SSH Tunnel", () => {
       }
     });
 
+    // ssh2 registers the callback before it sends the channel open, so a send that throws leaves it registered, and
+    // the session's close then calls it with an error of its own.
+    test("a channel open whose send throws reports its connection once, with the send's error", async () => {
+      const connId = "test-opensend-" + Date.now();
+      lastConnectionId = connId;
+      await createSSHTunnel(connId, BASTION, "db.internal", 5432);
+
+      let answer: ((err: Error) => void) | null = null;
+      mockSSHInstance.forwardOut = (
+        _bindAddr: string,
+        _bindPort: number,
+        _host: string,
+        _port: number,
+        cb: (err: Error | null, stream: unknown) => void,
+      ) => {
+        answer = (err) => cb(err, undefined);
+        throw new Error("cipher failure");
+      };
+
+      const warn = spyOn(logger, "warn").mockImplementation(() => {});
+      try {
+        const mockSocket = Object.assign(new MockDuplexStream(), {
+          destroyed: false,
+          destroy() {
+            this.destroyed = true;
+          },
+        });
+        mockServerInstance.connectionHandler!(mockSocket);
+        answer!(new Error("No response from server"));
+
+        expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+          expect.stringContaining("could not open a channel to db.internal:5432: cipher failure"),
+          expect.stringContaining("the SSH session can no longer open channels: cipher failure"),
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     // The same against ssh2's real channel, on Node, is tunnel-channel-send-bounds.test.ts.
     test("a channel send that throws destroys its loopback socket and ends the tunnel once", async () => {
       const connId = "test-sendthrow-" + Date.now();
