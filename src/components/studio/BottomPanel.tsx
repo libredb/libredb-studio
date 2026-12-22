@@ -9,6 +9,7 @@ import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { detectSensitiveColumnsFromConfig, type MaskingConfig } from "@/lib/data-masking";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
+import type { SchemaDiffSource } from "@/components/SchemaDiff";
 import { type CellChange, ResultsGridView, type ResultsGridViewProps } from "@/components/results-grid/ResultsGridView";
 import { QueryHistory } from "@/components/QueryHistory";
 import { SavedQueries } from "@/components/SavedQueries";
@@ -124,6 +125,9 @@ const DataCharts = React.lazy(
 );
 const SchemaDiff = React.lazy(
   lazyRetry(() => import("@/components/SchemaDiff").then((m) => ({ default: m.SchemaDiff }))),
+);
+const SchemaDiffPanel = React.lazy(
+  lazyRetry(() => import("@/components/SchemaDiff").then((m) => ({ default: m.SchemaDiffPanel }))),
 );
 // The canvas library itself is a further dynamic import inside the view, so this
 // chunk is the view's own code and the library arrives only once the tab is opened.
@@ -282,6 +286,11 @@ interface BottomPanelProps {
   agentArtifact?: AgentArtifactHydration | null;
   onDismissAgentArtifact?: () => void;
   onOpenMigrationInEditor?: (sql: string) => void;
+  /**
+   * Where the schema diff reads objects, finds connections to compare and has a migration written. Absent, it goes
+   * through Studio's own routes, which only standalone Studio serves; the embedded workspace passes its host's.
+   */
+  schemaDiffSource?: SchemaDiffSource;
 }
 
 export const BottomPanel = React.memo(function BottomPanel({
@@ -315,6 +324,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   agentArtifact = null,
   onDismissAgentArtifact,
   onOpenMigrationInEditor,
+  schemaDiffSource,
 }: BottomPanelProps) {
   const engineCatalog = useEngineCatalog();
   // The active engine's dialect row, as its catalog entry states it: whether the export menus offer the SQL formats.
@@ -707,7 +717,16 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingConfig={maskingConfig}
               />
             ) : mode === "schemadiff" ? (
-              <SchemaDiff schema={schema} connection={activeConnection} onOpenInEditor={onOpenMigrationInEditor} />
+              schemaDiffSource === undefined ? (
+                <SchemaDiff schema={schema} connection={activeConnection} onOpenInEditor={onOpenMigrationInEditor} />
+              ) : (
+                <SchemaDiffPanel
+                  schema={schema}
+                  connection={activeConnection}
+                  onOpenInEditor={onOpenMigrationInEditor}
+                  source={schemaDiffSource}
+                />
+              )
             ) : mode === "dashboard" ? (
               <ChartDashboard
                 result={result}

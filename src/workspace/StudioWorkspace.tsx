@@ -16,6 +16,7 @@ import { StudioModals } from "@/components/studio/StudioModals";
 import type { TestDataRequestWriter } from "@/lib/test-data/values";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";
 import type { DatabaseObject, ObjectRequestInput, SqlWritingInput } from "@/lib/db/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { activationRowActionForKind, findKind, kindHasSource, relationKindIds } from "@/lib/db/object-kinds";
 import { objectPathLabel } from "@/lib/db/object-path";
 import { useToast } from "@/hooks/use-toast";
@@ -30,7 +31,8 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
 import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
 import { EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
-import { servedEngine } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
+import type { SchemaDiffSource } from "@/components/SchemaDiff";
 import { generatorRefusalFor } from "@/lib/query-generators";
 import { requestWrittenOnServer } from "@/lib/db/query-generators";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
@@ -49,6 +51,7 @@ import {
 import {
   buildResultFileWith,
   SQL_WRITING_BODY_MAX_BYTES,
+  type ServerSqlWriter,
   sqlExportWrittenOnServer,
   withResultFile,
 } from "@/lib/export/sql-export-chunks";
@@ -187,6 +190,15 @@ const NOOP_MASKING_CONFIG: MaskingConfig = {
  */
 const REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE =
   "The request was answered while an object apply was in flight, so no tab was opened.";
+
+/**
+ * Which database Schema Diff's read of `target` reaches in this shell: the connection's id, because the host's
+ * `onSchemaFetch` is addressed by nothing else, and two host connections of one engine differ in nothing else the shell
+ * holds. Module-level because the panel calls it during render.
+ */
+function diffTargetKey(target: DatabaseConnection): string {
+  return target.id;
+}
 
 /** Why the import dialog ran nothing: no connection is open. Shown in the dialog, which stays open with its mapping. */
 export const IMPORT_WITHOUT_CONNECTION_SENTENCE =
@@ -584,6 +596,21 @@ function StudioWorkspaceView({
     };
   }, [tabMgr.currentTab, activeEngine]);
 
+  const { sqlWriter } = conn;
+  /**
+   * The writer of `connection`'s SQL through the host's `writeEngineSql` (the adapter's `sqlWriter`), or undefined where
+   * the host declares none. Its `inputBytes`, `SQL_WRITING_BODY_MAX_BYTES` of JSON, is the budget the result export's
+   * chunker splits its inputs to; Schema Diff hands its whole diff to `write`. Stable, so a host that rebuilds
+   * `onObjectsFetch` on each render does not have Schema Diff ask it for the same migration again.
+   */
+  const hostSqlWriter = useStableCallback((connection: DatabaseConnection): ServerSqlWriter | undefined =>
+    sqlWriter === undefined
+      ? undefined
+      : {
+          write: <I extends SqlWritingInput>(input: I) => sqlWriter(connection, input),
+          inputBytes: SQL_WRITING_BODY_MAX_BYTES,
+        },
+  );
   /**
    * The file `format` writes of the tab's rows, or null where there is none. A SQL form of an engine whose provider
    * package writes its typed cells or column types (`sqlExportWrittenOnServer`) is asked of the host's server through
@@ -591,7 +618,6 @@ function StudioWorkspaceView({
    * each, and answered as a promise; where the host declares no SQL writer, or its server refuses, the toast carries
    * the sentence and nothing is written. Every other file is written in the browser at once, as before.
    */
-  const { sqlWriter } = conn;
   const buildResultFile = useCallback(
     (
       format: ResultExportFormat,
@@ -601,13 +627,7 @@ function StudioWorkspaceView({
       if (source === null) return null;
       if (!sqlExportWrittenOnServer(format, source)) return buildResultExport(format, { ...source, csvDelimiter });
       const connection = conn.activeConnection;
-      const writer =
-        sqlWriter === undefined || connection === null
-          ? undefined
-          : {
-              write: <I extends SqlWritingInput>(input: I) => sqlWriter(connection, input),
-              inputBytes: SQL_WRITING_BODY_MAX_BYTES,
-            };
+      const writer = connection === null ? undefined : hostSqlWriter(connection);
       return buildResultFileWith(format, { ...source, csvDelimiter }, writer).catch((error: unknown) => {
         toast({
           title: "SQL export refused",
@@ -617,7 +637,7 @@ function StudioWorkspaceView({
         return null;
       });
     },
-    [buildExportSource, sqlWriter, conn.activeConnection, toast],
+    [buildExportSource, hostSqlWriter, conn.activeConnection, toast],
   );
 
   const exportResults = useCallback(
@@ -1035,6 +1055,27 @@ function StudioWorkspaceView({
     if (refuseWhileApplying()) return;
     addTab();
   }, [addTab, refuseWhileApplying]);
+
+  /**
+   * Schema Diff's source in this shell: the host's connections, a connection's objects through the host's
+   * `onSchemaFetch`, and a migration Studio's server writes through the host's `writeEngineSql`, because a host serves
+   * none of the routes standalone Studio's diff goes through. A connection whose engine the catalog does not serve is
+   * refused by name first, as the standalone read refuses it. The reader is stable, so a host that rebuilds
+   * `onSchemaFetch` on each render starts no new read.
+   */
+  const readSchemaForDiff = useStableCallback(async (target: DatabaseConnection, catalog: ClientCatalog) => {
+    servedEngine(catalog, target.type);
+    return { objects: [...(await onSchemaFetch(target.id))] };
+  });
+  const schemaDiffSource = useMemo<SchemaDiffSource>(
+    () => ({
+      connections: conn.connections,
+      read: readSchemaForDiff,
+      targetKey: diffTargetKey,
+      sqlWriter: hostSqlWriter,
+    }),
+    [conn.connections, readSchemaForDiff, hostSqlWriter],
+  );
 
   /** Schema Diff's "Open in Editor" (#3592). It opens and activates a tab, so it is refused on the same rule. */
   const openMigrationInEditor = useCallback(
@@ -1474,6 +1515,7 @@ function StudioWorkspaceView({
                         onExportResults={exportResults}
                         onCopyResults={copyResults}
                         onOpenMigrationInEditor={openMigrationInEditor}
+                        schemaDiffSource={schemaDiffSource}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>

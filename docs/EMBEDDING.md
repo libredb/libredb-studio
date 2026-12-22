@@ -52,6 +52,7 @@ export function Editor({ connections }: { connections: WorkspaceConnection[] }) 
 
 A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) lists them.
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
+`onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted.
 The optional props are `currentUser`, `onStatementVerdict`, `onTestConnection`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
 `features` turns four panels on and off: `codeGenerator`, `testDataGenerator`, `schemaDiagram` and `dataImport`, all on in `DEFAULT_WORKSPACE_FEATURES`.
 Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking`, are not read, so setting them has no effect.
