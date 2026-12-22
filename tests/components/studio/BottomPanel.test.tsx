@@ -1627,6 +1627,35 @@ describe("BottomPanel", () => {
       expect(shown("charts", "results", own)).toEqual(open);
     });
 
+    test("the export menu names a run's masked columns by the exemption of the run's own engine", async () => {
+      const pattern = { maskType: "full" as const, enabled: true, isBuiltin: false };
+      const props = hydratedProps({
+        maskingEnabled: true,
+        maskingConfig: {
+          enabled: true,
+          patterns: [
+            { ...pattern, id: "p-id", name: "Id", columnPatterns: ["id"] },
+            { ...pattern, id: "p-total", name: "Total", columnPatterns: ["total"] },
+          ],
+          roleSettings: {
+            admin: { canToggle: true, canReveal: true },
+            user: { canToggle: false, canReveal: false },
+          },
+        },
+        metadata: { capabilities: { maskingExemptColumns: { column: "^id$", reason: "the open connection's key" } } },
+        agentArtifact: {
+          ...RESULTS_ARTIFACT,
+          maskingExemptColumns: { column: "^total$", reason: "the run engine's total" },
+        },
+      });
+      const { getByText } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+
+      await userEvent.click(getByText("Export"));
+
+      const menu = within(document.body as HTMLElement);
+      expect(menu.getByTestId("export-masked").textContent).toContain("Masked columns (id)");
+    });
+
     test("without an artifact nothing about the panel changes", () => {
       const props = hydratedProps({ agentArtifact: null });
       const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
