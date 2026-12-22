@@ -233,6 +233,47 @@ describe("DataImportModal", () => {
       expect(body.getByText("Execute Import")).toBeDefined();
     });
 
+    test.each([
+      ["landed", true],
+      ["failed", false],
+    ])(
+      "a dialog its shell closed during a run opens again at the first step, and the late outcome of a run that %s is dropped",
+      async (_, ran) => {
+        let settle: () => void = () => {};
+        const onImport = (_sql: string, onFailure: (message: string) => void) =>
+          new Promise<boolean>((resolve) => {
+            settle = () => {
+              if (!ran) onFailure("late failure");
+              resolve(ran);
+            };
+          });
+        const onClose = mock(() => {});
+        const dialog = (isOpen: boolean) => (
+          <DataImportModal isOpen={isOpen} onClose={onClose} onImport={onImport} tables={[]} />
+        );
+        const { baseElement, rerender } = render(dialog(true));
+        const body = within(baseElement);
+        const toReview = () => {
+          act(() => simulateFileUpload(baseElement, "id\n1", "data.csv"));
+          fireEvent.click(body.getByText("Configure Import"));
+          fireEvent.click(body.getByText("New Table"));
+          fireEvent.click(body.getByText("Review SQL"));
+        };
+        toReview();
+        fireEvent.click(body.getByText("Execute Import"));
+
+        rerender(dialog(false));
+        rerender(dialog(true));
+        expect(body.queryByText("data.csv")).toBeNull();
+        toReview();
+        await act(async () => settle());
+
+        expect(onClose).not.toHaveBeenCalled();
+        expect(body.queryByText("late failure")).toBeNull();
+        expect(body.getByText("Execute Import")).toBeDefined();
+      },
+    );
+
     test("an import that landed closes the dialog", async () => {
       const onClose = mock(() => {});
       const body = toReview(

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useMemo } from "react";
+import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { Button } from "@/components/ui/button";
@@ -485,6 +485,14 @@ export function DataImportModal({
     setIsImporting(false);
     setImportError(null);
   }, []);
+
+  // A shell that closes the dialog on its own (`isOpen` falls) drops the file, the mapping and the run in flight as well:
+  // standalone Studio does when the connection changes under it, and the next opening is for another connection.
+  useEffect(() => {
+    if (isOpen) return;
+    openingRef.current += 1;
+    resetState();
+  }, [isOpen, resetState]);
 
   const handleClose = () => {
     openingRef.current += 1;

@@ -713,14 +713,6 @@ export default function Studio() {
 
   const [pendingDeleteConnectionId, setPendingDeleteConnectionId] = useState<string | null>(null);
   const deleteConnectionReturnFocus = useReturnFocus();
-  const [isCreateTableModalOpen, setIsCreateTableModalOpen] = useState(false);
-  // The container a Create Table was asked for in, `[]` when it was asked for nowhere in
-  // particular (the flat explorer's button), which leaves the statement unqualified (#1391).
-  const [createTableContainer, setCreateTableContainer] = useState<readonly string[]>([]);
-  const openCreateTable = useCallback((container: readonly string[]) => {
-    setCreateTableContainer(container);
-    setIsCreateTableModalOpen(true);
-  }, []);
   const [showDiagram, setShowDiagram] = useState(false);
   const handleShowDiagram = useCallback(() => setShowDiagram(true), []);
   const handleHideDiagram = useCallback(() => setShowDiagram(false), []);
@@ -744,8 +736,6 @@ export default function Studio() {
   );
   /** What the panel group may hold: below the breakpoint, only the body panel. */
   const isMobile = useIsMobile();
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const openImport = useCallback(() => setIsImportModalOpen(true), []);
   // The three modal targets are ADDRESSES, not labels (#789, Task 35). A label is not
   // unique - two containers hold one `customers` on the server this was measured on -
   // so a target spelled as a name opened whichever object the flat list held first.
@@ -754,14 +744,45 @@ export default function Studio() {
     path: readonly string[];
     connectionId: string | undefined;
   } | null>(null);
-  // A path belongs to its connection, so the profiler closes when another one becomes the open one: the command palette
-  // opens over the profiler, and a managed refresh can withdraw the open connection. While rendering and not in an
-  // effect: the profiler's own effect would run first and ask the new connection for the old one's object, with the old
-  // one's columns, which `conn.schema` still holds until the new reading answers.
+  /** What the code generator is open on, as the profiler's. */
+  const [codeGenOpenedOn, setCodeGenOpenedOn] = useState<{
+    path: readonly string[];
+    connectionId: string | undefined;
+  } | null>(null);
+  /** What the Test Data dialog is open on, as the profiler's. */
+  const [testDataOpenedOn, setTestDataOpenedOn] = useState<{
+    path: readonly string[];
+    connectionId: string | undefined;
+  } | null>(null);
+  /**
+   * What Create Table is open on: the container it was asked for in, `[]` when it was asked for nowhere in particular
+   * (the flat explorer's button), which leaves the statement unqualified (#1391), and the id of the connection open then.
+   */
+  const [createTableOpenedOn, setCreateTableOpenedOn] = useState<{
+    container: readonly string[];
+    connectionId: string | undefined;
+  } | null>(null);
+  /** What Import was opened on: the id of the connection open then, undefined where none was; null while it is closed. */
+  const [importOpenedOn, setImportOpenedOn] = useState<{ connectionId: string | undefined } | null>(null);
+  // What a dialog was opened for belongs to its connection, so each of these closes when another one becomes the open
+  // one: the command palette opens over a dialog, and a managed refresh can withdraw the open connection. Left open,
+  // Test Data and Import would run their statements on the new connection (#3805). While rendering and not in an effect:
+  // the profiler's own effect would run first and ask the new connection for the old one's object, with the old one's
+  // columns, which `conn.schema` still holds until the new reading answers, and Create Table would render before the new
+  // connection's capabilities are read, which it refuses with a throw.
   const openConnectionId = conn.activeConnection?.id;
   if (profilerOpenedOn !== null && profilerOpenedOn.connectionId !== openConnectionId) setProfilerOpenedOn(null);
-  const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
-  const [testDataPath, setTestDataPath] = useState<readonly string[] | null>(null);
+  if (codeGenOpenedOn !== null && codeGenOpenedOn.connectionId !== openConnectionId) setCodeGenOpenedOn(null);
+  if (testDataOpenedOn !== null && testDataOpenedOn.connectionId !== openConnectionId) setTestDataOpenedOn(null);
+  if (createTableOpenedOn !== null && createTableOpenedOn.connectionId !== openConnectionId) {
+    setCreateTableOpenedOn(null);
+  }
+  if (importOpenedOn !== null && importOpenedOn.connectionId !== openConnectionId) setImportOpenedOn(null);
+  const openCreateTable = useCallback(
+    (container: readonly string[]) => setCreateTableOpenedOn({ container, connectionId: openConnectionId }),
+    [openConnectionId],
+  );
+  const openImport = useCallback(() => setImportOpenedOn({ connectionId: openConnectionId }), [openConnectionId]);
 
   // === Agent rail (#329 T10a) ===
   // Server-side flag, discovered at runtime the way the storage mode is: the pages
@@ -969,15 +990,15 @@ export default function Studio() {
   // Each is a trivial `useCallback` so the extracted surface keeps one identity where it can
   // (X5); the dialogs themselves are closed by default and render nothing, so the stabilisation
   // is hygiene, not a keystroke budget item.
-  const closeCreateTable = useCallback(() => setIsCreateTableModalOpen(false), []);
+  const closeCreateTable = useCallback(() => setCreateTableOpenedOn(null), []);
   const closeSaveQuery = useCallback(() => setIsSaveQueryModalOpen(false), []);
-  const closeImport = useCallback(() => setIsImportModalOpen(false), []);
+  const closeImport = useCallback(() => setImportOpenedOn(null), []);
   const closeSafety = useCallback(() => queryExec.setSafetyCheckQuery(null), [queryExec.setSafetyCheckQuery]);
   // Bound to the connection the statement was confirmed for: the hook runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
   const closeProfiler = useCallback(() => setProfilerOpenedOn(null), []);
-  const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
-  const closeTestData = useCallback(() => setTestDataPath(null), []);
+  const closeCodeGen = useCallback(() => setCodeGenOpenedOn(null), []);
+  const closeTestData = useCallback(() => setTestDataOpenedOn(null), []);
   // A modal's statement runs in its object's database (#1530); an import runs in the active one.
   const catalogOfObject = useCallback(
     (path: readonly string[] | null) =>
@@ -987,12 +1008,16 @@ export default function Studio() {
   // Both dialogs stay open on a failure and show its message (#1396, #3316), so each is handed the failure channel.
   const runTestData = useCallback(
     (sql: string, onFailure?: (message: string) => void) =>
-      executeQuery(sql, undefined, false, { ...catalogField(catalogOfObject(testDataPath)), onFailure }),
-    [executeQuery, catalogOfObject, testDataPath],
+      executeQuery(sql, undefined, false, {
+        ...catalogField(catalogOfObject(testDataOpenedOn?.path ?? null)),
+        onFailure,
+      }),
+    [executeQuery, catalogOfObject, testDataOpenedOn],
   );
   const runCreateTable = useCallback(
-    (sql: string) => executeQuery(sql, undefined, false, catalogField(catalogOfObject(createTableContainer))),
-    [executeQuery, catalogOfObject, createTableContainer],
+    (sql: string) =>
+      executeQuery(sql, undefined, false, catalogField(catalogOfObject(createTableOpenedOn?.container ?? null))),
+    [executeQuery, catalogOfObject, createTableOpenedOn],
   );
   // The import dialog stays open on a failure and shows its message (#1396), so it is handed both.
   const runImport = useCallback(
@@ -1415,8 +1440,8 @@ export default function Studio() {
       onGenerateSelect: (object) => handleGenerateSelect(object.path),
       onGenerateCount: (object) => handleGenerateCount(object.path),
       onProfileObject: (object) => setProfilerOpenedOn({ path: object.path, connectionId: openConnectionId }),
-      onGenerateCode: (object) => setCodeGenPath(object.path),
-      onGenerateTestData: (object) => setTestDataPath(object.path),
+      onGenerateCode: (object) => setCodeGenOpenedOn({ path: object.path, connectionId: openConnectionId }),
+      onGenerateTestData: (object) => setTestDataOpenedOn({ path: object.path, connectionId: openConnectionId }),
       onOpenMaintenance: isAdmin ? (object) => openMaintenance("tables", object.path) : undefined,
       onCreateObject: openCreateTable,
       onViewSource: openSourceTab,
@@ -1768,8 +1793,8 @@ export default function Studio() {
                           databaseType={conn.activeConnection?.type}
                           metadata={metadata}
                           onProfileTable={(path) => setProfilerOpenedOn({ path, connectionId: openConnectionId })}
-                          onGenerateCode={(path) => setCodeGenPath(path)}
-                          onGenerateTestData={(path) => setTestDataPath(path)}
+                          onGenerateCode={(path) => setCodeGenOpenedOn({ path, connectionId: openConnectionId })}
+                          onGenerateTestData={(path) => setTestDataOpenedOn({ path, connectionId: openConnectionId })}
                         />
                       </React.Suspense>
                     </ChunkBoundary>
@@ -2008,7 +2033,7 @@ export default function Studio() {
         onSaveQuery={handleSaveQuery}
         defaultQuery={tabMgr.currentTab.query}
         showImport
-        importModalOpen={isImportModalOpen}
+        importModalOpen={importOpenedOn !== null}
         onCloseImport={closeImport}
         onImport={runImport}
         safetyCheckQuery={queryExec.safetyCheckQuery}
@@ -2017,10 +2042,10 @@ export default function Studio() {
         onProceedSafety={proceedSafety}
         profiler={{ path: profilerOpenedOn?.path ?? null, onClose: closeProfiler, masking: profilerMasking }}
         showCodeGenerator
-        codeGenPath={codeGenPath}
+        codeGenPath={codeGenOpenedOn?.path ?? null}
         onCloseCodeGen={closeCodeGen}
         showTestDataGenerator
-        testDataPath={testDataPath}
+        testDataPath={testDataOpenedOn?.path ?? null}
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
         writeTestDataRequest={writeTestDataRequest}
@@ -2037,8 +2062,8 @@ export default function Studio() {
         onCloseConnectionModal={closeConnectionModal}
         onConnectConnection={handleConnect}
         ownConnections={conn.ownConnections}
-        createTableModalOpen={isCreateTableModalOpen}
-        createTableContainer={createTableContainer}
+        createTableModalOpen={createTableOpenedOn !== null}
+        createTableContainer={createTableOpenedOn?.container}
         onCloseCreateTable={closeCreateTable}
         onTableCreated={runCreateTable}
         pendingDeleteConnectionId={pendingDeleteConnectionId}
