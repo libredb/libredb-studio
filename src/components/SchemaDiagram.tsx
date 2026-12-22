@@ -20,6 +20,7 @@ import { relationCountLabel, relationObjects, type DetailedObject } from "@/lib/
 import { objectPathLabel } from "@/lib/db/object-path";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { CircleAlert, Download, Info, LoaderCircle, Search, X } from "lucide-react";
+import { BoundedMessage } from "@/components/BoundedMessage";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
@@ -414,7 +415,9 @@ function SchemaDiagramInner({
         {overlayClose}
         <CircleAlert strokeWidth={1.5} className="w-8 h-8 text-warning mb-4" />
         <h3 className="text-foreground text-xs font-medium mb-1">The objects could not be read</h3>
-        <p className="max-w-md text-xs text-muted-foreground leading-relaxed break-words">{schemaError}</p>
+        <p className="w-full max-w-md text-xs text-muted-foreground leading-relaxed">
+          <BoundedMessage message={schemaError} />
+        </p>
         {onRetrySchema !== undefined && (
           <button
             type="button"

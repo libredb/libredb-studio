@@ -86,7 +86,7 @@ describe("DatabaseDocs", () => {
       <DatabaseDocs offersAiDescribe schema={emptySchema} schemaContext="[]" schemaError="permission denied" />,
     );
     expect(getByTestId("docs-schema-error").textContent).toContain("The schema could not be read");
-    expect(getByTitle("permission denied").className).toContain("line-clamp-3");
+    expect(getByTitle("permission denied").className).toContain("line-clamp-6");
     expect(queryByText("Table Reference")).toBeNull();
     expect(queryByText("0 tables")).toBeNull();
     expect(getByRole("button", { name: "Export MD" }).hasAttribute("disabled")).toBe(true);
