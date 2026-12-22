@@ -70,16 +70,34 @@ Import the package's stylesheet once, after Tailwind CSS, with the cascade layer
 [Theming](./ui/theming.md#embedding) explains what the stylesheet carries and why the layer order matters.
 
 The editor loads Monaco from `/monaco/vs` on your app's origin ([`monaco-loader.ts`](../src/lib/editor/monaco-loader.ts)), and the package serves nothing there.
-Serve the `min/vs` directory of the `monaco-editor` package installed with `@libredb/studio` at that path, or the editor stays on its loading spinner.
-A Next.js app can copy it into `public/` before each build with a `prebuild` script:
+Serve the `min/vs` directory of the `monaco-editor` package `@libredb/studio` depends on at that path, or the editor stays on its loading spinner.
+A Next.js app can copy it into `public/` before `next dev` and before each build with a script that resolves `monaco-editor` from `@libredb/studio`'s own location, so it also finds it where the package manager does not hoist it into the app's `node_modules`:
 
-```json
-"prebuild": "rm -rf public/monaco && mkdir -p public/monaco && cp -r node_modules/monaco-editor/min/vs public/monaco/vs"
+```js
+// scripts/copy-monaco.mjs
+import { cpSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+// monaco-editor as @libredb/studio resolves it; its CommonJS entry is min/vs/index.js.
+const studio = createRequire(import.meta.url).resolve("@libredb/studio");
+const vs = path.dirname(createRequire(studio).resolve("monaco-editor"));
+rmSync("public/monaco/vs", { recursive: true, force: true });
+cpSync(vs, "public/monaco/vs", { recursive: true });
 ```
 
+```json
+"predev": "node scripts/copy-monaco.mjs",
+"prebuild": "node scripts/copy-monaco.mjs"
+```
+
+To serve it at another path, set `NEXT_PUBLIC_MONACO_VS_PATH` to that path when you build the app, which writes it into the client code ([Asset loading](./editor/README.md#asset-loading)).
 Served from your own origin, it needs no `monacoVsPath` in the [security headers](#security-headers), since their policy already allows that origin.
 
 ## Answering the workspace on your server
+
+A Next.js app lists `@libredb/studio` in `serverExternalPackages`, as the `next.config.ts` under [Security headers](#security-headers) does.
+The provider packages it carries hold native addons a bundler cannot place in a chunk, and the providers entry imports them, so without it `next build` fails on a route that imports `@libredb/studio/providers`.
 
 `@libredb/studio/providers` opens connections on your server with the provider packages the package carries.
 `getOrCreateProvider(connection, options, context)` answers a cached provider for a `DatabaseConnection`, and its `listContainers`, `countObjects` and `listObjects` take the arguments of the `onObjectsFetch` methods of the same names, without the connection id.
@@ -87,8 +105,6 @@ Without a context the provider opens with file access denied; `{ allowExternalFi
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
-A Next.js app lists `@libredb/studio` in `serverExternalPackages`, as the `next.config.ts` under [Security headers](#security-headers) does.
-The provider packages it carries hold native addons a bundler cannot place in a chunk, and the providers entry imports them, so without it `next build` fails on a route that imports `@libredb/studio/providers`.
 The first open admits the carried packages; `admitBundledProviders()` admits them on an explicit call and answers which packages it admitted and which it refused.
 `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on the provider cache, and `createLLMProvider`, `getDefaultProvider` and `resetDefaultProvider` build the AI model clients.
 
