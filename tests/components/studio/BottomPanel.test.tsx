@@ -1692,6 +1692,12 @@ describe("BottomPanel", () => {
       expect(capturedResultsGridProps.pendingChanges).toBe(pendingChanges);
     });
 
+    test("the grid is told why the tab's rows cannot be edited", () => {
+      const props = hydratedProps({ agentArtifact: null, rowsEditRefusal: "Run the query again." });
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      expect(capturedResultsGridProps.rowsEditRefusal).toBe("Run the query again.");
+    });
+
     test("without an artifact nothing about the panel changes", () => {
       const props = hydratedProps({ agentArtifact: null });
       const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);

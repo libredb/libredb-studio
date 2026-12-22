@@ -62,7 +62,7 @@ import { onlyAppendsTo } from "@/lib/results/append-page";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
 import { exactJson } from "@/lib/results/json-texts";
-import { sameRow } from "@/lib/results/same-row";
+import { sameEditedRow } from "@/lib/results/same-row";
 
 export interface CellChange {
   rowIndex: number;
@@ -71,7 +71,8 @@ export interface CellChange {
   newValue: string;
   /**
    * The row the edit was made on, set on every change the grid hands out. A change that carries it is drawn only while
-   * its place holds that row; one without it is drawn at its place, whatever row is there.
+   * its place holds that row, by its key and the edited cell (`sameEditedRow`); one without it is drawn at its place,
+   * whatever row is there.
    */
   row?: Record<string, unknown>;
 }
@@ -299,6 +300,8 @@ export interface ResultsGridViewProps {
   maskingConfig?: MaskingConfig;
   // Inline editing props
   editingEnabled?: boolean;
+  /** Why no cell of these rows can be edited, shown on each as a refused column's reason is; absent where they can. */
+  rowsEditRefusal?: string;
   /** The provider's columns the editor must not write (`ProviderCapabilities.inlineEditRefusedColumns`). */
   inlineEditRefusedColumns?: ProviderCapabilities["inlineEditRefusedColumns"];
   /** The provider's columns the masking rules must leave alone (`ProviderCapabilities.maskingExemptColumns`). */
@@ -379,6 +382,7 @@ export function ResultsGridView({
   userRole,
   maskingConfig,
   editingEnabled,
+  rowsEditRefusal,
   inlineEditRefusedColumns,
   maskingExemptColumns,
   pendingChanges,
@@ -591,10 +595,10 @@ export function ResultsGridView({
       return pendingChanges?.find((c) => {
         if (c.rowIndex !== rowIndex || c.columnId !== columnId) return false;
         const row = result.rows[rowIndex];
-        return c.row === undefined || (row !== undefined && sameRow(c.row, row));
+        return c.row === undefined || (row !== undefined && sameEditedRow(c.row, row, columnId, result.fields));
       });
     },
-    [pendingChanges, result.rows],
+    [pendingChanges, result.rows, result.fields],
   );
 
   const getDisplayedCellValue = useCallback(
@@ -697,8 +701,10 @@ export function ResultsGridView({
   // The reason a column cannot be edited inline, keyed by field, for the columns whose declared
   // type the provider refuses (K24), and for the columns the result had to name itself:
   // an edit writes the field name into `UPDATE ... SET`, and `name (2)` or `(No column name)` is
-  // no column of the table. Such a cell opens no editor and shows the reason.
+  // no column of the table. Such a cell opens no editor and shows the reason. Rows that cannot be
+  // edited at all refuse in every column.
   const editRefusals = useMemo(() => {
+    if (rowsEditRefusal !== undefined) return new Map(result.fields.map((field) => [field, rowsEditRefusal]));
     const refusals = new Map<string, string>();
     for (const field of generatedFieldNames(result.fields)) refusals.set(field, GENERATED_FIELD_EDIT_REASON);
     if (inlineEditRefusedColumns === undefined) return refusals;
@@ -708,7 +714,7 @@ export function ResultsGridView({
       if (declared !== undefined && refused.test(declared)) refusals.set(field, inlineEditRefusedColumns.reason);
     }
     return refusals;
-  }, [inlineEditRefusedColumns, result.fields, result.columnTypes]);
+  }, [rowsEditRefusal, inlineEditRefusedColumns, result.fields, result.columnTypes]);
 
   // One comparator per numeric column, each with its own parse cache, built once per result
   // rather than on every render or edit keystroke.
@@ -1241,11 +1247,13 @@ export function ResultsGridView({
   };
 
   /**
-   * Hands the editor's text to the pending changes when it differs from the cell's value, then closes the editor.
+   * Hands the editor's text to the pending changes when it differs from the cell's value, or from an edit pending there,
+   * which the cell's own value typed back takes away, then closes the editor.
    * `sourceIndex` is the row's place in `result.rows`, for the reason the cell's own pending-change lookup uses it.
    */
   const commitEdit = (sourceIndex: number, columnId: string, originalValue: unknown) => {
-    if (editValue !== String(originalValue ?? "") && onCellChange && editingEnabled) {
+    const changed = editValue !== String(originalValue ?? "") || getCellChange(sourceIndex, columnId) !== undefined;
+    if (changed && onCellChange && editingEnabled) {
       onCellChange({
         rowIndex: sourceIndex,
         columnId,

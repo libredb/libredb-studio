@@ -2168,16 +2168,16 @@ describe("ResultsGrid", () => {
     });
 
     test("a pending edit is drawn on the row it was made on, and on no other row that takes its place", () => {
-      const result = (rows: Record<string, unknown>[]): QueryResult => ({
+      const result = (rows: Record<string, unknown>[], fields: string[]): QueryResult => ({
         rows,
-        fields: ["id", "name", "doc"],
+        fields,
         rowCount: rows.length,
         executionTime: 1,
       });
       const alice = { id: 1, name: "Alice", doc: { tags: ["a"] } };
       const change = { rowIndex: 0, columnId: "name", originalValue: "Alice", newValue: "Alicia", row: alice };
-      const props = (rows: Record<string, unknown>[]) => ({
-        result: result(rows),
+      const props = (rows: Record<string, unknown>[], fields = ["id", "name", "doc"]) => ({
+        result: result(rows, fields),
         editingEnabled: true,
         onCellChange: mock(() => {}),
         pendingChanges: [change],
@@ -2190,17 +2190,73 @@ describe("ResultsGrid", () => {
       rerender(React.createElement(ResultsGrid, props([{ ...alice, doc: { tags: ["a"] } }])));
       expect(drawn()).toContain("Alicia");
 
+      // Another column of that row that moved since does not make it another row.
+      rerender(React.createElement(ResultsGrid, props([{ ...alice, doc: { tags: ["b"] } }])));
+      expect(drawn()).toContain("Alicia");
+
+      rerender(React.createElement(ResultsGrid, props([{ ...alice, id: 77 }])));
+      expect(drawn()).not.toContain("Alicia");
+      expect(drawn()).toContain("Alice");
+      rerender(React.createElement(ResultsGrid, props([{ ...alice, name: "Alina" }])));
+      expect(drawn()).not.toContain("Alicia");
+      expect(drawn()).toContain("Alina");
+
+      // With no key column on screen, every column of the row has to be the same.
+      rerender(React.createElement(ResultsGrid, props([{ ...alice }], ["name", "doc"])));
+      expect(drawn()).toContain("Alicia");
       for (const other of [
-        { ...alice, id: 77 },
         { ...alice, doc: { tags: ["b"] } },
         { ...alice, doc: null },
         { id: 1, name: "Alice" },
         { id: 1, name: "Alice", note: { tags: ["a"] } },
       ]) {
-        rerender(React.createElement(ResultsGrid, props([other])));
+        rerender(React.createElement(ResultsGrid, props([other], ["name", "doc"])));
         expect(drawn()).not.toContain("Alicia");
         expect(drawn()).toContain("Alice");
       }
+    });
+
+    test("a cell typed back to its own value hands that out where an edit is pending, and nothing where none is", () => {
+      const row = { id: 1, name: "Alice" };
+      const type = (pendingChanges: CellChange[], text: string) => {
+        const onCellChange = mock((_change: CellChange) => {});
+        const result: QueryResult = { rows: [row], fields: ["id", "name"], rowCount: 1, executionTime: 1 };
+        const { container, unmount } = render(
+          React.createElement(ResultsGrid, { result, editingEnabled: true, onCellChange, pendingChanges }),
+        );
+        fireEvent.doubleClick(container.querySelectorAll("[data-desktop-grid] .cursor-text")[1]);
+        const input = findEditInput(container)!;
+        fireEvent.change(input, { target: { value: text } });
+        fireEvent.keyDown(input, { key: "Enter" });
+        unmount();
+        return onCellChange.mock.calls.map(([change]) => change);
+      };
+      const pending = { rowIndex: 0, columnId: "name", originalValue: "Alice", newValue: "oops", row };
+
+      expect(type([pending], "Alice")).toEqual([{ ...pending, newValue: "Alice" }]);
+      expect(type([], "Alice")).toEqual([]);
+    });
+
+    test("rows that cannot be edited open no editor in any cell, and say why on each", () => {
+      const reason = "These rows were read on another connection.";
+      const onCellChange = mock(() => {});
+      const result: QueryResult = {
+        rows: [{ id: 1, name: "Alice" }],
+        fields: ["id", "name"],
+        rowCount: 1,
+        executionTime: 1,
+      };
+      const props = { result, editingEnabled: true, onCellChange, pendingChanges: [] };
+      const { container, rerender } = render(React.createElement(ResultsGrid, { ...props, rowsEditRefusal: reason }));
+      const grid = container.querySelector("[data-desktop-grid]")!;
+
+      expect(grid.querySelectorAll(".cursor-text")).toHaveLength(0);
+      expect(grid.querySelectorAll(`[title="${reason}"]`)).toHaveLength(2);
+      fireEvent.doubleClick(grid.querySelector(`[title="${reason}"]`)!);
+      expect(findEditInput(container)).toBeUndefined();
+
+      rerender(React.createElement(ResultsGrid, props));
+      expect(grid.querySelectorAll(".cursor-text")).toHaveLength(2);
     });
 
     test("a filtered row's edit is addressed to its place in the result, not in the filter", () => {

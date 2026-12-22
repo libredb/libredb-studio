@@ -2082,6 +2082,12 @@ describe("Studio", () => {
     expect(blob.type).toBe("text/csv;charset=utf-8");
   });
 
+  test("the results grid is told why the tab's rows cannot be edited", () => {
+    editingOverride = { rowsEditRefusal: "Run the query again." };
+    render(<Studio />);
+    expect(capturedBottomPanelProps.rowsEditRefusal).toBe("Run the query again.");
+  });
+
   // The grid masks by the exemptions the metadata states now, so the file must too: the metadata can arrive after the
   // result did, and picking another connection takes it away until that one's is read (#3835).
   test("an export masks by the exemptions the metadata states now, as the grid does", async () => {

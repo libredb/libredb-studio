@@ -1959,6 +1959,7 @@ export default function Studio() {
                         userRole={user?.role}
                         maskingConfig={maskingConfig}
                         editingEnabled={editingEnabled}
+                        rowsEditRefusal={editing.rowsEditRefusal}
                         pendingChanges={editing.pendingChanges}
                         onCellChange={editing.handleCellChange}
                         onApplyChanges={editing.handleApplyChanges}

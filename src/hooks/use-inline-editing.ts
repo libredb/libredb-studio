@@ -16,8 +16,8 @@ import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { firstWord, unwrappedType } from "@/lib/db/sql-writing/shared";
 import { generatedFieldNames } from "@/components/results-grid/utils";
 import { declaredFieldNames, servedEngine } from "@/lib/catalog/client-catalog";
-import { reachSource, sameSource } from "@/lib/results/result-source";
-import { sameRow } from "@/lib/results/same-row";
+import { otherConnectionRefusal, reachSource, sameSource } from "@/lib/results/result-source";
+import { keyColumnOf, sameEditedRow } from "@/lib/results/same-row";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 
@@ -63,6 +63,9 @@ interface PendingEdit {
   readonly statement: string;
   readonly source: ResultSource | undefined;
 }
+
+/** What ends an edit whose rows no run can bring back. */
+const DISCARD_AND_RUN_AGAIN = "Discard the edits and run the query again.";
 
 /** The statement a tab's rows were read by: `resultQuery` stands beside every result, and no result means no rows. */
 const statementOf = (tab: QueryTab) => tab.resultQuery ?? tab.query;
@@ -580,6 +583,19 @@ export function useInlineEditing({
   // The active connection's engine as the page's catalog serves it, whose SQL text the edited result's statement is read
   // under.
   const engineCatalog = useEngineCatalog();
+  /** What rows read now are bound to, which an edit's rows have to be bound to as well. */
+  const openConnection = useMemo(
+    () =>
+      activeConnection === null
+        ? undefined
+        : connectionReadKey(activeConnection, declaredFieldNames(engineCatalog, activeConnection.type)),
+    [activeConnection, engineCatalog],
+  );
+  /** Why no row on screen can be edited, whatever is typed: they were read through another connection than the open one. */
+  const rowsEditRefusal =
+    openConnection === undefined || currentTab.result === null
+      ? undefined
+      : otherConnectionRefusal(currentTab.resultSource, openConnection);
 
   /** Whether two statements read the same one table, under the active connection's engine's SQL text. */
   const readSameTable = (a: string, b: string): boolean => {
@@ -605,7 +621,9 @@ export function useInlineEditing({
       other.change.columnId === change.columnId &&
       readSameTable(other.statement, edit.statement) &&
       sameSource(other.source, edit.source) &&
-      (other.change.row === undefined || row === undefined ? other.change.row === row : sameRow(other.change.row, row));
+      (other.change.row === undefined || row === undefined
+        ? other.change.row === row
+        : sameEditedRow(other.change.row, row, change.columnId, currentTab.result?.fields ?? []));
     const reverted = String(change.originalValue ?? "") === change.newValue;
     setPendingEdits((prev) => {
       const existing = prev.findIndex(sameEditedCell);
@@ -618,7 +636,7 @@ export function useInlineEditing({
   // shell hands in anew on every keystroke, so a `useCallback` over it re-rendered the panel
   // once per keystroke. It is only ever called from a click, never during a render.
   const handleApplyChanges = useStableCallback(async () => {
-    if (!activeConnection || pendingChanges.length === 0) return;
+    if (!activeConnection || openConnection === undefined || pendingChanges.length === 0) return;
 
     /**
      * Refuses the apply for `stale`, the edits whose rows are not the ones on screen. All edits are KEPT, the way every
@@ -626,6 +644,11 @@ export function useInlineEditing({
      * work away on purpose.
      */
     const refuseStale = (stale: readonly PendingEdit[]) => {
+      // Rows of another connection, or of no named database once one is active, are out of a new run's reach.
+      const readable = stale.every(
+        ({ source }) =>
+          source?.connection === openConnection && (source.catalog !== undefined || activeCatalog === undefined),
+      );
       const elsewhere = stale.find(({ source }) => source?.catalog !== undefined && source.catalog !== activeCatalog);
       const which =
         stale.length === pendingEdits.length
@@ -634,8 +657,11 @@ export function useInlineEditing({
       toast({
         title: "Cannot Apply Changes",
         description:
-          `${which} no longer on screen. Run the statement they were made on again` +
-          `${elsewhere === undefined ? "" : ` in ${elsewhere.source?.catalog}`}, or discard the edits.`,
+          `${which} no longer on screen as they were. ` +
+          (readable
+            ? "Run the statement they were made on again" +
+              `${elsewhere === undefined ? "" : ` in ${elsewhere.source?.catalog}`}, or discard the edits.`
+            : DISCARD_AND_RUN_AGAIN),
         variant: "destructive",
       });
     };
@@ -645,16 +671,16 @@ export function useInlineEditing({
     // apply, which keeps the changes (#882). Measured before any check: an edit typed into
     // the row whose key was 1 was written to the row whose key was 77, and reported as
     // applied. Comparing the edited CELL alone let the same write through wherever the
-    // other row held an equal value there, so the whole row is compared, and beside it the
-    // connection and the database it was read from. Its table is compared below, once this
-    // tab's is known.
+    // other row held an equal value there, so the row's key is compared with it, and beside
+    // them the connection and the database it was read from. Its table is compared below,
+    // once this tab's is known.
     const shown = currentTab.result;
     const moved = pendingEdits.filter(({ change, source }) => {
       const row = shown?.rows[change.rowIndex];
       return (
         row === undefined ||
         change.row === undefined ||
-        !sameRow(change.row, row) ||
+        !sameEditedRow(change.row, row, change.columnId, shown?.fields ?? []) ||
         !sameSource(source, currentTab.resultSource)
       );
     });
@@ -664,11 +690,12 @@ export function useInlineEditing({
     }
 
     // Everything below is sent to where these rows were read, not to what is open now.
-    const reach = reachSource(currentTab.resultSource, {
-      connection: connectionReadKey(activeConnection, declaredFieldNames(engineCatalog, activeConnection.type)),
-      catalog: activeCatalog,
-      transactionActive,
-    });
+    // The rows on screen are the edits' own, so running the query again would leave the edits behind.
+    const reach = reachSource(
+      currentTab.resultSource,
+      { connection: openConnection, catalog: activeCatalog, transactionActive },
+      DISCARD_AND_RUN_AGAIN,
+    );
     if (reach.refused !== undefined) {
       toast({ title: "Cannot Apply Changes", description: reach.refused, variant: "destructive" });
       return;
@@ -689,7 +716,7 @@ export function useInlineEditing({
     }
 
     // Detect primary key column
-    const pkColumn = currentTab.result.fields.find((f) => f.toLowerCase() === "id" || f.toLowerCase().endsWith("_id"));
+    const pkColumn = keyColumnOf(currentTab.result.fields);
 
     if (!pkColumn) {
       toast({
@@ -1019,6 +1046,7 @@ export function useInlineEditing({
   return {
     editingEnabled,
     setEditingEnabled,
+    rowsEditRefusal,
     pendingChanges,
     handleCellChange,
     handleApplyChanges,

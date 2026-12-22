@@ -105,7 +105,7 @@ describe("an edit is written where its rows were read", () => {
       const rows = sql.startsWith("UPDATE") ? [] : rowsOf(sql, catalog, offset ?? 0);
       return {
         json: {
-          fields: ["id", "status"],
+          fields: Object.keys(rows[0] ?? { id: 1, status: "" }),
           rows,
           rowCount: rows.length,
           executionTime: 1,
@@ -189,7 +189,12 @@ describe("an edit is written where its rows were read", () => {
 
     const from = sent.length;
     await apply();
-    expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
+    expectRefused(
+      from,
+      "The rows these edits were made on are no longer on screen as they were. " +
+        "Run the statement they were made on again, or discard the edits.",
+      result.current.edit.pendingChanges,
+    );
 
     act(() => result.current.setActiveTabId("one"));
     await apply();
@@ -208,7 +213,50 @@ describe("an edit is written where its rows were read", () => {
     const from = sent.length;
     await apply();
 
-    expectRefused(from, "1 of your 2 edits", result.current.edit.pendingChanges);
+    expectRefused(
+      from,
+      "1 of your 2 edits was made on rows that are no longer on screen as they were. ",
+      result.current.edit.pendingChanges,
+    );
+
+    // A third, on the row that takes the place of the second one's.
+    rowsOf = () => [{ id: 2, status: "active" }];
+    await run("SELECT * FROM orders");
+    edit("open");
+    const fromThird = sent.length;
+    await apply();
+    expectRefused(
+      fromThird,
+      "2 of your 3 edits were made on rows that are no longer on screen as they were. ",
+      result.current.edit.pendingChanges,
+    );
+  });
+
+  test("a value another writer changed in the edited cell since the read is not written over", async () => {
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rowsOf = () => [{ id: 1, status: "closed" }];
+    await run("SELECT * FROM users");
+
+    const from = sent.length;
+    await apply();
+
+    expectRefused(from, "no longer on screen as they were", result.current.edit.pendingChanges);
+  });
+
+  test("another column of the row that moves between two reads leaves the edit applicable", async () => {
+    let read = 0;
+    rowsOf = () => [{ id: 1, status: "active", last_seen: `10:00:0${read++}` }];
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    await run("SELECT * FROM users");
+    edit("closed");
+    expect(result.current.edit.pendingChanges).toHaveLength(1);
+    await apply();
+
+    expect(updates()).toEqual([[`UPDATE users SET "status" = $1 WHERE "id" = $2`, ["closed", 1]]]);
   });
 
   test("an edit of another row, or of another database's equal row, at the same place stands beside the first", async () => {
@@ -265,54 +313,6 @@ describe("an edit is written where its rows were read", () => {
     history.mockRestore();
   });
 
-  test("rows an agent run read in a database are written to that one, whichever is active", async () => {
-    const { result, edit, apply } = mount({ connection, activeCatalog: "app2" });
-    handedOver = { ...handedOver, catalog: "app1" };
-    await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER)));
-    edit("paid");
-    await apply();
-
-    expect(sent.map(({ catalog }) => catalog)).toEqual(["app1", "app1", "app1"]);
-  });
-
-  test("a changed statement that still reads the row from the same table keeps the edit, and edits it once", async () => {
-    const { result, run, edit, apply } = mount();
-    await run("SELECT * FROM users");
-    edit("blocked");
-    await run("SELECT * FROM users LIMIT 10");
-    edit("closed");
-    expect(result.current.edit.pendingChanges).toHaveLength(1);
-    await apply();
-
-    expect(updates()).toEqual([[`UPDATE users SET "status" = $1 WHERE "id" = $2`, ["closed", 1]]]);
-  });
-
-  test("a database made active after the read takes none of the edit's requests, and none of the next page's", async () => {
-    const { result, rerender, run, edit, apply } = mount({ connection, activeCatalog: "app1" });
-    rowsOf = (_sql, catalog, offset) => [{ id: offset + 1, status: `read in ${catalog}` }];
-    await run("SELECT * FROM users");
-    rerender({ connection, activeCatalog: "app2" });
-
-    await act(async () => result.current.run.handleLoadMore());
-    expect(result.current.currentTab.result!.rows.map((row) => row.status)).toEqual(["read in app1", "read in app1"]);
-
-    edit("blocked");
-    const from = sent.length;
-    await apply();
-
-    const asked = sent.slice(from);
-    expect(asked.map(({ sql }) => sql.split(" ")[0])).toEqual(["SELECT", "UPDATE", "SELECT"]);
-    expect(asked.map(({ catalog }) => catalog)).toEqual(["app1", "app1", "app1"]);
-
-    // The database is the read's and not the tab's: a new run goes to the active one.
-    await run("SELECT * FROM users");
-    expect(sent.at(-1)?.catalog).toBe("app2");
-  });
-
-  test("rows read before any database was active are not written to the one activated since", async () => {
-    const { rerender, run, edit, apply } = mount();
-    await run("SELECT * FROM users");
-    rerender({ connection, activeCatalog: "app2" });
   test.each([
     ["lands while a page of the tab's earlier statement loads", true],
     ["was still running when that page was asked for", false],
@@ -374,6 +374,54 @@ describe("an edit is written where its rows were read", () => {
     history.mockRestore();
   });
 
+  test("rows an agent run read in a database are written to that one, whichever is active", async () => {
+    const { result, edit, apply } = mount({ connection, activeCatalog: "app2" });
+    handedOver = { ...handedOver, catalog: "app1" };
+    await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER)));
+    edit("paid");
+    await apply();
+
+    expect(sent.map(({ catalog }) => catalog)).toEqual(["app1", "app1", "app1"]);
+  });
+
+  test("a changed statement that still reads the row from the same table keeps the edit, and edits it once", async () => {
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    await run("SELECT * FROM users LIMIT 10");
+    edit("closed");
+    expect(result.current.edit.pendingChanges).toHaveLength(1);
+    await apply();
+
+    expect(updates()).toEqual([[`UPDATE users SET "status" = $1 WHERE "id" = $2`, ["closed", 1]]]);
+  });
+
+  test("a database made active after the read takes none of the edit's requests, and none of the next page's", async () => {
+    const { result, rerender, run, edit, apply } = mount({ connection, activeCatalog: "app1" });
+    rowsOf = (_sql, catalog, offset) => [{ id: offset + 1, status: `read in ${catalog}` }];
+    await run("SELECT * FROM users");
+    rerender({ connection, activeCatalog: "app2" });
+
+    await act(async () => result.current.run.handleLoadMore());
+    expect(result.current.currentTab.result!.rows.map((row) => row.status)).toEqual(["read in app1", "read in app1"]);
+
+    edit("blocked");
+    const from = sent.length;
+    await apply();
+
+    const asked = sent.slice(from);
+    expect(asked.map(({ sql }) => sql.split(" ")[0])).toEqual(["SELECT", "UPDATE", "SELECT"]);
+    expect(asked.map(({ catalog }) => catalog)).toEqual(["app1", "app1", "app1"]);
+
+    // The database is the read's and not the tab's: a new run goes to the active one.
+    await run("SELECT * FROM users");
+    expect(sent.at(-1)?.catalog).toBe("app2");
+  });
+
+  test("rows read before any database was active are not written to the one activated since", async () => {
+    const { rerender, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    rerender({ connection, activeCatalog: "app2" });
     edit("blocked");
     const from = sent.length;
     await apply();
@@ -403,7 +451,62 @@ describe("an edit is written where its rows were read", () => {
     const from = sent.length;
     await apply();
 
-    expectRefused(from, "no longer on screen", result.current.edit.pendingChanges);
+    expectRefused(
+      from,
+      "The rows these edits were made on are no longer on screen as they were. " +
+        "Run the statement they were made on again in app1, or discard the edits.",
+      result.current.edit.pendingChanges,
+    );
+  });
+
+  test("an edit typed on the rows of the connection's earlier settings is not carried into the rows read since", async () => {
+    const { result, rerender, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    rerender({ connection: makeConnection({ host: "db.other.example" }) });
+    edit("blocked");
+    await run("SELECT * FROM users");
+
+    const from = sent.length;
+    await apply();
+
+    // Running the statement again cannot bring those rows back, so the advice is the one that ends it.
+    expectRefused(
+      from,
+      "The rows these edits were made on are no longer on screen as they were. " +
+        "Discard the edits and run the query again.",
+      result.current.edit.pendingChanges,
+    );
+  });
+
+  test("an edit of rows read before any database was active is not told to read them there again", async () => {
+    const { result, rerender, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rerender({ connection, activeCatalog: "app1" });
+    await run("SELECT * FROM users");
+
+    const from = sent.length;
+    await apply();
+
+    expectRefused(from, "Discard the edits and run the query again.", result.current.edit.pendingChanges);
+  });
+
+  test("after the connection's settings changed, the rows refuse the editor until they are read again", async () => {
+    const { result, rerender, run, edit, apply } = mount();
+    expect(result.current.edit.rowsEditRefusal).toBeUndefined();
+    await run("SELECT * FROM users");
+    expect(result.current.edit.rowsEditRefusal).toBeUndefined();
+
+    rerender({ connection: makeConnection({ ssl: { mode: "require" } }) });
+    expect(result.current.edit.rowsEditRefusal).toBe(
+      "These rows were read on another connection, or before this connection's settings changed. Run the query again.",
+    );
+
+    await run("SELECT * FROM users");
+    expect(result.current.edit.rowsEditRefusal).toBeUndefined();
+    edit("blocked");
+    await apply();
+    expect(updates()).toEqual([[`UPDATE users SET "status" = $1 WHERE "id" = $2`, ["blocked", 1]]]);
   });
 
   test("with no connection open the next page is refused in words and nothing is sent", async () => {
@@ -435,6 +538,24 @@ describe("an edit is written where its rows were read", () => {
   });
 
   test.each([
+    ["app1", undefined, "app1", "the connection's own database"],
+    [undefined, "app2", "the connection's own database", "app2"],
+  ])("a transaction in %s refuses rows read in %s, naming both", async (open, read, openName, readName) => {
+    const { result, rerender, run, edit, apply } = mount({ connection, activeCatalog: read });
+    await run("SELECT * FROM users");
+    edit("blocked");
+    rerender({ connection, activeCatalog: open, transactionActive: true });
+
+    const from = sent.length;
+    await apply();
+    expectRefused(
+      from,
+      `The open transaction is in ${openName}, and these rows were read in ${readName}. Commit or roll it back first.`,
+      result.current.edit.pendingChanges,
+    );
+  });
+
+  test.each([
     ["another connection", makeConnection({ id: "conn-2" })],
     ["the same connection edited to reach another server", makeConnection({ host: "db.other.example" })],
   ])("rows read before the switch to %s are neither written nor paged there", async (_name, next) => {
@@ -445,12 +566,18 @@ describe("an edit is written where its rows were read", () => {
 
     const from = sent.length;
     await apply();
-    expectRefused(from, "read on another connection", result.current.edit.pendingChanges);
+    expectRefused(
+      from,
+      "These rows were read on another connection, or before this connection's settings changed. " +
+        "Discard the edits and run the query again.",
+      result.current.edit.pendingChanges,
+    );
 
     await act(async () => result.current.run.handleLoadMore());
     expect(sent.slice(from)).toEqual([]);
     expect(mockToastError).toHaveBeenCalledWith("Cannot Load More", {
-      description: expect.stringContaining("read on another connection"),
+      description:
+        "These rows were read on another connection, or before this connection's settings changed. Run the query again.",
     });
   });
 });

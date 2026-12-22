@@ -284,6 +284,8 @@ interface BottomPanelProps {
   maskingConfig: MaskingConfig;
   // Editing
   editingEnabled: boolean;
+  /** Why none of the tab's rows can be edited (`useInlineEditing`); absent in the embedded shell, which edits none. */
+  rowsEditRefusal?: string;
   pendingChanges: CellChange[];
   onCellChange: (change: CellChange) => void;
   onApplyChanges: () => void;
@@ -363,6 +365,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   userRole,
   maskingConfig,
   editingEnabled,
+  rowsEditRefusal,
   pendingChanges,
   onCellChange,
   onApplyChanges,
@@ -876,6 +879,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                       userRole={userRole}
                       maskingConfig={maskingConfig}
                       editingEnabled={hydratedHere ? false : editingEnabled}
+                      rowsEditRefusal={rowsEditRefusal}
                       inlineEditRefusedColumns={metadata?.capabilities.inlineEditRefusedColumns}
                       maskingExemptColumns={gridExemption}
                       // The tab's edits are not edits of a run's rows, not even where the two rows are equal.

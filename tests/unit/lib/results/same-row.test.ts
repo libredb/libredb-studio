@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { keepJsonTexts } from "@/lib/results/json-texts";
-import { sameRow } from "@/lib/results/same-row";
+import { keyColumnOf, sameEditedRow, sameRow } from "@/lib/results/same-row";
 
 /** One document cell as a tab holds it: parsed, with the engine's text kept beside it. */
 const documentRow = (text: string) =>
@@ -37,5 +37,32 @@ describe("sameRow", () => {
     expect(sameRow(documentRow('{"n":0.10000000000000000001}'), documentRow('{"n":0.10000000000000000002}'))).toBe(
       false,
     );
+  });
+});
+
+describe("sameEditedRow", () => {
+  const fields = ["ID", "user_id", "status", "seen"];
+  const row = { ID: 1, user_id: 5, status: "open", seen: 1 };
+
+  test("reads the key as the first column called `id` or `*_id`, in any case", () => {
+    expect(keyColumnOf(fields)).toBe("ID");
+    expect(keyColumnOf(["status", "User_Id", "org_id"])).toBe("User_Id");
+    expect(keyColumnOf(["status", "paid"])).toBeUndefined();
+  });
+
+  test("holds while the key and the edited cell do, whatever another column became", () => {
+    expect(sameEditedRow(row, { ...row, seen: 2, user_id: 6 }, "status", fields)).toBe(true);
+    expect(sameEditedRow(row, { ...row, ID: 2 }, "status", fields)).toBe(false);
+    expect(sameEditedRow(row, { ...row, status: "paid" }, "status", fields)).toBe(false);
+  });
+
+  test("compares the whole row where no column is the key, or where the row holds no key value", () => {
+    const keyless = { status: "open", seen: 1 };
+    expect(sameEditedRow(keyless, { ...keyless }, "status", ["status", "seen"])).toBe(true);
+    expect(sameEditedRow(keyless, { ...keyless, seen: 2 }, "status", ["status", "seen"])).toBe(false);
+    for (const ID of [null, undefined]) {
+      expect(sameEditedRow({ ...row, ID }, { ...row, ID }, "status", fields)).toBe(true);
+      expect(sameEditedRow({ ...row, ID }, { ...row, ID, seen: 2 }, "status", fields)).toBe(false);
+    }
   });
 });

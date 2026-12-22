@@ -19,3 +19,20 @@ export function sameRow(a: Row, b: Row): boolean {
     columns.every((column) => Object.hasOwn(b, column) && sameCell(a[column], b[column]))
   );
 }
+
+/** The column whose value names a result's row in an UPDATE: the first called `id` or `*_id`. Undefined where none is. */
+export function keyColumnOf(fields: readonly string[]): string | undefined {
+  return fields.find((field) => field.toLowerCase() === "id" || field.toLowerCase().endsWith("_id"));
+}
+
+/**
+ * Whether an edit of `column` made on the row `made` is still an edit of `now`, the row at its place in a result of
+ * `fields`: the two hold the same key and the same value in the edited cell, which is what its UPDATE relies on. Another
+ * column may have moved between two reads, as a `last_seen` does. Where the row has no key value, only the whole row
+ * tells it from another.
+ */
+export function sameEditedRow(made: Row, now: Row, column: string, fields: readonly string[]): boolean {
+  const key = keyColumnOf(fields);
+  if (key === undefined || (now[key] ?? null) === null) return sameRow(made, now);
+  return sameCell(made[key], now[key]) && sameCell(made[column], now[column]);
+}
