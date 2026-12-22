@@ -775,9 +775,9 @@ describe("DatabaseDocs and the schema it hands a model (#3833)", () => {
     ]);
     expect(sent).toBe(
       [
-        "Table: orders\nColumns: id (int, PK, NOT NULL)",
-        "Table: drafts (0 rows)\nColumns: id (int, PK, NOT NULL)",
-        "Table: users (100 rows)\nColumns: id (int, PK, NOT NULL)",
+        "Table: orders\nColumns: id (int, PK)",
+        "Table: drafts (0 rows)\nColumns: id (int, PK)",
+        "Table: users (100 rows)\nColumns: id (int, PK)",
       ].join("\n\n"),
     );
   });
@@ -801,7 +801,20 @@ describe("DatabaseDocs and the schema it hands a model (#3833)", () => {
       object(`orders_customer_${i}`, { kind: "index", columns: [] }),
     );
     const sent = await sentFor([...indexes, object("orders")]);
-    expect(sent).toBe("Table: orders\nColumns: id (int, PK, NOT NULL)");
+    expect(sent).toBe("Table: orders\nColumns: id (int, PK)");
+  });
+
+  test("a column is never called NOT NULL, because a provider's nullable: false can be read from a sample", async () => {
+    // What a document engine answers for a field its sampled documents all hold: `nullable: false` and no constraint.
+    const sent = await sentFor([
+      object("users", {
+        columns: [
+          { name: "_id", type: "string", nullable: false, isPrimary: true },
+          { name: "email", type: "string", nullable: false, isPrimary: false },
+        ],
+      }),
+    ]);
+    expect(sent).toBe("Table: users\nColumns: _id (string, PK), email (string)");
   });
 
   test("a sampled column and a read range stay withheld from the relations it sends", async () => {

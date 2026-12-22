@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import {
   detailedObjects,
+  knownRowCountText,
   machineColumns,
   displayedColumnType,
   sampledMark,
@@ -338,6 +339,18 @@ describe("schemaContextOf over a sampled column", () => {
   test("leaves the schema it was handed unchanged for the human views", () => {
     schemaContextOf(sampledSchema);
     expect(sampledSchema[0].columns.map((column) => column.name)).toEqual(["category", SAMPLED_MARKER]);
+  });
+});
+
+describe("knownRowCountText", () => {
+  test("writes a known count, 0 included, and nothing for a missing one", () => {
+    expect(knownRowCountText({ rowCount: 100 })).toBe(" (100 rows)");
+    expect(knownRowCountText({ rowCount: 0 })).toBe(" (0 rows)");
+    expect(knownRowCountText({})).toBe("");
+  });
+
+  test("a null count, as the JSON context can carry one, is not known", () => {
+    expect(knownRowCountText(JSON.parse('{"rowCount":null}'))).toBe("");
   });
 });
 

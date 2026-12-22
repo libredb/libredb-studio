@@ -315,3 +315,18 @@ describe("renderProse and a statement already shown beside it", () => {
     expect(getAllByTestId("prose-code-copy")).toHaveLength(1);
   });
 });
+
+describe("renderProse and CRLF line ends", () => {
+  test("a heading and a bullet that end in CRLF are drawn as a heading and a bullet", () => {
+    const { container } = render(
+      <div>{renderProse("## Purpose\r\nStores users.\r\n### Key columns\r\n- id: the key\r\n* email\r\n")}</div>,
+    );
+
+    expect([...container.querySelectorAll("h4")].map((heading) => heading.textContent)).toEqual([
+      "Purpose",
+      "Key columns",
+    ]);
+    expect([...container.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["id: the key", "email"]);
+    expect(container.querySelectorAll("p")).toHaveLength(1);
+  });
+});
