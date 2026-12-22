@@ -53,6 +53,12 @@ interface NodeRun {
 /**
  * The command's `main` run under Node in a bounded child, over the providers directory its case names: the lines it
  * prints are collected from `console.log` and `console.error`, which are restored after the run.
+ *
+ * The two children's budgets are measured 2026-12-22 on linux-x64 (node 24.24.0, bun 1.5.0), from just before the case
+ * runs to just after it answers. Alone on one core (`taskset -c 0`), three runs of this file: a command case took at
+ * most 370 ms and the rule's case at most 810 ms. Four copies of this file at once under coverage on that one core,
+ * three times: at most 2.3 s and 4.2 s. The budgets, 15 s and 30 s, are about seven times that, since these cases are
+ * not measured on Windows, where a loaded runner has been far slower.
  */
 const nodeCommand = boundedChild({
   label: "providers-lock-node",
@@ -71,7 +77,7 @@ const nodeCommand = boundedChild({
     }
   },
   heapLimitMiB: 512,
-  caseBudgetMs: 50_000,
+  caseBudgetMs: 15_000,
 });
 
 /**
@@ -97,7 +103,7 @@ const ruleChild = boundedChild({
     return { count: loads.length, last: loads.at(-1)?.line ?? null };
   },
   heapLimitMiB: 512,
-  caseBudgetMs: 20_000,
+  caseBudgetMs: 30_000,
 });
 
 beforeAll(async () => {
@@ -909,9 +915,9 @@ describe("the lock command", () => {
   });
 
   test("the lock's rule judges a module of 200,000 runtime loads within its time", async () => {
-    // Each line is found once, so the work grows with the module's length; the case's 20 s budget is about fifty times
-    // what the rule needs over this 1.8 MB module, and a line count that walks the text from its start for every load
-    // needs minutes.
+    // Each line is found once, so the work grows with the module's length; the case's 30 s budget is over 35 times
+    // what the rule took alone over this 1.8 MB module (see nodeCommand), and a line count that walks the text from its
+    // start for every load needs minutes.
     expect(await ruleChild.run<{ count: number; last: number | null }>("200000")).toEqual({
       count: 200_000,
       last: 200_000,
