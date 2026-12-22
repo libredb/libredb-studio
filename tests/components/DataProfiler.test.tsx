@@ -871,6 +871,33 @@ describe("DataProfiler", () => {
     expect(within(container).queryByText("4,242")).not.toBeNull();
   });
 
+  test("a new callback, schema entry, path array or masking configuration for the same object does not read the profile again", async () => {
+    const { calls, onProfile } = deferredProfiles();
+    const onDescribeSchema = mock(async () => "summary");
+    const props = createDefaultProps({ onProfile, onDescribeSchema });
+    const { container, rerender } = render(<DataProfiler {...props} />);
+    calls[0]!.answer.resolve(profileOf(calls[0]!.path));
+    await settle();
+
+    const later = deferredProfiles();
+    rerender(
+      <DataProfiler
+        {...props}
+        onProfile={later.onProfile}
+        onDescribeSchema={mock(async () => "another summary")}
+        tablePath={[...props.tablePath]}
+        tableSchema={{ ...props.tableSchema! }}
+        maskingConfig={structuredClone(DEFAULT_MASKING_CONFIG)}
+      />,
+    );
+    await settle();
+
+    expect(onProfile).toHaveBeenCalledTimes(1);
+    expect(later.onProfile).not.toHaveBeenCalled();
+    expect(onDescribeSchema).toHaveBeenCalledTimes(1);
+    expect(within(container).queryByText("4,242")).not.toBeNull();
+  });
+
   test("a late answer of the built-in profile route for an object the reader left is not drawn either", async () => {
     const late = Promise.withResolvers<void>();
     mockGlobalFetch({

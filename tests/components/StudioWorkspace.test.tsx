@@ -1638,6 +1638,23 @@ describe("StudioWorkspace", () => {
       expect(tabWrites()[1]([{ ...baseTab, type: ownTab }]).map((tab) => tab.type)).toEqual(["sql"]);
     });
 
+    test("a fresh host object of the open connection reads no schema again, and another connection does", () => {
+      mockFetchSchema.mockClear();
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
+      const { rerender } = renderWorkspace();
+      expect(mockFetchSchema).toHaveBeenCalledTimes(1);
+
+      connAdapterOverride = { activeConnection: { ...ownTabConnection }, metadata: ownTabMetadata };
+      rerenderWorkspace(rerender);
+      expect(mockFetchSchema).toHaveBeenCalledTimes(1);
+
+      const other = { ...ownTabConnection, id: "c2" };
+      connAdapterOverride = { activeConnection: other, metadata: ownTabMetadata };
+      rerenderWorkspace(rerender);
+      expect(mockFetchSchema).toHaveBeenCalledTimes(2);
+      expect(mockFetchSchema).toHaveBeenLastCalledWith(other);
+    });
+
     test("the host's connection types its tabs by its engine's entry", () => {
       // The tab type is the engine's catalog entry's, read before any capabilities and whatever the host declares:
       // the planted engine's connection with no capabilities, and one declaring SQL, both open its entry's tabs.

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { Columns3, GripVertical, ArrowRight, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { QueryResult } from "@/lib/types";
@@ -108,7 +108,7 @@ export function PivotTable({
   const [colField, setColField] = useState<string | null>(null);
   const [valueField, setValueField] = useState<string | null>(null);
   const [aggFunction, setAggFunction] = useState<AggFunction>("count");
-  const fields = result?.fields || [];
+  const fields = useMemo(() => result?.fields || [], [result?.fields]);
   const rows = useMemo(() => result?.rows || [], [result?.rows]);
 
   // The grid's own masking decision for THIS result, exemptions included, so the pivot
@@ -138,8 +138,11 @@ export function PivotTable({
   // not numeric, and its raw numbers must not be summed into a cell anyone can read.
   const effectiveValueField = valueField !== null && !sensitiveColumns.has(valueField) ? valueField : null;
 
-  // Auto-detect fields on first render
-  useEffect(() => {
+  // Auto-detect fields for the first result and whenever the number of fields changes. Decided while rendering from the
+  // count it was last done for, so a row field the reader cleared is not picked again.
+  const [detectedCount, setDetectedCount] = useState<number | null>(null);
+  if (detectedCount !== fields.length) {
+    setDetectedCount(fields.length);
     if (fields.length >= 2 && !rowField) {
       const strCol = fields.find((f) => {
         const sample = rows[0]?.[f];
@@ -153,8 +156,7 @@ export function PivotTable({
       });
       if (numCol) setValueField(numCol);
     }
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [fields.length]);
+  }
 
   // Compute pivot data
   const pivotData = useMemo(() => {

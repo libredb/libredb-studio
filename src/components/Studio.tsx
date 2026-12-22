@@ -94,7 +94,6 @@ import {
   saveMaskingConfig,
   shouldMask,
   canToggleMasking,
-  detectSensitiveColumnsFromConfig,
   applyMaskingToRows,
 } from "@/lib/data-masking";
 import { useRouter } from "next/navigation";
@@ -630,26 +629,27 @@ export default function Studio() {
   // is not enough here. The tab-type update below reads the active engine's catalog entry and is
   // keyed on the connection's id and that entry's tab type, so it is its own effect, as in
   // `StudioWorkspace.tsx`.
+  const { activeConnection } = conn;
+  const startOnConnection = useStableCallback((connection: DatabaseConnection) => {
+    txn.resetTransactionState();
+    editing.setEditingEnabled(false);
+    editing.handleDiscardChanges();
+    conn.fetchSchema(connection);
+  });
   useEffect(() => {
-    if (conn.activeConnection) {
-      txn.resetTransactionState();
-      editing.setEditingEnabled(false);
-      editing.handleDiscardChanges();
-      conn.fetchSchema(conn.activeConnection);
-    }
     // With no connection open there is nothing to clear: the hook hands out only the open connection's objects (#3762).
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [conn.activeConnection]);
+    if (activeConnection) startOnConnection(activeConnection);
+  }, [activeConnection, startOnConnection]);
 
   // The tab type the active engine's catalog entry states, so a tab is typed before provider-meta answers.
   const tabType = tabTypeOf(activeEngine);
+  const activeConnectionId = activeConnection?.id;
   useEffect(() => {
-    if (!conn.activeConnection) return;
-    tabMgr.setTabs((prev) =>
+    if (activeConnectionId === undefined) return;
+    setTabs((prev) =>
       prev.some((t) => t.type !== tabType) ? prev.map((t) => (t.type === tabType ? t : { ...t, type: tabType })) : prev,
     );
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [conn.activeConnection?.id, tabType]);
+  }, [activeConnectionId, tabType, setTabs]);
 
   // === Modal state ===
   const [isConnectionModalOpen, setIsConnectionModalOpen] = useState(false);
@@ -725,7 +725,7 @@ export default function Studio() {
   const handleShowDiagram = useCallback(() => setShowDiagram(true), []);
   const handleHideDiagram = useCallback(() => setShowDiagram(false), []);
   // The diagram draws a failed catalog read with Try again, which reads the active connection again.
-  const { activeConnection, fetchSchema } = conn;
+  const { fetchSchema } = conn;
   const handleRetrySchema = useCallback(() => {
     if (activeConnection) void fetchSchema(activeConnection);
   }, [activeConnection, fetchSchema]);

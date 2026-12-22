@@ -1663,6 +1663,36 @@ describe("TestDataGenerator on an engine whose package writes the request", () =
     expect(asked.map(([, , scope]) => scope.rows)).toEqual([10, 25, 25]);
   });
 
+  test("an equal path in a new array asks nothing again, and another object's path does", async () => {
+    const marker = randomUUID();
+    const { asked, writer } = recordingWriter(marker);
+    const view = (tablePath: readonly string[]) => (
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={tablePath}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />
+    );
+    const { findByText, queryByText, rerender } = render(view(["shop", "users"]));
+    await findByText(`request ${marker} for 10 rows, ask 1`);
+
+    rerender(view(["shop", "users"]));
+    expect(queryByText(`request ${marker} for 10 rows, ask 1`)).not.toBeNull();
+    expect(asked).toHaveLength(1);
+
+    rerender(view(["archive", "users"]));
+    await findByText(`request ${marker} for 10 rows, ask 2`);
+    expect(asked.map(([path]) => path)).toEqual([
+      ["shop", "users"],
+      ["archive", "users"],
+    ]);
+  });
+
   test("offers neither Copy nor Execute while the request is asked for", () => {
     const { queryByText, queryByTestId } = render(
       <TestDataGenerator

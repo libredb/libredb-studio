@@ -717,6 +717,42 @@ describe("QuerySafetyDialog", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  test("a new callback or schema text while the dialog is open asks no second analysis", async () => {
+    const analysis = {
+      riskLevel: "medium" as const,
+      summary: "First analysis.",
+      warnings: [],
+      affectedRows: "1",
+      cascadeEffects: "none",
+      recommendation: "Review before running.",
+    };
+    const first = mock(async () => analysis);
+    const second = mock(async () => ({ ...analysis, summary: "Second analysis." }));
+    const view = (onAnalyzeSafety: typeof first, schemaContext: string, query: string) => (
+      <QuerySafetyDialog
+        isOpen
+        query={query}
+        schemaContext={schemaContext}
+        onClose={onClose}
+        onProceed={onProceed}
+        onAnalyzeSafety={onAnalyzeSafety}
+      />
+    );
+    const { findByText, queryByText, rerender } = render(view(first, "[]", "DELETE FROM users"));
+    await findByText("First analysis.");
+
+    rerender(view(second, '[{"name":"users"}]', "DELETE FROM users"));
+    expect(queryByText("First analysis.")).not.toBeNull();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+
+    // The control: a new statement is analysed, through the callback handed last.
+    rerender(view(second, '[{"name":"users"}]', "DELETE FROM orders"));
+    await findByText("Second analysis.");
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
   test("shows error when onAnalyzeSafety adapter rejects", async () => {
     const onAnalyzeSafety = mock(async (_params: { query: string; schemaContext: string }) => {
       throw new Error("Adapter unavailable");

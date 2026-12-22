@@ -17,6 +17,7 @@ import {
 } from "@/lib/data-masking";
 import { buildConnectionPayload, catalogField } from "@/hooks/use-connection-payload";
 import { useReadGeneration } from "@/hooks/use-read-generation";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { dataProfileText, type ColumnProfile, type ProfileData } from "@/lib/export/data-profile";
 import { downloadText } from "@/lib/export/download";
 import { MAX_SCHEMA_CONTEXT_CHARS } from "@/lib/llm/types";
@@ -241,9 +242,10 @@ export function DataProfiler({
 
   // Declared above the effect that calls it: react-compiler
   // (react-hooks/immutability) rejects reading a `const` binding from a position
-  // earlier than its declaration. Pure code motion - no hook order changes.
-  const fetchProfile = async () => {
-    if (!connection || !tableSchema) return;
+  // earlier than its declaration. Stable, so the effect lists it and only the keys below start a run:
+  // a new `onProfile`, column list or masking configuration reaches the next run and starts none.
+  const fetchProfile = useStableCallback(async () => {
+    if (!connection || !tableSchema || tablePath.length === 0) return;
     const isCurrent = runs.begin();
     setIsLoading(true);
     setError(null);
@@ -284,16 +286,16 @@ export function DataProfiler({
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
-  };
+  });
 
   // Keyed on whether the object has a schema entry as well: one that arrives while the profiler is open is read then,
   // and one that leaves clears the drawn profile, so the card never shows the sentence below beside a profile. Keyed on
   // the connection's id too, since two connections can hold one path. The cleanup supersedes the run it ends, whose
   // own writes no longer land, so it clears both loading flags for it.
+  const hasSchemaEntry = tableSchema !== null;
+  const connectionId = connection?.id;
   useEffect(() => {
-    if (isOpen && tablePath.length > 0 && connection) {
-      void fetchProfile();
-    }
+    if (isOpen) void fetchProfile();
     return () => {
       runs.supersede();
       setIsLoading(false);
@@ -303,8 +305,7 @@ export function DataProfiler({
       setAiError(null);
       setError(null);
     };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, tableKey, tableSchema === null, connection?.id]);
+  }, [isOpen, tableKey, hasSchemaEntry, connectionId, fetchProfile, runs]);
 
   /*
     Escape closes the modal.
