@@ -1689,6 +1689,33 @@ describe("ResultsGrid", () => {
       expect(filteredCount?.textContent).toContain("1 filtered");
     });
 
+    test("typing in a column filter keeps its input, its focus and the column header mounted (#3700)", () => {
+      // Each keystroke used to build new column definitions, and flexRender mounts a new header
+      // function as a new component type, so the filter's input was replaced on every key: in a
+      // browser the caret jumped to the end and an IME composition left its text behind.
+      const { container, getByTestId } = render(React.createElement(ResultsGrid, { result: mockResult }));
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.click(container.querySelectorAll('button[title="Filter column"]')[1]);
+
+      const input = container.querySelector<HTMLInputElement>('input[placeholder="Filter name..."]')!;
+      const sortButton = container.querySelector('button[aria-label="name"]');
+      expect(document.activeElement).toBe(input);
+      // From no filter to one, within one, and back to none: each of these used to replace the input.
+      for (const [value, count] of [
+        ["A", "2 filtered"],
+        ["Al", "1 filtered"],
+        ["", "3 filtered"],
+        ["B", "1 filtered"],
+      ]) {
+        fireEvent.change(input, { target: { value } });
+        expect(container.querySelector('input[placeholder="Filter name..."]')).toBe(input);
+        expect(document.activeElement).toBe(input);
+        expect(input.value).toBe(value);
+        expect(container.querySelector('button[aria-label="name"]')).toBe(sortButton);
+        expect(container.querySelector('[data-testid="filtered-count"]')?.textContent).toContain(count);
+      }
+    });
+
     test("clearing filter value in input removes filter", () => {
       const { container, getByTestId } = render(React.createElement(ResultsGrid, { result: mockResult }));
       fireEvent.click(getByTestId("view-table"));
@@ -1700,9 +1727,7 @@ describe("ResultsGrid", () => {
       fireEvent.change(filterInput, { target: { value: "Alice" } });
       expect(container.querySelector('[data-testid="filtered-count"]')?.textContent).toContain("1 filtered");
 
-      // Re-query input after state change (TanStack Table recreates columns)
-      const filterInput2 = container.querySelector('input[placeholder="Filter name..."]')!;
-      fireEvent.change(filterInput2, { target: { value: "" } });
+      fireEvent.change(filterInput, { target: { value: "" } });
       expect(container.querySelector('[data-testid="filtered-count"]')?.textContent).toContain("3 filtered");
     });
 
@@ -1780,9 +1805,8 @@ describe("ResultsGrid", () => {
       const filterInput = container.querySelector('input[placeholder="Filter name..."]')!;
       fireEvent.change(filterInput, { target: { value: "Alice" } });
 
-      // Close dropdown (re-query input after state change)
-      const filterInput2 = container.querySelector('input[placeholder="Filter name..."]')!;
-      fireEvent.keyDown(filterInput2, { key: "Escape" });
+      // Close dropdown
+      fireEvent.keyDown(filterInput, { key: "Escape" });
 
       // Clear all filters button should be visible (activeFilterCount > 0)
       const clearAllBtn = container.querySelector('[data-testid="clear-filters"]');
