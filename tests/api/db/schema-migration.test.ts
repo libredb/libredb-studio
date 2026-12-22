@@ -1,6 +1,6 @@
 /**
  * Security, connection resolution, permission, validation, and HMAC confirmation tests for
- * `POST /api/db/schema-migration` (Phase A).
+ * `POST /api/db/schema-migration`.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -34,14 +34,14 @@ import * as querySink from "@/lib/query-events/sink";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { forgetStorageLocation } from "@/lib/data-dir";
+import { NO_TRANSACTION_OPENED } from "@/lib/db/errors";
 import { clearProviderCache } from "@/lib/db/factory";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import {
   claimTransaction,
-  finishOwnerCall,
   releaseTransaction,
-  startOwnerCall,
   transactionKey,
+  transactionOwner,
 } from "@/lib/api/transaction-ownership";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { logger } from "@/lib/logger";
@@ -51,10 +51,11 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { resetCache as resetSeedCache } from "@/lib/seed";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { sessionPrincipal } from "@/lib/session-principal";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { closeStorageProvider } from "@/lib/storage/factory";
 import type { DatabaseConnection } from "@/lib/types";
-import { servingCommittedPackageOver, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { admittedManifest, craftedCatalog, declaredLanguageSha256 } from "../../helpers/package-catalog";
@@ -125,7 +126,7 @@ const transactions = mock<(req: TransactionRequest, ctx: CallContext) => Promise
   }
   if (req.action === "begin") {
     txSessionState = "in-transaction";
-    return { sessionState: "in-transaction", stateReported: true };
+    return { sessionState: "in-transaction" };
   }
   txSessionState = "not-in-transaction";
   return { sessionState: "not-in-transaction" };
@@ -145,6 +146,12 @@ const PG_IMPL: ProviderImpl<object> = {
     execute: (_handle, req, ctx) => executes(req, ctx),
     transaction: (_handle, req, ctx) => transactions(req, ctx),
     endScope: async () => endScopes(),
+  },
+  // A connection to the whole server reads its databases before it opens the one a request names.
+  objects: {
+    tree: async () => ({
+      containers: ["analytics", "billing"].map((name) => ({ name, path: [name], level: 0 })),
+    }),
   },
 };
 
@@ -225,7 +232,7 @@ beforeEach(async () => {
     if (req.action === "state") return { sessionState: txSessionState };
     if (req.action === "begin") {
       txSessionState = "in-transaction";
-      return { sessionState: "in-transaction", stateReported: true };
+      return { sessionState: "in-transaction" };
     }
     txSessionState = "not-in-transaction";
     return { sessionState: "not-in-transaction" };
@@ -249,7 +256,15 @@ beforeEach(async () => {
   resetSeedCache();
 });
 
-describe("POST /api/db/schema-migration: Phase A security & validation gates", () => {
+/** Waits, for a bounded time, until no record holds `key`: the cleanup after a stopped call runs in the background. */
+async function untilFree(key: string): Promise<void> {
+  for (let turn = 0; turn < 200 && transactionOwner(key) !== null; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  expect(transactionOwner(key)).toBeNull();
+}
+
+describe("POST /api/db/schema-migration: refusals before anything is opened", () => {
   test("refuses unauthenticated requests with 401 AUTH_REQUIRED and opens no provider", async () => {
     currentSession = null;
     const res = await POST(post({ connection: inlineConnection(), sql: SAFE_DDL }) as never);
@@ -768,6 +783,29 @@ describe("POST /api/db/schema-migration: mandatory HMAC confirmation and anti-ta
     });
   });
 
+  test("a token asked for one database of a server does not apply the migration to another", async () => {
+    const server = inlineConnection({ id: "whole-server", database: "" });
+    const offer = await POST(
+      post({ connection: server, catalog: "analytics", sql: WRAPPED_DDL, confirmation: ASK_AS_RESULT }) as never,
+    );
+    const { token } = (await parseResponseJSON<{ confirmation: { token: string } }>(offer)).confirmation;
+    for (const body of [
+      { connection: server, catalog: "billing", sql: WRAPPED_DDL },
+      { connection: server, sql: WRAPPED_DDL },
+    ]) {
+      const other = await POST(post({ ...body, confirmation: { token } }) as never);
+      expect(other.status).toBe(400);
+      expect(await parseResponseJSON<{ code: string }>(other)).toMatchObject({
+        code: ApiErrorCode.CONFIRMATION_INVALID,
+      });
+    }
+    expect(opens).not.toHaveBeenCalled();
+    const own = await POST(
+      post({ connection: server, catalog: "analytics", sql: WRAPPED_DDL, confirmation: { token } }) as never,
+    );
+    expect((await parseResponseJSON<MigrationResponse>(own)).status).toBe("applied");
+  });
+
   test("enforces production typed connection name and refuses mismatch without burning token", async () => {
     const prodConn = inlineConnection({ environment: "production", name: "Prod Main" });
     const offerRes = await POST(
@@ -830,21 +868,38 @@ interface MigrationResponse {
   error?: string;
 }
 
-describe("POST /api/db/schema-migration: Phase B open-transaction guards", () => {
-  test("refuses migration (409) before any statement runs when a tracked user transaction is already open", async () => {
+describe("POST /api/db/schema-migration: a migration beside an open transaction", () => {
+  test("refuses a migration beside an open transaction, the caller's own or another's, before any statement runs", async () => {
     const conn = inlineConnection({ id: "open-tx-conn" });
-    const key = transactionKey("open-tx-conn", undefined, undefined);
-    claimTransaction(key, "bob");
-    txSessionState = "in-transaction";
-    try {
-      const offerRes = await POST(post({ connection: conn, sql: SAFE_DDL, confirmation: ASK_AS_RESULT }) as never);
-      const { token } = (await parseResponseJSON<{ confirmation: { token: string } }>(offerRes)).confirmation;
-      const res = await POST(post({ connection: conn, sql: SAFE_DDL, confirmation: { token } }) as never);
-      expect(res.status).toBe(409);
-      expect(callLog.filter((c) => c === "tx:begin" || c.startsWith("exec:"))).toEqual([]);
-    } finally {
-      releaseTransaction(key);
+    const key = transactionKey("open-tx-conn");
+    for (const holder of [sessionPrincipal(SESSION_ADMIN as never), "bob"]) {
+      claimTransaction(key, holder);
+      txSessionState = "in-transaction";
+      try {
+        const { applyRes } = await confirmAndApply({ connection: conn, sql: SAFE_DDL });
+        expect(applyRes.status).toBe(409);
+        expect(await parseResponseJSON<Record<string, unknown>>(applyRes)).toEqual({
+          error:
+            "This connection has an open transaction. Apply the migration once it has been committed or rolled back.",
+          code: ApiErrorCode.TRANSACTION_OPEN,
+        });
+        expect(callLog.filter((c) => c === "tx:begin" || c.startsWith("exec:"))).toEqual([]);
+        expect(transactionOwner(key)?.principal).toBe(holder);
+      } finally {
+        releaseTransaction(key);
+      }
     }
+  });
+
+  test("a record whose transaction the database has already ended does not hold a migration up", async () => {
+    const key = transactionKey("ended-tx-conn");
+    claimTransaction(key, "bob");
+    const { applyRes } = await confirmAndApply({
+      connection: inlineConnection({ id: "ended-tx-conn" }),
+      sql: WRAPPED_DDL,
+    });
+    expect((await parseResponseJSON<MigrationResponse>(applyRes)).status).toBe("applied");
+    expect(transactionOwner(key)).toBeNull();
   });
 
   test("refuses migration (409) when session reports an untracked in-transaction state or unknown state", async () => {
@@ -859,7 +914,7 @@ describe("POST /api/db/schema-migration: Phase B open-transaction guards", () =>
   });
 });
 
-describe("POST /api/db/schema-migration: Phase B transactional DDL execution", () => {
+describe("POST /api/db/schema-migration: a migration in one transaction", () => {
   test("runs BEGIN -> sequential units -> COMMIT and reports all applied statements", async () => {
     const conn = inlineConnection();
     const { applyRes } = await confirmAndApply({ connection: conn, sql: WRAPPED_FOUR_STEP });
@@ -957,7 +1012,7 @@ describe("POST /api/db/schema-migration: Phase B transactional DDL execution", (
         if (req.action === "state") return { sessionState: txSessionState };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         if (req.action === "rollback") {
           throw providerError("query", { message: "rollback rejected while in transaction" });
@@ -1003,7 +1058,7 @@ describe("POST /api/db/schema-migration: Phase B transactional DDL execution", (
         if (req.action === "state") return { sessionState: txSessionState };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         if (req.action === "rollback") {
           txSessionState = "unknown";
@@ -1047,6 +1102,49 @@ describe("POST /api/db/schema-migration: Phase B transactional DDL execution", (
     }
   });
 
+  test("a server that accepts BEGIN and opens no transaction runs nothing, and is not sent a ROLLBACK", async () => {
+    transactions.mockImplementation(async (req) => {
+      callLog.push(`tx:${req.action}`);
+      return { sessionState: "not-in-transaction" };
+    });
+    const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_DDL });
+    expect(await parseResponseJSON<MigrationResponse>(applyRes)).toMatchObject({
+      status: "failed",
+      notExecutedStatements: [0],
+      rollback: { attempted: false, outcome: "not-needed" },
+      schemaRefreshRecommended: false,
+      message: "The migration could not start a transaction, so no statement was run.",
+      error: NO_TRANSACTION_OPENED,
+    });
+    expect(callLog).toEqual(["tx:state", "tx:begin"]);
+  });
+
+  test("a transaction the database ended itself is not reported as rolled back, and holds nothing up", async () => {
+    // SQL Server rolls a transaction back on many errors by itself, and its package then refuses the ROLLBACK.
+    const conn = inlineConnection({ id: "ended-by-server" });
+    executes.mockImplementationOnce(async () => {
+      txSessionState = "not-in-transaction";
+      throw providerError("query", { message: "Conversion failed" });
+    });
+    transactions.mockImplementation(async (req) => {
+      callLog.push(`tx:${req.action}`);
+      if (req.action === "rollback") throw providerError("query", { message: "No active transaction" });
+      if (req.action !== "state") txSessionState = req.action === "begin" ? "in-transaction" : "not-in-transaction";
+      return { sessionState: txSessionState };
+    });
+    const { applyRes } = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+    expect(await parseResponseJSON<MigrationResponse>(applyRes)).toMatchObject({
+      status: "failed",
+      failedStatement: { index: 0, error: "Conversion failed" },
+      rolledBackStatements: [],
+      rollback: { attempted: true, outcome: "unknown", error: "No active transaction" },
+      schemaRefreshRecommended: true,
+      message:
+        "Migration failed at statement 1, and the database had ended its transaction before Studio could roll it back. Check the refreshed schema before retrying.",
+    });
+    expect(transactionOwner(transactionKey("ended-by-server"))).toBeNull();
+  });
+
   test("prevents DDL execution when BEGIN itself fails", async () => {
     transactions.mockImplementation(async (req) => {
       callLog.push(`tx:${req.action}`);
@@ -1071,7 +1169,7 @@ describe("POST /api/db/schema-migration: Phase B transactional DDL execution", (
         if (req.action === "state") return { sessionState: txSessionState };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         if (req.action === "commit") {
           return { sessionState: "unknown" };
@@ -1144,6 +1242,9 @@ describe("POST /api/db/schema-migration: Phase B transactional DDL execution", (
       expect(body.notExecutedStatements).toEqual([2, 3]);
       expect(body.rollback.outcome).not.toBe("confirmed");
       expect(body.schemaRefreshRecommended).toBe(true);
+      await untilFree(transactionKey(conn.id as string));
+      expect(callLog.at(-1)).toBe("tx:rollback");
+      expect(txSessionState).toBe("not-in-transaction");
     } finally {
       warn.mockRestore();
     }
@@ -1161,7 +1262,7 @@ describe("POST /api/db/schema-migration: Phase B transactional DDL execution", (
   });
 });
 
-describe("POST /api/db/schema-migration: Phase B sequential fallback & partial application", () => {
+describe("POST /api/db/schema-migration: a migration statement by statement", () => {
   test("MySQL falls back to sequential execution, unwraps BEGIN/COMMIT, and reports partial application on statement N", async () => {
     const mysqlCatalog = await servingCommittedPackageOver("provider-mysql", PG_IMPL as ProviderImpl<unknown>);
     forgetServerCatalog();
@@ -1276,8 +1377,9 @@ describe("POST /api/db/schema-migration: Phase B sequential fallback & partial a
         appliedStatements: [0],
         unansweredStatements: [{ index: 1 }],
         notExecutedStatements: [2],
-        rollback: { attempted: false, outcome: "unknown" },
+        rollback: { attempted: false, outcome: "not-needed" },
         schemaRefreshRecommended: true,
+        message: "The database did not say whether statement 2 was applied. Earlier statements (1) remain applied.",
       });
     } finally {
       errLog.mockRestore();
@@ -1288,7 +1390,7 @@ describe("POST /api/db/schema-migration: Phase B sequential fallback & partial a
   });
 });
 
-describe("POST /api/db/schema-migration: Phase C schema_migration audit & governance query events", () => {
+describe("POST /api/db/schema-migration: audit events and query events", () => {
   function auditLinesFrom(logSpy: ReturnType<typeof spyOn>): Record<string, unknown>[] {
     return logSpy.mock.calls.flatMap((args: unknown[]) => {
       try {
@@ -1456,7 +1558,38 @@ describe("POST /api/db/schema-migration: Phase C schema_migration audit & govern
     }
   });
 
-  test("outcome audit sink failure preserves completed DB execution status and reports auditWarning", async () => {
+  test("both events name the container the migration was written for, as the request names it", async () => {
+    const targets = async (body: Record<string, unknown>) => {
+      getServerAuditBuffer().clear();
+      const { applyRes } = await confirmAndApply({ sql: SAFE_DDL, ...body });
+      expect((await parseResponseJSON<MigrationResponse>(applyRes)).status).toBe("applied");
+      return getServerAuditBuffer()
+        .getAll()
+        .filter((event) => event.type === "schema_migration")
+        .map((event) => event.target);
+    };
+    const own = inlineConnection();
+    expect(await targets({ connection: own, container: "analytics" })).toEqual([
+      "schema-migration:analytics",
+      "schema-migration:analytics",
+    ]);
+    // None named: the whole connection, which the event's connection name already says.
+    expect(await targets({ connection: own })).toEqual(["schema-migration", "schema-migration"]);
+    expect(await targets({ connection: own, container: "" })).toEqual(["schema-migration", "schema-migration"]);
+    const server = inlineConnection({ id: "named-by-catalog", database: "" });
+    expect(await targets({ connection: server, catalog: "billing" })).toEqual([
+      "schema-migration:billing",
+      "schema-migration:billing",
+    ]);
+
+    const refused = await POST(post({ connection: own, sql: SAFE_DDL, container: 7 }) as never);
+    expect(refused.status).toBe(400);
+    expect(await parseResponseJSON<{ error: string }>(refused)).toMatchObject({
+      error: '"container" must be a string naming the container the migration was written for',
+    });
+  });
+
+  test("a broken audit sink after the run changes nothing of the answer and is logged", async () => {
     const conn = inlineConnection();
     const offerRes = await POST(post({ connection: conn, sql: SAFE_DDL, confirmation: ASK_AS_RESULT }) as never);
     const { token } = (await parseResponseJSON<{ confirmation: { token: string } }>(offerRes)).confirmation;
@@ -1472,10 +1605,12 @@ describe("POST /api/db/schema-migration: Phase C schema_migration audit & govern
     try {
       const res = await POST(post({ connection: conn, sql: SAFE_DDL, confirmation: { token } }) as never);
       expect(res.status).toBe(200);
-      const body = await parseResponseJSON<MigrationResponse & { auditWarning?: string }>(res);
+      const body = await parseResponseJSON<MigrationResponse>(res);
       expect(body.status).toBe("applied");
       expect(body.appliedStatements).toEqual([0]);
-      expect(body.auditWarning).toBeTruthy();
+      expect(errLog.mock.calls.map(([message]) => message)).toEqual([
+        "Failed to record schema migration outcome audit event",
+      ]);
     } finally {
       logSpy.mockRestore();
       errLog.mockRestore();
@@ -1567,7 +1702,7 @@ describe("POST /api/db/schema-migration: Phase C schema_migration audit & govern
   });
 });
 
-describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
+describe("POST /api/db/schema-migration: outcomes the database left unclear", () => {
   test("surfaces open and transaction-state probe errors before emitting migration audit events", async () => {
     const errLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
@@ -1651,7 +1786,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
       expect(unverified.applyRes.status).toBe(200);
       const b2 = await parseResponseJSON<{ status: string; message: string }>(unverified.applyRes);
       expect(b2.status).toBe("failed");
-      expect(b2.message).toContain("verified transaction");
+      expect(b2.message).toBe("The migration could not start a transaction, so no statement was run.");
       expect(rbCalled).toBe(true);
     } finally {
       warn.mockRestore();
@@ -1668,7 +1803,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
       if (req.action === "begin") {
         commitThrew = false;
         txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+        return { sessionState: "in-transaction" };
       }
       if (req.action === "commit") {
         commitThrew = true;
@@ -1686,7 +1821,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
       if (req.action === "state") return { sessionState: "not-in-transaction" };
       if (req.action === "begin") {
         txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+        return { sessionState: "in-transaction" };
       }
       if (req.action === "commit") return { sessionState: "unknown" };
       return { sessionState: "not-in-transaction" };
@@ -1699,7 +1834,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
       if (req.action === "state") return { sessionState: "not-in-transaction" };
       if (req.action === "begin") {
         txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+        return { sessionState: "in-transaction" };
       }
       if (req.action === "commit") {
         txSessionState = "not-in-transaction";
@@ -1717,7 +1852,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
       if (req.action === "state") return { sessionState: "not-in-transaction" };
       if (req.action === "begin") {
         txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+        return { sessionState: "in-transaction" };
       }
       if (req.action === "commit") return { sessionState: "in-transaction" };
       txSessionState = "not-in-transaction";
@@ -1743,7 +1878,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
       if (req.action === "state") return { sessionState: "not-in-transaction" };
       if (req.action === "begin") {
         txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+        return { sessionState: "in-transaction" };
       }
       if (req.action === "rollback") return { sessionState: "in-transaction" };
       return { sessionState: "not-in-transaction" };
@@ -1770,7 +1905,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
       if (req.action === "begin") {
         rbThrew = false;
         txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+        return { sessionState: "in-transaction" };
       }
       if (req.action === "rollback") {
         rbThrew = true;
@@ -1798,7 +1933,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
       if (req.action === "state") return { sessionState: "not-in-transaction" };
       if (req.action === "begin") {
         txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+        return { sessionState: "in-transaction" };
       }
       if (req.action === "rollback") return { sessionState: "unknown" };
       return { sessionState: "not-in-transaction" };
@@ -1902,7 +2037,7 @@ describe("POST /api/db/schema-migration edge & uncertainty resilience", () => {
   });
 });
 
-describe("POST /api/db/schema-migration: Phase 1 (C5) session concurrency, cleanup & audit resilience", () => {
+describe("POST /api/db/schema-migration: one migration at a time, and what an abandoned one leaves", () => {
   async function withCore<T>(override: (real: HostCore) => HostCore, body: () => Promise<T>): Promise<T> {
     const real = hostCore();
     forgetHostCore();
@@ -1921,23 +2056,24 @@ describe("POST /api/db/schema-migration: Phase 1 (C5) session concurrency, clean
     return { token: offer.confirmation.token, ...(typed === undefined ? {} : { typed }) };
   }
 
-  test("serializes concurrent migration requests against the same session and releases lock afterwards", async () => {
-    const conn = inlineConnection({ id: "conc-mig-1" });
-    const stmtReached = Promise.withResolvers<void>();
-    const releaseStmt = Promise.withResolvers<void>();
-    const tok1 = await mintTokenFor(conn, WRAPPED_DDL);
-    currentSession = SESSION_USER;
-    const tok2 = await mintTokenFor(conn, WRAPPED_DDL);
-    currentSession = SESSION_ADMIN;
+  /** One call of `POST /api/db/transaction` on `conn` as the current session. */
+  function transaction(conn: Record<string, unknown>, action: string, sql?: string): Promise<Response> {
+    return transactionPOST(
+      createMockRequest("/api/db/transaction", {
+        method: "POST",
+        body: { connection: conn, action, ...(sql === undefined ? {} : { sql }) },
+      }) as never,
+    ) as Promise<Response>;
+  }
 
-    let call = 0;
-    executes.mockImplementation(async (req) => {
-      call += 1;
+  /** Holds the next statement sent to the database until `release` is called; `reached` resolves once it was sent. */
+  function holdNextStatement(): { readonly reached: Promise<void>; readonly release: () => void } {
+    const reached = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    executes.mockImplementationOnce(async (req) => {
       callLog.push(`exec:${req.statement}`);
-      if (call === 1) {
-        stmtReached.resolve();
-        await releaseStmt.promise;
-      }
+      reached.resolve();
+      await held.promise;
       return {
         results: [],
         warnings: [],
@@ -1946,243 +2082,456 @@ describe("POST /api/db/schema-migration: Phase 1 (C5) session concurrency, clean
         ...(req.transaction ? { sessionState: txSessionState } : {}),
       };
     });
+    return { reached: reached.promise, release: held.resolve };
+  }
 
-    const firstReq = POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation: tok1 }) as never);
-    await stmtReached.promise;
+  /** Applies `sql` on `conn` under `signal`, the request of a tab that can be closed. */
+  async function applyUnder(signal: AbortSignal, conn: Record<string, unknown>, sql: string): Promise<Response> {
+    const confirmation = await mintTokenFor(conn, sql);
+    return (await POST(
+      new Request("http://localhost/api/db/schema-migration", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ connection: conn, sql, confirmation }),
+        signal,
+      }) as never,
+    )) as Response;
+  }
 
-    // Concurrent second request (and even another non-governed user sharing this session) must get 409 without touching DB
-    const logLenBeforeSecond = callLog.length;
-    currentSession = SESSION_USER;
-    const secondRes = await POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation: tok2 }) as never);
-    expect(secondRes.status).toBe(409);
-    expect(await parseResponseJSON<{ code: string }>(secondRes)).toMatchObject({
-      code: ApiErrorCode.TRANSACTION_NOT_OWNED,
-    });
-    expect(callLog.length).toBe(logLenBeforeSecond);
+  /** The statements and transaction calls sent since `from`, without the state reads. */
+  const sentSince = (from: number) => callLog.slice(from).filter((entry) => entry !== "tx:state");
+
+  test("one migration runs on a connection at a time: a second is refused by name and sends nothing, and runs afterwards", async () => {
+    const conn = inlineConnection({ id: "one-at-a-time" });
+    const first = holdNextStatement();
+    const running = POST(
+      post({ connection: conn, sql: WRAPPED_DDL, confirmation: await mintTokenFor(conn, WRAPPED_DDL) }) as never,
+    );
+    await first.reached;
+
+    for (const session of [SESSION_ADMIN, SESSION_USER]) {
+      currentSession = session;
+      const confirmation = await mintTokenFor(conn, WRAPPED_DDL);
+      const from = callLog.length;
+      const second = await POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation }) as never);
+      expect(second.status).toBe(409);
+      expect(await parseResponseJSON<Record<string, unknown>>(second)).toEqual({
+        error: "A schema migration is running on this connection. Try again once it has finished.",
+        code: ApiErrorCode.TRANSACTION_CALL_RUNNING,
+      });
+      expect(sentSince(from)).toEqual([]);
+    }
 
     currentSession = SESSION_ADMIN;
-    releaseStmt.resolve();
-    const firstRes = await firstReq;
-    expect(firstRes.status).toBe(200);
-    expect((await parseResponseJSON<MigrationResponse>(firstRes)).status).toBe("applied");
-
-    // Lock is released once the first migration finishes
-    const third = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
-    expect(third.applyRes.status).toBe(200);
+    first.release();
+    expect((await parseResponseJSON<MigrationResponse>(await running)).status).toBe("applied");
+    const next = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+    expect((await parseResponseJSON<MigrationResponse>(next.applyRes)).status).toBe("applied");
   });
 
-  test("coordinates exclusive access with /api/db/query and /api/db/multi-query in both directions", async () => {
-    const conn = inlineConnection({ id: "conc-query-1" });
-    const migReached = Promise.withResolvers<void>();
-    const releaseMig = Promise.withResolvers<void>();
-    const tok = await mintTokenFor(conn, WRAPPED_DDL);
-
-    executes.mockImplementationOnce(async (req) => {
-      callLog.push(`exec:mig:${req.statement}`);
-      migReached.resolve();
-      await releaseMig.promise;
-      return {
-        results: [],
-        warnings: [],
-        executionTimeMs: 1,
-        pageApplied: false,
-        ...(req.transaction ? { sessionState: txSessionState } : {}),
-      };
-    });
-
-    const migPromise = POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation: tok }) as never);
-    await migReached.promise;
-
-    // While migration is active, /api/db/query and /api/db/multi-query must refuse 409 before opening/executing
-    const blockedQuery = await queryPOST(
-      createMockRequest("/api/db/query", {
-        method: "POST",
-        body: { connection: conn, sql: "SELECT 1" },
-      }) as never,
+  test("a running migration refuses nobody's query or script, and a running query refuses no migration", async () => {
+    const conn = inlineConnection({ id: "queries-go-on" });
+    const statement = holdNextStatement();
+    const migration = POST(
+      post({ connection: conn, sql: WRAPPED_DDL, confirmation: await mintTokenFor(conn, WRAPPED_DDL) }) as never,
     );
-    expect(blockedQuery.status).toBe(409);
-    expect(await parseResponseJSON<{ code: string }>(blockedQuery)).toMatchObject({
-      code: ApiErrorCode.TRANSACTION_CALL_RUNNING,
-    });
+    await statement.reached;
 
-    const blockedMulti = await multiQueryPOST(
+    currentSession = SESSION_USER;
+    const query = (sql: string) =>
+      queryPOST(createMockRequest("/api/db/query", { method: "POST", body: { connection: conn, sql } }) as never);
+    expect((await query("SELECT 1")).status).toBe(200);
+    const script = await multiQueryPOST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: { connection: conn, sql: "SELECT 1; SELECT 2;" },
       }) as never,
     );
-    expect(blockedMulti.status).toBe(409);
-    expect(endScopes).not.toHaveBeenCalled();
+    expect(script.status).toBe(200);
+    statement.release();
+    expect((await migration).status).toBe(200);
 
-    releaseMig.resolve();
-    expect((await migPromise).status).toBe(200);
-
-    // Reverse direction: while an editor query is in flight on the session, migration refuses 409 and releases nothing early
-    const qReached = Promise.withResolvers<void>();
-    const releaseQ = Promise.withResolvers<void>();
-    executes.mockImplementationOnce(async (req) => {
-      callLog.push(`exec:query:${req.statement}`);
-      qReached.resolve();
-      await releaseQ.promise;
-      return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false };
-    });
-
-    const slowQuery = queryPOST(
-      createMockRequest("/api/db/query", {
-        method: "POST",
-        body: { connection: conn, sql: "SELECT 1" },
-      }) as never,
-    );
-    await qReached.promise;
-
-    const tokDuringQ = await mintTokenFor(conn, WRAPPED_DDL);
-    const migDuringQ = await POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation: tokDuringQ }) as never);
-    expect(migDuringQ.status).toBe(409);
-    expect(await parseResponseJSON<{ code: string }>(migDuringQ)).toMatchObject({
-      code: ApiErrorCode.TRANSACTION_CALL_RUNNING,
-    });
-
-    releaseQ.resolve();
-    expect((await slowQuery).status).toBe(200);
-
-    const afterQ = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
-    expect(afterQ.applyRes.status).toBe(200);
+    const slow = holdNextStatement();
+    const reading = query("SELECT 1");
+    await slow.reached;
+    currentSession = SESSION_ADMIN;
+    const beside = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+    expect((await parseResponseJSON<MigrationResponse>(beside.applyRes)).status).toBe("applied");
+    slow.release();
+    expect((await reading).status).toBe(200);
   });
 
-  test("refuses migration while an earlier transaction status probe is still reading the session", async () => {
-    const conn = inlineConnection({ id: "conc-status" });
-    const reading = Promise.withResolvers<void>();
-    const resume = Promise.withResolvers<void>();
-    transactions.mockImplementationOnce(async () => {
-      reading.resolve();
-      await resume.promise;
-      return { sessionState: "not-in-transaction" };
-    });
-    const status = transactionPOST(
-      createMockRequest("/api/db/transaction", {
-        method: "POST",
-        body: { connection: conn, action: "status" },
-      }) as never,
+  test("nobody can act on a migration's transaction while it runs: the owner's other tab and another user are refused, and its state is not claimed", async () => {
+    const conn = inlineConnection({ id: "half-done" });
+    const statement = holdNextStatement();
+    const migration = POST(
+      post({ connection: conn, sql: WRAPPED_DDL, confirmation: await mintTokenFor(conn, WRAPPED_DDL) }) as never,
     );
-    await reading.promise;
-    try {
-      const confirmation = await mintTokenFor(conn, WRAPPED_DDL);
-      const response = await POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation }) as never);
-      expect(response.status).toBe(409);
-      expect(transactions).toHaveBeenCalledTimes(1);
-    } finally {
-      resume.resolve();
-      await status;
+    await statement.reached;
+
+    const from = callLog.length;
+    for (const [session, ownedByYou] of [
+      [SESSION_ADMIN, true],
+      [SESSION_USER, false],
+    ] as const) {
+      currentSession = session;
+      for (const action of ["begin", "commit", "rollback", "query"]) {
+        const res = await transaction(conn, action, action === "query" ? "SELECT 1" : undefined);
+        expect(res.status).toBe(409);
+        expect(await parseResponseJSON<Record<string, unknown>>(res)).toEqual({
+          error: "A schema migration is running on this connection. Try again once it has finished.",
+          code: ApiErrorCode.TRANSACTION_CALL_RUNNING,
+        });
+      }
+      const status = await transaction(conn, "status");
+      expect(status.status).toBe(200);
+      expect(await parseResponseJSON<Record<string, unknown>>(status)).toMatchObject({
+        inTransaction: null,
+        ownedByYou,
+        heldByAnotherSession: !ownedByYou,
+      });
     }
-    expect((await confirmAndApply({ connection: conn, sql: WRAPPED_DDL })).applyRes.status).toBe(200);
+    expect(sentSince(from)).toEqual([]);
+
+    currentSession = SESSION_ADMIN;
+    statement.release();
+    expect((await parseResponseJSON<MigrationResponse>(await migration)).status).toBe("applied");
+    expect(await parseResponseJSON<Record<string, unknown>>(await transaction(conn, "status"))).toMatchObject({
+      inTransaction: false,
+      ownedByYou: false,
+      heldByAnotherSession: false,
+    });
   });
 
-  test("coordinates exclusive access with /api/db/transaction including in-flight BEGIN and status", async () => {
-    const conn = inlineConnection({ id: "conc-tx-1" });
-
-    // 1. While /api/db/transaction BEGIN is in flight (before claimTransaction completes), migration refuses 409
-    const beginReached = Promise.withResolvers<void>();
-    const releaseBegin = Promise.withResolvers<void>();
+  test("a BEGIN that was already on its way when the migration started keeps the transaction it opened", async () => {
+    const conn = inlineConnection({ id: "begin-in-flight" });
+    const sent = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    let begins = 0;
     transactions.mockImplementation(async (req) => {
       callLog.push(`tx:${req.action}`);
       if (req.action === "state") return { sessionState: txSessionState };
-      if (req.action === "begin") {
-        beginReached.resolve();
-        await releaseBegin.promise;
-        txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+      if (req.action !== "begin") {
+        txSessionState = "not-in-transaction";
+        return { sessionState: "not-in-transaction" };
       }
-      txSessionState = "not-in-transaction";
-      return { sessionState: "not-in-transaction" };
+      begins += 1;
+      if (begins > 1) throw providerError("query", { message: "Transaction already active" });
+      sent.resolve();
+      await held.promise;
+      txSessionState = "in-transaction";
+      return { sessionState: "in-transaction" };
     });
 
-    const txBeginPromise = transactionPOST(
-      createMockRequest("/api/db/transaction", {
-        method: "POST",
-        body: { connection: conn, action: "begin" },
-      }) as never,
-    );
-    await beginReached.promise;
-
-    const tokWhileBegin = await mintTokenFor(conn, WRAPPED_DDL);
-    const migWhileBegin = await POST(
-      post({ connection: conn, sql: WRAPPED_DDL, confirmation: tokWhileBegin }) as never,
-    );
-    expect(migWhileBegin.status).toBe(409);
-    expect(await parseResponseJSON<{ code: string }>(migWhileBegin)).toMatchObject({
-      code: ApiErrorCode.TRANSACTION_CALL_RUNNING,
+    currentSession = SESSION_USER;
+    const begin = transaction(conn, "begin");
+    await sent.promise;
+    currentSession = SESSION_ADMIN;
+    const { applyRes } = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+    expect(await parseResponseJSON<MigrationResponse>(applyRes)).toMatchObject({
+      status: "failed",
+      notExecutedStatements: [0],
+      message: "The migration could not start a transaction, so no statement was run.",
+      error: "Transaction already active",
     });
 
-    releaseBegin.resolve();
-    expect((await txBeginPromise).status).toBe(200);
-    // Cleanly roll back interactive tx
-    expect(
-      (
-        await transactionPOST(
-          createMockRequest("/api/db/transaction", {
-            method: "POST",
-            body: { connection: conn, action: "rollback" },
-          }) as never,
-        )
-      ).status,
-    ).toBe(200);
+    held.resolve();
+    expect((await begin).status).toBe(200);
+    expect(transactionOwner(transactionKey("begin-in-flight"))?.principal).toBe(
+      sessionPrincipal(SESSION_USER as never),
+    );
+    currentSession = SESSION_USER;
+    expect((await transaction(conn, "rollback")).status).toBe(200);
+  });
 
-    // 2. While migration runs, /api/db/transaction mutating actions refuse 409 and status does not probe live session
+  test("the cleanup of an abandoned migration never rolls back a transaction somebody else opened", async () => {
+    const conn = inlineConnection({ id: "not-ours" });
+    const key = transactionKey("not-ours");
+    const begins = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const arrived = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let sent = 0;
     transactions.mockImplementation(async (req) => {
       callLog.push(`tx:${req.action}`);
       if (req.action === "state") return { sessionState: txSessionState };
-      if (req.action === "begin") {
-        txSessionState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+      if (req.action !== "begin") {
+        txSessionState = "not-in-transaction";
+        return { sessionState: "not-in-transaction" };
       }
-      txSessionState = "not-in-transaction";
-      return { sessionState: "not-in-transaction" };
+      const mine = sent;
+      sent += 1;
+      arrived[mine].resolve();
+      await begins[mine].promise;
+      if (mine === 1) throw providerError("query", { message: "Transaction already active" });
+      txSessionState = "in-transaction";
+      return { sessionState: "in-transaction" };
     });
 
-    const migStmtReached = Promise.withResolvers<void>();
-    const releaseMigStmt = Promise.withResolvers<void>();
-    executes.mockImplementationOnce(async (req) => {
-      migStmtReached.resolve();
-      await releaseMigStmt.promise;
-      return {
-        results: [],
-        warnings: [],
-        executionTimeMs: 1,
-        pageApplied: false,
-        ...(req.transaction ? { sessionState: txSessionState } : {}),
-      };
+    currentSession = SESSION_USER;
+    const theirs = transaction(conn, "begin");
+    await arrived[0].promise;
+    currentSession = SESSION_ADMIN;
+    const tab = new AbortController();
+    const applying = applyUnder(tab.signal, conn, WRAPPED_DDL);
+    await arrived[1].promise;
+    tab.abort();
+    expect((await parseResponseJSON<MigrationResponse>(await applying)).status).toBe("interrupted");
+
+    begins[0].resolve();
+    expect((await theirs).status).toBe(200);
+    const owner = transactionOwner(key);
+    expect(owner?.principal).toBe(sessionPrincipal(SESSION_USER as never));
+    begins[1].resolve();
+    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setTimeout(resolve, 1));
+    expect(callLog).not.toContain("tx:rollback");
+    expect(txSessionState).toBe("in-transaction");
+    expect(transactionOwner(key)).toBe(owner);
+    currentSession = SESSION_USER;
+    expect((await transaction(conn, "rollback")).status).toBe(200);
+  });
+
+  test("a tab closed while a statement runs: the migration is rolled back as soon as that statement ends, and only then is the connection free", async () => {
+    const conn = inlineConnection({ id: "closed-tab" });
+    const key = transactionKey("closed-tab");
+    const tab = new AbortController();
+    const statement = holdNextStatement();
+    const applying = applyUnder(tab.signal, conn, WRAPPED_FOUR_STEP);
+    await statement.reached;
+    tab.abort();
+
+    expect(await parseResponseJSON<MigrationResponse>(await applying)).toMatchObject({
+      status: "interrupted",
+      unansweredStatements: [{ index: 0 }],
+      notExecutedStatements: [1, 2, 3],
+      rollback: { attempted: false, outcome: "unknown" },
+      message:
+        "Studio stopped waiting for statement 1. It rolls the migration back as soon as the database finishes that statement.",
     });
-
-    const tokDuringMig = await mintTokenFor(conn, WRAPPED_DDL);
-    const activeMig = POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation: tokDuringMig }) as never);
-    await migStmtReached.promise;
-
-    const txStateCallsBeforeStatus = transactions.mock.calls.length;
-    const statusDuringMig = await transactionPOST(
-      createMockRequest("/api/db/transaction", {
-        method: "POST",
-        body: { connection: conn, action: "status" },
-      }) as never,
-    );
-    expect(statusDuringMig.status).toBe(200);
-    expect(await parseResponseJSON<{ inTransaction: boolean | null }>(statusDuringMig)).toMatchObject({
+    // The statement still runs in the database, so nothing else is sent and nothing is claimed about the transaction.
+    expect(callLog).not.toContain("tx:rollback");
+    const refused = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+    expect(refused.applyRes.status).toBe(409);
+    expect(await parseResponseJSON<Record<string, unknown>>(await transaction(conn, "status"))).toMatchObject({
       inTransaction: null,
+      ownedByYou: true,
     });
-    expect(transactions.mock.calls.length).toBe(txStateCallsBeforeStatus);
 
-    const beginDuringMig = await transactionPOST(
-      createMockRequest("/api/db/transaction", {
-        method: "POST",
-        body: { connection: conn, action: "begin" },
-      }) as never,
-    );
-    expect(beginDuringMig.status).toBe(409);
-
-    releaseMigStmt.resolve();
-    expect((await activeMig).status).toBe(200);
+    statement.release();
+    await untilFree(key);
+    expect(sentSince(0)).toEqual([
+      "tx:begin",
+      'exec:CREATE TABLE "public"."t1" ("id" INTEGER PRIMARY KEY)',
+      "tx:rollback",
+    ]);
+    expect(txSessionState).toBe("not-in-transaction");
+    const next = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+    expect((await parseResponseJSON<MigrationResponse>(next.applyRes)).status).toBe("applied");
   });
 
-  test("releases exclusive session lock across every failure exit path (503 admission, open, state probe, PLAN audit, abort)", async () => {
+  test("a stopped statement after which the database holds no transaction is followed by no ROLLBACK", async () => {
+    const conn = inlineConnection({ id: "ended-itself" });
+    const tab = new AbortController();
+    const statement = holdNextStatement();
+    const applying = applyUnder(tab.signal, conn, WRAPPED_DDL);
+    await statement.reached;
+    tab.abort();
+    expect((await parseResponseJSON<MigrationResponse>(await applying)).status).toBe("interrupted");
+
+    txSessionState = "not-in-transaction";
+    statement.release();
+    await untilFree(transactionKey("ended-itself"));
+    expect(callLog).not.toContain("tx:rollback");
+  });
+
+  test("a tab closed while BEGIN or COMMIT is on its way leaves no transaction open either", async () => {
+    for (const stopped of ["begin", "commit"] as const) {
+      const id = `closed-at-${stopped}`;
+      const conn = inlineConnection({ id });
+      const tab = new AbortController();
+      const reached = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      txSessionState = "not-in-transaction";
+      callLog.length = 0;
+      transactions.mockImplementation(async (req) => {
+        callLog.push(`tx:${req.action}`);
+        if (req.action === "state") return { sessionState: txSessionState };
+        if (req.action === stopped) {
+          reached.resolve();
+          await held.promise;
+        }
+        txSessionState = req.action === "begin" ? "in-transaction" : "not-in-transaction";
+        return { sessionState: txSessionState };
+      });
+      const applying = applyUnder(tab.signal, conn, WRAPPED_DDL);
+      await reached.promise;
+      tab.abort();
+      expect((await parseResponseJSON<MigrationResponse>(await applying)).status).toBe("interrupted");
+      expect(transactionOwner(transactionKey(id))).not.toBeNull();
+
+      held.resolve();
+      await untilFree(transactionKey(id));
+      // A BEGIN that opened a transaction after all is rolled back; a COMMIT that went through left nothing to undo.
+      expect(callLog.includes("tx:rollback")).toBe(stopped === "begin");
+      expect(txSessionState).toBe("not-in-transaction");
+    }
+  });
+
+  test("a transaction Studio could not roll back stays its owner's, who can still end it, and nobody else's", async () => {
+    const conn = inlineConnection({ id: "rollback-refused" });
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const errLog = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      executes.mockImplementationOnce(async () => {
+        throw providerError("query", { message: "relation exists" });
+      });
+      let refuse = true;
+      transactions.mockImplementation(async (req) => {
+        callLog.push(`tx:${req.action}`);
+        if (req.action === "state") return { sessionState: txSessionState };
+        if (req.action === "rollback" && refuse) throw providerError("query", { message: "rollback refused" });
+        txSessionState = req.action === "begin" ? "in-transaction" : "not-in-transaction";
+        return { sessionState: txSessionState };
+      });
+      const { applyRes } = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+      expect((await parseResponseJSON<MigrationResponse>(applyRes)).status).toBe("rollback_failed");
+
+      currentSession = SESSION_BOB;
+      const another = await transaction(conn, "rollback");
+      expect(another.status).toBe(409);
+      expect(await parseResponseJSON<Record<string, unknown>>(another)).toMatchObject({
+        code: ApiErrorCode.TRANSACTION_NOT_OWNED,
+      });
+
+      currentSession = SESSION_ADMIN;
+      refuse = false;
+      expect(await parseResponseJSON<Record<string, unknown>>(await transaction(conn, "status"))).toMatchObject({
+        inTransaction: true,
+        ownedByYou: true,
+      });
+      expect((await transaction(conn, "rollback")).status).toBe(200);
+      const next = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+      expect((await parseResponseJSON<MigrationResponse>(next.applyRes)).status).toBe("applied");
+    } finally {
+      warn.mockRestore();
+      errLog.mockRestore();
+    }
+  });
+
+  test("under governance too the owner can end a transaction Studio could not roll back, and that end is recorded", async () => {
+    process.env.GOVERNANCE_SOURCE = "postgres";
+    process.env.GOVERNANCE_INSTANCE_ID = "studio-test";
+    const orders = admittedConnection("orders", { write: true });
+    recordGovernanceSnapshot(grantedSnapshot([orders], [{ subject: "sub-admin", connection: orders, level: "write" }]));
+    currentSession = { ...SESSION_ADMIN, idpSubject: "sub-admin", idpIssuer: "https://idp.example" };
+    const recorded: QueryEventInput[] = [];
+    const recordSpy = spyOn(querySink, "recordQueryEvent").mockImplementation((input) => {
+      recorded.push(input);
+    });
+    const admitSpy = spyOn(admission, "admitQueryExecution").mockImplementation(() => {});
+    const errLog = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      executes.mockImplementationOnce(async () => {
+        throw providerError("query", { message: "relation exists" });
+      });
+      let refuse = true;
+      transactions.mockImplementation(async (req) => {
+        if (req.action === "state") return { sessionState: txSessionState };
+        if (req.action === "rollback" && refuse) throw providerError("query", { message: "rollback refused" });
+        txSessionState = req.action === "begin" ? "in-transaction" : "not-in-transaction";
+        return { sessionState: txSessionState };
+      });
+      const body = { connectionId: "seed:orders", sql: WRAPPED_DDL };
+      const { applyRes } = await confirmAndApply(body, { typed: "Connection orders" });
+      expect((await parseResponseJSON<MigrationResponse>(applyRes)).status).toBe("rollback_failed");
+
+      refuse = false;
+      const ended = await transactionPOST(
+        createMockRequest("/api/db/transaction", {
+          method: "POST",
+          body: { connectionId: "seed:orders", action: "rollback" },
+        }) as never,
+      );
+      expect(ended.status).toBe(200);
+      expect(recorded.map((event) => [event.source, event.statement, event.transactionOutcome])).toEqual([
+        ["schema-migration", SAFE_DDL.slice(0, -1), undefined],
+        ["transaction", "ROLLBACK", "rolled-back"],
+      ]);
+      expect(recorded[1]).toMatchObject({
+        principal: { subject: "sub-admin", username: "admin", role: "admin" },
+        connection: { id: "seed:orders", accessLevel: "write" },
+      });
+    } finally {
+      admitSpy.mockRestore();
+      recordSpy.mockRestore();
+      errLog.mockRestore();
+      delete process.env.GOVERNANCE_INSTANCE_ID;
+    }
+  });
+
+  test("a transaction the user opened under another credential refuses the migration and keeps its record", async () => {
+    process.env.GOVERNANCE_SOURCE = "postgres";
+    process.env.GOVERNANCE_INSTANCE_ID = "studio-test";
+    const orders = admittedConnection("orders", { write: true });
+    recordGovernanceSnapshot(grantedSnapshot([orders], [{ subject: "sub-admin", connection: orders, level: "write" }]));
+    currentSession = { ...SESSION_ADMIN, idpSubject: "sub-admin", idpIssuer: "https://idp.example" };
+    const admitSpy = spyOn(admission, "admitQueryExecution").mockImplementation(() => {});
+    const key = transactionKey("seed:orders", undefined, "sub-admin");
+    const record = claimTransaction(key, "admin", "sub-admin", "the provider of the credential before");
+    try {
+      // The session this request opens holds no transaction, and says nothing of the one on the other provider.
+      const { applyRes } = await confirmAndApply(
+        { connectionId: "seed:orders", sql: WRAPPED_DDL },
+        { typed: "Connection orders" },
+      );
+      expect(applyRes.status).toBe(409);
+      expect(await parseResponseJSON<{ code: string }>(applyRes)).toMatchObject({
+        code: ApiErrorCode.TRANSACTION_OPEN,
+      });
+      expect(transactionOwner(key)).toBe(record);
+      expect(record.ended).toBe(false);
+    } finally {
+      releaseTransaction(key);
+      admitSpy.mockRestore();
+      delete process.env.GOVERNANCE_INSTANCE_ID;
+    }
+  });
+
+  test("on an engine that runs statement by statement a stopped statement keeps the next migration out until it has ended", async () => {
+    const catalog = await servingCommittedPackageOver("provider-mysql", PG_IMPL as ProviderImpl<unknown>);
+    forgetServerCatalog();
+    installServerCatalog(catalog);
+    try {
+      const conn = inlineConnection({ id: "queued-alter", type: "mysql", port: 3306 });
+      const sql = "ALTER TABLE a ADD COLUMN x INT; ALTER TABLE b ADD COLUMN x INT;";
+      const tab = new AbortController();
+      const statement = holdNextStatement();
+      const applying = applyUnder(tab.signal, conn, sql);
+      await statement.reached;
+      tab.abort();
+      expect(await parseResponseJSON<MigrationResponse>(await applying)).toMatchObject({
+        status: "interrupted",
+        strategy: "sequential",
+        unansweredStatements: [{ index: 0 }],
+        notExecutedStatements: [1],
+      });
+
+      const refused = await confirmAndApply({ connection: conn, sql });
+      expect(refused.applyRes.status).toBe(409);
+      expect(await parseResponseJSON<Record<string, unknown>>(await transaction(conn, "status"))).toMatchObject({
+        inTransaction: null,
+      });
+
+      statement.release();
+      await untilFree(transactionKey("queued-alter"));
+      expect(callLog).not.toContain("tx:rollback");
+      const next = await confirmAndApply({ connection: conn, sql });
+      expect((await parseResponseJSON<MigrationResponse>(next.applyRes)).status).toBe("applied");
+    } finally {
+      forgetServerCatalog();
+      installServerCatalog(baseCatalog);
+    }
+  });
+
+  test("a request that fails before the migration starts keeps no hold on the connection (admission, open, state read, decision audit)", async () => {
     const conn = inlineConnection({ id: "lock-release-conn" });
     const errLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
@@ -2216,7 +2565,8 @@ describe("POST /api/db/schema-migration: Phase 1 (C5) session concurrency, clean
       expect(r4.applyRes.status).toBe(500);
       logSpy.mockRestore();
 
-      // 5. After every single failure path above, the session lock is released and a valid migration succeeds
+      // 5. None of them left a record behind, and the next migration runs
+      expect(transactionOwner(transactionKey("lock-release-conn"))).toBeNull();
       const r5 = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
       expect(r5.applyRes.status).toBe(200);
       expect((await parseResponseJSON<MigrationResponse>(r5.applyRes)).status).toBe("applied");
@@ -2261,43 +2611,6 @@ describe("POST /api/db/schema-migration: Phase 1 (C5) session concurrency, clean
     } finally {
       openRefinement = undefined;
       errLog.mockRestore();
-      await clearProviderCache();
-    }
-  });
-
-  test("executeSequential reports uncertainty honestly when script.end() reports still-open or unknown openTransaction", async () => {
-    openRefinement = { calls: { console: { transaction: "not-offered" } } };
-    try {
-      const pgConn = inlineConnection({ id: "seq-end-state" });
-      for (const state of ["still-open", "unknown"] as const) {
-        getServerAuditBuffer().clear();
-        await withCore(
-          (real) => ({
-            ...real,
-            endScopeCall: async () => ({
-              kind: "answered" as const,
-              openTransaction: state as never,
-            }),
-          }),
-          async () => {
-            const { applyRes } = await confirmAndApply({ connection: pgConn, sql: SAFE_DDL });
-            expect(applyRes.status).toBe(200);
-            const body = await parseResponseJSON<MigrationResponse>(applyRes);
-            expect(body.status).toBe("interrupted");
-            expect(body.appliedStatements).toEqual([0]);
-            expect(body.schemaRefreshRecommended).toBe(true);
-            expect(body.rollback.outcome).toBe("unknown");
-
-            const events = getServerAuditBuffer()
-              .getAll()
-              .filter((e) => e.correlationId === body.correlationId);
-            expect(events).toHaveLength(2);
-            expect(events[1]).toMatchObject({ result: "failure", reason: "schema_migration_outcome_unknown" });
-          },
-        );
-      }
-    } finally {
-      openRefinement = undefined;
       await clearProviderCache();
     }
   });
@@ -2357,7 +2670,7 @@ describe("POST /api/db/schema-migration: Phase 1 (C5) session concurrency, clean
   });
 });
 
-describe("Phase 6 reporting & edge-case resilience", () => {
+describe("POST /api/db/schema-migration: reports of failures", () => {
   test("sequential handles providerError('database') conservatively as interrupted unless explicitly not-sent", async () => {
     const errLog = spyOn(logger, "error").mockImplementation(() => {});
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
@@ -2416,7 +2729,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
         if (req.action === "state") return { sessionState: "not-in-transaction" };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         if (req.action === "commit") {
           txSessionState = "not-in-transaction";
@@ -2455,7 +2768,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
             return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
           });
         },
-        assertBody: (b: MigrationResponse & { auditWarning?: string }) => {
+        assertBody: (b: MigrationResponse) => {
           expect(b.status).toBe("rolled_back");
           expect(b.rolledBackStatements).toEqual([0]);
           expect(b.rollback.outcome).toBe("confirmed");
@@ -2470,16 +2783,16 @@ describe("Phase 6 reporting & edge-case resilience", () => {
             return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
           });
           transactions.mockImplementation(async (req) => {
-            if (req.action === "state") return { sessionState: "not-in-transaction" };
+            if (req.action === "state") return { sessionState: txSessionState };
             if (req.action === "begin") {
               txSessionState = "in-transaction";
-              return { sessionState: "in-transaction", stateReported: true };
+              return { sessionState: "in-transaction" };
             }
             if (req.action === "rollback") throw providerError("query", { message: "rb refused" });
             return { sessionState: "not-in-transaction" };
           });
         },
-        assertBody: (b: MigrationResponse & { auditWarning?: string }) => {
+        assertBody: (b: MigrationResponse) => {
           expect(b.status).toBe("rollback_failed");
           expect(b.unconfirmedStatements).toEqual([0]);
           expect(b.rollback.outcome).toBe("failed");
@@ -2495,7 +2808,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
             return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false };
           });
         },
-        assertBody: (b: MigrationResponse & { auditWarning?: string }) => {
+        assertBody: (b: MigrationResponse) => {
           expect(b.status).toBe("partial_failure");
           expect(b.appliedStatements).toEqual([0]);
           expect(b.failedStatement?.index).toBe(1);
@@ -2516,13 +2829,13 @@ describe("Phase 6 reporting & edge-case resilience", () => {
             if (req.action === "state") return { sessionState: "not-in-transaction" };
             if (req.action === "begin") {
               txSessionState = "in-transaction";
-              return { sessionState: "in-transaction", stateReported: true };
+              return { sessionState: "in-transaction" };
             }
             if (req.action === "commit") return { sessionState: "unknown" };
             return { sessionState: "not-in-transaction" };
           });
         },
-        assertBody: (b: MigrationResponse & { auditWarning?: string }) => {
+        assertBody: (b: MigrationResponse) => {
           expect(b.status).toBe("interrupted");
           expect(b.unconfirmedStatements).toEqual([0, 1]);
           expect(b.unansweredStatements).toEqual([]);
@@ -2539,7 +2852,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
         if (req.action === "state") return { sessionState: txSessionState };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         txSessionState = "not-in-transaction";
         return { sessionState: "not-in-transaction" };
@@ -2563,8 +2876,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
       try {
         const res = await POST(post({ connection: conn, sql, confirmation: { token } }) as never);
         expect(res.status, s.name).toBe(200);
-        const body = await parseResponseJSON<MigrationResponse & { auditWarning?: string }>(res);
-        expect(body.auditWarning, s.name).toBeTruthy();
+        const body = await parseResponseJSON<MigrationResponse>(res);
         expect(body.correlationId, s.name).toBeTruthy();
         s.assertBody(body);
       } finally {
@@ -2627,7 +2939,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
       await withLocalCore(
         (real) => ({
           ...real,
-          endScopeCall: async () => ({ kind: "answered" as const, openTransaction: "rolled-back" as never }),
+          endScopeCall: async () => ({ kind: "answered" as const, openTransaction: "rolled-back" as const }),
         }),
         async () => {
           const res = await confirmAndApply({ connection: inlineConnection({ id: "p7-seq-rb" }), sql: SAFE_DDL });
@@ -2704,7 +3016,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
         if (req.action === "state") return { sessionState: txSessionState };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         if (req.action === "commit") {
           txSessionState = "unknown";
@@ -2726,7 +3038,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
         if (req.action === "state") return { sessionState: txSessionState };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         if (req.action === "commit") {
           throw providerError("query", { message: "deferred constraint failure on COMMIT" });
@@ -2750,7 +3062,7 @@ describe("Phase 6 reporting & edge-case resilience", () => {
         if (req.action === "state") return { sessionState: txSessionState };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         if (req.action === "commit") {
           return { sessionState: "in-transaction" };
@@ -2766,37 +3078,13 @@ describe("Phase 6 reporting & edge-case resilience", () => {
       expect((await parseResponseJSON<MigrationResponse>(rCommitOpen.applyRes)).status).toBe("rolled_back");
       await clearProviderCache();
 
-      // 6. executeSequential: statement failure + endScopeCall reporting "still-open" combines messages cleanly
-      openRefinement = { calls: { console: { transaction: "not-offered" } } };
-      executes.mockImplementationOnce(async () => {
-        throw providerError("query", { message: "bad table def" });
-      });
-      await withLocalCore(
-        (real) => ({
-          ...real,
-          endScopeCall: async () => ({ kind: "answered" as const, openTransaction: "still-open" as never }),
-        }),
-        async () => {
-          const rSeqFailEnd = await confirmAndApply({
-            connection: inlineConnection({ id: "p7-seq-fail-end" }),
-            sql: SAFE_DDL,
-          });
-          expect(rSeqFailEnd.applyRes.status).toBe(200);
-          const body = await parseResponseJSON<MigrationResponse>(rSeqFailEnd.applyRes);
-          expect(body.status).toBe("interrupted");
-          expect(body.failedStatement?.index).toBe(0);
-        },
-      );
-      openRefinement = undefined;
-      await clearProviderCache();
-
-      // 7. Unexpected executeCall host rejection inside tx before unitRan passes unknownStatement to rollback
+      // 6. A host fault while a statement runs rolls the transaction back
       txSessionState = "not-in-transaction";
       transactions.mockImplementation(async (req) => {
         if (req.action === "state") return { sessionState: txSessionState };
         if (req.action === "begin") {
           txSessionState = "in-transaction";
-          return { sessionState: "in-transaction", stateReported: true };
+          return { sessionState: "in-transaction" };
         }
         txSessionState = "not-in-transaction";
         return { sessionState: "not-in-transaction" };
@@ -2821,53 +3109,34 @@ describe("Phase 6 reporting & edge-case resilience", () => {
       );
       await clearProviderCache();
 
-      // 8. Mid-request host failure after PLAN recorded (forgetHostCore during begin) triggers route catch fallback audit
+      // 7. A host that is gone once the decision was recorded still leaves the outcome event, its sink broken or not
       const realCore = hostCore();
-      getServerAuditBuffer().clear();
-      transactions.mockImplementationOnce(async () => ({ sessionState: "not-in-transaction" }));
-      transactions.mockImplementationOnce(async () => {
-        forgetHostCore();
-        return { sessionState: "in-transaction", stateReported: true };
-      });
-      try {
-        const rFallback = await confirmAndApply({
-          connection: inlineConnection({ id: "p7-route-fallback-host" }),
-          sql: WRAPPED_DDL,
+      for (const sinkBroken of [false, true]) {
+        getServerAuditBuffer().clear();
+        transactions.mockImplementationOnce(async () => {
+          forgetHostCore();
+          return { sessionState: "not-in-transaction" };
         });
-        expect(rFallback.applyRes.status).toBe(500);
-        const fbEvents = getServerAuditBuffer()
-          .getAll()
-          .filter((e) => e.type === "schema_migration" && e.reason === "schema_migration_outcome_unknown");
-        expect(fbEvents).toHaveLength(1);
-      } finally {
-        forgetHostCore();
-        installHostCore(realCore, "test");
-      }
-
-      // Same fallback catch ALSO isolates a second audit-sink failure during fallback logging
-      getServerAuditBuffer().clear();
-      transactions.mockImplementationOnce(async () => ({ sessionState: "not-in-transaction" }));
-      transactions.mockImplementationOnce(async () => {
-        forgetHostCore();
-        return { sessionState: "in-transaction", stateReported: true };
-      });
-      let schemaMigLogWrites = 0;
-      const fbLogSpy = spyOn(console, "log").mockImplementation((line: unknown) => {
-        if (String(line).includes('"schema_migration"')) {
-          schemaMigLogWrites += 1;
-          if (schemaMigLogWrites === 2) throw new Error("fallback audit sink down");
+        let written = 0;
+        const logSpy = spyOn(console, "log").mockImplementation((line: unknown) => {
+          if (!String(line).includes('"schema_migration"')) return;
+          written += 1;
+          if (sinkBroken && written === 2) throw new Error("audit sink down");
+        });
+        try {
+          const id = `p7-host-gone-${sinkBroken}`;
+          const gone = await confirmAndApply({ connection: inlineConnection({ id }), sql: WRAPPED_DDL });
+          expect(gone.applyRes.status).toBe(500);
+          expect(written).toBe(2);
+          const outcomes = getServerAuditBuffer()
+            .getAll()
+            .filter((e) => e.type === "schema_migration" && e.reason === "schema_migration_outcome_unknown");
+          expect(outcomes).toHaveLength(1);
+        } finally {
+          logSpy.mockRestore();
+          forgetHostCore();
+          installHostCore(realCore, "test");
         }
-      });
-      try {
-        const rFallbackAuditFail = await confirmAndApply({
-          connection: inlineConnection({ id: "p7-route-fallback-audit-fail" }),
-          sql: WRAPPED_DDL,
-        });
-        expect(rFallbackAuditFail.applyRes.status).toBe(500);
-      } finally {
-        fbLogSpy.mockRestore();
-        forgetHostCore();
-        installHostCore(realCore, "test");
       }
     } finally {
       openRefinement = undefined;

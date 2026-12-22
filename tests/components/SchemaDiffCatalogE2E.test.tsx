@@ -8,7 +8,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
-  CallContext,
   ExecuteAnswer,
   ExecuteRequest,
   OpenAnswer,
@@ -28,8 +27,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { forgetUsedRunConfirmations } from "@/lib/api/run-confirmation-token";
-import { resetSessionExclusivity } from "@/lib/api/session-exclusivity";
-import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { closeStorageProvider } from "@/lib/storage/factory";
@@ -66,7 +64,7 @@ const IMPL: ProviderImpl<object> = {
   close: async () => {},
   health: async () => ({ databaseSize: "0 B", cacheHitRatio: "100%", slowQueries: [], activeSessions: [] }),
   console: {
-    execute: async (_h: object, req: ExecuteRequest, _ctx: CallContext): Promise<ExecuteAnswer> => {
+    execute: async (_h: object, req: ExecuteRequest): Promise<ExecuteAnswer> => {
       executedStatements.push(req.statement);
       return {
         results: [],
@@ -80,7 +78,7 @@ const IMPL: ProviderImpl<object> = {
       if (req.action === "state") return { sessionState: txState };
       if (req.action === "begin") {
         txState = "in-transaction";
-        return { sessionState: "in-transaction", stateReported: true };
+        return { sessionState: "in-transaction" };
       }
       txState = "not-in-transaction";
       return { sessionState: "not-in-transaction" };
@@ -160,7 +158,6 @@ describe("Phase 4 (C1) E2E: SchemaDiff -> Studio callback -> real POST /api/db/s
     executedStatements.length = 0;
     clearRateLimitState();
     forgetUsedRunConfirmations();
-    resetSessionExclusivity();
     clearProviderCache();
     getServerAuditBuffer().clear();
     origGetSnapshots = storage.getSchemaSnapshots;

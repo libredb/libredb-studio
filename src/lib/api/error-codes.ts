@@ -218,9 +218,18 @@ export const ApiErrorCode = {
    * the caller's transaction (409, src/app/api/db/transaction/route.ts): until it settles nothing about the session's
    * state is known, so a BEGIN, a statement, a COMMIT or a ROLLBACK is refused before it is sent rather than queued
    * behind that call, which may end the transaction first. The status action is still answered; the request succeeds
-   * once that call has finished. Distinct from TRANSACTION_NOT_OWNED: the transaction is the caller's own.
+   * once that call has finished. Distinct from TRANSACTION_NOT_OWNED: the transaction is the caller's own. A schema
+   * migration that runs on the connection answers it too, to anybody who would act on the console's transaction or start
+   * another migration meanwhile (src/app/api/db/schema-migration/route.ts).
    */
   TRANSACTION_CALL_RUNNING: "TRANSACTION_CALL_RUNNING",
+
+  /**
+   * The connection has an open transaction, the caller's own or another session's, and a schema migration does not start
+   * beside one (409, src/app/api/db/schema-migration/route.ts): it would run inside that transaction. The request
+   * succeeds once the transaction has been committed or rolled back.
+   */
+  TRANSACTION_OPEN: "TRANSACTION_OPEN",
 
   /**
    * The database session a held transaction ran on has ended (503): the server ended the transaction with it, so the

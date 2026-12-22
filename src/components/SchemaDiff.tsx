@@ -2362,7 +2362,6 @@ function MigrationExecutionBanner({ report, onDismiss }: { report: MigrationAppl
                 {result.unansweredStatements.map((s) => `Statement ${s.index + 1}: ${s.error}`).join(" | ")}
               </div>
             )}
-            {result?.auditWarning && <div className="text-warning">{result.auditWarning}</div>}
           </div>
           <Button variant="ghost" size="sm" className="h-5 px-1.5 text-xs hover:text-fg-bright" onClick={onDismiss}>
             Dismiss

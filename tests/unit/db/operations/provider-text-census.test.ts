@@ -686,6 +686,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("output.ts")}: recordOrRefuse: logger.error(redactError(error))`]: "the audit sink's own failure",
   [`${mcp("preprocess.ts")}: meter: logger.error(auditError)`]: "the audit sink's own failure",
   [`${dbRoute("objects", "edit-apply")}: recordOutcome: logger.error(auditError)`]: "the audit sink's own failure",
+  [`${dbRoute("schema-migration")}: recordOutcome: logger.error(auditError)`]: "the audit sink's own failure",
   [`${mcp("preprocess.ts")}: meter: createErrorResponse(new RateLimitError(decision.retryAfterSeconds))`]:
     "Studio's rate limit",
   [`${mcp("preprocess.ts")}: recordInvalidArguments: logger.error(auditError)`]: "the audit sink's own failure",

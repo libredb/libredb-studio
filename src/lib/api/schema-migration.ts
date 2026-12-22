@@ -4,23 +4,32 @@
  * Pure SQL validation and strategy selection live here free of Next.js so they are unit-tested independently before the
  * route handler invokes them. Never infers transactional DDL support from generic transaction support alone and never
  * branches on engine IDs; every check reads declared provider capabilities and Studio grants on `EngineRecord`.
+ *
+ * THE RUN. `executeSchemaMigration` answers what happened to each statement, and the state the run left its session in
+ * (`MigrationEnd`), which the route ends its hold on the connection by (`finishMigration` in
+ * src/lib/api/transaction-ownership.ts). A migration never leaves its transaction open for somebody else to find: a
+ * failure, a cancel and a host defect are followed by a ROLLBACK under a signal of Studio's own, since the request may
+ * be the very thing that ended. While a call Studio stopped waiting for still runs nothing is sent after it, because the
+ * session runs one call at a time: the result says so, and the ROLLBACK follows once that call has settled
+ * (`rollBackOnceSettled`). `interrupted` and `rollback_failed` are the only results that leave a call running, a
+ * transaction open or the session's state unknown; after every other one nothing is left to resolve.
  */
-import { randomUUID } from "node:crypto";
-import { CLEANUP_DEADLINE_MS } from "@libredb/provider-sdk/calls";
+import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { ExecutionUnit } from "@libredb/provider-sdk/sql";
 import type { ApiErrorCode } from "@/lib/api/error-codes";
 import { findEmbeddedTransactionControl, validateAndUnwrapMigrationWith } from "@/lib/schema-diff/migration-sql";
-import { openEditorScript, openTransactionScript } from "@/lib/api/editor-script";
+import { type EditorScript, openEditorScript, openTransactionScript } from "@/lib/api/editor-script";
 import {
   beginInTransaction,
-  type EndOutcome,
+  type BeginOutcome,
   endTransaction,
+  readTransactionStateOrUnknown,
   type TransactionCaller,
 } from "@/lib/api/editor-transaction";
 import type { PackageAnswers } from "@/lib/api/package-errors";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
-import { PermissionDeniedError } from "@/lib/db/errors";
+import { NO_TRANSACTION_OPENED, PermissionDeniedError } from "@/lib/db/errors";
 import { type ProviderTextScrub, withholdProviderError } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
@@ -34,9 +43,8 @@ import { type QueryEventRequest, recordExecutedUnit } from "@/lib/query-events/r
 import type {
   MigrationExecutionResult,
   MigrationExecutionStatus,
-  MigrationFailedStatement,
   MigrationRollbackReport,
-  MigrationUnansweredStatement,
+  MigrationStatementError,
 } from "@/lib/schema-diff/migration-execution-types";
 
 export type { MigrationExecutionResult, MigrationExecutionStatus } from "@/lib/schema-diff/migration-execution-types";
@@ -73,21 +81,30 @@ export type MigrationStrategyDecision =
   | { readonly strategy: "transactional"; readonly reason?: undefined }
   | { readonly strategy: "sequential"; readonly reason: string };
 
-export interface SchemaMigrationEventSink {
-  readonly request: QueryEventRequest;
-  readonly connection: EngineConnection;
-  readonly correlationId: string;
-}
-
-export interface ExecuteSchemaMigrationParams {
+/** A confirmed migration, and what it runs with. */
+export interface SchemaMigrationRun {
   readonly target: ConsoleTarget;
   readonly parsed: ParsedMigration;
   readonly strategy: MigrationStrategyDecision;
   readonly caller: TransactionCaller;
   readonly answers: PackageAnswers;
   readonly scrub: ProviderTextScrub;
-  readonly correlationId?: string;
-  readonly events?: SchemaMigrationEventSink;
+  /** The id its result, its audit events and its query events are joined by. */
+  readonly correlationId: string;
+  /** The request and the connection the query event of each statement names. */
+  readonly events: { readonly request: QueryEventRequest; readonly connection: EngineConnection };
+  /** Whether somebody else has claimed the connection since, so a transaction open on it is not this migration's. */
+  readonly claimedByAnother: () => boolean;
+}
+
+/** How a migration ended. */
+export interface MigrationEnd {
+  readonly result: MigrationExecutionResult;
+  /**
+   * The state it left its session in: a promise while a call Studio stopped waiting for still runs, resolved once that
+   * call has settled and what it left open was rolled back. It never rejects.
+   */
+  readonly left: SessionState | Promise<SessionState>;
 }
 
 export type SchemaMigrationAuditReading =
@@ -198,61 +215,57 @@ export function determineMigrationStrategy(
   return { strategy: "transactional" };
 }
 
-function indexRange(start: number, end: number): number[] {
-  const indexes: number[] = [];
-  for (let i = start; i < end; i += 1) indexes.push(i);
-  return indexes;
+/** A run on its way: when it started, which every result measures its duration from. */
+type StartedRun = SchemaMigrationRun & { readonly startedAt: number };
+
+/** The indexes of the statements from `start` on. */
+function statementsFrom(run: StartedRun, start: number): number[] {
+  return run.parsed.units.map((_, index) => index).slice(start);
 }
 
-function withholdMessage(scrub: ProviderTextScrub, error: unknown): string {
-  const withheld = withholdProviderError(scrub, error);
-  return withheld instanceof Error ? withheld.message : String(withheld);
-}
-
-function scrubError(
-  scrub: ProviderTextScrub,
-  answers: PackageAnswers,
+/** A failure of the run answered once through the request's record, and its text with the credentials withheld. */
+function failureOf(
+  run: StartedRun,
   action: "execute" | "transaction",
   error: unknown,
 ): { readonly answered: unknown; readonly message: string } {
-  const answered = answers.answer(action, error);
-  return { answered, message: withholdMessage(scrub, answered) };
+  const answered = run.answers.answer(action, error);
+  const withheld = withholdProviderError(run.scrub, answered);
+  return { answered, message: withheld instanceof Error ? withheld.message : String(withheld) };
 }
 
-function recordMigrationUnitEvent(
-  events: SchemaMigrationEventSink | undefined,
-  started: ReturnType<typeof queryEventStart>,
-  unit: ExecutionUnit,
+/** Records the query event of statement `index`, which `ended` with an answer or an error. */
+function recordStatement(
+  run: StartedRun,
   index: number,
-  correlationId: string,
+  started: ReturnType<typeof queryEventStart>,
   ended: { readonly rowCount: number } | { readonly error: unknown },
 ): void {
-  if (events === undefined) return;
-  recordExecutedUnit(events.request, {
-    connection: events.connection,
-    statement: unit.sql,
+  recordExecutedUnit(run.events.request, {
+    connection: run.events.connection,
+    statement: (run.parsed.units[index] as ExecutionUnit).sql,
     started,
     unitIndex: index,
-    correlationId,
+    correlationId: run.correlationId,
     ended,
   });
 }
 
-function cleanupCaller(route: string): TransactionCaller {
-  return { signal: AbortSignal.timeout(CLEANUP_DEADLINE_MS), route };
+/** Statement `index` as a result names one that failed, or whose outcome is not known. */
+function statementReport(run: StartedRun, index: number, error: string): MigrationStatementError {
+  return { index, sql: (run.parsed.units[index] as ExecutionUnit).sql, error };
 }
 
+/** Whether `error` says that the statement did not run: it was never sent, or the database refused it. */
 function isDefiniteStatementFailure(error: unknown): boolean {
   if (errorOutcome(error) === "not-sent") return true;
   const kind = errorKind(error);
   return kind === "query" || kind === "permission" || kind === "authentication";
 }
 
-function buildResult(
-  correlationId: string,
-  startedAt: number,
-  strategy: MigrationStrategyDecision,
-  statementCount: number,
+/** A result of `run`: `fields` over a run of which nothing was applied, rolled back or left open. */
+function resultOf(
+  { strategy, parsed, correlationId, startedAt }: StartedRun,
   fields: Pick<MigrationExecutionResult, "status" | "message"> & Partial<MigrationExecutionResult>,
 ): MigrationExecutionResult {
   return {
@@ -266,441 +279,375 @@ function buildResult(
     ...fields,
     ...(strategy.reason === undefined ? {} : { strategyReason: strategy.reason }),
     strategy: strategy.strategy,
-    statementCount,
+    statementCount: parsed.units.length,
     correlationId,
     durationMs: Date.now() - startedAt,
   };
 }
 
-function rollbackReportOf(
-  outcome: EndOutcome,
-  answers: PackageAnswers,
-  scrub: ProviderTextScrub,
-): { readonly report: MigrationRollbackReport; readonly status: MigrationExecutionStatus } {
-  if (outcome.kind === "answered" && outcome.sessionState === "not-in-transaction") {
-    return { report: { attempted: true, outcome: "confirmed" }, status: "rolled_back" };
+/** The result of a migration every statement of which was applied. */
+function appliedResult(run: StartedRun): MigrationExecutionResult {
+  return resultOf(run, {
+    status: "applied",
+    appliedStatements: statementsFrom(run, 0),
+    schemaRefreshRecommended: true,
+    message: "Migration applied successfully.",
+  });
+}
+
+/** Studio's own caller, for a call the migration needs even when its request is gone: only the call's deadline ends it. */
+function studioCaller(run: StartedRun): TransactionCaller {
+  return { signal: new AbortController().signal, route: run.caller.route };
+}
+
+/**
+ * Rolls back what a call Studio stopped waiting for left open, once that call has settled, and answers the state the
+ * session is in then. The request has been answered by now, so a ROLLBACK that fails is logged here, and its
+ * transaction stays with the owner of the connection's record, who can end it. Never rejects.
+ */
+async function rollBackOnceSettled(run: StartedRun, settled: Promise<void>): Promise<SessionState> {
+  await settled;
+  // Somebody's BEGIN opened its transaction before this migration's own: what is open now is not Studio's to end.
+  if (run.claimedByAnother()) return "unknown";
+  const own = studioCaller(run);
+  const state = await readTransactionStateOrUnknown(run.target, own);
+  if (state === "not-in-transaction") return state;
+  const ended = await endTransaction(run.target, "rollback", own);
+  if (ended.kind === "answered") return ended.sessionState;
+  logger.error(
+    "Studio could not roll back a migration it had stopped waiting for",
+    withholdProviderError(run.scrub, ended.error),
+    { route: own.route, correlationId: run.correlationId },
+  );
+  if (ended.kind === "not-sent") return state;
+  if (ended.kind === "failed") return ended.sessionState;
+  await ended.settled;
+  return readTransactionStateOrUnknown(run.target, own);
+}
+
+/** What ended a migration inside its open transaction, which Studio then rolls back. */
+interface MigrationStop {
+  /** The statements that ran before it. */
+  readonly ran: readonly number[];
+  /** The statement the database refused. */
+  readonly failed?: MigrationStatementError;
+  /** The statement whose outcome is not known, until the ROLLBACK undoes it either way. */
+  readonly unanswered?: MigrationStatementError;
+  readonly notExecuted: readonly number[];
+  readonly error: string;
+}
+
+/** Rolls back the transaction of a migration that `stop` ended, and answers how that went. */
+async function rollBack(run: StartedRun, stop: MigrationStop): Promise<MigrationEnd> {
+  const ended = await endTransaction(run.target, "rollback", studioCaller(run));
+  const error = ended.kind === "answered" ? undefined : failureOf(run, "transaction", ended.error).message;
+  const statement = stop.failed ?? stop.unanswered;
+  const failed = `Migration failed${statement === undefined ? "" : ` at statement ${statement.index + 1}`}`;
+  const stopped = {
+    ...(stop.failed === undefined ? {} : { failedStatement: stop.failed }),
+    notExecutedStatements: stop.notExecuted,
+    error: stop.error,
+  };
+  if (ended.kind === "answered" && ended.sessionState === "not-in-transaction") {
+    return {
+      result: resultOf(run, {
+        ...stopped,
+        status: "rolled_back",
+        rolledBackStatements: stop.ran,
+        rollback: { attempted: true, outcome: "confirmed" },
+        message: `${failed}. All changes were rolled back.`,
+      }),
+      left: "not-in-transaction",
+    };
   }
-  if (outcome.kind === "unanswered" || ("sessionState" in outcome && outcome.sessionState === "unknown")) {
-    const error =
-      outcome.kind === "answered"
-        ? "Transaction rollback completed without confirmed non-transaction state."
-        : scrubError(scrub, answers, "transaction", outcome.error).message;
-    return { report: { attempted: true, outcome: "unknown", error }, status: "interrupted" };
+  const unproven = {
+    ...stopped,
+    unconfirmedStatements: stop.ran,
+    ...(stop.unanswered === undefined ? {} : { unansweredStatements: [stop.unanswered] }),
+    schemaRefreshRecommended: true,
+  };
+  const report = (outcome: MigrationRollbackReport["outcome"]): MigrationRollbackReport => ({
+    attempted: true,
+    outcome,
+    ...(error === undefined ? {} : { error }),
+  });
+  if (ended.kind === "failed" && ended.sessionState === "not-in-transaction") {
+    return {
+      result: resultOf(run, {
+        ...unproven,
+        status: "failed",
+        rollback: report("unknown"),
+        message: `${failed}, and the database had ended its transaction before Studio could roll it back. Check the refreshed schema before retrying.`,
+      }),
+      left: "not-in-transaction",
+    };
+  }
+  if (ended.kind === "unanswered" || (ended.kind !== "not-sent" && ended.sessionState === "unknown")) {
+    return {
+      result: resultOf(run, {
+        ...unproven,
+        status: "interrupted",
+        rollback: report("unknown"),
+        message: `${failed}, and Studio could not tell whether it was rolled back. Check the database before retrying.`,
+      }),
+      left: ended.kind === "unanswered" ? rollBackOnceSettled(run, ended.settled) : "unknown",
+    };
+  }
+  return {
+    result: resultOf(run, {
+      ...unproven,
+      status: "rollback_failed",
+      rollback: report("failed"),
+      message: `${failed}, and its transaction is still open because the ROLLBACK did not end it.`,
+    }),
+    left: "in-transaction",
+  };
+}
+
+/** Commits the migration's transaction, every statement of which ran, and answers how that went. */
+async function commit(run: StartedRun): Promise<MigrationEnd> {
+  const ran = statementsFrom(run, 0);
+  const ended = await endTransaction(run.target, "commit", run.caller);
+  if (ended.kind === "answered" && ended.sessionState === "not-in-transaction") {
+    return { result: appliedResult(run), left: "not-in-transaction" };
   }
   const error =
-    outcome.kind === "answered"
-      ? "Database session remained inside an open transaction after rollback."
-      : scrubError(scrub, answers, "transaction", outcome.error).message;
-  return { report: { attempted: true, outcome: "failed", error }, status: "rollback_failed" };
-}
-
-async function rollbackTransactionalMigration(params: {
-  readonly target: ConsoleTarget;
-  readonly route: string;
-  readonly answers: PackageAnswers;
-  readonly scrub: ProviderTextScrub;
-  readonly strategy: MigrationStrategyDecision;
-  readonly units: readonly ExecutionUnit[];
-  readonly executedInTx: readonly number[];
-  readonly failedStatement?: MigrationFailedStatement;
-  readonly unknownStatement?: MigrationUnansweredStatement;
-  readonly notExecutedStatements: readonly number[];
-  readonly failureMessage: string;
-  readonly correlationId: string;
-  readonly startedAt: number;
-}): Promise<MigrationExecutionResult> {
-  const rbOutcome = await endTransaction(params.target, "rollback", cleanupCaller(params.route));
-  const { report, status } = rollbackReportOf(rbOutcome, params.answers, params.scrub);
-  const rolledBack = status === "rolled_back";
-  const failedUnit = params.failedStatement ?? params.unknownStatement;
-  const failedAt = failedUnit !== undefined ? ` at statement ${failedUnit.index + 1}` : "";
-  const message = rolledBack
-    ? `Migration failed${failedAt}. All changes were rolled back.`
-    : status === "interrupted"
-      ? `Migration failed${failedAt} and the rollback outcome could not be verified. Check database state before retrying.`
-      : `Migration failed${failedAt} and rollback failed (${report.error ?? "unknown rollback error"}). Check database state before retrying.`;
-  return buildResult(params.correlationId, params.startedAt, params.strategy, params.units.length, {
-    status,
-    rolledBackStatements: rolledBack ? params.executedInTx : [],
-    unconfirmedStatements: rolledBack ? [] : params.executedInTx,
-    ...(params.failedStatement === undefined ? {} : { failedStatement: params.failedStatement }),
-    ...(params.unknownStatement === undefined || rolledBack ? {} : { unansweredStatements: [params.unknownStatement] }),
-    notExecutedStatements: params.notExecutedStatements,
-    rollback: report,
-    schemaRefreshRecommended: !rolledBack,
-    message,
-    error: params.failureMessage,
-  });
-}
-
-async function commitTransactionalMigration(
-  params: ExecuteSchemaMigrationParams,
-  appliedInTx: readonly number[],
-  correlationId: string,
-  startedAt: number,
-): Promise<MigrationExecutionResult> {
-  const { target, parsed, strategy, caller, answers, scrub } = params;
-  const allIndexes = indexRange(0, parsed.units.length);
-  const commit = await endTransaction(target, "commit", caller);
-
-  if (commit.kind === "answered" && commit.sessionState === "not-in-transaction") {
-    return buildResult(correlationId, startedAt, strategy, parsed.units.length, {
-      status: "applied",
-      appliedStatements: allIndexes,
-      schemaRefreshRecommended: true,
-      message: "Migration applied successfully.",
-    });
+    ended.kind === "answered"
+      ? "The COMMIT answered without ending the transaction."
+      : failureOf(run, "transaction", ended.error).message;
+  // Still open: nothing was committed, so the transaction is rolled back like one a statement failed in.
+  if (ended.kind === "not-sent" || (ended.kind !== "unanswered" && ended.sessionState === "in-transaction")) {
+    return rollBack(run, { ran, notExecuted: [], error });
   }
-
-  if (commit.kind === "unanswered" || ("sessionState" in commit && commit.sessionState === "unknown")) {
-    const error =
-      commit.kind === "answered"
-        ? "COMMIT completed without confirming whether the transaction committed."
-        : scrubError(scrub, answers, "transaction", commit.error).message;
-    return buildResult(correlationId, startedAt, strategy, parsed.units.length, {
+  const unproven = {
+    unconfirmedStatements: ran,
+    rollback: { attempted: false, outcome: "unknown" },
+    schemaRefreshRecommended: true,
+    error,
+  } as const;
+  if (ended.kind !== "unanswered" && ended.sessionState === "not-in-transaction") {
+    return {
+      result: resultOf(run, {
+        ...unproven,
+        status: "failed",
+        message: "The COMMIT failed. Check the refreshed schema for whether the migration was applied.",
+      }),
+      left: "not-in-transaction",
+    };
+  }
+  return {
+    result: resultOf(run, {
+      ...unproven,
       status: "interrupted",
-      unconfirmedStatements: appliedInTx,
-      schemaRefreshRecommended: true,
-      message:
-        "The COMMIT outcome could not be verified. Inspect the database state before attempting another migration.",
-      error,
-    });
-  }
-
-  if (commit.kind === "failed" && commit.sessionState === "not-in-transaction") {
-    const error = scrubError(scrub, answers, "transaction", commit.error).message;
-    return buildResult(correlationId, startedAt, strategy, parsed.units.length, {
-      status: "failed",
-      unconfirmedStatements: appliedInTx,
-      rollback: { attempted: false, outcome: "unknown" as const, error },
-      schemaRefreshRecommended: true,
-      message: `Migration COMMIT failed: ${error}. Previously executed statements could not be confirmed committed or rolled back; inspect the database state.`,
-      error,
-    });
-  }
-
-  const commitErr =
-    commit.kind === "answered"
-      ? "COMMIT did not close the transaction."
-      : scrubError(scrub, answers, "transaction", commit.error).message;
-  return rollbackTransactionalMigration({
-    target,
-    route: caller.route,
-    answers,
-    scrub,
-    strategy,
-    units: parsed.units,
-    executedInTx: appliedInTx,
-    notExecutedStatements: [],
-    failureMessage: commitErr,
-    correlationId,
-    startedAt,
-  });
+      message: "Studio could not tell whether the COMMIT went through. Check the database before retrying.",
+    }),
+    left: ended.kind === "unanswered" ? rollBackOnceSettled(run, ended.settled) : "unknown",
+  };
 }
 
-async function executeTransactional(
-  params: ExecuteSchemaMigrationParams,
-  correlationId: string,
-  startedAt: number,
-): Promise<MigrationExecutionResult> {
-  const { target, parsed, strategy, caller, answers, scrub } = params;
-  const units = parsed.units;
-  const allIndexes = indexRange(0, units.length);
-
-  if (caller.signal.aborted) {
-    return buildResult(correlationId, startedAt, strategy, units.length, {
-      status: "failed",
-      notExecutedStatements: allIndexes,
-      message: "Migration was cancelled before beginning a transaction.",
-      error: "Migration cancelled before BEGIN.",
-    });
-  }
-
-  const begin = await beginInTransaction(target, true, caller);
-
-  if (begin.kind !== "answered" || begin.sessionState !== "in-transaction" || begin.stateReported !== true) {
-    if (begin.kind === "unanswered") {
-      const error = scrubError(scrub, answers, "transaction", begin.error).message;
-      return buildResult(correlationId, startedAt, strategy, units.length, {
+/** The end of a migration whose BEGIN opened no transaction Studio can rely on: no statement of it was sent. */
+async function refuseWithoutTransaction(run: StartedRun, begin: BeginOutcome): Promise<MigrationEnd> {
+  const notExecutedStatements = statementsFrom(run, 0);
+  const message = "The migration could not start a transaction, so no statement was run.";
+  if (begin.kind === "unanswered") {
+    return {
+      result: resultOf(run, {
         status: "interrupted",
-        notExecutedStatements: allIndexes,
+        notExecutedStatements,
         rollback: { attempted: false, outcome: "unknown" },
-        message: "The transaction BEGIN outcome could not be verified. Check the database state before retrying.",
-        error,
-      });
-    }
-    const error =
-      begin.kind === "answered"
-        ? "Database session could not confirm an active transaction after BEGIN."
-        : scrubError(scrub, answers, "transaction", begin.error).message;
-    if (begin.kind === "answered" && begin.sessionState === "in-transaction") {
-      await endTransaction(target, "rollback", cleanupCaller(caller.route)).catch(() => {});
-    }
-    return buildResult(correlationId, startedAt, strategy, units.length, {
-      status: "failed",
-      notExecutedStatements: allIndexes,
-      message: `Migration could not start a verified transaction: ${error}`,
-      error,
-    });
+        message:
+          "Studio stopped waiting for the BEGIN, so no statement was run. It ends the transaction as soon as the database answers.",
+        error: failureOf(run, "transaction", begin.error).message,
+      }),
+      left: rollBackOnceSettled(run, begin.settled),
+    };
   }
+  if (begin.kind === "answered" && begin.sessionState !== "not-in-transaction") {
+    const error =
+      "This server does not say whether BEGIN opened a transaction, so Studio could not promise to roll the migration back.";
+    const { result, left } = await rollBack(run, { ran: [], notExecuted: notExecutedStatements, error });
+    if (left !== "not-in-transaction") return { result, left };
+    // Nothing was run, so a transaction that is gone, however it ended, leaves nothing to look at.
+    return { result: { ...result, status: "failed", message, schemaRefreshRecommended: false }, left };
+  }
+  const error = begin.kind === "answered" ? NO_TRANSACTION_OPENED : failureOf(run, "transaction", begin.error).message;
+  return {
+    result: resultOf(run, { status: "failed", notExecutedStatements, message, error }),
+    left: "not-in-transaction",
+  };
+}
 
+/** Runs the migration in one transaction: BEGIN, its statements in order, COMMIT. */
+async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
+  const { target, caller } = run;
+  const { units } = run.parsed;
+  // Opened before the BEGIN: it reads the host core, which throws where none is installed.
   const script = openTransactionScript(target, {
     units,
     options: SCRIPT_PAGE_OPTIONS,
     signal: caller.signal,
     route: caller.route,
   });
-
-  const appliedInTx: number[] = [];
-
-  for (let i = 0; i < units.length; i += 1) {
-    if (caller.signal.aborted) {
-      return rollbackTransactionalMigration({
-        target,
-        route: caller.route,
-        answers,
-        scrub,
-        strategy,
-        units,
-        executedInTx: appliedInTx,
-        notExecutedStatements: indexRange(i, units.length),
-        failureMessage: `Migration was cancelled before statement ${i + 1}.`,
-        correlationId,
-        startedAt,
-      });
-    }
-
-    const eventStart = queryEventStart();
-    let unitRan = false;
-    try {
-      const outcome = await script.runUnit(i, () => true);
-      if (outcome.kind === "answered") {
-        appliedInTx.push(i);
-        unitRan = true;
-        recordMigrationUnitEvent(params.events, eventStart, units[i], i, correlationId, { rowCount: 0 });
-        continue;
-      }
-
-      if (outcome.kind === "unanswered") {
-        const { answered, message } = scrubError(scrub, answers, "execute", outcome.error);
-        recordMigrationUnitEvent(params.events, eventStart, units[i], i, correlationId, { error: answered });
-        return buildResult(correlationId, startedAt, strategy, units.length, {
-          status: "interrupted",
-          unconfirmedStatements: appliedInTx,
-          unansweredStatements: [{ index: i, sql: units[i].sql, error: message }],
-          notExecutedStatements: indexRange(i + 1, units.length),
-          rollback: { attempted: false, outcome: "unknown" },
-          schemaRefreshRecommended: true,
-          message:
-            "The database execution outcome could not be verified. Check the database state before attempting another migration.",
-          error: message,
-        });
-      }
-
-      const { answered, message } = scrubError(scrub, answers, "execute", outcome.error);
-      recordMigrationUnitEvent(params.events, eventStart, units[i], i, correlationId, { error: answered });
-      return rollbackTransactionalMigration({
-        target,
-        route: caller.route,
-        answers,
-        scrub,
-        strategy,
-        units,
-        executedInTx: appliedInTx,
-        failedStatement: { index: i, sql: units[i].sql, error: message },
-        notExecutedStatements: indexRange(i + 1, units.length),
-        failureMessage: message,
-        correlationId,
-        startedAt,
-      });
-    } catch (unexpected) {
-      const { message } = scrubError(scrub, answers, "execute", unexpected);
-      return rollbackTransactionalMigration({
-        target,
-        route: caller.route,
-        answers,
-        scrub,
-        strategy,
-        units,
-        executedInTx: appliedInTx,
-        ...(unitRan ? {} : { unknownStatement: { index: i, sql: units[i].sql, error: message } }),
-        notExecutedStatements: indexRange(i + 1, units.length),
-        failureMessage: message,
-        correlationId,
-        startedAt,
-      });
-    }
+  const begin = await beginInTransaction(target, true, caller);
+  // `stateReported` false is a server that did not say. A provider that does not say leaves it out, which is no claim
+  // either way: the state it answers is the one to go by.
+  if (begin.kind !== "answered" || begin.sessionState !== "in-transaction" || begin.stateReported === false) {
+    return refuseWithoutTransaction(run, begin);
   }
 
-  return commitTransactionalMigration(params, appliedInTx, correlationId, startedAt);
+  const ran: number[] = [];
+  let index = 0;
+  try {
+    for (; index < units.length; index += 1) {
+      if (caller.signal.aborted) {
+        const error = `The migration was cancelled before statement ${index + 1}.`;
+        return await rollBack(run, { ran, notExecuted: statementsFrom(run, index), error });
+      }
+      const started = queryEventStart();
+      const outcome = await script.runUnit(index, () => true);
+      if (outcome.kind === "answered") {
+        ran.push(index);
+        recordStatement(run, index, started, { rowCount: 0 });
+        continue;
+      }
+      const { answered, message } = failureOf(run, "execute", outcome.error);
+      recordStatement(run, index, started, { error: answered });
+      const statement = statementReport(run, index, message);
+      const notExecuted = statementsFrom(run, index + 1);
+      if (outcome.kind === "failed") {
+        return await rollBack(run, { ran, failed: statement, notExecuted, error: message });
+      }
+      return {
+        result: resultOf(run, {
+          status: "interrupted",
+          unconfirmedStatements: ran,
+          unansweredStatements: [statement],
+          notExecutedStatements: notExecuted,
+          rollback: { attempted: false, outcome: "unknown" },
+          schemaRefreshRecommended: true,
+          message: `Studio stopped waiting for statement ${index + 1}. It rolls the migration back as soon as the database finishes that statement.`,
+          error: message,
+        }),
+        left: rollBackOnceSettled(run, outcome.settled),
+      };
+    }
+  } catch (defect) {
+    const { message } = failureOf(run, "execute", defect);
+    return rollBack(run, {
+      ran,
+      ...(ran.includes(index) ? {} : { unanswered: statementReport(run, index, message) }),
+      notExecuted: statementsFrom(run, index + 1),
+      error: message,
+    });
+  }
+  return commit(run);
 }
 
-function finalizeSequentialWithCleanupError(
-  result: MigrationExecutionResult,
-  startedAt: number,
-  cleanupMsg: string,
-  openTransactionRollback: MigrationRollbackReport,
-): MigrationExecutionResult {
-  const message =
-    result.status === "applied"
-      ? `Statements executed (${result.appliedStatements.length}/${result.statementCount}), but ${cleanupMsg} Inspect database state before retrying.`
-      : `${result.message} ${cleanupMsg}`;
-  return {
-    ...result,
-    status: "interrupted",
-    rollback: result.rollback.attempted ? result.rollback : openTransactionRollback,
-    schemaRefreshRecommended: true,
-    message,
-    error: result.error ? `${result.error}; ${cleanupMsg}` : cleanupMsg,
-    durationMs: Date.now() - startedAt,
-  };
+/** Runs the statements of a migration one by one, each committed as it runs, up to the first that is not answered. */
+async function runInOrder(
+  run: StartedRun,
+  script: EditorScript,
+): Promise<{ readonly result: MigrationExecutionResult; readonly settled?: Promise<void> }> {
+  const { units } = run.parsed;
+  const applied: number[] = [];
+  const unknownOutcome = (index: number, reported: boolean, error: string, message: string) =>
+    resultOf(run, {
+      status: "interrupted",
+      appliedStatements: applied,
+      ...(reported ? {} : { unansweredStatements: [statementReport(run, index, error)] }),
+      notExecutedStatements: statementsFrom(run, index + 1),
+      schemaRefreshRecommended: true,
+      message,
+      error,
+    });
+  let index = 0;
+  try {
+    for (; index < units.length; index += 1) {
+      const status = applied.length > 0 ? "partial_failure" : "failed";
+      const kept = applied.length > 0 ? ` Earlier statements (${applied.length}) remain applied.` : "";
+      if (run.caller.signal.aborted) {
+        const error = `The migration was cancelled before statement ${index + 1}.`;
+        const result = resultOf(run, {
+          status,
+          appliedStatements: applied,
+          notExecutedStatements: statementsFrom(run, index),
+          schemaRefreshRecommended: applied.length > 0,
+          message: `${error}${kept}`,
+          error,
+        });
+        return { result };
+      }
+      const started = queryEventStart();
+      const outcome = await script.runUnit(index, () => true);
+      if (outcome.kind === "answered") {
+        applied.push(index);
+        recordStatement(run, index, started, { rowCount: 0 });
+        continue;
+      }
+      const { answered, message } = failureOf(run, "execute", outcome.error);
+      recordStatement(run, index, started, { error: answered });
+      if (!isDefiniteStatementFailure(answered)) {
+        const what =
+          outcome.settled === undefined
+            ? `The database did not say whether statement ${index + 1} was applied.`
+            : `Studio stopped waiting for statement ${index + 1}, which may still be running in the database.`;
+        return { result: unknownOutcome(index, false, message, `${what}${kept}`), settled: outcome.settled };
+      }
+      const result = resultOf(run, {
+        status,
+        appliedStatements: applied,
+        failedStatement: statementReport(run, index, message),
+        notExecutedStatements: statementsFrom(run, index + 1),
+        schemaRefreshRecommended: applied.length > 0,
+        message: `Migration failed at statement ${index + 1}.${kept}`,
+        error: message,
+      });
+      return { result };
+    }
+  } catch (defect) {
+    const { message } = failureOf(run, "execute", defect);
+    const what = `Studio failed at statement ${index + 1}, so what it did is not known. Check the database before retrying.`;
+    return { result: unknownOutcome(index, applied.includes(index), message, what) };
+  }
+  return { result: appliedResult(run) };
 }
 
-async function executeSequential(
-  params: ExecuteSchemaMigrationParams,
-  correlationId: string,
-  startedAt: number,
-): Promise<MigrationExecutionResult> {
-  const { target, parsed, strategy, caller, answers, scrub } = params;
-  const units = parsed.units;
+/** Runs the migration statement by statement, for an engine that cannot hold it in one transaction. */
+async function executeSequential(run: StartedRun): Promise<MigrationEnd> {
+  const { target, caller, scrub } = run;
   const script = openEditorScript(target, {
-    units,
+    units: run.parsed.units,
     options: SCRIPT_PAGE_OPTIONS,
     signal: caller.signal,
     route: caller.route,
     scrub,
   });
-
-  const applied: number[] = [];
-  let result: MigrationExecutionResult | undefined;
-
-  for (let i = 0; i < units.length; i += 1) {
-    if (caller.signal.aborted) {
-      const msg = `Migration was cancelled before statement ${i + 1} was executed.`;
-      result = buildResult(correlationId, startedAt, strategy, units.length, {
-        status: applied.length > 0 ? "partial_failure" : "failed",
-        appliedStatements: applied,
-        notExecutedStatements: indexRange(i, units.length),
-        schemaRefreshRecommended: applied.length > 0,
-        message:
-          applied.length > 0 ? `Migration stopped at statement ${i + 1}. Earlier statements remain applied.` : msg,
-        error: msg,
-      });
-      break;
-    }
-
-    const eventStart = queryEventStart();
-    let unitRan = false;
-    try {
-      const outcome = await script.runUnit(i, () => true);
-      if (outcome.kind === "answered") {
-        applied.push(i);
-        unitRan = true;
-        recordMigrationUnitEvent(params.events, eventStart, units[i], i, correlationId, { rowCount: 0 });
-        continue;
-      }
-
-      const { answered, message } = scrubError(scrub, answers, "execute", outcome.error);
-      recordMigrationUnitEvent(params.events, eventStart, units[i], i, correlationId, { error: answered });
-      if (!isDefiniteStatementFailure(answered)) {
-        result = buildResult(correlationId, startedAt, strategy, units.length, {
-          status: "interrupted",
-          appliedStatements: applied,
-          unansweredStatements: [{ index: i, sql: units[i].sql, error: message }],
-          notExecutedStatements: indexRange(i + 1, units.length),
-          rollback: { attempted: false, outcome: "unknown" },
-          schemaRefreshRecommended: true,
-          message:
-            "The database execution outcome could not be verified. Check the database state before attempting another migration.",
-          error: message,
-        });
-        break;
-      }
-
-      const partial = applied.length > 0;
-      result = buildResult(correlationId, startedAt, strategy, units.length, {
-        status: partial ? "partial_failure" : "failed",
-        appliedStatements: applied,
-        failedStatement: { index: i, sql: units[i].sql, error: message },
-        notExecutedStatements: indexRange(i + 1, units.length),
-        schemaRefreshRecommended: partial,
-        message: partial
-          ? `Migration failed at statement ${i + 1}. Earlier statements (${applied.length}) remain applied.`
-          : `Migration failed at statement ${i + 1}.`,
-        error: message,
-      });
-      break;
-    } catch (unexpected) {
-      const { message } = scrubError(scrub, answers, "execute", unexpected);
-      result = buildResult(correlationId, startedAt, strategy, units.length, {
-        status: "interrupted",
-        appliedStatements: applied,
-        ...(unitRan ? {} : { unansweredStatements: [{ index: i, sql: units[i].sql, error: message }] }),
-        notExecutedStatements: indexRange(i + 1, units.length),
-        rollback: { attempted: false, outcome: "unknown", error: message },
-        schemaRefreshRecommended: true,
-        message:
-          "The database execution outcome could not be verified. Check the database state before attempting another migration.",
-        error: message,
-      });
-      break;
-    }
-  }
-
-  result ??= buildResult(correlationId, startedAt, strategy, units.length, {
-    status: "applied",
-    appliedStatements: applied,
+  const { result, settled } = await runInOrder(run, script);
+  // The script runs in a scope of its own, never in the console's transaction, so it leaves none open there.
+  const left = settled === undefined ? "not-in-transaction" : settled.then((): SessionState => "not-in-transaction");
+  const uncertain = (message: string, rollback: MigrationRollbackReport): MigrationExecutionResult => ({
+    ...result,
+    status: "interrupted",
+    rollback,
     schemaRefreshRecommended: true,
-    message: "Migration applied successfully.",
+    message: result.status === "applied" ? message : `${result.message} ${message}`,
+    error: result.error === undefined ? message : `${result.error} ${message}`,
   });
-
   try {
     const ended = await script.end();
-    if (ended.offered) {
-      const openTx = ended.openTransaction as string;
-      if (openTx === "still-open") {
-        return finalizeSequentialWithCleanupError(
-          result,
-          startedAt,
-          "scope cleanup reported an open transaction still active.",
-          { attempted: false, outcome: "unknown", error: "Session remained in an open transaction." },
-        );
-      }
-      if (openTx === "unknown") {
-        return finalizeSequentialWithCleanupError(
-          result,
-          startedAt,
-          "scope cleanup could not verify transaction state.",
-          { attempted: false, outcome: "unknown", error: "Cleanup transaction state is unknown." },
-        );
-      }
-      if (openTx === "rolled-back") {
-        return finalizeSequentialWithCleanupError(
-          result,
-          startedAt,
-          "scope cleanup rolled back an open transaction left by sequential execution.",
-          { attempted: true, outcome: "confirmed", error: "Unexpected open transaction rolled back at scope cleanup." },
-        );
-      }
-    }
-  } catch (cleanupErr) {
-    const { message: cleanupMsg } = scrubError(scrub, answers, "execute", cleanupErr);
-    return finalizeSequentialWithCleanupError(result, startedAt, `scope cleanup failed (${cleanupMsg}).`, {
-      attempted: false,
-      outcome: "unknown",
-      error: cleanupMsg,
-    });
+    if (!ended.offered || ended.openTransaction === "none") return { result, left };
+    const undone =
+      "The database still had a transaction open after the last statement, which Studio rolled back, so statements reported as applied may have been undone.";
+    return { result: uncertain(undone, { attempted: true, outcome: "confirmed" }), left };
+  } catch (failure) {
+    const { message } = failureOf(run, "execute", failure);
+    const unread = `Studio could not tell whether the database still has a transaction open after the last statement: ${message}`;
+    return { result: uncertain(unread, { attempted: false, outcome: "unknown", error: message }), left };
   }
-
-  return { ...result, durationMs: Date.now() - startedAt };
 }
 
-/** Executes a confirmed migration using either a verified server-managed transaction or sequential fallback. */
-export async function executeSchemaMigration(params: ExecuteSchemaMigrationParams): Promise<MigrationExecutionResult> {
-  const correlationId = params.correlationId ?? randomUUID();
-  const startedAt = Date.now();
-  if (params.strategy.strategy === "transactional") {
-    return executeTransactional(params, correlationId, startedAt);
-  }
-  return executeSequential(params, correlationId, startedAt);
+/** Runs a confirmed migration: in one transaction where the strategy says so, otherwise statement by statement. */
+export function executeSchemaMigration(run: SchemaMigrationRun): Promise<MigrationEnd> {
+  const started = { ...run, startedAt: Date.now() };
+  return run.strategy.strategy === "transactional" ? executeTransactional(started) : executeSequential(started);
 }

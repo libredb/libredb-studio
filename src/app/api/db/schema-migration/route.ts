@@ -3,7 +3,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { clientAddress } from "@/lib/api/client-address";
 import { openWithinBudget } from "@/lib/api/editor-query";
 import { editorTarget } from "@/lib/api/editor-provider";
-import { readTransactionState, transactionOffered } from "@/lib/api/editor-transaction";
+import {
+  readTransactionState,
+  readTransactionStateOrUnknown,
+  transactionOffered,
+  type TransactionCaller,
+} from "@/lib/api/editor-transaction";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { createErrorResponse } from "@/lib/api/errors";
 import { editorExecutionContext } from "@/lib/api/execution-context";
@@ -18,56 +23,120 @@ import {
   determineMigrationStrategy,
   executeSchemaMigration,
   MIGRATION_BODY_BYTE_LIMIT,
+  type MigrationEnd,
   MigrationValidationError,
   schemaMigrationAuditReadingFor,
   validateAndUnwrapMigration,
 } from "@/lib/api/schema-migration";
-import { acquireExclusiveSession, sessionScopeKey } from "@/lib/api/session-exclusivity";
-import { callsRunning, transactionKey, transactionOwner } from "@/lib/api/transaction-ownership";
-import { sessionPrincipal } from "@/lib/session-principal";
-import { emitAuditEvent } from "@/lib/audit";
+import {
+  claimedByAnother,
+  claimMigration,
+  finishMigration,
+  markTransaction,
+  MIGRATION_RUNNING,
+  resolveTransaction,
+  stoppedCallRunning,
+  transactionKey,
+  type TransactionOwner,
+  transactionOwner,
+  watchTransactionTimeout,
+} from "@/lib/api/transaction-ownership";
+import { type AuditEvent, emitAuditEvent } from "@/lib/audit";
 import { assertCatalogServed, requestCatalog } from "@/lib/db/catalog-scope";
-import { TYPED_NAME_MISSING_REFUSAL } from "@/lib/editor/statement-analysis";
 import { QueryCancelledError } from "@/lib/db/errors";
+import { editorCacheKey } from "@/lib/db/factory";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import type { EngineConnection } from "@/lib/db/server-catalog";
+import { TYPED_NAME_MISSING_REFUSAL } from "@/lib/editor/statement-analysis";
 import { logger } from "@/lib/logger";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { admitQueryExecution } from "@/lib/query-events/admission";
 import { queryEventStart } from "@/lib/query-events/build";
-import { queryEventRequest, recordRefusedRequest, requestedConnectionId } from "@/lib/query-events/route-events";
+import {
+  queryEventRequest,
+  recordRefusedRequest,
+  requestedConnectionId,
+  resolvedConnection,
+} from "@/lib/query-events/route-events";
+import type { MigrationExecutionResult } from "@/lib/schema-diff/migration-execution-types";
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { sessionPrincipal } from "@/lib/session-principal";
 
 export const dynamic = "force-dynamic";
 
 const ROUTE = "api/db/schema-migration";
 
+/** What a migration answers beside an open transaction, whoever holds it. */
+const TRANSACTION_OPEN =
+  "This connection has an open transaction. Apply the migration once it has been committed or rolled back.";
+
+/**
+ * The container the migration was written for, as the request names it: the one Schema Diff read, which the person
+ * confirmed. The audit events record it, and nothing else reads it: every statement names its own tables. An empty
+ * string names none, as on the maintenance route.
+ *
+ * @throws {ObjectRouteError} 400, for a value that is not text.
+ */
+function requestContainer(body: Record<string, unknown>): string | undefined {
+  const { container } = body;
+  if (container !== undefined && typeof container !== "string") {
+    throw new ObjectRouteError(`"container" must be a string naming the container the migration was written for`, 400);
+  }
+  return container || undefined;
+}
+
+/** Why no migration may start while `holder`'s record holds the connection. */
+function heldAnswer(holder: TransactionOwner): { readonly error: string; readonly code: ApiErrorCode } {
+  if (holder.migrating) return { error: MIGRATION_RUNNING, code: ApiErrorCode.TRANSACTION_CALL_RUNNING };
+  if (stoppedCallRunning(holder)) {
+    return {
+      error:
+        "A statement Studio stopped waiting for is still running on this connection. Apply the migration once it has finished.",
+      code: ApiErrorCode.TRANSACTION_CALL_RUNNING,
+    };
+  }
+  return { error: TRANSACTION_OPEN, code: ApiErrorCode.TRANSACTION_OPEN };
+}
+
+/** The outcome event's own fields of a migration that ended with `result`. */
+function outcomeOf(result: MigrationExecutionResult): Pick<AuditEvent, "details" | "result" | "reason" | "duration"> {
+  const details = [
+    `status=${result.status}`,
+    `applied=${result.appliedStatements.length}`,
+    `rolled_back=${result.rolledBackStatements.length}`,
+    `unconfirmed=${result.unconfirmedStatements.length}`,
+    `unanswered=${result.unansweredStatements.length}`,
+    `unexecuted=${result.notExecutedStatements.length}`,
+    `rollback=${result.rollback.outcome}`,
+  ];
+  return { ...schemaMigrationAuditReadingFor(result.status), details: details.join(";"), duration: result.durationMs };
+}
+
+/**
+ * Applies a confirmed migration on the editor's session of a connection, in one transaction where the engine runs its
+ * DDL in one and statement by statement otherwise (`executeSchemaMigration`).
+ *
+ * It holds the connection by the record of the console's transaction (src/lib/api/transaction-ownership.ts): claimed
+ * before the first statement, in the same synchronous step as the checks that found the connection free, and ended by
+ * the state the migration left. So one migration runs on a connection at a time, none starts beside an open
+ * transaction, and nobody ends one that is half done. Queries and scripts are not held up.
+ *
+ * Two audit events joined by a correlation id: the decision, recorded before anything is sent, so a broken audit sink
+ * stops the migration, and the outcome, on every path.
+ */
 export async function POST(req: NextRequest) {
   const guard = await guardRoute({ route: "POST /api/db/schema-migration", bucket: "query", request: req });
   if ("response" in guard) return guard.response;
 
   const events = queryEventRequest("schema-migration", guard.session, req);
   const started = queryEventStart();
+  // Held out here for the `catch` below: before the connection resolves no session ran.
   let scrub: ProviderTextScrub | undefined;
   let answers: ReturnType<typeof packageAnswers> | undefined;
   let resolved: EngineConnection | undefined;
   let requestedId: string | undefined;
   let submitted: string | null = null;
   let admitting = false;
-  let releaseSessionClaim: (() => void) | undefined;
-  let planRecorded = false;
-  let outcomeRecorded = false;
-  let fallbackAuditBase:
-    | {
-        readonly type: "schema_migration";
-        readonly target: string;
-        readonly connectionName: string;
-        readonly user: string;
-        readonly ip: string;
-        readonly correlationId: string;
-      }
-    | undefined;
-  let chosenStrategy: "transactional" | "sequential" | undefined;
 
   try {
     const body = await readObjectRouteBody(req, MIGRATION_BODY_BYTE_LIMIT);
@@ -85,6 +154,7 @@ export async function POST(req: NextRequest) {
     }
     submitted = sql;
     const catalog = requestCatalog(body);
+    const container = requestContainer(body) ?? catalog;
 
     assertMigrationWritable(connection, engine);
     if (catalog !== undefined) {
@@ -116,36 +186,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(gate.body, { status: gate.status });
     }
 
+    // The key and the record are the transaction route's, per user under governance.
     const execution = editorExecutionContext(guard.session, connection);
-    const principal = sessionPrincipal(guard.session);
-    const ownedKey = transactionKey(connection.id, catalog, execution.owner);
-    const scopeKey = sessionScopeKey(connection, catalog, execution.owner);
-    const owner = transactionOwner(ownedKey) ?? (scopeKey && scopeKey !== ownedKey ? transactionOwner(scopeKey) : null);
-    if (owner !== null) {
-      const code = callsRunning(owner) ? ApiErrorCode.TRANSACTION_CALL_RUNNING : ApiErrorCode.TRANSACTION_NOT_OWNED;
-      return NextResponse.json(
-        {
-          error: "A transaction is already open on this connection. Commit or roll back before applying a migration.",
-          code,
-        },
-        { status: 409 },
-      );
-    }
-
-    if (scopeKey !== undefined) {
-      const access = acquireExclusiveSession(scopeKey, principal);
-      if (!access.ok) {
-        const code = access.samePrincipal ? ApiErrorCode.TRANSACTION_CALL_RUNNING : ApiErrorCode.TRANSACTION_NOT_OWNED;
-        return NextResponse.json(
-          {
-            error: "Another query, transaction, or schema migration is currently running on this connection.",
-            code,
-          },
-          { status: 409 },
-        );
-      }
-      releaseSessionClaim = access.release;
-    }
+    const subject = execution.owner;
+    const owned = transactionKey(connection.id, catalog, subject);
+    const providerKey = subject === undefined ? undefined : await editorCacheKey(connection, execution);
 
     admitting = true;
     admitQueryExecution();
@@ -158,104 +203,95 @@ export async function POST(req: NextRequest) {
     });
     if (req.signal.aborted) throw new QueryCancelledError("The migration was cancelled.");
 
-    const caller = { signal: req.signal, route: ROUTE };
-    const offersTx = transactionOffered(target);
-    const strategy = determineMigrationStrategy(engine, parsed.innerSql, offersTx);
+    const caller: TransactionCaller = { signal: req.signal, route: ROUTE };
+    const offersTransaction = transactionOffered(target);
+    const strategy = determineMigrationStrategy(engine, parsed.innerSql, offersTransaction);
+    const readMark = markTransaction(owned);
+    const sessionState = offersTransaction
+      ? await readTransactionState(target, caller).catch((error: unknown) => {
+          throw answering.answer("transaction", error);
+        })
+      : "not-in-transaction";
 
-    if (offersTx) {
-      const sessionState = await readTransactionState(target, caller).catch((error: unknown) => {
-        throw answering.answer("transaction", error);
-      });
-      if (sessionState === "in-transaction") {
-        return NextResponse.json(
-          {
-            error: "An active database transaction is already open on this session. Commit or roll back first.",
-            code: ApiErrorCode.TRANSACTION_NOT_OWNED,
-          },
-          { status: 409 },
-        );
-      }
-      if (strategy.strategy === "transactional" && sessionState === "unknown") {
-        return NextResponse.json(
-          {
-            error: "Cannot confirm transaction state on this connection before beginning a transactional migration.",
-            code: ApiErrorCode.TRANSACTION_CALL_RUNNING,
-          },
-          { status: 409 },
-        );
-      }
+    // From here to the claim nothing is awaited, so of two migrations that arrive together one is refused.
+    let holder = transactionOwner(owned);
+    // As on the transaction route, a record whose transaction the database has ended holds nothing up. One whose
+    // transaction runs on the provider of another credential is not what the read above is about.
+    if (holder !== null && offersTransaction && holder.providerKey === providerKey) {
+      holder = resolveTransaction(owned, holder, sessionState, readMark);
+    }
+    if (holder !== null) return NextResponse.json(heldAnswer(holder), { status: 409 });
+    if (sessionState === "in-transaction") {
+      return NextResponse.json({ error: TRANSACTION_OPEN, code: ApiErrorCode.TRANSACTION_OPEN }, { status: 409 });
+    }
+    if (sessionState === "unknown" && strategy.strategy === "transactional") {
+      return NextResponse.json(
+        { error: "Studio could not tell whether this connection has an open transaction, so nothing was run." },
+        { status: 409 },
+      );
     }
 
     const correlationId = randomUUID();
-    const auditTarget = catalog
-      ? `schema-migration:${catalog}`
-      : connection.database
-        ? `schema-migration:${connection.database}`
-        : "schema-migration";
-    const auditBase = {
+    const audit = {
       type: "schema_migration",
-      target: auditTarget,
+      target: container === undefined ? "schema-migration" : `schema-migration:${container}`,
       connectionName: connection.name || connection.database || "unknown",
       user: guard.session.username || "unknown",
       ip: clientAddress(req),
       correlationId,
     } as const;
-
-    // Decision event MUST succeed before any database mutation begins; an audit outage aborts the migration.
-    fallbackAuditBase = auditBase;
-    chosenStrategy = strategy.strategy;
     emitAuditEvent({
-      ...auditBase,
+      ...audit,
       action: "PLAN",
       details: `strategy=${strategy.strategy};statements=${parsed.units.length}`,
       result: "success",
     });
-    planRecorded = true;
 
-    const result = await executeSchemaMigration({
-      target,
-      parsed,
-      strategy,
-      caller,
-      answers: answering,
-      scrub: connectionScrub,
-      correlationId,
-      events: { request: events, connection, correlationId },
-    });
+    const claimed = claimMigration(
+      owned,
+      sessionPrincipal(guard.session),
+      subject,
+      providerKey,
+      subject === undefined
+        ? undefined
+        : { principal: events.principal, connection: resolvedConnection(connection), clientIp: events.clientIp },
+      subject === undefined ? undefined : connectionScrub,
+    );
+    // The timer's read is Studio's own, under no request.
+    const watcher: TransactionCaller = { signal: new AbortController().signal, route: ROUTE };
+    watchTransactionTimeout(owned, claimed, () => readTransactionStateOrUnknown(target, watcher));
 
-    const reading = schemaMigrationAuditReadingFor(result.status);
-    let auditWarning: string | undefined;
-    try {
-      emitAuditEvent({
-        ...auditBase,
-        action: result.strategy,
-        details: `status=${result.status};applied=${result.appliedStatements.length};rolled_back=${result.rolledBackStatements.length};unconfirmed=${result.unconfirmedStatements.length};unexecuted=${result.notExecutedStatements.length};unanswered=${result.unansweredStatements.length};rollback=${result.rollback.outcome}`,
-        result: reading.result,
-        ...(reading.reason === undefined ? {} : { reason: reading.reason }),
-        duration: result.durationMs,
-      });
-      outcomeRecorded = true;
-    } catch (auditError) {
-      logger.error("Failed to record schema migration outcome audit event", auditError, { route: ROUTE });
-      auditWarning = "Migration execution finished, but recording the outcome audit event failed.";
-      outcomeRecorded = true;
-    }
-
-    return NextResponse.json(auditWarning === undefined ? result : { ...result, auditWarning });
-  } catch (error) {
-    if (planRecorded && !outcomeRecorded && fallbackAuditBase !== undefined) {
+    // The database has acted by now, so a broken sink never turns a migration that ran into a failed request.
+    const recordOutcome = (outcome: ReturnType<typeof outcomeOf>) => {
       try {
-        emitAuditEvent({
-          ...fallbackAuditBase,
-          action: chosenStrategy ?? "sequential",
-          details: "status=interrupted;reason=unexpected_route_error",
-          result: "failure",
-          reason: "schema_migration_outcome_unknown",
-        });
+        emitAuditEvent({ ...audit, action: strategy.strategy, ...outcome });
       } catch (auditError) {
-        logger.error("Failed to record schema migration fallback outcome audit event", auditError, { route: ROUTE });
+        logger.error("Failed to record schema migration outcome audit event", auditError, { route: ROUTE });
       }
+    };
+    let left: MigrationEnd["left"] = "unknown";
+    try {
+      const ended = await executeSchemaMigration({
+        target,
+        parsed,
+        strategy,
+        caller,
+        answers: answering,
+        scrub: connectionScrub,
+        correlationId,
+        events: { request: events, connection },
+        claimedByAnother: () => claimedByAnother(owned, claimed),
+      });
+      left = ended.left;
+      recordOutcome(outcomeOf(ended.result));
+      return NextResponse.json(ended.result);
+    } catch (defect) {
+      recordOutcome({ details: "status=unknown", result: "failure", reason: "schema_migration_outcome_unknown" });
+      throw defect;
+    } finally {
+      finishMigration(owned, claimed, left);
     }
+  } catch (error) {
     if (admitting || (resolved === undefined && error instanceof SeedConnectionError)) {
       recordRefusedRequest(events, { requestedId, connection: resolved, statement: submitted, started, error });
     }
@@ -269,7 +305,5 @@ export async function POST(req: NextRequest) {
       );
     }
     return createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
-  } finally {
-    releaseSessionClaim?.();
   }
 }

@@ -7,9 +7,6 @@ import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
 import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provider";
-import { editorExecutionContext } from "@/lib/api/execution-context";
-import { enterSessionCall, sessionScopeKey } from "@/lib/api/session-exclusivity";
-import { sessionPrincipal } from "@/lib/session-principal";
 import { readBoundParams } from "@/lib/api/bound-params";
 import { checkEditorQuery, openWithinBudget, runEditorQuery } from "@/lib/api/editor-query";
 import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
@@ -106,7 +103,6 @@ export async function POST(req: NextRequest) {
   let stage: "request" | "admission" | "execution" = "request";
   // Whether the failure the `catch` below answers was logged already, as a provider package's (`answeredFailure`).
   const failure = { logged: false };
-  let releaseSessionCall: (() => void) | undefined;
 
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
@@ -256,13 +252,12 @@ export async function POST(req: NextRequest) {
     // offers: after every field check and after the database override, so a token binds the connection that runs, and
     // before the admission gate and any open, so a request it answers opens nothing, runs nothing and records no
     // query event.
-    const catalog = requestCatalog(body);
     const gate = await gateHttpRun({
       route: "query",
       issuer: runConfirmationIssuerForSession(guard.session),
       connection,
       engine,
-      catalog,
+      catalog: requestCatalog(body),
       sql,
       params: bound.params,
       confirmation: body.confirmation,
@@ -276,21 +271,6 @@ export async function POST(req: NextRequest) {
               : "by-request",
     });
     if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
-
-    const scopeKey = sessionScopeKey(connection, catalog, editorExecutionContext(guard.session, connection).owner);
-    if (scopeKey !== undefined) {
-      const access = enterSessionCall(scopeKey, sessionPrincipal(guard.session), "query");
-      if (!access.ok) {
-        return NextResponse.json(
-          {
-            error: "A schema migration is currently running on this connection.",
-            code: access.samePrincipal ? ApiErrorCode.TRANSACTION_CALL_RUNNING : ApiErrorCode.TRANSACTION_NOT_OWNED,
-          },
-          { status: 409 },
-        );
-      }
-      releaseSessionCall = access.release;
-    }
 
     // Before the open: a request the gate refuses opens nothing and runs nothing.
     stage = "admission";
@@ -308,7 +288,7 @@ export async function POST(req: NextRequest) {
     // narrow `connection` in.
     const opening = connection;
     const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
-      editorTarget(guard.session, opening, engine, catalog, wait),
+      editorTarget(guard.session, opening, engine, requestCatalog(body), wait),
     ).catch(answeredFailure(engine, "open", scrub, failure));
 
     // The statement that actually runs. For an explain request whose plan is a statement it is the one the server's plan
@@ -389,8 +369,6 @@ export async function POST(req: NextRequest) {
     // Once the connection resolved, a provider may have run: its error answers with the connection's scrub, and a
     // package's failure `answeredFailure` logged gets no second line.
     return createErrorResponse(error, { route: ROUTE, scrub, logged: failure.logged });
-  } finally {
-    releaseSessionCall?.();
   }
 }
 

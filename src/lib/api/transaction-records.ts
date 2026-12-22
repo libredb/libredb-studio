@@ -19,14 +19,19 @@ export const OWNERSHIP_IDLE_MS = 5 * 60 * 1000;
 /** The registered symbol the process's store of transaction records lives under, on `globalThis`. */
 export const TRANSACTION_RECORDS_KEY = Symbol.for("libredb-studio.transaction-owners");
 
-/** What the lease reads of a record: when its owner last acted on it. */
+/** What the lease reads of a record: when its owner last acted on it, and whether a schema migration runs under it. */
 interface TransactionLease {
   readonly lastActiveAt: number;
+  readonly migrating: boolean;
 }
 
-/** Whether `owner`'s lease has lapsed: `OWNERSHIP_IDLE_MS` since the owner last acted. */
+/**
+ * Whether `owner`'s lease has lapsed: `OWNERSHIP_IDLE_MS` since the owner last acted. The lease of a record a schema
+ * migration holds does not lapse while the migration runs: Studio itself is acting on it, and the deadline of each of
+ * the migration's calls bounds how long that lasts.
+ */
 export function leaseLapsed(owner: TransactionLease): boolean {
-  return Date.now() - owner.lastActiveAt >= OWNERSHIP_IDLE_MS;
+  return !owner.migrating && Date.now() - owner.lastActiveAt >= OWNERSHIP_IDLE_MS;
 }
 
 /**

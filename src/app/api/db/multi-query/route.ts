@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ApiErrorCode } from "@/lib/api/error-codes";
-import { editorExecutionContext } from "@/lib/api/execution-context";
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
-import { enterSessionCall, sessionScopeKey } from "@/lib/api/session-exclusivity";
-import { sessionPrincipal } from "@/lib/session-principal";
 import { splitExecutionUnits, type ExecutionUnit } from "@/lib/sql/statement-splitter";
 import { createErrorResponse } from "@/lib/api/errors";
 import { pageOptionError } from "@/lib/api/page-probe";
@@ -316,7 +312,6 @@ export async function POST(req: NextRequest) {
   let answers: PackageAnswers | undefined;
   let submitted: string | null = null;
   let admitting = false;
-  let releaseSessionCall: (() => void) | undefined;
 
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
@@ -411,34 +406,18 @@ export async function POST(req: NextRequest) {
     // The server's confirmation gate, over the whole submitted
     // script: after every field check, and before the admission gate and any provider, so a request it answers opens
     // nothing, runs nothing and records no query event.
-    const catalog = requestCatalog(body);
     const gate = await gateHttpRun({
       route: "multi-query",
       issuer: runConfirmationIssuerForSession(guard.session),
       connection,
       engine,
-      catalog,
+      catalog: requestCatalog(body),
       sql,
       params: undefined,
       confirmation: body.confirmation,
       explain: false,
     });
     if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
-
-    const scopeKey = sessionScopeKey(connection, catalog, editorExecutionContext(guard.session, connection).owner);
-    if (scopeKey !== undefined) {
-      const access = enterSessionCall(scopeKey, sessionPrincipal(guard.session), "query");
-      if (!access.ok) {
-        return NextResponse.json(
-          {
-            error: "A schema migration is currently running on this connection.",
-            code: access.samePrincipal ? ApiErrorCode.TRANSACTION_CALL_RUNNING : ApiErrorCode.TRANSACTION_NOT_OWNED,
-          },
-          { status: 409 },
-        );
-      }
-      releaseSessionCall = access.release;
-    }
 
     // Before the provider: a request the gate refuses opens nothing and runs nothing.
     admitting = true;
@@ -452,7 +431,7 @@ export async function POST(req: NextRequest) {
     // the request stays (`openWithinBudget`): a request that leaves while its connection opens is answered at once, and
     // an open past its budget answers 504, not-sent. A failure of the open is the package's open's.
     const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
-      editorTarget(guard.session, connection, engine, catalog, wait),
+      editorTarget(guard.session, connection, engine, requestCatalog(body), wait),
     ).catch((error: unknown) => {
       throw answering.answer("open", error);
     });
@@ -510,7 +489,5 @@ export async function POST(req: NextRequest) {
     // Once the connection resolved, a session may have run: its error answers with the connection's scrub, and a
     // provider package's failure the request's record logged is not logged again.
     return createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
-  } finally {
-    releaseSessionCall?.();
   }
 }

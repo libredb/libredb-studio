@@ -17,13 +17,8 @@ export interface MigrationRollbackReport {
   readonly error?: string;
 }
 
-export interface MigrationFailedStatement {
-  readonly index: number;
-  readonly sql: string;
-  readonly error: string;
-}
-
-export interface MigrationUnansweredStatement {
+/** A statement the database refused, or one whose outcome is not known, by its index in the migration. */
+export interface MigrationStatementError {
   readonly index: number;
   readonly sql: string;
   readonly error: string;
@@ -37,8 +32,8 @@ export interface MigrationExecutionResult {
   readonly appliedStatements: readonly number[];
   readonly rolledBackStatements: readonly number[];
   readonly unconfirmedStatements: readonly number[];
-  readonly failedStatement?: MigrationFailedStatement;
-  readonly unansweredStatements: readonly MigrationUnansweredStatement[];
+  readonly failedStatement?: MigrationStatementError;
+  readonly unansweredStatements: readonly MigrationStatementError[];
   readonly notExecutedStatements: readonly number[];
   readonly rollback: MigrationRollbackReport;
   readonly schemaRefreshRecommended: boolean;
@@ -46,7 +41,6 @@ export interface MigrationExecutionResult {
   readonly durationMs: number;
   readonly message: string;
   readonly error?: string;
-  readonly auditWarning?: string;
 }
 
 export type UnresolvedTransactionState = "unknown" | "in-transaction" | "not-in-transaction";

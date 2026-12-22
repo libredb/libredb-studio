@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, jest, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { queryEventStart } from "@/lib/query-events/build";
@@ -15,9 +15,12 @@ mock.module("@/lib/query-events/sink", () => ({
 const {
   awaitStoppedCall,
   callsRunning,
+  claimedByAnother,
+  claimMigration,
   claimTransaction,
   endOwnerTransactions,
   endTransactionEvent,
+  finishMigration,
   finishOwnerCall,
   markTransaction,
   OWNERSHIP_IDLE_MS,
@@ -35,6 +38,7 @@ const {
   transactionOwner,
   watchTransactionTimeout,
 } = await import("@/lib/api/transaction-ownership");
+const { holdsTransaction } = await import("@/lib/api/transaction-records");
 
 /** The scope a governed begin gives its transaction's events. */
 const SCOPE = {
@@ -723,6 +727,131 @@ describe("a record whose session state is unknown", () => {
 
     expect(recorded.map((event) => [event.transactionId, event.transactionOutcome, event.statement])).toEqual([
       [owner.transactionId, "unknown", "ROLLBACK"],
+    ]);
+  });
+});
+
+// A schema migration holds the connection the way a transaction does, so a transaction and a second migration are kept
+// off it by the record they already read (src/app/api/db/schema-migration/route.ts).
+describe("a record a schema migration holds", () => {
+  test("a migration claims the key as a transaction does, and its record says that it is one", () => {
+    const owner = claimMigration(SHARED, "alice");
+    expect(transactionOwner(SHARED)).toBe(owner);
+    expect(owner).toMatchObject({ principal: "alice", migrating: true });
+
+    releaseTransaction(SHARED);
+    expect(claimTransaction(SHARED, "bob").migrating).toBe(false);
+  });
+
+  test("while the migration runs no read releases its record, whatever state it finds", () => {
+    const owner = claimMigration(SHARED, "alice");
+
+    expect(callsRunning(owner)).toBe(true);
+    for (const state of ["not-in-transaction", "in-transaction", "unknown"] as const) {
+      expect(resolveTransaction(SHARED, owner, state, markTransaction(SHARED))).toBe(owner);
+    }
+    expect(transactionOwner(SHARED)).toBe(owner);
+  });
+
+  test("its lease does not lapse while it runs, however long that takes, and starts when it ends", () => {
+    const now = spyOn(Date, "now");
+    try {
+      const start = 1_800_000_000_000;
+      now.mockReturnValue(start);
+      const owner = claimMigration(SHARED, "alice");
+
+      now.mockReturnValue(start + 3 * OWNERSHIP_IDLE_MS);
+      expect(transactionOwner(SHARED)).toBe(owner);
+      expect(holdsTransaction(SHARED)).toBe(true);
+
+      finishMigration(SHARED, owner, "in-transaction");
+      now.mockReturnValue(start + 4 * OWNERSHIP_IDLE_MS - 1);
+      expect(transactionOwner(SHARED)).toBe(owner);
+      now.mockReturnValue(start + 4 * OWNERSHIP_IDLE_MS);
+      expect(transactionOwner(SHARED)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("a migration that left no transaction open frees the key", () => {
+    finishMigration(SHARED, claimMigration(SHARED, "alice"), "not-in-transaction");
+
+    expect(transactionOwner(SHARED)).toBeNull();
+  });
+
+  test("a transaction the migration could not end stays its owner's, as one of theirs", () => {
+    const owner = claimMigration(SHARED, "alice");
+    finishMigration(SHARED, owner, "in-transaction");
+
+    expect(transactionOwner(SHARED)).toBe(owner);
+    expect(owner).toMatchObject({ migrating: false, unresolved: false });
+    expect(callsRunning(owner)).toBe(false);
+    // Its owner's ROLLBACK then ends it as any transaction's.
+    settleTransaction(SHARED, "not-in-transaction", markTransaction(SHARED));
+    expect(transactionOwner(SHARED)).toBeNull();
+  });
+
+  test("a migration whose session state is unknown leaves its record unresolved until a read tells it", () => {
+    const owner = claimMigration(SHARED, "alice");
+    finishMigration(SHARED, owner, "unknown");
+
+    expect(owner.unresolved).toBe(true);
+    expect(callsRunning(owner)).toBe(false);
+    expect(resolveTransaction(SHARED, owner, "not-in-transaction", markTransaction(SHARED))).toBeNull();
+    expect(transactionOwner(SHARED)).toBeNull();
+  });
+
+  test("a call the migration stopped waiting for holds the record until it has settled, then the state it left counts", async () => {
+    for (const [state, kept] of [
+      ["not-in-transaction", false],
+      ["in-transaction", true],
+    ] as const) {
+      const owner = claimMigration(SHARED, "alice");
+      const left = Promise.withResolvers<SessionState>();
+      finishMigration(SHARED, owner, left.promise);
+
+      expect(stoppedCallRunning(owner)).toBe(true);
+      expect(owner).toMatchObject({ migrating: false, unresolved: true });
+      expect(resolveTransaction(SHARED, owner, "not-in-transaction", markTransaction(SHARED))).toBe(owner);
+
+      left.resolve(state);
+      await left.promise;
+      expect(stoppedCallRunning(owner)).toBe(false);
+      expect(owner.unresolved).toBe(!kept);
+      expect(transactionOwner(SHARED)).toBe(kept ? owner : null);
+      releaseTransaction(SHARED);
+    }
+  });
+
+  test("the end of a migration never touches a record that replaced its own", async () => {
+    const owner = claimMigration(SHARED, "alice");
+    const left = Promise.withResolvers<SessionState>();
+    finishMigration(SHARED, owner, left.promise);
+    expect(claimedByAnother(SHARED, owner)).toBe(false);
+    releaseTransaction(SHARED);
+    expect(claimedByAnother(SHARED, owner)).toBe(false);
+    const other = claimTransaction(SHARED, "bob");
+    expect(claimedByAnother(SHARED, owner)).toBe(true);
+
+    left.resolve("not-in-transaction");
+    await left.promise;
+    finishMigration(SHARED, owner, "not-in-transaction");
+
+    expect(transactionOwner(SHARED)).toBe(other);
+    expect(other).toMatchObject({ unresolved: false, generation: 0 });
+  });
+
+  test("a migration that ends as it should records no transaction event, and one a reload cuts records unknown", () => {
+    const claim = () => claimMigration(GOVERNED, "alice@example.com", "alice-subject", "key", SCOPE, WRITE_SCRUB);
+    finishMigration(GOVERNED, claim(), "not-in-transaction");
+    expect(recorded).toEqual([]);
+
+    const cut = claim();
+    endOwnerTransactions("seed:orders", "alice-subject");
+    finishMigration(GOVERNED, cut, "not-in-transaction");
+    expect(recorded.map((event) => [event.transactionId, event.transactionOutcome, event.statement])).toEqual([
+      [cut.transactionId, "unknown", "ROLLBACK"],
     ]);
   });
 });

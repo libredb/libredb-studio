@@ -106,9 +106,13 @@ export interface EditorScriptRun {
   readonly scrub: ProviderTextScrub;
 }
 
-/** How one unit ended: the builder's answer, or the unit's error, by reference. */
+/**
+ * How one unit ended: the builder's answer, or the unit's error, by reference, with `settled` for when the call itself
+ * has settled where Studio stopped waiting for it, which never rejects.
+ */
 export type ScriptUnitOutcome<T> =
-  { readonly kind: "answered"; readonly value: T } | { readonly kind: "failed"; readonly error: unknown };
+  | { readonly kind: "answered"; readonly value: T }
+  | { readonly kind: "failed"; readonly error: unknown; readonly settled?: Promise<void> };
 
 /** What the end of a script's scope answers: the provider ends nothing of its query path, or the end's outcome. */
 export type EditorScopeEnd =
@@ -244,7 +248,7 @@ async function runScriptUnit<T>(
   if (call.kind === "refused") return { kind: "failed", error: refusalError(call, views.view) };
   if (call.kind === "stopped") {
     progress.stopped = call;
-    return { kind: "failed", error: stopError(call.reason, views.stopView(call)) };
+    return { kind: "failed", error: stopError(call.reason, views.stopView(call)), settled: call.settled };
   }
   return noteUnitBound(call, unit, form);
 }
