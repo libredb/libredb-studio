@@ -103,6 +103,9 @@ mock.module("@/components/key-browser", () => ({
         "data-request": String(request?.pattern ?? "none"),
         "data-request-database": String(request?.database ?? "none"),
         "data-level": String(level?.label ?? "none"),
+        "data-row-actions": JSON.stringify(props.rowActions ?? null),
+        "data-has-row-action": String(props.onRowAction !== undefined),
+        onClick: () => (props.onRowAction as ((key: string, id: string) => void) | undefined)?.("a/b", "describe"),
       },
       "KeyBrowser Mock",
     );
@@ -154,6 +157,7 @@ import React from "react";
 import { mockPostgresConnection, mockMySQLConnection } from "../../fixtures/connections";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
@@ -1517,6 +1521,55 @@ describe("Sidebar", () => {
     // to open, and what a key's type means — exactly as it joins neither for the object tree's own
     // row handlers.
     expect(queryByTestId("key-browser")?.getAttribute("data-has-open-key")).toBe("true");
+  });
+
+  test("hands the panel the row actions declared for the keys' kind, and runs one on the key as an object", () => {
+    const walked = walkMetadata();
+    const metadata = {
+      ...walked,
+      capabilities: {
+        ...walked.capabilities,
+        objectKinds: [
+          ...(walked.capabilities.objectKinds ?? []),
+          { id: "entry", label: "Entry", labelPlural: "Entries", role: "config", enumeratedBy: "key-browser" },
+        ],
+        rowActions: [
+          { id: "describe", label: "Describe", kinds: ["entry"] },
+          { id: "logs", label: "Logs", kinds: ["table"] },
+        ],
+      },
+    } as unknown as ProviderMetadata;
+    const ran: unknown[] = [];
+    const objectActions: TreeRowActionHandlers = { onRowAction: (object, id) => ran.push([object, id]) };
+    const { getByRole, getByTestId, rerender } = render(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata,
+          objectActions,
+        })}
+      />,
+    );
+    fireEvent.click(getByRole("tab", { name: "Keys" }));
+    const panel = getByTestId("key-browser");
+    expect(JSON.parse(panel.getAttribute("data-row-actions") ?? "")).toMatchObject([{ id: "describe" }]);
+    fireEvent.click(panel);
+    expect(ran).toEqual([[{ path: ["a/b"], kind: "entry", name: "a/b" }, "describe"]]);
+
+    // A shell that runs no row action hands the panel none to run, and an engine whose keys are no declared kind has
+    // none to offer.
+    rerender(<Sidebar {...createDefaultProps({ activeConnection: mockPostgresConnection, metadata })} />);
+    expect(getByTestId("key-browser").getAttribute("data-has-row-action")).toBe("false");
+    rerender(
+      <Sidebar
+        {...createDefaultProps({
+          activeConnection: mockPostgresConnection,
+          metadata: walked,
+          objectActions,
+        })}
+      />,
+    );
+    expect(getByTestId("key-browser").getAttribute("data-has-row-action")).toBe("false");
   });
 
   test("falls back to the tree when the next connection declares no walk", () => {

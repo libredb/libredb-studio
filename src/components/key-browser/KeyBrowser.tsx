@@ -38,6 +38,10 @@ import {
   RefreshCw,
   TriangleAlert,
 } from "lucide-react";
+import { toast } from "sonner";
+import { writeToClipboard } from "@/components/copy-button";
+import { RowMenu, type RowMenuAnchor } from "@/components/object-tree/RowMenu";
+import { RowMenuTrigger } from "@/components/object-tree/RowMenuTrigger";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -58,6 +62,7 @@ import {
   type KeyTreeNode,
   type KeyTreeRow,
 } from "./tree";
+import { keyRowActions, type KeyRowAction } from "./key-actions";
 import { parentIndices, revealOffset, stickyCap, stickyEntries } from "@/components/sticky-rows";
 import { StickyStrip, type StickyStripSlot } from "@/components/StickyStrip";
 import { useKeyDatabases } from "./use-key-databases";
@@ -105,6 +110,10 @@ export interface KeyBrowserProps {
    * actionable and does nothing is worse than one that plainly is not.
    */
   readonly onOpenKey?: (key: string, type: string | null, database: number | null) => void;
+  /** The row actions the engine declares for its keys, in declaration order: the menu of a key's row draws them. */
+  readonly rowActions?: readonly KeyRowAction[];
+  /** Run one of `rowActions` on a key, by its full name. Absent where the shell runs none, and none is then drawn. */
+  readonly onRowAction?: (key: string, actionId: string) => void;
 }
 
 /**
@@ -194,7 +203,36 @@ interface StickyRowItem {
   readonly depth: number;
 }
 
-export function KeyBrowser({ connection, capability, databaseLevel, request, onOpenKey }: KeyBrowserProps) {
+/** The open row menu: whose it is, by `pathKey`, where it was asked for, and the row that gets its focus back. */
+interface KeyMenu {
+  readonly key: string;
+  readonly anchor: RowMenuAnchor;
+  readonly row: HTMLElement;
+}
+
+/** An element's box as a menu's anchor, for a gesture that has no pointer to place the menu at. */
+function anchorOf(element: HTMLElement): RowMenuAnchor {
+  const { left, top, bottom } = element.getBoundingClientRect();
+  return { x: left, top, bottom };
+}
+
+/** The outcome is said only once the write has one: a page served over plain HTTP may have no clipboard at all. */
+function copyKeyName(name: string): void {
+  void writeToClipboard(name).then((copied) => {
+    if (copied) toast.success("Key name copied to clipboard");
+    else toast.error("Could not copy the key name: this page has no access to the clipboard");
+  });
+}
+
+export function KeyBrowser({
+  connection,
+  capability,
+  databaseLevel,
+  request,
+  onOpenKey,
+  rowActions = [],
+  onRowAction,
+}: KeyBrowserProps) {
   const [pattern, setPattern] = useState(request?.pattern ?? "");
   const [term, setTerm] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -754,6 +792,16 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
     return `${listed.toLocaleString("en-US")} entr${listed === 1 ? "y" : "ies"} listed in this folder${more}`;
   };
 
+  const [menu, setMenu] = useState<KeyMenu | null>(null);
+  /** The key the open menu is about, read from the rows drawn now: a key the walk no longer holds has no menu. */
+  const menuRow =
+    menu === null ? undefined : rows.find((row) => row.kind === "node" && pathKey(row.node.path) === menu.key);
+  const menuNode = menuRow?.kind === "node" ? menuRow.node : undefined;
+  const closeMenu = (restoreFocus: boolean): void => {
+    if (restoreFocus) menu?.row.focus();
+    setMenu(null);
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="key-browser">
       <div className="flex items-center gap-1 pb-2">
@@ -1257,10 +1305,18 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
               if (readable) openKey(node);
               else if (folder) toggleFolder(node);
             };
+            // A key's row has a menu, and a folder that is no key has none: it is a name this panel drew, not a thing
+            // on the server that could be opened or copied. The row is pinned as a focused one is, so that a page
+            // arriving under the open menu does not unmount the row its focus returns to.
+            const openMenu = (element: HTMLElement, anchor: RowMenuAnchor): void => {
+              focus();
+              setMenu({ key, anchor, row: element });
+            };
             return (
               <div
                 key={key}
                 role="treeitem"
+                aria-haspopup={node.isKey ? "menu" : undefined}
                 aria-expanded={folder ? isOpen : undefined}
                 aria-level={ariaLevel(depth)}
                 aria-setsize={row.setSize}
@@ -1277,7 +1333,19 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                   if (event.detail > 1) return;
                   activate();
                 }}
+                onContextMenu={(event) => {
+                  // The browser's own menu stands where this panel has nothing to offer.
+                  if (!node.isKey) return;
+                  event.preventDefault();
+                  openMenu(event.currentTarget, { x: event.clientX, top: event.clientY, bottom: event.clientY });
+                }}
                 onKeyDown={(event) => {
+                  // The two ways a keyboard asks for a context menu; plain F10 is the browser's own.
+                  if (node.isKey && (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) {
+                    event.preventDefault();
+                    openMenu(event.currentTarget, anchorOf(event.currentTarget));
+                    return;
+                  }
                   if (event.key !== "Enter" && event.key !== " ") return;
                   event.preventDefault();
                   // Every auto-repeat of a held key is another keydown, and without this one long
@@ -1289,7 +1357,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                 // levels down lines up with a table two levels down in the object tree.
                 style={{ top, paddingLeft: indent(depth) }}
                 className={cn(
-                  "absolute inset-x-0 flex h-6 cursor-default select-none items-center gap-1 rounded pr-7 outline-none hover:bg-accent",
+                  "group absolute inset-x-0 flex h-6 cursor-default select-none items-center gap-1 rounded pr-7 outline-none hover:bg-accent",
                   "focus-visible:ring-1 focus-visible:ring-brand",
                   // A leaf is actionable only when somebody will act on it, so the pointer follows the
                   // wiring rather than the row's kind.
@@ -1448,11 +1516,37 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                     {types.get(name) ?? ""}
                   </span>
                 )}
+                {node.isKey && (
+                  <RowMenuTrigger
+                    label={name}
+                    open={menu?.key === key}
+                    tabbable={index === focusedRow}
+                    onOpen={(button) => {
+                      const element = button.closest<HTMLElement>('[role="treeitem"]');
+                      if (element !== null) openMenu(element, anchorOf(button));
+                    }}
+                  />
+                )}
               </div>
             );
           })}
         </div>
       </div>
+      {/* Outside the tree element: a menu is not a valid child of one, and a sibling's keys never reach a row. */}
+      {menu !== null && menuNode !== undefined && (
+        <RowMenu
+          actions={keyRowActions(rowActions, {
+            ...(onOpenKey === undefined ? {} : { open: () => openKey(menuNode) }),
+            copyName: () => copyKeyName(keyName(menuNode.path, shape)),
+            ...(onRowAction === undefined
+              ? {}
+              : { run: (actionId: string) => onRowAction(keyName(menuNode.path, shape), actionId) }),
+          })}
+          anchor={menu.anchor}
+          label={`Actions for ${keyName(menuNode.path, shape)}`}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }
