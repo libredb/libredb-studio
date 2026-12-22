@@ -32,13 +32,12 @@ import {
   governanceEnabled,
   governanceMaxStalenessMs,
   governancePostgresSchema,
-  governancePostgresUrl,
   governanceRefreshMs,
   governanceSource,
 } from "@/lib/governance/config";
+import { governanceListenerConfig, governancePoolConfig } from "@/lib/governance/connection-config";
 import { governanceInstanceId } from "@/lib/governance/instance";
 import { governanceKeyring } from "@/lib/governance/keyring";
-import { pgConnection } from "@/lib/pg-ssl";
 import { SAMPLE_SWITCH_VARIABLE_FORM } from "@/lib/seed/sample-names";
 
 /** The spellings that switch custom connections off, as `src/lib/config/custom-connections.ts` reads them. */
@@ -152,8 +151,10 @@ function governanceEnvProblems(): string[] {
 
   // The governance settings: required ones present, and every one valid.
   problems.push(
-    // The URL, then the TLS setting Studio reads from it for the governance pool and listener.
-    refusalOf(() => pgConnection("GOVERNANCE_POSTGRES_URL", governancePostgresUrl())),
+    // The URL, its TLS setting and the options Studio sets beside it, as the pool and the listener build them; the set
+    // below keeps a sentence both give once.
+    refusalOf(governancePoolConfig),
+    refusalOf(governanceListenerConfig),
     refusalOf(governanceInstanceId),
   );
   if (!isSet(process.env.STORAGE_POSTGRES_SCHEMA)) {

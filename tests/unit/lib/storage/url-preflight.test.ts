@@ -45,6 +45,12 @@ describe("verifyStorageUrlAtBoot", () => {
     expect(boot({ STORAGE_POSTGRES_URL: "postgresql://studio@db.example.com/app?sslmode=verify-full" })).toEqual(
       silent,
     );
+    // Studio sets neither key on the storage pool, so both reach the driver as written.
+    expect(
+      boot({
+        STORAGE_POSTGRES_URL: "postgresql://studio@db.example.com/app?application_name=studio&statement_timeout=0",
+      }),
+    ).toEqual(silent);
   });
 
   test("refuses a TLS setting Studio does not take with a banner naming the variable and the fix, never the URL", () => {
@@ -56,6 +62,22 @@ describe("verifyStorageUrlAtBoot", () => {
     );
     expect(printed).not.toContain(PASSWORD);
     expect(printed).not.toContain("db.example.com");
+  });
+
+  test("refuses a key that names an option Studio sets for the pool, with the banner naming the key, never the URL", () => {
+    for (const [query, key] of [
+      ["max=20", "max"],
+      ["idleTimeoutMillis=1", "idleTimeoutMillis"],
+    ] as const) {
+      const { ok, exits, printed } = boot({
+        STORAGE_POSTGRES_URL: `postgresql://studio:${PASSWORD}@db.example.com:5432/app?${query}`,
+      });
+      expect({ query, ok, exits }).toEqual({ query, ok: false, exits: [1] });
+      expect(printed).toContain("LibreDB Studio cannot start: STORAGE_POSTGRES_URL cannot be used");
+      expect(printed).toContain(`STORAGE_POSTGRES_URL sets ${key}, which Studio sets itself: remove it from the URL`);
+      expect(printed).not.toContain(PASSWORD);
+      expect(printed).not.toContain("db.example.com");
+    }
   });
 
   test("refuses a URL of only blanks and line breaks as empty", () => {

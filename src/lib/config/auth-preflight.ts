@@ -166,8 +166,8 @@ function verifySessionTtlAtBoot(): boolean {
 /**
  * Validate `STORAGE_POSTGRES_SCHEMA` when the PostgreSQL storage provider is configured.
  *
- * Then the TLS keys of STORAGE_POSTGRES_URL (`@/lib/storage/url-preflight`). Under any other provider both variables
- * are inert and not checked.
+ * Then the TLS keys of STORAGE_POSTGRES_URL and the keys Studio sets itself (`@/lib/storage/url-preflight`). Under any
+ * other provider both variables are inert and not checked.
  */
 function verifyStorageDatabaseAtBoot(): boolean {
   if (getStorageProviderType() !== "postgres") return true;

@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "pg";
+import { Client, Pool } from "pg";
 import { parse } from "pg-connection-string";
 import { type PgConnection, pgConnection } from "@/lib/pg-ssl";
 import { loadTlsFixtures } from "../../helpers/tls-fixtures";
@@ -42,10 +43,10 @@ afterAll(() => {
 const at = (host: string, query = ""): string =>
   `postgresql://studio:${PASSWORD}@${host}:5432/app${query === "" ? "" : `?${query}`}`;
 
-/** The refusal pgConnection throws for `url`. */
-function refusal(url: string): string {
+/** The refusal pgConnection throws for `url`, with `options` beside it. */
+function refusal(url: string, options: Readonly<Record<string, unknown>> = {}): string {
   try {
-    pgConnection(VARIABLE, url);
+    pgConnection(VARIABLE, url, options);
   } catch (error) {
     return (error as Error).message;
   }
@@ -72,7 +73,7 @@ describe("pgConnection", () => {
     for (const host of ["localhost", "db.example.com"]) {
       for (const [query, ssl] of cases) {
         const url = at(host, query);
-        expect({ url, ssl: pgConnection(VARIABLE, url).ssl }).toEqual({ url, ssl });
+        expect({ url, ssl: pgConnection(VARIABLE, url, {}).ssl }).toEqual({ url, ssl });
       }
     }
   });
@@ -100,7 +101,7 @@ describe("pgConnection", () => {
       `socket://studio:${PASSWORD}@/var/run/postgresql?db=app`,
       "/var/run/postgresql app",
     ];
-    for (const url of local) expect({ url, ssl: pgConnection(VARIABLE, url).ssl }).toEqual({ url, ssl: OFF });
+    for (const url of local) expect({ url, ssl: pgConnection(VARIABLE, url, {}).ssl }).toEqual({ url, ssl: OFF });
 
     const remote = [
       at("db.example.com"),
@@ -118,7 +119,8 @@ describe("pgConnection", () => {
       // The authority says localhost, but pg connects to the host key: it is not sent in plaintext.
       at("localhost", "host=db.example.com"),
     ];
-    for (const url of remote) expect({ url, ssl: pgConnection(VARIABLE, url).ssl }).toEqual({ url, ssl: UNCHECKED });
+    for (const url of remote)
+      expect({ url, ssl: pgConnection(VARIABLE, url, {}).ssl }).toEqual({ url, ssl: UNCHECKED });
   });
 
   test("the string pg gets holds no TLS key, and pg reads every other key of it exactly as from the original URL", () => {
@@ -136,7 +138,7 @@ describe("pgConnection", () => {
       `postgresql://u:p@db.example.com/app?sslmode=verify-full&sslrootcert=${CA_FILE}&sslcert=${CLIENT_CERT_FILE}&sslkey=${keyFile}`,
     ];
     for (const url of urls) {
-      const { connectionString } = pgConnection(VARIABLE, url);
+      const { connectionString } = pgConnection(VARIABLE, url, {});
       const read = parse(connectionString) as Record<string, unknown>;
       const tlsKeys = Object.keys(read).filter((key) => key.startsWith("ssl") || key === "uselibpqcompat");
       expect({ url, tlsKeys }).toEqual({ url, tlsKeys: [] });
@@ -154,7 +156,7 @@ describe("pgConnection", () => {
       "/var/run/postgresql?sslmode=disable app",
       at("db.example.com#fragment?sslmode=disable"),
     ]) {
-      expect(pgConnection(VARIABLE, url).connectionString).toBe(url);
+      expect(pgConnection(VARIABLE, url, {}).connectionString).toBe(url);
     }
   });
 
@@ -215,8 +217,8 @@ describe("pgConnection", () => {
       [" /var/run/postgresql app", "/var/run/postgresql app"],
     ];
     for (const [url, normalised] of cases) {
-      const connection = pgConnection(VARIABLE, url);
-      expect({ url, connection }).toEqual({ url, connection: pgConnection(VARIABLE, normalised) });
+      const connection = pgConnection(VARIABLE, url, {});
+      expect({ url, connection }).toEqual({ url, connection: pgConnection(VARIABLE, normalised, {}) });
       expect({ url, read: pgReads(connection.connectionString) }).toEqual({ url, read: pgReads(normalised) });
     }
   });
@@ -291,8 +293,8 @@ describe("pgConnection", () => {
     ]) {
       expect({ url, message: refusal(url) }).toEqual({ url, message: noHost });
     }
-    expect(pgConnection(VARIABLE, "postgresql:///studio?host=/var/run/postgresql").ssl).toBe(OFF);
-    expect(pgConnection(VARIABLE, "postgresql:///studio?host=db.example.com").ssl).toEqual(UNCHECKED);
+    expect(pgConnection(VARIABLE, "postgresql:///studio?host=/var/run/postgresql", {}).ssl).toBe(OFF);
+    expect(pgConnection(VARIABLE, "postgresql:///studio?host=db.example.com", {}).ssl).toEqual(UNCHECKED);
   });
 
   test("a URL scheme is read as URL parsing reads one: a letter, then letters, digits, +, . or -, then a colon", () => {
@@ -304,10 +306,10 @@ describe("pgConnection", () => {
     }
     // A scheme in upper case, one of a single letter, one with a digit, +, . or - after its first letter, and one that a
     // single slash follows, are schemes.
-    expect(pgConnection(VARIABLE, "POSTGRESQL://studio@db.example.com/studio").ssl).toEqual(UNCHECKED);
-    expect(pgConnection(VARIABLE, "x://studio@db.example.com/studio").ssl).toEqual(UNCHECKED);
-    expect(pgConnection(VARIABLE, "pg2+tls.v-1://studio@db.example.com/studio").ssl).toEqual(UNCHECKED);
-    expect(pgConnection(VARIABLE, "socket:/var/run/postgresql?db=studio").ssl).toBe(OFF);
+    expect(pgConnection(VARIABLE, "POSTGRESQL://studio@db.example.com/studio", {}).ssl).toEqual(UNCHECKED);
+    expect(pgConnection(VARIABLE, "x://studio@db.example.com/studio", {}).ssl).toEqual(UNCHECKED);
+    expect(pgConnection(VARIABLE, "pg2+tls.v-1://studio@db.example.com/studio", {}).ssl).toEqual(UNCHECKED);
+    expect(pgConnection(VARIABLE, "socket:/var/run/postgresql?db=studio", {}).ssl).toBe(OFF);
   });
 
   test("a URL of only Studio's TLS keys is refused as naming no host, since Studio reads no PGHOST", () => {
@@ -340,8 +342,12 @@ describe("pgConnection", () => {
     }
     // Nothing ends the string: a key that keeps the control character, or a fragment after it.
     const kept = at("db.example.com", "password=abc\u0001&x=1");
-    expect(pgConnection(VARIABLE, kept).connectionString).toBe(kept);
-    const beforeFragment = pgConnection(VARIABLE, `${at("db.example.com", "password=abc\u0001&sslmode=require")}#f`);
+    expect(pgConnection(VARIABLE, kept, {}).connectionString).toBe(kept);
+    const beforeFragment = pgConnection(
+      VARIABLE,
+      `${at("db.example.com", "password=abc\u0001&sslmode=require")}#f`,
+      {},
+    );
     expect(parse(beforeFragment.connectionString).password).toBe("abc\u0001");
   });
 
@@ -350,7 +356,7 @@ describe("pgConnection", () => {
     process.env.PGSSLNEGOTIATION = "direct";
     try {
       for (const url of [at("localhost"), at("db.example.com", "sslmode=verify-full")]) {
-        const client = new Client({ ...pgConnection(VARIABLE, url) });
+        const client = new Client({ ...pgConnection(VARIABLE, url, {}) });
         const { sslnegotiation } = (client as unknown as { connectionParameters: { sslnegotiation?: string } })
           .connectionParameters;
         expect({ url, sslnegotiation }).toEqual({ url, sslnegotiation: "postgres" });
@@ -376,6 +382,7 @@ describe("pgConnection", () => {
     const { ssl } = pgConnection(
       VARIABLE,
       at("db.example.com", `sslmode=verify-full&sslrootcert=${CA_FILE}&sslcert=${CLIENT_CERT_FILE}&sslkey=${keyFile}`),
+      {},
     );
     expect(ssl).toEqual({
       rejectUnauthorized: true,
@@ -386,8 +393,11 @@ describe("pgConnection", () => {
 
     // no-verify still presents a client certificate.
     expect(
-      pgConnection(VARIABLE, at("db.example.com", `sslmode=no-verify&sslcert=${CLIENT_CERT_FILE}&sslkey=${keyFile}`))
-        .ssl,
+      pgConnection(
+        VARIABLE,
+        at("db.example.com", `sslmode=no-verify&sslcert=${CLIENT_CERT_FILE}&sslkey=${keyFile}`),
+        {},
+      ).ssl,
     ).toEqual({ rejectUnauthorized: false, cert: TLS.client.cert.trim(), key: TLS.client.key });
   });
 
@@ -420,6 +430,312 @@ describe("pgConnection", () => {
       const message = refusal(at("db.example.com", query));
       expect({ query, message }).toEqual({ query, message: `${VARIABLE} ${reason}` });
       expect(message).not.toContain(PASSWORD);
+    }
+  });
+});
+
+/** Every option Studio sets on one of its own connections, as the governance pool, the listener and the storage pool do. */
+const OWN = {
+  max: 4,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 5000,
+  query_timeout: 15000,
+  statement_timeout: 10000,
+  keepAlive: true,
+  application_name: "studio-own",
+} as const;
+
+describe("the options Studio sets beside the URL", () => {
+  const ownRefusal = (key: string): string =>
+    `${VARIABLE} sets ${key}, which Studio sets itself: remove it from the URL`;
+
+  test("a query key that names an option Studio sets is refused naming the variable and the key, never the URL", () => {
+    for (const key of Object.keys(OWN)) {
+      for (const query of [`${key}=1`, `${key}=`, `x=1&${key}=1`, `${key}=1&sslmode=require`]) {
+        const message = refusal(at("db.example.com", query), OWN);
+        expect({ query, message }).toEqual({ query, message: ownRefusal(key) });
+        expect(message).not.toContain(PASSWORD);
+        expect(message).not.toContain("db.example.com");
+      }
+    }
+    // pg decodes the key, and URL parsing drops the control character that ends the string once sslmode is out.
+    expect(refusal(at("db.example.com", "statement%5Ftimeout=0"), OWN)).toBe(ownRefusal("statement_timeout"));
+    expect(refusal(at("db.example.com", "statement_timeout\u0000&sslmode=require"), OWN)).toBe(
+      ownRefusal("statement_timeout"),
+    );
+    // The first such key in the URL is the one named.
+    expect(refusal(at("db.example.com", "query_timeout=1&max=2"), OWN)).toBe(ownRefusal("query_timeout"));
+  });
+
+  test("a key Studio does not set for that connection reaches pg as written", () => {
+    const storage = at("db.example.com", "application_name=x&statement_timeout=0");
+    expect(pgConnection(VARIABLE, storage, { max: 5, idleTimeoutMillis: 30000 }).connectionString).toBe(storage);
+
+    // pg matches a key by its exact name, so another letter case changes nothing Studio sets.
+    const otherCase = at("db.example.com", "Statement_Timeout=0");
+    const config = pgConnection(VARIABLE, otherCase, OWN);
+    expect(config.connectionString).toBe(otherCase);
+    const { statement_timeout } = (
+      new Client(config) as unknown as { connectionParameters: { statement_timeout?: unknown } }
+    ).connectionParameters;
+    expect(statement_timeout).toBe(10000);
+
+    // pg reads no query in a string that starts with `/`.
+    const socket = "/var/run/postgresql?max=1 app";
+    expect(pgConnection(VARIABLE, socket, OWN).connectionString).toBe(socket);
+  });
+
+  test("pgConnection returns the options beside the connection it decided", () => {
+    expect(pgConnection(VARIABLE, at("db.example.com", "sslmode=verify-full"), OWN)).toEqual({
+      ...OWN,
+      connectionString: at("db.example.com"),
+      ssl: CHECKED,
+      sslnegotiation: "postgres",
+    });
+  });
+
+  test("pg ends with each option Studio sets, whatever other key the URL holds", () => {
+    const query = [
+      "fallback_application_name=x",
+      "options=-c%20statement_timeout%3D0",
+      "lock_timeout=1",
+      "idle_in_transaction_session_timeout=1",
+      "connect_timeout=1",
+      "keepalives=0",
+      "poolSize=1",
+      "min=1",
+      "maxUses=1",
+      "maxLifetimeSeconds=1",
+      "allowExitOnIdle=true",
+      "client_encoding=latin1",
+      "binary=true",
+    ].join("&");
+    const config = pgConnection(VARIABLE, at("db.example.com", query), OWN);
+    // Neither constructor opens a connection.
+    const { options } = new Pool(config) as unknown as { options: Record<string, unknown> };
+    expect({
+      max: options.max,
+      idleTimeoutMillis: options.idleTimeoutMillis,
+      connectionTimeoutMillis: options.connectionTimeoutMillis,
+      keepAlive: options.keepAlive,
+    }).toEqual({ max: 4, idleTimeoutMillis: 30000, connectionTimeoutMillis: 5000, keepAlive: true });
+    const parameters = (new Client(config) as unknown as { connectionParameters: Record<string, unknown> })
+      .connectionParameters;
+    expect({
+      application_name: parameters.application_name,
+      statement_timeout: parameters.statement_timeout,
+      query_timeout: parameters.query_timeout,
+    }).toEqual({ application_name: "studio-own", statement_timeout: 10000, query_timeout: 15000 });
+  });
+});
+
+describe("the variables pg reads for what the URL leaves out", () => {
+  /** The variables with an effect on a connection Studio opens, as docs/STORAGE.md lists them. */
+  const PG_VARIABLES = [
+    "PGUSER",
+    "PGPASSWORD",
+    "PGPASSFILE",
+    "PGPASS_NO_DEESCAPE",
+    "PGDATABASE",
+    "PGPORT",
+    "PGOPTIONS",
+    "PGREPLICATION",
+    "PGAPPNAME",
+  ];
+  /** Read by pg with no effect on the JavaScript client: the startup packet always says UTF8, `binary` comes from the
+   * config, and the connect timeout feeds only the native client. */
+  const READ_WITHOUT_EFFECT = ["PGBINARY", "PGCLIENT_ENCODING", "PGCONNECT_TIMEOUT"];
+  const BARE = "postgresql://db.example.com";
+
+  /** Runs `run` with no `PG` variable but those of `values`, and puts the environment back after it. */
+  async function withPgEnvironment(values: Record<string, string>, run: () => Promise<void> | void): Promise<void> {
+    const saved = Object.entries(process.env).filter(([name]) => name.startsWith("PG"));
+    for (const [name] of saved) delete process.env[name];
+    Object.assign(process.env, values);
+    try {
+      await run();
+    } finally {
+      for (const name of Object.keys(process.env)) if (name.startsWith("PG")) delete process.env[name];
+      for (const [name, value] of saved) process.env[name] = value;
+    }
+  }
+
+  interface PgClientInternals {
+    connectionParameters: { user?: string; database?: string; port?: number; host?: string; password?: string | null };
+    getStartupConf(): Record<string, string>;
+    /** pg's connect-time step that reads the password file when no password is set (node_modules/pg/lib/client.js). */
+    _getPassword(callback: () => void): void;
+  }
+  const clientOf = (config: object): PgClientInternals => new Client(config) as unknown as PgClientInternals;
+  const passwordOf = async (client: PgClientInternals): Promise<string | null | undefined> => {
+    await new Promise<void>((resolve) => client._getPassword(resolve));
+    return client.connectionParameters.password;
+  };
+  // The password the variables give, generated so no test value is written as a literal.
+  const secret = randomUUID();
+  const partsOf = (client: PgClientInternals) => {
+    const { user, database, port, host, password } = client.connectionParameters;
+    return { user, database, port, host, password };
+  };
+
+  test("pg reads these variables for a part the URL leaves out, and never for a part it gives a value", async () => {
+    await withPgEnvironment(
+      {
+        PGUSER: "envuser",
+        PGDATABASE: "envdb",
+        PGPORT: "7777",
+        PGPASSWORD: secret,
+        PGHOST: "envhost",
+        PGOPTIONS: "-c lock_timeout=1",
+        PGREPLICATION: "database",
+        PGAPPNAME: "envapp",
+      },
+      () => {
+        const bare = clientOf(pgConnection(VARIABLE, BARE, {}));
+        expect(partsOf(bare)).toEqual({
+          user: "envuser",
+          database: "envdb",
+          port: 7777,
+          host: "db.example.com",
+          password: secret,
+        });
+        expect(bare.getStartupConf()).toMatchObject({
+          options: "-c lock_timeout=1",
+          replication: "database",
+          application_name: "envapp",
+        });
+
+        const written = clientOf(
+          pgConnection(
+            VARIABLE,
+            "postgresql://u:p@db.example.com:6543/app?options=-c%20x%3D1&replication=false&application_name=fromurl",
+            {},
+          ),
+        );
+        expect(partsOf(written)).toEqual({
+          user: "u",
+          database: "app",
+          port: 6543,
+          host: "db.example.com",
+          password: "p",
+        });
+        expect(written.getStartupConf()).toMatchObject({
+          options: "-c x=1",
+          replication: "false",
+          application_name: "fromurl",
+        });
+
+        const named = clientOf(pgConnection(VARIABLE, BARE, { application_name: "studio-own" }));
+        expect(named.getStartupConf().application_name).toBe("studio-own");
+      },
+    );
+
+    // An empty value counts as none.
+    await withPgEnvironment(
+      {
+        PGUSER: "envuser",
+        PGDATABASE: "envdb",
+        PGPASSWORD: secret,
+        PGOPTIONS: "-c lock_timeout=1",
+        PGREPLICATION: "database",
+        PGAPPNAME: "envapp",
+      },
+      () => {
+        const empty = clientOf(
+          pgConnection(VARIABLE, "postgresql://:@db.example.com/?options=&replication=&application_name=", {}),
+        );
+        expect(partsOf(empty)).toMatchObject({ user: "envuser", database: "envdb", password: secret });
+        expect(empty.getStartupConf()).toMatchObject({
+          options: "-c lock_timeout=1",
+          replication: "database",
+          application_name: "envapp",
+        });
+      },
+    );
+
+    // Without PGDATABASE, the database is the user's name.
+    await withPgEnvironment({ PGUSER: "envuser" }, () => {
+      expect(partsOf(clientOf(pgConnection(VARIABLE, BARE, {}))).database).toBe("envuser");
+    });
+
+    // Without a password in the URL or PGPASSWORD, pg reads the file PGPASSFILE names when it connects.
+    const passFile = join(dir, "pgpass");
+    writeFileSync(passFile, "db.example.com:*:*:*:from-file\n");
+    chmodSync(passFile, 0o600);
+    await withPgEnvironment({ PGPASSFILE: passFile }, async () => {
+      const client = clientOf(pgConnection(VARIABLE, "postgresql://u@db.example.com/app", {}));
+      expect(await passwordOf(client)).toBe("from-file");
+    });
+
+    // It takes the backslash escapes out of the file's fields unless PGPASS_NO_DEESCAPE is set, even to an empty value.
+    writeFileSync(passFile, String.raw`db.example.com:*:*:*:from\\file` + "\n");
+    for (const [extra, password] of [
+      [{}, String.raw`from\file`],
+      [{ PGPASS_NO_DEESCAPE: "" }, String.raw`from\\file`],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- each run sets the environment of the process.
+      await withPgEnvironment({ PGPASSFILE: passFile, ...extra }, async () => {
+        const client = clientOf(pgConnection(VARIABLE, "postgresql://u@db.example.com/app", {}));
+        expect(await passwordOf(client)).toBe(password);
+      });
+    }
+  });
+
+  // A drift guard over pg's own reads, not over Studio's code: it fails when a pg upgrade reads a new variable, which
+  // the lists above and docs/STORAGE.md then have to name.
+  test("drift guard: pg reads no other PG variable for these connections, with or without a password file", async () => {
+    const original = process.env;
+    const read = new Set<string>();
+    const record = (name: string | symbol): void => {
+      if (typeof name === "string" && name.startsWith("PG")) read.add(name);
+    };
+    // One password file that does not exist and one of one line, so a file in the home directory of whoever runs the test
+    // is never read, and pg's reading of a file's lines is recorded too.
+    const oneLineFile = join(dir, "one-line-pgpass");
+    writeFileSync(oneLineFile, "db.example.com:*:*:*:from-file\n");
+    chmodSync(oneLineFile, 0o600);
+    for (const [passFile, password] of [
+      [join(dir, "absent-pgpass"), null],
+      [oneLineFile, "from-file"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- each run sets the environment of the process.
+      await withPgEnvironment({ PGPASSFILE: passFile }, async () => {
+        process.env = new Proxy(original, {
+          get(target, name) {
+            record(name);
+            return Reflect.get(target, name);
+          },
+          has(target, name) {
+            record(name);
+            return Reflect.has(target, name);
+          },
+          getOwnPropertyDescriptor(target, name) {
+            record(name);
+            return Reflect.getOwnPropertyDescriptor(target, name);
+          },
+        });
+        try {
+          for (const options of [{}, OWN]) {
+            const config = pgConnection(VARIABLE, BARE, options);
+            const pool = new Pool(config) as unknown as { options: object };
+            for (const client of [clientOf(config), clientOf(pool.options)]) {
+              // oxlint-disable-next-line no-await-in-loop -- each client reads the password file in turn.
+              expect((await passwordOf(client)) ?? null).toBe(password);
+            }
+          }
+        } finally {
+          process.env = original;
+        }
+      });
+    }
+    expect(process.env).toBe(original);
+    expect([...read].sort()).toEqual([...PG_VARIABLES, ...READ_WITHOUT_EFFECT].sort());
+  });
+
+  test("docs/STORAGE.md names each of them", () => {
+    const document = readFileSync(join(ROOT, "docs", "STORAGE.md"), "utf8");
+    for (const name of [...PG_VARIABLES, "~/.pgpass"]) {
+      expect({ name, named: document.includes(`\`${name}\``) }).toEqual({ name, named: true });
     }
   });
 });
