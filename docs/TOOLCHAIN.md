@@ -12,7 +12,8 @@ Its output is Prettier-compatible.
 It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a print width of 120; the width and `embeddedLanguageFormatting` are the only options set, the rest are bun fmt's defaults.
 `embeddedLanguageFormatting = "off"` keeps the contents of a template of an embedded language as written, since bun fmt would otherwise format one tagged `css`, `gql`, `html` or `md`, among others, as that language and change its runtime value.
 A `test.each` or `describe.each` table template is still realigned into columns.
-Both scripts pass `--no-config`, so no Prettier configuration in the repository or in a directory above it, such as a `.prettierrc` in any of its forms, a `prettier.config.*` or a `prettier` key of `package.json`, decides the verdict, and `[fmt]` is the whole configuration.
+Both scripts pass `--no-config`, so no Prettier configuration in the repository or in a directory above it, such as a `.prettierrc` in any of its forms, a `prettier.config.*`, a `prettier` key of `package.json` or an `.oxfmtrc.json`, decides the verdict, and `[fmt]` is the whole configuration.
+Under `--no-config` bun fmt still reads every `.gitignore` of the repository, its `.git/info/exclude` and a `.prettierignore` at its root, each of which narrows the scope; a `.prettierignore` anywhere else, a `.gitignore` above the repository, `core.excludesFile` and `~/.config/git/ignore` are not read.
 `--no-config` also skips [`.editorconfig`](../.editorconfig), whose indentation and line ending equal bun fmt's defaults, so an edit there changes what an editor writes and not what `bun run format` accepts.
 CSS, JSON, Markdown and YAML are not formatted.
 bun fmt formats every language it knows and has no switch per language, so the scope is an allowlist written as `.gitignore` lines in `ignorePatterns`: ignore everything, then un-ignore one root and one extension per line.

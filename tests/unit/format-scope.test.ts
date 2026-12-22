@@ -85,8 +85,8 @@ describe("the formatter's scope in this repository", () => {
       fmt: Record<string, unknown>;
     };
 
-    // A tagged template's contents are a runtime value, so bun fmt must not rewrite them as embedded CSS, GraphQL,
-    // HTML or Markdown.
+    // The contents of a template of an embedded language (CSS, GraphQL, HTML or Markdown) are a runtime value, so bun
+    // fmt must not rewrite them as that language.
     expect(fmt).toEqual({ printWidth: 120, embeddedLanguageFormatting: "off", ignorePatterns: expect.any(Array) });
   });
 
@@ -147,9 +147,15 @@ describe("the formatter's scope over planted files", () => {
     "a.yml": "a:   1\n",
   };
 
-  /** A root holding `files`, with the repository's bunfig.toml when `withScope`. */
+  /**
+   * A root holding `files`, with the repository's bunfig.toml when `withScope` and otherwise a bunfig.toml holding only
+   * an empty `[fmt]` table, which `--no-config` does not skip: it stops the lookup that would read a `[fmt]` table in a
+   * bunfig.toml above the system's temporary directory.
+   */
   function planted(files: Readonly<Record<string, string>>, withScope: boolean): string {
-    const made = plantedRoot({ copy: withScope ? ["bunfig.toml"] : [], files, linkNodeModules: false });
+    const made = withScope
+      ? plantedRoot({ copy: ["bunfig.toml"], files, linkNodeModules: false })
+      : plantedRoot({ copy: [], files: { ...files, "bunfig.toml": "[fmt]\n" }, linkNodeModules: false });
     roots.push(made);
     return made;
   }
@@ -169,32 +175,31 @@ describe("the formatter's scope over planted files", () => {
   }, 60_000);
 
   /**
-   * One badly spaced template of each kind bun fmt formats as an embedded language by default, in a file whose
-   * JavaScript is otherwise formatted, so the check fails only if a template's contents would be rewritten.
+   * One badly spaced template of each kind bun fmt formats as an embedded language by default, one file each, whose
+   * JavaScript is otherwise formatted, so a file fails the check only if its template's contents would be rewritten.
    */
-  const EMBEDDED = [
-    "const a = gql`query   {  a  {b}  }`;",
-    "const b = graphql`query   {  a  {b}  }`;",
-    "const c = graphql(`query   {  a  {b}  }`);",
-    "const d = /* GraphQL */ `query   {  a  {b}  }`;",
-    "const e = css`a{color:red}`;",
-    "const f = styled.div`color:red;`;",
-    "const g = html`<div><p>x</p>   </div>`;",
-    "const h = /* HTML */ `<div><p>x</p>   </div>`;",
-    "const i = markdown`#   Title`;",
-    "const j = md`#   Title`;",
-    "",
-  ].join("\n");
+  const EMBEDDED = {
+    "src/gql.ts": "const a = gql`query   {  a  {b}  }`;\n",
+    "src/graphql-tag.ts": "const a = graphql`query   {  a  {b}  }`;\n",
+    "src/graphql-call.ts": "const a = graphql(`query   {  a  {b}  }`);\n",
+    "src/graphql-comment.ts": "const a = /* GraphQL */ `query   {  a  {b}  }`;\n",
+    "src/css.ts": "const a = css`a{color:red}`;\n",
+    "src/styled.ts": "const a = styled.div`color:red;`;\n",
+    "src/html.ts": "const a = html`<div><p>x</p>   </div>`;\n",
+    "src/html-comment.ts": "const a = /* HTML */ `<div><p>x</p>   </div>`;\n",
+    "src/markdown.ts": "const a = markdown`#   Title`;\n",
+    "src/md.ts": "const a = md`#   Title`;\n",
+  };
 
   test("a template literal of an embedded language keeps its contents as written", () => {
-    const run = bunFmt(planted({ "src/embedded.ts": EMBEDDED }, true), ["--check"]);
+    const run = bunFmt(planted(EMBEDDED, true), ["--check"]);
 
-    expect(run.output).toBe("1 file is formatted.\n");
+    expect(run.output).toBe(`All ${Object.keys(EMBEDDED).length} files are formatted.\n`);
     expect(run.exitCode).toBe(0);
   }, 60_000);
 
-  test("the same file fails the check once the embedded-language option is removed", () => {
-    const made = planted({ "src/embedded.ts": EMBEDDED }, true);
+  test("each of those files fails the check once the embedded-language option is removed", () => {
+    const made = planted(EMBEDDED, true);
     const bunfig = path.join(made, "bunfig.toml");
     const written = readFileSync(bunfig, "utf8").split("\n");
     const kept = written.filter((line) => !/^embeddedLanguageFormatting\s*=/.test(line));
@@ -204,7 +209,7 @@ describe("the formatter's scope over planted files", () => {
     const run = bunFmt(made, ["--check"]);
 
     expect(run.exitCode).toBe(1);
-    expect(lines(run.stdout)).toEqual(["src/embedded.ts"]);
+    expect(lines(run.stdout).sort()).toEqual(Object.keys(EMBEDDED).sort());
   }, 60_000);
 
   test("a minified JavaScript file under a root is not listed", () => {
@@ -218,7 +223,7 @@ describe("the formatter's scope over planted files", () => {
   }, 60_000);
 
   test("badly formatted CSS, JSON, Markdown and YAML files leave the check green", () => {
-    const { "src/a.ts": _formattedLanguage, ...others } = UNFORMATTED;
+    const others = Object.fromEntries(Object.entries(UNFORMATTED).filter(([file]) => file !== "src/a.ts"));
     expect(Object.keys(others).map((file) => path.posix.extname(file))).toEqual(UNFORMATTED_EXTENSIONS);
     const run = bunFmt(planted(others, true), ["--check"]);
 
@@ -297,5 +302,30 @@ describe("a Prettier configuration under the format scripts", () => {
 
     expect(run.exitCode).toBe(0);
     expect(readFileSync(path.join(made, "src/a.ts"), "utf8")).toBe(FORMATTED);
+  }, 60_000);
+
+  test("a .prettierrc in a directory above the root fails the formatted file without --no-config, and the format script passes it", () => {
+    const made = plantedRoot({
+      copy: [],
+      files: {
+        ".prettierrc": '{ "semi": false }\n',
+        "inner/bunfig.toml": readFileSync(path.join(REPOSITORY_ROOT, "bunfig.toml"), "utf8"),
+        "inner/src/a.ts": FORMATTED,
+      },
+      linkNodeModules: false,
+    });
+    roots.push(made);
+    const inner = path.join(made, "inner");
+
+    const run = runScriptFmt(inner, "format");
+    expect(run.output).toBe("1 file is formatted.\n");
+    expect(run.exitCode).toBe(0);
+
+    const control = runFmt(
+      inner,
+      scriptFmtArguments("format").filter((argument) => argument !== "--no-config"),
+    );
+    expect(control.output).toContain("src/a.ts");
+    expect(control.exitCode).toBe(1);
   }, 60_000);
 });
