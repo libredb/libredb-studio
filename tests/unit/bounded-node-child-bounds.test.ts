@@ -1,0 +1,558 @@
+/**
+ * The bound each test that runs a bounded Node child (tests/helpers/bounded-node-child.ts) gives `test()`: above the
+ * child's spawn timeout, the start allowance plus the child's case budget, so a child that hangs fails on its own
+ * timeout with its exit named, never first on bun's per-test timeout, which names no child.
+ *
+ * The callers are read from the TypeScript syntax tree of every tracked test file that names the helper, rather than
+ * listed here, so a new one is held to the rule as soon as it lands, and raising the allowance fails here for every
+ * bound it passes. A child is a variable whose initializer calls `boundedChild`, directly or through a function of the
+ * same file whose body calls it, and its case budget is the `caseBudgetMs` of that call. A bound or a budget is read
+ * when it is a number literal, a `const` of the file, `CHILD_START_ALLOWANCE_MS`, or those joined by `+` or `*`.
+ *
+ * Names are read by their text and not by their scope, so a child, a function that makes one, a budget or a bound whose
+ * name the file declares more than once is a finding. So is every use of a child but `build`, `remove` and a call of
+ * `run`, every use of `boundedChild` or of a function that makes a child but the call that initializes one, and a
+ * budget or a bound written any other way: a caller this check cannot read fails here rather than passing unchecked.
+ *
+ * Each `run` is held to its own child's timeout: a test that runs a child after other work needs a bound above that
+ * work too, which no reading of the text can measure.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import * as ts from "typescript/ast";
+import { parseSources } from "../../scripts/typescript-syntax.mjs";
+import { CHILD_START_ALLOWANCE_MS } from "../helpers/bounded-node-child";
+import { trackedFiles } from "../helpers/repo-text-scope";
+
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
+
+/** The helper and this file: neither runs a child of its own. */
+const NOT_A_CALLER = new Set(["tests/helpers/bounded-node-child.ts", "tests/unit/bounded-node-child-bounds.test.ts"]);
+
+/** A file that names the helper or its module, and so may hold a child. */
+const NAMES_THE_HELPER = /\bboundedChild\b|bounded-node-child/;
+
+/** The functions bun:test runs a test through, by the name the callee's chain starts at. */
+const TEST_FUNCTIONS: ReadonlySet<string> = new Set(["test", "it"]);
+
+/** What reading one file found: each finding, naming the file and a line, and whether a run was checked. */
+interface FileRead {
+  readonly findings: readonly string[];
+  readonly ran: boolean;
+}
+
+/** The names one file declares: the lines each is declared on, and the initializer of each `const`. */
+interface Names {
+  readonly lines: ReadonlyMap<string, readonly number[]>;
+  readonly constants: ReadonlyMap<string, ts.Expression>;
+}
+
+/** `node` with every parenthesis, `as`, `satisfies` and `!` around it stepped over. */
+function inner(node: ts.Expression): ts.Expression {
+  let at = node;
+  while (
+    ts.isParenthesizedExpression(at) ||
+    ts.isNonNullExpression(at) ||
+    ts.isAsExpression(at) ||
+    ts.isSatisfiesExpression(at)
+  ) {
+    at = at.expression;
+  }
+  return at;
+}
+
+/** Every node under `root`, `root` included, in source order. */
+function nodesUnder(root: ts.Node): ts.Node[] {
+  const found: ts.Node[] = [];
+  const visit = (node: ts.Node): void => {
+    found.push(node);
+    node.forEachChild(visit);
+  };
+  visit(root);
+  return found;
+}
+
+/** The line `node` starts on, counted from 1. */
+function lineOf(node: ts.Node, tree: ts.SourceFile): number {
+  return tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
+}
+
+/** Whether the identifier `node` is the name its parent gives a variable, a function, a class or an import. */
+function isDeclared(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  return (
+    (ts.isVariableDeclaration(parent) ||
+      ts.isBindingElement(parent) ||
+      ts.isParameterDeclaration(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isFunctionExpression(parent) ||
+      ts.isClassDeclaration(parent) ||
+      ts.isImportSpecifier(parent) ||
+      ts.isImportClause(parent) ||
+      ts.isNamespaceImport(parent)) &&
+    parent.name === node
+  );
+}
+
+/** Whether the identifier `node` reads a variable, rather than declaring one or naming a member. */
+function isRead(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isShorthandPropertyAssignment(parent) || ts.isExportSpecifier(parent)) return true;
+  return (parent as { readonly name?: ts.Node }).name !== node;
+}
+
+/** The names declared in a file of `nodes`. */
+function namesOf(nodes: readonly ts.Node[], tree: ts.SourceFile): Names {
+  const lines = new Map<string, number[]>();
+  const constants = new Map<string, ts.Expression>();
+  for (const node of nodes) {
+    if (ts.isIdentifier(node) && isDeclared(node)) {
+      lines.set(node.text, [...(lines.get(node.text) ?? []), lineOf(node, tree)]);
+    }
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer !== undefined &&
+      (node.parent.flags & ts.NodeFlags.Const) !== 0
+    ) {
+      constants.set(node.name.text, node.initializer);
+    }
+  }
+  return { lines, constants };
+}
+
+/** Why `name` cannot be read by its text alone, or undefined when the file declares it at most once. */
+function ambiguity(name: string, names: Names): string | undefined {
+  const lines = names.lines.get(name) ?? [];
+  return lines.length > 1 ? `${name} is declared more than once, on lines ${lines.join(", ")}` : undefined;
+}
+
+/** The identifier a callee's chain of property reads starts at, as `test` for `test.skip`, or undefined. */
+function chainRoot(callee: ts.Expression): string | undefined {
+  let at = inner(callee);
+  while (ts.isPropertyAccessExpression(at)) at = inner(at.expression);
+  return ts.isIdentifier(at) ? at.text : undefined;
+}
+
+/** The value of a bound or a budget, or the text that says what of it this file cannot read. */
+function numberOf(node: ts.Expression, names: Names, seen: readonly string[] = []): number | string {
+  const at = inner(node);
+  const unread = `\`${at.getText()}\` is not a value this check reads`;
+  if (ts.isNumericLiteral(at)) return Number(at.text);
+  if (ts.isIdentifier(at)) {
+    const ambiguous = ambiguity(at.text, names);
+    if (ambiguous !== undefined) return ambiguous;
+    const initializer = names.constants.get(at.text);
+    if (initializer === undefined) return at.text === "CHILD_START_ALLOWANCE_MS" ? CHILD_START_ALLOWANCE_MS : unread;
+    return seen.includes(at.text) ? unread : numberOf(initializer, names, [...seen, at.text]);
+  }
+  if (ts.isBinaryExpression(at)) {
+    const left = numberOf(at.left, names, seen);
+    const right = numberOf(at.right, names, seen);
+    if (typeof left === "string") return left;
+    if (typeof right === "string") return right;
+    if (at.operatorToken.kind === ts.SyntaxKind.PlusToken) return left + right;
+    if (at.operatorToken.kind === ts.SyntaxKind.AsteriskToken) return left * right;
+  }
+  return unread;
+}
+
+/** The `caseBudgetMs` a `boundedChild` call states, or the text that says why this file cannot read it. */
+function caseBudgetOf(call: ts.CallExpression, names: Names): number | string {
+  const unread = "its spec is not an object literal that states caseBudgetMs";
+  const spec = call.arguments[0] === undefined ? undefined : inner(call.arguments[0]);
+  // A spread may state a budget of its own over the one written beside it.
+  if (spec === undefined || !ts.isObjectLiteralExpression(spec) || spec.properties.some(ts.isSpreadAssignment)) {
+    return unread;
+  }
+  for (const property of spec.properties) {
+    if (ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === "caseBudgetMs") {
+      return numberOf(property.initializer, names);
+    }
+  }
+  return unread;
+}
+
+/** The test a finding names: its title when it states one as a literal, and its line. */
+function testNamed(call: ts.CallExpression, tree: ts.SourceFile): string {
+  const title = call.arguments[0];
+  const literal = ts.isStringLiteral(title) || ts.isNoSubstitutionTemplateLiteral(title) ? ` "${title.text}"` : "";
+  return `test${literal} (line ${lineOf(call, tree)})`;
+}
+
+/** The innermost `test()` or `it()` call whose callback holds `node`, or undefined. */
+function testAround(node: ts.Node): ts.CallExpression | undefined {
+  for (let at = node; at.parent !== undefined; at = at.parent) {
+    const call = at.parent;
+    if (ts.isCallExpression(call) && call.arguments[1] === at && TEST_FUNCTIONS.has(chainRoot(call.expression) ?? "")) {
+      return call;
+    }
+  }
+  return undefined;
+}
+
+/** The variable whose initializer is `node`, whatever parentheses or type assertions stand between, or undefined. */
+function variableOf(node: ts.Expression): string | undefined {
+  let at: ts.Node = node.parent;
+  while (ts.isExpression(at) && inner(at) === node) at = at.parent;
+  return ts.isVariableDeclaration(at) && ts.isIdentifier(at.name) ? at.name.text : undefined;
+}
+
+/** The names of the file's functions whose text holds `node`. */
+function functionsAround(node: ts.Node): string[] {
+  const found: string[] = [];
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    let name: string | undefined;
+    if (ts.isFunctionDeclaration(at)) name = at.name?.text;
+    if (ts.isArrowFunction(at) || ts.isFunctionExpression(at)) name = variableOf(at);
+    if (name !== undefined) found.push(name);
+  }
+  return found;
+}
+
+/** What the tree of `file` holds. */
+function readFile(file: string, tree: ts.SourceFile): FileRead {
+  const findings: string[] = [];
+  let ran = false;
+  const nodes = nodesUnder(tree);
+  const names = namesOf(nodes, tree);
+  const identifiers = nodes.filter(ts.isIdentifier);
+  const finding = (node: ts.Node, text: string): void => {
+    findings.push(`${file}: line ${lineOf(node, tree)}: ${text}`);
+  };
+  /** The call whose callee is the bare identifier `node`, or undefined. */
+  const callOf = (node: ts.Identifier): ts.CallExpression | undefined =>
+    ts.isCallExpression(node.parent) && node.parent.expression === node ? node.parent : undefined;
+
+  // The boundedChild call behind each name that makes a child: boundedChild itself, for which each use is its own call,
+  // and each function of the file that holds such a call.
+  const factories = new Map<string, ts.CallExpression>();
+  const uses: { readonly node: ts.Identifier; readonly call: ts.CallExpression }[] = [];
+  for (const node of identifiers) {
+    if (node.text !== "boundedChild") continue;
+    if (ts.isImportSpecifier(node.parent) && node.parent.propertyName === undefined) continue;
+    const call = callOf(node);
+    if (call === undefined) {
+      finding(node, "boundedChild is used other than by calling it, so what it makes is not read");
+      continue;
+    }
+    const around = functionsAround(call);
+    if (around.length === 0) uses.push({ node, call });
+    for (const name of around) {
+      if (factories.has(name) && ambiguity(name, names) === undefined) {
+        finding(call, `${name} calls boundedChild more than once, so its budget is not read`);
+      }
+      factories.set(name, call);
+    }
+  }
+  for (const node of identifiers) {
+    const call = factories.get(node.text);
+    if (call !== undefined && isRead(node)) uses.push({ node, call });
+  }
+
+  // The children and their budgets: each use of those names has to initialize a variable.
+  const budgets = new Map<string, number>();
+  for (const { node, call } of uses) {
+    const made = callOf(node);
+    const child = made === undefined ? undefined : variableOf(made);
+    if (child === undefined) {
+      finding(node, `the use of ${node.text} does not initialize a variable, so the child it makes is not read`);
+      continue;
+    }
+    const budget = ambiguity(node.text, names) ?? ambiguity(child, names) ?? caseBudgetOf(call, names);
+    if (typeof budget === "string") finding(node, `the timeout of ${child} is not read: ${budget}`);
+    else budgets.set(child, budget);
+  }
+
+  // Every use of a child: a run is held to the bound of the test it runs in.
+  for (const node of identifiers) {
+    const budget = budgets.get(node.text);
+    if (budget === undefined || !isRead(node)) continue;
+    const child = node.text;
+    const access = node.parent;
+    const member = ts.isPropertyAccessExpression(access) ? access.name.text : undefined;
+    if (member === "build" || member === "remove") continue;
+    if (member !== "run" || !ts.isCallExpression(access.parent) || access.parent.expression !== access) {
+      finding(node, `${child} is used other than by build, remove or a call of run, so its runs are not read`);
+      continue;
+    }
+    const around = testAround(node);
+    if (around === undefined) {
+      finding(node, `the run of ${child} is not in the callback of a test() this check reads`);
+      continue;
+    }
+    ran = true;
+    const timeout = CHILD_START_ALLOWANCE_MS + budget;
+    const where = `${file}: ${testNamed(around, tree)} runs ${child}, whose spawn timeout is ${timeout} ms`;
+    const bound = around.arguments[2] === undefined ? undefined : numberOf(around.arguments[2], names);
+    if (bound === undefined) findings.push(`${where}, with no bound of its own`);
+    else if (typeof bound === "string") findings.push(`${where}, with a bound that is not read: ${bound}`);
+    else if (bound <= timeout) findings.push(`${where}, with a bound of ${bound} ms`);
+  }
+  return { findings, ran };
+}
+
+/** What each of `sources` holds, in their order. */
+async function boundsIn(sources: readonly { path: string; text: string }[]): Promise<FileRead[]> {
+  const trees = await parseSources(sources);
+  return sources.map((source, index) => readFile(source.path, trees[index]));
+}
+
+const PLANTED = "tests/unit/planted.test.ts";
+
+/** A planted file's lines, from line 2 on: line 1 imports the helper. */
+type PlantedLines = readonly string[];
+
+/** Holds each planted file to its findings, less their path; one parser reads them all. */
+async function expectFindings(cases: readonly (readonly [PlantedLines, readonly string[]])[]): Promise<void> {
+  const sources = cases.map(([lines]) => ({
+    path: PLANTED,
+    text: ['import { boundedChild } from "../helpers/bounded-node-child";', ...lines, ""].join("\n"),
+  }));
+  const read = await boundsIn(sources);
+  expect(
+    read.map(({ findings }, index) => [cases[index][0], findings.map((text) => text.replace(`${PLANTED}: `, ""))]),
+  ).toEqual(cases.map(([lines, findings]) => [lines, findings]));
+}
+
+/** A boundedChild call of `budget`, as written. */
+const childOf = (budget: string): string =>
+  `boundedChild({ label: "planted", imports: [], runCase: () => 1, heapLimitMiB: 64, caseBudgetMs: ${budget} })`;
+
+const CHILD = `const child = ${childOf("5_000")};`;
+const LOW_RUN = 'test("t", () => child.run("x"), 12_000);';
+
+/** The finding for the run of a child of `budgetMs` in the test on `line`, up to what its bound is. */
+const runOn = (line: number, budgetMs = 5_000, title = ' "t"'): string =>
+  `test${title} (line ${line}) runs child, whose spawn timeout is ${CHILD_START_ALLOWANCE_MS + budgetMs} ms`;
+
+/** A file with BUDGET_MS, a child of `budget` on line 3 and, on line 4, a test of the bound `bound` that runs it. */
+const caller = (budget: string, bound: string | null): PlantedLines => [
+  "const BUDGET_MS = 5_000;",
+  `const child = ${childOf(budget)};`,
+  `test("t", async () => { await child.run("x"); }${bound === null ? "" : `, ${bound}`});`,
+];
+
+describe("the bound of a test that runs a bounded child", () => {
+  test("a bound at or below its child's spawn timeout is a finding that names the file, the line and both values", async () => {
+    const [read] = await boundsIn([{ path: PLANTED, text: `${CHILD}\n${LOW_RUN}\n` }]);
+    expect(read).toEqual({ findings: [`${PLANTED}: ${runOn(2)}, with a bound of 12000 ms`], ran: true });
+    const timeout = CHILD_START_ALLOWANCE_MS + 5_000;
+    await expectFindings([
+      [caller("5_000", String(timeout)), [`${runOn(4)}, with a bound of ${timeout} ms`]],
+      [caller("5_000", String(timeout + 1)), []],
+    ]);
+  });
+
+  test("a bound or a budget is read as a literal, a const, the allowance, or their sum or product", async () => {
+    const low = (budget: string, budgetMs: number, bound: string, boundMs: number) =>
+      [caller(budget, bound), [`${runOn(4, budgetMs)}, with a bound of ${boundMs} ms`]] as const;
+    await expectFindings([
+      low("BUDGET_MS", 5_000, "6_000 + 2_000", 8_000),
+      low("BUDGET_MS + 6_000", 11_000, "3 * 1_000", 3_000),
+      low("(2 * BUDGET_MS)", 10_000, "(6_000 + 1)", 6_001),
+      low("BUDGET_MS as number", 5_000, "(BUDGET_MS satisfies number)!", 5_000),
+      low("5_000", 5_000, "CHILD_START_ALLOWANCE_MS + 1", CHILD_START_ALLOWANCE_MS + 1),
+      [caller("BUDGET_MS", "CHILD_START_ALLOWANCE_MS + BUDGET_MS + 1"), []],
+    ]);
+  });
+
+  test("a run under bun's default bound, or a budget or bound this check cannot read, is a finding", async () => {
+    const unread = (text: string) => `\`${text}\` is not a value this check reads`;
+    const noSpec = "its spec is not an object literal that states caseBudgetMs";
+    await expectFindings([
+      [caller("5_000", null), [`${runOn(4)}, with no bound of its own`]],
+      ...["boundOf()", "{ timeout: 90_000 }", "90_000 - 1", "unknown"].flatMap(
+        (value) =>
+          [
+            [caller("5_000", value), [`${runOn(4)}, with a bound that is not read: ${unread(value)}`]],
+            [caller(value, "90_000"), [`line 3: the timeout of child is not read: ${unread(value)}`]],
+          ] as const,
+      ),
+      ...["", "spec", "{ caseBudgetMs: 1, ...spec }", "{ caseBudgetMs }"].map(
+        (spec) =>
+          [[`const child = boundedChild(${spec});`], [`line 2: the timeout of child is not read: ${noSpec}`]] as const,
+      ),
+      [
+        ["let budget = 1;", "budget = 90_000;", `const child = ${childOf("budget")};`],
+        [`line 4: the timeout of child is not read: ${unread("budget")}`],
+      ],
+      [
+        ["const a = b;", "const b = a;", `const child = ${childOf("a")};`],
+        [`line 4: the timeout of child is not read: ${unread("a")}`],
+      ],
+    ]);
+  });
+
+  test("a child, its maker, a budget or a bound whose name is declared more than once is a finding", async () => {
+    const twice = (child: string, name: string, lines: string) =>
+      `the timeout of ${child} is not read: ${name} is declared more than once, on lines ${lines}`;
+    await expectFindings([
+      [
+        [
+          `describe("a", () => { const child = ${childOf("50_000")}; ${LOW_RUN} });`,
+          `describe("b", () => { const child = ${childOf("1_000")}; ${LOW_RUN} });`,
+        ],
+        [`line 2: ${twice("child", "child", "2, 3")}`, `line 3: ${twice("child", "child", "2, 3")}`],
+      ],
+      [
+        [
+          `describe("a", () => { const BUDGET = 50_000; const child = ${childOf("BUDGET")}; ${LOW_RUN} });`,
+          `describe("b", () => { const BUDGET = 1_000; const other = ${childOf("BUDGET")}; });`,
+        ],
+        [`line 2: ${twice("child", "BUDGET", "2, 3")}`, `line 3: ${twice("other", "BUDGET", "2, 3")}`],
+      ],
+      [
+        [
+          "const B2 = 5_000;",
+          `const child = ${childOf("B2")};`,
+          'test("t", async () => { const B2 = 0; await child.run("x"); }, 12_000);',
+        ],
+        [`line 3: ${twice("child", "B2", "2, 4")}`],
+      ],
+      [
+        [
+          "const BOUND = 90_000;",
+          CHILD,
+          'describe("b", () => { const BOUND = 1; test("t", () => child.run("x"), BOUND); });',
+        ],
+        [`${runOn(4)}, with a bound that is not read: BOUND is declared more than once, on lines 2, 4`],
+      ],
+      [
+        [
+          `describe("a", () => { const make = () => ${childOf("50_000")}; const child = make(); ${LOW_RUN} });`,
+          'describe("b", () => { const make = () => 1; });',
+        ],
+        [`line 2: ${twice("child", "make", "2, 3")}`],
+      ],
+      [
+        [
+          `describe("a", () => { const make = () => ${childOf("50_000")}; const child = make(); });`,
+          `describe("b", () => { const make = () => ${childOf("1_000")}; });`,
+        ],
+        [`line 2: ${twice("child", "make", "2, 3")}`],
+      ],
+      ...[
+        "{ let child = 1; }",
+        "{ const { child } = other; }",
+        "{ const [child] = other; }",
+        "const f = (child) => 1;",
+        "{ function child() {} }",
+        "const f = function child() {};",
+        "{ class child {} }",
+        'import { child } from "./other";',
+        'import child from "./other";',
+        'import * as child from "./other";',
+      ].map((declaration) => [[CHILD, declaration], [`line 2: ${twice("child", "child", "2, 3")}`]] as const),
+    ]);
+  });
+
+  test("a child reached any other way than build, remove or a call of run is a finding", async () => {
+    const reached = "line 4: child is used other than by build, remove or a call of run, so its runs are not read";
+    const good = 'test("t", () => child.run("x"), 90_000);';
+    await expectFindings([
+      ...[
+        "const r = child.run;",
+        "const r = child.run.bind(other);",
+        "call(child.run);",
+        "const { run } = child;",
+        'const r = child["run"]("x");',
+        "const alias = child;",
+        "const held = { child };",
+        "export { child };",
+        "child = other;",
+        '(child).run("x");',
+      ].map((use) => [[CHILD, good, use], [reached]] as const),
+      [
+        [
+          CHILD,
+          "beforeAll(() => child.build());",
+          "afterAll(() => child.remove());",
+          "const members = { child: other.child };",
+        ],
+        [],
+      ],
+    ]);
+  });
+
+  test("a child is a variable of a call, or of a function that makes one, and any other maker is a finding", async () => {
+    const loose = (maker: string) =>
+      `the use of ${maker} does not initialize a variable, so the child it makes is not read`;
+    const makers = [
+      `function make() { return ${childOf("5_000")}; }`,
+      `const make = () => ${childOf("5_000")};`,
+      `const make = (function () { return ${childOf("5_000")}; }) as Maker;`,
+    ];
+    await expectFindings([
+      ...makers.map(
+        (maker) =>
+          [[maker, "const child = (make() as Child);", LOW_RUN], [`${runOn(4)}, with a bound of 12000 ms`]] as const,
+      ),
+      ...["make().run('x');", "const alias = make;", "const children = [make()];"].flatMap((use) =>
+        makers.map((maker) => [[maker, use], [`line 3: ${loose("make")}`]] as const),
+      ),
+      [[`const children = [${childOf("5_000")}];`], [`line 2: ${loose("boundedChild")}`]],
+      [
+        ["function make(small) {", `  if (small) return ${childOf("1_000")};`, `  return ${childOf("50_000")};`, "}"],
+        ["line 4: make calls boundedChild more than once, so its budget is not read"],
+      ],
+      ...[
+        "const make = boundedChild;",
+        'import { boundedChild as make } from "../helpers/bounded-node-child";',
+        "const child = helper.boundedChild({ caseBudgetMs: 1 });",
+        'const { boundedChild } = await import("../helpers/bounded-node-child");',
+      ].map(
+        (use) =>
+          [[use], ["line 2: boundedChild is used other than by calling it, so what it makes is not read"]] as const,
+      ),
+    ]);
+  });
+
+  test("a run is held to the innermost test() or it() around it, and a run in no test is a finding", async () => {
+    await expectFindings([
+      ...["test", "it", "test.skip", "it.concurrent.only"].map(
+        (callee) =>
+          [
+            [CHILD, `${callee}("t", () => child.run("x"), 12_000);`],
+            [`${runOn(3)}, with a bound of 12000 ms`],
+          ] as const,
+      ),
+      [[CHILD, 'test(`t`, () => child.run("x"), 12_000);'], [`${runOn(3)}, with a bound of 12000 ms`]],
+      [
+        [CHILD, "// A comment above it.", 'test(title, () => child.run("x"), 12_000);'],
+        [`${runOn(4, 5_000, "")}, with a bound of 12000 ms`],
+      ],
+      [
+        [CHILD, 'test("o", () => { test("t", () => child.run("x"), 12_000); }, 90_000);'],
+        [`${runOn(3)}, with a bound of 12000 ms`],
+      ],
+      ...[
+        'await child.run("x");',
+        'beforeAll(() => child.run("x"), 90_000);',
+        'const go = () => child.run("x");',
+        'test.each([1])("t", () => child.run("x"), 90_000);',
+        'test("t", { timeout: 90_000 }, () => child.run("x"));',
+      ].map(
+        (outside) =>
+          [[CHILD, outside], ["line 3: the run of child is not in the callback of a test() this check reads"]] as const,
+      ),
+    ]);
+  });
+
+  test("every tracked test that runs a bounded child gives test() a bound above that child's spawn timeout", async () => {
+    const tracked = trackedFiles(REPOSITORY_ROOT).filter((file) => !NOT_A_CALLER.has(file));
+    const textOf = (file: string) => readFileSync(path.join(REPOSITORY_ROOT, file), "utf8");
+    const named = tracked
+      .filter((file) => /^tests\/.*\.(ts|tsx|mts|cts)$/.test(file))
+      .map((file) => ({ path: file, text: textOf(file) }))
+      .filter((source) => NAMES_THE_HELPER.test(source.text));
+    const read = await boundsIn(named);
+    expect(read.flatMap(({ findings }) => findings)).toEqual([]);
+    // Every file that makes a child, found apart from the selection above, has a run checked: without this, a file the
+    // selection or the reader missed would pass over nothing.
+    const makers = tracked.filter((file) => file.startsWith("tests/") && textOf(file).includes("boundedChild("));
+    expect(makers.length).toBeGreaterThan(0);
+    expect(named.filter((_, index) => read[index].ran).map((file) => file.path)).toEqual(makers);
+  });
+});
