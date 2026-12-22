@@ -259,7 +259,7 @@ describe("control 3.46: decideTunnel, the one decision core takes about a record
   });
 });
 
-describe("decideTunnel for a package engine whose host is an endpoint URL", () => {
+describe("control 3.46: decideTunnel for a package engine whose host is an endpoint URL", () => {
   const NOT_AN_ENDPOINT =
     "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes: acme.tcp://";
   const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
