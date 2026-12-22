@@ -23,7 +23,7 @@ bun run test:e2e                                  # Playwright, builds and start
 bun run build:lib && bun run attw                 # the npm package dist and its type resolution
 ```
 
-Never run bare `bun test` over a directory: bun's `mock.module()` is process-wide with no undo, so one file's mock becomes every file's.
+Never run bare `bun test` over a directory: module state, globals, `process.env` and prototype members set by one file reach the next file in the same process (a module mock no longer does, since Bun 1.5).
 Run `bun run build:lib` after changing anything reachable from `src/exports/`; `bun run build` does not update the package dist.
 
 ### VS Code extension

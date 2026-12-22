@@ -1,7 +1,9 @@
 /**
  * DOM environment setup for hook and component tests.
  * Uses happy-dom to provide document, window, and other browser globals.
- * Import this at the top of test files that need a DOM environment.
+ * bunfig.toml preloads it into every test process, so every file has a DOM and an import of it
+ * in a test file changes nothing; it keeps Bun's own fetch, Request and Headers (docs/TOOLCHAIN.md,
+ * "Bun features not adopted").
  */
 import { GlobalWindow } from "happy-dom";
 
