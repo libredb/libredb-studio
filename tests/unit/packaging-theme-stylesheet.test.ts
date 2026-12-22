@@ -135,7 +135,7 @@ describe("the ER diagram's stylesheet reaches hosts through styles.css, not the 
     const written = readFileSync(join(root, "dist", "styles.css"), "utf8");
     const theme = readFileSync(join(ROOT, "src", "styles", "theme.css"), "utf8");
     expect(written).toBe(`${LAYER_ORDER}\n${XYFLOW_IMPORT}\n${CLASS_SOURCES}\n${theme}`);
-  });
+  }, 60_000);
 
   /**
    * React Flow 13 wraps its stylesheet in a cascade layer, and layers rank by the order they are first named. Named
@@ -173,7 +173,7 @@ describe("the ER diagram's stylesheet reaches hosts through styles.css, not the 
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("@xyflow/react/dist/style.css");
     expect(existsSync(join(root, "dist", "styles.css"))).toBe(false);
-  });
+  }, 60_000);
 
   test("the imported stylesheet is an export of a declared dependency", () => {
     const dependencies = (pkg as unknown as { dependencies: Record<string, string> }).dependencies;

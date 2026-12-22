@@ -49,7 +49,7 @@ function runNode(
   delete childEnv.LIBREDB_BUNDLED_PROVIDERS_DIR;
   const run = spawnSync("node", ["--max-old-space-size=256", "--input-type=module", "-e", source], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: 30_000,
     env: { ...childEnv, ...env },
   });
   if (run.error) throw run.error;
@@ -202,7 +202,7 @@ describe("the installer's module", () => {
       out: [],
       err: [`providers:install: ${set}: the set file cannot be read (ENOENT)`],
     });
-  });
+  }, 60_000);
 
   test("run as a program, the module runs install or catalog with the arguments after it, and any other command prints the usage with exit 2", () => {
     const program = (args: string[]) => {
@@ -210,7 +210,7 @@ describe("the installer's module", () => {
       delete childEnv.LIBREDB_BUNDLED_PROVIDERS_DIR;
       const run = spawnSync("node", ["--max-old-space-size=256", built.outfile, ...args], {
         encoding: "utf8",
-        timeout: 60_000,
+        timeout: 30_000,
         env: childEnv,
       });
       if (run.error) throw run.error;
@@ -230,5 +230,5 @@ describe("the installer's module", () => {
         "providers:install: LIBREDB_BUNDLED_PROVIDERS_DIR does not name an absolute directory; it names Studio's bundled providers directory, which the installed packages are checked against",
       ],
     });
-  });
+  }, 60_000);
 });

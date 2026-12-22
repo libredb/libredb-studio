@@ -16,8 +16,12 @@ import { DEFAULT_FILE_TIMEOUT_MS, WINDOWS_PER_TEST_TIMEOUT_MS } from "../runner/
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 
-/** The helper itself and this file: neither passes it a bound of a test's own. */
-const NOT_A_TEST_BOUND = new Set(["tests/helpers/platform-timeout.ts", "tests/unit/platform-timeout.test.ts"]);
+/** The helper, this file and the check that reads bounds from the tree: none passes it a bound of a test's own. */
+const NOT_A_TEST_BOUND = new Set([
+  "tests/helpers/platform-timeout.ts",
+  "tests/unit/platform-timeout.test.ts",
+  "tests/unit/bounded-node-child-bounds.test.ts",
+]);
 
 /** A call of the helper, capturing its first argument as written. */
 const CALL = /\bplatformTimeoutMs\(\s*([^,)]*?)\s*[,)]/g;

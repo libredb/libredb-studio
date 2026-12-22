@@ -22,6 +22,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { assertOwnExit } from "../helpers/spawn-outcome";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FILE = "package-rehearsal.yml";
@@ -374,13 +375,14 @@ describe("the package rehearsal", () => {
         env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
         timeout: 30_000,
       });
+      assertOwnExit(ran, "the version step");
       expect(ran.exitCode).toBe(0);
       const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string };
       expect(readFileSync(output, "utf8")).toBe(`version=${version}\n`);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   test.each(Object.keys(FILTERS))("%s runs the release job's steps after its named filter", (id) => {
     const releaseJob = jobOf(release, "release-artifacts.yml", id);
@@ -456,12 +458,17 @@ describe("the package rehearsal", () => {
         env: { PATH: process.env.PATH, IMAGE_TAG: tag },
         timeout: 30_000,
       });
+      assertOwnExit(ran, "the image tag check");
       return { exitCode: ran.exitCode, stderr: ran.stderr.toString(), stdout: ran.stdout.toString() };
     }
 
-    test.each(["main", "1.3.0", "sha-0123abc", "_x", "a".repeat(128)])("accepts %s", (tag) => {
-      expect(check(tag)).toMatchObject({ exitCode: 0 });
-    });
+    test.each(["main", "1.3.0", "sha-0123abc", "_x", "a".repeat(128)])(
+      "accepts %s",
+      (tag) => {
+        expect(check(tag)).toMatchObject({ exitCode: 0 });
+      },
+      60_000,
+    );
 
     test.each([
       ["an empty value", ""],
@@ -473,16 +480,20 @@ describe("the package rehearsal", () => {
       ["a second line", "main\nx"],
       ["a slash", "libredb/studio"],
       ["129 characters", "a".repeat(129)],
-    ])("refuses %s and names the value", (_label, tag) => {
-      const result = check(tag);
-      expect(result.exitCode).toBe(1);
-      // The value is printed shell-quoted (%q), so a second line or a workflow command stays on the one error line.
-      // It is quoted from the environment, as the step reads it: on Windows an argument is cut at its first line break.
-      const quoted = Bun.spawnSync(["bash", "-c", 'printf %q "$TAG"'], {
-        env: { PATH: process.env.PATH, TAG: tag },
-      }).stdout.toString();
-      expect(result.stdout).toContain(`::error::image_tag ${quoted} is not an image tag`);
-    });
+    ])(
+      "refuses %s and names the value",
+      (_label, tag) => {
+        const result = check(tag);
+        expect(result.exitCode).toBe(1);
+        // The value is printed shell-quoted (%q), so a second line or a workflow command stays on the one error line.
+        // It is quoted from the environment, as the step reads it: on Windows an argument is cut at its first line break.
+        const quoted = Bun.spawnSync(["bash", "-c", 'printf %q "$TAG"'], {
+          env: { PATH: process.env.PATH, TAG: tag },
+        }).stdout.toString();
+        expect(result.stdout).toContain(`::error::image_tag ${quoted} is not an image tag`);
+      },
+      60_000,
+    );
   });
 
   test.each(Object.keys(FILTERS))("%s keeps the release job's runner, matrix, timeout, defaults and env", (id) => {

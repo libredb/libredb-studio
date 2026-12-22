@@ -7,7 +7,7 @@
  * that `bun run` adds no line of its own to what the command prints, except the cases that plant a file system failure
  * by a spy on node:fs, which run `main` in this process (see the describe "an unwritable providers directory").
  */
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import { LEGACY_KEY, registerRefusals } from "@/lib/grant-register/parse";
@@ -32,6 +32,7 @@ import {
 import { packageRow } from "../../helpers/package-catalog";
 import { describeIf } from "../../helpers/posix-tools";
 import { main, moduleImports, parsedModule, writeLockWithSources } from "../../../scripts/providers-lock";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const USAGE = [
@@ -106,6 +107,9 @@ const ruleChild = boundedChild({
   caseBudgetMs: 30_000,
 });
 
+/** Many tests of this file run the lock command, a bun process that may run for 30 s, so its bound is above that. */
+setDefaultTimeout(60_000);
+
 beforeAll(async () => {
   await Promise.all([nodeCommand.build(), ruleChild.build()]);
 });
@@ -130,8 +134,9 @@ function runCommand(...args: string[]): { exitCode: number | null; stdout: strin
     cwd: REPOSITORY_ROOT,
     stdout: "pipe",
     stderr: "pipe",
-    timeout: 60_000,
+    timeout: 30_000,
   });
+  assertOwnExit(run, "bun run providers:lock");
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
 

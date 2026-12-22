@@ -83,3 +83,11 @@ export function howItFailed(run: SpawnFailure): string {
   const code = run.exitCode !== undefined ? run.exitCode : run.status;
   return `failed with exit ${code}`;
 }
+
+/**
+ * Throws, naming `what` and how it ended, when the child `run` tells of was killed or could not run. A timeout kills a
+ * child with SIGTERM, and an assertion on its exit code then reads only "expected 1, received null".
+ */
+export function assertOwnExit(run: SpawnFailure, what: string): void {
+  if (run.signalCode || run.signal || run.error) throw new Error(`${what} ${howItFailed(run)}`);
+}

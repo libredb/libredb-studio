@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { missingPosixShell, testIf } from "../helpers/posix-tools";
-import { howItFailed } from "../helpers/spawn-outcome";
+import { assertOwnExit, howItFailed } from "../helpers/spawn-outcome";
 
 /**
  * The sentence every spawning test now reports a failure with (B20).
@@ -89,12 +90,26 @@ describe("how a spawned child failed", () => {
     expect(howItFailed({ status: null, signal: "SIGTERM", error: new Error("ignored") })).toBe("was killed by SIGTERM");
   });
 
-  testIf(MISSING_POSIX_SIGNALS, "a real node child killed by a signal reports it the node way", async () => {
-    const { spawnSync } = await import("node:child_process");
+  testIf(MISSING_POSIX_SIGNALS, "a real node child killed by a signal reports it the node way", () => {
     const killed = spawnSync("sh", ["-c", "kill -9 $$"]);
     expect(killed.status).toBeNull();
     expect(killed.signal).toBe("SIGKILL");
     expect(howItFailed(killed)).toBe("was killed by SIGKILL");
+  });
+
+  testIf(MISSING_POSIX_SIGNALS, "a child its timeout killed is refused by name, on both spawns", () => {
+    const wait = ["-e", "setTimeout(() => {}, 20_000)"];
+    const bun = Bun.spawnSync([process.execPath, ...wait], { timeout: 50 });
+    expect(() => assertOwnExit(bun, "the waiting child")).toThrow("the waiting child was killed by SIGTERM");
+    const node = spawnSync(process.execPath, wait, { timeout: 50 });
+    expect(() => assertOwnExit(node, "the waiting child")).toThrow("the waiting child was killed by SIGTERM");
+  });
+
+  test("a child that could not run is refused by name, and one that exited by itself is not, whatever its code", () => {
+    const missing = spawnSync("/nonexistent/program", []);
+    expect(() => assertOwnExit(missing, "the program")).toThrow(/^the program could not run \(.*ENOENT/);
+    expect(() => assertOwnExit(spawnSync(process.execPath, ["-e", "process.exit(3)"]), "the child")).not.toThrow();
+    expect(() => assertOwnExit(Bun.spawnSync([process.execPath, "-e", "process.exit(3)"]), "it")).not.toThrow();
   });
 
   testIf(

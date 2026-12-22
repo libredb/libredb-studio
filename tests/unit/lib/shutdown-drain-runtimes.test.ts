@@ -135,7 +135,15 @@ async function runCases(
     if (request.url === "/hang") return;
     response.end("fast");
   });
-  const closed = new Promise<boolean>((resolve) => listening.once("close", () => resolve(true)));
+  let serverClosed = false;
+  listening.once("close", () => {
+    serverClosed = true;
+  });
+  // Waits up to 100 turns of the event loop, 10 ms apart, for what this process does itself. A turn reads the pending
+  // events, so a child the machine stops for a second loses one turn and not the wait.
+  const within = async (done: () => boolean) => {
+    for (let turn = 0; turn < 100 && !done(); turn += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
   await new Promise<void>((resolve) => listening.listen(0, "127.0.0.1", () => resolve()));
   const port = (listening.address() as { port: number }).port;
 
@@ -163,9 +171,7 @@ async function runCases(
   const inFlightWhileOpen = drain.tracked().inFlight;
   hangRequest?.destroy();
   await hang;
-  for (let turn = 0; turn < 100 && drain.tracked().inFlight > 0; turn += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+  await within(() => drain.tracked().inFlight === 0);
   const inFlightAfterAbort = drain.tracked().inFlight;
 
   // A kept-alive connection with one request answered, then a request held in flight across the drain.
@@ -183,10 +189,7 @@ async function runCases(
   const outcome = await drained;
   const afterOnKeptAlive = await get("/fast", keptAlive);
   // The server's close callback fires once its last connection has ended.
-  const serverClosed = await Promise.race([
-    closed,
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1000)),
-  ]);
+  await within(() => serverClosed);
   keptAlive.destroy();
   drain.stop();
   const messagesAfterDrain = shapes.length - shapesBeforeDrain;
@@ -251,7 +254,7 @@ async function runCases(
       connection: (text.match(/^connection: .*$/gim) ?? []).map((line) => line.toLowerCase().trim()),
       ended,
     });
-    return { socket, closed, send, untilAnswers, wire };
+    return { socket, server, closed, send, untilAnswers, wire };
   };
   const open = () => connect(secondPort, serverSockets);
   const warm = "GET /warm HTTP/1.1\r\nHost: drain\r\n\r\n";
@@ -272,11 +275,16 @@ async function runCases(
   releaseSecond();
   const begunOutcome = await secondDrained;
   drainedAt = true;
-  // A connection the server keeps open after its answer would carry the begun request on: complete it and see.
-  const ends = (connection: { closed: Promise<void> }) =>
-    Promise.race([connection.closed, new Promise<void>((resolve) => setTimeout(resolve, 1000))]);
+  // Waits for the server to end its side, and then, bounded only by the child's own timeout, for the client to see it:
+  // the kernel may deliver that end late, since Bun's deferred accept leaves a retransmission timeout of about 3 s. A
+  // connection the server keeps open is reported with `ended` false, after about a second.
+  const ends = async (connection: { server: netModule.Socket; closed: Promise<void> }) => {
+    await within(() => connection.server.destroyed);
+    if (connection.server.destroyed) await connection.closed;
+  };
   await pipelined.untilAnswers(2);
   await ends(pipelined);
+  // A connection the server keeps open after its answer would carry the begun request on: complete it and see.
   if (!pipelined.wire().ended) {
     await pipelined.send("ET /after HTTP/1.1\r\nHost: drain\r\n\r\n");
     await pipelined.untilAnswers(3);

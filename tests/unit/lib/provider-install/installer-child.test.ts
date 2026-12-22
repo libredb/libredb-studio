@@ -20,6 +20,7 @@ import {
 import { logger } from "@/lib/logger";
 import { resetShutdownHooks, runShutdownHooks } from "@/lib/shutdown";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
+import { assertOwnExit } from "../../../helpers/spawn-outcome";
 
 const FIXTURES = path.resolve(import.meta.dir, "..", "..", "..", "fixtures", "provider-install-boot");
 const STUB = path.join(FIXTURES, "stub-installer.mjs");
@@ -215,6 +216,7 @@ describe("a run", () => {
       stderr: "pipe",
       timeout: 15_000,
     });
+    assertOwnExit(probe, "the runner");
     const output = probe.stdout.toString();
     expect(output, probe.stderr.toString()).toStartWith("RESOLVED ");
     expect(probe.exitCode).toBe(0);
@@ -222,7 +224,7 @@ describe("a run", () => {
     expect([run.code, run.signal, run.timedOut]).toEqual([0, null, true]);
     // Answered at the deadline, not once the descendant let the output go three seconds in.
     expect(run.elapsedMs).toBeLessThan(2500);
-  });
+  }, 60_000);
 
   test("a run whose request's signal aborts is killed with its process group, its grandchild included, and answered as cancelled", async () => {
     const pidFile = path.join(scratch, "cancel-grandchild.pid");
