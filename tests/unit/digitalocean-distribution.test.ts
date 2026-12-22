@@ -184,10 +184,10 @@ describe("DigitalOcean manual release handoff (#910)", () => {
       expect(text).toContain("cloud.digitalocean.com/vendorportal");
       expect(text).toContain("bun run distribution:check");
       expect(text).toContain(
-        `(https://github.com/libredb/libredb-studio/blob/${expected}/deploy/digitalocean/README.md#pre-submission-checklist)`,
+        `[pre-submission checks](https://github.com/libredb/libredb-studio/blob/${expected}/deploy/digitalocean/README.md#pre-submission-checklist)`,
       );
       expect(text).toContain(
-        `(https://github.com/libredb/libredb-studio/blob/${expected}/deploy/digitalocean/README.md#published-version-check)`,
+        `[relisting steps](https://github.com/libredb/libredb-studio/blob/${expected}/deploy/digitalocean/README.md#published-version-check)`,
       );
       const readme = "deploy/digitalocean/README.md";
       const anchors = markdownAnchors(readme, readFileSync(join(ROOT, readme), "utf8"));

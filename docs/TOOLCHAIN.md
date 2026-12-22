@@ -139,7 +139,7 @@ On macOS the tests look for `7z` by that name, so an installation that provides 
 
 No `.env` file or `data/` directory is needed: `tests/setup.ts`, which `bunfig.toml` preloads into every test process, pins the credentials the suite runs under.
 Bun still loads the dotenv files at the repository root into the test processes, so a variable `tests/setup.ts` does not pin can fail a file.
-`bun tests/run-tests.ts` loads `.env`, `.env.local` and `.env.development` and hands them to every file it runs, and each file's own `bun test` process, like a direct `bun test` of one file, also loads `.env`, `.env.test` and `.env.test.local`.
+`bun tests/run-tests.ts` loads `.env`, `.env.local`, `.env.development` and `.env.development.local` and hands them to every file it runs, and each file's own `bun test` process, like a direct `bun test` of one file, also loads `.env`, `.env.test` and `.env.test.local`.
 Move those files aside when a local run fails and CI passes.
 
 ### What a file's verdict is read from, and how a run ends
