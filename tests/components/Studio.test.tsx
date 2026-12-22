@@ -2082,7 +2082,7 @@ describe("Studio", () => {
   });
 
   // The grid masks by the exemptions the metadata states now, so the file must too: the metadata can arrive after the
-  // result did, and a retry of a failed read takes it away again (#3835).
+  // result did, and picking another connection takes it away until that one's is read (#3835).
   test("an export masks by the exemptions the metadata states now, as the grid does", async () => {
     connMgrOverride = { activeConnection: pgConn };
     tabMgrOverride = {
