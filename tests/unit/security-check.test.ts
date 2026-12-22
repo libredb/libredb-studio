@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   checkDeclarations,
   checkPosture,
@@ -120,6 +121,24 @@ describe("parseTables and findControlTable", () => {
     const other = ["| A | B |", "|---|---|", "| 1 | 2 |", ""].join("\n");
 
     expect(findControlTable(parseTables(other))).toBeNull();
+  });
+
+  test("reads a backslash before a pipe as a pipe in the cell, removing that backslash, as GitHub does", () => {
+    // Measured with `gh api markdown` in modes gfm and markdown: `a \\| b` renders `a | b`, one cell.
+    const table = ["| A | B |", "|---|---|", "| a \\| b | `c \\| d` |", "| a \\\\| b | e |", "| x | y \\|", ""].join(
+      "\n",
+    );
+
+    expect(parseTables(table)).toEqual([
+      {
+        header: ["A", "B"],
+        rows: [
+          ["a | b", "`c | d`"],
+          ["a \\| b", "e"],
+          ["x", "y |"],
+        ],
+      },
+    ]);
   });
 
   test("a line starting with a pipe that is not a table is not mistaken for one", () => {
@@ -427,6 +446,111 @@ describe("checkPosture", () => {
     expect(run({ posture: page(rows) })).toEqual([]);
   });
 
+  // GitHub renders each address as a link, measured with `gh api markdown` in modes gfm and markdown: a backtick run
+  // closes a code span only on a run of its own length, a backslash before an opening backtick makes it text, and a
+  // backslash before a closing backtick does not. An HTML tag, a comment or an autolink that starts before a backtick
+  // holds it, so that backtick opens no code span.
+  test.each([
+    ["between backtick runs of different lengths", "``` www.example.com `` x"],
+    ["between backslash-escaped backticks", "\\` https://example.com/x \\`"],
+    ["after a code span whose closing backtick follows a backslash", "`a\\` www.example.com `"],
+    ["after a code span holding a longer run that a later run matches", "`a``b` www.example.com ``"],
+    ["between two tags whose attribute holds a backtick", '<span title="`"> www.example.com <span title="`">'],
+    ["in an element whose tag holds a backtick", '<b class="`"> www.example.com </b><b class="`">x</b>'],
+    [
+      "between two elements whose tag holds a backtick",
+      '<kbd title="`">k</kbd> https://example.com/x <kbd title="`">k</kbd>',
+    ],
+    ["between two comments that hold a backtick", "<!-- ` --> www.example.com <!-- ` -->"],
+    ["between two processing instructions that hold a backtick", "<? ` ?> www.example.com <? ` ?>"],
+    ["after a code span and between two tags that hold a backtick", '`x` <b class="`"> www.example.com <b class="`">'],
+    [
+      "between two email autolinks whose local part starts with a digit and holds a backtick",
+      "<1`@b.c> www.example.com <1`@b.c>",
+    ],
+    [
+      "between two email autolinks whose local part starts with _ and holds a backtick",
+      "<_`@b.c> www.example.com <_`@b.c>",
+    ],
+    [
+      "between two email autolinks whose local part starts with / and holds a backtick",
+      "</`@b.c> www.example.com </`@b.c>",
+    ],
+    ["between two different email autolinks that hold a backtick", "<1`@b.c> x <2`@b.c>"],
+  ])("TABLE: an address %s is refused", (_, control) => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", control);
+
+    expect(run({ posture: page(rows) })).toEqual([
+      `${POSTURE}: control 0.1 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+    ]);
+  });
+
+  // mode=markdown links each address; mode=gfm leaves it prose.
+  test.each([
+    ["between an escaped backtick pair", "See \\`www.example.com\\`"],
+    ["right after a code span that follows a letter", "a`x`www.example.com"],
+  ])("TABLE: an address %s, a link in one of GitHub's modes, is refused", (_, control) => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", control);
+
+    expect(run({ posture: page(rows) })).toEqual([
+      `${POSTURE}: control 0.1 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+    ]);
+  });
+
+  // GitHub renders each address in a code span, measured with `gh api markdown` in modes gfm and markdown.
+  test.each([
+    ["in a code span after an escaped backtick", "\\``www.example.com`"],
+    ["in a code span after an escaped backslash", "\\\\`www.example.com`"],
+    ["in a code span holding shorter backtick runs", "``x`www.example.com`y``"],
+    ["in a code span holding longer backtick runs", "`x``www.example.com``y`"],
+    ["in a code span after a backtick run that closes nothing", "`` a ` www.example.com ` b"],
+    ["in a code span after a code span that holds a tag", "`<script>` and `www.example.com`"],
+    ["in a code span after a less-than sign and a blank", "x < y and `www.example.com`"],
+  ])("TABLE: an address %s is text, not a link", (_, control) => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", control);
+
+    expect(run({ posture: page(rows) })).toEqual([]);
+  });
+
+  // GitHub reads `\|` in a table cell as a pipe that does not split the row, in a code span too, measured with
+  // `gh api markdown` in modes gfm and markdown.
+  test.each([
+    ["in prose", "a \\| b"],
+    ["in a code span", "`a \\| b`"],
+  ])("TABLE: an escaped pipe %s is a pipe in the cell", (_, control) => {
+    const rows = cleanRows();
+    rows[0] = row("0.1", "Implemented", control);
+
+    expect(run({ posture: page(rows) })).toEqual([]);
+  });
+
+  test("TABLE: a page of lone carriage return line endings is read as GitHub reads it, its lines numbered alike", () => {
+    // GitHub renders the table of such a page and ends each line at the carriage return, measured with
+    // `gh api markdown` in modes gfm and markdown.
+    const lines = [
+      ...page(cleanRows()).split("\n"),
+      "See [acme's tests](../tests/unit/db/acme).",
+      "[proxy]: ../src/proxy.ts",
+      "",
+    ];
+    const posture = lines.join("\r");
+    const link = lines.findIndex((l) => l.startsWith("See ")) + 1;
+
+    expect(run({ posture })).toEqual([
+      `${POSTURE}: line ${link + 1} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+      `${POSTURE}: line ${link} links tests/unit/db/acme, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
+    ]);
+  });
+
+  test("COVER: a 'Retired ids:' line behind a byte order mark is read, as the page's other lines are", () => {
+    const posture = `\uFEFFRetired ids: ${RETIRED.join(", ")}.\n\n${page(cleanRows(), null)}`;
+
+    expect(run({ posture })).toEqual([]);
+  });
+
   test("CLAIM: a status outside the closed vocabulary is refused", () => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Done");
@@ -501,6 +625,57 @@ describe("checkPosture", () => {
       `${POSTURE}: control id 3.9 appears more than once among the rows and the retired ids`,
     ]);
   });
+});
+
+/**
+ * How long the page side takes on one cell no page would hold, run in a Node.js child with a bounded heap and killed at
+ * `CELL_BOUND`, so a reading that is not linear fails within seconds instead of running on in the test process. On the
+ * earlier quadratic and cubic readings these cells took tens of seconds; read in linear time they take milliseconds.
+ */
+const CELL_BOUND = 15_000;
+
+function checkOneCell(cell: string) {
+  const source = [
+    `import { checkPosture } from ${JSON.stringify(pathToFileURL(SCRIPT).href)};`,
+    `import { readFileSync } from "node:fs";`,
+    "const engineLayout = { engineIds: new Set(), singleEngineLanguages: new Set() };",
+    "process.stdout.write(JSON.stringify(checkPosture({ posture: readFileSync(0, 'utf8'), engineLayout })));",
+  ].join("\n");
+  const rows = cleanRows();
+  rows[0] = row("0.1", "Implemented", cell);
+  return spawnSync("node", ["--max-old-space-size=256", "--input-type=module", "-e", source], {
+    input: page(rows),
+    encoding: "utf8",
+    timeout: CELL_BOUND,
+  });
+}
+
+describe("the time the page side takes on a long cell", () => {
+  test.each([
+    // The earlier code span strip took 3.2 s on 10 000 backticks then 10 000 letters, growing with the cube.
+    ["20 000 backticks then 20 000 letters", "`".repeat(20_000) + "a".repeat(20_000)],
+    // The earlier bare email pattern took 11.8 s on 200 000 dots, growing with the square.
+    ["a letter then 400 000 dots", `a${".".repeat(400_000)}`],
+    // Searching the runs for each closing run took 10 s on 100 000 of these, growing with the square.
+    ["200 000 escaped two-backtick runs", "\\``a".repeat(200_000)],
+    // Searching the text before each run for a tag again would grow with the square.
+    ["200 000 escaped backticks after text", `${"a".repeat(200_000)}${"\\`a".repeat(200_000)}`],
+    // Searching every tag start for each code span would grow with the square.
+    ["200 000 code spans that each hold a tag", "`<b` ".repeat(200_000)],
+  ])(
+    "%s are read in linear time",
+    (_, cell) => {
+      const result = checkOneCell(cell);
+
+      expect({ signal: result.signal, status: result.status, stderr: result.stderr }).toEqual({
+        signal: null,
+        status: 0,
+        stderr: "",
+      });
+      expect(JSON.parse(result.stdout)).toEqual([]);
+    },
+    CLI_TIMEOUT,
+  );
 });
 
 describe("engineOwner", () => {
@@ -905,6 +1080,12 @@ describe("readDeclarations", () => {
       "describe.skipIf(true)",
     ],
     ["inside describe.if(false)", `describe.if(false)("parked", () => {\n  ${DECLARING}\n});`, "describe.if(false)"],
+    ["inside describe.if(0)", `describe.if(0)("parked", () => {\n  ${DECLARING}\n});`, "describe.if(0)"],
+    [
+      "inside describe.skipIf((true))",
+      `describe.skipIf((true))("parked", () => {\n  ${DECLARING}\n});`,
+      "describe.skipIf((true))",
+    ],
     [
       "under a describe that sits inside describe.if(false)",
       `describe.if(false)("parked", () => {\n  describe("inner", () => {\n  ${DECLARING}\n  });\n});`,
@@ -937,11 +1118,29 @@ describe("readDeclarations", () => {
     });
   });
 
-  for (const [form, call] of [
-    ["describe.skipIf(true)", 'describe.skipIf(true)("control 0.2: x", () => {\n  test("t", () => {});\n});'],
-    ["describe.if(false)", 'describe.if(false)("control 0.2: x", () => {\n  test("t", () => {});\n});'],
+  // Each form skips its describe on Bun 1.5.0, measured with a probe file of these forms.
+  for (const form of [
+    "describe.skipIf(true)",
+    "describe.if(false)",
+    "describe.skipIf((true))",
+    "describe.if((false))",
+    "describe.if(0)",
+    "describe.if(0.0)",
+    "describe.if(0x0)",
+    "describe.if(0n)",
+    "describe.if(0x0n)",
+    "describe.if(0b0n)",
+    "describe.if(null)",
+    'describe.if("")',
+    "describe.if(``)",
+    "describe.skipIf(1)",
+    "describe.skipIf(2n)",
+    "describe.skipIf(0xan)",
+    'describe.skipIf("x")',
+    "describe.skipIf(((1)))",
   ]) {
     test(`refuses a declaration on ${form}, which never runs, naming the form and its literal`, async () => {
+      const call = `${form}("control 0.2: x", () => {\n  test("t", () => {});\n});`;
       expect(await read(call)).toEqual({
         declarations: [],
         refusals: [
@@ -954,6 +1153,50 @@ describe("readDeclarations", () => {
       });
     });
   }
+
+  test("names a condition written over several lines on one line", async () => {
+    const call = `describe.if((\n  // parked\n  0\n))("control 0.2: x", () => ${TEST});`;
+
+    expect((await read(call)).refusals.map(({ reason }) => reason)).toEqual([
+      expect.stringMatching(/^describe\.if\(\( \/\/ parked 0 \)\) declares a control but never runs: [^\n]+$/),
+    ]);
+  });
+
+  test("counts a declaration on describe.if or describe.skipIf whose literal condition runs it, as Bun 1.5.0 does", async () => {
+    // Each form runs its describe on Bun 1.5.0, measured with a probe file of these forms.
+    const forms = [
+      "describe.if(1)",
+      "describe.skipIf(0)",
+      'describe.if("x")',
+      'describe.skipIf("")',
+      "describe.skipIf(null)",
+    ];
+    const source = forms.map((form, index) => `${form}("control 0.${index + 1}: x", () => ${TEST});`).join("\n");
+
+    expect(await read(source)).toEqual({
+      declarations: forms.map((_, index) => ({
+        file: "tests/unit/x.test.ts",
+        line: index + 1,
+        ids: [`0.${index + 1}`],
+        title: `control 0.${index + 1}: x`,
+      })),
+      refusals: [],
+    });
+  });
+
+  test("refuses a declaring describe whose only test is on a literal condition that skips it", async () => {
+    expect(await read(`describe("control 0.2: x", () => {\n  it.if(0)("t", () => {});\n});`)).toEqual({
+      declarations: [],
+      refusals: [
+        {
+          file: "tests/unit/x.test.ts",
+          line: 1,
+          reason:
+            "describe declares a control but registers no test: declare it on the describe whose tests verify the control",
+        },
+      ],
+    });
+  });
 
   for (const [what, body] of [
     ["only a hook", "beforeEach(() => {});"],

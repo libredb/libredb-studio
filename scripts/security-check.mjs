@@ -18,7 +18,7 @@
  *            (`LINK_DEFINITION`), at the top level or in a list item or blockquote, which would make a `[text]` in a
  *            cell a link, and a cell holds no character reference (`CHARACTER_REFERENCE`); the forms are the ones
  *            measured on GitHub, not every way to write a link, and they refuse some text GitHub renders as prose,
- *            which is written in a code span instead
+ *            which is written in a code span instead, or as the character itself for a reference
  *   CLAIM    a status is one of Implemented, Partial and Not implemented, and no test declares a Not implemented row
  *   COVER    the page has a `Retired ids:` line and at least one row, every id is `<group>.<number>` with no leading
  *            zero, and in each group the ids from 1 to the highest are exactly the rows and the retired ids, so a row
@@ -27,7 +27,8 @@
  *            declaration of it is not caught
  *   UNIQUE   no id appears twice among the rows and the retired ids together
  *   FORM     a declaration sits on an admitted describe form that runs, in a file a runner executes (`isExecuted`): a
- *            `describe.skipIf(true)` or `describe.if(false)`, as the declaring describe or around it, is refused
+ *            `describe.skipIf` or `describe.if` whose literal condition skips it (`neverRuns`), as the declaring
+ *            describe or around it, is refused
  *   NAME     a declaration names a row; a retired id and an unknown one are refused
  *   RUN      every Implemented or Partial row is declared by a test a runner executes
  *   ACCOUNT  every tests/security/*.test.ts(x) file declares a control
@@ -62,7 +63,7 @@ const GRANT_REGISTER = "src/lib/grant-register/register.json";
 const CONTROL_HEADER = ["ID", "Control", "Status"];
 
 /** The line that lists the ids the page retired, never reused: `Retired ids: 3.9, 3.10.` */
-const RETIRED_LINE = /^Retired ids: (.*?)\.?$/m;
+const RETIRED_LINE = /^Retired ids: (.*?)\.?$/;
 
 /** A control id: a group, a dot and a number within the group. */
 const CONTROL_ID = /^(\d+)\.(\d+)$/;
@@ -77,8 +78,8 @@ const CONTROL_ID = /^(\d+)\.(\d+)$/;
  * GitHub drops a backslash before an ASCII punctuation character and decodes a character reference before it looks
  * for an address, so `www\.example.com` and `&#119;ww.example.com` are links. The patterns are read with each such
  * backslash removed, and a character reference (`CHARACTER_REFERENCE`) is refused in a cell on its own: a cell writes
- * the character itself, since a code span would show the reference's source. A pipe cannot be written in a cell at
- * all, escaped or in a code span, while `cells` splits a row on every pipe.
+ * the character itself, since a code span would show the reference's source. A pipe is written `\|` in a cell, in a code
+ * span too, as GitHub reads it (`cells`).
  *
  * These are the forms measured on GitHub with `gh api markdown -f mode=markdown`, not every way GitHub can be made to
  * link a cell. The patterns are wider than GitHub's rule on purpose, so the check fails closed: they also refuse, for
@@ -94,7 +95,8 @@ const CELL_LINKS = [
   /<a[\s>]/i,
   /https?:\/\//i,
   /(?<![a-z0-9])www\./i,
-  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/,
+  // Starting only where a run of the name's characters starts keeps the pattern linear on a long run of them.
+  /(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/,
 ];
 
 /**
@@ -121,9 +123,63 @@ const LINK_DEFINITION = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*\[(?:\\.
  */
 const CHARACTER_REFERENCE = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31});/i;
 
-/** A table cell's text outside its code spans, where a URL or a character reference is text. */
+/**
+ * What starts an HTML tag, a comment, a processing instruction, a declaration or an autolink: a `<` before a letter, `/`,
+ * `!` or `?`, or before any other character an email autolink's local part can start with, a digit included.
+ */
+const HTML_START = /<[a-z0-9.!#$%&'*+/=?^_`{|}~-]/gi;
+
+/**
+ * A table cell's text outside its code spans, where a URL or a character reference is text, with one blank where each
+ * span stood, so the text on its two sides is not joined. A code span opens on a run of backticks, whose first backtick
+ * is text when an odd number of backslashes stands before it, and closes on the next run of exactly the opening's
+ * length, a backslash before it or not, and a run that no such run follows is text, as GitHub reads one.
+ *
+ * GitHub reads an HTML tag, a comment or an autolink, an email autolink included, that starts before a backtick first,
+ * so a backtick inside it opens no span. Where one ends is not read here: from the first `<` outside a span that
+ * `HTML_START` names, the rest of the cell is text. That is wider than GitHub's rule on purpose, so the check fails closed:
+ * an address in a code span after `<b>` or `x <y` is refused.
+ *
+ * Each run's closing run is looked up by its length, and the next `HTML_START` by its position, never searched for, so
+ * a cell is read in linear time.
+ */
 function outsideCodeSpans(cell) {
-  return cell.replace(/(`+)[\s\S]*?\1/g, "");
+  const runs = [...cell.matchAll(/`+/g)].map((match) => ({ start: match.index, end: match.index + match[0].length }));
+  /** The indexes of the runs of each length, in order, and how far each list's lookup has advanced. */
+  const byLength = new Map();
+  runs.forEach(({ start, end }, index) => {
+    const list = byLength.get(end - start) ?? [];
+    list.push(index);
+    byLength.set(end - start, list);
+  });
+  const advanced = new Map();
+  /** The first run of `length` backticks after the run at `index`, or undefined when none follows. */
+  const closing = (length, index) => {
+    const list = byLength.get(length) ?? [];
+    let at = advanced.get(length) ?? 0;
+    while (at < list.length && list[at] <= index) at += 1;
+    advanced.set(length, at);
+    return list[at];
+  };
+  const htmlStarts = [...cell.matchAll(HTML_START)].map((match) => match.index);
+  let nextHtml = 0;
+  let prose = "";
+  let from = 0;
+  for (let index = 0; index < runs.length; index += 1) {
+    const { start, end } = runs[index];
+    while (nextHtml < htmlStarts.length && htmlStarts[nextHtml] < from) nextHtml += 1;
+    if (nextHtml < htmlStarts.length && htmlStarts[nextHtml] < start) break;
+    let backslashes = 0;
+    while (start - backslashes > from && cell[start - backslashes - 1] === "\\") backslashes += 1;
+    const escaped = backslashes % 2;
+    const close = end - start > escaped ? closing(end - start - escaped, index) : undefined;
+    if (close !== undefined) {
+      prose += `${cell.slice(from, start + escaped)} `;
+      from = runs[close].end;
+      index = close;
+    }
+  }
+  return prose + cell.slice(from);
 }
 
 /**
@@ -257,7 +313,7 @@ function pageLinks(text) {
  */
 function proseLinks(markdown) {
   const links = [];
-  markdown.split("\n").forEach((text, index) => {
+  pageLines(markdown).forEach((text, index) => {
     if (/^\|\s*\d+\.\d+\s*\|/.test(text)) return;
     for (const target of pageLinks(text)) links.push({ line: index + 1, target });
   });
@@ -301,14 +357,25 @@ function discoveredTestFiles(root) {
   };
 }
 
-/** Splits a markdown row into trimmed cells, dropping the leading and trailing empties. */
+/**
+ * The page's lines as GitHub reads them: a leading byte order mark dropped, and a line ended by a line feed, a carriage
+ * return or the two together, so each reader of the page numbers its lines alike.
+ */
+function pageLines(markdown) {
+  return markdown.replace(/^\uFEFF/, "").split(/\r\n?|\n/);
+}
+
+/**
+ * Splits a markdown row into trimmed cells, dropping the leading and trailing empties. A pipe with a backslash before it
+ * is a pipe in its cell, in a code span too, and that backslash is dropped, as GitHub reads a table.
+ */
 function cells(line) {
   return line
     .trim()
     .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replaceAll("\\|", "|").trim());
 }
 
 /**
@@ -319,7 +386,7 @@ function cells(line) {
  */
 export function parseTables(markdown) {
   const tables = [];
-  const lines = markdown.split("\n");
+  const lines = pageLines(markdown);
   let block = [];
   const flush = () => {
     if (block.length >= 2 && /^[\s|:-]+$/.test(block[1]) && block[1].includes("-")) {
@@ -385,8 +452,10 @@ export function isExecuted(target, { discoveredTests, playwrightConfig, requireT
  * the line may end with a full stop.
  */
 function readRetiredIds(markdown) {
-  const line = RETIRED_LINE.exec(markdown);
-  if (!line) return null;
+  const line = pageLines(markdown)
+    .map((text) => RETIRED_LINE.exec(text))
+    .find((match) => match !== null);
+  if (line === undefined) return null;
   return line[1]
     .split(",")
     .map((id) => id.trim())
@@ -433,17 +502,13 @@ export function checkPosture({ posture, engineLayout }) {
     });
   }
 
-  // GitHub drops a leading byte order mark and ends a line at a lone carriage return too.
-  posture
-    .replace(/^\uFEFF/, "")
-    .split(/\r\n?|\n/)
-    .forEach((text, index) => {
-      if (LINK_DEFINITION.test(text)) {
-        violations.push(
-          `${POSTURE}: line ${index + 1} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
-        );
-      }
-    });
+  pageLines(posture).forEach((text, index) => {
+    if (LINK_DEFINITION.test(text)) {
+      violations.push(
+        `${POSTURE}: line ${index + 1} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
+      );
+    }
+  });
 
   const retired = readRetiredIds(posture);
   if (retired === null) {
@@ -612,25 +677,44 @@ const DESCRIBE_CALL = /^(?:describe|test\.describe)(?:\.|$)/;
 const HOLDING_FORMS = new Set([...DECLARING_FORMS, "describe.each()"]);
 
 /**
- * Whether a `.skipIf(cond)(...)` or `.if(cond)(...)` call never runs, because its condition is the literal `true` or
- * `false` that skips it.
+ * Whether a condition is truthy, read through any parentheses, when it is a boolean, `null`, numeric, bigint or string
+ * literal, and undefined for any other condition, which is read without running it.
+ */
+function literalTruth(condition) {
+  if (condition === undefined) return undefined;
+  if (ts.isParenthesizedExpression(condition)) return literalTruth(condition.expression);
+  if (condition.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (condition.kind === ts.SyntaxKind.FalseKeyword || condition.kind === ts.SyntaxKind.NullKeyword) return false;
+  // A numeric literal's text is its value written in decimal, `0x0` and `0.0` as `0`.
+  if (ts.isNumericLiteral(condition)) return Number(condition.text) !== 0;
+  // A bigint literal's text is its value in decimal, or in lower case hexadecimal when written so (`0b0n` is `0n`, `0XAn`
+  // is `0xan`), so any digit other than zero makes it non-zero.
+  if (ts.isBigIntLiteral(condition)) return /[1-9a-f]/.test(condition.text);
+  if (ts.isStringLiteral(condition) || ts.isNoSubstitutionTemplateLiteral(condition)) return condition.text !== "";
+  return undefined;
+}
+
+/**
+ * Whether a `.skipIf(cond)(...)` or `.if(cond)(...)` call never runs, because its condition is a literal
+ * (`literalTruth`) that skips it: `.skipIf` skips on a truthy one and `.if` on a falsy one, as Bun does.
  */
 function neverRuns(call) {
   const condition = call.expression;
   if (!ts.isCallExpression(condition) || !ts.isPropertyAccessExpression(condition.expression)) return false;
-  const kind = condition.arguments[0]?.kind;
-  if (condition.expression.name.text === "skipIf") return kind === ts.SyntaxKind.TrueKeyword;
-  if (condition.expression.name.text === "if") return kind === ts.SyntaxKind.FalseKeyword;
+  const truth = literalTruth(condition.arguments[0]);
+  if (truth === undefined) return false;
+  if (condition.expression.name.text === "skipIf") return truth;
+  if (condition.expression.name.text === "if") return !truth;
   return false;
 }
 
 /**
- * A call `neverRuns` holds, as a refusal names it with its literal condition: `describe.skipIf(true)` or
- * `describe.if(false)`, since `.skipIf` skips on `true` and `.if` on `false`.
+ * A call `neverRuns` holds, as a refusal names it with its condition as written, on one line: `describe.skipIf(true)`,
+ * `describe.if((0))`.
  */
 function neverRunningForm(call) {
   const form = calleeName(call.expression).replace(/\(\)/g, "");
-  return `${form}(${call.expression.expression.name.text === "skipIf"})`;
+  return `${form}(${call.expression.arguments[0].getText().replace(/\s+/g, " ")})`;
 }
 
 /**
@@ -661,9 +745,9 @@ function registersTest(call) {
  * as `declarations`, each `{ file, line, ids, title }` at the line of its call, and `refusals`, each
  * `{ file, line, reason }`: a title that sets out to declare (`DECLARATION_START`) and sits on a test or on a describe
  * form that is not admitted (`describe.skip`, `describe.todo`, `describe.each`, `describe.only`, `describe.concurrent`,
- * `test.describe.skip` and the like), has substitutions, is malformed, sits on a `describe.skipIf(true)` or
- * `describe.if(false)`, sits inside anything else (an if, a loop, a function no admitted describe calls after its
- * title, a test, a describe form that is not admitted, a `describe.skipIf(true)` or `describe.if(false)`, an
+ * `test.describe.skip` and the like), has substitutions, is malformed, sits on a `describe.skipIf` or `describe.if`
+ * whose literal condition skips it (`neverRuns`), sits inside anything else (an if, a loop, a function no admitted
+ * describe calls after its title, a test, a describe form that is not admitted or whose literal condition skips it, an
  * expression), or registers no test that runs. Only a literal title on a call whose callee is a chain of names rooted
  * at `describe`, `test` or `it` is read: a title built from a variable or a concatenation, or a call through an alias,
  * is neither counted nor refused, so RUN counts nothing it holds. A `.tsx` or `.jsx` file, in any case and with any
