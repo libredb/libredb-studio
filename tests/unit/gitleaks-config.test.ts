@@ -23,8 +23,7 @@
  * future entry there must have, so a future maintainer silencing a noisy
  * path does not reopen the gap above.
  *
- * Parsed with Bun.TOML rather than imported: `import x from "*.toml"` is a bun
- * loader feature that `tsc --noEmit` rejects, and typecheck is a required gate.
+ * The file is read from disk and parsed with Bun.TOML.
  */
 import { describe, expect, test } from "bun:test";
 import * as fs from "fs";

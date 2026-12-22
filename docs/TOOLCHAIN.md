@@ -53,12 +53,14 @@ The rule reads a focus written as a bracket lookup, `test["only"](`, or with a c
 
 ## Type checking
 
-`bun run typecheck` runs `tsc --noEmit` in strict mode over the whole tree, with TypeScript 7, whose `tsc` is a native program.
-`next build` runs the same `tsc` for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
+`bun run typecheck` runs the Bun version check of [Linting (bun lint)](#linting-bun-lint), then `bun check`, Bun's built-in port of TypeScript 7.1, in strict mode over the whole tree that `tsconfig.json` names.
+It reads the TypeScript library files from inside Bun rather than from the `typescript` package, and with `--incremental false` it writes no build-info file, since the whole check takes well under a second.
+`next build` runs the `tsc` of the pinned `typescript` package, a native program, for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
+So two checkers read the tree, and they can disagree after a Bun or a TypeScript upgrade; both run in the same required CI job, so a disagreement fails a pull request rather than a release.
 TypeScript 7.1 ships an API of its own under `typescript/sync`, `typescript/async` and other subpaths, not the compiler API of TypeScript 6, and its synchronous client does not start under Bun (measured on Bun 1.5.0).
 So the scripts and tests that read source as a syntax tree parse it through the asynchronous client, which runs `tsc --api` as a child process, with [`scripts/typescript-syntax.mts`](../scripts/typescript-syntax.mts), whose doc comment names the shapes of TypeScript 7's trees that catch a walker out.
 The tests that resolve module names or ask the type checker read their project through [`tests/helpers/typescript-project.ts`](../tests/helpers/typescript-project.ts).
-A Node.js heap option bounds no native program, so the type check runs without one.
+A Node.js heap option bounds neither Bun nor a native program, so the type check runs without one.
 `next build` runs on Node.js's default heap too: its own processes completed from a cold `.next` under a 768 MiB heap, and the 8 GB raise it carried was needed only while TypeScript 6 checked the tree inside Node.js.
 [`tests/unit/ci-node-heap.test.ts`](../tests/unit/ci-node-heap.test.ts) holds every workflow step that builds the app or runs the type check, and both scripts, to no heap.
 

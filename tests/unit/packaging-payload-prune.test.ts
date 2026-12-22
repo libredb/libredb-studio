@@ -136,6 +136,7 @@ const EXTRA_FILES = [
   "tsup.config.ts",
   "seed-connections.yaml",
   "tsconfig.tsbuildinfo",
+  "tsconfig.bun-check.tsbuildinfo",
   "npmjs-token",
   "testdb-shm",
   "testdb-wal",

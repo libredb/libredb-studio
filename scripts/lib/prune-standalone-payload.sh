@@ -127,6 +127,7 @@ PRUNE_LIST=(
   testdb-wal
   seed-connections.yaml
   tsconfig.tsbuildinfo
+  tsconfig.bun-check.tsbuildinfo
 )
 
 for entry in "${PRUNE_LIST[@]}"; do

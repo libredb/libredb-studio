@@ -18,6 +18,9 @@ import { parse } from "yaml";
 // which no Node heap option bounds. The build's own Node.js processes, measured the same day from a cold `.next`,
 // completed `next build` under `--max-old-space-size` of 768, 1024 and 1536 MiB, below the 2 GB that stopped the
 // smaller release runners. So nothing sets a heap.
+//
+// `bun run typecheck` runs `bun check`, Bun's own port of the TypeScript 7 checker, inside Bun rather than Node.js, so
+// no Node heap option reaches it either, and the script still sets none.
 
 interface Step {
   readonly name?: string;
@@ -86,5 +89,5 @@ const SCRIPTS = (
 
 test("the build and typecheck scripts set no Node heap", () => {
   expect(SCRIPTS.build).toBe("node scripts/copy-monaco.mjs && next build");
-  expect(SCRIPTS.typecheck).toBe("tsc --noEmit");
+  expect(SCRIPTS.typecheck).toBe("bun scripts/check-bun-version.ts && bun check --no-script --incremental false");
 });
