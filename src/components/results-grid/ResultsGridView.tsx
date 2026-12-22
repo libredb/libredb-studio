@@ -469,16 +469,17 @@ export function ResultsGridView({
   }
   const columnFilters = typedFilters;
 
-  // Clear revealed cells when result changes
-  useEffect(() => {
-    setRevealedCells(new Set());
-  }, [result]);
-
-  // The copy menu names a row and a column, and a new result, a new sort or a new filter
-  // can retire either one while a menu still holds them.
-  useEffect(() => {
+  /**
+   * A reveal and the copy menu's cell name a position in one result, and a new sort or filter can retire the menu's
+   * too. Both end during render, as the filters above do: ended in an effect, one frame drew the new result's masked
+   * value in clear at a position revealed in the old one (#3835).
+   */
+  const [seenView, setSeenView] = useState({ result, sorting, columnFilters });
+  if (seenView.result !== result || seenView.sorting !== sorting || seenView.columnFilters !== columnFilters) {
+    setSeenView({ result, sorting, columnFilters });
     setContextCell(null);
-  }, [result, sorting, columnFilters]);
+    if (seenView.result !== result) setRevealedCells(new Set());
+  }
 
   // Per-cell reveal with auto-hide
   const revealCell = useCallback((key: string) => {
