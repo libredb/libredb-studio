@@ -2,10 +2,6 @@
  * A Node child with a bounded heap and a spawn timeout, for a case that must never run in the test process: one whose
  * regression would hang or allocate without bound (the host core's waits and deadlines, src/lib/provider-host/core).
  *
- * The SDK keeps a helper of the same shape for its own tests (libredb-studio-plugins/sdk/tests/helpers/node-child.ts), and
- * Studio's tests never reach into a package by path (tests/unit/package-imports.test.ts), so Studio's tests keep this
- * one.
- *
  * `boundedChild` writes a child module that imports what the case needs from Studio's TypeScript source by absolute
  * path, states the case function from its text, runs it with the case name and prints its report as one JSON line.
  * Node loads neither a bun:test file nor TypeScript with `@/` imports, so `build` bundles that module with
@@ -18,7 +14,9 @@
  * timeout is the case's own budget plus one start allowance shared by every case, so a file states only what its case
  * needs and never guesses what node's start costs.
  * A test that calls `run` passes `test()` a bound above the start allowance plus its case budget, since bun's per-test
- * default is 5 s on Linux: without it a hang fails on bun's timeout with no child exit named.
+ * default is 5 s everywhere but Windows, where the test runner raises it (tests/runner/options.ts): without that bound a
+ * hang fails on bun's timeout with no child exit named. tests/unit/bounded-node-child-bounds.test.ts reads each such
+ * test's bound from the tree and holds it to that.
  *
  * The case function runs from its text, so it names nothing outside itself and reaches its imports only through the
  * `deps` record the child builds. It covers nothing in the test process, by design.
@@ -79,16 +77,16 @@ export interface BoundedChild {
  *
  * Measured 2026-12-21 on linux-x64 (node 24.24.0, bun 1.4.5), from the spawn to a line the child writes just before its
  * case runs, under coverage on one core (`taskset -c 0`, the shape #3464 used): four copies at once of three of the
- * files that use this helper, and all fifteen with `--jobs=4`, three times each. The start took at most 158 ms over 156
- * runs (median 85 ms), and no run, start and case together, took more than 411 ms. One spawn on a loaded windows-latest
- * runner took far longer: the child of a case whose own work is about 100 ms was killed at its 3 s spawn timeout with
- * nothing on its standard error (#3687), so its start is inferred from that one kill, not measured, to have passed
- * about 2.9 s. 10 s is about 3.5 times that floor and 60 times the largest Linux start, and a child that hangs still
- * fails within seconds of it. Over eight windows-latest jobs of main's CI, four files at a time, each file that only
- * runs bounded children took 0.4 to 2.4 s whole, bun's start, the bundle and every child included, which supports 10 s
- * better than the single floor does.
+ * files that use this helper, and all fifteen that used it then with `--jobs=4`, three times each. The start took at
+ * most 158 ms over 156 runs (median 85 ms), and no run, start and case together, took more than 411 ms. One spawn on a
+ * loaded windows-latest runner took far longer: the child of a case whose own work is about 100 ms was killed at its
+ * 3 s spawn timeout with nothing on its standard error (#3687), so its start is inferred from that one kill, not
+ * measured, to have passed about 2.9 s. 10 s is about 3.5 times that floor and 60 times the largest Linux start, and a
+ * child that hangs still fails within seconds of it. Over eight windows-latest jobs of main's CI, four files at a time,
+ * each file that only runs bounded children took 0.4 to 2.4 s whole, bun's start, the bundle and every child included,
+ * which supports 10 s better than the single floor does.
  */
-const CHILD_START_ALLOWANCE_MS = 10_000;
+export const CHILD_START_ALLOWANCE_MS = 10_000;
 
 /** The node on PATH; no node fails by name. */
 function nodeBinary(label: string): string {

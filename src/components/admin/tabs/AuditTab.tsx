@@ -236,7 +236,7 @@ function OperationsAudit() {
       {/* Filter Bar */}
       <div className="flex items-center gap-2 flex-wrap">
         <Select value={typeFilter} onValueChange={handleTypeChange}>
-          <SelectTrigger className="w-[140px] h-8 text-xs bg-panel border-hairline-strong">
+          <SelectTrigger className="w-[140px] h-8 text-xs bg-panel dark:bg-panel border-hairline-strong">
             <SelectValue placeholder="Type" />
           </SelectTrigger>
           <SelectContent>
@@ -258,7 +258,7 @@ function OperationsAudit() {
           placeholder="Search..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-[180px] h-8 text-xs bg-panel border-hairline-strong"
+          className="w-[180px] h-8 text-xs bg-panel dark:bg-panel border-hairline-strong"
         />
         <Button
           variant="ghost"
@@ -410,7 +410,7 @@ function QueryAudit() {
       {/* Filter Bar */}
       <div className="flex items-center gap-2 flex-wrap">
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[120px] h-8 text-xs bg-panel border-hairline-strong">
+          <SelectTrigger className="w-[120px] h-8 text-xs bg-panel dark:bg-panel border-hairline-strong">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
           <SelectContent>
@@ -423,7 +423,7 @@ function QueryAudit() {
           placeholder="Search query..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-[200px] h-8 text-xs bg-panel border-hairline-strong"
+          className="w-[200px] h-8 text-xs bg-panel dark:bg-panel border-hairline-strong"
         />
         <div className="text-xs text-fg-muted ml-auto">
           <span className="font-bold text-fg-secondary">{history.length}</span> queries

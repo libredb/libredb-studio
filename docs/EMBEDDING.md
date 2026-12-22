@@ -54,14 +54,18 @@ A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATAB
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
 `onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted.
 Use `readSchemaObjects`, below, which reads them so.
-The optional props are `currentUser`, `onStatementVerdict`, `onTestConnection`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
-`features` turns four panels on and off: `codeGenerator`, `testDataGenerator`, `schemaDiagram` and `dataImport`, all on in `DEFAULT_WORKSPACE_FEATURES`.
-Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking`, are not read, so setting them has no effect.
+The optional props are `currentUser`, `onStatementVerdict`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
+`features` turns five parts of the workspace on and off, all on in `DEFAULT_WORKSPACE_FEATURES`: `codeGenerator`, `testDataGenerator`, `schemaDiagram`, `dataImport` and `charts`.
+`charts` draws the Charts tab of the results panel and the Dashboard tab, which shows the charts saved from it; set to `false`, neither is drawn.
+Releases up to 2.5.0 did not read `charts`, so a host that already sets it to `false` loses the two tabs on upgrading.
+A member the object holds is read as given, so one set to `undefined` turns its part off as `false` does; only a member the object leaves out takes the default.
+The workspace edits no result row in place and runs no transaction, since both go through routes of Studio's own server, and it draws no connection dialog, since the connections are the `connections` prop.
+It masks no column either: a host that must hide a column's values masks them on its server, in the answer of `onQueryExecute`, which also covers what the user exports and copies.
+So `features` has no `inlineEditing`, `transactions`, `connectionManagement` or `dataMasking` member and `StudioWorkspace` takes no `onTestConnection` prop: releases up to 2.5.0 declared those four members and that prop and read none of them, and a host that still sets one deletes that line.
 `onSaveQuery` saves a query the user names in the Save Query dialog; without it the toolbar draws no Save button.
 `onLoadSavedQueries` answers the host's saved queries, which the Saved tab lists when it opens and reads again after each save, with no import or delete over them.
 Each entry holds text `id`, `name` and `query`, a `connectionType` equal to a connection's `type`, since the tab lists only the open connection's, `createdAt` and `updatedAt` as a `Date` or ISO text, and optionally a text `description` and `tags` as a list of text; a malformed answer, a throw or an answer that is no promise is drawn in the tab as a failed read.
 With either of the two the Saved tab never lists the browser's own store, which only a host that passes neither gets.
-`onTestConnection` is not read, so passing it has no effect; it is deprecated and goes away in the next major.
 The workspace offers Profile in a relation's menu only where `onObjectsFetch` declares the optional `readObjectProfile(connectionId, input)` method, since Studio's own `/api/db/profile` route is not the host's.
 Its `input` holds the object's `path` and the names of its `columns`, frozen; `readObjectProfile`, below, answers it.
 The workspace copies the answer and draws it only where it has the profile's shape, and draws a rejection's `Error` message.

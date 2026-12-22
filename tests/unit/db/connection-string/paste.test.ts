@@ -149,16 +149,16 @@ describe("the parser names no engine", () => {
 
   test("the module scan finds an engine import, an unlisted re-export, a dynamic import and a require", async () => {
     const plantedText = [
-      'import { isAcmePaste } from "@/lib/db/providers/sql/acme/paste";',
+      'import { isAcmePaste } from "@/lib/db/planted/acme/paste";',
       "",
-      'export { parseAcmeURL } from "@/lib/db/providers/sql/acme/paste";',
+      'export { parseAcmeURL } from "@/lib/db/planted/acme/paste";',
       'export * from "@/lib/db/connection-string";',
-      'const m = await import("@/lib/db/providers/sql/snowflake/paste");',
-      'const r = require("@/lib/db/providers/sql/snowflake/paste");',
+      'const m = await import("@/lib/db/planted/snowflake/paste");',
+      'const r = require("@/lib/db/planted/snowflake/paste");',
     ].join("\n");
     expect(await moduleFaults("planted.ts", plantedText)).toEqual([
-      "import @/lib/db/providers/sql/acme/paste",
-      "export parseAcmeURL from @/lib/db/providers/sql/acme/paste",
+      "import @/lib/db/planted/acme/paste",
+      "export parseAcmeURL from @/lib/db/planted/acme/paste",
       "export * from @/lib/db/connection-string",
       "import()",
       "require()",
@@ -167,7 +167,7 @@ describe("the parser names no engine", () => {
 
   test("the scan finds a type id, a scheme, a template scheme and a registry row read by name, and skips module specifiers", async () => {
     const planted = [
-      'import { x } from "@/lib/db/providers/sql/postgres-connection-string";',
+      'import { x } from "@/lib/db/planted/postgres-connection-string";',
       'const a = "libredb";',
       'if (text.startsWith("rediss://")) return null;',
       "const b = `jdbc:sc://${host}`;",

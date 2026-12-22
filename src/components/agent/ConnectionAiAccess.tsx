@@ -184,7 +184,7 @@ function OwnConnectionAiAccess({
             spellCheck={false}
             autoCorrect="off"
             autoCapitalize="off"
-            className="h-9 bg-panel border-hairline focus:border-brand-tint/50 text-xs"
+            className="h-9 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 text-xs"
           />
           {notText.includes(field) && (
             <p data-testid={`connection-ai-access-refusal-${field}`} role="alert" className="text-xs text-warning">

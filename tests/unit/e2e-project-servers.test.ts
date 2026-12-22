@@ -242,3 +242,23 @@ describe("every server waits for the one cold build with a budget sized for a CI
     }
   });
 });
+
+// e2e/storage-mode-read.spec.ts (#3780) reads what the editor pushes to the server's storage, so it needs a server in
+// store mode; the main server and the second one keep the browser's copy only.
+describe("the storage mode spec runs against the store-mode server", () => {
+  const SPEC = "storage-mode-read.spec.ts";
+  const projects = config.projects ?? [];
+  const servers = Array.isArray(config.webServer) ? config.webServer : [];
+
+  test("it is left out of the shared chromium project", () => {
+    const shared = projects.find((project) => project.name === "chromium");
+    expect(matches(shared?.testIgnore, SPEC)).toBe(true);
+  });
+
+  test("exactly one project runs it, against a server that sets STORAGE_PROVIDER", () => {
+    const owners = projects.filter((project) => matches(project.testMatch, SPEC));
+    expect(owners).toHaveLength(1);
+    const server = servers.find((candidate) => candidate.url === owners[0].use?.baseURL);
+    expect(server?.env?.STORAGE_PROVIDER).toBeDefined();
+  });
+});

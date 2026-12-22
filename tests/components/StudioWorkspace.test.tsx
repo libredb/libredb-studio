@@ -371,7 +371,7 @@ mock.module("@/components/ui/resizable", () => {
 import { describe, test, expect, afterEach, beforeEach } from "bun:test";
 import { render, cleanup, act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import React from "react";
-import type { SavedQueryInput, StudioWorkspaceProps } from "@/workspace/types";
+import type { SavedQueryInput, StudioWorkspaceProps, WorkspaceFeatures } from "@/workspace/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { DatabaseObject, SqlWritingInput } from "@/lib/db/types";
 import { SQL_WRITER_UNAVAILABLE_SENTENCE } from "@/lib/export/sql-export-chunks";
@@ -435,16 +435,12 @@ function renderWorkspace(props: Partial<StudioWorkspaceProps> = {}) {
   );
 }
 
-const ALL_FEATURES_OFF = {
+const ALL_FEATURES_OFF: Required<WorkspaceFeatures> = {
   charts: false,
   codeGenerator: false,
   testDataGenerator: false,
   schemaDiagram: false,
   dataImport: false,
-  inlineEditing: false,
-  transactions: false,
-  connectionManagement: false,
-  dataMasking: false,
 };
 
 // =============================================================================
@@ -1277,6 +1273,7 @@ describe("StudioWorkspace", () => {
     expect(capturedQueryToolbarProps.onSaveQuery).toBeUndefined();
     expect(queryByTestId("dataimportmodal")).toBeNull();
     expect(queryByTestId("savequerymodal")).toBeNull();
+    expect(capturedBottomPanelProps.withholdsCharts).toBe(true);
   });
 
   // =========================================================================

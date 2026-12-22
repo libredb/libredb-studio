@@ -7,7 +7,7 @@ import { logger } from "@/lib/logger";
 /**
  * Discovers whether this server runs agents (#329 T10a).
  *
- * The same shape as the storage-mode discovery in `use-storage-sync.ts`: everything
+ * The same shape as the storage-mode read, `readStorageMode` in `src/lib/storage/workspace-owner.ts`: everything
  * that decides the answer is server-side only and the standalone pages are statically
  * prerendered, so the answer has to come from the running server rather than from the
  * bundle. Since #331 T5 that answer is derived — a model configuration plus a writable
@@ -21,10 +21,10 @@ import { logger } from "@/lib/logger";
  *
  * A boolean, and deliberately not a `{ enabled, isResolved }` pair: nothing renders
  * differently between "not asked yet" and "answered no", so a resolved flag would be
- * a declared-but-unread field. `WorkspaceFeatures.inlineEditing` in
- * `src/workspace/types.ts` is deprecated for being exactly that, which is the state
- * this repository avoids. Cited by symbol rather than by line: the reference has
- * drifted twice, both times because an unrelated edit moved the docblock it points at.
+ * a declared-but-unread field. `WorkspaceFeatures` in `src/workspace/types.ts` lost
+ * four members for being exactly that (#3702), which is the state this repository
+ * avoids. Cited by symbol rather than by line: the reference has drifted twice, both
+ * times because an unrelated edit moved the docblock it points at.
  */
 export function useAgentCapability(): boolean {
   const [enabled, setEnabled] = useState(false);

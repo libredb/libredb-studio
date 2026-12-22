@@ -811,7 +811,7 @@ export function OperationsTab() {
   // read, so they are drawn only with the sections.
   const connectionPicker = (
     <Select value={selectedConnection?.id || ""} onValueChange={handleConnectionChange}>
-      <SelectTrigger className="w-full sm:w-[280px] bg-panel border-hairline-strong text-fg-secondary">
+      <SelectTrigger className="w-full sm:w-[280px] bg-panel dark:bg-panel border-hairline-strong text-fg-secondary">
         <SelectValue placeholder="Select connection">
           {selectedConnection && (
             <div className="flex items-center gap-2">
@@ -884,7 +884,7 @@ export function OperationsTab() {
         catalogs={catalogs}
         value={catalog}
         onChange={(next) => chooseCatalog(selectedConnection.id, next)}
-        className="h-9 w-full sm:w-[220px] ml-2 bg-panel border-hairline-strong text-fg-secondary"
+        className="h-9 w-full sm:w-[220px] ml-2 bg-panel dark:bg-panel border-hairline-strong text-fg-secondary"
       />
       <Button
         variant="ghost"
@@ -929,7 +929,7 @@ export function OperationsTab() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs border-hairline-strong hover:bg-hue-yellow-tint/10 dark:hover:bg-hue-yellow-tint/10 hover:text-hue-yellow"
+                    className="h-7 text-xs border-hairline-strong dark:border-hairline-strong hover:bg-hue-yellow-tint/10 dark:hover:bg-hue-yellow-tint/10 hover:text-hue-yellow"
                     onClick={() => handleRunMaintenance("analyze")}
                     disabled={!!actionLoading || !selectedConnection}
                   >
@@ -954,7 +954,7 @@ export function OperationsTab() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs border-hairline-strong hover:bg-hue-blue-tint/10 dark:hover:bg-hue-blue-tint/10 hover:text-hue-blue"
+                    className="h-7 text-xs border-hairline-strong dark:border-hairline-strong hover:bg-hue-blue-tint/10 dark:hover:bg-hue-blue-tint/10 hover:text-hue-blue"
                     onClick={() => handleRunMaintenance(vacuumOperation)}
                     disabled={!!actionLoading || !selectedConnection}
                   >
@@ -985,7 +985,7 @@ export function OperationsTab() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs border-hairline-strong hover:bg-hue-purple-tint/10 dark:hover:bg-hue-purple-tint/10 hover:text-hue-purple"
+                    className="h-7 text-xs border-hairline-strong dark:border-hairline-strong hover:bg-hue-purple-tint/10 dark:hover:bg-hue-purple-tint/10 hover:text-hue-purple"
                     onClick={() => handleRunMaintenance("reindex")}
                     disabled={!!actionLoading || !selectedConnection}
                   >
@@ -1013,7 +1013,7 @@ export function OperationsTab() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs border-hairline-strong hover:bg-brand-tint/10 dark:hover:bg-brand-tint/10 hover:text-brand"
+                    className="h-7 text-xs border-hairline-strong dark:border-hairline-strong hover:bg-brand-tint/10 dark:hover:bg-brand-tint/10 hover:text-brand"
                     onClick={() => handleRunMaintenance(card.type)}
                     disabled={!!actionLoading || !selectedConnection}
                   >
@@ -1100,7 +1100,7 @@ export function OperationsTab() {
                   placeholder="Filter..."
                   value={tableSearch}
                   onChange={(e) => setTableSearch(e.target.value)}
-                  className="w-[140px] h-7 text-xs bg-raised border-hairline-strong"
+                  className="w-[140px] h-7 text-xs bg-raised dark:bg-raised border-hairline-strong"
                 />
               </div>
               {/* Outside the scrolling list, so it heads every row however far the list is scrolled. */}
@@ -1415,7 +1415,9 @@ export function OperationsTab() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="border-hairline-strong text-fg-tertiary">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary">
+              Cancel
+            </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleConfirmKill}
               className="bg-danger-solid text-white hover:bg-danger-solid-hover"
@@ -1450,7 +1452,9 @@ export function OperationsTab() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="border-hairline-strong text-fg-tertiary">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary">
+              Cancel
+            </AlertDialogCancel>
             <AlertDialogAction onClick={handleConfirmGlobal}>{confirmGlobal?.name}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

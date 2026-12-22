@@ -312,7 +312,7 @@ export function ConnectionModal({
                     spellCheck={false}
                     autoCorrect="off"
                     autoCapitalize="off"
-                    className="h-9 bg-panel border-hairline focus:border-brand-tint/50 text-xs font-mono flex-1"
+                    className="h-9 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 text-xs font-mono flex-1"
                     onKeyDown={(e) => e.key === "Enter" && handlePasteConnectionString()}
                   />
                   <Button
@@ -345,7 +345,7 @@ export function ConnectionModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="My Database"
-              className="h-10 bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs"
+              className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs"
             />
           </div>
 
@@ -363,7 +363,7 @@ export function ConnectionModal({
               onChange={(e) => setQueryTimeout(e.target.value)}
               placeholder="60000"
               aria-describedby="queryTimeout-hint"
-              className="h-10 bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs"
+              className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs"
             />
             <p id="queryTimeout-hint" className="text-xs text-fg-muted">
               Leave blank to use the default of 60 seconds.
@@ -611,7 +611,7 @@ export function ConnectionModal({
           <Button
             variant="ghost"
             onClick={onClose}
-            className="w-full md:w-auto text-fg-muted hover:text-fg hover:bg-fill text-xs font-medium"
+            className="w-full md:w-auto text-fg-muted hover:text-fg hover:bg-fill dark:hover:bg-fill text-xs font-medium"
           >
             Cancel
           </Button>
@@ -622,7 +622,7 @@ export function ConnectionModal({
                 variant="outline"
                 onClick={handleTestConnection}
                 disabled={isTesting}
-                className="w-full md:w-auto border-hairline-strong text-fg-tertiary hover:text-fg-bright hover:bg-fill text-xs font-medium h-10 px-4"
+                className="w-full md:w-auto border-hairline-strong dark:border-hairline-strong text-fg-tertiary hover:text-fg-bright hover:bg-fill dark:hover:bg-fill text-xs font-medium h-10 px-4"
               >
                 {isTesting ? (
                   <div className="flex items-center gap-2">
@@ -828,7 +828,7 @@ function ChosenEngineForm({
       onChange={(e) => setPort(e.target.value)}
       autoComplete="off"
       aria-describedby={describedByHint(uiConfig, "port")}
-      className="h-10 bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
+      className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
     />
   );
 
@@ -929,7 +929,7 @@ function ChosenEngineForm({
                   autoCorrect="off"
                   autoCapitalize="off"
                   aria-describedby={describedByHint(uiConfig, "connectionString")}
-                  className="h-10 bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
+                  className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
                 />
                 <DeclaredFieldHint config={uiConfig} field="connectionString" />
               </div>
@@ -946,7 +946,7 @@ function ChosenEngineForm({
                   onChange={(e) => setDatabase(e.target.value)}
                   placeholder="Extracted from URI if not provided"
                   aria-describedby={describedByHint(uiConfig, "database")}
-                  className="h-10 bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
+                  className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
                 />
                 <DeclaredFieldHint config={uiConfig} field="database" />
               </div>
@@ -965,7 +965,7 @@ function ChosenEngineForm({
                 onChange={(e) => setDatabase(e.target.value)}
                 placeholder="/path/to/database file"
                 aria-describedby={describedByHint(uiConfig, "database")}
-                className="h-10 bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
+                className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
               />
               <DeclaredFieldHint config={uiConfig} field="database" />
             </div>
@@ -1024,7 +1024,7 @@ function ChosenEngineForm({
                               .join(" ") || undefined
                           }
                           className={cn(
-                            "h-10 bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs",
+                            "h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs",
                             takesPort ? "md:col-span-3" : "md:col-span-4",
                           )}
                         />
@@ -1300,7 +1300,7 @@ function ChosenEngineForm({
                                 onChange={(e) => setSSHHost(e.target.value)}
                                 placeholder="bastion.example.com"
                                 autoComplete="off"
-                                className="h-9 bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs"
+                                className="h-9 bg-panel dark:bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs"
                               />
                             </div>
                             <div className="space-y-1.5">
@@ -1309,7 +1309,7 @@ function ChosenEngineForm({
                                 value={sshPort}
                                 onChange={(e) => setSSHPort(e.target.value)}
                                 autoComplete="off"
-                                className="h-9 bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs font-mono"
+                                className="h-9 bg-panel dark:bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs font-mono"
                               />
                             </div>
                           </div>
@@ -1320,7 +1320,7 @@ function ChosenEngineForm({
                               onChange={(e) => setSSHUsername(e.target.value)}
                               placeholder="ubuntu"
                               autoComplete="off"
-                              className="h-9 bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs"
+                              className="h-9 bg-panel dark:bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs"
                             />
                           </div>
                           <div className="space-y-2">
@@ -1364,7 +1364,7 @@ function ChosenEngineForm({
                                 spellCheck={false}
                                 autoCorrect="off"
                                 autoCapitalize="off"
-                                className="h-9 bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs"
+                                className="h-9 bg-panel dark:bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs"
                               />
                             </div>
                           ) : (
@@ -1394,7 +1394,7 @@ function ChosenEngineForm({
                                   spellCheck={false}
                                   autoCorrect="off"
                                   autoCapitalize="off"
-                                  className="h-9 bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs"
+                                  className="h-9 bg-panel dark:bg-panel border-hairline focus:border-hue-purple-tint/50 text-xs"
                                 />
                               </div>
                             </div>

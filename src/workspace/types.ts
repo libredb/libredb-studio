@@ -366,102 +366,37 @@ export interface WorkspaceQueryResult {
 // === Feature flags ===
 
 /**
+ * What a host turns on and off in the embedded workspace. `StudioWorkspace` reads every member, and
+ * tests/unit/workspace-features-deprecated.test.ts holds a member that stops being read to a deprecation note until the
+ * next major removes it.
+ *
  * There is deliberately no `agent` flag here (#329).
  *
- * The agent runtime is standalone-only in Phase 1: it is gated by a server-side
- * setting the standalone shell discovers at runtime, and no embedded code path
- * reaches it. A capability declared here would therefore be set by a host and
- * never read — which is precisely the state the deprecated `inlineEditing` note
- * below records this repository as avoiding (#288). It is also not a gap a host
- * can close by asking: nothing in `StudioWorkspace` renders an agent surface,
- * and `tests/unit/agent-package-boundary.test.ts` pins that no agent module is
- * even reachable from the published entry points.
+ * The agent runtime is standalone-only in Phase 1: it is gated by a server-side setting the standalone shell discovers
+ * at runtime, and no embedded code path reaches it. A capability declared here would therefore be set by a host and
+ * never read, which is the state this interface was in until #3702. It is also not a gap a host can close by asking:
+ * nothing in `StudioWorkspace` renders an agent surface, and `tests/unit/agent-package-boundary.test.ts` pins that no
+ * agent module is even reachable from the published entry points.
  *
- * When the embedded shell does grow one, the flag arrives in the same change as
- * the code that reads it — additive and optional, like every field here, because
- * this interface is implemented outside this repository.
+ * When the embedded shell does grow one, the flag arrives in the same change as the code that reads it, additive and
+ * optional, like every field here, because this interface is implemented outside this repository.
  *
- * There is also no `ai` flag any more (#331 T2). It gated exactly one thing — the
- * NL2SQL panel's open state at the two `StudioWorkspace` call sites — and that
- * panel is gone, so the field would have been read nowhere at all. That is a
- * different case from the `inlineEditing` note below, which is kept: inlineEditing
- * describes a capability that still exists in the standalone shell and is to
- * become real in the embedded one or go away in the next major (#3702), so a
- * host that sets it is describing something coherent.
- * `ai` would have described a surface this package no longer
- * contains — a published flag that gates nothing, which is worse than absent
- * because a host cannot tell by reading it. Removing it is a breaking change for
- * any consumer of the published `@libredb/studio` package that sets the flag, and
- * this docblock is where that change is recorded; libredb-platform was checked on
- * 2026-08-13 and never set it.
+ * There is no `ai` flag either (#331 T2): it gated the NL2SQL panel's open state and nothing else, and that panel is
+ * gone. `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking` were removed in the major after 2.5.0
+ * (#3702), each declared and never read: the embedded workspace edits no row, runs no transaction, manages no
+ * connection and masks no column. A flag that gates nothing is worse than an absent one, because a host cannot tell by
+ * reading it.
  */
 export interface WorkspaceFeatures {
   /**
-   * @deprecated Declared but not read: setting it has no effect.
-   *
-   * `StudioWorkspace` reads it nowhere: the results panel offers its charts view
-   * whether it is set or not.
-   *
-   * Kept rather than removed because this interface is published and implemented
-   * outside this repo, so deleting the field would stop a host that sets it from
-   * compiling. It becomes real, or goes away in the next major (#3702).
+   * The Charts tab of the results panel and the Dashboard tab, which draws the charts saved from it. Set to `false`,
+   * the panel draws neither, and one that was open on either shows the results view.
    */
   charts?: boolean;
   codeGenerator?: boolean;
   testDataGenerator?: boolean;
   schemaDiagram?: boolean;
   dataImport?: boolean;
-  /**
-   * @deprecated Declared but not read: setting it has no effect (#288).
-   *
-   * The embedded workspace has no editing path to switch on. `StudioWorkspace`
-   * hard-codes `editingEnabled={false}` at both grid call sites, and the embedded
-   * query adapter's `executeQuery` takes no execution options, so it could not
-   * carry the `skipSafety` flag the standalone inline-edit path relies on (#269)
-   * even if a caller reached it.
-   *
-   * Kept rather than removed because this interface is published and implemented
-   * outside this repo, so deleting the field would stop a host that sets it from
-   * compiling. Saying so here is the honest half: a declared capability that is
-   * neither implemented nor rejected is the state to avoid, and this rejects it
-   * where a host reads the contract. It becomes real, or goes away in the next
-   * major (#3702).
-   */
-  inlineEditing?: boolean;
-  /**
-   * @deprecated Declared but not read: setting it has no effect.
-   *
-   * The embedded workspace runs no transaction: `StudioWorkspace` hard-codes
-   * `transactionActive={false}` and withholds the begin, commit and rollback
-   * callbacks from the query toolbar (`QueryToolbar`).
-   *
-   * Kept rather than removed because this interface is published and implemented
-   * outside this repo, so deleting the field would stop a host that sets it from
-   * compiling. It becomes real, or goes away in the next major (#3702).
-   */
-  transactions?: boolean;
-  /**
-   * @deprecated Declared but not read: setting it has no effect.
-   *
-   * The connections are the host's `connections` prop: `StudioWorkspace` passes
-   * the sidebar no add, edit or delete callback whether it is set or not.
-   *
-   * Kept rather than removed because this interface is published and implemented
-   * outside this repo, so deleting the field would stop a host that sets it from
-   * compiling. It becomes real, or goes away in the next major (#3702).
-   */
-  connectionManagement?: boolean;
-  /**
-   * @deprecated Declared but not read: setting it has no effect.
-   *
-   * The embedded results grid masks nothing: `StudioWorkspace` hard-codes
-   * `maskingEnabled={false}` with a masking configuration that has no rule.
-   *
-   * Kept rather than removed because this interface is published and implemented
-   * outside this repo, so deleting the field would stop a host that sets it from
-   * compiling. It becomes real, or goes away in the next major (#3702).
-   */
-  dataMasking?: boolean;
 }
 
 export const DEFAULT_WORKSPACE_FEATURES: Required<WorkspaceFeatures> = {
@@ -470,13 +405,6 @@ export const DEFAULT_WORKSPACE_FEATURES: Required<WorkspaceFeatures> = {
   testDataGenerator: true,
   schemaDiagram: true,
   dataImport: true,
-  // Deprecated and unread — see the field's note above (#288). It stays in the
-  // defaults because the type is `Required<WorkspaceFeatures>`, and `false` is
-  // the only value that matches what the embedded workspace actually does.
-  inlineEditing: false,
-  transactions: false,
-  connectionManagement: false,
-  dataMasking: false,
 };
 
 // === Saved query input ===
@@ -653,24 +581,6 @@ export interface StudioWorkspaceProps {
    */
   onObjectsFetch: WorkspaceObjectReader;
 
-  /**
-   * @deprecated Declared but not read: passing it has no effect.
-   *
-   * The embedded workspace draws no connection dialog: the connections are the host's `connections` prop, so nothing
-   * here tests one.
-   *
-   * Kept rather than removed because this interface is published and implemented outside this repo, so deleting the
-   * prop would stop a host that passes it from compiling. It goes away in the next major (#3702).
-   */
-  onTestConnection?: (config: {
-    type: string;
-    host: string;
-    port: number;
-    database: string;
-    username: string;
-    password: string;
-    sslEnabled?: boolean;
-  }) => Promise<{ success: boolean; message: string }>;
   /**
    * Saves a query the user named in the Save Query dialog. Where it is missing the query toolbar draws no Save button.
    *

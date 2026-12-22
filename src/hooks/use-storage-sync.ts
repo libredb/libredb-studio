@@ -1,16 +1,9 @@
 "use client";
 
-import { appFetch, heldWorkspaceOwner } from "@/lib/config/base-path";
+import { appFetch } from "@/lib/config/base-path";
 import { useState, useEffect, useRef, useCallback } from "react";
+import { storage, type StorageChangeDetail, type StorageData, STORAGE_COLLECTIONS } from "@/lib/storage";
 import {
-  storage,
-  type StorageConfigResponse,
-  type StorageChangeDetail,
-  type StorageData,
-  STORAGE_COLLECTIONS,
-} from "@/lib/storage";
-import {
-  claimAccountWorkspace,
   dropCollections,
   isPulledAfter,
   keepUnsavedCollections,
@@ -25,15 +18,12 @@ import {
 } from "@/lib/storage/local-storage";
 import { registerWorkspaceSync } from "@/lib/storage/sign-out";
 import type { SessionOwnerState } from "@/lib/storage/session-owner";
-import { readSignedInOwner, readStorageOwnerState } from "@/lib/storage/workspace-owner";
+import { ASK_AGAIN_FIRST_MS, ASK_AGAIN_MAX_MS, readStorageOwnerState } from "@/lib/storage/workspace-owner";
 import { logger } from "@/lib/logger";
 import { storageHoldSentence } from "@/lib/storage/hold-sentences";
+import { useWorkspaceClaim } from "@/hooks/use-workspace-claim";
 
 const DEBOUNCE_MS = 500;
-/** First retry delay after a failed push or owner read; doubles per consecutive failure. */
-const RETRY_BASE_MS = 1000;
-/** Ceiling for the backoff, so a long outage settles into a slow poll. */
-const RETRY_MAX_MS = 30_000;
 /** Longest refusal message shown; a longer one is cut and ends with "...". */
 const MAX_MESSAGE_LENGTH = 300;
 /**
@@ -64,21 +54,25 @@ interface PushResult {
   hold?: OwnerRefusalReason;
 }
 
-/**
- * Why the browser copy is held: nothing is migrated, pushed or pulled. `unread` is the one that ends by itself: the
- * server did not say whose the user's earlier rows are, and is asked again.
- */
-export interface StorageHold {
+/** A hold for what the server says, or does not say, of whose the user's earlier rows are. */
+interface OwnerHold {
   reason: OwnerRefusalReason | "unread";
   /** The earlier keys the user waits for; empty when the server has not named them. */
   legacyKeys: string[];
 }
 
+/**
+ * Why the browser copy is held: nothing is migrated, pushed or pulled. `unread` is the one that ends by itself: the
+ * server did not say whose the user's earlier rows are, and is asked again. `failed` is a step of opening the copy
+ * that threw, with the browser's message: only a reload ends it.
+ */
+export type StorageHold = OwnerHold | { reason: "failed"; error: string };
+
 /** Whether the server took every change this browser holds for it (`flush`), or the error that kept one back. */
 export type StorageFlushResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 /** How the copy is held before the first owner read answers: as an unread one is, since nothing was read yet. */
-const UNREAD_HOLD: StorageHold = { reason: "unread", legacyKeys: [] };
+const UNREAD_HOLD: OwnerHold = { reason: "unread", legacyKeys: [] };
 
 export interface StorageSyncState {
   isServerMode: boolean;
@@ -101,27 +95,29 @@ export interface StorageSyncState {
 
 /**
  * Write-through cache sync hook.
- * Mounts in Studio.tsx after useAuth.
+ * Mounts in Studio.tsx, under `WorkspaceOwnerGate`.
  *
- * - Discovers storage mode via GET /api/storage/config
+ * - Takes the storage mode and the signed-in account from the claim the page's gate rendered it for
+ *   (`useWorkspaceClaim`): the page reads GET /api/storage/config each time it opens, and this hook never reads it
  * - In server mode: pulls data on mount, pushes mutations (debounced)
  * - Handles first-login migration from localStorage to server
- * - Binds the browser copy to the signed-in account (server mode): a copy another account
- *   left behind is cleared before anything is migrated, pulled or pushed
  * - Asks whose the user's earlier rows are before any of that, and holds the copy while they wait
  *   for a decision; once they moved, a copy that was not pulled after the move is replaced by them
- * - Graceful degradation: if server unreachable, localStorage continues
+ * - Records every change as unsaved while the copy is held, from the first render, and holds the copy with the
+ *   browser's message when a step of opening it throws
  *
- * In server mode a load runs in this order: read the signed-in account and claim the copy for it
- * (src/lib/storage/workspace-owner.ts), ask GET /api/storage/owner whether the copy is held, migrate the copy once
- * (POST /api/storage/migrate, then the `libredb_server_migrated` flag), push what an earlier sign-out kept, pull
- * GET /api/storage into the copy, then push each collection the facade reports changed, DEBOUNCE_MS after the last
- * change, with PUT /api/storage/[collection]. localStorage stays the only source the components read.
+ * In server mode a load runs in this order: the gate claims the copy for the signed-in account
+ * (src/lib/storage/workspace-owner.ts), then this hook asks GET /api/storage/owner whether the copy is held, migrates
+ * the copy once (POST /api/storage/migrate, then the `libredb_server_migrated` flag), pushes what an earlier sign-out
+ * kept, pulls GET /api/storage into the copy, then pushes each collection the facade reports changed, DEBOUNCE_MS
+ * after the last change, with PUT /api/storage/[collection]. localStorage stays the only source the components read.
  */
 export function useStorageSync(): StorageSyncState {
-  const [isServerMode, setIsServerMode] = useState(false);
+  const claim = useWorkspaceClaim();
+  const isServerMode = claim.mode === "server";
   const [isSyncing, setIsSyncing] = useState(false);
-  const [isReady, setIsReady] = useState(false);
+  // Outside server mode nothing is read before the copy is used.
+  const [isReady, setIsReady] = useState(!isServerMode);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [hold, setHold] = useState<StorageHold | null>(null);
@@ -148,9 +144,7 @@ export function useStorageSync(): StorageSyncState {
    * replaces their local copy; a collection leaves the record only when its push lands.
    */
   const keptCollectionsRef = useRef<Set<string>>(new Set());
-  const retryDelayRef = useRef(RETRY_BASE_MS);
-  /** Whether the server stores this browser's changes, as its storage config answered; null until it answered. */
-  const serverModeRef = useRef<boolean | null>(null);
+  const retryDelayRef = useRef(ASK_AGAIN_FIRST_MS);
   /** The push in flight, so a sign-out can wait for it while the session cookie is still valid. */
   const inFlightRef = useRef<Promise<unknown> | null>(null);
   /**
@@ -191,13 +185,13 @@ export function useStorageSync(): StorageSyncState {
     // Not after teardown and not during a sign-out, when nothing is left to clear the timer.
     if (!mountedRef.current || signingOutRef.current) return;
     const delay = retryDelayRef.current;
-    retryDelayRef.current = Math.min(delay * 2, RETRY_MAX_MS);
+    retryDelayRef.current = Math.min(delay * 2, ASK_AGAIN_MAX_MS);
     retryTimerRef.current = setTimeout(retry, delay);
   }, []);
 
   // ── Hold the copy: nothing is sent until the hold ends, in place for `unread` and by a load for the others ──
   const holdCopy = useCallback(
-    (next: StorageHold) => {
+    (next: OwnerHold) => {
       holdRef.current = next.reason;
       shownHoldRef.current = next;
       clearTimers();
@@ -212,6 +206,24 @@ export function useStorageSync(): StorageSyncState {
       if (next.reason === "unread") armRetry(() => askAgainRef.current());
     },
     [armRetry, clearTimers],
+  );
+
+  // ── Hold the copy for good: a step of opening it threw, and the same step would throw again ──
+  // Writes nothing to the browser copy, so it cannot throw the way the step just did.
+  const failStart = useCallback(
+    (err: unknown) => {
+      const failed: StorageHold = {
+        reason: "failed",
+        error: boundMessage(err instanceof Error ? err.message : String(err)),
+      };
+      holdRef.current = failed.reason;
+      shownHoldRef.current = failed;
+      clearTimers();
+      setSyncError(null);
+      setHold(failed);
+      logger.error("StorageSync could not open this browser's copy", err);
+    },
+    [clearTimers],
   );
 
   // ── Push pending collections ──
@@ -305,7 +317,7 @@ export function useStorageSync(): StorageSyncState {
           // hook mounts again.
           armRetry(() => flushPendingRef.current());
         } else {
-          retryDelayRef.current = RETRY_BASE_MS;
+          retryDelayRef.current = ASK_AGAIN_FIRST_MS;
         }
         return shownFailure === undefined ? null : shownFailure[1].message;
       } finally {
@@ -357,8 +369,8 @@ export function useStorageSync(): StorageSyncState {
   // ── Flush now: a start on a user's own connection waits for the server to take the copy ──
   const flush = useCallback(async (): Promise<StorageFlushResult> => {
     // An unread mode is not the local one: the server may store connections that this page never pushed to.
-    if (serverModeRef.current === null) return { ok: false, error: MODE_UNREAD_MESSAGE };
-    if (!serverModeRef.current) return { ok: true };
+    if (claim.mode === "unread") return { ok: false, error: MODE_UNREAD_MESSAGE };
+    if (claim.mode === "local") return { ok: true };
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     await inFlightRef.current;
     // Read after the push in flight, which can be refused into a hold.
@@ -366,7 +378,7 @@ export function useStorageSync(): StorageSyncState {
     // Refused collections included: a start may not run on a copy the server refused.
     const failure = await pushPending(true);
     return failure === null ? { ok: true } : { ok: false, error: failure };
-  }, [pushPending]);
+  }, [claim, pushPending]);
 
   // ── Pull all data from server → localStorage ──
   /**
@@ -474,7 +486,7 @@ export function useStorageSync(): StorageSyncState {
     holdRef.current = null;
     recordOwnerRefusal(null);
     setHold(null);
-    retryDelayRef.current = RETRY_BASE_MS;
+    retryDelayRef.current = ASK_AGAIN_FIRST_MS;
     await migrateToServer();
     const unsaved = takeUnsavedCollections();
     for (const collection of unsaved) {
@@ -500,106 +512,73 @@ export function useStorageSync(): StorageSyncState {
     };
   }, [clearTimers]);
 
-  // ── Initialize: discover storage mode ──
+  // ── Start: in server mode, ask whose the earlier rows are, then open the copy and pull ──
   useEffect(() => {
+    if (claim.mode !== "server") return;
+    const { owner } = claim;
     let cancelled = false;
 
-    async function init() {
-      let ready = true;
+    async function start() {
       try {
-        const res = await appFetch("/api/storage/config");
-        if (!res.ok || cancelled) return;
-        const config = (await res.json()) as StorageConfigResponse;
-        if (!config.serverMode) serverModeRef.current = false;
-
-        if (config.serverMode && !cancelled) {
-          // The browser copy belongs to the signed-in account. Without the account's name the
-          // copy cannot be matched to it, so it is neither used nor pushed: isReady stays false.
-          let owner: string;
-          try {
-            owner = await readSignedInOwner();
-          } catch (err) {
-            ready = false;
-            const message = err instanceof Error ? err.message : String(err);
-            logger.warn("StorageSync could not read the signed-in account", { error: message });
-            setSyncError(message);
-            return;
-          }
-          if (cancelled) return;
-          // The page's owner check claimed the copy for another account than the one signed in
-          // now: the page reloads, so the check runs again for this one.
-          const held = heldWorkspaceOwner();
-          if (held !== null && held !== owner) {
-            ready = false;
-            window.location.reload();
-            return;
-          }
-
-          setIsServerMode(true);
-          serverModeRef.current = true;
-
-          // Records the account as the owner of the copy it keeps or clears.
-          claimAccountWorkspace(owner);
-          const { hold: ownerHold, claims } = await readHold();
-          if (cancelled) return;
-          if (ownerHold !== null) {
-            holdCopy(ownerHold);
-            return;
-          }
-          setRefusedKeys(newlyRefusedKeys(claims));
-          const move = moveToPull(claims);
-          if (move !== null) {
-            const replaced = await pullFromServer(owner, move);
-            // The rows are there but were not read: pushing the copy now would replace them.
-            if (!replaced && !cancelled) holdCopy({ reason: "unread", legacyKeys: [] });
-            return;
-          }
-          await openCopy();
-          if (!cancelled) {
-            await pullFromServer(owner, null);
-          }
+        const { hold: ownerHold, claims } = await readHold();
+        if (cancelled) return;
+        if (ownerHold !== null) {
+          holdCopy(ownerHold);
+          return;
         }
-      } catch {
-        // Server unreachable — stay in local mode
-        logger.debug("Storage server unreachable, staying in local mode");
+        setRefusedKeys(newlyRefusedKeys(claims));
+        const move = moveToPull(claims);
+        if (move !== null) {
+          const replaced = await pullFromServer(owner, move);
+          // The rows are there but were not read: pushing the copy now would replace them.
+          if (!replaced && !cancelled) holdCopy({ reason: "unread", legacyKeys: [] });
+          return;
+        }
+        await openCopy();
+        if (!cancelled) await pullFromServer(owner, null);
+      } catch (err) {
+        if (!cancelled) failStart(err);
       } finally {
-        if (!cancelled && ready) {
-          setIsReady(true);
-        }
+        if (!cancelled) setIsReady(true);
       }
     }
 
-    void init();
+    void start();
     return () => {
       cancelled = true;
     };
-  }, [holdCopy, openCopy, pullFromServer]);
+  }, [claim, failStart, holdCopy, openCopy, pullFromServer]);
 
   // ── Ask again ──
   // A hold ends in place only from `unread`, with a copy that is not to be replaced: nothing is written under the open
   // page then. Every other way out is a reload, so each component reads the copy as that load left it.
   const askAgain = useCallback(async () => {
-    const { hold: next, claims } = await readHold();
-    // A page that is gone, a sign-out under way (`resume` asks again) or an answer to another ask that came first.
-    if (!mountedRef.current || signingOutRef.current || holdRef.current === null) return;
-    if (next !== null) {
-      holdCopy(next);
-    } else if (holdRef.current !== "unread") {
-      window.location.reload();
-    } else if (moveToPull(claims) !== null) {
-      holdCopy({ reason: "moved", legacyKeys: [] });
-    } else {
-      setRefusedKeys(newlyRefusedKeys(claims));
-      await openCopy();
+    try {
+      const { hold: next, claims } = await readHold();
+      // A page that is gone, a sign-out under way (`resume` asks again) or an answer to another ask that came first.
+      if (!mountedRef.current || signingOutRef.current || holdRef.current === null) return;
+      if (next !== null) {
+        holdCopy(next);
+      } else if (holdRef.current !== "unread") {
+        window.location.reload();
+      } else if (moveToPull(claims) !== null) {
+        holdCopy({ reason: "moved", legacyKeys: [] });
+      } else {
+        setRefusedKeys(newlyRefusedKeys(claims));
+        await openCopy();
+      }
+    } catch (err) {
+      failStart(err);
     }
-  }, [holdCopy, openCopy]);
+  }, [failStart, holdCopy, openCopy]);
 
   useEffect(() => {
     askAgainRef.current = () => void askAgain();
   }, [askAgain]);
 
   const checkHold = useCallback(async () => {
-    if (holdRef.current === "moved") window.location.reload();
+    // Only a load ends these: the rows that came back, or a step of opening the copy that would throw again.
+    if (holdRef.current === "moved" || holdRef.current === "failed") window.location.reload();
     else await askAgain();
   }, [askAgain]);
 
@@ -663,7 +642,7 @@ export function useStorageSync(): StorageSyncState {
  * Whether the copy is held, and the user's claims. A read that fails holds it as well: without the answer nothing says
  * that a push would not replace rows that are about to come back.
  */
-async function readHold(): Promise<{ hold: StorageHold | null; claims: SessionOwnerState["claims"] }> {
+async function readHold(): Promise<{ hold: OwnerHold | null; claims: SessionOwnerState["claims"] }> {
   try {
     const { state, claims } = await readStorageOwnerState();
     if (state === "ready") return { hold: null, claims };

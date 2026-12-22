@@ -305,7 +305,7 @@ function CreateTableForm({
                 onChange={(e) => setTableName(e.target.value)}
                 aria-invalid={Boolean(tableName && tableNameError)}
                 aria-describedby={tableName && tableNameError ? "tableName-error" : undefined}
-                className="bg-raised border-hairline focus-visible:ring-brand-tint/50"
+                className="bg-raised dark:bg-raised border-hairline focus-visible:ring-brand-tint/50"
               />
               {tableName && tableNameError && (
                 <p id="tableName-error" role="alert" className="text-xs text-danger">
@@ -346,7 +346,7 @@ function CreateTableForm({
                       aria-invalid={Boolean(columnNameErrors[index])}
                       aria-describedby={columnNameErrors[index] ? `columnName-error-${index}` : undefined}
                       placeholder="column_name"
-                      className="h-8 text-xs bg-surface border-hairline"
+                      className="h-8 text-xs bg-surface dark:bg-surface border-hairline"
                     />
                     {columnNameErrors[index] && (
                       <p id={`columnName-error-${index}`} role="alert" className="text-xs text-danger">
@@ -358,7 +358,7 @@ function CreateTableForm({
                   <div className="w-40 space-y-2">
                     <Label className="text-xs text-fg-muted font-medium">Type</Label>
                     <Select value={col.type} onValueChange={(val) => updateColumn(index, { type: val })}>
-                      <SelectTrigger className="h-8 text-xs bg-surface border-hairline">
+                      <SelectTrigger className="h-8 text-xs bg-surface dark:bg-surface border-hairline">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="bg-surface border-hairline-strong">

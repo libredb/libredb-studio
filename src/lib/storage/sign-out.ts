@@ -16,7 +16,7 @@
  */
 
 import { hasUnsavedCollections, isServerStorageRefused, resetAccountWorkspace } from "./local-storage";
-import { readServerMode, readSignedInOwner, SessionEndedError } from "./workspace-owner";
+import { readSignedInOwner, readStorageMode, SessionEndedError } from "./workspace-owner";
 
 /** The mounted sync, as a sign-out sees it. */
 export interface WorkspaceSync {
@@ -77,12 +77,12 @@ async function endSession(
  * browser's copy, marked so nothing written to it afterwards is migrated into the next account.
  * A pending push that did not land clears the copy without `signOut` when the session had already
  * ended, and otherwise keeps it (`changesKept`) while the session still ends. Local mode, or a
- * storage mode that cannot be read for a copy never bound to a server account: only `signOut`.
- * Rejects, before `signOut` runs, when the storage mode cannot be read for a copy bound to a server
- * account, so the caller reports a failed sign-out.
+ * storage mode that cannot be read for a copy never bound to a server account (`readStorageMode`):
+ * only `signOut`. Rejects, before `signOut` runs, when the storage mode cannot be read for a copy
+ * bound to a server account, so the caller reports a failed sign-out.
  */
 export async function releaseAccountWorkspace(signOut: () => Promise<Response>): Promise<SignOutResult> {
-  if (!(await readServerMode())) return endSession(signOut, null, false);
+  if ((await readStorageMode()) !== "server") return endSession(signOut, null, false);
 
   const sync = mountedSync;
   // A page with no sync (the admin dashboard) cannot push what an earlier sign-out kept, so it

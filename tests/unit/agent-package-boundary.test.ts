@@ -229,10 +229,6 @@ function isAgentModule(file: string): boolean {
   return /(^|\/)(agent|use-agent)/i.test(name);
 }
 
-// The false positives that conversation settled, provider code under src/lib/db/providers/ whose file name starts with
-// `agent` and which imports nothing from src/lib/agent, left with that directory's last files in M18a (#3204): every
-// provider's read-only profile ships in its provider package, outside src/.
-
 // ---------------------------------------------------------------------------
 // The scanner itself, before anything is concluded from it
 // ---------------------------------------------------------------------------
@@ -399,29 +395,23 @@ describe("no agent module is reachable from the published package", () => {
 
 describe("the embedded workspace declares no agent capability", () => {
   /**
-   * Deliberate, and the reason is in `src/workspace/types.ts` beside the fields:
+   * Deliberate, and the reason is in `src/workspace/types.ts` above the interface:
    * Phase 1 is standalone-only, so an agent flag here would be declared and never
-   * read — the state the deprecated `inlineEditing` note records this repository
-   * as avoiding (#288). Pinned as an exact key set so adding one goes red here and
-   * sends the reader to that note.
+   * read, the state #3702 removed four flags for. Pinned as an exact key set so
+   * adding one goes red here and sends the reader to that note.
    *
-   * Nine since #331 T2: `ai` gated the NL2SQL panel's open state and nothing else,
-   * so deleting the panel left the flag reading nowhere. It was removed rather than
-   * deprecated — the same note in `types.ts` says why it is not the `inlineEditing`
-   * case — which is a breaking change for any consumer of the published package that
-   * sets the flag.
+   * Five since #3702: `inlineEditing`, `transactions`, `connectionManagement` and
+   * `dataMasking` were declared and never read, and went away in the major after
+   * 2.5.0, where `charts` became real. `ai` went earlier (#331 T2), with the NL2SQL
+   * panel it gated.
    */
-  test("the published feature flags are exactly the nine that exist today", () => {
+  test("the published feature flags are exactly the five that exist today", () => {
     expect(Object.keys(DEFAULT_WORKSPACE_FEATURES).sort()).toEqual([
       "charts",
       "codeGenerator",
-      "connectionManagement",
       "dataImport",
-      "dataMasking",
-      "inlineEditing",
       "schemaDiagram",
       "testDataGenerator",
-      "transactions",
     ]);
   });
 });

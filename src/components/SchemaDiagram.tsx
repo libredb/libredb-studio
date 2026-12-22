@@ -396,7 +396,7 @@ function SchemaDiagramInner({
     <Button
       variant="outline"
       size="icon"
-      className="absolute top-4 right-4 rounded-full bg-raised border-hairline-strong hover:bg-fill"
+      className="absolute top-4 right-4 rounded-full bg-raised dark:bg-raised border-hairline-strong dark:border-hairline-strong hover:bg-fill dark:hover:bg-fill"
       onClick={onClose}
       aria-label="Close schema diagram"
     >
@@ -507,7 +507,7 @@ function SchemaDiagramInner({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="bg-raised border-hairline-strong hover:bg-fill text-xs gap-1"
+                  className="bg-raised dark:bg-raised border-hairline-strong dark:border-hairline-strong hover:bg-fill dark:hover:bg-fill text-xs gap-1"
                   disabled={exporting !== null}
                   onClick={() => exportDiagram("png")}
                 >
@@ -521,7 +521,7 @@ function SchemaDiagramInner({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="bg-raised border-hairline-strong hover:bg-fill text-xs gap-1"
+                  className="bg-raised dark:bg-raised border-hairline-strong dark:border-hairline-strong hover:bg-fill dark:hover:bg-fill text-xs gap-1"
                   disabled={exporting !== null}
                   onClick={() => exportDiagram("svg")}
                 >
@@ -535,7 +535,7 @@ function SchemaDiagramInner({
                 <Button
                   variant="outline"
                   size="sm"
-                  className={`bg-raised border-hairline-strong hover:bg-fill text-xs ${compactMode ? "text-brand" : ""}`}
+                  className={`bg-raised dark:bg-raised border-hairline-strong dark:border-hairline-strong hover:bg-fill dark:hover:bg-fill text-xs ${compactMode ? "text-brand" : ""}`}
                   onClick={() => setCompactMode(!compactMode)}
                 >
                   {compactMode ? "Detail" : "Compact"}
@@ -543,7 +543,7 @@ function SchemaDiagramInner({
                 <Button
                   variant="outline"
                   size="icon"
-                  className="rounded-full bg-raised border-hairline-strong hover:bg-fill"
+                  className="rounded-full bg-raised dark:bg-raised border-hairline-strong dark:border-hairline-strong hover:bg-fill dark:hover:bg-fill"
                   onClick={onClose}
                   aria-label="Close schema diagram"
                 >

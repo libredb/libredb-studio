@@ -75,7 +75,6 @@ export const WEBVIEW_FORBIDDEN_PACKAGES = [
 export const WEBVIEW_SINGLE_COPY = ["react", "react-dom", "get-nonce"];
 
 const ENGINE_CATALOG_DIR = "src/lib/db/engine-catalog/";
-const PROVIDERS_DIR = "src/lib/db/providers/";
 /** The grant register (src/lib/grant-register/), which only the server and the lock command read: no bundle carries it. */
 const GRANT_REGISTER_DIR = "src/lib/grant-register/";
 /** The provider SDK, which the root installs from the registry and the webview reaches through its entries alone. */
@@ -133,7 +132,7 @@ function webviewSdkViolations(metafile, workingDir) {
 
 /**
  * The webview's input rules (part 4 criterion 3). The grid reads every engine fact from its grid context, so the
- * webview bundles no engine catalog module, no provider file and no grant register module, and of the SDK only what
+ * webview bundles no engine catalog module and no grant register module, and of the SDK only what
  * WEBVIEW_SDK_ENTRIES reach. pg is named in WEBVIEW_FORBIDDEN_PACKAGES because Studio's own storage layer imports it.
  */
 export function webviewViolations(metafile, workingDir) {
@@ -146,7 +145,6 @@ export function webviewViolations(metafile, workingDir) {
     if (WEBVIEW_FORBIDDEN_PACKAGES.includes(pkg)) violations.push(`${path}: the webview never bundles ${pkg}`);
     else if (path.startsWith(ENGINE_CATALOG_DIR))
       violations.push(`${path}: the webview never bundles the engine catalog`);
-    else if (path.startsWith(PROVIDERS_DIR)) violations.push(`${path}: the webview never bundles a provider`);
     else if (path.startsWith(GRANT_REGISTER_DIR)) {
       violations.push(`${path}: the webview never bundles the grant register`);
     } else if (path.startsWith("vscode-extension/src/host/") || path.startsWith("vscode-extension/src/backend/")) {
@@ -192,7 +190,6 @@ const MONACO_PACKAGES = new Set(["monaco-editor", "@monaco-editor/react", "@mona
 
 /** [test on (repo path, package), rule]; an input reports the first rule it breaks. */
 const HOST_INPUT_RULES = [
-  [(path) => path.startsWith(PROVIDERS_DIR), "the host never bundles a provider"],
   [(path) => path.startsWith(ENGINE_CATALOG_DIR), "the host never bundles the engine catalog"],
   [(path) => path.startsWith(GRANT_REGISTER_DIR), "the host never bundles the grant register"],
   [(path) => path === "src/lib/db/factory.ts", "the host never bundles the provider factory"],

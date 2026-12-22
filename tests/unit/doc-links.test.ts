@@ -10,13 +10,13 @@
  *   `(<target>)`, a reference definition `[label]: target`, or an HTML `href="..."` or `src="..."` attribute;
  *   an image nested in a link's text, as in a linked badge `[![alt](image)](target)`, is read besides the link;
  * - which lines are prose is read by `markdownBlocks` of `tests/helpers/markdown-anchors.ts`, from comrak's parse of
- *   the whole document, as GitHub renders it: the lines of front matter, of a fenced or indented code block and of an
- *   HTML block of comments alone, which GitHub drops, are not read; in any other HTML block only the `href` and `src`
- *   attributes are read, as GitHub renders no Markdown link there and renders the HTML tags, inside `<pre>`,
- *   `<script>`, `<style>` and `<textarea>` and after a comment's `-->` on its line too;
- *   an unclosed front matter or code fence is refused by file (and the line the fence opened on), since it would hide
- *   every link after it;
- * - an inline code span is blanked before its line is read;
+ *   the whole document, as GitHub renders it: the lines of front matter and of a fenced or indented code block are
+ *   not read; in an HTML block only the `href` and `src` attributes of its tags are read, its comments and the text
+ *   between its tags left out, as GitHub renders no Markdown link there and renders the HTML tags, inside `<pre>`,
+ *   `<script>`, `<style>` and `<textarea>` too;
+ *   an unclosed front matter, code fence or HTML comment of an HTML block is refused by file (and the line the fence
+ *   or the comment opened on), since it would hide every link after it;
+ * - an inline code span is blanked before a line outside an HTML block is read;
  * - a link split over two lines, or a code span that spans lines, is read per line: this is a line reader, not a
  *   CommonMark parser;
  * - a target with a URI scheme (`https:`, `mailto:`), a protocol-relative `//` target and an anchor alone are not
@@ -72,22 +72,24 @@ const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 /** Every link target `text` holds outside code, by line, under the reading rules of the module docblock. */
 function readLinks(file: string, text: string): Link[] {
   const links: Link[] = [];
-  const kinds = markdownBlocks(file, text).lines;
+  const blocks = markdownBlocks(file, text);
   const lines = text.split(/\r?\n/);
   for (let index = 0; index < lines.length; index++) {
     const line = index + 1;
-    const content = lines[index];
-    if (kinds[index] === "none") continue;
-    const scanned = content.replace(CODE_SPAN, (span) => " ".repeat(span.length));
+    const kind = blocks.lines[index];
+    if (kind === "none") continue;
     const push = (raw: string) =>
       links.push({ line, target: raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw });
-    if (kinds[index] === "prose") {
-      for (const match of scanned.matchAll(INLINE)) {
-        push(match[2]);
-        for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
-      }
-      for (const match of scanned.matchAll(REFERENCE)) push(match[1]);
+    if (kind === "html") {
+      for (const match of blocks.markup[index].matchAll(HTML)) push(match[1]);
+      continue;
     }
+    const scanned = lines[index].replace(CODE_SPAN, (span) => " ".repeat(span.length));
+    for (const match of scanned.matchAll(INLINE)) {
+      push(match[2]);
+      for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
+    }
+    for (const match of scanned.matchAll(REFERENCE)) push(match[1]);
     for (const match of scanned.matchAll(HTML)) push(match[1]);
   }
   return links;
@@ -311,6 +313,8 @@ describe("the link reader finds each link form and nothing else", () => {
     ["inside an HTML comment", "<!--\n[x](gone.md) <a href='gone.md'>\n-->"],
     ["inside an HTML comment followed by white space", "<!-- <a href='gone.md'> -->  \n"],
     ["inside an indented code block", "text\n\n    [x](gone.md)"],
+    // Held to GitHub's rendering on 2026-12-22.
+    ["in escaped tag text inside a <pre> block", '<pre>\n&lt;a href="escaped.md"&gt;\n</pre>'],
   ])("finds no link %s", (_name, text) => {
     expect(readLinks("x.md", text)).toEqual([]);
   });
@@ -350,6 +354,63 @@ describe("the link reader finds each link form and nothing else", () => {
       "between two comments on one line",
       '<!-- a --> <a href="between-comments.md">x</a> <!-- b -->',
       [{ line: 1, target: "between-comments.md" }],
+    ],
+    // Held to GitHub's rendering on 2026-12-22.
+    [
+      "beside a comment in an HTML block that holds a tag, and not the href inside the comment",
+      '<div>\n<!-- <a href="in-comment.md">x</a> -->\n<a href="real.md">y</a>\n</div>',
+      [{ line: 3, target: "real.md" }],
+    ],
+    [
+      "beside a comment in an HTML block in a block quote, and not the href inside the comment",
+      '> <div>\n> <!-- <a href="in-quoted-comment.md">x</a>\n> --> <a\n> href="quoted.md">y</a>',
+      [{ line: 4, target: "quoted.md" }],
+    ],
+    [
+      "after the comments <!-->, <!---> and one that --!> ends",
+      '<!--> <a href="after-abrupt.md">x</a> -->\n\n<!---> <a href="after-abrupt2.md">y</a> -->\n\n<!-- a --!> <a href="after-bang.md">z</a> -->',
+      [
+        { line: 1, target: "after-abrupt.md" },
+        { line: 3, target: "after-abrupt2.md" },
+        { line: 5, target: "after-bang.md" },
+      ],
+    ],
+    [
+      "after a comment opened inside a comment, which the first --> ends",
+      '<!-- a <!-- b --> <a href="after-nested.md">x</a> -->',
+      [{ line: 1, target: "after-nested.md" }],
+    ],
+    [
+      "after a processing instruction, a CDATA section and a declaration in an HTML block, which GitHub drops",
+      '<div>\n<?xml ?> <a href="after-instruction.md">x</a>\n<![CDATA[ c ]]> <a href="after-cdata.md">y</a>\n<!foo> <a href="after-declaration.md">z</a>\n</div>',
+      [
+        { line: 2, target: "after-instruction.md" },
+        { line: 3, target: "after-cdata.md" },
+        { line: 4, target: "after-declaration.md" },
+      ],
+    ],
+    [
+      "inside a <pre> block never closed, before a blank line that ends the file",
+      'text\n\n<pre>\n<a href="in-open-pre.md">y</a>\n\n',
+      [{ line: 4, target: "in-open-pre.md" }],
+    ],
+    [
+      "inside a <pre> block never closed in a block quote, before blank quote lines that end the file",
+      '> <pre>\n> <a href="in-open-pre.md">y</a>\n>\n> \n',
+      [{ line: 2, target: "in-open-pre.md" }],
+    ],
+    [
+      "inside a <pre> block never closed in a list item, before a blank line and one of white space that end the file",
+      '- <pre>\n  <a href="in-open-pre.md">y</a>\n\n  \n',
+      [{ line: 2, target: "in-open-pre.md" }],
+    ],
+    [
+      "inside a <pre> block its list item ends, before a blank line and a paragraph, whose link is read too",
+      '- <pre>\n  <a href="in-item-pre.md">y</a>\n\npara [z](after-item.md)\n',
+      [
+        { line: 2, target: "in-item-pre.md" },
+        { line: 4, target: "after-item.md" },
+      ],
     ],
   ])("reads the href GitHub renders as a link %s", (_name, text, links) => {
     expect(readLinks("x.md", text)).toEqual(links);
@@ -409,9 +470,54 @@ describe("the link reader finds each link form and nothing else", () => {
       "1. step\n\n   ```sh\n   # not a heading\n   [x](in-code.md)\n\nAfter [y](ok.md)\n",
       3,
     ],
+    // Held to GitHub's rendering on 2026-12-22, which ends each fence with its list item.
+    [
+      "at the end of a file with no final newline, whose last line holds only the white space its list item strips",
+      "1. step\n\n   ```sh\n   [x](in-code.md)\n   ",
+      3,
+    ],
+    ["empty, in a list item that a blank line and a paragraph end", "- ```\n\npara [x](gone.md)\n", 1],
   ])("an unclosed code fence %s is refused by file and the line it opened on", (_name, text, line) => {
     expect(() => readLinks("docs/x.md", text)).toThrow(
       `docs/x.md: the code fence opened on line ${line} is never closed`,
+    );
+  });
+
+  // GitHub renders an empty code block and then the link (2026-12-22). comrak-wasm 0.0.13 (comrak 0.59.0) writes a
+  // `"` of a fence's info string into its XML unescaped, so the rest of the opening tag from the `>` on is read as the
+  // block's text and the empty closed fence counts as unclosed.
+  test("known gap: an empty closed fence whose info string holds a double quote followed later by > is refused as unclosed", () => {
+    expect(() => readLinks("docs/x.md", '```html title="a">\n```\n\n[x](after.md)\n')).toThrow(
+      "docs/x.md: the code fence opened on line 1 is never closed",
+    );
+  });
+
+  // GitHub renders no link after any of these (2026-12-22): it drops what follows `<script/ >` and prints what follows
+  // the others as text.
+  test.each(["title", "textarea", "style", "xmp", "iframe", "noembed", "noframes", "script", "plaintext"])(
+    "known gap: the href after a %s tag followed by a slash and a space in an HTML block is read",
+    (name) => {
+      expect(readLinks("x.md", `<div><${name}/ >\n<a href="after-slash.md">y</a></div>`)).toEqual([
+        { line: 2, target: "after-slash.md" },
+      ]);
+    },
+  );
+
+  // Held to GitHub's rendering on 2026-12-22, which drops everything after each comment's opener.
+  test.each([
+    [
+      "in an HTML block that a blank line ends",
+      '<div>\n<!-- open <a href="in-open.md">x</a>\n\n[z](para.md)\n\n--> <a href="after.md">a</a>\n',
+      2,
+    ],
+    ["at the end of a file", 'text\n\n<!-- note\n<a href="in-note.md">x</a>\n', 3],
+    ["before a blank line that ends the file", 'text\n\n<!-- note\n<a href="in-note.md">x</a>\n\n', 3],
+    ["before a line of white space that ends the file", "<!-- a\n  \n", 1],
+    ["in a block quote, before blank quote lines that end the file", "> <!-- a\n>\n> \n", 1],
+    ["in a list item, before blank lines that end the file", "- <!-- a\n\n  \n", 1],
+  ])("an HTML comment never closed %s is refused by file and the line it opened on", (_name, text, line) => {
+    expect(() => readLinks("docs/x.md", text)).toThrow(
+      `docs/x.md: the HTML comment opened on line ${line} is never closed`,
     );
   });
 

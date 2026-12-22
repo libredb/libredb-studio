@@ -435,7 +435,7 @@ describe("the key command", () => {
     );
     expect(
       specifiers.filter((specifier) =>
-        /engine-catalog|engine-declarations|server-catalog|studio-held-names|provider-host\/admission/.test(specifier),
+        /engine-catalog|server-catalog|studio-held-names|provider-host\/admission/.test(specifier),
       ),
     ).toEqual([]);
   });

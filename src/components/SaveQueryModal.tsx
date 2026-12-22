@@ -55,7 +55,7 @@ export function SaveQueryModal({ isOpen, onClose, onSave, defaultQuery }: SaveQu
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Monthly Active Users"
-              className="bg-fill border-hairline-strong focus:ring-brand-tint/20"
+              className="bg-fill dark:bg-fill border-hairline-strong focus:ring-brand-tint/20"
             />
           </div>
           <div className="grid gap-2">
@@ -67,7 +67,7 @@ export function SaveQueryModal({ isOpen, onClose, onSave, defaultQuery }: SaveQu
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What does this query do?"
-              className="bg-fill border-hairline-strong focus:ring-brand-tint/20 min-h-[80px]"
+              className="bg-fill dark:bg-fill border-hairline-strong focus:ring-brand-tint/20 min-h-[80px]"
             />
           </div>
           <div className="grid gap-2">
@@ -79,7 +79,7 @@ export function SaveQueryModal({ isOpen, onClose, onSave, defaultQuery }: SaveQu
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="reports, analytics, users"
-              className="bg-fill border-hairline-strong focus:ring-brand-tint/20"
+              className="bg-fill dark:bg-fill border-hairline-strong focus:ring-brand-tint/20"
             />
           </div>
           <div className="mt-2">

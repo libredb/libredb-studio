@@ -99,7 +99,7 @@ export function TypedConfirmField({ expected, match, onMatchChange }: TypedConfi
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
-        className="border-hairline-strong bg-panel font-mono"
+        className="border-hairline-strong bg-panel dark:bg-panel font-mono"
       />
     </Field>
   );
@@ -181,7 +181,10 @@ export function TypedConfirmDialog({
           )}
           <FormError message={error} />
           <AlertDialogFooter>
-            <AlertDialogCancel type="button" className="border-hairline-strong text-fg-tertiary">
+            <AlertDialogCancel
+              type="button"
+              className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary"
+            >
               Cancel
             </AlertDialogCancel>
             <Button

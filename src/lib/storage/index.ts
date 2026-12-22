@@ -4,5 +4,5 @@
  */
 
 export { storage } from "./storage-facade";
-export type { StorageData, StorageConfigResponse, StorageChangeDetail } from "./types";
+export type { StorageData, StorageChangeDetail } from "./types";
 export { STORAGE_COLLECTIONS } from "./types";

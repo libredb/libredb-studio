@@ -5,7 +5,7 @@
  * point STORAGE_SQLITE_PATH at a platform-appropriate location.
  *
  * This module is the only code that reads STORAGE_SQLITE_PATH (FND-2 slice 3, the provider plugins design section 0.1;
- * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches this one).
+ * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it).
  *
  * Studio's storage location, the storage file the variable names resolved against the working directory and the
  * directory that holds it, is taken once per process (`storageLocation`): at boot on a standalone server, after the
