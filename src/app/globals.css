@@ -7,6 +7,13 @@
 @layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
 /*
+ * Tailwind's default `dark` variant is the `prefers-color-scheme` media query, which follows the operating system.
+ * The theme toggle writes a `dark` class on `<html>` (next-themes, `attribute="class"`), so `dark:` utilities match
+ * that class instead. Declared here and not in src/styles/theme.css: the package ships that file, and a variant in it
+ * would change the `dark:` utilities of the app that embeds the workspace.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+/*
  * The studio surface/text token layer. Kept in its own file because it is the one
  * part of this stylesheet that ALSO ships in the package (`dist/styles.css`), for
  * an app embedding the library surface to import — see the file's own header.

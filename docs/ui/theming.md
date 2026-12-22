@@ -202,6 +202,8 @@ the cycle. The storage key is deliberately studio's own rather than next-themes'
 class list verbatim, so a key that a previous system-enabled build could have written is a key
 that can hand the document a `class="system"` and no palette at all.
 
+`src/app/globals.css` declares a class-based `dark` variant (`@custom-variant dark (&:where(.dark, .dark *));`), so a `dark:` utility follows the `dark` class next-themes writes rather than Tailwind's default, the operating system's colour scheme.
+
 Anything that renders differently per theme must be guarded against hydration mismatch — the
 server has no document to read, so `useEffectiveTheme()` answers `"dark"` there and the toggle
 renders a neutral label until it has hydrated.
