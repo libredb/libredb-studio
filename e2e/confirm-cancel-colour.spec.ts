@@ -3,7 +3,8 @@
  * the shadcn outline variant under `AlertDialogCancel` adds `dark:bg-input/30`,
  * which outranks the call site's fill in the dark theme unless the call site
  * gives it a `dark:` counterpart (#1199). Each theme runs with the OS in dark
- * mode, so the light theme also shows that `dark:` follows the theme, not the OS.
+ * mode, where #1199 was reported; since the class-based variant (#3756) the OS
+ * scheme no longer changes the result.
  * happy-dom computes no CSS, so the colour is checked here, in a real browser.
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";

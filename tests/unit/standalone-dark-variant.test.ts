@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "@/components/ui/button";
@@ -53,13 +53,20 @@ function callSiteClasses(file: string, needle: string): string[] {
   return [...source.matchAll(/"([^"\n]*)"/g)].map((match) => match[1]).filter((literal) => literal.includes(needle));
 }
 
+/** The source files under src/components outside the primitives in ui/, as paths under src/. */
+function componentFiles(): string[] {
+  return readdirSync(join(ROOT, "src", "components"), { recursive: true, encoding: "utf8" })
+    .filter((path) => /\.tsx?$/.test(path) && !path.startsWith(`ui${sep}`))
+    .map((path) => join("components", path));
+}
+
 /** The class list `element` renders. */
 function renderedClasses(element: ReactElement): string[] {
   const markup = renderToStaticMarkup(element);
   return /class="([^"]*)"/.exec(markup)?.[1]?.split(" ") ?? [];
 }
 
-/** A tab trigger with `className`, rendered active, or inactive beside an active one. */
+/** A tab trigger with `className`, rendered active, or inactive. */
 function tabTrigger(className: string, active: boolean): string[] {
   const markup = renderToStaticMarkup(
     createElement(
@@ -279,29 +286,34 @@ describe("standalone Studio's dark: utilities follow the theme class", () => {
     }
   });
 
-  test("a hue hover fill on a ghost and an outline button holds under the dark class", async () => {
-    const uses = [
-      {
-        variant: "ghost",
-        className: callSiteClasses("components/studio/QueryToolbar.tsx", "hover:bg-success-tint/10")[0],
-      },
-      {
-        variant: "outline",
-        className: callSiteClasses("components/admin/tabs/OperationsTab.tsx", "hover:bg-hue-yellow-tint/10")[0],
-      },
-    ] as const;
-
-    const sheets = await Promise.all(
-      uses.map(({ variant, className }) =>
-        buildGlobals(renderedClasses(createElement(Button, { variant, className }))),
-      ),
+  /**
+   * Every call site that names a dark hover fill: the Button primitive's ghost and outline variants both carry a
+   * `dark:hover:` fill of their own (`accent/50`, `input/50`), so each literal is checked on both.
+   */
+  test("every call site's dark hover fill paints its light hover fill on a ghost and an outline button", async () => {
+    const classNames = componentFiles().flatMap((file) => callSiteClasses(file, "dark:hover:bg-"));
+    const uses = classNames.flatMap((className) =>
+      (["ghost", "outline"] as const).map((variant) => ({ variant, className })),
     );
 
-    for (const css of sheets) {
-      const light = paint(css, "background-color", false, [":hover"]);
+    const painted = await Promise.all(
+      uses.map(async ({ variant, className }) => {
+        const css = await buildGlobals(renderedClasses(createElement(Button, { variant, className })));
+        return {
+          variant,
+          className,
+          light: paint(css, "background-color", false, [":hover"]),
+          dark: paint(css, "background-color", true, [":hover"]),
+        };
+      }),
+    );
 
-      expect(light).toMatch(/var\(--studio-(success|hue-yellow)-tint\) 10%/);
-      expect(paint(css, "background-color", true, [":hover"])).toBe(light);
-    }
+    expect(classNames).toHaveLength(23);
+    expect(
+      painted.filter(
+        ({ light, dark }) =>
+          light === undefined || light.includes("var(--accent)") || light.includes("var(--input)") || dark !== light,
+      ),
+    ).toEqual([]);
   });
 });
