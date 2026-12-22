@@ -258,6 +258,11 @@ interface BottomPanelProps {
    */
   withholdsExplain?: boolean;
   /**
+   * True for a shell whose host turned charts off, so neither the Charts tab nor the Dashboard tab, which draws only the
+   * charts saved from it, is drawn: the embedded workspace under `features.charts: false`. Absent in the standalone shell.
+   */
+  withholdsCharts?: boolean;
+  /**
    * Whether the Docs tab offers AI Describe, which posts to Studio's own `/api/ai/describe-schema`: true in the
    * standalone shell, false in the embedded one, whose host does not serve that route (#3739). Required, so each shell
    * decides it.
@@ -339,6 +344,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   activeConnection,
   metadata,
   withholdsExplain = false,
+  withholdsCharts = false,
   offersAiDescribe,
   historyKey,
   savedKey,
@@ -377,7 +383,9 @@ export const BottomPanel = React.memo(function BottomPanel({
     back, rather than leaving the panel on a tab the strip no longer shows.
   */
   const offersGraph = useMemo(() => hasGraphValues(result?.rows ?? [], result?.fields ?? []), [result]);
-  const mode = requestedMode === "graph" && !offersGraph ? "results" : requestedMode;
+  // A shell can withhold the two chart tabs while one of them is the open mode; it is read as Results then, too.
+  const chartModeWithheld = withholdsCharts && (requestedMode === "charts" || requestedMode === "dashboard");
+  const mode = (requestedMode === "graph" && !offersGraph) || chartModeWithheld ? "results" : requestedMode;
 
   /*
     An agent artifact is shown in ONE surface — the one the RUN's own record names,
@@ -529,7 +537,10 @@ export const BottomPanel = React.memo(function BottomPanel({
   const explainTabs =
     metadata?.capabilities.explainFormat && !withholdsExplain ? tabs : tabs.filter((tab) => tab.key !== "explain");
   // The Graph tab is offered only for a result that holds a graph value (U72); every other tab is unaffected.
-  const visibleTabs = offersGraph ? explainTabs : explainTabs.filter((tab) => tab.key !== "graph");
+  const graphTabs = offersGraph ? explainTabs : explainTabs.filter((tab) => tab.key !== "graph");
+  const visibleTabs = withholdsCharts
+    ? graphTabs.filter((tab) => tab.key !== "charts" && tab.key !== "dashboard")
+    : graphTabs;
 
   return (
     /*

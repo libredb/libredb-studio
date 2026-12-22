@@ -4,8 +4,8 @@
  *
  * The interface is published in `@libredb/studio` and set by hosts outside this repository, so a member that is
  * declared but never read is a promise the type makes and the workspace does not keep. The doc comment is where a host
- * reads that, and this test holds the two in step: a member that stops being read must be marked, and a marked member
- * that becomes real must lose its mark (#3702).
+ * reads that, and this test holds the two in step: a member that stops being read must be marked until the next major
+ * removes it, and a marked member that becomes real must lose its mark.
  *
  * A read is found in the syntax trees of every `.ts` and `.tsx` file under src/workspace/, never in their text, so a
  * comment or a string that names a member is not one. A features value is `DEFAULT_WORKSPACE_FEATURES`, a name bound
