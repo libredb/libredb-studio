@@ -40,6 +40,7 @@ import {
   applicableKinds,
   kindGroup,
   kindsForContainer,
+  activationBrowsesKeys,
   activationRowActionForKind,
   declaredLevels,
   type ObjectModelView,
@@ -941,6 +942,35 @@ describe("kindsForContainer, applicableKinds and rowActionsForKind", () => {
     );
     // The rule is per kind: a kind only one of them names is still answered.
     expect(activationRowActionForKind(twice, "nodes")?.id).toBe("describe");
+  });
+
+  test("a root kind browses its keys on activation unless it is a relation or has an activating row action", () => {
+    const rooted = (overrides: Record<string, unknown>) =>
+      ({
+        ...base,
+        objectKinds: [
+          { id: "shelf", role: "config", label: "Shelf", labelPlural: "Shelves" },
+          { id: "crate", role: "config", label: "Crate", labelPlural: "Crates" },
+        ],
+        keyScan: { defaultCount: 25, maxCount: 50, levels: { rootKind: "shelf" } },
+        ...overrides,
+      }) as unknown as ProviderCapabilities;
+
+    expect(activationBrowsesKeys(rooted({}), "shelf")).toBe(true);
+    expect(activationBrowsesKeys(rooted({}), "crate")).toBe(false);
+    // A relation previews its rows.
+    const relation = [{ id: "shelf", role: "relation", label: "Shelf", labelPlural: "Shelves" }];
+    expect(activationBrowsesKeys(rooted({ objectKinds: relation }), "shelf")).toBe(false);
+    // An activating row action runs; one that only sits in the menu leaves the activation to the keys.
+    const logs = { id: "logs", label: "Logs", kinds: ["shelf"] };
+    expect(activationBrowsesKeys(rooted({ rowActions: [{ ...logs, activates: true }] }), "shelf")).toBe(false);
+    expect(activationBrowsesKeys(rooted({ rowActions: [logs] }), "shelf")).toBe(true);
+    // No key scan, a flat one, and a level walk that names no root kind.
+    expect(activationBrowsesKeys(rooted({ keyScan: undefined }), "shelf")).toBe(false);
+    expect(activationBrowsesKeys(rooted({ keyScan: { defaultCount: 25, maxCount: 50 } }), "shelf")).toBe(false);
+    expect(activationBrowsesKeys(rooted({ keyScan: { defaultCount: 25, maxCount: 50, levels: {} } }), "shelf")).toBe(
+      false,
+    );
   });
 
   test("a group is read only when it is a record with a string id and label, so a host's malformed one is no group", () => {

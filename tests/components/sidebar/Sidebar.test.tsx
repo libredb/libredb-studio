@@ -11,6 +11,8 @@ let capturedReorderHandler: unknown;
 let capturedGroupProps: Record<string, unknown> = {};
 /** The row menu's Browse Keys item, as the tree received it from the sidebar. */
 let capturedBrowseKeys: ((object: { name: string; path: readonly string[] }) => void) | undefined;
+/** The tree's row activation, as the tree received it from the sidebar. */
+let capturedObjectClick: ((object: DatabaseObject) => void) | undefined;
 /** The tree's `refresh`, as the sidebar reaches it through the tree's ref (#1986). */
 const treeRefresh = mock(() => {});
 
@@ -57,6 +59,7 @@ mock.module("@/components/object-tree", () => ({
           }
         | undefined
     )?.onBrowseKeys;
+    capturedObjectClick = props.onObjectClick as typeof capturedObjectClick;
     React.useImperativeHandle(props.ref, () => ({ refresh: treeRefresh }));
     return React.createElement(
       "div",
@@ -152,6 +155,7 @@ import { mockPostgresConnection, mockMySQLConnection } from "../../fixtures/conn
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import type { DatabaseObject } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { connectionPulseTitle } from "@/hooks/use-connection-pulse";
 
@@ -1313,6 +1317,67 @@ describe("Sidebar", () => {
     expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("sales/");
     expect(queryByTestId("key-browser")?.getAttribute("data-request-database")).toBe("none");
     expect(getByRole("tab", { name: "Keys" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  /** Metadata of an engine with one kind, `shelf`, which its walk names as its root kind unless `capabilities` differs. */
+  function rootedMetadata(role: string, capabilities: Record<string, unknown> = {}): ProviderMetadata {
+    return {
+      capabilities: {
+        queryLanguage: "json",
+        containerLevels: [],
+        objectKinds: [{ id: "shelf", role, label: "Shelf", labelPlural: "Shelves", hasSource: true }],
+        keyScan: {
+          defaultCount: 500,
+          maxCount: 1000,
+          separator: "/",
+          cursor: "opaque",
+          pattern: "prefix",
+          totalScope: "none",
+          levels: { rootKind: "shelf" },
+        },
+        ...capabilities,
+      },
+    } as unknown as ProviderMetadata;
+  }
+  const SHELF: DatabaseObject = { path: ["sales"], name: "sales", kind: "shelf" };
+
+  test("a click on a root kind's row opens its keys and never reaches the shell", () => {
+    const onObjectClick = mock<(object: DatabaseObject) => void>(() => {});
+    const props = createDefaultProps({ metadata: rootedMetadata("config"), onObjectClick });
+    const { queryByTestId, getByRole } = render(<Sidebar {...props} />);
+
+    act(() => capturedObjectClick?.(SHELF));
+
+    expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("sales/");
+    expect(getByRole("tab", { name: "Keys" }).getAttribute("aria-selected")).toBe("true");
+    expect(onObjectClick).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["a root kind that is a relation", { metadata: rootedMetadata("relation") }],
+    [
+      "a root kind with an activating row action",
+      {
+        metadata: rootedMetadata("config", {
+          rowActions: [{ id: "logs", label: "Logs", kinds: ["shelf"], activates: true }],
+        }),
+      },
+    ],
+    ["a kind of an engine with no key scan", { metadata: rootedMetadata("config", { keyScan: undefined }) }],
+    // The embedded shell answers the reads itself and has no Keys panel: its click must stay the shell's.
+    [
+      "a root kind in a shell with no Keys panel",
+      { metadata: rootedMetadata("config"), objectSource: async () => ({}) },
+    ],
+  ])("a click on %s is the shell's", (_case, overrides) => {
+    const onObjectClick = mock<(object: DatabaseObject) => void>(() => {});
+    const { queryByTestId } = render(<Sidebar {...createDefaultProps({ ...overrides, onObjectClick })} />);
+
+    act(() => capturedObjectClick?.(SHELF));
+
+    expect(onObjectClick.mock.calls).toEqual([[SHELF]]);
+    expect(queryByTestId("key-browser")).toBeNull();
+    expect(queryByTestId("object-tree")).not.toBeNull();
   });
 
   /**

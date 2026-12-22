@@ -526,6 +526,25 @@ describe("KeyBrowser", () => {
       expect(opened[1]).toEqual(["app:secret", null]);
     });
 
+    test("the second click of a double-click acts on no row, so a panel drawn under the pointer opens no key", async () => {
+      const opened: string[] = [];
+      mockGlobalFetch({ "/api/db/keys/scan": page(["app:env"], "0", 2, { "app:env": "string" }) });
+      renderBrowser(CAPABILITY, (key) => opened.push(key));
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      // A bucket's first click replaces the object tree with this panel, and the browser counts the next one as the
+      // second of the same gesture, wherever it lands.
+      fireEvent.click(screen.getByText("app:*"), { detail: 2 });
+      fireEvent.click(screen.getByTestId("key-browser-twisty"), { detail: 2 });
+      expect(rows()).toEqual(["app:*@0"]);
+      fireEvent.click(screen.getByText("app:*"), { detail: 1 });
+      fireEvent.click(screen.getByText("app:env"), { detail: 2 });
+      expect(opened).toEqual([]);
+      fireEvent.click(screen.getByText("app:env"), { detail: 1 });
+      expect(opened).toEqual(["app:env"]);
+    });
+
     test("hands over the database the walk is reading, so the read runs where the key is", async () => {
       const opened: Array<[string, string | null, number | null]> = [];
       mockGlobalFetch(redisRoutes(page(["app:env"], "0", 2, { "app:env": "string" })));
