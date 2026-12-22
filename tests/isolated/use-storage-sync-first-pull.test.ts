@@ -40,6 +40,8 @@ openOwnerServer();
 const noAnswer = (): MockFetchResponse => {
   throw new Error("network down");
 };
+/** A refusal that is not sent again until the collection changes. */
+const refused = (): MockFetchResponse => ({ status: 400, json: { error: "Value cannot be sealed" } });
 const unsaved = () => JSON.parse(localStorage.getItem(UNSAVED_KEY) ?? "null") as unknown;
 const puts = () => server.requests.filter((line) => line.startsWith("PUT "));
 const untilRetried = (assertion: () => void) => waitFor(assertion, { timeout: 4000 });
@@ -377,10 +379,28 @@ describe("a push the server did not take", () => {
     ["an error", down],
     ["no answer", noAnswer],
     ["an ended session", () => ({ status: 401, json: { error: "Session expired", code: "AUTH_REQUIRED" } })],
-  ])("%s: the change is sent by the next load, and is no longer recorded once it landed", async (_name, failure) => {
+  ])("%s: the open page sends it again, and the next load leaves another computer's row", async (_name, failure) => {
     heldCopy();
     await load();
     server.pushAnswer = failure;
+    save("added");
+    await pastDebounce();
+    expect(savedIds()).toEqual(["server", "added"]);
+    expect(unsaved()).toBeNull();
+    await untilRetried(() => expect(puts().length).toBeGreaterThan(1));
+
+    cleanup();
+    server.pushAnswer = null;
+    server.rows = { saved_queries: [query("server"), query("other-computer")] };
+    await load();
+    expect(serverIds()).toEqual(["server", "other-computer"]);
+    expect(savedIds()).toEqual(["server", "other-computer"]);
+  });
+
+  test("a refusal: the change is sent by the next load, and is no longer recorded once it landed", async () => {
+    heldCopy();
+    await load();
+    server.pushAnswer = refused;
     save("added");
     await pastDebounce();
     expect(unsaved()).toEqual(["saved_queries"]);
@@ -392,32 +412,63 @@ describe("a push the server did not take", () => {
     expect(unsaved()).toBeNull();
   });
 
-  test("what another tab recorded as unsent stays recorded when this tab's push fails and then lands", async () => {
+  test("what another tab recorded as unsent stays recorded when this tab's push is refused and then lands", async () => {
     heldCopy();
     await load();
-    server.pushAnswer = down;
+    server.pushAnswer = refused;
     act(() => storage.toggleFavoriteConnection("c1"));
     await waitFor(() => expect(unsaved()).toEqual(["favorite_connections"]), { timeout: 2000 });
     // The other tab holds a change it may not send yet.
     localStorage.setItem(UNSAVED_KEY, JSON.stringify(["favorite_connections", "saved_queries"]));
 
     server.pushAnswer = null;
-    await untilRetried(() => expect(server.rows.favorite_connections).toEqual(["c1"]));
+    act(() => storage.toggleFavoriteConnection("c2"));
+    await untilRetried(() => expect(server.rows.favorite_connections).toEqual(["c1", "c2"]));
+    await waitFor(() => expect(unsaved()).toEqual(["saved_queries"]));
+  });
+
+  test("what another tab recorded leaves the record once this tab's push of it lands, and a sign-out clears the copy", async () => {
+    heldCopy();
+    await load();
+    // The other tab's push of its change was refused: the copy holds the change, and the record names it.
+    localStorage.setItem("libredb_saved_queries", JSON.stringify([query("server"), query("other-tab")]));
+    localStorage.setItem(UNSAVED_KEY, JSON.stringify(["saved_queries"]));
+
+    save("added");
+    await untilRetried(() => expect(serverIds()).toEqual(["server", "other-tab", "added"]));
+    await waitFor(() => expect(unsaved()).toBeNull());
+    expect(await signOut()).toMatchObject({ signedOut: true, changesKept: false });
+    expect(localStorage.getItem("libredb_saved_queries")).toBeNull();
+  });
+
+  test("a collection another tab took out of the record is recorded again when this tab's next change is refused", async () => {
+    heldCopy();
+    await load();
+    server.pushAnswer = refused;
+    save("first");
+    await waitFor(() => expect(unsaved()).toEqual(["saved_queries"]), { timeout: 2000 });
+    // The other tab's push of the same copy landed.
+    localStorage.removeItem(UNSAVED_KEY);
+
+    save("second");
+    await pastDebounce();
+    expect(puts()).toHaveLength(2);
     expect(unsaved()).toEqual(["saved_queries"]);
   });
 
   test("a change another tab makes while the push is out stays recorded when the push lands", async () => {
     heldCopy();
     await load();
-    server.pushAnswer = down;
+    server.pushAnswer = refused;
     save("first");
     await waitFor(() => expect(unsaved()).toEqual(["saved_queries"]), { timeout: 2000 });
     const push = late(() => ({ json: { ok: true } }));
     server.pushAnswer = push.answer;
+    save("second");
     await untilRetried(() => expect(puts()).toHaveLength(2));
     localStorage.setItem(
       "libredb_saved_queries",
-      JSON.stringify([query("server"), query("first"), query("other-tab")]),
+      JSON.stringify([query("server"), query("first"), query("second"), query("other-tab")]),
     );
 
     await push.release();
@@ -457,30 +508,72 @@ describe("a push the server did not take", () => {
     expect(unsaved()).toBeNull();
   });
 
-  test("a browser that cannot record it says that a reload loses it, and still sends it again", async () => {
+  test("a browser that cannot record a refused change says so until it can, or until the change is saved", async () => {
     heldCopy();
     const result = await load();
+    const said =
+      "Value cannot be sealed This browser could not record it for the next load: keep this page open until it is saved.";
+    let full = true;
     const originalSetItem = localStorage.setItem;
     localStorage.setItem = (key: string, value: string) => {
-      if (key === UNSAVED_KEY) throw new DOMException("quota exceeded", "QuotaExceededError");
+      if (full && key === UNSAVED_KEY) throw new DOMException("quota exceeded", "QuotaExceededError");
       originalSetItem.call(localStorage, key, value);
     };
     try {
-      server.pushAnswer = down;
-      save("added");
-      await waitFor(
-        () =>
-          expect(result.current.syncError).toBe(
-            "The storage server could not save the change. It is retried. This browser could not record it for the next load: keep this page open until it is saved.",
-          ),
-        { timeout: 2000 },
-      );
+      server.pushAnswer = refused;
+      save("first");
+      await waitFor(() => expect(result.current.syncError).toBe(said), { timeout: 2000 });
+      save("second");
+      await pastDebounce();
+      expect(puts()).toHaveLength(2);
+      expect(result.current.syncError).toBe(said);
+
+      // Another collection the server takes does not end the warning.
       server.pushAnswer = null;
-      await untilRetried(() => expect(serverIds()).toEqual(["server", "added"]));
+      act(() => storage.toggleFavoriteConnection("c1"));
+      await pastDebounce();
+      expect(server.rows.favorite_connections).toEqual(["c1"]);
+      expect(result.current.syncError).toBe(said);
+
+      full = false;
+      server.pushAnswer = refused;
+      save("third");
+      await pastDebounce();
+      expect(result.current.syncError).toBe("Value cannot be sealed");
+      expect(unsaved()).toEqual(["saved_queries"]);
+
+      server.pushAnswer = null;
+      save("fourth");
+      await pastDebounce();
+      expect(serverIds()).toEqual(["server", "first", "second", "third", "fourth"]);
       expect(result.current.syncError).toBeNull();
+      expect(unsaved()).toBeNull();
     } finally {
       localStorage.setItem = originalSetItem;
     }
+  });
+
+  test("a kept collection another tab saves while this page asks for the owner is sent and read at the load", async () => {
+    heldCopy();
+    storage.setConnectionOrder(["a", "b"]);
+    localStorage.setItem(UNSAVED_KEY, JSON.stringify(["connection_order"]));
+    const owner = late(() => ({ json: server.owner }));
+    server.ownerAnswer = owner.answer;
+    const result = open();
+    await waitFor(() => expect(server.requests).toEqual(["GET /api/storage/owner"]));
+    // The other tab's push of the same copy landed.
+    server.rows.connection_order = ["a", "b"];
+    localStorage.removeItem(UNSAVED_KEY);
+
+    await owner.release();
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(puts()).toEqual(["PUT /api/storage/connection_order"]);
+    // Nothing of it waits: a later save of something else sends that alone, over nobody's newer row.
+    server.rows.connection_order = ["a", "b", "other-computer"];
+    act(() => storage.toggleFavoriteConnection("c1"));
+    await pastDebounce();
+    expect(puts()).toEqual(["PUT /api/storage/connection_order", "PUT /api/storage/favorite_connections"]);
+    expect(server.rows.connection_order).toEqual(["a", "b", "other-computer"]);
   });
 });
 
