@@ -268,7 +268,7 @@ describe("the callers of bun fmt", () => {
     const made = plantedRoot({ copy: [], files, linkNodeModules: false });
     roots.push(made);
     trackPlantedFiles(made);
-    return fmtCallersWithoutNoConfig(made, { except: EXCEPT, env: plantedGitEnvironment() });
+    return fmtCallersWithoutNoConfig(made, { except: EXCEPT, env: plantedGitEnvironment(made) });
   }
 
   test("every one in this repository passes --no-config", async () => {

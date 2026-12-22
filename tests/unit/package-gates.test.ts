@@ -214,7 +214,7 @@ describe("the lint gate", () => {
       });
       appendFileSync(path.join(made, ".gitignore"), ".claude/\n*.json\n");
       trackPlantedFiles(made);
-      const env = plantedGitEnvironment();
+      const env = plantedGitEnvironment(made);
 
       expect(lint(made, [])).toEqual({ exitCode: 1, findings: [[hidden, "eslint(no-debugger)", "error", 1]] });
       expect(gitIgnoredSources(made, env)).toEqual([]);
