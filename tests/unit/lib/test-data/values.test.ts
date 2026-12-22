@@ -158,6 +158,8 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     "extensions.geography",
     "MDSYS.SDO_GEOMETRY",
     "ST_POINT",
+    "ST_POLYGON",
+    "DB2GSE.ST_MULTILINESTRING",
     "DB2GSE.ST_GEOMETRY",
     // Spans of time
     "interval",
@@ -181,9 +183,8 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     "Array(Int32)",
     "array<int>",
     "map<string,int>",
-    "Map(String, UInt64)",
     "row(a integer)",
-    "STRUCT(a INTEGER)",
+    "STRUCT(a INTEGER)[]",
     "Tuple(Int32, String)",
     "Nested(a UInt8)",
     "UNION(num INTEGER, str VARCHAR)",
@@ -192,10 +193,9 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     "extensions.vector",
     "halfvec",
     "sparsevec",
-    // Network addresses other than an IPv4 one
+    // Network addresses that hold no IP address
     "macaddr",
     "macaddr8",
-    "inet6",
     // Bit strings
     "bit",
     "bit varying(8)",
@@ -203,12 +203,38 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     for (const name of ["c", "email", "price", "home_id"]) expect(inferFakerType(name, type).generator).toBe("none");
   });
 
-  test.each(["inet", "inet4", "cidr", "IPv4"])("%s is given an IPv4 address, whatever the column's name", (type) => {
-    expect(byType(type)).toBe("ip");
-    expect(inferFakerType("email", type).generator).toBe("ip");
+  test.each(["inet", "inet4", "cidr", "IPv4", "LowCardinality(Nullable(IPv4))"])(
+    "%s is given an IPv4 address, whatever the column's name",
+    (type) => {
+      expect(byType(type)).toBe("ip");
+      expect(inferFakerType("email", type).generator).toBe("ip");
+    },
+  );
+
+  test("an INET6 is given an IPv4 address in its IPv6 form, whatever the column's name", () => {
+    for (const name of ["c", "email", "client_ip"]) {
+      expect(inferFakerType(name, "inet6").generator).toBe("ipv6");
+      expect(testDataValueWriter(new Set())(name, name, "INET6", 0)).toMatch(/^::ffff:\d{1,3}(?:\.\d{1,3}){3}$/);
+    }
+    // The address has a format of its own, so a unique column draws again and takes no suffix.
+    const unique = testDataValueWriter(new Set(["client_ip"]));
+    expect(unique("client_ip", "client_ip", "INET6", 0)).toMatch(/^::ffff:\d{1,3}(?:\.\d{1,3}){3}$/);
   });
 
-  test.each(["json[]", "jsonb[]", "jsonpath[]"])("%s is given {}, which PostgreSQL reads as an empty array", (type) => {
+  test.each([
+    // PostgreSQL reads it as an empty array, of a JSON type or of a domain over one
+    "json[]",
+    "jsonb[]",
+    "jsonpath[]",
+    "json_doc[]",
+    "app.jsonb_object[]",
+    '"json-doc"[]',
+    // DuckDB reads it as an empty map, and as a struct whose members are null
+    "MAP(VARCHAR, JSON)",
+    "Map(String, UInt64)",
+    "STRUCT(a INTEGER)",
+    "STRUCT(kind VARCHAR, body JSON)",
+  ])("%s is given {}, whatever the column's name", (type) => {
     for (const name of ["c", "email", "price"]) expect(inferFakerType(name, type).generator).toBe("json");
   });
 
