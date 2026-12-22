@@ -16,7 +16,7 @@ import "../../setup-dom";
 import "../../helpers/mock-navigation";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupFramerMotionMock, setupMonacoMock } from "../../helpers/mock-monaco";
 import { plantedEngineId } from "../../helpers/generator-engine";
@@ -133,20 +133,33 @@ class ProfilingHost implements WorkspaceObjectReader {
   }
 }
 
-/** The workspace with every feature on, over one connection whose schema reading holds both objects. */
-async function renderWorkspace(host: WorkspaceObjectReader) {
+const FIRST = { id: "host-conn-1", name: "Adopter DB", type: PLANTED as never, capabilities };
+const SECOND = { ...FIRST, id: "host-conn-2", name: "Second DB" };
+
+/** The workspace with every feature on, over `connections`, whose schema readings each hold both objects. */
+function workspace(host: WorkspaceObjectReader, connections: (typeof FIRST)[]) {
+  return (
+    <StudioWorkspace
+      connections={connections}
+      onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
+      onSchemaFetch={async () => OBJECTS}
+      onObjectsFetch={host}
+      onSaveQuery={async () => {}}
+      features={{ codeGenerator: true, testDataGenerator: true, schemaDiagram: true, dataImport: true }}
+    />
+  );
+}
+
+/** Renders the workspace, and answers what draws it again over other connections. */
+async function renderWorkspace(host: WorkspaceObjectReader, connections = [FIRST]) {
+  let view: ReturnType<typeof render> | undefined;
   await act(async () => {
-    render(
-      <StudioWorkspace
-        connections={[{ id: "host-conn-1", name: "Adopter DB", type: PLANTED as never, capabilities }]}
-        onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
-        onSchemaFetch={async () => OBJECTS}
-        onObjectsFetch={host}
-        onSaveQuery={async () => {}}
-        features={{ codeGenerator: true, testDataGenerator: true, schemaDiagram: true, dataImport: true }}
-      />,
-    );
+    view = render(workspace(host, connections));
   });
+  return async (next: (typeof FIRST)[]) => {
+    await act(async () => view?.rerender(workspace(host, next)));
+    await settle();
+  };
 }
 
 /** Lets every effect and every promise the last gesture started settle. */
@@ -244,6 +257,50 @@ describe("the embedded workspace's data profile through its host", () => {
     await chooseProfile("orders", "Profile Table");
     await screen.findByText("This host answered no profile this workspace can draw for this object.");
     expect(sent).toEqual([]);
+  });
+
+  test("a late profile of an object the user left is not drawn under the object now open", async () => {
+    const answers = new Map<string | undefined, PromiseWithResolvers<unknown>>();
+    const host = new ProfilingHost(({ path }) => {
+      const answer = Promise.withResolvers<unknown>();
+      answers.set(path.at(-1), answer);
+      return answer.promise;
+    });
+    installFetch();
+    await renderWorkspace(host);
+    await openTree();
+    await chooseProfile("orders", "Profile Table");
+    await userEvent.click(screen.getByRole("button", { name: "Close data profiler" }));
+    await chooseProfile("order_totals", "Profile View");
+
+    answers.get("order_totals")?.resolve(profileOf(["app", "order_totals"]));
+    await screen.findByText("77");
+    answers.get("orders")?.resolve(profileOf(["app", "orders"]));
+    await settle();
+
+    expect(screen.queryByText("77")).not.toBeNull();
+    expect(screen.queryByText("4,242")).toBeNull();
+  });
+
+  test("a connection change closes the profiler, asks the new connection for nothing, and draws no late profile of the old one, also when the old one is open again", async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const host = new ProfilingHost(() => answer.promise);
+    installFetch();
+    const draw = await renderWorkspace(host, [FIRST, SECOND]);
+    await openTree();
+    await chooseProfile("orders", "Profile Table");
+    expect(screen.queryByText("Data Profiler")).not.toBeNull();
+
+    // The host drops the open connection, so the workspace opens the second, whose schema reading holds the same path.
+    await draw([SECOND]);
+    answer.resolve(profileOf(["app", "orders"]));
+    await settle();
+    expect(screen.queryByText("Data Profiler")).toBeNull();
+    expect(screen.queryByText("4,242")).toBeNull();
+
+    await draw([FIRST]);
+    expect(screen.queryByText("Data Profiler")).toBeNull();
+    expect(host.asked.map(({ connectionId }) => connectionId)).toEqual([FIRST.id]);
   });
 
   test("closing the profiler closes it, and the page sends nothing", async () => {

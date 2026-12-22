@@ -457,8 +457,18 @@ function StudioWorkspaceView({
    */
   useImperativeHandle(ref, () => ({ catalogChanged }), [catalogChanged]);
   const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
-  /** The object the data profiler is open on, or null while it is closed; it opens only where the host reads profiles. */
-  const [profilerPath, setProfilerPath] = useState<readonly string[] | null>(null);
+  /**
+   * What the data profiler is open on: the object's path and the id of the connection open then, or null while it is
+   * closed; it opens only where the host reads profiles.
+   */
+  const [profilerOpenedOn, setProfilerOpenedOn] = useState<{
+    path: readonly string[];
+    connectionId: string | undefined;
+  } | null>(null);
+  // A path belongs to its connection, so the profiler closes when another one becomes the open one. While rendering and
+  // not in an effect: the profiler's own effect would run first and ask the new connection for the old one's object,
+  // with the old one's columns, which `conn.schema` still holds until the new reading answers.
+  if (profilerOpenedOn !== null && profilerOpenedOn.connectionId !== openConnectionId) setProfilerOpenedOn(null);
   /**
    * What the Test Data dialog was opened on: the object's path and the id of the connection open then, undefined where
    * none was; null while it is closed. Its statement runs only on that connection, for the reason `importOpenedOn` gives.
@@ -509,7 +519,7 @@ function StudioWorkspaceView({
   // Bound to the connection the statement was confirmed for: the adapter runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
-  const closeProfiler = useCallback(() => setProfilerPath(null), []);
+  const closeProfiler = useCallback(() => setProfilerOpenedOn(null), []);
   const closeTestData = useCallback(() => setTestDataDraft(null), []);
   /**
    * The import dialog's run. While no connection is open, the host's list having closed the one the dialog was opened
@@ -1126,7 +1136,10 @@ function StudioWorkspaceView({
       tabMgr.handleGenerateCount(object.path);
     },
     onGenerateCode: features.codeGenerator ? (object) => setCodeGenPath(object.path) : undefined,
-    onProfileObject: profileReader === undefined ? undefined : (object) => setProfilerPath(object.path),
+    onProfileObject:
+      profileReader === undefined
+        ? undefined
+        : (object) => setProfilerOpenedOn({ path: object.path, connectionId: openConnectionId }),
     onGenerateTestData: features.testDataGenerator
       ? (object) => setTestDataDraft({ path: object.path, connectionId: conn.activeConnection?.id })
       : undefined,
@@ -1591,7 +1604,7 @@ function StudioWorkspaceView({
           profileReader === undefined
             ? undefined
             : {
-                path: profilerPath,
+                path: profilerOpenedOn?.path ?? null,
                 onClose: closeProfiler,
                 // The masking the shell hands its results grid, so the profiler masks the columns the grid masks.
                 masking: { config: NOOP_MASKING_CONFIG, enabled: false, role: currentUser?.role },

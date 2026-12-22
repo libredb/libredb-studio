@@ -67,6 +67,7 @@ import {
   declaredLanguageSha256,
   type EditableEngine,
   manifestGrants,
+  opensLocalFile,
   packageRow,
   withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
@@ -1325,6 +1326,57 @@ describe("the library's object profile", () => {
     expect(seen.statements).toEqual([select, count]);
   });
 
+  /** A library over one package whose engine opens a local file, granted `deniedFileAccessRefusal`. */
+  const fileLibrary = (engine: string, deniedFileAccessRefusal: string | null) =>
+    profileLibrary(engine, (declared) => {
+      opensLocalFile(declared);
+      // Left out, the posture claim reads true (#3252).
+      delete declared.policy.readsFileAccessPosture;
+      const { grants } = packageRow({ name: `@acme/provider-${engine}`, version: "1.0.0", digest: "" }, engine, {
+        opensLocalFile: true,
+        readsFileAccessPosture: true,
+        deniedFileAccessRefusal,
+      });
+      (declared as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
+    }).library;
+
+  test("a connection that opens a file is refused under {} where its engine refuses denied file access, before any open, and is read where the host grants the access", async () => {
+    const refusal = `This engine opens no file with file access denied (${randomUUID()}).`;
+    const library = fileLibrary("acmeprofilefile", refusal);
+    const seen = profileHooks("acmeprofilefile", parityExecute);
+    const file = profiled("acmeprofilefile", { database: path.join(scratch, "profile-file.db") });
+    const input = { path: PARITY_PATH, columns: PARITY_COLUMNS };
+
+    for (const denied of [undefined, {}]) {
+      const refused = await rejection(() => library.readObjectProfile(file, input, denied));
+      expect([(refused as Error).message, (refused as DatabaseError).outcome]).toEqual([refusal, "not-sent"]);
+    }
+    expect(seen.opens).toBe(0);
+    expect(await library.readObjectProfile(file, input, context)).toEqual(PARITY_PROFILE);
+    expect(seen.opens).toBe(1);
+  });
+
+  test("a connection that opens a file is read under {} on a session of its own with file access denied where its engine refuses no denied access", async () => {
+    const library = fileLibrary("acmeprofileposture", null);
+    const postures: unknown[] = [];
+    setHooks("acmeprofileposture", {
+      open: (ctx: unknown) => {
+        postures.push((ctx as OpenContext).policy.allowExternalFileAccess);
+        return Promise.resolve({ handle: {} });
+      },
+      close: () => Promise.resolve(),
+      execute: parityExecute,
+    });
+    const file = profiled("acmeprofileposture", { database: path.join(scratch, "profile-posture.db") });
+    const input = { path: PARITY_PATH, columns: PARITY_COLUMNS };
+
+    // The host's other reads grant the access; the profile under {} does not read on their session.
+    await library.getOrCreateProvider(file, {}, context);
+    expect(await library.readObjectProfile(file, input, {})).toEqual(PARITY_PROFILE);
+    expect(await library.readObjectProfile(file, input, context)).toEqual(PARITY_PROFILE);
+    expect(postures).toEqual([true, false]);
+  });
+
   test("names the columns past the limit and profiles none of them", async () => {
     const { library } = profileLibrary("acmeprofilewide");
     const seen = profileHooks("acmeprofilewide", (_handle, request) => {
@@ -1710,6 +1762,7 @@ describe("the providers entry's reach", () => {
         "getOrCreateProvider",
         "isProviderPackageOpenFailure",
         "LibraryAdmissionSummary",
+        "ObjectProfileOptions",
         "readObjectProfile",
         "readSchemaObjects",
         "readStatementVerdict",

@@ -18,7 +18,7 @@
 // (../lib/provider-host/schema-objects), after the same admission.
 // `readObjectProfile` answers, on a host's server, the data profile of one object the embedded workspace asks its host for
 // through `WorkspaceObjectReader.readObjectProfile`, read on the connection's cached session as Studio's own profile
-// route reads it (../lib/api/object-profile), after the same admission.
+// route reads it (../lib/api/object-profile), after the same admission; `ObjectProfileOptions` names its last argument.
 // `writeObjectRequest` answers, on a host's server, the request a provider package engine's own
 // function writes for an object or a row action, which the embedded workspace asks its host for through
 // `WorkspaceObjectReader.writeObjectRequest` (../workspace/types), after the same admission.
@@ -34,6 +34,7 @@ export {
   createDatabaseProvider,
   getOrCreateProvider,
   type LibraryAdmissionSummary,
+  type ObjectProfileOptions,
   readObjectProfile,
   readSchemaObjects,
   readStatementVerdict,

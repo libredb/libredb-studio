@@ -16,6 +16,7 @@ import {
   type MaskingPattern,
 } from "@/lib/data-masking";
 import { buildConnectionPayload, catalogField } from "@/hooks/use-connection-payload";
+import { useReadGeneration } from "@/hooks/use-read-generation";
 import { dataProfileText, type ColumnProfile, type ProfileData } from "@/lib/export/data-profile";
 import { downloadText } from "@/lib/export/download";
 import { MAX_SCHEMA_CONTEXT_CHARS } from "@/lib/llm/types";
@@ -111,6 +112,12 @@ export function DataProfiler({
   const [aiError, setAiError] = useState<string | null>(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Which profile run is the CURRENT one. A run belongs to the object and the connection it was started for, and its
+   * answer, a host's or the route's, can arrive after the reader moved on from either, so every write of a run and of
+   * its AI summary asks first (`useReadGeneration`).
+   */
+  const runs = useReadGeneration();
   // The address as one string, for the header and for the AI prompt. `pathKey` is the
   // comparable spelling and is what the effect below depends on: an array prop is a new
   // identity on every render, so depending on it directly would re-fetch forever.
@@ -155,7 +162,7 @@ export function DataProfiler({
     );
   };
 
-  const fetchAiSummary = async (data: ProfileData) => {
+  const fetchAiSummary = async (data: ProfileData, isCurrent: () => boolean) => {
     setIsAiLoading(true);
     setAiError(null);
     try {
@@ -190,7 +197,7 @@ export function DataProfiler({
       if (onDescribeSchema) {
         // Platform adapter: use callback instead of fetch
         const result = await onDescribeSchema({ tableName, schemaContext: fullSchemaContext });
-        setAiSummary(result);
+        if (isCurrent()) setAiSummary(result);
       } else {
         // Default: existing fetch behavior
         const response = await appFetch("/api/ai/describe-schema", {
@@ -205,7 +212,7 @@ export function DataProfiler({
 
         if (!response.ok) {
           const err = await response.json().catch(() => ({ error: "AI summary failed" }));
-          setAiError(err.error || "AI summary failed");
+          if (isCurrent()) setAiError(err.error || "AI summary failed");
           return;
         }
 
@@ -216,14 +223,19 @@ export function DataProfiler({
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
+          // Nobody reads the rest of a summary the reader moved on from, so its stream is stopped.
+          if (!isCurrent()) {
+            await reader.cancel();
+            return;
+          }
           full += new TextDecoder().decode(value);
           setAiSummary(full);
         }
       }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : "AI summary failed");
+      if (isCurrent()) setAiError(err instanceof Error ? err.message : "AI summary failed");
     } finally {
-      setIsAiLoading(false);
+      if (isCurrent()) setIsAiLoading(false);
     }
   };
 
@@ -232,6 +244,7 @@ export function DataProfiler({
   // earlier than its declaration. Pure code motion - no hook order changes.
   const fetchProfile = async () => {
     if (!connection || !tableSchema) return;
+    const isCurrent = runs.begin();
     setIsLoading(true);
     setError(null);
 
@@ -261,31 +274,37 @@ export function DataProfiler({
         data = await response.json();
       }
 
+      if (!isCurrent()) return;
       setProfile(data);
 
       // Trigger AI summary, where the shell offers one.
-      if (offersAiSummary) void fetchAiSummary(data);
+      if (offersAiSummary) void fetchAiSummary(data, isCurrent);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      if (isCurrent()) setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
   };
 
   // Keyed on whether the object has a schema entry as well: one that arrives while the profiler is open is read then,
-  // and one that leaves clears the drawn profile, so the card never shows the sentence below beside a profile.
+  // and one that leaves clears the drawn profile, so the card never shows the sentence below beside a profile. Keyed on
+  // the connection's id too, since two connections can hold one path. The cleanup supersedes the run it ends, whose
+  // own writes no longer land, so it clears both loading flags for it.
   useEffect(() => {
     if (isOpen && tablePath.length > 0 && connection) {
       void fetchProfile();
     }
     return () => {
+      runs.supersede();
+      setIsLoading(false);
+      setIsAiLoading(false);
       setProfile(null);
       setAiSummary("");
       setAiError(null);
       setError(null);
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, tableKey, tableSchema === null]);
+  }, [isOpen, tableKey, tableSchema === null, connection?.id]);
 
   /*
     Escape closes the modal.

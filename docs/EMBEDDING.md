@@ -141,7 +141,8 @@ It takes the context `getOrCreateProvider` takes, so a connection that opens a f
 `readObjectProfile(connection, input, context, options)` answers `onObjectsFetch.readObjectProfile`: the object's row count, each column's null, distinct, min and max figures, and sample values of the first five columns, read the way Studio's own profile route reads them, on the session `getOrCreateProvider` caches.
 It profiles at most 20 columns, one statement at a time, each a scan of the object, and names the rest as `omittedColumns`; an engine whose provider package writes its own requests is profiled over at most 1,000 documents and its count request.
 Every read waits on the connection's statement timeout, and `options.signal`, a request's own signal, stops the read in flight and sends no further read when it aborts.
-It takes the context `getOrCreateProvider` takes, and has no session, no rate limit and no query event of its own, so its route belongs behind your own session and limits.
+It takes the context `getOrCreateProvider` takes, so a connection that opens a file on your server needs `{ allowExternalFileAccess: true }` here too.
+It has no session, no rate limit and no query event of its own, so its route belongs behind your own session and limits.
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
@@ -175,6 +176,9 @@ export async function POST(request: Request) {
   return Response.json(await readObjectProfile(connectionOf(connectionId), input, {}, { signal: request.signal }));
 }
 ```
+
+The `{}` in it is the context, and it denies file access.
+A connection that opens a file on your server needs `{ allowExternalFileAccess: true }` in its place, the context its other reads take: under `{}` an engine that refuses denied file access refuses the profile, and any other that reads the file access setting profiles on a session of its own, opened with file access denied.
 
 Every rejection's message has the connection's credentials withheld, so a route may answer it to its browser, where the workspace draws it.
 
