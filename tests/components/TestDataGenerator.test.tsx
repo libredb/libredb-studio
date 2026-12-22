@@ -112,7 +112,7 @@ describe("TestDataGenerator", () => {
       dialog(null, "permission denied"),
     );
     expect(getByTestId("test-data-schema-error").textContent).toContain("The schema could not be read");
-    expect(getByTitle("permission denied").className).toContain("line-clamp-3");
+    expect(getByTitle("permission denied").className).toContain("line-clamp-6");
     expect(container.textContent).not.toContain("0 columns");
     expect(queryByTestId("test-data-copy")).toBeNull();
     expect(queryByText("Execute")).toBeNull();

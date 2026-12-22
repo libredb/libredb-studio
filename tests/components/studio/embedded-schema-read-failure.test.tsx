@@ -2,8 +2,8 @@
  * The published embedded workspace states a rejected `onSchemaFetch` (#3749) where standalone Studio states a failed
  * catalog read: the ER diagram draws the rejection's own message, with Try again, and the shell states it on a line
  * above the tabs at every width, with Try again and the message bounded, rather than an empty schema that reads the same
- * as a database with no objects. The Docs tab, the two generators and the Import dialog's table list say it too, and the
- * editor is handed no objects. A read the reader has moved on from states nothing, and a later read of the current
+ * as a database with no objects. The Docs tab, the data profiler, the two generators and the Import dialog's table list say it
+ * too, and the editor is handed no objects. A read the reader has moved on from states nothing, and a later read of the current
  * connection that answers withdraws the message.
  *
  * The engine is planted (tests/helpers/planted-sql-engine.ts); no engine id of Studio's is named. The query editor and
@@ -353,13 +353,13 @@ describe("Try again on the shell's line (#3765)", () => {
     });
     const bounded = within(screen.getByTestId("workspace-schema-error")).getByTitle(long);
     expect(bounded.textContent).toBe(long);
-    expect(bounded.className.split(" ")).toContain("line-clamp-3");
+    expect(bounded.className.split(" ")).toContain("line-clamp-6");
     // `block` would override the clamp's own display, and the message would grow again.
     expect(bounded.className.split(" ")).not.toContain("block");
 
     await openDiagram();
     const drawn = within(screen.getByTestId("diagram-read-failed")).getByTitle(long);
-    expect(drawn.className.split(" ")).toContain("line-clamp-3");
+    expect(drawn.className.split(" ")).toContain("line-clamp-6");
   });
 });
 
@@ -406,7 +406,7 @@ describe("the surfaces the schema feeds say a rejected onSchemaFetch themselves 
   /** `element` states the failure and its message, the message bounded with the whole of it in the title. */
   function expectStated(element: HTMLElement) {
     expect(element.textContent).toContain("The schema could not be read");
-    expect(within(element).getByTitle(MESSAGE).className).toContain("line-clamp-3");
+    expect(within(element).getByTitle(MESSAGE).className).toContain("line-clamp-6");
   }
 
   /** Opens the tree's Tables folder, which lists its one table. */
@@ -513,5 +513,17 @@ describe("the surfaces the schema feeds say a rejected onSchemaFetch themselves 
     await openTables();
     await clickRowItem("Generate Test Data");
     expectStated(await screen.findByTestId("test-data-schema-error"));
+  });
+
+  test("the data profiler, in place of the profile, which the host is not asked for", async () => {
+    const readObjectProfile = mock(async () => {
+      throw new Error("the host was asked for a profile");
+    });
+    await renderWorkspace(rejecting, { ...listed, onObjectsFetch: { ...listedReader, readObjectProfile } });
+    await openTables();
+    await clickRowItem("Profile Table");
+    expectStated(await screen.findByTestId("data-profiler-schema-error"));
+    expect(screen.queryByText(/not in the connection's schema reading/)).toBeNull();
+    expect(readObjectProfile).not.toHaveBeenCalled();
   });
 });

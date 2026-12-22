@@ -1294,7 +1294,7 @@ describe("DataImportModal target filtering", () => {
         expect(stated).toBeNull();
       } else {
         expect(stated?.textContent).toContain("The schema could not be read");
-        expect(within(baseElement).getByTitle(schemaError).className).toContain("line-clamp-3");
+        expect(within(baseElement).getByTitle(schemaError).className).toContain("line-clamp-6");
       }
       cleanup();
     }

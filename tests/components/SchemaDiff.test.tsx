@@ -692,7 +692,7 @@ describe("SchemaDiff", () => {
           expect(line.textContent).toBe(`${lead}${long}`);
           const bounded = within(line).getByTitle(long);
           expect(bounded.textContent).toBe(long);
-          expect(bounded.className.split(" ")).toContain("line-clamp-3");
+          expect(bounded.className.split(" ")).toContain("line-clamp-6");
         }
       } finally {
         globalThis.fetch = orig;
@@ -1156,7 +1156,12 @@ describe("SchemaDiff", () => {
         held.restore();
 
         expect(mockSaveSchemaSnapshot).not.toHaveBeenCalled();
-        expect(await view.findByText(/read again before this finished/)).toBeTruthy();
+        const line = await view.findByText(/read again before this finished/);
+        // Studio's own short sentence, on the line itself and not bounded beneath the lead (#3832).
+        expect(line.textContent).toBe(
+          "No snapshot was saved: the schema was read again before this finished. Press Save again",
+        );
+        expect(line.querySelector(".line-clamp-6")).toBeNull();
         expect(view.queryByText("Reading...")).toBeNull();
       } finally {
         globalThis.fetch = origFetch;
@@ -5369,7 +5374,7 @@ describe("SchemaDiff on a session-scoped engine", () => {
     }
   });
 
-  test("a refusal is drawn whole on each of the three lines, for Studio wrote it and it says what to do (#3832)", async () => {
+  test("a scope refusal is drawn whole on each of the three lines (#3832)", async () => {
     freshPanel();
     const reads = scopedReads(
       { "[]": noDatabase },
@@ -5386,7 +5391,7 @@ describe("SchemaDiff on a session-scoped engine", () => {
         getTargetCallback()?.("conn:remote-1");
       });
       expect(view.getAllByText(new RegExp(refusal))).toHaveLength(3);
-      expect(view.container.querySelector(".line-clamp-3")).toBeNull();
+      expect(view.container.querySelector(".line-clamp-6")).toBeNull();
     } finally {
       reads.restore();
     }

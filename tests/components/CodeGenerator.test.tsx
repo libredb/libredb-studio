@@ -82,7 +82,7 @@ describe("CodeGenerator", () => {
       />,
     );
     expect(getByTestId("code-generator-schema-error").textContent).toContain("The schema could not be read");
-    expect(getByTitle("permission denied").className).toContain("line-clamp-3");
+    expect(getByTitle("permission denied").className).toContain("line-clamp-6");
     expect(container.textContent).not.toContain("No schema available");
     expect(container.textContent).not.toContain("0 columns");
     expect(queryByTestId("code-generator-copy")).toBeNull();

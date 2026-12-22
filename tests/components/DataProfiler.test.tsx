@@ -807,7 +807,7 @@ describe("DataProfiler", () => {
     expect(onProfile).not.toHaveBeenCalled();
   });
 
-  test("a failed schema read is stated in place of that sentence, which only a read that answered can say (#3832)", () => {
+  test("a failed schema read is stated in place of that sentence (#3832)", () => {
     const onProfile = mock(async () => mockProfileResponse);
     const { container, rerender } = render(
       <DataProfiler {...createDefaultProps({ tableSchema: null, schemaError: "permission denied", onProfile })} />,
@@ -815,7 +815,7 @@ describe("DataProfiler", () => {
     const view = within(container);
 
     expect(view.getByTestId("data-profiler-schema-error").textContent).toContain("The schema could not be read");
-    expect(view.getByTitle("permission denied").className).toContain("line-clamp-3");
+    expect(view.getByTitle("permission denied").className).toContain("line-clamp-6");
     expect(container.textContent).not.toContain(NOT_IN_READING);
     expect(onProfile).not.toHaveBeenCalled();
 

@@ -847,7 +847,9 @@ describe("SchemaDiagram", () => {
 
     const bounded = within(container).getByTitle(long);
     expect(bounded.textContent).toBe(long);
-    expect(bounded.className.split(" ")).toContain("line-clamp-3");
+    expect(bounded.className.split(" ")).toContain("line-clamp-6");
+    // The paragraph is centred in a flex column: without a width of its own, one long word widens it past a phone's window.
+    expect(bounded.closest("p")?.className.split(" ")).toContain("w-full");
   });
 
   test("Try again on a failed catalog read asks for the read again", () => {

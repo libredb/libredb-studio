@@ -386,7 +386,25 @@ describe("useConnectionManager", () => {
     const bounded = schemaErrorToast().querySelector("[title]");
     expect(bounded?.getAttribute("title")).toBe(long);
     expect(bounded?.textContent).toBe(long);
-    expect(bounded?.className.split(" ")).toContain("line-clamp-3");
+    expect(bounded?.className.split(" ")).toContain("line-clamp-6");
+  });
+
+  test("the same failure twice raises two toasts, neither replacing the other (#3832)", async () => {
+    mockGlobalFetch({ "/api/db/provider-meta": { ok: false, status: 502, json: { error: "Connection refused" } } });
+    const { result } = renderHook(() => useConnectionManager(true));
+    const connection = makeConnection();
+
+    await act(async () => {
+      await openAndRead(result.current, connection);
+    });
+    await act(async () => {
+      await result.current.fetchSchema(connection);
+    });
+
+    const raised = (mockToastError.mock.calls as unknown[][]).filter(([title]) => title === "Schema Error");
+    expect(raised).toHaveLength(2);
+    // A toast given an id replaces the one that holds it.
+    for (const [, options] of raised) expect(options).not.toHaveProperty("id");
   });
 
   test("metadata that could not be read is the engine's own failure, and is reported as one", async () => {
