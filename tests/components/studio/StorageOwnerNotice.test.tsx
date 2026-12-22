@@ -84,6 +84,25 @@ describe("StorageOwnerNotice", () => {
     expect(onCheck).toHaveBeenCalledTimes(1);
   });
 
+  test("a copy that could not be opened says so with the browser's message and offers Reload", async () => {
+    const onCheck = mock(noCheck);
+    const { getByRole, getByTestId, queryByRole } = render(
+      <StorageOwnerNotice
+        hold={{ reason: "failed", error: "The quota has been exceeded." }}
+        refusedKeys={[]}
+        onCheck={onCheck}
+      />,
+    );
+    expect(getByTestId("storage-owner-hold").querySelector("output")?.textContent).toBe(
+      `This browser's saved work could not be opened. The browser reported "The quota has been exceeded.". Nothing is sent to the server from this page, and a change made here may not be kept. Reload the page to try again.`,
+    );
+    expect(queryByRole("button", { name: "Check again" })).toBeNull();
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Reload" }));
+    });
+    expect(onCheck).toHaveBeenCalledTimes(1);
+  });
+
   test("tells which keys belong to another account until it is dismissed", () => {
     const { getByTestId, getByRole, queryByTestId } = render(
       <StorageOwnerNotice hold={null} refusedKeys={[KEY, "ada"]} onCheck={noCheck} />,

@@ -6,12 +6,27 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { onSessionEnded } from "@/lib/config/base-path";
 
 import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
+import { useWorkspaceClaim, WorkspaceClaimOutsideGateError } from "@/hooks/use-workspace-claim";
+import type { WorkspaceClaim } from "@/lib/storage/workspace-owner";
 
 const SERVER_MODE = { "/api/storage/config": { json: { provider: "postgres", serverMode: true } } };
+
+/** What the gate shows in place of the page while it cannot match the copy to the signed-in account. */
+const ALERT_TEXT =
+  "Studio could not confirm the signed-in account, so this browser's workspace is not shown. It asks again by itself; reload the page to ask now.";
+
+/** Lets `ms` pass, so a timer due in it has fired. */
+const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
 /** A page that reads the browser copy the moment it renders, as the admin and editor pages do. */
 function CopyReader({ seen }: { seen: (string | null)[] }) {
   seen.push(localStorage.getItem("libredb_connections"), localStorage.getItem("libredb_workspace_tabs_v1:default"));
+  return <p>workspace page</p>;
+}
+
+/** A page that reads the claim the gate rendered it for, as the editor's sync does. */
+function ClaimReader({ seen }: { seen: WorkspaceClaim[] }) {
+  seen.push(useWorkspaceClaim());
   return <p>workspace page</p>;
 }
 
@@ -71,7 +86,7 @@ describe("WorkspaceOwnerGate", () => {
     );
 
     const alert = await view.findByRole("alert");
-    expect(alert.textContent).toContain("could not confirm the signed-in account");
+    expect(alert.textContent).toBe(ALERT_TEXT);
     expect(seen).toEqual([]);
     expect(localStorage.getItem("libredb_workspace_owner")).toBe("admin@libredb.org");
   });
@@ -105,7 +120,7 @@ describe("WorkspaceOwnerGate", () => {
       </WorkspaceOwnerGate>,
     );
 
-    expect((await view.findByRole("alert")).textContent).toContain("could not confirm the signed-in account");
+    expect((await view.findByRole("alert")).textContent).toBe(ALERT_TEXT);
     expect(seen).toEqual([]);
   });
 
@@ -181,6 +196,164 @@ describe("WorkspaceOwnerGate", () => {
     answer(new Response(""));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  describe("the claim the page is rendered for", () => {
+    for (const [what, prepare, routes, claim] of [
+      [
+        "server mode",
+        () => {},
+        { ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } },
+        { mode: "server", owner: "admin@libredb.org" },
+      ],
+      [
+        "local mode",
+        () => {},
+        { "/api/storage/config": { json: { provider: "local", serverMode: false } } },
+        { mode: "local" },
+      ],
+      [
+        "a storage mode that cannot be read, for a copy never bound to a server account",
+        () => {
+          localStorage.removeItem("libredb_workspace_owner");
+          localStorage.removeItem("libredb_server_migrated");
+        },
+        { "/api/storage/config": { status: 502, json: { error: "down" } } },
+        { mode: "unread" },
+      ],
+    ] as const) {
+      test(`hands the page the claim it rendered for: ${what}`, async () => {
+        prepare();
+        mockGlobalFetch(routes);
+        const seen: WorkspaceClaim[] = [];
+
+        const view = render(
+          <WorkspaceOwnerGate>
+            <ClaimReader seen={seen} />
+          </WorkspaceOwnerGate>,
+        );
+
+        expect(await view.findByText("workspace page")).not.toBeNull();
+        expect(seen.length).toBeGreaterThan(0);
+        expect(seen.every((value) => JSON.stringify(value) === JSON.stringify(claim))).toBe(true);
+      });
+    }
+
+    test("a reader of the claim outside a gate is refused by name", () => {
+      const quiet = mock(() => {});
+      const original = console.error;
+      console.error = quiet;
+      try {
+        expect(() => render(<ClaimReader seen={[]} />)).toThrow(WorkspaceClaimOutsideGateError);
+      } finally {
+        console.error = original;
+      }
+    });
+  });
+
+  describe("a check that failed is made again by itself", () => {
+    type Paths = (calls: unknown[][]) => string[];
+    const paths: Paths = (calls) =>
+      calls.map((call) => new URL(typeof call[0] === "string" ? call[0] : "", "http://localhost:3000").pathname);
+
+    test("a storage mode that could not be read is asked for again by itself, and the page comes without a reload", async () => {
+      let modeReads = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/storage/config": () =>
+          modeReads++ === 0
+            ? { status: 502, json: { error: "down" } }
+            : { json: { provider: "postgres", serverMode: true } },
+        "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+      });
+
+      const view = render(
+        <WorkspaceOwnerGate>
+          <p>workspace page</p>
+        </WorkspaceOwnerGate>,
+      );
+
+      expect((await view.findByRole("alert")).textContent).toBe(ALERT_TEXT);
+      expect(await view.findByText("workspace page", undefined, { timeout: 4000 })).not.toBeNull();
+      expect(view.queryByRole("alert")).toBeNull();
+      expect(paths(fetchMock.mock.calls as unknown[][])).toEqual([
+        "/api/storage/config",
+        "/api/storage/config",
+        "/api/auth/me",
+      ]);
+    });
+
+    test("an account that could not be read is asked for again the same way", async () => {
+      let accountReads = 0;
+      const fetchMock = mockGlobalFetch({
+        ...SERVER_MODE,
+        "/api/auth/me": () =>
+          accountReads++ === 0
+            ? { status: 503, json: { error: "down" } }
+            : { json: { user: { username: "admin@libredb.org" } } },
+      });
+
+      const view = render(
+        <WorkspaceOwnerGate>
+          <p>workspace page</p>
+        </WorkspaceOwnerGate>,
+      );
+
+      expect((await view.findByRole("alert")).textContent).toBe(ALERT_TEXT);
+      expect(await view.findByText("workspace page", undefined, { timeout: 4000 })).not.toBeNull();
+      expect(paths(fetchMock.mock.calls as unknown[][]).filter((path) => path === "/api/auth/me")).toHaveLength(2);
+    });
+
+    test("it waits longer after each failure", async () => {
+      const fetchMock = mockGlobalFetch({ "/api/storage/config": { status: 502, json: { error: "down" } } });
+
+      render(
+        <WorkspaceOwnerGate>
+          <p>workspace page</p>
+        </WorkspaceOwnerGate>,
+      );
+
+      await wait(2500);
+      // At the load and one second later; the next one is due two seconds after that.
+      expect(fetchMock.mock.calls).toHaveLength(2);
+      await wait(1000);
+      expect(fetchMock.mock.calls).toHaveLength(3);
+    });
+
+    test("it stops asking with the page", async () => {
+      const fetchMock = mockGlobalFetch({ "/api/storage/config": { status: 502, json: { error: "down" } } });
+
+      const view = render(
+        <WorkspaceOwnerGate>
+          <p>workspace page</p>
+        </WorkspaceOwnerGate>,
+      );
+      await view.findByRole("alert");
+      view.unmount();
+      await wait(1500);
+
+      expect(fetchMock.mock.calls).toHaveLength(1);
+    });
+
+    test("a session that has ended is not asked for again", async () => {
+      const fetchMock = mockGlobalFetch({
+        ...SERVER_MODE,
+        "/api/auth/me": { status: 401, json: { authenticated: false } },
+      });
+      const signIn = mock(() => {});
+      const unregister = onSessionEnded(signIn);
+
+      render(
+        <WorkspaceOwnerGate>
+          <p>workspace page</p>
+        </WorkspaceOwnerGate>,
+      );
+      await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
+      await wait(1500);
+      unregister();
+
+      expect(fetchMock.mock.calls).toHaveLength(2);
+      expect(signIn).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("another tab changes whose copy this is", () => {

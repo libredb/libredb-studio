@@ -2,6 +2,7 @@ import "../setup-dom";
 
 import { describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
 import { useStorageSync } from "@/hooks/use-storage-sync";
 import { storage } from "@/lib/storage";
 import type { MockFetchResponse } from "../helpers/mock-fetch";
@@ -189,7 +190,7 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
       await new Promise<void>((resolve) => (release = resolve));
       return { json: server.owner };
     };
-    const { result } = renderHook(() => useStorageSync());
+    const { result } = renderHook(() => useStorageSync(), { wrapper: WorkspaceOwnerGate });
     await waitFor(() => expect(result.current.isServerMode).toBe(true));
     save("early");
     await pastDebounce();
@@ -210,7 +211,7 @@ describe("useStorageSync while the user's earlier rows wait for a decision", () 
       await new Promise<void>((resolve) => (release = resolve));
       return { json: { state: "ready", claims: [] } };
     };
-    const { unmount } = renderHook(() => useStorageSync());
+    const { unmount } = renderHook(() => useStorageSync(), { wrapper: WorkspaceOwnerGate });
     await waitFor(() => expect(server.requests).toHaveLength(1));
     unmount();
     release();

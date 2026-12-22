@@ -7,7 +7,7 @@ import { logger } from "@/lib/logger";
 /**
  * Discovers whether this server runs agents (#329 T10a).
  *
- * The same shape as the storage-mode discovery in `use-storage-sync.ts`: everything
+ * The same shape as the storage-mode read, `readStorageMode` in `src/lib/storage/workspace-owner.ts`: everything
  * that decides the answer is server-side only and the standalone pages are statically
  * prerendered, so the answer has to come from the running server rather than from the
  * bundle. Since #331 T5 that answer is derived — a model configuration plus a writable

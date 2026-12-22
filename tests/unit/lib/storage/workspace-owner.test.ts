@@ -6,7 +6,12 @@ if (typeof globalThis.window === "undefined") {
 }
 
 import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
-import { claimWorkspaceForSignedInAccount, readSignedInOwner, SessionEndedError } from "@/lib/storage/workspace-owner";
+import {
+  claimWorkspaceForSignedInAccount,
+  readSignedInOwner,
+  readStorageMode,
+  SessionEndedError,
+} from "@/lib/storage/workspace-owner";
 import { SERVER_MIGRATED_KEY, WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
 
 const SERVER_MODE = { "/api/storage/config": { json: { provider: "postgres", serverMode: true } } };
@@ -26,7 +31,7 @@ describe("claimWorkspaceForSignedInAccount", () => {
   test("server mode: a different account's copy is cleared and the signed-in account owns it", async () => {
     mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "user@libredb.org" } } } });
 
-    await claimWorkspaceForSignedInAccount();
+    expect(await claimWorkspaceForSignedInAccount()).toEqual({ mode: "server", owner: "user@libredb.org" });
 
     expect(localStorage.getItem("libredb_connections")).toBeNull();
     expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("user@libredb.org");
@@ -42,21 +47,22 @@ describe("claimWorkspaceForSignedInAccount", () => {
     localStorage.setItem(WORKSPACE_OWNER_KEY, "chef");
     signedInAs("s-1");
     const first = await claimWorkspaceForSignedInAccount();
+    expect(first.mode).toBe("server");
     expect(localStorage.getItem("libredb_connections")).toBeNull();
 
     localStorage.setItem("libredb_connections", JSON.stringify([{ id: "c1" }]));
-    expect(await claimWorkspaceForSignedInAccount()).toBe(first);
+    expect(await claimWorkspaceForSignedInAccount()).toEqual(first);
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
 
     signedInAs("s-2");
-    expect(await claimWorkspaceForSignedInAccount()).not.toBe(first);
+    expect(await claimWorkspaceForSignedInAccount()).not.toEqual(first);
     expect(localStorage.getItem("libredb_connections")).toBeNull();
   });
 
   test("server mode: the same account keeps its copy", async () => {
     mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } });
 
-    await claimWorkspaceForSignedInAccount();
+    expect(await claimWorkspaceForSignedInAccount()).toEqual({ mode: "server", owner: "admin@libredb.org" });
 
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
   });
@@ -71,7 +77,7 @@ describe("claimWorkspaceForSignedInAccount", () => {
   test("local mode: nothing changes and the signed-in account is not asked for", async () => {
     const fetchMock = mockGlobalFetch({ "/api/storage/config": { json: { provider: "local", serverMode: false } } });
 
-    await claimWorkspaceForSignedInAccount();
+    expect(await claimWorkspaceForSignedInAccount()).toEqual({ mode: "local" });
 
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
     expect(fetchMock.mock.calls).toHaveLength(1);
@@ -93,19 +99,37 @@ describe("claimWorkspaceForSignedInAccount", () => {
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
   });
 
-  test("a storage mode that cannot be read counts as local mode for a copy never bound to a server account", async () => {
+  test("a storage mode that cannot be read is handled as local mode and named unread for a copy never bound to a server account", async () => {
     localStorage.removeItem(WORKSPACE_OWNER_KEY);
     localStorage.removeItem(SERVER_MIGRATED_KEY);
 
     mockGlobalFetch({ "/api/storage/config": { ok: false, status: 500, json: { error: "down" } } });
-    await claimWorkspaceForSignedInAccount();
+    expect(await claimWorkspaceForSignedInAccount()).toEqual({ mode: "unread" });
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
 
     globalThis.fetch = (async () => {
       throw new Error("offline");
     }) as unknown as typeof fetch;
-    await claimWorkspaceForSignedInAccount();
+    expect(await claimWorkspaceForSignedInAccount()).toEqual({ mode: "unread" });
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
+  });
+});
+
+describe("readStorageMode", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    restoreGlobalFetch();
+  });
+
+  test("answers server and local as the server says", async () => {
+    mockGlobalFetch(SERVER_MODE);
+    expect(await readStorageMode()).toBe("server");
+
+    mockGlobalFetch({ "/api/storage/config": { json: { provider: "local", serverMode: false } } });
+    expect(await readStorageMode()).toBe("local");
   });
 });
 

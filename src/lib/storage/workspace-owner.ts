@@ -51,34 +51,48 @@ export async function readStorageOwnerState(): Promise<SessionOwnerState> {
   return body;
 }
 
+/** The first wait before a failed read is asked again; each further failure doubles it. */
+export const ASK_AGAIN_FIRST_MS = 1000;
+/** The longest wait between two asks, so a long outage settles into a slow poll. */
+export const ASK_AGAIN_MAX_MS = 30_000;
+
 /**
- * Whether server storage mode is on, from GET /api/storage/config. A storage mode that cannot be
- * read throws when the copy carries an owner or the migration flag, which only server mode
- * writes, so such a copy is never handled unchecked; a copy with neither counts as local mode, as
- * `useStorageSync` counts it.
+ * The page's storage mode: `server` and `local` as GET /api/storage/config answered, and `unread` for a mode that
+ * could not be read on a copy never bound to a server account, which the page handles as local mode.
  */
-export async function readServerMode(): Promise<boolean> {
+export type StorageMode = "server" | "local" | "unread";
+
+/** What a page is rendered for: in server mode, the account the browser copy now belongs to. */
+export type WorkspaceClaim =
+  { readonly mode: "server"; readonly owner: string } | { readonly mode: "local" | "unread" };
+
+/**
+ * The storage mode, from GET /api/storage/config, the one read of it a page makes. A storage mode that cannot be read
+ * throws when the copy carries an owner or the migration flag, which only server mode writes, so such a copy is never
+ * handled unchecked; a copy with neither is `unread`.
+ */
+export async function readStorageMode(): Promise<StorageMode> {
   try {
     const res = await appFetch("/api/storage/config");
     if (!res.ok) throw new Error(`Storage mode unavailable: HTTP ${res.status}`);
-    return ((await res.json()) as StorageConfigResponse).serverMode;
+    return ((await res.json()) as StorageConfigResponse).serverMode ? "server" : "local";
   } catch (err) {
     if (isServerBoundCopy()) throw err;
-    return false;
+    return "unread";
   }
 }
 
 /**
- * Server mode: make the browser copy the signed-in account's before a page reads it. Local mode:
- * nothing. Throws in server mode when the signed-in account cannot be read: the copy must not be
- * used. A storage mode that cannot be read is judged as `readServerMode` judges it. Answers the
- * account the copy now belongs to, or null when no account was matched (local mode).
+ * Server mode: make the browser copy the signed-in account's before a page reads it, and answer that account. Local
+ * mode, and a storage mode `readStorageMode` names unread: nothing changes. Throws in server mode when the signed-in
+ * account cannot be read, and when `readStorageMode` throws: the copy must not be used.
  */
-export async function claimWorkspaceForSignedInAccount(): Promise<string | null> {
-  if (!(await readServerMode())) return null;
+export async function claimWorkspaceForSignedInAccount(): Promise<WorkspaceClaim> {
+  const mode = await readStorageMode();
+  if (mode !== "server") return { mode };
   const owner = await readSignedInOwner();
   claimAccountWorkspace(owner);
-  return owner;
+  return { mode, owner };
 }
 
 function isServerBoundCopy(): boolean {

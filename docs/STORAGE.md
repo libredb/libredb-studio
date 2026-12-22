@@ -588,7 +588,10 @@ A change the server did not take shows "Changes could not be saved." above the e
 A 5xx, 401, 408 or 429 answer is sent again after 1 second, doubling up to 30 seconds, while the page is open; any other refusal is not sent again until that collection changes.
 The server log names a refused connection write as `Connection write refused`, with the list index and the field.
 
-When `GET /api/storage/config` cannot be read and the copy was written in server mode, the pages show a message instead of the copy, since it may belong to another account.
+A page reads `GET /api/storage/config` once, before it shows anything, and the editor takes that answer.
+When it cannot be read and the copy was written in server mode, the pages show a message instead of the copy, since it may belong to another account, and ask again by themselves, after 1 second and then up to every 30 seconds.
+A copy that was never used in server mode opens as in local mode.
+When the browser refuses a step of opening the copy, such as a write to a full `localStorage`, the editor shows "This browser's saved work could not be opened." with the browser's message, sends nothing to the server, and **Reload** tries again.
 
 ## Connections whose type this Studio has no provider for
 

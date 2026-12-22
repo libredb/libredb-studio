@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, expect, mock } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
 import { useStorageSync } from "@/hooks/use-storage-sync";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import { storage } from "@/lib/storage";
@@ -85,7 +86,7 @@ export async function load() {
   cleanup();
   holdWorkspaceOwner(null);
   server.requests = [];
-  const { result } = renderHook(() => useStorageSync());
+  const { result } = renderHook(() => useStorageSync(), { wrapper: WorkspaceOwnerGate });
   await waitFor(() => expect(result.current.isReady).toBe(true));
   return result;
 }
