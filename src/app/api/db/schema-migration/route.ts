@@ -307,8 +307,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const answer = createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
-    if (running) return answer;
-    // Whatever became of the call that failed, no statement of the migration was sent: the client can say so.
-    return NextResponse.json({ ...(await answer.json()), outcome: "not-sent" }, answer);
+    // Whatever became of the call that failed, before the claim no statement of the migration was sent.
+    return NextResponse.json({ ...(await answer.json()), outcome: running ? "unknown" : "not-sent" }, answer);
   }
 }

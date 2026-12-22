@@ -3172,7 +3172,7 @@ describe("POST /api/db/schema-migration: reports of failures", () => {
           const gone = await confirmAndApply({ connection: inlineConnection({ id }), sql: WRAPPED_DDL });
           expect(gone.applyRes.status).toBe(500);
           // It had started, so the answer does not claim that nothing was sent.
-          expect("outcome" in (await parseResponseJSON<object>(gone.applyRes))).toBe(false);
+          expect(await parseResponseJSON<object>(gone.applyRes)).toMatchObject({ outcome: "unknown" });
           expect(written).toBe(2);
           const outcomes = getServerAuditBuffer()
             .getAll()

@@ -693,6 +693,7 @@ Studio records one query event per executed unit:
 | --- | --- |
 | `editor` | One per editor statement; `explain` is set for a plan request. |
 | `multi-query` | One per executed unit of a multi-statement run, with `unit_index`; units that never ran leave no row. |
+| `schema-migration` | One per executed statement of a migration Schema Diff applied, or per batch where the engine's scripts run in batches, with `unit_index`; units that never ran leave no row, and neither do the `BEGIN`, `COMMIT` and `ROLLBACK` Studio sends around them. |
 | `transaction` | One per statement in an interactive transaction (`transaction_outcome` `open`), plus one when it ends, as below. |
 | `object-edit` | One per applied object edit, with `correlation_id` set to the edit plan's id and the statement the plan sends: its statements one per line, or its command line. The status is `success` when the edit applied, and `error` for any other outcome, with the engine's code when it refused the edit, and no code when that code holds a credential of the connection. |
 | `maintenance` | One per administrator maintenance action, with status `error` when the action threw, the engine reported it did not run or Studio stopped waiting for it at its deadline, and `cancelled` when its request left before or while it ran. The statement is NULL, because the engine's provider builds it and Studio's route never sees its text. |
@@ -729,6 +730,8 @@ The other rules of a transaction's rows:
 - A `COMMIT` or `ROLLBACK` that fails and leaves the transaction open, or its state unknown, records an `open` row with `status` `error`.
 - A statement, `COMMIT` or `ROLLBACK` whose caller left or whose deadline passed records an `open` row with `status` `error` and code `QUERY_CANCELLED` or `TIMEOUT_ERROR`, keeps the transaction, and may still have run.
   Until that call has settled, a `BEGIN`, statement, `COMMIT` or `ROLLBACK` the person sends is refused with 409 `TRANSACTION_CALL_RUNNING` before it reaches the database and records nothing, since it would queue behind that call, which may end the transaction first.
+- While a schema migration the person applied runs on the connection, their `BEGIN`, statement, `COMMIT` or `ROLLBACK` is refused with 409 `TRANSACTION_CALL_RUNNING` and records nothing.
+  A migration sent while they hold an open transaction is refused with 409 `TRANSACTION_OPEN`, and one that ends with its transaction still open leaves it to them, to end with `ROLLBACK`.
 - A statement, `COMMIT` or `ROLLBACK` request from a person who holds no open transaction on the connection, such as one sent right after the five-minute limit, is refused with 400 `QUERY_ERROR` and the sentence `No active transaction` before anything reaches the database, so no statement runs in a transaction without its row.
   It is the sentence the database providers answer for a statement outside a transaction, so the editor leaves transaction mode on either.
 
@@ -740,6 +743,7 @@ How the editor and a multi-statement run record:
   An editor statement whose caller left while its connection opened, or whose connection did not open within its engine's connect budget, is recorded the same way, `cancelled` with `QUERY_CANCELLED` or `error` with `TIMEOUT_ERROR`, although nothing reached the database: the answer says so with `outcome: "not-sent"`.
 - The `multi-query` events of one request share one `correlation_id`, a UUIDv7, and `unit_index` counts its units from 0.
   A run stops at its first failing unit, so the units after it leave no row.
+- The `schema-migration` events of one migration share the `correlation_id` of its two audit events, and `unit_index` counts its units from 0.
 - A request for a well-formed `seed:` id that Studio refuses before anything runs records one `refused` event with the refusal's API code in `error_code`.
   For a connection the caller holds no grant on, or while the snapshot cannot be served, `engine` and `access_level` are NULL.
   A refusal of the admission gate, an object edit's apply and a maintenance action included, records one `refused` row with its route's source, the connection's engine and access level, and `error_code` `AUDIT_UNAVAILABLE`; an interactive transaction's `BEGIN`, statement, `COMMIT` or `ROLLBACK` the gate refuses records none.

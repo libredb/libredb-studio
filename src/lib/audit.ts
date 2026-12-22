@@ -429,9 +429,9 @@ export interface AuditEvent {
    * execution, never a session, a user or a token, so it stays safe to log
    * while remaining the key an operator groups by.
    *
-   * Set by `agent_operation` events, by `object_edit` events, and by `mcp_operation` tool events,
-   * the three paths that emit a decision and an outcome as two records of one action (#789 Phase 3,
-   * #246).
+   * Set by `agent_operation` events, by `object_edit` events, by `schema_migration` events, and by
+   * `mcp_operation` tool events, the four paths that emit a decision and an outcome as two records of
+   * one action (#789 Phase 3, #246, #3595).
    */
   correlationId?: string;
   /** The internal id of the passkey the event concerns, never the WebAuthn credential ID. */
