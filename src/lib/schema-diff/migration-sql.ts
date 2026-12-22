@@ -16,6 +16,7 @@ import {
   type SqlGrammar,
 } from "@libredb/provider-sdk/sql";
 import { leadingWords } from "@/lib/editor/sandbox-refusal";
+import type { MigrationUnit } from "@/lib/schema-diff/migration-execution-types";
 import { hasExecutableComment } from "@/lib/sql/executable-comment";
 import {
   countCodeStatements,
@@ -33,7 +34,9 @@ export interface MigrationTransactionWrapper {
 /** A migration ready to run: its statements, without the wrapper they were written in. */
 export interface UnwrappedMigrationSql {
   readonly innerSql: string;
+  /** What is sent to the database one by one, and what each of them is. */
   readonly units: readonly ExecutionUnit[];
+  readonly unit: MigrationUnit;
 }
 
 export type MigrationSqlParseOutcome =
@@ -126,5 +129,5 @@ export function validateAndUnwrapMigrationWith(
       return { ok: false, error };
     }
   }
-  return { ok: true, migration: { innerSql, units } };
+  return { ok: true, migration: { innerSql, units, unit: grammar.script.unit } };
 }

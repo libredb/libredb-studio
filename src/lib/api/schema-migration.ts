@@ -216,6 +216,11 @@ function statementsFrom(run: StartedRun, start: number): number[] {
   return run.parsed.units.map((_, index) => index).slice(start);
 }
 
+/** Statement `index` as a message names it: "statement 3", or "batch 3" where the engine is sent whole batches. */
+function unitName(run: StartedRun, index: number): string {
+  return `${run.parsed.unit} ${index + 1}`;
+}
+
 /** A failure of the run answered once through the request's record, and its text with the credentials withheld. */
 function failureOf(
   run: StartedRun,
@@ -272,6 +277,7 @@ function resultOf(
     ...fields,
     ...(strategy.reason === undefined ? {} : { strategyReason: strategy.reason }),
     strategy: strategy.strategy,
+    unit: parsed.unit,
     statementCount: parsed.units.length,
     correlationId,
     durationMs: Date.now() - startedAt,
@@ -335,7 +341,7 @@ async function rollBack(run: StartedRun, stop: MigrationStop): Promise<Migration
   const ended = await endTransaction(run.target, "rollback", studioCaller(run));
   const error = ended.kind === "answered" ? undefined : failureOf(run, "transaction", ended.error).message;
   const statement = stop.failed ?? stop.unanswered;
-  const failed = `Migration failed${statement === undefined ? "" : ` at statement ${statement.index + 1}`}`;
+  const failed = `Migration failed${statement === undefined ? "" : ` at ${unitName(run, statement.index)}`}`;
   const stopped = {
     ...(stop.failed === undefined ? {} : { failedStatement: stop.failed }),
     notExecutedStatements: stop.notExecuted,
@@ -493,7 +499,7 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
   try {
     for (; index < units.length; index += 1) {
       if (caller.signal.aborted) {
-        const error = `The migration was cancelled before statement ${index + 1}.`;
+        const error = `The migration was cancelled before ${unitName(run, index)}.`;
         return await rollBack(run, { ran, notExecuted: statementsFrom(run, index), error });
       }
       const started = queryEventStart();
@@ -518,7 +524,7 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
           notExecutedStatements: notExecuted,
           rollback: { attempted: false, outcome: "unknown" },
           schemaRefreshRecommended: true,
-          message: `Studio stopped waiting for statement ${index + 1}. It rolls the migration back as soon as the database finishes that statement.`,
+          message: `Studio stopped waiting for ${unitName(run, index)}. It rolls the migration back as soon as the database finishes that ${run.parsed.unit}.`,
           error: message,
         }),
         left: rollBackOnceSettled(run, outcome.settled),
@@ -557,9 +563,10 @@ async function runInOrder(
   try {
     for (; index < units.length; index += 1) {
       const status = applied.length > 0 ? "partial_failure" : "failed";
-      const kept = applied.length > 0 ? ` Earlier statements (${applied.length}) remain applied.` : "";
+      const earlier = run.parsed.unit === "batch" ? "batches" : "statements";
+      const kept = applied.length > 0 ? ` Earlier ${earlier} (${applied.length}) remain applied.` : "";
       if (run.caller.signal.aborted) {
-        const error = `The migration was cancelled before statement ${index + 1}.`;
+        const error = `The migration was cancelled before ${unitName(run, index)}.`;
         const result = resultOf(run, {
           status,
           appliedStatements: applied,
@@ -582,8 +589,8 @@ async function runInOrder(
       if (!isDefiniteStatementFailure(answered)) {
         const what =
           outcome.settled === undefined
-            ? `The database did not say whether statement ${index + 1} was applied.`
-            : `Studio stopped waiting for statement ${index + 1}, which may still be running in the database.`;
+            ? `The database did not say whether ${unitName(run, index)} was applied.`
+            : `Studio stopped waiting for ${unitName(run, index)}, which may still be running in the database.`;
         return { result: unknownOutcome(index, false, message, `${what}${kept}`), settled: outcome.settled };
       }
       const result = resultOf(run, {
@@ -592,14 +599,14 @@ async function runInOrder(
         failedStatement: statementReport(run, index, message),
         notExecutedStatements: statementsFrom(run, index + 1),
         schemaRefreshRecommended: applied.length > 0,
-        message: `Migration failed at statement ${index + 1}.${kept}`,
+        message: `Migration failed at ${unitName(run, index)}.${kept}`,
         error: message,
       });
       return { result };
     }
   } catch (defect) {
     const { message } = failureOf(run, "execute", defect);
-    const what = `Studio failed at statement ${index + 1}, so what it did is not known. Check the database before retrying.`;
+    const what = `Studio failed at ${unitName(run, index)}, so what it did is not known. Check the database before retrying.`;
     return { result: unknownOutcome(index, applied.includes(index), message, what) };
   }
   return { result: appliedResult(run) };

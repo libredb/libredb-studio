@@ -8,6 +8,9 @@
 export type MigrationExecutionStatus =
   "applied" | "rolled_back" | "rollback_failed" | "partial_failure" | "failed" | "interrupted";
 
+/** What a migration is sent to the database in: a batch dialect takes whole batches, which may hold several statements. */
+export type MigrationUnit = "statement" | "batch";
+
 /** Rollback verification disposition recorded for transactional migrations. */
 export type MigrationRollbackOutcome = "not-needed" | "confirmed" | "failed" | "unknown";
 
@@ -28,6 +31,8 @@ export interface MigrationExecutionResult {
   readonly status: MigrationExecutionStatus;
   readonly strategy: "transactional" | "sequential";
   readonly strategyReason?: string;
+  /** What `statementCount` counts and every index below names. */
+  readonly unit: MigrationUnit;
   readonly statementCount: number;
   readonly appliedStatements: readonly number[];
   readonly rolledBackStatements: readonly number[];

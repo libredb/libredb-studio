@@ -854,6 +854,7 @@ const WRAPPED_FOUR_STEP = `BEGIN;\n${FOUR_STEP_DDL}\nCOMMIT;`;
 interface MigrationResponse {
   status: string;
   strategy: string;
+  unit: string;
   statementCount: number;
   appliedStatements: number[];
   rolledBackStatements: number[];
@@ -988,6 +989,42 @@ describe("POST /api/db/schema-migration: a migration in one transaction", () => 
       schemaRefreshRecommended: false,
     });
     expect(JSON.stringify(body)).not.toContain("super-secret-db-password");
+  });
+
+  test("a batch dialect is sent whole batches, and the result counts and names them as batches", async () => {
+    const mssqlCatalog = await servingCommittedPackageOver("provider-mssql", PG_IMPL as ProviderImpl<unknown>);
+    forgetServerCatalog();
+    installServerCatalog(mssqlCatalog);
+    executes.mockImplementation(async (req) => {
+      callLog.push(`exec:${req.statement}`);
+      if (req.statement.includes("[orders]")) throw providerError("query", { message: "Invalid object name" });
+      return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
+    });
+    try {
+      const mssqlSql = [
+        "BEGIN TRANSACTION;",
+        "CREATE TABLE [dbo].[a] ([id] INT);",
+        "CREATE TABLE [dbo].[b] ([id] INT);",
+        "GO",
+        "ALTER TABLE [dbo].[orders] ADD [note] NVARCHAR(9);",
+        "COMMIT;",
+      ].join("\n");
+      const { applyRes } = await confirmAndApply({ connection: inlineConnection({ type: "mssql" }), sql: mssqlSql });
+      expect(applyRes.status).toBe(200);
+      expect(await parseResponseJSON<MigrationResponse>(applyRes)).toMatchObject({
+        status: "rolled_back",
+        unit: "batch",
+        statementCount: 2,
+        rolledBackStatements: [0],
+        failedStatement: { index: 1 },
+        message: "Migration failed at batch 2. All changes were rolled back.",
+      });
+      expect(callLog.filter((call) => call.startsWith("exec:"))).toHaveLength(2);
+    } finally {
+      await clearProviderCache();
+      forgetServerCatalog();
+      installServerCatalog(baseCatalog);
+    }
   });
 
   test("reports rollback_failed honestly and recommends refresh when rollback fails or leaves tx active", async () => {
@@ -1300,6 +1337,8 @@ describe("POST /api/db/schema-migration: a migration statement by statement", ()
         notExecutedStatements: [3],
         rollback: { attempted: false, outcome: "not-needed" },
         schemaRefreshRecommended: true,
+        unit: "statement",
+        message: "Migration failed at statement 3. Earlier statements (2) remain applied.",
       });
       expect(callLog.some((c) => c === "tx:begin")).toBe(false);
     } finally {
@@ -2532,16 +2571,20 @@ describe("POST /api/db/schema-migration: one migration at a time, and what an ab
     }
   });
 
-  test("a request that fails before the migration starts keeps no hold on the connection (admission, open, state read, decision audit)", async () => {
+  test("a request that fails before the migration starts says nothing was sent and keeps no hold on the connection (admission, open, state read, decision audit)", async () => {
     const conn = inlineConnection({ id: "lock-release-conn" });
     const errLog = spyOn(logger, "error").mockImplementation(() => {});
+    const expectNothingSent = async (answer: Response, status: number) => {
+      expect(answer.status).toBe(status);
+      expect(await parseResponseJSON<{ outcome?: string }>(answer)).toMatchObject({ outcome: "not-sent" });
+    };
     try {
       // 1. Admission refusal (503)
       const admitSpy = spyOn(admission, "admitQueryExecution").mockImplementationOnce(() => {
         throw new SeedConnectionError("sink down", 503, ApiErrorCode.AUDIT_UNAVAILABLE);
       });
       const r1 = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
-      expect(r1.applyRes.status).toBe(503);
+      await expectNothingSent(r1.applyRes, 503);
       admitSpy.mockRestore();
 
       // 2. Provider open failure
@@ -2549,21 +2592,21 @@ describe("POST /api/db/schema-migration: one migration at a time, and what an ab
         throw providerError("connection", { message: "open failed" });
       });
       const r2 = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
-      expect(r2.applyRes.status).toBe(503);
+      await expectNothingSent(r2.applyRes, 503);
 
-      // 3. Transaction state probe throws
+      // 3. Transaction state probe throws: the outcome of that read is unknown, the migration's is not
       transactions.mockImplementationOnce(async () => {
-        throw providerError("query", { message: "state query error" });
+        throw providerError("connection", { message: "state read lost its session" });
       });
       const r3 = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
-      expect(r3.applyRes.status).toBe(400);
+      await expectNothingSent(r3.applyRes, 503);
 
       // 4. Decision audit sink failure
       const logSpy = spyOn(console, "log").mockImplementation(() => {
         throw new Error("audit sink full");
       });
       const r4 = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
-      expect(r4.applyRes.status).toBe(500);
+      await expectNothingSent(r4.applyRes, 500);
       logSpy.mockRestore();
 
       // 5. None of them left a record behind, and the next migration runs
@@ -3128,6 +3171,8 @@ describe("POST /api/db/schema-migration: reports of failures", () => {
           const id = `p7-host-gone-${sinkBroken}`;
           const gone = await confirmAndApply({ connection: inlineConnection({ id }), sql: WRAPPED_DDL });
           expect(gone.applyRes.status).toBe(500);
+          // It had started, so the answer does not claim that nothing was sent.
+          expect("outcome" in (await parseResponseJSON<object>(gone.applyRes))).toBe(false);
           expect(written).toBe(2);
           const outcomes = getServerAuditBuffer()
             .getAll()

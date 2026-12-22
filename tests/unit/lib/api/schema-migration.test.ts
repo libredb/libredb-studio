@@ -49,6 +49,7 @@ describe("validateAndUnwrapMigration", () => {
     expect(parsed.innerSql).toBe(
       'CREATE TABLE "public"."users" ("id" INTEGER NOT NULL);\n\nALTER TABLE "public"."orders" ADD COLUMN "note" TEXT',
     );
+    expect(parsed.unit).toBe("statement");
   });
 
   test("unwraps MSSQL BEGIN TRANSACTION; ... COMMIT; batch wrapper without leaking transaction control", () => {
@@ -69,6 +70,7 @@ describe("validateAndUnwrapMigration", () => {
     expect(parsed.units.length).toBeGreaterThanOrEqual(1);
     expect(parsed.units.map((u) => u.sql).join("\n")).toContain("CREATE TABLE [dbo].[users]");
     expect(parsed.units.map((u) => u.sql).join("\n")).toContain("ALTER TABLE [dbo].[orders]");
+    expect(parsed.unit).toBe("batch");
   });
 
   test("accepts clean unwrapped DDL on engines with and without a declared wrapper", () => {

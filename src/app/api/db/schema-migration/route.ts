@@ -137,6 +137,7 @@ export async function POST(req: NextRequest) {
   let requestedId: string | undefined;
   let submitted: string | null = null;
   let admitting = false;
+  let running = false;
 
   try {
     const body = await readObjectRouteBody(req, MIGRATION_BODY_BYTE_LIMIT);
@@ -257,6 +258,7 @@ export async function POST(req: NextRequest) {
         : { principal: events.principal, connection: resolvedConnection(connection), clientIp: events.clientIp },
       subject === undefined ? undefined : connectionScrub,
     );
+    running = true;
     // The timer's read is Studio's own, under no request.
     const watcher: TransactionCaller = { signal: new AbortController().signal, route: ROUTE };
     watchTransactionTimeout(owned, claimed, () => readTransactionStateOrUnknown(target, watcher));
@@ -304,6 +306,9 @@ export async function POST(req: NextRequest) {
         { status: error.status },
       );
     }
-    return createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
+    const answer = createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
+    if (running) return answer;
+    // Whatever became of the call that failed, no statement of the migration was sent: the client can say so.
+    return NextResponse.json({ ...(await answer.json()), outcome: "not-sent" }, answer);
   }
 }
