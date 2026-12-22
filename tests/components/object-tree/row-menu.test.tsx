@@ -470,7 +470,8 @@ describe("the row menu is reachable without a pointer", () => {
     fireEvent.contextMenu(orders);
     await userEvent.tab();
     await waitFor(() => expect(screen.queryByRole("menu") === null).toBe(true));
-    expect(document.activeElement).not.toBe(orders);
+    // Past the tree, not on the row's own button inside it.
+    expect(screen.getByRole("tree").contains(document.activeElement)).toBe(false);
   });
 
   test("a click outside the menu closes it", async () => {

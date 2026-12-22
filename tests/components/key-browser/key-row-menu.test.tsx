@@ -62,8 +62,8 @@ async function open(props: Partial<KeyBrowserProps> = {}) {
   return view;
 }
 
-/** One page of a walk that has more, held back until the test lets it land. */
-function heldPage(first: readonly string[], second: readonly string[]) {
+/** One page of a walk that has more, held back until the test lets it land; `cursor` is where the walk stands after it. */
+function heldPage(first: readonly string[], second: readonly string[], cursor = "0") {
   let land = (): void => {};
   let asked = 0;
   mockGlobalFetch({
@@ -74,7 +74,7 @@ function heldPage(first: readonly string[], second: readonly string[]) {
       await new Promise<void>((resolve) => {
         land = resolve;
       });
-      return { json: { keys: second, cursor: "0", total, types: {} } };
+      return { json: { keys: second, cursor, total, types: {} } };
     },
   });
   return { land: () => act(async () => land()) };
@@ -86,6 +86,18 @@ function scrollTree(height: number, scrollTop: number): void {
   Object.defineProperty(tree, "clientHeight", { configurable: true, value: height });
   tree.scrollTop = scrollTop;
   fireEvent.scroll(tree);
+}
+
+/** The names of the rows a box `height` tall shows, by where each mounted row is drawn. */
+function inView(height: number): string[] {
+  const { scrollTop } = screen.getByRole("tree");
+  return screen
+    .getAllByRole("treeitem")
+    .filter((item) => {
+      const top = Number.parseFloat(item.style.top);
+      return top >= scrollTop && top < scrollTop + height;
+    })
+    .map((item) => item.title);
 }
 
 const row = (title: RegExp): HTMLElement => {
@@ -366,7 +378,8 @@ describe("the menu of a key's row", () => {
     await user.keyboard("{Shift>}{F10}{/Shift}");
     await user.tab();
     expect(screen.queryByRole("menu") === null).toBe(true);
-    expect(document.activeElement).not.toBe(env);
+    // Past the tree, not on the row's own button inside it.
+    expect(screen.getByRole("tree").contains(document.activeElement)).toBe(false);
   });
 
   test("a copy the clipboard refuses, made the older way, leaves the focus on the row", async () => {
@@ -401,17 +414,64 @@ describe("the menu of a key's row", () => {
     scrollTree(240, 0);
     fireEvent.click(screen.getByText("Scan more"));
     const m1 = row(/^m1$/);
-    // A right click focuses nothing by itself, so only the open menu keeps the row in the window.
+    // A right click focuses nothing by itself, so only the open menu keeps the row mounted.
     fireEvent.contextMenu(m1);
     await held.land();
     expect(row(/^m1$/)).toBe(m1);
-    expect(screen.queryByText("a00") === null).toBe(true);
+    // The row is kept beside the rows in view, never instead of them.
+    expect(inView(240)).toEqual(late.slice(0, 10));
     expect(screen.getByRole("menu").getAttribute("aria-label")).toBe("Actions for m1");
     expect(screen.getAllByTestId("tree-row-menu-trigger").filter((button) => button.tabIndex === 0)).toEqual([
       trigger(m1) as HTMLElement,
     ]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(document.activeElement).toBe(m1);
+  });
+
+  test("a press on a row leaves the rows in view drawn when the filter it was found by is cleared", async () => {
+    const keys = Array.from({ length: 300 }, (_, index) => `k${String(index).padStart(3, "0")}`);
+    mockGlobalFetch({ "/api/db/keys/scan": { json: { keys, cursor: "0", total: 300, types: {} } } });
+    render(<KeyBrowser connection={CONNECTION} capability={{ defaultCount: 500, maxCount: 1000 }} />);
+    await screen.findByText("k000");
+    scrollTree(240, 0);
+    const filter = screen.getByLabelText("Filter the keys found");
+    fireEvent.change(filter, { target: { value: "k25" } });
+    const found = row(/^k250$/);
+    act(() => found.focus());
+    fireEvent.change(filter, { target: { value: "" } });
+    expect(inView(240)).toEqual(keys.slice(0, 10));
+    // The row the reader is on is still mounted, and still has the focus.
+    expect(document.activeElement).toBe(found);
+  });
+
+  test("a press on a folder's Load more leaves the rows in view drawn when its page lands", async () => {
+    const held = heldPage(
+      Array.from({ length: 5 }, (_, index) => `p:a${index}`),
+      Array.from({ length: 200 }, (_, index) => `p:b${String(index).padStart(3, "0")}`),
+      "9",
+    );
+    render(<KeyBrowser connection={CONNECTION} capability={{ defaultCount: 500, maxCount: 1000 }} />);
+    fireEvent.click(await screen.findByText("p:*"));
+    scrollTree(240, 0);
+    const more = screen.getByTestId("key-browser-load-more");
+    act(() => more.focus());
+    fireEvent.click(more);
+    await held.land();
+    // The folder's own row, its five keys and the first four that arrived; the pressed row is below them all.
+    expect(inView(240)).toHaveLength(10);
+    expect(document.activeElement).toBe(screen.getByTestId("key-browser-load-more"));
+  });
+
+  test("a menu closed on a row still in the tree leaves the scroll where it was", async () => {
+    const keys = Array.from({ length: 80 }, (_, index) => `k${String(index).padStart(2, "0")}`);
+    mockGlobalFetch({ "/api/db/keys/scan": { json: { keys, cursor: "0", total: 80, types: {} } } });
+    render(<KeyBrowser connection={CONNECTION} capability={{ defaultCount: 500, maxCount: 1000 }} />);
+    await screen.findByText("k00");
+    scrollTree(240, 20 * KEY_ROW_HEIGHT);
+    fireEvent.contextMenu(row(/^k22$/));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(document.activeElement).toBe(row(/^k22$/));
+    expect(screen.getByRole("tree").scrollTop).toBe(20 * KEY_ROW_HEIGHT);
   });
 
   test("a row the wheel unmounted under its menu is brought back with the focus", async () => {

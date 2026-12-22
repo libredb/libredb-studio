@@ -8,6 +8,7 @@ import {
   keyName,
   keyRowNames,
   keyTreeWindow,
+  mountedKeyRows,
   KEY_ROW_HEIGHT,
   levelScope,
   pathPattern,
@@ -439,46 +440,44 @@ describe("keyTreeWindow()", () => {
     expect(keyTreeWindow(5, 0, 240)).toEqual([0, 5]);
   });
 
-  test("shifts to CONTAIN a focused row rather than widening", () => {
-    // Focus cannot move to a node that is not in the DOM, so the window follows it: the first row at
-    // the top of a scrolled list stays mounted...
-    expect(keyTreeWindow(10_000, KEY_ROW_HEIGHT * 50, 240, 0)).toEqual([0, 18]);
-    // ...and so does the last one, which a scroll alone would have left eight hundred rows below.
-    expect(keyTreeWindow(10_000, KEY_ROW_HEIGHT * 50, 240, 9_999)).toEqual([9_982, 10_000]);
+  test("starts at the first row, never before it", () => {
+    // The scroll-derived start subtracts the overscan, so anywhere in the first four rows it was negative. A negative
+    // start is not an early window: `slice(-4, 14)` counts from the END, so a forty-row list came back EMPTY and the
+    // panel drew nothing below the filter box - not even the database row.
+    for (const scrollTop of [0, KEY_ROW_HEIGHT, KEY_ROW_HEIGHT * 3]) {
+      expect(keyTreeWindow(40, scrollTop, 240)).toEqual([0, 18]);
+    }
+  });
+});
+
+describe("mountedKeyRows()", () => {
+  test("is the window alone where no row is kept, or the kept row is in it", () => {
+    const window = Array.from({ length: 18 }, (_, index) => 46 + index);
+    expect(mountedKeyRows(10_000, KEY_ROW_HEIGHT * 50, 240, -1)).toEqual(window);
+    expect(mountedKeyRows(10_000, KEY_ROW_HEIGHT * 50, 240, 46)).toEqual(window);
+    expect(mountedKeyRows(10_000, KEY_ROW_HEIGHT * 50, 240, 63)).toEqual(window);
   });
 
-  test("focusing a row near the top still mounts something", () => {
-    // THE REGRESSION. The scroll-derived start subtracts the overscan, so anywhere in the first four
-    // rows it was negative, and the focus branch passed that negative straight to the caller. A
-    // negative start is not an early window: `slice(-4, 14)` counts from the END, so a forty-row list
-    // came back EMPTY and the panel drew nothing below the filter box - not even the database row.
-    // Clicking a row is what sets a focus first, which is why this only showed up after a click.
-    for (let focus = 0; focus < 4; focus += 1) {
-      expect(keyTreeWindow(40, 0, 240, focus)).toEqual([0, 18]);
-    }
-    // The same blanking, reached a second way: a focused index that outlives its rows (a rescan, or
-    // collapsing the folder above it) points past the end, and the window must still mount the list.
-    expect(keyTreeWindow(10, 0, 240, 40)).toEqual([0, 10]);
-    expect(keyTreeWindow(5, KEY_ROW_HEIGHT * 50, 240, 7)).toEqual([0, 5]);
-    // And the invariants those cases were breaking, over a spread of counts, scrolls and foci: rows
-    // must actually come back, the focused row must be among them, and the rows a reader can see must
-    // be mounted rather than scrolled past.
+  test("holds a kept row outside the window beside it, in the tree's order", () => {
+    // Focus cannot stay on a node that is not in the DOM, so the row is mounted wherever it is...
+    expect(mountedKeyRows(10_000, KEY_ROW_HEIGHT * 50, 240, 45).slice(0, 2)).toEqual([45, 46]);
+    expect(mountedKeyRows(10_000, KEY_ROW_HEIGHT * 50, 240, 64).slice(-2)).toEqual([63, 64]);
+  });
+
+  test("owes the reader every row in view, wherever the kept row is", () => {
+    // ...and beside the window rather than instead of it: a window that moved to hold the row left the box empty at
+    // the place the scrollbar stood, until the reader scrolled.
     for (let count = 0; count <= 60; count += 7) {
       for (const scrollTop of [0, KEY_ROW_HEIGHT, KEY_ROW_HEIGHT * 3, KEY_ROW_HEIGHT * 30]) {
         const firstVisible = Math.floor(scrollTop / KEY_ROW_HEIGHT);
-        for (const focus of [-1, 0, 1, 3, 8, 30, count - 1]) {
-          const [start, end] = keyTreeWindow(count, scrollTop, 240, focus);
-          const mounted = Array.from({ length: count }, (_, index) => index).slice(start, end);
-          expect(start).toBeGreaterThanOrEqual(0);
-          if (count > 0) expect(mounted.length).toBeGreaterThan(0);
-          if (focus >= 0 && focus < count) expect(mounted).toContain(focus);
-          // The scroll-derived window is the one that owes the reader their viewport. A focus window
-          // deliberately trades coverage for containment, so it makes no such promise.
-          if (focus < 0) {
-            for (let row = firstVisible; row < Math.min(firstVisible + 10, count); row += 1) {
-              expect(mounted).toContain(row);
-            }
+        for (const kept of [-1, 0, 1, 3, 8, 30, count - 1].filter((index) => index < count)) {
+          const mounted = mountedKeyRows(count, scrollTop, 240, kept);
+          expect(mounted).toEqual([...new Set(mounted)].sort((a, b) => a - b));
+          if (kept >= 0) expect(mounted).toContain(kept);
+          for (let row = firstVisible; row < Math.min(firstVisible + 10, count); row += 1) {
+            expect(mounted).toContain(row);
           }
+          for (const row of mounted) expect(row >= 0 && row < count).toBe(true);
         }
       }
     }

@@ -53,7 +53,7 @@ import {
   flattenKeyTree,
   keyName,
   keyRowNames,
-  keyTreeWindow,
+  mountedKeyRows,
   KEY_ROW_HEIGHT,
   levelScope,
   pathKey,
@@ -605,10 +605,10 @@ export function KeyBrowser({
    * because writing state synchronously inside an effect is an error in this repository and a ref
    * callback runs after the same layout - which is also what `ObjectTree` does for its own tree.
    *
-   * `pinned` is what keeps a focused row in the window: the reader tabs to a row, focus is on it, and
-   * without the pin a scroll would unmount it from under them, which is the one way a virtualised
-   * tree is worse for a keyboard reader than none. Scrolling unpins, so the window follows the
-   * scrollbar again the moment focus is not what is being kept.
+   * `pinned` is what keeps a focused row mounted beside the window: the reader tabs to a row, focus is on it,
+   * and without the pin a page that lands above it would unmount it from under them, which is the one way a
+   * virtualised tree is worse for a keyboard reader than none. Scrolling unpins. The window itself follows the
+   * scrollbar alone (`mountedKeyRows`).
    */
   const panelId = useId();
   const [scrollTop, setScrollTop] = useState(0);
@@ -647,7 +647,7 @@ export function KeyBrowser({
     if (last !== undefined && panelRowId(last) === focused.id) return focused.index;
     return panelRows.findIndex((row) => panelRowId(row) === focused.id);
   }, [panelRows, focused]);
-  const [windowStart, windowEnd] = keyTreeWindow(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
+  const mountedRows = mountedKeyRows(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
 
   /*
    * THE STRIP ABOVE THE ROWS: the ancestors of the first visible row, so a reader who has scrolled
@@ -704,7 +704,7 @@ export function KeyBrowser({
   }, [flashKey]);
 
   /**
-   * A press on a strip row: reveal it below the strip, mark it, and keep the window pinned to it.
+   * A press on a strip row: reveal it below the strip, mark it, and keep it mounted.
    * The strip is a map back into the list, so the press ends on the row rather than opening a second
    * surface beside it. The offset walks the VISUAL depths the strip itself is built from, which is
    * what guarantees the row lands clear of the slots the press came from.
@@ -1173,8 +1173,8 @@ export function KeyBrowser({
           )}
         />
         <div role="presentation" className="relative" style={{ height: panelRows.length * KEY_ROW_HEIGHT }}>
-          {panelRows.slice(windowStart, windowEnd).map((row, offset) => {
-            const index = windowStart + offset;
+          {mountedRows.map((index) => {
+            const row = panelRows[index];
             const top = index * KEY_ROW_HEIGHT;
             // Focus is what the window stays aware of: a row the reader tabbed to must not be
             // unmounted by the scroll that follows, which would leave focus on a container with

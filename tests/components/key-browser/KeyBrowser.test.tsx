@@ -1511,7 +1511,7 @@ describe("KeyBrowser", () => {
       expect(rows().length).toBeGreaterThan(0);
     });
 
-    // A focused row is in the window whatever the list did, because focus cannot move to a node that
+    // A focused row is mounted whatever the list did, because focus cannot move to a node that
     // is not in the DOM. Without the pin, this assertion is the one that fails.
     expect(rows().map((row) => row.split("@")[0])).toContain("k22");
 
