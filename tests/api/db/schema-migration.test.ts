@@ -565,7 +565,6 @@ describe("POST /api/db/schema-migration: seed:<id>, own:<id>, and governance res
     if (!aliceKey) throw new Error("expected owner key for local user");
     const storeResult = await ownConnectionsStore();
     if (!("store" in storeResult)) throw new Error(`expected store, got unmet=${storeResult.unmet.join(",")}`);
-    await storeResult.store.initialize();
     await storeResult.store.setCollection(aliceKey, "connections", [
       {
         id: "alice-rw",

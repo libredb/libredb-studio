@@ -65,7 +65,9 @@ function getRequest() {
  * writes one collection.
  */
 test("the only storage route that writes an account's collections writes one of them", () => {
-  const routes = [...new Glob("**/route.ts").scanSync(join(import.meta.dir, "../../../src/app/api/storage"))].sort();
+  const routes = [...new Glob("**/route.ts").scanSync(join(import.meta.dir, "../../../src/app/api/storage"))]
+    .map((route) => route.replaceAll("\\", "/"))
+    .sort();
   expect(routes).toEqual(["[collection]/route.ts", "config/route.ts", "owner/route.ts", "route.ts"]);
 });
 

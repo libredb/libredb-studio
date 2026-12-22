@@ -341,8 +341,24 @@ describe("control 0.7: the census reaches the whole API tree, not only src/app/a
     expect(libBuilders(LIB_MODULES)).toEqual(Object.keys(PROVIDER_MODULES_IN_LIB).sort());
   });
 
-  /** What the route census answers a planted route outside src/app/api/db that builds a provider. */
-  const PLANTED_ROUTE_PROBLEM = `"probe-schema" builds a database provider outside src/app/api/db: resolve its connection through resolveServedConnection, add a case above that sends it a caller's connection, and record the reason in PROVIDER_ROUTES_OUTSIDE_DB`;
+  /** What the route census answers the planted route `name` outside src/app/api/db that builds a provider. */
+  const plantedProblem = (name: string): string =>
+    `"${name}" builds a database provider outside src/app/api/db: resolve its connection through resolveServedConnection, add a case above that sends it a caller's connection, and record the reason in PROVIDER_ROUTES_OUTSIDE_DB`;
+
+  /** For each opener the lists name, a source that calls it with its request's connection, under a name of its own. */
+  const plantedCallers = (lists: Readonly<Record<string, readonly string[]>>): (readonly [string, string])[] =>
+    Object.entries(lists).flatMap(([origin, openers], file) =>
+      openers.map((fn) => {
+        const source = [
+          `import { ${fn} } from "@/${origin.slice("src/".length, -".ts".length)}";`,
+          "export async function POST(req: Request) {",
+          "  const { connection } = await req.json();",
+          `  return Response.json(await ${fn}(connection));`,
+          "}",
+        ].join("\n");
+        return [`probe-${file}-${fn}`, source] as const;
+      }),
+    );
 
   test("the src/lib detector reads an opener's own declaration as no call of it", () => {
     expect(LIB_BUILDS.test("export async function openContractSession(impl, ctx) {}")).toBe(false);
@@ -360,51 +376,24 @@ describe("control 0.7: the census reaches the whole API tree, not only src/app/a
       "}",
     ].join("\n");
 
-    expect(routeCensus(new Map([...API_ROUTES, ["probe-schema", route]]))).toEqual([PLANTED_ROUTE_PROBLEM]);
+    expect(routeCensus(new Map([...API_ROUTES, ["probe-schema", route]]))).toEqual([plantedProblem("probe-schema")]);
   });
 
   test("a planted route or src/lib module that calls any provider opener fails the census", () => {
-    const PROBE = "census-probe/caller.ts";
-    for (const [origin, openers] of Object.entries(PROVIDER_OPENERS)) {
-      const specifier = `@/${origin.slice("src/".length, -".ts".length)}`;
-      for (const fn of openers) {
-        const source = [
-          `import { ${fn} } from "${specifier}";`,
-          "export async function POST(req: Request) {",
-          "  const { connection } = await req.json();",
-          `  return Response.json(await ${fn}(connection));`,
-          "}",
-        ].join("\n");
+    // Planted together: a census reads the whole tree, so one census for each opener would read it that many times.
+    const planted = plantedCallers(PROVIDER_OPENERS);
+    const modules = planted.map(([name, source]) => [`census-probe/${name}.ts`, source] as const);
 
-        expect({ fn, problems: routeCensus(new Map([...API_ROUTES, ["probe-schema", source]])) }).toEqual({
-          fn,
-          problems: [PLANTED_ROUTE_PROBLEM],
-        });
-        expect({ fn, builders: libBuilders(new Map([...LIB_MODULES, [PROBE, source]])) }).toEqual({
-          fn,
-          builders: [...Object.keys(PROVIDER_MODULES_IN_LIB), PROBE].sort(),
-        });
-      }
-    }
+    expect(routeCensus(new Map([...API_ROUTES, ...planted]))).toEqual(planted.map(([name]) => plantedProblem(name)));
+    expect(libBuilders(new Map([...LIB_MODULES, ...modules]))).toEqual(
+      [...Object.keys(PROVIDER_MODULES_IN_LIB), ...modules.map(([path]) => path)].sort(),
+    );
   });
 
   test("a planted route outside src/app/api/db that opens through any src/lib/api helper fails the census", () => {
-    for (const [origin, helpers] of Object.entries(ROUTE_HELPER_OPENERS)) {
-      for (const fn of helpers) {
-        const route = [
-          `import { ${fn} } from "@/${origin.slice("src/".length, -".ts".length)}";`,
-          "export async function POST(req: Request) {",
-          "  const { connection } = await req.json();",
-          `  return Response.json(await ${fn}(connection));`,
-          "}",
-        ].join("\n");
+    const planted = plantedCallers(ROUTE_HELPER_OPENERS);
 
-        expect({ fn, problems: routeCensus(new Map([...API_ROUTES, ["probe-schema", route]])) }).toEqual({
-          fn,
-          problems: [PLANTED_ROUTE_PROBLEM],
-        });
-      }
-    }
+    expect(routeCensus(new Map([...API_ROUTES, ...planted]))).toEqual(planted.map(([name]) => plantedProblem(name)));
   });
 
   test("the route detector sees a route that builds only through testConnection", () => {
