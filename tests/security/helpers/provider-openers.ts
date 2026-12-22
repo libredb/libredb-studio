@@ -8,7 +8,8 @@
  * Both caller censuses read this one list: tests/security/kubernetes-access-callers.test.ts (control 3.28) gates
  * each of them, and tests/security/custom-connections.test.ts (control 0.7) counts a call of each as a provider
  * build. A new exported function there that opens for a connection its caller hands it is added here, under its
- * module, so both censuses see its first caller.
+ * module, so both censuses see its first caller. The Kubernetes census holds the list complete: every value a module
+ * that can reach an open exports is here or in NOT_OPENERS below, and each name in either is exported by its module.
  */
 export const PROVIDER_OPENERS: Readonly<Record<string, readonly string[]>> = {
   "src/lib/db/factory.ts": [
@@ -25,7 +26,11 @@ export const PROVIDER_OPENERS: Readonly<Record<string, readonly string[]>> = {
   ],
   "src/lib/provider-host/open-engine.ts": ["openEngine"],
   "src/lib/provider-host/core/contract-session.ts": ["openContractSession"],
-  "src/lib/provider-host/session-backed-provider.ts": ["sessionBackedProvider", "cachedSessionBackedProvider"],
+  "src/lib/provider-host/session-backed-provider.ts": [
+    "sessionBackedProvider",
+    "cachedSessionBackedProvider",
+    "cachedSessionProfile",
+  ],
   "src/lib/provider-host/library-admission.ts": [
     "libraryAdmission",
     "createDatabaseProvider",
@@ -34,4 +39,37 @@ export const PROVIDER_OPENERS: Readonly<Record<string, readonly string[]>> = {
     "readSchemaObjects",
     "withOneShotTunnel",
   ],
+};
+
+/**
+ * Every other value the modules under src/lib/db and src/lib/provider-host that can reach an open export, by module,
+ * each with the reason it opens nothing for a connection its caller hands it.
+ */
+export const NOT_OPENERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "src/lib/db/factory.ts": {
+    enabledProviderTypes: "answers the engine types the operator enabled and reads no connection",
+    logUnclaimedOpen: "logs an open that already failed, by its connection id and the error's kind and code",
+    singleWriterFileHolder: "reads the file posture of a session the editor cache already holds, or answers null",
+    IdleSweepTunnelError: "the error the idle sweep raises for a tunnel that did not close",
+    logIdleSweepFailure: "logs what an idle sweep raised",
+    evictIdleProviders: "closes the cached sessions that stayed idle",
+    editorCacheKey: "frames the editor cache's key of a connection and opens nothing under it",
+    findCachedEditorEntry: "looks up an editor session the cache already holds, or answers null",
+    findCachedCatalogEntries: "looks up the catalog sessions the cache already holds, or answers none",
+    findCachedMetadataEntry: "looks up a metadata session the cache already holds, or answers null",
+    removeProvider: "closes a connection's cached sessions and its tunnel",
+    clearProviderCache: "closes every cached session",
+    getProviderCacheStats: "counts the sessions the editor cache holds and names their connections",
+    getExecutionProfileCacheStats: "counts the sessions the execution profile cache holds and names their connections",
+  },
+  "src/lib/provider-host/core/contract-session.ts": {
+    teardownContractSession: "closes a session that is already open",
+  },
+  "src/lib/provider-host/library-admission.ts": {
+    VERDICT_READ_IN_BROWSER_SENTENCE: "a sentence, the text of a refusal",
+    admitBundledProviders: "admits the bundled provider packages and takes no connection",
+    writeObjectRequest: "calls the package's request writer for the connection's type and opens no session",
+    writeEngineSql: "calls the package's SQL writer for the connection's type and opens no session",
+    readStatementVerdict: "calls the package's confirmation reader for the connection's type and opens no session",
+  },
 };

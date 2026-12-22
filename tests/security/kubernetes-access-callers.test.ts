@@ -18,7 +18,9 @@
  * that opens a provider or a package session for a connection its caller hands it, come from PROVIDER_OPENERS in
  * tests/security/helpers/provider-openers.ts, which tests/security/custom-connections.test.ts reads too. A new opener is
  * added there, under its module, and each file that imports it is listed under its name in REVIEWED_CALLERS here, with
- * its reason; case (m) plants a route that imports and calls each opener and expects this census to fail on it.
+ * its reason; case (m) plants a route that imports and calls each opener and expects this census to fail on it. The
+ * list is held complete by `openerListProblems`: a value a module there exports is an opener or an entry of NOT_OPENERS
+ * with its reason, wherever the module can reach an open through its imports.
  *
  * A form that would hide a caller from the census fails unless HIDDEN_FORMS_ALLOWED lists it, by the gated module it
  * names and the form, under the file that holds it, with its reason; a file is allowed only the forms listed under it:
@@ -39,7 +41,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import * as ts from "typescript/ast";
 import { parseSources } from "../../scripts/typescript-syntax.mjs";
-import { PROVIDER_OPENERS } from "./helpers/provider-openers";
+import { NOT_OPENERS, PROVIDER_OPENERS } from "./helpers/provider-openers";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 const SRC = join(ROOT, "src");
@@ -69,6 +71,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     ...PROVIDER_OPENERS["src/lib/db/factory.ts"],
     "findCachedEditorEntry",
     "findCachedCatalogEntries",
+    "findCachedMetadataEntry",
   ],
   "src/lib/api/editor-provider.ts": [
     "editorTarget",
@@ -264,6 +267,10 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/provider-host/library-admission.ts":
       "the published library's getOrCreateProvider and readSchemaObjects open it for the connection an embedder hands them, after the library's admission, with no Studio session, listing or review; nothing in the app imports it",
   },
+  cachedSessionProfile: {
+    "src/lib/provider-host/library-admission.ts":
+      "the published library's readObjectProfile reads the profile on it for the connection an embedder hands it, after the library's admission, with no Studio session, listing or review; nothing in the app imports it",
+  },
   getOrCreateServerSession: {
     "src/lib/api/editor-provider.ts":
       "serverEntries opens a server-level connection's server session for metadataTreeTarget and editorSourceTarget, which open for the connection their caller hands them, and their one caller, handleObjectRequest, resolved it through resolveServedConnection first",
@@ -316,6 +323,10 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   findCachedCatalogEntries: {
     "src/lib/api/editor-provider.ts":
       "editorCancelTargets' lookup of the catalog sessions cached under the frame of the editor entry it opened for a connection its caller resolved, and cachedEditorConsoleTarget's lookup of the catalog session an earlier request ran in under that request's frame; it opens nothing",
+  },
+  findCachedMetadataEntry: {
+    "src/lib/api/editor-provider.ts":
+      "openMetadataMonitoringTarget's lookup of the metadata session cached for a connection its caller resolved; it opens nothing",
   },
   editorTarget: {
     "src/app/api/db/multi-query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
@@ -559,6 +570,8 @@ interface FileFacts {
   readonly localExports: readonly (Rename & { readonly line: number })[];
   /** Every name the file exports. */
   readonly exported: ReadonlySet<string>;
+  /** Whether the file calls a member named `open`, as a provider package's session is opened. */
+  readonly callsOpen: boolean;
   /** Each use of one of the file's own gated functions as a value: not a call, its declaration or `export { f }`. */
   readonly aliases: readonly { readonly name: string; readonly line: number }[];
   /**
@@ -691,6 +704,7 @@ function fileFacts(file: string, sourceFile: ts.SourceFile): FileFacts {
   /** The identifiers a give-on `localExports` holds already reads, so they are not value uses as well. */
   const givenOn = new Set<ts.Node>();
   const computed: FileFacts["computed"][number][] = [];
+  let callsOpen = false;
   const lineOf = (node: ts.Node): number =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
   const imported = new Set(
@@ -776,6 +790,13 @@ function fileFacts(file: string, sourceFile: ts.SourceFile): FileFacts {
         destructured.add(load);
       }
     }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "open"
+    ) {
+      callsOpen = true;
+    }
     if (isModuleLoad(node) && !destructured.has(node)) {
       const specifier = literal(node.arguments[0]);
       const argument = node.arguments[0];
@@ -834,7 +855,7 @@ function fileFacts(file: string, sourceFile: ts.SourceFile): FileFacts {
   };
 
   sourceFile.forEachChild((child) => visit(child, sourceFile));
-  return { named, whole, computed, reExports, localExports, exported, aliases, uses };
+  return { named, whole, computed, reExports, localExports, exported, callsOpen, aliases, uses };
 }
 
 /** A gated function a file binds: the module it imports it from, the function, and the local name it is bound to. */
@@ -1047,6 +1068,74 @@ async function takeCensus(sources: ReadonlyMap<string, string>): Promise<Census>
 
 const census = await takeCensus(SOURCES);
 const GATED = census.gated;
+
+/** The directories whose exported openers PROVIDER_OPENERS lists. */
+const OPENER_DIRECTORIES = /^src\/lib\/(?:db|provider-host)\//;
+
+/** The module that opens an SSH tunnel. */
+const TUNNEL_MODULE = "src/lib/ssh/tunnel.ts";
+
+/**
+ * The files of `sources` that can reach an open: the tunnel module, a module of OPENER_DIRECTORIES that calls a member
+ * named `open`, which is how a provider package's session is opened, and every file that takes a value, directly or
+ * through other files, from one of those. A function in any other file has nothing to open a session with, unless its
+ * caller hands it the opener, and then that caller is in one of these files.
+ */
+async function reachesAnOpen(sources: ReadonlyMap<string, string>): Promise<ReadonlySet<string>> {
+  await readFacts(sources);
+  const known = new Set(sources.keys());
+  const importers = new Map<string, string[]>();
+  const reached = new Set<string>([TUNNEL_MODULE]);
+  for (const [file, text] of sources) {
+    const { named, whole, reExports, callsOpen } = factsOf(file, text);
+    if (callsOpen && OPENER_DIRECTORIES.test(file)) reached.add(file);
+    for (const { specifier } of [...named.filter(({ names }) => names.length > 0), ...whole, ...reExports]) {
+      const origin = resolveSpecifier(file, specifier, known);
+      if (origin !== null) importers.set(origin, [...(importers.get(origin) ?? []), file]);
+    }
+  }
+  // A Set's iteration visits what is added while it runs, so this walks the importers to their end.
+  for (const file of reached) for (const importer of importers.get(file) ?? []) reached.add(importer);
+  return reached;
+}
+
+/**
+ * What is wrong with `openers` and NOT_OPENERS for `sources`: a value a module of OPENER_DIRECTORIES that can reach an
+ * open exports and neither lists, a name both list, and a name either lists that its module does not export.
+ */
+async function openerListProblems(
+  sources: ReadonlyMap<string, string>,
+  openers: Readonly<Record<string, readonly string[]>> = PROVIDER_OPENERS,
+): Promise<string[]> {
+  const reached = await reachesAnOpen(sources);
+  const exportedBy = (file: string): ReadonlySet<string> => {
+    const text = sources.get(file);
+    return text === undefined ? new Set() : factsOf(file, text).exported;
+  };
+  const listed = (file: string): string[] => [...(openers[file] ?? []), ...Object.keys(NOT_OPENERS[file] ?? {})];
+  const unlisted = [...reached]
+    .filter((file) => OPENER_DIRECTORIES.test(file))
+    .flatMap((file) =>
+      [...exportedBy(file)]
+        .filter((name) => !listed(file).includes(name))
+        .map(
+          (name) =>
+            `${file} exports ${name}, which neither list names: add it to PROVIDER_OPENERS if it opens for a connection its caller hands it, or to NOT_OPENERS with the reason it does not`,
+        ),
+    );
+  const misnamed = [...new Set([...Object.keys(openers), ...Object.keys(NOT_OPENERS)])].flatMap((file) => {
+    const names = listed(file);
+    return [
+      ...names
+        .filter((name) => !exportedBy(file).has(name))
+        .map((name) => `${file} exports no ${name}: remove it from PROVIDER_OPENERS or NOT_OPENERS`),
+      ...names
+        .filter((name, index) => names.indexOf(name) !== index)
+        .map((name) => `${file} lists ${name} twice: keep it in PROVIDER_OPENERS or in NOT_OPENERS`),
+    ];
+  });
+  return [...unlisted, ...misnamed].sort();
+}
 
 /** What a hidden import hides, as a failure says it. */
 function hiddenForm({ origin, form, fn, specifier, use }: HiddenImport): string {
@@ -1526,6 +1615,55 @@ describe("control 3.28: the caller census of the seed lookups, the access review
         expect({ origin, fn, exported: exported.has(fn) }).toEqual({ origin, fn, exported: true });
       }
     }
+  });
+
+  test("every value exported where an open is in reach is a provider opener or has a reason it is not", async () => {
+    expect(await openerListProblems(SOURCES)).toEqual([]);
+    const reasons = Object.values(NOT_OPENERS).flatMap((names) => Object.entries(names));
+    expect(reasons.filter(([, reason]) => reason.trim().length < 20)).toEqual([]);
+  });
+
+  test("a provider opener left out of the list is reported, whichever it is", async () => {
+    for (const [origin, openers] of Object.entries(PROVIDER_OPENERS)) {
+      for (const fn of openers) {
+        const without = { ...PROVIDER_OPENERS, [origin]: openers.filter((name) => name !== fn) };
+        expect(await openerListProblems(SOURCES, without)).toEqual([
+          `${origin} exports ${fn}, which neither list names: add it to PROVIDER_OPENERS if it opens for a connection its caller hands it, or to NOT_OPENERS with the reason it does not`,
+        ]);
+      }
+    }
+  });
+
+  test("a new module that opens is reported, by its own call or through an import, and a renamed export is stale", async () => {
+    const OPENS = "src/lib/provider-host/census-probe.ts";
+    const IMPORTS = "src/lib/db/census-probe.ts";
+    const TUNNELS = "src/lib/db/census-probe-tunnel.ts";
+    const FACTORY = "src/lib/db/factory.ts";
+    const factory = SOURCES.get(FACTORY) ?? "";
+    const problems = await openerListProblems(
+      new Map([
+        ...SOURCES,
+        [OPENS, "export const openIt = async (impl, ctx) => await impl.open(ctx);"],
+        [
+          IMPORTS,
+          'import { openIt } from "../provider-host/census-probe";\nexport async function viaIt(c) { return openIt(c); }',
+        ],
+        [
+          TUNNELS,
+          'import { createSSHTunnel } from "@/lib/ssh/tunnel";\nexport function tunnelFor(c) { return createSSHTunnel(c); }',
+        ],
+        [FACTORY, factory.replace("export function findCachedEditorEntry(", "export function findEditorEntry(")],
+      ]),
+    );
+    const unlisted = (file: string, name: string): string =>
+      `${file} exports ${name}, which neither list names: add it to PROVIDER_OPENERS if it opens for a connection its caller hands it, or to NOT_OPENERS with the reason it does not`;
+    expect(problems).toEqual([
+      unlisted(TUNNELS, "tunnelFor"),
+      unlisted(IMPORTS, "viaIt"),
+      unlisted(FACTORY, "findEditorEntry"),
+      `${FACTORY} exports no findCachedEditorEntry: remove it from PROVIDER_OPENERS or NOT_OPENERS`,
+      unlisted(OPENS, "openIt"),
+    ]);
   });
 
   // A reader that found nothing would make every test below pass vacuously.
