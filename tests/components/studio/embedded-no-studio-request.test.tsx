@@ -158,7 +158,7 @@ const ROWS = [
 const LANDMARKS: Record<string, string> = {
   Results: "Ready to query",
   History: "No history items found",
-  Saved: "No saved queries found",
+  Saved: "This workspace's host saves queries without listing them here, so none are shown.",
   Charts: "No data to visualize",
   Pivot: "Execute a query to create pivot tables",
   Docs: "Database Docs",
