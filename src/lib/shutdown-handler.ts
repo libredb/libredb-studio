@@ -126,8 +126,9 @@ function refuse(problem: string, accepted: readonly string[]): undefined {
 
 /**
  * Who owns the exit, from `NEXT_MANUAL_SIG_HANDLE`: Studio for `true`, Next.js when it is unset or empty. Any other
- * value, and `true` on Bun, whose node:http publishes nothing the request drain reads, prints a banner, exits with
- * status 1 and returns undefined. `versions` is the runtime's `process.versions`, a test seam.
+ * value, and `true` on Bun, where the request drain has not been verified (Bun published nothing on its channel
+ * before 1.5, and 1.5.0 publishes the request start), prints a banner, exits with status 1 and returns undefined.
+ * `versions` is the runtime's `process.versions`, a test seam.
  */
 export function exitOwnerAtBoot(
   versions: { readonly node: string; readonly bun?: string } = process.versions,

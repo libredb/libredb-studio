@@ -529,7 +529,8 @@ The drain does not know a server that has received no request since boot; under 
 The drain learns the servers and requests from node:diagnostics_channel's `http.server.request.start` channel ([`src/lib/shutdown-drain.ts`](../src/lib/shutdown-drain.ts)), which Node.js documents as Stability 1 Experimental.
 [`tests/unit/lib/shutdown-drain-runtimes.test.ts`](../tests/unit/lib/shutdown-drain-runtimes.test.ts) holds it on Node 24 and the images' Node in CI, and a release whose channel delivers another shape ends the process with 70 at its first request, naming the channel.
 npx, `bun start`, Homebrew and the AUR run on the host's Node.js, so a new Node release reaches them first: a start line showing `servers=0` after requests were served means the channel delivers nothing, and `NEXT_MANUAL_SIG_HANDLE=` there leaves the exit to Next.js.
-Bun publishes nothing on the channel; `bun start` and `bunx @libredb/studio` on a host without Node.js, and `bun --bun` anywhere, run the server on Bun, where Next.js's handler ends it.
+Bun published nothing on the channel before 1.5, and Bun 1.5.0 publishes the request start, but the drain has not been verified on Bun.
+`bun start` and `bunx @libredb/studio` on a host without Node.js, and `bun --bun` anywhere, run the server on Bun, where Next.js's handler ends it.
 
 A second SIGTERM or SIGINT during the shutdown changes nothing, and npx delivers every Ctrl+C twice, once from the terminal and once from the launcher; `bun dev` and `bun start` do too.
 `bin/studio.js` and `scripts/next-with-seed-assets.mjs` install that forwarding right before they spawn the server, so a launcher never ends and leaves its server running.

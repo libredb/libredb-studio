@@ -284,7 +284,7 @@ describe("what the runner prints", () => {
     expect(text).not.toContain("305.0s per file");
   });
 
-  test("a failing file that wrote no test report says what that usually means, and that its tests are unaccounted for", () => {
+  test("a failing file that wrote no test report says what that means, and that its tests are unaccounted for", () => {
     const silent = outcome({
       file: "tests/unit/c.test.ts",
       status: "failed",
@@ -295,7 +295,7 @@ describe("what the runner prints", () => {
     const text = formatSummary(summary({ failures: [silent], totals: { ...summary().totals, filesFailed: 1 } }));
 
     expect(text).toContain(
-      "tests/unit/c.test.ts (exit 0, and it wrote no test report, which usually means it registered no test or stopped before bun finished, so its tests are unaccounted for)",
+      "tests/unit/c.test.ts (exit 0, and it wrote no test report, which means it stopped before bun finished, so its tests are unaccounted for)",
     );
     expect(formatFileLine(silent, 1, 1)).toContain("no test report");
   });

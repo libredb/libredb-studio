@@ -54,7 +54,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version-file: package.json
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -214,7 +214,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version-file: package.json
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -293,7 +293,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version-file: package.json
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -448,9 +448,10 @@ jobs:
       # `unzip` - a binary this image does not ship, and installing it would
       # put apt back on the critical path, which is the whole point of moving
       # here. npm resolves bun through platform tarballs instead, so it needs
-      # no unzip. Keep the version in step with the setup-bun pins elsewhere.
+      # no unzip. The version is package.json's `packageManager`, the one every
+      # setup-bun step reads through `bun-version-file`.
       - name: Setup Bun
-        run: npm install -g bun@1.4.5
+        run: npm install -g "bun@$(node -p 'require("./package.json").packageManager.split("bun@")[1]')"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -520,7 +521,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version-file: package.json
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -617,7 +618,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version-file: package.json
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -747,7 +748,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version-file: package.json
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -796,7 +797,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version-file: package.json
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -857,7 +858,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version-file: package.json
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install
@@ -902,9 +903,10 @@ jobs:
       # (24.18.1 at v1.62.1-noble), and setup-node would unpack a Node tarball
       # with `xz`, which this image does not ship either.
 
-      # npm rather than oven-sh/setup-bun - see the e2e job's note on unzip.
+      # npm rather than oven-sh/setup-bun, at package.json's `packageManager` -
+      # see the e2e job's note on unzip.
       - name: Setup Bun
-        run: npm install -g bun@1.4.5
+        run: npm install -g "bun@$(node -p 'require("./package.json").packageManager.split("bun@")[1]')"
 
       - name: Install dependencies
         uses: ./.github/actions/bun-install

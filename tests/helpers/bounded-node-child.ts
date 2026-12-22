@@ -9,12 +9,14 @@
  * `boundedChild` writes a child module that imports what the case needs from Studio's TypeScript source by absolute
  * path, states the case function from its text, runs it with the case name and prints its report as one JSON line.
  * Node loads neither a bun:test file nor TypeScript with `@/` imports, so `build` bundles that module with
- * Bun.build({ target: "node" }). The child holds a referenced interval while the case runs, so a case waiting on a
- * promise nothing settles keeps the child alive until the spawn timeout kills it, instead of letting Node exit early with
- * an unsettled top-level await. `run` spawns the node on PATH under `--max-old-space-size` with a timeout on the spawn,
- * so a child that hangs is killed and one that grows dies at the heap limit; either fails its case with its exit and the
- * first line of its standard error, within seconds. The spawn's timeout is the case's own budget plus one start allowance
- * shared by every case, so a file states only what its case needs and never guesses what node's start costs.
+ * Bun.build({ target: "node" }). Since Bun 1.5 `Bun.build` inlines `process.env.NODE_ENV` as "production" whatever the
+ * test process has, so a child runs the production branch of code that reads it. The child holds a referenced interval
+ * while the case runs, so a case waiting on a promise nothing settles keeps the child alive until the spawn timeout
+ * kills it, instead of letting Node exit early with an unsettled top-level await. `run` spawns the node on PATH under
+ * `--max-old-space-size` with a timeout on the spawn, so a child that hangs is killed and one that grows dies at the
+ * heap limit; either fails its case with its exit and the first line of its standard error, within seconds. The spawn's
+ * timeout is the case's own budget plus one start allowance shared by every case, so a file states only what its case
+ * needs and never guesses what node's start costs.
  * A test that calls `run` passes `test()` a bound above the start allowance plus its case budget, since bun's per-test
  * default is 5 s on Linux: without it a hang fails on bun's timeout with no child exit named.
  *

@@ -71,7 +71,7 @@
 # Channel E2E job now runs it against this image.
 # ==============================================================================
 
-FROM oven/bun:1.4.5-alpine AS deps
+FROM oven/bun:1.5.0-alpine AS deps
 WORKDIR /usr/src/app
 RUN apk add --no-cache python3 make g++
 # The provider loader is a file: dependency, copied whole: without its directory the frozen install fails, and with only

@@ -21,6 +21,33 @@ set -uo pipefail
 attempts=${CI_INSTALL_ATTEMPTS:-3}
 backoff=${CI_INSTALL_BACKOFF_SECONDS:-10}
 
+# The Bun on PATH must be the one package.json's `packageManager` pins.
+# oven-sh/setup-bun reads that pin through `bun-version-file`, but a file it
+# cannot read is only a warning there, after which it installs the latest Bun;
+# this check turns that drift into a failed step, before any install and with
+# no retry, since no retry can change which Bun is on PATH.
+# tests/unit/bun-version-pin.test.ts holds the workflows' side statically.
+manifest="${GITHUB_WORKSPACE:-$PWD}/package.json"
+if [ ! -f "$manifest" ]; then
+  echo "::error::no package.json at ${manifest}"
+  exit 1
+fi
+pinned=$(sed -n 's/^[[:space:]]*"packageManager":[[:space:]]*"bun@\([^"]*\)".*/\1/p' "$manifest")
+if [ -z "$pinned" ]; then
+  echo "::error::${manifest} has no \"packageManager\": \"bun@<version>\" pin"
+  exit 1
+fi
+# tr: on windows-latest bun.exe is a Windows program run from Git Bash, and a
+# carriage return at the end of its line would fail the comparison below.
+if ! found=$(bun --version | tr -d '\r'); then
+  echo "::error::bun --version failed; no runnable bun is on PATH"
+  exit 1
+fi
+if [ "$found" != "$pinned" ]; then
+  echo "::error::bun ${found} is on PATH but package.json pins ${pinned}"
+  exit 1
+fi
+
 # Each message names the install that failed, the root's or the bundled set's.
 attempt=1
 failed=""
