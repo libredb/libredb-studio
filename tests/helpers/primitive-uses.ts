@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { twMerge } from "tailwind-merge";
@@ -125,6 +125,7 @@ const PRIMITIVES: Record<string, Primitive> = {
   },
 };
 
+export const PRIMITIVE_NAMES = Object.keys(PRIMITIVES);
 /** The ui files the table covers, and the ui files that carry a `dark:` utility or pass on a primitive's that does. */
 export const PRIMITIVE_FILES = [...new Set(Object.values(PRIMITIVES).map((primitive) => primitive.file))].sort();
 export function uiFilesWithDarkRules(): string[] {
@@ -133,13 +134,16 @@ export function uiFilesWithDarkRules(): string[] {
     .sort();
 }
 
-/** One use of a primitive: where, which primitive and variants, and every class the call site can give it. */
+/**
+ * One use of a primitive: where, which primitive and variants, and every class list the call site can give it, one per
+ * combination of the arms its expression chooses between.
+ */
 export interface PrimitiveUse {
   file: string;
   line: number;
   primitive: string;
   variants: (string | undefined)[];
-  classes: string[];
+  classLists: string[][];
 }
 
 /** A class a call site gives a primitive that the primitive's `dark:` utility outranks. */
@@ -200,6 +204,8 @@ const name = (node: unknown): string | undefined =>
     ? ((node as Node).name as string)
     : undefined;
 
+const FUNCTIONS = ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"];
+
 /** What one source file declares, as the scan needs it. */
 interface Module {
   file: string;
@@ -211,6 +217,18 @@ interface Module {
   constants: Map<string, Node>;
   /** Every object-literal property value in the file, by property name. */
   properties: Map<string, Node[]>;
+  /** Local name to where it comes from, for each import. */
+  imports: Map<string, Origin>;
+  /** The names of the module-level functions and classes, and of the constants that hold a function. */
+  declarations: Set<string>;
+  /** Exported name to a local name, or to where a re-export comes from. */
+  exports: Map<string, string | Origin>;
+}
+
+/** An export of another module: the specifier it is imported by, and its export name there, `*` for all of them. */
+interface Origin {
+  specifier: string;
+  exported: string;
 }
 
 /** Whether `specifier`, imported from `file`, names a module in src/components/ui/: by the `@/` alias or a relative path. */
@@ -218,6 +236,84 @@ function importsPrimitive(file: string, specifier: string): boolean {
   if (specifier.startsWith("@/components/ui/")) return true;
   return specifier.startsWith(".") && resolve(dirname(file), specifier).startsWith(UI + sep);
 }
+
+/** Fills `unit` with the names a module-level statement imports, declares and exports. */
+function readNames(unit: Module, statement: Node): void {
+  const specifier = (statement.source as Node | null | undefined)?.value as string | undefined;
+  if (statement.type === "ImportDeclaration") {
+    for (const imported of statement.specifiers as Node[]) {
+      const whole = imported.type === "ImportNamespaceSpecifier" ? "*" : "default";
+      const exported = imported.type === "ImportSpecifier" ? (name(imported.imported) as string) : whole;
+      unit.imports.set(name(imported.local) as string, { specifier: specifier as string, exported });
+    }
+    return;
+  }
+  if (statement.type === "ExportNamedDeclaration") {
+    for (const exported of statement.specifiers as Node[]) {
+      const local = name(exported.local) as string;
+      unit.exports.set(
+        name(exported.exported) as string,
+        specifier === undefined ? local : { specifier, exported: local },
+      );
+    }
+  }
+  const exporting = statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration";
+  const declaration = exporting ? (statement.declaration as Node | null) : statement;
+  if (declaration === null) return;
+  const variables = declaration.type === "VariableDeclaration" ? (declaration.declarations as Node[]) : [];
+  const components = ["FunctionDeclaration", "ClassDeclaration"].includes(declaration.type)
+    ? [declaration]
+    : variables.filter(({ init }) => FUNCTIONS.includes((init as Node | null)?.type ?? ""));
+  for (const component of components) {
+    const declared = name(component.id);
+    if (declared === undefined) continue;
+    unit.declarations.add(declared);
+    if (statement.type === "ExportNamedDeclaration") unit.exports.set(declared, declared);
+  }
+  if (statement.type === "ExportDefaultDeclaration") {
+    const local = name(declaration) ?? name(declaration.id);
+    if (local !== undefined) unit.exports.set("default", local);
+  }
+}
+
+/** Whether `specifier`, imported from `file`, names a package or a primitive: no component the scan reads. */
+const importsOther = (file: string, specifier: string) =>
+  !/^(@\/|\.)/.test(specifier) || importsPrimitive(file, specifier);
+
+/** The module `specifier` names when `unit` imports it, or undefined for one outside `modules`. */
+function importedModule(modules: Map<string, Module>, unit: Module, specifier: string): Module | undefined {
+  const base = specifier.startsWith("@/")
+    ? join(ROOT, "src", specifier.slice(2))
+    : resolve(dirname(unit.file), specifier);
+  const file = [base, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")].find((path) => modules.has(path));
+  return file === undefined ? undefined : modules.get(file);
+}
+
+/**
+ * The file and name of the module-level component `local` names in `unit`, through its imports and named re-exports;
+ * the specifier, for a component of a package or of ui/; undefined for one the scan cannot tell.
+ */
+function declarationOf(modules: Map<string, Module>, unit: Module, local: string): string | undefined {
+  if (unit.declarations.has(local)) return componentKey(unit, local);
+  let origin = unit.imports.get(local);
+  let importer = unit;
+  const passed = new Set<Module>();
+  while (origin !== undefined) {
+    if (importsOther(importer.file, origin.specifier)) return origin.specifier;
+    const from = importedModule(modules, importer, origin.specifier);
+    if (from === undefined || passed.has(from)) return undefined;
+    passed.add(from);
+    const exported = from.exports.get(origin.exported);
+    if (exported === undefined) return undefined;
+    if (typeof exported === "string") {
+      if (from.declarations.has(exported)) return componentKey(from, exported);
+      origin = from.imports.get(exported);
+    } else origin = exported;
+    importer = from;
+  }
+  return undefined;
+}
+const componentKey = (unit: Module, component: string) => `${unit.file}#${component}`;
 
 function readModule(file: string, source: string): Module {
   const { program, errors } = parseSync(file, source);
@@ -250,41 +346,158 @@ function readModule(file: string, source: string): Module {
       if (key !== undefined) properties.set(key, [...(properties.get(key) ?? []), node.value as Node]);
     }
   });
-  return { file, source, program, primitives, constants, properties };
+  const unit: Module = {
+    file,
+    source,
+    program,
+    primitives,
+    constants,
+    properties,
+    imports: new Map(),
+    declarations: new Set(),
+    exports: new Map(),
+  };
+  for (const statement of program.body as Node[]) readNames(unit, statement);
+  return unit;
 }
 
-/** The classes an expression in a value position can produce, the parameters it passes on, and what it cannot read. */
-interface Read {
+/** One class list an expression can produce, and the arm of each choice that gives it. */
+interface Alternative {
+  arms: Map<string, string>;
   classes: string[];
+}
+
+/** Every class list an expression in a value position can produce, the parameters it passes on, and what it cannot read. */
+interface Read {
+  alternatives: Alternative[];
   parameters: string[];
   unread: Node[];
 }
 
+const NOTHING: Alternative[] = [{ arms: new Map(), classes: [] }];
+const EMPTY: Read = { alternatives: NOTHING, parameters: [], unread: [] };
 /**
- * Reads a `className` (or `variant`) expression. A string contributes its classes; `cn(...)`, a conditional, `&&`,
- * `||`, `??`, a template, an array and an object literal contribute what their value positions hold, never their
- * conditions. An identifier is a module-level constant of the same file, or, failing that, every property of that
- * name in the file's object literals (a lookup table's rows, or the rows an identifier was destructured from); a
- * member access `row.x` is every property named `x` likewise, and `TABLE[key]` every value of the constant TABLE.
- * An identifier that is none of these and is a parameter of an enclosing function is passed on: the component
- * forwards it. Anything else is unread.
+ * The most joins of two class lists for one expression, which eleven independent conditions exceed: it is then one to
+ * split. Every branch that is read joins a list, so this bounds the work as well as the lists.
  */
-function read(unit: Module, expression: Node | null | undefined, enclosing: Node[], seen = new Set<Node>()): Read {
-  const out: Read = { classes: [], parameters: [], unread: [] };
-  const visit = (node: Node | null | undefined): void => {
-    if (node === null || node === undefined || seen.has(node)) return;
-    seen.add(node);
+const MOST_JOINS = 4096;
+
+/** The two joined, or undefined when they need different arms of one choice. */
+function joined(first: Alternative, second: Alternative): Alternative | undefined {
+  const arms = new Map(first.arms);
+  for (const [choice, arm] of second.arms) {
+    if ((arms.get(choice) ?? arm) !== arm) return undefined;
+    arms.set(choice, arm);
+  }
+  return { arms, classes: [...first.classes, ...second.classes] };
+}
+
+const at = (unit: Module, node: Node) => ({
+  file: relative(ROOT, unit.file).split(sep).join("/"),
+  line: unit.source.slice(0, node.start).split("\n").length,
+});
+
+/** What an expression is read with: its file, the nodes around it, and what a use passes for the component's parameters. */
+interface Scope {
+  unit: Module;
+  enclosing: Node[];
+  /** The class lists passed for each parameter; undefined while the component is read on its own. */
+  passed?: Map<string, Alternative[]>;
+}
+
+/**
+ * Reads a `className` (or `variant`) expression. A string contributes its classes; `cn(...)`, a template and an array
+ * contribute what all their value positions hold; a conditional, `&&`, `||`, `??` and a `cn` object key contribute one
+ * arm at a time, never their conditions. Two choices on the same condition text take the same arm, and choices on
+ * different texts are independent of each other; a lookup's row and a condition on that lookup are two choices. An
+ * identifier is a module-level constant of the same file, or, failing that, any one property of that name in the file's
+ * object literals (a lookup table's rows, or the rows an identifier was destructured from); a member access `row.x` is
+ * any one property named `x` likewise, and `TABLE[key]` any one value of the constant TABLE. An identifier that is none
+ * of these and is a parameter of an enclosing function is passed on: the component forwards it. Anything else is unread.
+ * An expression that takes over MOST_JOINS, or that ends with no class list at all, throws.
+ */
+function read({ unit, enclosing, passed }: Scope, expression: Node | null | undefined): Read {
+  const parameters: string[] = [];
+  const unread: Node[] = [];
+  const open = new Set<Node | Node[]>();
+  const text = (node: Node) => unit.source.slice(node.start, node.end);
+  const refuse = (why: string): never => {
+    const { file, line } = at(unit, expression ?? unit.program);
+    throw new Error(`${file}:${line}: ${why}`);
+  };
+  let joins = 0;
+  /** Every class list of parts that are all given, in order. */
+  const together = (parts: Alternative[][]): Alternative[] =>
+    parts.reduce(
+      (before, part) =>
+        before.flatMap((first) =>
+          part.flatMap((second) => {
+            if (++joins > MOST_JOINS) refuse(`a class expression takes over ${MOST_JOINS} joins to read, so split it`);
+            return joined(first, second) ?? [];
+          }),
+        ),
+      NOTHING,
+    );
+  /** Every class list of parts of which one is given: `label` names what decides, and each part its arm. */
+  const oneOf = (label: string, parts: [arm: string, part: Alternative[]][]): Alternative[] => {
+    // What a use passes is read without `passed`, so its choices never pass for the forwarding component's.
+    const choice = `${passed === undefined ? "own" : "forwarding"} ${label}`;
+    return parts.flatMap(([arm, part]) => together([[{ arms: new Map([[choice, arm]]), classes: [] }], part]));
+  };
+  const words = (value: string): Alternative[] => [{ arms: new Map(), classes: value.split(/\s+/).filter(Boolean) }];
+  const skip = (node: Node): Alternative[] => {
+    unread.push(node);
+    return NOTHING;
+  };
+  /** `whenTrue` where `test` holds and `whenFalse` where it does not; `!test` is the other arm of `test`. */
+  const decided = (test: Node, whenTrue: Alternative[], whenFalse: Alternative[]): Alternative[] =>
+    test.type === "UnaryExpression" && test.operator === "!"
+      ? decided(test.argument as Node, whenFalse, whenTrue)
+      : oneOf(text(test), [
+          ["true", whenTrue],
+          ["false", whenFalse],
+        ]);
+  /** Any one of `rows`, by what looks them up. Rows met again inside one of themselves name themselves. */
+  const row = (lookup: string | number, rows: Node[]): Alternative[] => {
+    if (rows.length === 0 || open.has(rows)) return NOTHING;
+    open.add(rows);
+    const parts = rows.map((node): [string, Alternative[]] => [String(node.start), visit(node)]);
+    open.delete(rows);
+    return oneOf(`${lookup} row`, parts);
+  };
+  const propertyValues = (object: Node): Node[] =>
+    (object.properties as Node[]).flatMap((property) => {
+      if (property.type === "Property") return [property.value as Node];
+      unread.push(property);
+      return [];
+    });
+  /** A lookup table's values: any one of them is read. */
+  const tableRows = (table: Node): Node[] | undefined => {
+    if (table.type === "TSAsExpression" || table.type === "TSSatisfiesExpression")
+      return tableRows(table.expression as Node);
+    if (table.type === "ObjectExpression") return propertyValues(table);
+    return table.type === "ArrayExpression" ? (table.elements as Node[]) : undefined;
+  };
+  const visit = (node: Node | null | undefined): Alternative[] => {
+    // A node met again inside itself is a constant that names itself.
+    if (node === null || node === undefined || open.has(node)) return NOTHING;
+    open.add(node);
+    const alternatives = visitOpen(node);
+    open.delete(node);
+    return alternatives;
+  };
+  const visitOpen = (node: Node): Alternative[] => {
     switch (node.type) {
       case "Literal":
-        if (typeof node.value === "string") out.classes.push(...node.value.split(/\s+/).filter(Boolean));
-        return;
+        return typeof node.value === "string" ? words(node.value) : NOTHING;
       case "TemplateLiteral":
         // In source order: a quasi, then the expression that follows it.
-        for (const [index, quasi] of (node.quasis as Node[]).entries()) {
-          out.classes.push(...((quasi.value as { cooked: string }).cooked ?? "").split(/\s+/).filter(Boolean));
-          visit((node.expressions as Node[])[index]);
-        }
-        return;
+        return together(
+          (node.quasis as Node[]).flatMap((quasi, index) => [
+            words((quasi.value as { cooked: string }).cooked ?? ""),
+            visit((node.expressions as Node[])[index]),
+          ]),
+        );
       case "JSXExpressionContainer":
       case "TSAsExpression":
       case "TSSatisfiesExpression":
@@ -293,83 +506,76 @@ function read(unit: Module, expression: Node | null | undefined, enclosing: Node
       case "ChainExpression":
         return visit(node.expression as Node);
       case "ConditionalExpression":
-        visit(node.consequent as Node);
-        return visit(node.alternate as Node);
-      case "LogicalExpression":
-        if (node.operator !== "&&") visit(node.left as Node);
-        return visit(node.right as Node);
+        return decided(node.test as Node, visit(node.consequent as Node), visit(node.alternate as Node));
+      case "LogicalExpression": {
+        const left = node.left as Node;
+        const right = visit(node.right as Node);
+        if (node.operator === "&&") return decided(left, right, NOTHING);
+        if (node.operator === "||") return decided(left, visit(left), right);
+        return oneOf(`${text(left)} ??`, [
+          ["left", visit(left)],
+          ["right", right],
+        ]);
+      }
       case "ArrayExpression":
-        for (const element of node.elements as Node[]) visit(element);
-        return;
+        return together((node.elements as Node[]).map(visit));
       case "ObjectExpression":
-        for (const property of node.properties as Node[]) {
-          if (property.type !== "Property") out.unread.push(property);
-          else visit(property.value as Node);
-        }
-        return;
+        return row(node.start, propertyValues(node));
       case "CallExpression": {
         const callee = name(node.callee);
-        if (callee === "cn" || callee === "clsx" || callee === "twMerge") {
-          for (const argument of node.arguments as Node[]) {
+        if (callee !== "cn" && callee !== "clsx" && callee !== "twMerge") return skip(node);
+        return together(
+          (node.arguments as Node[]).flatMap((argument) => {
+            if (argument.type !== "ObjectExpression") return [visit(argument)];
             // cn({ "class names": condition }): the keys are the classes.
-            if (argument.type === "ObjectExpression") {
-              for (const property of argument.properties as Node[]) {
-                const key = property.type === "Property" ? (property.key as Node) : undefined;
-                if (key?.type === "Literal" && typeof key.value === "string")
-                  out.classes.push(...key.value.split(/\s+/).filter(Boolean));
-                else out.unread.push(property);
-              }
-            } else visit(argument);
-          }
-          return;
-        }
-        out.unread.push(node);
-        return;
+            return (argument.properties as Node[]).map((property) => {
+              const key = property.type === "Property" ? (property.key as Node) : undefined;
+              if (key?.type !== "Literal" || typeof key.value !== "string") return skip(property);
+              return decided(property.value as Node, words(key.value), NOTHING);
+            });
+          }),
+        );
       }
       case "Identifier": {
         const id = node.name as string;
-        if (id === "undefined") return;
+        if (id === "undefined") return NOTHING;
         const constant = unit.constants.get(id);
         if (constant !== undefined) return visit(constant);
         const rows = unit.properties.get(id);
-        if (rows !== undefined) {
-          for (const row of rows) visit(row);
-          return;
-        }
-        if (enclosing.some((scope) => parameterNames(scope).includes(id))) {
-          out.parameters.push(id);
-          return;
-        }
-        out.unread.push(node);
-        return;
+        if (rows !== undefined) return row(text(node), rows);
+        if (!enclosing.some((scope) => parameterNames(scope).includes(id))) return skip(node);
+        parameters.push(id);
+        return passed?.get(id) ?? NOTHING;
       }
       case "MemberExpression": {
         if (node.computed === true) {
           const table = name(node.object);
           const constant = table === undefined ? undefined : unit.constants.get(table);
-          if (constant !== undefined) return visit(constant);
-          out.unread.push(node);
-          return;
+          if (constant === undefined) return skip(node);
+          const rows = tableRows(constant);
+          return rows === undefined ? visit(constant) : row(text(node), rows);
         }
         const rows = unit.properties.get(name(node.property) as string);
-        if (rows === undefined) {
-          out.unread.push(node);
-          return;
-        }
-        for (const row of rows) visit(row);
-        return;
+        return rows === undefined ? skip(node) : row(text(node), rows);
       }
       default:
-        out.unread.push(node);
+        return skip(node);
     }
   };
-  visit(expression);
-  return out;
+  const alternatives = visit(expression);
+  if (alternatives.length === 0) refuse("a class expression reads as no class list");
+  // An expression read in both arms of a choice is one source.
+  return { alternatives, parameters: [...new Set(parameters)], unread: [...new Set(unread)] };
+}
+
+/** The class lists of `alternatives`, each once. */
+function classLists(alternatives: Alternative[]): string[][] {
+  return [...new Map(alternatives.map(({ classes }) => [classes.join(" "), classes])).values()];
 }
 
 /** The names a function's parameters bind, destructured ones included. */
 function parameterNames(scope: Node): string[] {
-  if (!["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(scope.type)) return [];
+  if (!FUNCTIONS.includes(scope.type)) return [];
   const names: string[] = [];
   walk(scope.params, (node, ancestors) => {
     // A default value or a type annotation is not a binding.
@@ -392,104 +598,129 @@ function componentName(ancestors: Node[]): string | undefined {
   return undefined;
 }
 
-/** The text of each .tsx file under src/ outside the primitives, by absolute path. */
+/** The text of each .tsx file under src/ outside the primitives and of each index.ts, by absolute path. */
 function sourceTexts(): Map<string, string> {
   const paths = readdirSync(join(ROOT, "src"), { recursive: true, encoding: "utf8" })
-    .filter((path) => path.endsWith(".tsx") && !path.startsWith(join("components", "ui") + sep))
+    .filter(
+      (path) =>
+        (path.endsWith(".tsx") || basename(path) === "index.ts") && !path.startsWith(join("components", "ui") + sep),
+    )
     .sort();
   return new Map(paths.map((path) => [join(ROOT, "src", path), readFileSync(join(ROOT, "src", path), "utf8")]));
 }
 
-/** A component outside ui/ that hands one of its own parameters to a primitive's `className`. */
+/** One place where a component outside ui/ hands parameters of its own to a primitive's `className`. */
 interface Forwarder {
+  component: string;
   primitive: string;
   variants: (string | undefined)[];
-  classes: string[];
+  className: Node;
+  scope: Scope;
   parameters: string[];
 }
 
 /**
- * Every use of a table primitive in `sources` (by default src/ outside ui/), with the classes its call site can give
- * it, and each class source the scan could not read. A component that forwards a parameter to a primitive's
- * `className` counts at each of its own uses, with what that use passes.
+ * Every use of a table primitive in `sources` (by default src/ outside ui/), with the class lists its call site can
+ * give it, and each class source the scan could not read. A component that forwards a parameter to a primitive's
+ * `className` counts at each of its own uses, with what that use passes. A use is matched to the component its own file
+ * declares or imports by that name, never to one of the same name in another file. What cannot be followed is reported
+ * as unread: a tag imported from src/ or held by a module-level constant whose component the scan cannot tell, when it is
+ * given a parameter that some component forwards, and a forwarding component that no use resolves to. A tag held by a
+ * local variable or a parameter, as an icon is, names no component and is not reported.
  */
 export function primitiveUses(sources: Map<string, string> = sourceTexts()): {
   uses: PrimitiveUse[];
   unread: Unread[];
 } {
-  const modules = [...sources].map(([file, source]) => readModule(file, source));
+  const modules = new Map([...sources].map(([file, source]) => [file, readModule(file, source)]));
   const uses: PrimitiveUse[] = [];
   const unread: Unread[] = [];
-  const forwarders = new Map<string, Forwarder>();
-  const at = (unit: Module, node: Node) => ({
-    file: relative(ROOT, unit.file).split(sep).join("/"),
-    line: unit.source.slice(0, node.start).split("\n").length,
-  });
-  const attributes = (unit: Module, element: Node, ancestors: Node[], names: string[]) => {
-    const found = new Map<string, Read>();
-    for (const attribute of element.attributes as Node[]) {
-      if (attribute.type !== "JSXAttribute") continue;
-      const attributeName = name(attribute.name) as string;
-      if (names.includes(attributeName)) found.set(attributeName, read(unit, attribute.value as Node, ancestors));
-    }
-    return found;
-  };
+  /** By the component's file and name: see {@link componentKey}. */
+  const forwarders = new Map<string, Forwarder[]>();
+  const attribute = (element: Node, wanted: string): Node | undefined =>
+    (element.attributes as Node[]).find((node) => node.type === "JSXAttribute" && name(node.name) === wanted)?.value as
+      Node | undefined;
   const variantsOf = (primitive: Primitive, variant: Read | undefined): (string | undefined)[] => {
     if (primitive.variants === undefined) return [undefined];
     if (variant === undefined) return [primitive.variants[0]];
-    const named = variant.classes.filter((value) => primitive.variants?.includes(value));
+    const given = new Set(variant.alternatives.flatMap(({ classes }) => classes));
+    const named = [...given].filter((value) => primitive.variants?.includes(value));
     // A variant the scan cannot read is every variant.
     return variant.unread.length > 0 || variant.parameters.length > 0 || named.length === 0
       ? [...primitive.variants]
       : named;
   };
 
-  for (const unit of modules) {
+  for (const unit of modules.values()) {
     walk(unit.program, (node, ancestors) => {
       if (node.type !== "JSXOpeningElement") return;
       const exported = unit.primitives.get(name(node.name) ?? "");
       const primitive = exported === undefined ? undefined : PRIMITIVES[exported];
       if (exported === undefined || primitive === undefined) return;
-      const found = attributes(unit, node, ancestors, ["className", "variant"]);
-      const className = found.get("className") ?? { classes: [], parameters: [], unread: [] };
-      const variants = variantsOf(primitive, found.get("variant"));
+      const scope: Scope = { unit, enclosing: ancestors };
+      const classNode = attribute(node, "className");
+      const className = classNode === undefined ? EMPTY : read(scope, classNode);
+      const variantNode = attribute(node, "variant");
+      const variants = variantsOf(primitive, variantNode === undefined ? undefined : read(scope, variantNode));
       for (const expression of className.unread) {
         unread.push({ ...at(unit, node), expression: unit.source.slice(expression.start, expression.end) });
       }
-      uses.push({ ...at(unit, node), primitive: exported, variants, classes: className.classes });
-      const component = componentName(ancestors);
-      if (className.parameters.length > 0) {
+      uses.push({ ...at(unit, node), primitive: exported, variants, classLists: classLists(className.alternatives) });
+      if (classNode !== undefined && className.parameters.length > 0) {
+        const component = componentName(ancestors);
         if (component === undefined)
           throw new Error(
             `${at(unit, node).file}:${at(unit, node).line} forwards a parameter outside a named component`,
           );
-        forwarders.set(component, {
-          primitive: exported,
-          variants,
-          classes: className.classes,
-          parameters: className.parameters,
-        });
+        const key = componentKey(unit, component);
+        const { parameters } = className;
+        forwarders.set(key, [
+          ...(forwarders.get(key) ?? []),
+          { component, primitive: exported, variants, className: classNode, scope, parameters },
+        ]);
       }
     });
   }
-  for (const unit of modules) {
+  const forwarded = new Set([...forwarders.values()].flat().flatMap(({ parameters }) => parameters));
+  const resolved = new Set<string>();
+  for (const unit of modules.values()) {
     walk(unit.program, (node, ancestors) => {
       if (node.type !== "JSXOpeningElement") return;
-      const forwarder = forwarders.get(name(node.name) ?? "");
-      if (forwarder === undefined) return;
-      const found = attributes(unit, node, ancestors, forwarder.parameters);
-      const classes = [...forwarder.classes];
-      for (const passed of found.values()) {
-        classes.push(...passed.classes);
-        for (const expression of [...passed.unread]) {
-          unread.push({ ...at(unit, node), expression: unit.source.slice(expression.start, expression.end) });
+      const tag = node.name as Node;
+      const written = unit.source.slice(tag.start, tag.end);
+      if (/^[a-z][^.]*$/.test(written)) return;
+      const [local, member] = written.split(".");
+      const found = declarationOf(modules, unit, local);
+      // A member of a component the scan reads is another component.
+      const key = member !== undefined && found?.includes("#") ? undefined : found;
+      if (key !== undefined) resolved.add(key);
+      else if (
+        [unit.imports, unit.constants, unit.declarations].some((names) => names.has(local)) &&
+        [...forwarded].some((parameter) => attribute(node, parameter) !== undefined)
+      )
+        unread.push({ ...at(unit, node), expression: `${written} (component not resolved)` });
+      for (const forwarder of (key === undefined ? undefined : forwarders.get(key)) ?? []) {
+        const passed = new Map<string, Alternative[]>();
+        for (const parameter of forwarder.parameters) {
+          const value = attribute(node, parameter);
+          if (value === undefined) continue;
+          const given = read({ unit, enclosing: ancestors }, value);
+          passed.set(parameter, given.alternatives);
+          for (const expression of given.unread) {
+            unread.push({ ...at(unit, node), expression: unit.source.slice(expression.start, expression.end) });
+          }
+          if (given.parameters.length > 0) {
+            unread.push({ ...at(unit, node), expression: `${given.parameters.join(", ")} (forwarded twice)` });
+          }
         }
-        if (passed.parameters.length > 0) {
-          unread.push({ ...at(unit, node), expression: `${passed.parameters.join(", ")} (forwarded twice)` });
-        }
+        const { alternatives } = read({ ...forwarder.scope, passed }, forwarder.className);
+        const { primitive, variants } = forwarder;
+        uses.push({ ...at(unit, node), primitive, variants, classLists: classLists(alternatives) });
       }
-      uses.push({ ...at(unit, node), primitive: forwarder.primitive, variants: forwarder.variants, classes });
     });
+  }
+  for (const [key, [{ component, scope, className }]] of forwarders) {
+    if (!resolved.has(key)) unread.push({ ...at(scope.unit, className), expression: `${component} (no use resolved)` });
   }
   return { uses, unread };
 }
@@ -507,23 +738,18 @@ function baseClasses(primitive: string, variant: string | undefined): string[] {
 
 /**
  * The call-site classes of `use` that one of the primitive's `dark:` utilities outranks: a class with the same
- * variants as the rule has besides `dark`, in the rule's conflict group, whose `dark:` twin the call site does not
- * also give. A rule of another state is the primitive's own answer for that state and is not a finding: a call site
- * that names only a resting ground leaves the hover to the primitive, in both themes.
+ * variants as the rule has besides `dark`, in the rule's conflict group, whose `dark:` twin is missing from a class
+ * list that holds it. A rule of another state is the primitive's own answer for that state and is not a finding: a
+ * call site that names only a resting ground leaves the hover to the primitive, in both themes.
  */
 export function outranked(use: PrimitiveUse): Outranked[] {
   const found: Outranked[] = [];
   for (const variant of use.variants) {
     for (const rule of baseClasses(use.primitive, variant)) {
-      const { variants, utility } = classParts(rule);
-      if (!variants.includes("dark")) continue;
-      const state = variants.filter((part) => part !== "dark");
-      const light = [...state, utility].join(":");
-      for (const callSite of new Set(use.classes)) {
-        const parts = classParts(callSite);
-        if (parts.variants.includes("dark") || !sameVariants(parts.variants, state) || !evicts(light, callSite))
-          continue;
-        if (use.classes.includes(`dark:${callSite}`)) continue;
+      const losing = use.classLists.flatMap((classes) =>
+        contested(use, variant, rule, classes).filter((callSite) => !classes.includes(`dark:${callSite}`)),
+      );
+      for (const callSite of new Set(losing)) {
         found.push({ file: use.file, line: use.line, primitive: use.primitive, variant, callSite, rule });
       }
     }
@@ -531,21 +757,23 @@ export function outranked(use: PrimitiveUse): Outranked[] {
   return found;
 }
 
-/** The class list the primitive renders for `use` in `variant`, as `cn` merges it. */
-export function mergedClasses(use: PrimitiveUse, variant: string | undefined, classes = use.classes): string[] {
+/** The class list the primitive renders for `use` in `variant` when it is given `classes`, as `cn` merges it. */
+export function mergedClasses(use: PrimitiveUse, variant: string | undefined, classes: string[]): string[] {
   return twMerge([...baseClasses(use.primitive, variant), ...classes].join(" ")).split(" ");
 }
 
 /**
- * The call-site classes of `use` that contest `rule`, one of the primitive's `dark:` utilities: those with the
- * rule's variants besides `dark`, in its conflict group, whether or not the call site also gives their `dark:` twin.
+ * The classes of `classes`, one of the class lists of `use`, that contest `rule`, one of the primitive's `dark:`
+ * utilities: those with the rule's variants besides `dark`, in its conflict group, whether or not their `dark:` twin is
+ * also given. A rule without `dark:` is contested by none.
  */
-export function contested(use: PrimitiveUse, variant: string | undefined, rule: string): string[] {
+export function contested(use: PrimitiveUse, variant: string | undefined, rule: string, classes: string[]): string[] {
   if (!baseClasses(use.primitive, variant).includes(rule)) return [];
   const { variants, utility } = classParts(rule);
+  if (!variants.includes("dark")) return [];
   const state = variants.filter((part) => part !== "dark");
   const light = [...state, utility].join(":");
-  return [...new Set(use.classes)].filter((callSite) => {
+  return [...new Set(classes)].filter((callSite) => {
     const parts = classParts(callSite);
     return !parts.variants.includes("dark") && sameVariants(parts.variants, state) && evicts(light, callSite);
   });

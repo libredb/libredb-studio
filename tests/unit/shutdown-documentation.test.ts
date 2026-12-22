@@ -105,7 +105,10 @@ describe("docs/DISTRIBUTION.md, Stopping the server", () => {
     expect(text).toContain(
       `\`${MANUAL_SIGNAL_HANDLING_VARIABLE}=true\` with the server on a Bun before ${DRAIN_MINIMUM_BUN_VERSION}: the server refuses to start`,
     );
-    expect(text).toContain("A Bun version that is not exactly `x.y.z`, a canary included, is refused too.");
+    expect(text).toContain("A Bun version that is not exactly `x.y.z` is refused too.");
+    expect(text).toContain(
+      "A canary is accepted or refused by its core version, `1.5.1` for `1.5.1-canary.1`, the only version it reports in `process.versions.bun`.",
+    );
     expect(text).toContain(`the server accepts \`true\` on Bun ${DRAIN_MINIMUM_BUN_VERSION} or later`);
     expect(text).toContain(
       `unless the operator sets \`${MANUAL_SIGNAL_HANDLING_VARIABLE}=true\` on Bun ${DRAIN_MINIMUM_BUN_VERSION} or later.`,

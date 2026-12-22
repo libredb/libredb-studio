@@ -70,7 +70,11 @@ export const DRAIN_DEADLINE_MS = 5000;
 const MINIMUM_BUN = [1, 5, 0] as const;
 export const DRAIN_MINIMUM_BUN_VERSION = MINIMUM_BUN.join(".");
 
-/** Whether the drain's cases hold on Bun `version`: an `x.y.z` at or above DRAIN_MINIMUM_BUN_VERSION, and nothing else. */
+/**
+ * Whether the drain is taken to hold on Bun `version`, its `process.versions.bun`: an `x.y.z` at or above
+ * DRAIN_MINIMUM_BUN_VERSION, and nothing else. A canary reports its core version there, `1.5.1` for `1.5.1-canary.1`
+ * (#3834), so it is accepted or refused as that release; the drain's cases were not measured on a canary.
+ */
 export function drainHoldsOnBun(version: string): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
   if (match === null) return false;

@@ -489,7 +489,8 @@ On SIGTERM or SIGINT exactly one handler ends the server, and `NEXT_MANUAL_SIG_H
 - `NEXT_MANUAL_SIG_HANDLE` unset or empty: Next.js's own handler ends the process, and Studio's handler only runs the shutdown hooks beside it.
 - Any other value: the server refuses to start with exit code 1 and a banner naming the variable.
 - `NEXT_MANUAL_SIG_HANDLE=true` with the server on a Bun before 1.5.0: the server refuses to start with exit code 1 and a banner naming the variable and the runtime, since that Bun publishes no request start for the drain.
-  A Bun version that is not exactly `x.y.z`, a canary included, is refused too.
+  A Bun version that is not exactly `x.y.z` is refused too.
+  A canary is accepted or refused by its core version, `1.5.1` for `1.5.1-canary.1`, the only version it reports in `process.versions.bun`.
 
 Set the variable in the environment that starts the server, never in a `.env` file: Next.js reads it before it loads `.env` files and Studio after, so a value there would leave both handlers ending the process.
 The three images set `NEXT_MANUAL_SIG_HANDLE=true`, so Studio's handler ends a container started from one, which the Helm chart and the operator inherit; `docker run -e NEXT_MANUAL_SIG_HANDLE= ...` leaves the exit to Next.js's handler.
