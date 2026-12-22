@@ -26,6 +26,10 @@ import {
   UNSAVED_COLLECTIONS_KEY,
   keepUnsavedCollections,
   takeUnsavedCollections,
+  unsentCollections,
+  recordServerRowsHeld,
+  holdsServerRows,
+  writeCollection,
 } from "@/lib/storage/local-storage";
 import { STORAGE_COLLECTIONS } from "@/lib/storage/types";
 import { heldWorkspaceOwner, holdWorkspaceOwner } from "@/lib/config/base-path";
@@ -239,6 +243,107 @@ describe("local-storage: the collections a sign-out could not push", () => {
     localStorage.setItem(UNSAVED_COLLECTIONS_KEY, '["connections"]');
     expect(takeUnsavedCollections()).toEqual([]);
     expect(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).toBe('["connections"]');
+  });
+});
+
+describe("local-storage: whether the copy has held its account's server rows", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => holdWorkspaceOwner(null));
+
+  test("it holds them once they were recorded for its owner", () => {
+    localStorage.setItem(getKey("connections"), "[]");
+    claimAccountWorkspace("ada@example.com");
+    expect(holdsServerRows()).toBe(false);
+
+    recordServerRowsHeld();
+
+    expect(holdsServerRows()).toBe(true);
+    expect(localStorage.getItem(SERVER_MIGRATED_KEY)).not.toBeNull();
+  });
+
+  test("the record of one account does not count for another", () => {
+    claimAccountWorkspace("ada@example.com");
+    recordServerRowsHeld();
+
+    claimAccountWorkspace("grace@example.com");
+
+    expect(holdsServerRows()).toBe(false);
+    expect(Object.values({ ...localStorage })).not.toContain("ada@example.com");
+  });
+
+  test("a copy with no owner, or that another account took since, records nothing", () => {
+    recordServerRowsHeld();
+    expect(localStorage).toHaveLength(0);
+
+    claimAccountWorkspace("ada@example.com");
+    localStorage.setItem(WORKSPACE_OWNER_KEY, "grace@example.com");
+    recordServerRowsHeld();
+
+    expect(holdsServerRows()).toBe(false);
+  });
+
+  test("a browser that cannot write the record leaves the copy one that never held them", () => {
+    claimAccountWorkspace("ada@example.com");
+    const originalSetItem = localStorage.setItem;
+    let writes = 0;
+    localStorage.setItem = (key: string, value: string) => {
+      if (writes++ > 0) throw new DOMException("quota exceeded", "QuotaExceededError");
+      originalSetItem.call(localStorage, key, value);
+    };
+    try {
+      expect(() => recordServerRowsHeld()).toThrow("quota exceeded");
+    } finally {
+      localStorage.setItem = originalSetItem;
+    }
+
+    expect(holdsServerRows()).toBe(false);
+  });
+});
+
+describe("local-storage: unsentCollections", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => holdWorkspaceOwner(null));
+
+  test("every collection of local-mode data is unsent, and of any other copy the recorded ones", () => {
+    localStorage.setItem(getKey("connections"), "[]");
+    localStorage.setItem(getKey("active_connection_id"), "c1");
+    expect(unsentCollections()).toEqual(["connections", "active_connection_id"]);
+
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-10-07");
+    expect(unsentCollections()).toEqual([]);
+
+    keepUnsavedCollections(["connections"]);
+    expect(unsentCollections()).toEqual(["connections"]);
+    // Reading the record does not take it.
+    expect(unsentCollections()).toEqual(["connections"]);
+  });
+
+  test("a copy another account took since has nothing of this tab's to send", () => {
+    localStorage.setItem(getKey("connections"), "[]");
+    claimAccountWorkspace("ada@example.com");
+    localStorage.setItem(WORKSPACE_OWNER_KEY, "grace@example.com");
+    expect(unsentCollections()).toEqual([]);
+  });
+
+  test("keeping no collection removes the record", () => {
+    keepUnsavedCollections(["connections"]);
+    keepUnsavedCollections([]);
+    expect(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).toBeNull();
+  });
+});
+
+describe("local-storage: writeCollection", () => {
+  beforeEach(() => localStorage.clear());
+
+  test("writes a string as it is, any other value as JSON, and no value as no key", () => {
+    writeCollection("active_connection_id", "c1");
+    writeCollection("connections", [{ id: "c1" }]);
+    expect(localStorage.getItem(getKey("active_connection_id"))).toBe("c1");
+    expect(localStorage.getItem(getKey("connections"))).toBe('[{"id":"c1"}]');
+
+    writeCollection("active_connection_id", null);
+    writeCollection("connections", undefined);
+    expect(localStorage).toHaveLength(0);
   });
 });
 
