@@ -71,7 +71,7 @@ Import the package's stylesheet once, after Tailwind CSS, with the cascade layer
 
 The editor loads Monaco from `/monaco/vs` on your app's origin ([`monaco-loader.ts`](../src/lib/editor/monaco-loader.ts)), and the package serves nothing there.
 Serve the `min/vs` directory of the `monaco-editor` package `@libredb/studio` depends on at that path, or the editor stays on its loading spinner.
-A Next.js app can copy it into `public/` before `next dev` and before each build with a script that resolves `monaco-editor` from `@libredb/studio`'s own location, so it also finds it where the package manager does not hoist it into the app's `node_modules`:
+A Next.js app can copy it into `public/` with a script that resolves `monaco-editor` from `@libredb/studio`'s own location, so it also finds it where the package manager does not hoist it into the app's `node_modules`:
 
 ```js
 // scripts/copy-monaco.mjs
@@ -86,9 +86,11 @@ rmSync("public/monaco/vs", { recursive: true, force: true });
 cpSync(vs, "public/monaco/vs", { recursive: true });
 ```
 
+Run it at the start of the `dev` and `build` scripts themselves, not as `predev` and `prebuild`, which Yarn 2 and later do not run:
+
 ```json
-"predev": "node scripts/copy-monaco.mjs",
-"prebuild": "node scripts/copy-monaco.mjs"
+"dev": "node scripts/copy-monaco.mjs && next dev",
+"build": "node scripts/copy-monaco.mjs && next build"
 ```
 
 To serve it at another path, set `NEXT_PUBLIC_MONACO_VS_PATH` to that path when you build the app, which writes it into the client code ([Asset loading](./editor/README.md#asset-loading)).

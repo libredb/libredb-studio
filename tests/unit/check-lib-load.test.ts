@@ -193,7 +193,25 @@ describe("publishedEntries", () => {
     expect(publishedEntries({ exports: { ".": "./dist/index.mjs", "./cli": "./dist/../bin/cli.js" } })).toEqual({
       entries: ["index.mjs"],
       refusals: [
-        'the exports map publishes "./dist/../bin/cli.js", which holds a .. segment, so it may name a file outside dist/ and its load cannot be checked.',
+        'the exports map publishes "./dist/../bin/cli.js", which holds a .. segment, which Node refuses in a package target, so its load cannot be checked.',
+      ],
+    });
+  });
+
+  test("refuses a target with a . or node_modules segment after ./dist/ by name, since Node refuses both in a package target", () => {
+    expect(
+      publishedEntries({
+        exports: {
+          ".": "./dist/index.mjs",
+          "./dot": "./dist/./index.mjs",
+          "./nested": "./dist/node_modules/yaml/index.js",
+        },
+      }),
+    ).toEqual({
+      entries: ["index.mjs"],
+      refusals: [
+        'the exports map publishes "./dist/./index.mjs", which holds a . segment, which Node refuses in a package target, so its load cannot be checked.',
+        'the exports map publishes "./dist/node_modules/yaml/index.js", which holds a node_modules segment, which Node refuses in a package target, so its load cannot be checked.',
       ],
     });
   });
@@ -604,7 +622,7 @@ describe("publishedLoad", () => {
       modules: 5,
       failures: [
         expect.stringMatching(
-          /^dist\/workspace\.mjs \(esm\): ERR_MODULE_NOT_FOUND: Cannot find package 'next' imported from .*\/planted-lib\/dist\/workspace\.mjs$/,
+          /^dist\/workspace\.mjs \(esm\): ERR_MODULE_NOT_FOUND: Cannot find package 'next' imported from .*[\\/]planted-lib[\\/]dist[\\/]workspace\.mjs$/,
         ),
       ],
     });
@@ -623,14 +641,17 @@ describe("publishedLoad", () => {
     });
   });
 
-  test("returns the exports map's refusal as its failure and loads nothing", () => {
+  test("returns the exports map's refusal as its failure and loads nothing, not even the entries the map publishes validly", () => {
     const { packageDir, env } = plantedInstall({ "dist/index.mjs": "export {};\n" });
+    const mixed = { name: "planted-lib", exports: { ".": "./dist/index.mjs", "./cli": "./dist/../bin/cli.js" } };
 
-    expect(publishedLoad(packageDir, { name: "planted-lib" }, { env, timeoutMs: 60_000 })).toEqual({
+    expect(publishedLoad(packageDir, mixed, { env, timeoutMs: 60_000 })).toEqual({
       refused: true,
       entries: [],
       modules: 0,
-      failures: ["the packed package.json has no exports map, so no entry can be loaded."],
+      failures: [
+        'the exports map publishes "./dist/../bin/cli.js", which holds a .. segment, which Node refuses in a package target, so its load cannot be checked.',
+      ],
     });
   });
 });

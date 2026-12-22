@@ -95,6 +95,9 @@ const JAVASCRIPT = /\.[cm]?js$/;
 /** The prefix of a target inside the dist, which the load reads entries from. */
 const DIST_TARGET = "./dist/";
 
+/** The segments Node refuses in a package target after its leading `./`, so no host can import a target holding one. */
+const REFUSED_SEGMENTS = [".", "..", "node_modules"];
+
 /** The dist files whose specifiers are read: the JavaScript and the declaration files a consumer installs. */
 const SCANNED = /\.(?:[cm]?js|d\.m?ts)$/;
 
@@ -315,9 +318,10 @@ export function computedImportFailures(file, computed) {
  * and once each: every target whose extension is `.js`, `.mjs` or `.cjs`, ESM and CJS alike, so neither a declaration
  * file nor the stylesheet. These are what a host imports, so the load reads them from the map, and a new entry cannot
  * be left out of it. Refuses, with one sentence naming each cause, a manifest with no `exports` map or none of these
- * targets, and a JavaScript target the load could not check: one outside `./dist/` or with a `..` segment, a subpath
- * pattern, which names no one file, and a `.js` target in a package whose `type` is `"module"`, since
- * scripts/load-lib-closure.mjs requires every entry but an `.mjs` one as CommonJS.
+ * targets, and a JavaScript target the load could not check: one outside `./dist/` or with a `.`, `..` or
+ * `node_modules` segment after it, which Node refuses in a package target, a subpath pattern, which names no one
+ * file, and a `.js` target in a package whose `type` is `"module"`, since scripts/load-lib-closure.mjs requires every
+ * entry but an `.mjs` one as CommonJS.
  * @param {Record<string, any>} manifest
  * @returns {{ entries: string[], refusals: string[] }}
  */
@@ -333,13 +337,19 @@ export function publishedEntries(manifest) {
   const visit = (target) => {
     if (typeof target === "string") {
       if (!JAVASCRIPT.test(target)) return;
+      const segment = target.startsWith(DIST_TARGET)
+        ? target
+            .slice(DIST_TARGET.length)
+            .split("/")
+            .find((part) => REFUSED_SEGMENTS.includes(part))
+        : undefined;
       if (!target.startsWith(DIST_TARGET)) {
         refusals.push(
           `the exports map publishes "${target}", which is not a file of dist/, so its load cannot be checked.`,
         );
-      } else if (target.split("/").includes("..")) {
+      } else if (segment !== undefined) {
         refusals.push(
-          `the exports map publishes "${target}", which holds a .. segment, so it may name a file outside dist/ and its load cannot be checked.`,
+          `the exports map publishes "${target}", which holds a ${segment} segment, which Node refuses in a package target, so its load cannot be checked.`,
         );
       } else if (target.includes("*")) {
         refusals.push(
