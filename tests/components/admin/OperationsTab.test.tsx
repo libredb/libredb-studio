@@ -2503,6 +2503,37 @@ describe("OperationsTab", () => {
     expect(result.getByTestId("operations-tables-empty").textContent).toBe("No tables found.");
   });
 
+  test("the list, its counts and its empty states are in the engine's own words (#3851)", async () => {
+    const words = { entityName: "Collection", entityNamePlural: "Collections", rowNamePlural: "Documents" };
+    const rows = [{ tableName: "users", schemaName: "", rowCount: 180, tableSize: "1 MB", totalSizeBytes: 1 }];
+    mockMetadata = { capabilities: captionedList.capabilities, labels: words };
+    monitoringOverride = { data: { activeSessions: [], tables: rows } };
+    const whole = await render_();
+    expect(whole.queryByText("Collections (1)")).not.toBeNull();
+    expect(whole.queryByText("180 documents")).not.toBeNull();
+    await filterFor(whole, "nothing-of-the-name");
+    expect(whole.getByTestId("operations-tables-empty").textContent).toBe("No collections found.");
+    cleanup();
+
+    mockMetadata = { capabilities: captionedList.capabilities, labels: { ...words, tableStatsCaption: LIST_CAPTION } };
+    const scoped = await render_();
+    await filterFor(scoped, "nothing-of-the-name");
+    expect(scoped.getByTestId("operations-tables-empty").textContent).toBe("No listed collection matches the filter.");
+    cleanup();
+
+    // The read failed, and the engine still declares an operation that takes one of them.
+    mockMetadata = {
+      capabilities: { supportsMaintenance: true, maintenanceOperations: ["analyze"] },
+      labels: words,
+    };
+    monitoringOverride = { data: { activeSessions: [], errors: { tables: "refused" } } };
+    const refused = await render_();
+    expect(refused.getByText("Collections")).not.toBeNull();
+    expect(refused.getByTestId("operations-maintenance-unreachable").textContent).toStartWith(
+      "Per-collection maintenance (",
+    );
+  });
+
   test("a refused read carries no caption, and keeps its own sentence under the plain title", async () => {
     // No list means nothing to scope: the refusal is the panel's whole answer.
     const refusal = "the TSDB status could not be read";
@@ -3478,6 +3509,7 @@ describe("OperationsTab", () => {
     mockActiveConnectionId = "c-facets";
     mockMetadata = {
       capabilities: { supportsMaintenance: false, maintenanceOperations: [], tablesAreDerivedGroupings: true },
+      labels: { entityName: "Key Prefix", entityNamePlural: "Key Prefixes" },
     };
     let view: ReturnType<typeof render>;
     await act(async () => {
@@ -3486,7 +3518,7 @@ describe("OperationsTab", () => {
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
     expect(view!.queryByText(/no table statistics/)).toBeNull();
     expect(view!.getByTestId("operations-derived-tables-only").textContent).toBe(
-      "This engine offers no maintenance and no session list in LibreDB Studio. Its table statistics group keys rather than name tables, so they are drawn on the Monitoring dashboard's Tables tab and not here.",
+      "This engine offers no maintenance and no session list in LibreDB Studio. Its table statistics group keys rather than name tables, so they are drawn on the Monitoring dashboard's Key Prefixes tab and not here.",
     );
     expect(view!.queryByText(/^Tables/)).toBeNull();
     expect(view!.queryByText(/^Sessions/)).toBeNull();

@@ -205,6 +205,8 @@ const providerMetadataCalls: Array<{ id?: string } | null> = [];
 // The capabilities the metadata mock answers with; a test swaps in its own declaration and
 // beforeEach puts the shared one back.
 let currentCapabilities: Record<string, unknown> = mockCapabilities;
+// The labels it answers with, swapped and put back the same way.
+let currentLabels: Record<string, unknown> = mockLabels;
 // While true the declaration is still being read, so the dashboard knows nothing of the connection yet.
 let metadataPending = false;
 // While set, the declaration read failed with this message.
@@ -218,7 +220,7 @@ mock.module("@/hooks/use-provider-metadata", () => ({
     return {
       metadata: {
         capabilities: currentCapabilities,
-        labels: mockLabels,
+        labels: currentLabels,
       },
       isLoading: false,
     };
@@ -281,6 +283,7 @@ describe("MonitoringDashboard", () => {
     mockUseMonitoringData.mockImplementation(monitoringDataDefaults);
     selectCallbacks.clear();
     currentCapabilities = mockCapabilities;
+    currentLabels = mockLabels;
     currentRole = "admin";
   });
 
@@ -805,6 +808,7 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     mockUseMonitoringData.mockImplementation(monitoringDataDefaults);
     selectCallbacks.clear();
     currentCapabilities = mockCapabilities;
+    currentLabels = mockLabels;
     storageRecord = (await import("@/lib/storage")).storage as unknown as Record<string, unknown>;
     originals = {
       getConnections: storageRecord.getConnections,
@@ -874,6 +878,31 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
 
     expect(tabTitles(view)).toEqual(["Overview", "Performance", "Queries", "Sessions", "Tables", "Storage", "Pool"]);
     expect(view.queryByTestId("monitoring-not-offered")).toBeNull();
+  });
+
+  test("the tables tab is titled with the engine's word for its objects, and the not-offered line with the panel's", async () => {
+    currentLabels = { ...mockLabels, entityName: "Collection", entityNamePlural: "Collections" };
+    const offering = await openOn([ofType("p1", "postgres")], "p1");
+    // The word a wide screen reads, beside the title a narrow one hovers.
+    expect(offering.getByRole("tab", { name: "Collections" }).textContent).toBe("Collections");
+    expect(tabTitles(offering)).toEqual([
+      "Overview",
+      "Performance",
+      "Queries",
+      "Sessions",
+      "Collections",
+      "Storage",
+      "Pool",
+    ]);
+    cleanup();
+
+    // A panel the engine offers nothing for is Studio's own, so it keeps its name.
+    const withholding = publishedClientCatalog().engines.find(
+      ({ client }) => client.monitoring.tables === "not-offered" && client.monitoring.overview === "offered",
+    );
+    const view = await openOn([ofType("w1", withholding!.id)], "w1");
+    expect(view.getByTestId("monitoring-not-offered").textContent).toContain("Tables");
+    expect(view.getByTestId("monitoring-not-offered").textContent).not.toContain("Collections");
   });
 
   test("a connection whose engine does not offer the open tab opens on the first tab it offers", async () => {
