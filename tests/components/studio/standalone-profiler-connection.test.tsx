@@ -4,6 +4,7 @@ import "../../helpers/mock-navigation";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { WorkspaceClaimValue } from "@/hooks/use-workspace-claim";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { setupFramerMotionMock, setupMonacoMock } from "../../helpers/mock-monaco";
@@ -112,7 +113,13 @@ async function profileUsers() {
 
 /** Mounts the editor on Orders and opens the profiler there. */
 async function profileUsersOnOrders() {
-  render(<Studio />, { catalog: PLANTED.catalog });
+  // Studio's storage sync reads the claim WorkspaceOwnerGate renders the page inside; this browser keeps its own copy.
+  render(
+    <WorkspaceClaimValue claim={{ mode: "local" }}>
+      <Studio />
+    </WorkspaceClaimValue>,
+    { catalog: PLANTED.catalog },
+  );
   await movedTo(ORDERS);
   await profileUsers();
   expect(profiled).toEqual([ORDERS.id]);
