@@ -112,6 +112,23 @@ export function enumerationOf(level: readonly Container[]): ContainerEnumeration
 }
 
 /**
+ * The same paths with repeats removed, first occurrence winning.
+ *
+ * A caller may send the same container twice, and a duplicate costs a full listing round trip per
+ * kind. Applied to the enumerated list too, so there is one rule rather than one rule per source:
+ * the inventory route's and the providers entry's `readSchemaObjects` (src/lib/provider-host/schema-objects.ts).
+ */
+export function dedupePaths(paths: readonly (readonly string[])[]): readonly (readonly string[])[] {
+  const seen = new Set<string>();
+  return paths.filter((path) => {
+    const key = JSON.stringify(path);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
  * The kinds each container of an enumeration named, keyed the way `dedupePaths` keys a path, so a
  * reader that removed repeated paths still finds each one's kinds. The first answer for a path wins,
  * as it does there; a container that named none has no entry, which `kindsForContainer` reads as

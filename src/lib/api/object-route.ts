@@ -741,22 +741,6 @@ export function optionalContainerList(
 }
 
 /**
- * The same paths with repeats removed, first occurrence winning.
- *
- * A caller may send the same container twice, and a duplicate costs a full listing round trip per
- * kind. Applied to the enumerated list too, so there is one rule rather than one rule per source.
- */
-export function dedupePaths(paths: readonly (readonly string[])[]): readonly (readonly string[])[] {
-  const seen = new Set<string>();
-  return paths.filter((path) => {
-    const key = JSON.stringify(path);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-/**
  * The fields of a refusal of a level or a kind the engine's object model does not state: it is refused before any call,
  * so nothing reached the engine. No `code`, like every other caller mistake
  * this layer decides for itself.
@@ -1050,15 +1034,11 @@ function stripEdit(part: ObjectSourcePart, kindEditable: boolean): ObjectSourceP
   return part;
 }
 
-// The four inventory bounds are `src/lib/db/inventory-bounds.ts`'s, and they are re-exported
-// here because this route and the agent's grounding walk have to bound one read the same way.
+// The inventory bounds are `src/lib/db/inventory-bounds.ts`'s, and the two the object routes and their tests read are
+// re-exported here because those routes and the agent's grounding walk have to bound one read the same way. Their sentences are
+// read by the inventory scan (`src/lib/db/inventory-scan.ts`), which reports a bound.
 // They were declared in both modules until Task 28a gave them one owner (#789).
-export {
-  INVENTORY_LIMIT,
-  INVENTORY_PAIR_LIMIT,
-  INVENTORY_TRUNCATION_REASON,
-  PAIR_TRUNCATION_REASON,
-} from "@/lib/db/inventory-bounds";
+export { INVENTORY_LIMIT, INVENTORY_PAIR_LIMIT } from "@/lib/db/inventory-bounds";
 
 /**
  * Whether one inventory read also carries columns, indexes and foreign keys.

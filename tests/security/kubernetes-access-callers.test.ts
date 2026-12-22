@@ -69,7 +69,12 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "openEngineOnce",
   ],
   "src/lib/provider-host/open-engine.ts": ["openEngine"],
-  "src/lib/provider-host/library-admission.ts": ["createDatabaseProvider", "getOrCreateProvider", "withOneShotTunnel"],
+  "src/lib/provider-host/library-admission.ts": [
+    "createDatabaseProvider",
+    "getOrCreateProvider",
+    "readSchemaObjects",
+    "withOneShotTunnel",
+  ],
   "src/lib/api/editor-provider.ts": [
     "editorTarget",
     "metadataTreeTarget",
@@ -249,6 +254,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   createDatabaseProvider: {},
   getOrCreateProvider: {},
+  readSchemaObjects: {},
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
       "metadataTreeTarget, metadataMonitoringTarget and metadataMaintenanceOpening open for the connection their caller hands them, and every caller reached it through a reviewed path first: handleObjectRequest, a route listed under metadataMonitoringTarget, and the maintenance route helper listed under metadataMaintenanceOpening here",
@@ -1201,6 +1207,7 @@ describe("the census reads every import form", () => {
       expect([...(GATED.get(barrel)?.keys() ?? [])].sort()).toEqual([
         "createDatabaseProvider",
         "getOrCreateProvider",
+        "readSchemaObjects",
         "withOneShotTunnel",
       ]);
     }
@@ -1270,6 +1277,7 @@ describe("the census reads every import form", () => {
     expect([...(GATED.get("src/exports/index.js")?.keys() ?? [])].sort()).toEqual([
       "createDatabaseProvider",
       "getOrCreateProvider",
+      "readSchemaObjects",
       "withOneShotTunnel",
     ]);
     const CJS = "src/lib/census-probe/whole.js";

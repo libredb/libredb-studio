@@ -29,6 +29,7 @@ import { handleObjectRequest } from "@/lib/api/object-route";
 import { objectTree } from "@/lib/api/object-tree";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { INVENTORY_LIMIT, INVENTORY_TRUNCATION_REASON } from "@/lib/db/inventory-bounds";
 import { QUERY_TIMEOUT_REFUSAL } from "@/lib/db/statement-timeout";
 import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
@@ -325,6 +326,78 @@ describe("the object tree's routes on a provider package's engine", () => {
       } finally {
         warn.mockRestore();
       }
+    }
+  });
+
+  test("the inventory keeps Studio's own bound sentence on a code-only package's engine, and withholds only the package's", async () => {
+    const connection = connectionOf(TREE);
+    const own = `the folder is busy ${randomUUID()}`;
+    hooksFor(TREE, {
+      tree: async (request) => {
+        if (request.action === "list") {
+          return {
+            objects: Array.from({ length: INVENTORY_LIMIT + 1 }, (_unused, index) => ({
+              path: [...request.container, `thing${index}`],
+              name: `thing${index}`,
+              kind: "item",
+            })),
+          };
+        }
+        if (request.action === "describeMany") return { details: [], truncated: { limit: 1, reason: own } };
+        return answerOf(request);
+      },
+    });
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const inventory = await post("objects/inventory", { connection, includeColumns: true });
+      expect(inventory.status).toBe(200);
+      // The object bound outranks the package's column bound, and its sentence is Studio's, answered as written.
+      expect((inventory.body as { truncated: unknown }).truncated).toEqual({
+        limit: INVENTORY_LIMIT,
+        reason: INVENTORY_TRUNCATION_REASON,
+      });
+      // No sentence of Studio's is read as the package's, and the outranked column bound's words are not logged.
+      const logged = warn.mock.calls.filter(([line]) => line === "A provider package's answer gave a reason");
+      expect(logged).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("the inventory on a code-only package's engine answers the last pair's column bound and logs only its words", async () => {
+    const connection = connectionOf(TREE);
+    const sentenceOf = (container: string) => `the ${container} folder is busy ${randomUUID()}`;
+    const sentences: Record<string, string> = { s1: sentenceOf("s1"), s2: sentenceOf("s2") };
+    const limits: Record<string, number> = { s1: 1, s2: 7 };
+    hooksFor(TREE, {
+      tree: async (request) => {
+        if (request.action === "containers") {
+          return {
+            containers: [
+              { path: ["s1"], name: "s1", level: 0, isSessionDefault: true },
+              { path: ["s2"], name: "s2", level: 0, isSessionDefault: false },
+            ],
+          };
+        }
+        if (request.action === "describeMany") {
+          const [container] = request.container as [string];
+          return { details: [], truncated: { limit: limits[container], reason: sentences[container] } };
+        }
+        return answerOf(request);
+      },
+    });
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const inventory = await post("objects/inventory", { connection, includeColumns: true });
+      expect(inventory.status).toBe(200);
+      expect((inventory.body as { truncated: unknown }).truncated).toEqual({
+        limit: 7,
+        reason: PACKAGE_SENTENCE_WITHHELD,
+      });
+      const logged = warn.mock.calls.filter(([line]) => line === "A provider package's answer gave a reason");
+      expect(logged.map(([, payload]) => (payload as { reason: string }).reason)).toEqual([sentences.s2]);
+    } finally {
+      warn.mockRestore();
     }
   });
 

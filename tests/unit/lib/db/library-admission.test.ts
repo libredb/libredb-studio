@@ -17,7 +17,12 @@
  * both formats and by a bundling host, is scripts/check-lib-load.mjs's admission step.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { CONFIRMATION_TEXT_MAX_BYTES, DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
+import {
+  CONFIRMATION_TEXT_MAX_BYTES,
+  DIALECT_REQUEST_MAX_BYTES,
+  type OpenContext,
+  type TreeRequest,
+} from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
@@ -37,6 +42,7 @@ import {
   serverCatalogInstalled,
   serverEngine,
 } from "@/lib/db/server-catalog";
+import { declaresCatalogSessions } from "@/lib/db/object-kinds";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import type { ObjectRequestInput } from "@/lib/db/types";
@@ -78,6 +84,12 @@ import {
 import { parseSources } from "../../../../scripts/typescript-syntax.mjs";
 import { PLANTED_ROW_ACTION_MODEL } from "../../../helpers/planted-editor-engine";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
+import {
+  SCHEMA_MODEL,
+  SERVER_LEVEL_ROW,
+  serverConnection,
+  serverLevelPackage,
+} from "../../../helpers/server-level-package";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
@@ -238,6 +250,113 @@ describe("the published library's admission", () => {
     expect(calls).toEqual(["open", "close"]);
   });
 
+  test("readSchemaObjects admits on its first call and reads a package engine's relations with their columns through the cached session, under the host's context", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = {
+      name: "@acme/provider-schema",
+      engine: "acmeschema",
+      offered: ["objects.tree"],
+      edit: (declared) => {
+        declared.objects = structuredClone(SCHEMA_MODEL) as never;
+      },
+    };
+    const list = composedList([composedSessionPackage(scratch, pkg).row]);
+    const library = libraryAdmission(list.read);
+    const opens: OpenContext[] = [];
+    const trees: TreeRequest[] = [];
+    const widget = { path: ["main", "widgets"], name: "widgets", kind: "item" };
+    const id = { name: "id", type: "integer", nullable: false, isPrimary: true };
+    setHooks("acmeschema", {
+      open: (ctx: unknown) => {
+        opens.push(ctx as OpenContext);
+        return Promise.resolve({ handle: {} });
+      },
+      close: () => Promise.resolve(),
+      tree: (_handle: unknown, request: unknown) => {
+        const asked = request as TreeRequest;
+        trees.push(asked);
+        if (asked.action === "containers") {
+          return Promise.resolve({ containers: [{ path: ["main"], name: "main", level: 0, isSessionDefault: true }] });
+        }
+        if (asked.action === "list") return Promise.resolve({ objects: [widget] });
+        return Promise.resolve({ details: [{ path: widget.path, columns: [id], indexes: [], foreignKeys: [] }] });
+      },
+    });
+    expect(list.reads()).toBe(0);
+
+    // The context is the host's, handed to the open as `getOrCreateProvider` hands it: with none, file access is
+    // denied, which the package's engine, granted no row, refuses before any open.
+    const refused = await rejection(() => library.readSchemaObjects(connection("acmeschema")));
+    expect((refused as Error).message).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
+    expect(list.reads()).toBe(1);
+    expect(opens).toEqual([]);
+
+    const objects = await library.readSchemaObjects(connection("acmeschema"), { allowExternalFileAccess: true });
+    expect(objects).toEqual([
+      { name: "widgets", kind: "item", path: ["main", "widgets"], columns: [id], indexes: [], foreignKeys: [] },
+    ]);
+    expect(opens.map((ctx) => ctx.policy.allowExternalFileAccess)).toEqual([true]);
+    expect(trees.map((request) => request.action)).toEqual(["containers", "list", "describeMany"]);
+    expect(trees[2]).toMatchObject({ container: ["main"], kind: "item", limit: 1, defaultSql: true });
+    // Read through the factory's cached session of the connection, which the cache's removal closes.
+    expect(getProviderCacheStats().connections).toEqual(["library-acmeschema"]);
+    await removeProvider("library-acmeschema");
+    expect(list.reads()).toBe(1);
+  });
+
+  test("readSchemaObjects reads a granted server-level engine's connection that names no database in that connection's own database, never the server", async () => {
+    forgetServerCatalog();
+    const base = serverLevelPackage("@acme/provider-schemaserver", "acmeschemaserver");
+    const pkg: SessionPackage = {
+      ...base,
+      edit: (declared) => {
+        base.edit?.(declared);
+        const { grants } = packageRow(
+          { name: "@acme/provider-schemaserver", version: "1.0.0", digest: "" },
+          "acmeschemaserver",
+          SERVER_LEVEL_ROW,
+        );
+        (declared as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
+      },
+    };
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const opens: OpenContext[] = [];
+    const trees: TreeRequest[] = [];
+    const widget = { path: ["public", "widgets"], name: "widgets", kind: "item" };
+    setHooks("acmeschemaserver", {
+      open: (ctx: unknown) => {
+        opens.push(ctx as OpenContext);
+        return Promise.resolve({ handle: {} });
+      },
+      close: () => Promise.resolve(),
+      tree: (_handle: unknown, request: unknown) => {
+        const asked = request as TreeRequest;
+        trees.push(asked);
+        if (asked.action === "containers") {
+          return Promise.resolve({
+            containers: [{ path: ["public"], name: "public", level: 0, isSessionDefault: true }],
+          });
+        }
+        if (asked.action === "list") return Promise.resolve({ objects: [widget] });
+        return Promise.resolve({ details: [{ path: widget.path, columns: [], indexes: [], foreignKeys: [] }] });
+      },
+    });
+    const server = serverConnection("acmeschemaserver") as unknown as DatabaseConnection;
+    const context = { allowExternalFileAccess: true };
+
+    // The providers entry's provider states no catalog sessions, so the read has no server-level arm to take.
+    const provider = await library.getOrCreateProvider(server, undefined, context);
+    expect(declaresCatalogSessions(provider.getCapabilities())).toBe(false);
+    expect(provider.getCapabilities().catalogSessions).toBeUndefined();
+
+    const objects = await library.readSchemaObjects(server, context);
+    expect(objects.map((object) => object.path)).toEqual([["public", "widgets"]]);
+    // One open, in the connection's own database and not as a server session, read through the three tree requests.
+    expect(opens.map((ctx) => ctx.serverLevel)).toEqual([undefined]);
+    expect(trees.map((request) => request.action)).toEqual(["containers", "list", "describeMany"]);
+    await clearProviderCache();
+  });
+
   test("a composed package's manifest grant is its engine's grant, keyed by its composed digest", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = {
@@ -304,7 +423,7 @@ describe("the published library's admission", () => {
     expect((unavailable as DatabaseError).outcome).toBe("not-sent");
   });
 
-  test("getOrCreateProvider refuses a type that names no engine, and an engine whose package was refused at admission, by name and not-sent, before any open", async () => {
+  test("getOrCreateProvider and readSchemaObjects refuse a type that names no engine, and an engine whose package was refused at admission, by name and not-sent, before any open", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-mismatched-cached", engine: "acmemismatchedcached" };
     // A composed manifest other than its entry's: the package is refused at admission, and its engine is unavailable.
@@ -316,10 +435,16 @@ describe("the published library's admission", () => {
     const unknown = await rejection(() => library.getOrCreateProvider(connection("acmenamesnone")));
     expect(unknown).toBeInstanceOf(UnknownProviderError);
     expect((unknown as DatabaseError).outcome).toBe("not-sent");
+    const unknownRead = await rejection(() => library.readSchemaObjects(connection("acmenamesnone")));
+    expect(unknownRead).toBeInstanceOf(UnknownProviderError);
+    expect((unknownRead as DatabaseError).outcome).toBe("not-sent");
     expect((await library.admitBundledProviders()).refused.map(({ name }) => name)).toEqual([pkg.name]);
     const unavailable = await rejection(() => library.getOrCreateProvider(connection(pkg.engine)));
     expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
     expect((unavailable as DatabaseError).outcome).toBe("not-sent");
+    const unavailableRead = await rejection(() => library.readSchemaObjects(connection(pkg.engine)));
+    expect(unavailableRead).toBeInstanceOf(ProviderUnavailableError);
+    expect((unavailableRead as DatabaseError).outcome).toBe("not-sent");
     expect(getProviderCacheStats().size).toBe(0);
   });
 });
@@ -1231,6 +1356,7 @@ describe("the providers entry's reach", () => {
         "getOrCreateProvider",
         "isProviderPackageOpenFailure",
         "LibraryAdmissionSummary",
+        "readSchemaObjects",
         "readStatementVerdict",
         "withOneShotTunnel",
         "writeEngineSql",
