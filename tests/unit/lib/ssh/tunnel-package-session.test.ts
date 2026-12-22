@@ -46,6 +46,10 @@ class MockSSHClient extends EventEmitter {
     this.ended = true;
     if (endFailure !== null) throw endFailure;
   }
+
+  destroy() {
+    return this;
+  }
 }
 
 /** The error the next SSH client's `end` throws once it has ended, when a case sets one. */

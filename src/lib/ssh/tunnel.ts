@@ -330,7 +330,23 @@ export async function createSSHTunnel(
         localServer.close();
         localServer = null;
       }
-      sshClient.end();
+      // end() sends DISCONNECT, which encrypts a packet, so it throws when the session's outbound path
+      // is what failed. The socket is then destroyed, since a DISCONNECT that could not be sent leaves
+      // nothing to wait for, and the failure goes to whoever ran the cleanup.
+      try {
+        sshClient.end();
+      } catch (error) {
+        sshClient.destroy();
+        throw error;
+      }
+    };
+
+    // A cleanup no caller awaits: the one a lost session or a failed loopback listener runs. Its failure
+    // is logged here, since otherwise it would be a rejection nothing handles.
+    const cleanupUnawaited = () => {
+      cleanup().catch((error: unknown) => {
+        logger.error(`Closing the SSH session for ${connectionId} failed`, error, { connectionId });
+      });
     };
 
     // The SSH session is gone or can no longer open channels. Cleanup takes the forward out of the pool
@@ -344,7 +360,7 @@ export async function createSSHTunnel(
           connectionId,
         });
       }
-      void cleanup();
+      cleanupUnawaited();
     };
 
     // ssh2 (1.17.0) dials the bastion with Nagle left on, so under Node every small request
@@ -401,7 +417,7 @@ export async function createSSHTunnel(
 
       // Attach error handler before listen to catch bind/listen errors
       localServer.on("error", (err) => {
-        void cleanup();
+        cleanupUnawaited();
         reject(new Error(`SSH tunnel local server error: ${err.message}`));
       });
 
@@ -428,9 +444,11 @@ export async function createSSHTunnel(
       });
     });
 
+    // ssh2 has already ended or destroyed its socket by the time it emits a fatal error, or does so as soon
+    // as this listener returns. A few errors it reports and then carries on from (a key that fails to sign,
+    // an agent that fails, before it tries the next authentication method); the session is ended for those
+    // too, by the cleanup sessionLost runs, before the dial is rejected.
     sshClient.on("error", (err) => {
-      // Ensure SSH file descriptors are released before rejecting
-      sshClient.end();
       sessionLost(`SSH connection error: ${err.message}`);
       reject(new Error(hostKeyRejection ?? `SSH connection error: ${err.message}`));
     });
