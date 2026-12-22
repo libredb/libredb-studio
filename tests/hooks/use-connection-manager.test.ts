@@ -152,6 +152,15 @@ const inventoryRoute =
     };
   };
 
+/**
+ * Opens `conn` and reads its objects, as the shell's connection effect does once the render that opened it has committed:
+ * the hook hands out only the open connection's objects (#3762), so a read of a connection nobody opened shows nothing.
+ */
+function openAndRead(hook: ReturnType<typeof useConnectionManager>, conn: DatabaseConnection): Promise<void> {
+  hook.setActiveConnection(conn);
+  return hook.fetchSchema(conn);
+}
+
 /** The two requests a catalog read makes, answered so the join produces `joined()`. */
 const catalogRoutes = (objects: InventoryObject[] = OBJECTS) => ({
   "/api/db/provider-meta": providerMeta(),
@@ -271,7 +280,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schema).toEqual(joined());
@@ -297,7 +306,7 @@ describe("useConnectionManager", () => {
     expect(result.current.defaultContainer).toBeUndefined();
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
     expect(result.current.defaultContainer).toEqual(["public"]);
 
@@ -307,7 +316,7 @@ describe("useConnectionManager", () => {
       "/api/db/objects/inventory": async () => ({ ok: false, json: { error: "boom" } }),
     });
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
     expect(result.current.defaultContainer).toBeUndefined();
   });
@@ -323,7 +332,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schema.map((object) => [object.name, object.columns.length])).toEqual([
@@ -400,7 +409,7 @@ describe("useConnectionManager", () => {
     const withheld = mockGlobalFetch({ "/api/db/provider-meta": metaOf(noTree) });
     const { result } = renderHook(() => useConnectionManager(true), { catalog: planted });
     await act(async () => {
-      await result.current.fetchSchema(packageConnection(noTree));
+      await openAndRead(result.current, packageConnection(noTree));
     });
     expect(pathsOf(withheld).filter((path) => path.startsWith("/api/db/"))).toEqual(["/api/db/provider-meta"]);
     expect(result.current.schema).toEqual([]);
@@ -418,7 +427,7 @@ describe("useConnectionManager", () => {
       "/api/db/objects/inventory": inventoryRoute(items, bodies, {}, [{ id: "item" }], []),
     });
     await act(async () => {
-      await result.current.fetchSchema(packageConnection(tree));
+      await openAndRead(result.current, packageConnection(tree));
     });
     expect(pathsOf(offered).filter((path) => path.startsWith("/api/db/"))).toEqual([
       "/api/db/provider-meta",
@@ -454,7 +463,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
     expect(result.current.schema.map((t) => t.name)).toEqual(["users", "orders"]);
     expect(result.current.schemaError).toBeNull();
@@ -466,7 +475,7 @@ describe("useConnectionManager", () => {
     });
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-2", name: "Other DB" }));
+      await openAndRead(result.current, makeConnection({ id: "conn-2", name: "Other DB" }));
     });
 
     expect(result.current.schema).toEqual([]);
@@ -484,7 +493,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
     expect(result.current.schemaError).toBe("Prepare is not support in Databend");
 
@@ -492,7 +501,7 @@ describe("useConnectionManager", () => {
     mockGlobalFetch(catalogRoutes());
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-2" }));
+      await openAndRead(result.current, makeConnection({ id: "conn-2" }));
     });
 
     expect(result.current.schemaError).toBeNull();
@@ -511,7 +520,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schema.map((t) => t.name)).toEqual(["users", "orders"]);
@@ -530,7 +539,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schemaContext).toBe(JSON.stringify(joined()));
@@ -553,7 +562,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schema[0]?.readRanges).toEqual(ranges);
@@ -576,7 +585,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schema[0]?.columns.map((column) => column.name)).toContain(SAMPLED_MARKER);
@@ -608,7 +617,7 @@ describe("useConnectionManager", () => {
     // Start fetching schema
     let fetchPromise: Promise<void>;
     act(() => {
-      fetchPromise = result.current.fetchSchema(makeConnection());
+      fetchPromise = openAndRead(result.current, makeConnection());
     });
 
     // isLoadingSchema should be true while waiting
@@ -685,6 +694,10 @@ describe("useConnectionManager", () => {
 
     await waitFor(() => {
       expect(result.current.activeConnection?.id).toBe("conn-1");
+    });
+    // The read the shell's connection effect issues for the connection it opens.
+    await act(async () => {
+      await result.current.fetchSchema(result.current.activeConnection!);
     });
     await waitFor(() => {
       expect(result.current.isLoadingSchema).toBe(false);
@@ -780,7 +793,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "pg-1" }));
+      await openAndRead(result.current, makeConnection({ id: "pg-1" }));
     });
 
     expect(result.current.schema).toEqual(joined());
@@ -2547,12 +2560,12 @@ describe("deferring the object scan", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-a" }));
+      await openAndRead(result.current, makeConnection({ id: "conn-a" }));
     });
     expect(result.current.schema.map((table) => table.name)).toEqual(["users", "orders"]);
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-b", skipObjectScan: true }));
+      await openAndRead(result.current, makeConnection({ id: "conn-b", skipObjectScan: true }));
     });
 
     expect(result.current.schema).toEqual([]);
@@ -2591,7 +2604,7 @@ describe("deferring the object scan", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(catalogPaths(fetchMock)).toEqual(FULL_READ);
@@ -3108,12 +3121,12 @@ describe("the object inventory the explorer reads", () => {
 
     let first: Promise<void> = Promise.resolve();
     await act(async () => {
-      first = result.current.fetchSchema(makeConnection({ id: "conn-a" }));
+      first = openAndRead(result.current, makeConnection({ id: "conn-a" }));
       await Promise.resolve();
     });
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-b", name: "B" }));
+      await openAndRead(result.current, makeConnection({ id: "conn-b", name: "B" }));
     });
     expect(result.current.schema.map((object) => [object.name, object.kind])).toEqual([["orders", "view"]]);
 
@@ -3160,13 +3173,13 @@ describe("the object inventory the explorer reads", () => {
 
     let first: Promise<void> = Promise.resolve();
     await act(async () => {
-      first = result.current.fetchSchema(makeConnection({ id: "conn-a" }));
+      first = openAndRead(result.current, makeConnection({ id: "conn-a" }));
       await Promise.resolve();
     });
 
     let second: Promise<void> = Promise.resolve();
     await act(async () => {
-      second = result.current.fetchSchema(makeConnection({ id: "conn-b" }));
+      second = openAndRead(result.current, makeConnection({ id: "conn-b" }));
       await Promise.resolve();
     });
     expect(result.current.isLoadingSchema).toBe(true);
@@ -3184,6 +3197,153 @@ describe("the object inventory the explorer reads", () => {
       await second;
     });
     expect(result.current.isLoadingSchema).toBe(false);
+  });
+
+  test("a read of another connection takes the previous connection's objects off the list while it is out (#3762)", async () => {
+    let releaseSecond: (() => void) | null = null;
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    let calls = 0;
+    mockGlobalFetch({
+      "/api/db/provider-meta": providerMeta(),
+      "/api/db/objects/inventory": async () => {
+        calls += 1;
+        if (calls === 1)
+          return { ok: true, json: { objects: [{ name: "a_table", kind: "table", path: ["public", "a_table"] }] } };
+        await secondGate;
+        return { ok: true, json: { objects: [{ name: "b_table", kind: "table", path: ["public", "b_table"] }] } };
+      },
+    });
+
+    const { result } = renderHook(() => useConnectionManager(true));
+
+    await act(async () => {
+      await openAndRead(result.current, makeConnection({ id: "conn-a" }));
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["a_table"]);
+
+    let second: Promise<void> = Promise.resolve();
+    await act(async () => {
+      second = openAndRead(result.current, makeConnection({ id: "conn-b", name: "B" }));
+      await Promise.resolve();
+    });
+
+    // B's read is held: nothing of A's may stand as B's objects meanwhile.
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.schemaContext).not.toContain("a_table");
+
+    await act(async () => {
+      releaseSecond?.();
+      await second;
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["b_table"]);
+  });
+
+  test("the render that opens another connection holds none of the previous connection's objects (#3762)", async () => {
+    mockGlobalFetch({
+      "/api/db/provider-meta": providerMeta(),
+      "/api/db/objects/inventory": inventoryRoute(OBJECTS, [], { defaultContainer: ["public"] }),
+    });
+    const renders: {
+      open: string | undefined;
+      names: string[];
+      context: string;
+      container: unknown;
+      loading: boolean;
+    }[] = [];
+
+    const { result } = renderHook(() => {
+      const hook = useConnectionManager(true);
+      renders.push({
+        open: hook.activeConnection?.id,
+        names: hook.schema.map((object) => object.name),
+        context: hook.schemaContext,
+        container: hook.defaultContainer,
+        loading: hook.isLoadingSchema,
+      });
+      return hook;
+    });
+    const a = makeConnection({ id: "conn-a" });
+
+    await act(async () => {
+      result.current.setActiveConnection(a);
+    });
+    await act(async () => {
+      await result.current.fetchSchema(a);
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["users", "orders"]);
+    expect(result.current.defaultContainer).toEqual(["public"]);
+
+    renders.length = 0;
+    await act(async () => {
+      result.current.setActiveConnection(makeConnection({ id: "conn-b", name: "B" }));
+    });
+
+    // No read of B has been issued: the shell issues it from an effect, after this render has painted. Every render that
+    // serves B says its objects are being read, so no surface draws B as empty meanwhile.
+    const opened = renders.filter((render) => render.open === "conn-b");
+    expect(opened.length).toBeGreaterThan(0);
+    for (const render of opened) {
+      expect(render.names).toEqual([]);
+      expect(render.context).not.toContain("users");
+      expect(render.container).toBeUndefined();
+      expect(render.loading).toBe(true);
+    }
+
+    await act(async () => {
+      await result.current.fetchSchema(result.current.activeConnection!);
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["users", "orders"]);
+    expect(result.current.isLoadingSchema).toBe(false);
+  });
+
+  test("a read of the same connection keeps its objects while it reloads", async () => {
+    let releaseSecond: (() => void) | null = null;
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    let calls = 0;
+    mockGlobalFetch({
+      "/api/db/provider-meta": providerMeta(),
+      "/api/db/objects/inventory": async () => {
+        calls += 1;
+        if (calls === 1)
+          return { ok: true, json: { objects: [{ name: "a_table", kind: "table", path: ["public", "a_table"] }] } };
+        await secondGate;
+        return {
+          ok: true,
+          json: {
+            objects: [
+              { name: "a_table", kind: "table", path: ["public", "a_table"] },
+              { name: "a_other", kind: "table", path: ["public", "a_other"] },
+            ],
+          },
+        };
+      },
+    });
+
+    const { result } = renderHook(() => useConnectionManager(true));
+    const conn = makeConnection({ id: "conn-a" });
+
+    await act(async () => {
+      await openAndRead(result.current, conn);
+    });
+
+    let second: Promise<void> = Promise.resolve();
+    await act(async () => {
+      second = openAndRead(result.current, conn);
+      await Promise.resolve();
+    });
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schema.map((object) => object.name)).toEqual(["a_table"]);
+
+    await act(async () => {
+      releaseSecond?.();
+      await second;
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["a_table", "a_other"]);
   });
 
   test("moving to a deferred connection stops reporting the superseded read as in flight", async () => {
@@ -3204,7 +3364,7 @@ describe("the object inventory the explorer reads", () => {
 
     let first: Promise<void> = Promise.resolve();
     await act(async () => {
-      first = result.current.fetchSchema(makeConnection({ id: "conn-a" }));
+      first = openAndRead(result.current, makeConnection({ id: "conn-a" }));
       await Promise.resolve();
     });
     expect(result.current.isLoadingSchema).toBe(true);
@@ -3212,7 +3372,7 @@ describe("the object inventory the explorer reads", () => {
     // The deferred connection issues no request, so it is the only party that can clear the
     // flag: the read it superseded asks whether it is still current and it is not.
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-b", skipObjectScan: true }));
+      await openAndRead(result.current, makeConnection({ id: "conn-b", skipObjectScan: true }));
     });
     expect(result.current.isLoadingSchema).toBe(false);
 
@@ -3247,12 +3407,12 @@ describe("the object inventory the explorer reads", () => {
 
     let first: Promise<void> = Promise.resolve();
     await act(async () => {
-      first = result.current.fetchSchema(makeConnection({ id: "conn-a" }));
+      first = openAndRead(result.current, makeConnection({ id: "conn-a" }));
       await Promise.resolve();
     });
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-b" }));
+      await openAndRead(result.current, makeConnection({ id: "conn-b" }));
     });
 
     await act(async () => {
@@ -3323,7 +3483,7 @@ describe("scoping the connect-time read to the session default", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(bodies[0]).toMatchObject({
@@ -4003,5 +4163,252 @@ describe("built-in samples listed unavailable", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(result.current.unavailableSamples).toBe(before);
+  });
+});
+
+// =============================================================================
+// The loading state while a read of the open connection is due (#3762)
+// =============================================================================
+//
+// The shell issues a connection's read from an effect, after the render that opened it has painted, so the hook says it
+// is reading from that render on, and every way a read can end, or never be issued, says it no longer is.
+describe("the loading state of the connection the shell opens (#3762)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockToastError.mockClear();
+  });
+
+  afterEach(() => {
+    restoreGlobalFetch();
+  });
+
+  const A = makeConnection({ id: "conn-a", name: "A" });
+
+  /** Capabilities as `/api/db/provider-meta` answers them for B, and the routes B's read reaches past them. */
+  interface Ending {
+    readonly capabilities?: Record<string, unknown>;
+    readonly routes?: Record<string, MockFetchResponse | ((req: Request) => Promise<MockFetchResponse>)>;
+    /** The objects B is left holding, by name. */
+    readonly names: string[];
+    readonly error: string | null;
+  }
+
+  const SCHEMA_CAPABILITIES = {
+    queryLanguage: "sql",
+    containerLevels: [{ id: "schema" }],
+    objectKinds: PG_OBJECT_KINDS,
+  };
+  const CATALOG_CAPABILITIES = {
+    queryLanguage: "sql",
+    catalogSessions: true,
+    containerLevels: [{ id: "catalog" }, { id: "schema" }],
+    objectKinds: PG_OBJECT_KINDS,
+  };
+  /** The databases for no `parent`, a database's schemas under one. */
+  const containers =
+    (databases: string[], schemas: string[]) =>
+    async (req: Request): Promise<MockFetchResponse> => {
+      const { parent } = (await req.json()) as { parent?: string[] };
+      const names = parent === undefined ? databases : schemas;
+      return { ok: true, json: names.map((name) => ({ path: [...(parent ?? []), name], name })) };
+    };
+
+  const ENDINGS: Record<string, Ending> = {
+    "answers with its objects": {
+      routes: { "/api/db/objects/inventory": inventoryRoute(OBJECTS) },
+      names: ["users", "orders"],
+      error: null,
+    },
+    fails: {
+      routes: { "/api/db/objects/inventory": { ok: false, status: 500, json: { error: "boom" } } },
+      names: [],
+      error: "boom",
+    },
+    "reads no object tree, because the session offers none": {
+      capabilities: { ...SCHEMA_CAPABILITIES, supportsObjectTree: false },
+      names: [],
+      error: null,
+    },
+    "finds no database on a server-level connection": {
+      capabilities: CATALOG_CAPABILITIES,
+      routes: { "/api/db/objects/containers": containers([], []) },
+      names: [],
+      error: null,
+    },
+    "finds no schema in the chosen database": {
+      capabilities: CATALOG_CAPABILITIES,
+      routes: { "/api/db/objects/containers": containers(["shop"], []) },
+      names: [],
+      error: null,
+    },
+    "asks for nothing, because no relation kind is declared": {
+      capabilities: {
+        ...SCHEMA_CAPABILITIES,
+        objectKinds: [{ id: "function", role: "routine", label: "F", labelPlural: "Fs" }],
+      },
+      names: [],
+      error: null,
+    },
+  };
+
+  /** Whether `req` is a read of A. */
+  const ofA = async (req: Request) =>
+    ((await req.clone().json()) as { connection?: { id?: string } }).connection?.id === A.id;
+
+  /** A's read answers its objects; B's reads answer as `ending` says. */
+  function install(ending: Ending) {
+    const ofB = Object.fromEntries(
+      Object.entries(ending.routes ?? {}).map(([path, route]) => [
+        path,
+        async (req: Request) =>
+          (await ofA(req)) ? inventoryRoute(OBJECTS)(req) : typeof route === "function" ? route(req) : route,
+      ]),
+    );
+    mockGlobalFetch({
+      "/api/db/provider-meta": async (req: Request) => {
+        const capabilities = (await ofA(req)) ? SCHEMA_CAPABILITIES : (ending.capabilities ?? SCHEMA_CAPABILITIES);
+        return { ok: true, json: { capabilities, labels: {} } };
+      },
+      "/api/db/objects/inventory": inventoryRoute(OBJECTS),
+      ...ofB,
+    });
+  }
+
+  /** The hook with A open and read, recording whether each render says it is reading and which connection it serves. */
+  async function openOnA() {
+    const renders: { open: string | undefined; loading: boolean }[] = [];
+    const hook = renderHook(() => {
+      const manager = useConnectionManager(true);
+      renders.push({ open: manager.activeConnection?.id, loading: manager.isLoadingSchema });
+      return manager;
+    });
+    await act(async () => {
+      hook.result.current.setActiveConnection(A);
+    });
+    await act(async () => {
+      await hook.result.current.fetchSchema(A);
+    });
+    expect(hook.result.current.schema.map((object) => object.name)).toEqual(["users", "orders"]);
+    expect(hook.result.current.isLoadingSchema).toBe(false);
+    renders.length = 0;
+    return { ...hook, renders };
+  }
+
+  for (const [path, ending] of Object.entries(ENDINGS)) {
+    test(`says it reads from the render that opens a connection until its read ${path}`, async () => {
+      install(ending);
+      const { result, renders } = await openOnA();
+      const b = makeConnection({ id: "conn-b", name: "B" });
+
+      await act(async () => {
+        result.current.setActiveConnection(b);
+      });
+      const opened = renders.filter((render) => render.open === b.id);
+      expect(opened.length).toBeGreaterThan(0);
+      expect(opened.map((render) => render.loading)).toEqual(opened.map(() => true));
+
+      await act(async () => {
+        await result.current.fetchSchema(b);
+      });
+      expect(result.current.isLoadingSchema).toBe(false);
+      expect(result.current.schema.map((object) => object.name)).toEqual(ending.names);
+      expect(result.current.schemaError).toBe(ending.error);
+    });
+  }
+
+  test("says it reads from the render the page opens a connection whose reads resume billed compute, until its read is held", async () => {
+    install({ capabilities: { ...SCHEMA_CAPABILITIES, resumesBilledCompute: true }, names: [], error: null });
+    const { result, renders } = await openOnA();
+    const b = makeConnection({ id: "conn-b", name: "B" });
+
+    // The page's own choice, not the person's, so B is not used and its read stops at its declaration.
+    await act(async () => {
+      result.current.activateFallback(b);
+    });
+    const opened = renders.filter((render) => render.open === b.id);
+    expect(opened.length).toBeGreaterThan(0);
+    expect(opened.map((render) => render.loading)).toEqual(opened.map(() => true));
+
+    await act(async () => {
+      await result.current.fetchSchema(b);
+    });
+    expect(result.current.isLoadingSchema).toBe(false);
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.schemaError).toBeNull();
+  });
+
+  test("never says it reads a connection that defers its scan, on the render that opens it either", async () => {
+    // A's first read answers at once; its reread is still out when B opens, and is never answered.
+    let calls = 0;
+    mockGlobalFetch({
+      "/api/db/provider-meta": { ok: true, json: { capabilities: SCHEMA_CAPABILITIES, labels: {} } },
+      "/api/db/objects/inventory": async (req: Request) => {
+        calls += 1;
+        if (calls > 1) await new Promise(() => {});
+        return inventoryRoute(OBJECTS)(req);
+      },
+    });
+    const { result, renders } = await openOnA();
+    await act(async () => {
+      void result.current.fetchSchema(A);
+      await Promise.resolve();
+    });
+    expect(result.current.isLoadingSchema).toBe(true);
+    const b = makeConnection({ id: "conn-b", name: "B", skipObjectScan: true });
+
+    await act(async () => {
+      result.current.setActiveConnection(b);
+    });
+    await act(async () => {
+      await result.current.fetchSchema(b);
+    });
+    const opened = renders.filter((render) => render.open === b.id);
+    expect(opened.length).toBeGreaterThan(0);
+    expect(opened.map((render) => render.loading)).toEqual(opened.map(() => false));
+    expect(result.current.schema).toEqual([]);
+  });
+
+  test("says it reads nothing while no connection is open, a read of the closed one in flight included", async () => {
+    let release: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockGlobalFetch({
+      "/api/db/provider-meta": { ok: true, json: { capabilities: SCHEMA_CAPABILITIES, labels: {} } },
+      "/api/db/objects/inventory": async (req: Request) => {
+        await gate;
+        return inventoryRoute(OBJECTS)(req);
+      },
+    });
+    const renders: { open: string | undefined; loading: boolean }[] = [];
+    const { result } = renderHook(() => {
+      const manager = useConnectionManager(true);
+      renders.push({ open: manager.activeConnection?.id, loading: manager.isLoadingSchema });
+      return manager;
+    });
+
+    let read: Promise<void> = Promise.resolve();
+    await act(async () => {
+      result.current.setActiveConnection(A);
+    });
+    await act(async () => {
+      read = result.current.fetchSchema(A);
+      await Promise.resolve();
+    });
+    expect(result.current.isLoadingSchema).toBe(true);
+
+    renders.length = 0;
+    await act(async () => {
+      result.current.setActiveConnection(null);
+    });
+    expect(renders.length).toBeGreaterThan(0);
+    expect(renders.map((render) => [render.open, render.loading])).toEqual(renders.map(() => [undefined, false]));
+
+    await act(async () => {
+      release?.();
+      await read;
+    });
+    expect(result.current.isLoadingSchema).toBe(false);
+    expect(result.current.schema).toEqual([]);
   });
 });

@@ -137,6 +137,8 @@ interface Host {
   readonly connections?: readonly WorkspaceConnection[];
   /** The objects of `id` on its `nth` read (1 for the first); the default answers `OBJECTS` on every read. */
   readonly answer?: (id: string, nth: number) => DetailedObject[];
+  /** A connection whose every read the host leaves unanswered. */
+  readonly held?: string;
 }
 
 /**
@@ -150,9 +152,10 @@ function workspace(objectsFetch: WorkspaceObjectReader, schemaReads: string[], h
     <StudioWorkspace
       connections={(host.connections ?? [FIRST, SECOND]).map((connection) => Object.assign({}, connection))}
       onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
-      onSchemaFetch={async (id) => {
+      onSchemaFetch={(id) => {
         schemaReads.push(id);
-        return answer(id, schemaReads.filter((read) => read === id).length);
+        if (id === host.held) return new Promise<never>(() => {});
+        return Promise.resolve(answer(id, schemaReads.filter((read) => read === id).length));
       }}
       onObjectsFetch={{ ...objectsFetch }}
     />
@@ -274,6 +277,30 @@ describe("the embedded workspace's Diff tab", () => {
     await screen.findByText("No differences found between source and target");
     expect(schemaReads.filter((id) => id === "p2").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText("SQL Migration")).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test("offers no migration and asks the host's writer for none while the new connection's read is out (#3752)", async () => {
+    saveBaseline();
+    const sent = installFetch();
+    const schemaReads: string[] = [];
+    const written: string[] = [];
+    await renderWorkspace(recordingWriter(written), schemaReads, { held: "p2" });
+    await compareWithBaseline(schemaReads);
+    await migrationText();
+    const writtenBefore = written.length;
+
+    await act(async () => {
+      fireEvent.click(connectionRow("DB Two"));
+    });
+    await waitFor(() => expect(schemaReads.filter((id) => id === "p2").length).toBeGreaterThanOrEqual(2));
+    await act(async () => {});
+
+    // Neither the first connection's objects nor an empty explorer copy stands in for the second's Current Schema.
+    expect(screen.getByTestId("schema-diff-reading-current").textContent).toBe("Reading Current Schema...");
+    expect(screen.queryByText("SQL Migration")).toBeNull();
+    expect(screen.queryByTestId("schema-diff-migration-open-editor")).toBeNull();
+    expect(written.slice(writtenBefore)).toEqual([]);
     expect(sent).toEqual([]);
   });
 

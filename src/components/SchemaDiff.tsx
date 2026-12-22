@@ -770,8 +770,13 @@ export function SchemaDiffPanel({
       });
   }, [connection, readTarget, beginRead]);
 
-  /** What "Current Schema" means on both sides of the diff, and in a new snapshot. */
-  const currentSchema = liveSchema ?? schema;
+  /**
+   * What "Current Schema" means on both sides of the diff, or null until this panel's read of the open connection has
+   * answered or failed (#3752). Nothing stands in for it meanwhile: the explorer's copy may still be the previous connection's, or
+   * empty while the explorer's own read is out, and a diff against either offered a migration for objects this
+   * connection may not have. A read that failed falls back to the explorer's copy, and the banner says so.
+   */
+  const currentSchema = connection !== null && readForThisConnection === null ? null : (liveSchema ?? schema);
 
   /**
    * Freeze the schema the database holds AT THIS MOMENT, not the one the panel read when
@@ -1475,6 +1480,15 @@ export function SchemaDiffPanel({
             <TriangleAlert strokeWidth={1.5} className="w-5 h-5 text-warning" />
             <span className="text-xs" data-testid="schema-diff-refusal">
               {"Current Schema was not read, so there is nothing to compare"}
+            </span>
+          </div>
+        ) : currentSchema === null && (sourceId === "current" || targetId === "current") ? (
+          /* This panel's read of the open connection has not answered yet (#3752): no diff and no migration is offered
+             until it does. */
+          <div className="flex-1 flex items-center justify-center text-fg-subtle gap-2">
+            <RefreshCw strokeWidth={1.5} className="w-3.5 h-3.5 animate-spin" />
+            <span className="text-xs" data-testid="schema-diff-reading-current">
+              {"Reading Current Schema..."}
             </span>
           </div>
         ) : showMigration && migrationSQL ? (

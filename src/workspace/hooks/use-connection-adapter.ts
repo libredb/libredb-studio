@@ -219,6 +219,24 @@ function withinAnswerBound(answer: unknown, sentence: string): unknown {
   return copyWithin(answer, { left: EMBEDDED_ANSWER_CHARACTER_LIMIT, sentence, seen: new Map() });
 }
 
+/**
+ * What the last catalog read that ended wrote: the objects, and the id of the connection the read was for, whether it
+ * answered or ended with nothing read, or null for none (#3762).
+ */
+interface SchemaRead {
+  readonly owner: string | null;
+  readonly objects: readonly DetailedObject[];
+}
+
+/** No objects. One value, so every render that hands out none hands out the same empty list. */
+const NO_OBJECTS: readonly DetailedObject[] = Object.freeze([]);
+
+/** No read has ended. */
+const NO_SCHEMA_READ: SchemaRead = Object.freeze({ owner: null, objects: NO_OBJECTS });
+
+/** A read of `owner` that ended with no objects: it failed, or nothing of it is read. */
+const nothingRead = (owner: string | null): SchemaRead => Object.freeze({ owner, objects: NO_OBJECTS });
+
 interface UseConnectionAdapterParams {
   connections: WorkspaceConnection[];
   onSchemaFetch: (connectionId: string) => Promise<readonly DetailedObject[]>;
@@ -254,8 +272,14 @@ export function useConnectionAdapter({
   // kept being served the captured one — the "still in the list?" test matched on
   // id, so nothing re-synced.
   const [activeConnectionId, setActiveConnectionId] = useState<string | null>(null);
-  const [schema, setSchema] = useState<readonly DetailedObject[]>([]);
-  const [isLoadingSchema, setIsLoadingSchema] = useState(false);
+  /**
+   * The objects the last catalog read that ended wrote, with the id of the connection that read was for, written together,
+   * or none (#3762). `schema` below hands them out only while that connection is the open one, and `isLoadingSchema`
+   * reads from it whether the open connection's read has ended yet.
+   */
+  const [schemaRead, setSchemaRead] = useState<SchemaRead>(NO_SCHEMA_READ);
+  /** The id of the connection whose catalog read is in flight, or null while none is. */
+  const [readingFor, setReadingFor] = useState<string | null>(null);
   /**
    * Why the current connection's last catalog read was rejected, in the rejection's own words, and which connection that
    * read was for, or null (#3749). An empty `schema` alone reads the same as a database with no objects, so the
@@ -410,24 +434,24 @@ export function useConnectionAdapter({
   const readSchema = useCallback(
     async (conn: DatabaseConnection) => {
       const isCurrent = reads.begin();
-      setIsLoadingSchema(true);
+      setReadingFor(conn.id);
       // This read is now the current one, so an earlier read's failure no longer describes what is on screen.
       setFailedRead(null);
       try {
         const result = await onSchemaFetch(conn.id);
-        if (isCurrent()) setSchema(result);
+        if (isCurrent()) setSchemaRead({ owner: conn.id, objects: result });
       } catch (error) {
         // A read the reader has moved on from reports nothing at all: clearing the list here
         // would blame the CURRENT connection for a read that was never issued against it.
         if (isCurrent()) {
-          setSchema([]);
+          setSchemaRead(nothingRead(conn.id));
           // A non-Error rejection carries no sentence to quote; standalone's `readSchema` says the same for one.
           setFailedRead({ connectionId: conn.id, message: error instanceof Error ? error.message : "Unknown error" });
         }
       } finally {
         // Only the current read owns the flag; a superseded one clearing it would report the
         // newer read as finished while it is still in flight.
-        if (isCurrent()) setIsLoadingSchema(false);
+        if (isCurrent()) setReadingFor(null);
       }
     },
     [onSchemaFetch, reads],
@@ -456,12 +480,12 @@ export function useConnectionAdapter({
         reads.supersede();
         // Nothing was read for THIS connection, so the previous one's tables may not stay
         // on screen under its name (D31). `readSchema` is the only other writer.
-        setSchema([]);
+        setSchemaRead(nothingRead(conn.id));
         setFailedRead(null);
         // The superseded read will not clear this: its own `finally` asks whether it is still
         // current and it is not. Nothing is being read here, so a spinner would report a read
         // that is never going to answer.
-        setIsLoadingSchema(false);
+        setReadingFor(null);
         return;
       }
       await readSchema(conn);
@@ -471,14 +495,15 @@ export function useConnectionAdapter({
 
   /**
    * Empties the object list when no connection is open, and supersedes any read in flight exactly as `fetchSchema` does
-   * for a deferred connection, so the previous connection's late answer cannot land while nothing is open.
+   * for a deferred connection, so the previous connection's late answer cannot land while nothing is open. A connection
+   * open as it is called counts as read with nothing, so `isLoadingSchema` does not report a read nobody issued.
    */
   const clearSchema = useCallback(() => {
     reads.supersede();
-    setSchema([]);
+    setSchemaRead(nothingRead(activeConnection?.id ?? null));
     setFailedRead(null);
-    setIsLoadingSchema(false);
-  }, [reads]);
+    setReadingFor(null);
+  }, [reads, activeConnection]);
 
   /** Read what opening this connection would have read, because the user asked. */
   const loadObjects = useCallback(() => {
@@ -715,6 +740,25 @@ export function useConnectionAdapter({
     };
   }, [onObjectsFetch]);
 
+  /**
+   * The open connection's objects: the last read's only while it was a read of the connection open now, none otherwise
+   * (#3762). Derived during render, so the render that opens another connection, before the shell's effect has issued
+   * its read, already hands no surface the previous connection's objects under the new one's name.
+   */
+  const schema =
+    activeConnection !== null && schemaRead.owner === activeConnection.id ? schemaRead.objects : NO_OBJECTS;
+
+  /**
+   * Whether the open connection's objects are being read: its read is in flight, or no read of it has ended yet and one is
+   * coming, because the shell reads every connection it opens unless its scan is deferred (#3762). Derived during render
+   * like `schema`, so the render that opens another connection, before the shell's effect has issued its read, already
+   * shows the loading state rather than an empty database. False with no connection open.
+   */
+  const isLoadingSchema =
+    activeConnection !== null &&
+    (readingFor === activeConnection.id ||
+      (schemaRead.owner !== activeConnection.id && !scanDeferred(activeConnection)));
+
   // The same derivation as the standalone shell's, so a host's `readRanges` reaches the
   // generators and never the AI panels (spec E13).
   const schemaContext = useMemo(() => schemaContextOf(schema), [schema]);
@@ -744,7 +788,6 @@ export function useConnectionAdapter({
     activeConnection,
     setActiveConnection,
     schema,
-    setSchema,
     isLoadingSchema,
     /**
      * Why the open connection's last catalog read was rejected, or null. Read against the open connection, so the render

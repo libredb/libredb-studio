@@ -141,6 +141,26 @@ async function scopedContainers(payload: object, depth: 0 | 1 | 2): Promise<Scop
   };
 }
 
+/**
+ * What the last catalog read that ended wrote: the objects, the container the read's session resolves a bare name in,
+ * and the id of the connection the read was for, whether it answered or ended with nothing read, or null for none
+ * (#3762).
+ */
+interface SchemaRead {
+  readonly owner: string | null;
+  readonly objects: readonly DetailedObject[];
+  readonly defaultContainer?: readonly string[];
+}
+
+/** No objects. One value, so every render that hands out none hands out the same empty list. */
+const NO_OBJECTS: readonly DetailedObject[] = Object.freeze([]);
+
+/** No read has ended. */
+const NO_SCHEMA_READ: SchemaRead = Object.freeze({ owner: null, objects: NO_OBJECTS });
+
+/** A read of `owner` that ended with no objects: it failed, or nothing of it is read. */
+const nothingRead = (owner: string): SchemaRead => Object.freeze({ owner, objects: NO_OBJECTS });
+
 export function useConnectionManager(storageReady = false) {
   const engineCatalog = useEngineCatalog();
   const [connections, setConnections] = useState<DatabaseConnection[]>([]);
@@ -214,13 +234,13 @@ export function useConnectionManager(storageReady = false) {
   /** Null rather than a connection the server refuses, whichever path made it active. */
   const visibleActive =
     activeConnection !== null && connectionAllowed(activeConnection, policy) ? activeConnection : null;
-  const [schema, setSchema] = useState<readonly DetailedObject[]>([]);
   /**
-   * The container the session resolves a bare name in, as the inventory reported it, so the
-   * editor can tell which tables complete to a qualified name (#1397). Written with `schema`
-   * and cleared with it, so it never describes another connection's catalog.
+   * The objects the last catalog read that ended wrote and the container that read's session resolves a bare name in,
+   * with the id of the connection the read was for, written together, or none (#3762). `schema` and `defaultContainer`
+   * below hand them out only while that connection is the open one, and `isLoadingSchema` reads from it whether the open
+   * connection's read has ended yet.
    */
-  const [defaultContainer, setDefaultContainer] = useState<readonly string[] | undefined>(undefined);
+  const [schemaRead, setSchemaRead] = useState<SchemaRead>(NO_SCHEMA_READ);
   /**
    * Why the object browser is empty, in the engine's own words, or null when it is
    * empty because the database really has nothing in it.
@@ -237,7 +257,8 @@ export function useConnectionManager(storageReady = false) {
     readonly connectionId: string;
     readonly active?: string;
   } | null>(null);
-  const [isLoadingSchema, setIsLoadingSchema] = useState(false);
+  /** The id of the connection whose catalog read is in flight, or null while none is. */
+  const [readingFor, setReadingFor] = useState<string | null>(null);
   /**
    * The connection whose deferred catalog read the reader has explicitly asked for, by
    * id. Null means nobody has asked for any, which is where a session starts.
@@ -289,7 +310,7 @@ export function useConnectionManager(storageReady = false) {
       /** Whether this read is still the one on screen. Every write below asks first. */
       const isCurrent = reads.begin();
       heldIdRef.current = null;
-      setIsLoadingSchema(true);
+      setReadingFor(conn.id);
 
       const payload = conn.managed && conn.seedId ? { connectionId: `seed:${conn.seedId}` } : { connection: conn };
       const init = (path: string, body: unknown = payload): [string, RequestInit] => [
@@ -310,8 +331,7 @@ export function useConnectionManager(storageReady = false) {
           if (isCurrent()) {
             heldIdRef.current = conn.id;
             // Nothing was read for THIS connection, so the previous one's objects may not stay as its own (D31).
-            setSchema([]);
-            setDefaultContainer(undefined);
+            setSchemaRead(nothingRead(conn.id));
             setSchemaError(null);
           }
           return;
@@ -322,8 +342,7 @@ export function useConnectionManager(storageReady = false) {
         if (!offersObjectTree(capabilities)) {
           if (isCurrent()) {
             setCatalogState(null);
-            setSchema([]);
-            setDefaultContainer(undefined);
+            setSchemaRead(nothingRead(conn.id));
             setSchemaError(null);
           }
           return;
@@ -347,8 +366,7 @@ export function useConnectionManager(storageReady = false) {
             ...(chosen === undefined ? {} : { active: chosen }),
           });
           if (chosen === undefined) {
-            setSchema([]);
-            setDefaultContainer(undefined);
+            setSchemaRead(nothingRead(conn.id));
             setSchemaError(null);
             return;
           }
@@ -362,8 +380,7 @@ export function useConnectionManager(storageReady = false) {
           // A database with no schema reads as empty: the inventory refuses an empty `containers`.
           if (schemas.length === 0) {
             if (isCurrent()) {
-              setSchema([]);
-              setDefaultContainer(undefined);
+              setSchemaRead(nothingRead(conn.id));
               setSchemaError(null);
             }
             return;
@@ -383,8 +400,7 @@ export function useConnectionManager(storageReady = false) {
         // reported as an error, because no reading failed.
         if (kinds.length === 0) {
           if (isCurrent()) {
-            setSchema([]);
-            setDefaultContainer(undefined);
+            setSchemaRead(nothingRead(conn.id));
             setSchemaError(null);
           }
           return;
@@ -431,8 +447,11 @@ export function useConnectionManager(storageReady = false) {
             reason: truncated.reason,
           });
         }
-        setSchema(detailedObjects(objects, details ?? []));
-        setDefaultContainer(scoped?.defaultContainer ?? routeDefaultContainer);
+        setSchemaRead({
+          owner: conn.id,
+          objects: detailedObjects(objects, details ?? []),
+          defaultContainer: scoped?.defaultContainer ?? routeDefaultContainer,
+        });
         setSchemaError(null);
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : "Unknown error";
@@ -443,14 +462,13 @@ export function useConnectionManager(storageReady = false) {
         if (!isCurrent()) return;
         // Nothing read for THIS connection, so nothing may stay on screen as its
         // objects - the previous connection's list is not evidence about this one.
-        setSchema([]);
-        setDefaultContainer(undefined);
+        setSchemaRead(nothingRead(conn.id));
         setSchemaError(errorMessage);
         toast({ title: "Schema Error", description: errorMessage, variant: "destructive" });
       } finally {
         // Only the current read owns the flag; a superseded one clearing it would report
         // the newer read as finished while it is still in flight.
-        if (isCurrent()) setIsLoadingSchema(false);
+        if (isCurrent()) setReadingFor(null);
       }
     },
     [reads, toast],
@@ -487,13 +505,12 @@ export function useConnectionManager(storageReady = false) {
         // connection's name - D31 again (see `readSchema`'s own catch), and the grounding
         // failure #414 measured, since `schemaContext` is what the AI panels and the agent
         // rail are handed.
-        setSchema([]);
-        setDefaultContainer(undefined);
+        setSchemaRead(nothingRead(conn.id));
         setSchemaError(null);
         // The superseded read will not clear this: its own `finally` asks whether it is still
         // current and it is not. Nothing is being read here, so a spinner would report a read
         // that is never going to answer.
-        setIsLoadingSchema(false);
+        setReadingFor(null);
         return;
       }
       await readSchema(conn);
@@ -591,6 +608,27 @@ export function useConnectionManager(storageReady = false) {
     },
     [visibleActive, readSchema],
   );
+
+  /**
+   * The open connection's objects and default container: the last read's only while it was a read of the connection
+   * open now, none otherwise (#3762). Derived during render, so the render that opens another connection, before the
+   * shell's effect has issued its read, already hands no surface the previous connection's objects under the new one's
+   * name. The container is the editor's, so it can tell which tables complete to a qualified name (#1397), and it moves
+   * with the objects, so it never describes another connection's catalog.
+   */
+  const openRead = visibleActive !== null && schemaRead.owner === visibleActive.id ? schemaRead : NO_SCHEMA_READ;
+  const schema = openRead.objects;
+  const defaultContainer = openRead.defaultContainer;
+
+  /**
+   * Whether the open connection's objects are being read: its read is in flight, or no read of it has ended yet and one is
+   * coming, because the shell reads every connection it opens unless its scan is deferred (#3762). Derived during render
+   * like `schema`, so the render that opens another connection, before the shell's effect has issued its read, already
+   * shows the loading state rather than an empty database. False with no connection open.
+   */
+  const isLoadingSchema =
+    visibleActive !== null &&
+    (readingFor === visibleActive.id || (schemaRead.owner !== visibleActive.id && !scanDeferred(visibleActive)));
 
   /**
    * The schema as the AI panels and the agent rail are handed it.
@@ -1015,7 +1053,6 @@ export function useConnectionManager(storageReady = false) {
     activeConnection: visibleActive,
     setActiveConnection: selectConnection,
     schema,
-    setSchema,
     schemaError,
     isLoadingSchema,
     fetchSchema,

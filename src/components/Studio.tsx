@@ -633,9 +633,8 @@ export default function Studio() {
       editing.setEditingEnabled(false);
       editing.handleDiscardChanges();
       conn.fetchSchema(conn.activeConnection);
-    } else {
-      conn.setSchema([]);
     }
+    // With no connection open there is nothing to clear: the hook hands out only the open connection's objects (#3762).
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.activeConnection]);
 
