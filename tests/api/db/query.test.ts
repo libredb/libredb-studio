@@ -84,9 +84,10 @@ afterAll(() => realFactory.clearProviderCache());
  * The declarations a route reads without connecting, `provider-meta`'s way (#457, FND-2 slice 5): read off the mock
  * provider, so a test that injects one `getCapabilities` answer shapes this read.
  */
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // ─── Mock auth + seed resolution BEFORE importing the route ─────────────────
 mock.module("@/lib/auth", () => ({
@@ -189,9 +190,10 @@ describe("control 3.43: POST /api/db/query", () => {
     (mockProvider.query as ReturnType<typeof mock>).mockClear();
     (mockProvider.prepareQuery as ReturnType<typeof mock>).mockClear();
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   // `count` is what the engine answered to the statement that ran, which asks for one row past the
@@ -1213,9 +1215,10 @@ describe("POST /api/db/query — the editor path stays outside the agent policy 
     clearRateLimitState();
     mockGetOrCreateEditorSession.mockClear();
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   test("executes a write the agent input contract refuses, through the shared provider", async () => {
@@ -1323,9 +1326,10 @@ describe("POST /api/db/query with an explain request", () => {
     mockGetOrCreateEditorSession.mockClear();
     (mockProvider.query as ReturnType<typeof mock>).mockClear();
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   test("an explain answers the plan drawn and names no format", async () => {
@@ -2245,14 +2249,12 @@ const { recordGovernanceSnapshot, resetGovernanceState } = await import("@/lib/g
 const { validateSettings } = await import("@/lib/governance/settings");
 const { grantedSnapshot } = await import("../../helpers/governance/granted-snapshot");
 const { queryEventInput } = await import("../../helpers/governance/query-event-input");
-const { flushQueryEvents, queryEventSinkState, recordQueryEvent, resetQueryEventSink } = await import(
-  "@/lib/query-events/sink"
-);
-const { SeedConnectionError: MockedSeedConnectionError } = (await import(
-  "@/lib/seed/resolve-connection"
-)) as unknown as {
-  SeedConnectionError: new (message: string, statusCode: number, code?: string) => Error;
-};
+const { flushQueryEvents, queryEventSinkState, recordQueryEvent, resetQueryEventSink } =
+  await import("@/lib/query-events/sink");
+const { SeedConnectionError: MockedSeedConnectionError } =
+  (await import("@/lib/seed/resolve-connection")) as unknown as {
+    SeedConnectionError: new (message: string, statusCode: number, code?: string) => Error;
+  };
 const { logger } = await import("@/lib/logger");
 
 /**

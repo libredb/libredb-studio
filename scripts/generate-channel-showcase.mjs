@@ -102,8 +102,8 @@ export function buildShowcase(yamlText) {
 }
 
 /**
- * Renders the committed TypeScript module. The output is written the way Biome
- * formats it (double quotes, trailing commas, 2-space indent, lineWidth 120),
+ * Renders the committed TypeScript module. The output is written the way bun fmt
+ * formats it (double quotes, trailing commas, 2-space indent, printWidth 120),
  * because `bun run format` checks src/** and a generated file that needed
  * reformatting would fail the very gate that keeps it honest.
  */
@@ -114,7 +114,7 @@ export function renderModule({ channels, platforms }) {
         `  { id: ${JSON.stringify(channel.id)}, label: ${JSON.stringify(channel.label)}, group: ${JSON.stringify(channel.group)} },`,
     )
     .join("\n");
-  // Biome keeps an array on one line while it fits in lineWidth 120 and breaks
+  // bun fmt keeps an array on one line while it fits in printWidth 120 and breaks
   // it one-per-line otherwise, so the generator has to make the same call - a
   // file that `bun run format` would rewrite fails the gate that guards it.
   const quoted = platforms.map((platform) => JSON.stringify(platform));

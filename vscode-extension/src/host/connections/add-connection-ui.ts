@@ -103,7 +103,7 @@ class Session {
       }),
       now: () => this.deps.now(),
     });
-    for (let step = this.flow.step; ; ) {
+    for (let step = this.flow.step; ;) {
       let input: FlowInput | undefined;
       switch (step.kind) {
         case "pick":

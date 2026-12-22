@@ -260,9 +260,8 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 // records for files this test never exercises.
 const { MonitoringDashboard } = await import("@/components/monitoring/MonitoringDashboard");
 const { packageEngineCapabilities } = await import("../../helpers/package-engine-capabilities");
-const { plantedClientCatalog, publishedClientCatalog, publishedEngine, publishedPlantedClientCatalog } = await import(
-  "../../helpers/planted-client-catalog"
-);
+const { plantedClientCatalog, publishedClientCatalog, publishedEngine, publishedPlantedClientCatalog } =
+  await import("../../helpers/planted-client-catalog");
 const { maintenanceControl, offersSessionTermination } = await import("@/lib/db/types");
 
 // =============================================================================
@@ -471,22 +470,20 @@ describe("MonitoringDashboard", () => {
 
   test("shows connection error state when error and no data", async () => {
     const user = userEvent.setup();
-    mockUseMonitoringData.mockImplementation(
-      (): MonitoringHookState => ({
-        data: null,
-        loading: false,
-        error: "Connection refused",
-        lastUpdated: null,
-        autoRefresh: false,
-        refreshInterval: 10000,
-        history: [],
-        setAutoRefresh: mockSetAutoRefresh,
-        setRefreshInterval: mockSetRefreshInterval,
-        refresh: mockRefresh,
-        killSession: mockKillSession,
-        runMaintenance: mockRunMaintenance,
-      }),
-    );
+    mockUseMonitoringData.mockImplementation((): MonitoringHookState => ({
+      data: null,
+      loading: false,
+      error: "Connection refused",
+      lastUpdated: null,
+      autoRefresh: false,
+      refreshInterval: 10000,
+      history: [],
+      setAutoRefresh: mockSetAutoRefresh,
+      setRefreshInterval: mockSetRefreshInterval,
+      refresh: mockRefresh,
+      killSession: mockKillSession,
+      runMaintenance: mockRunMaintenance,
+    }));
 
     let renderResult: ReturnType<typeof render>;
     await act(async () => {

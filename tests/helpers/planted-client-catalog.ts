@@ -89,14 +89,12 @@ function composedPlantedCatalog(
   manifestEdits: Readonly<Record<string, (manifest: EditableManifest) => void>>,
   rows: Readonly<Record<string, Partial<RegisterGrants>>>,
 ): PlantedClientCatalog {
-  const refused = unavailable.map(
-    (id): RefusedForCatalog => ({
-      name: `acme-refused-${randomUUID()}`,
-      version: `1.0.0-${randomUUID()}`,
-      engines: [id],
-      code: PLANTED_REFUSAL_CODE,
-    }),
-  );
+  const refused = unavailable.map((id): RefusedForCatalog => ({
+    name: `acme-refused-${randomUUID()}`,
+    version: `1.0.0-${randomUUID()}`,
+    engines: [id],
+    code: PLANTED_REFUSAL_CODE,
+  }));
   const admitted = served.map((id) =>
     admittedFor(
       `acme-served-${id}`,

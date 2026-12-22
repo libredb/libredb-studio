@@ -2349,12 +2349,10 @@ describe("an agent run's drive on a provider package's engine", () => {
       const timeline = foldLedgerEntries(run.events.map((event): AgentLedgerEntry => ({ kind: "event", event })));
       expect(timeline.packageRefusal, code).toBe(words);
       const unspoken = foldLedgerEntries(
-        run.events.map(
-          (event): AgentLedgerEntry => ({
-            kind: "event",
-            event: event.kind === "run-finished" ? { ...event, packageSentence: undefined } : event,
-          }),
-        ),
+        run.events.map((event): AgentLedgerEntry => ({
+          kind: "event",
+          event: event.kind === "run-finished" ? { ...event, packageSentence: undefined } : event,
+        })),
       );
       expect(unspoken.packageRefusal, code).toBeNull();
       expect(describeRunFailure(timeline), code).not.toBeNull();

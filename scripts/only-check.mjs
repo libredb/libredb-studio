@@ -66,9 +66,9 @@ export const TEST_FILE = /\.(?:[cm]?js|tsx?)$/;
  * The trailing `(` is what separates a call from the prose, and between the member and
  * that parenthesis only a space or a tab is admitted - not a newline. A line ending in
  * a focus with a parenthetical on the next one is a comment far more often than it is a
- * call, and no formatter puts a break there either: measured against biome 2.5.13 (the
- * version `bun.lock` pins), a long `it.only("a title that runs long", () => {})` at
- * lineWidth 120 wraps inside its arguments.
+ * call, and no formatter puts a break there either: measured with bun fmt 1.5.0 at
+ * printWidth 120, a long `it.only("a title that runs long", () => {})` stays on one
+ * line, and one with a body or a further argument wraps inside its arguments.
  *
  * A chained member between `.only` and the call is admitted, and so is whitespace
  * around it including newlines, because the runtime reads every one of these as the

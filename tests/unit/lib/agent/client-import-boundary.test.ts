@@ -9,8 +9,9 @@
  * they import nothing a browser cannot hold. What matters is that no walk ever reaches the module that opens a
  * connection.
  *
- * The scanner mirrors `tests/unit/agent-package-boundary.test.ts`: double-quoted specifiers only (`biome.json` sets
- * `quoteStyle: "double"`), comments stripped first, and a statement with a leading `type` keyword treated as erased.
+ * The scanner mirrors `tests/unit/agent-package-boundary.test.ts`: double-quoted specifiers only (the formatter
+ * writes double quotes, bun fmt's default, held by `bun run format`), comments stripped first, and a statement with a
+ * leading `type` keyword treated as erased.
  * It also treats `import { type A, type B } from "x"` as erased, since every name in that list is a type.
  */
 import { describe, expect, test } from "bun:test";

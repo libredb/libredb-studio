@@ -184,7 +184,9 @@ describe("driveAgentRun", () => {
   });
 
   test("resolves the connection under the display name a run keeps beside its subject", async () => {
-    await (await getAgentRunService()).start({
+    await (
+      await getAgentRunService()
+    ).start({
       mode: "agent",
       actor: { sessionId: "subject-key", username: "chef", role: "user" },
       connectionId: "seed:sales",
@@ -1015,7 +1017,9 @@ describe("driveAgentRun on an own: connection", () => {
 
   async function openOwnRun(runId: string, connection: DatabaseConnection = OWN): Promise<void> {
     const engine = servedEngineRecord("postgres");
-    await (await getAgentRunService()).start({
+    await (
+      await getAgentRunService()
+    ).start({
       mode: "agent",
       actor: ACTOR,
       connectionId: "own:c1",
@@ -1099,7 +1103,9 @@ describe("driveAgentRun on an own: connection", () => {
   // A run recorded with no identity has none to match: it is refused as changed rather than driven on whatever the
   // connection is now.
   test("an own: run recorded without a connection identity is refused as changed", async () => {
-    await (await getAgentRunService()).start({
+    await (
+      await getAgentRunService()
+    ).start({
       mode: "agent",
       actor: ACTOR,
       connectionId: "own:c1",

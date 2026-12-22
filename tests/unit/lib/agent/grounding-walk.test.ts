@@ -677,20 +677,18 @@ describe("control 3.43: a scoped walk over two levels where a catalog's namespac
     (parent?: readonly string[]): readonly Container[] => {
       const [session] = Object.keys(tree);
       if (parent === undefined) {
-        return Object.keys(tree).map(
-          (name): Container =>
-            name === session
-              ? { path: [name], name, level: 0, isSessionDefault: true }
-              : { path: [name], name, level: 0 },
+        return Object.keys(tree).map((name): Container =>
+          name === session
+            ? { path: [name], name, level: 0, isSessionDefault: true }
+            : { path: [name], name, level: 0 },
         );
       }
       const listing = tree[parent[0]];
       if (listing instanceof Error) throw listing;
-      return listing.map(
-        (name): Container =>
-          parent[0] === session && name === "default"
-            ? { path: [parent[0], name], name, level: 1, isSessionDefault: true }
-            : { path: [parent[0], name], name, level: 1 },
+      return listing.map((name): Container =>
+        parent[0] === session && name === "default"
+          ? { path: [parent[0], name], name, level: 1, isSessionDefault: true }
+          : { path: [parent[0], name], name, level: 1 },
       );
     };
   const walk = (tree: Readonly<Record<string, readonly string[] | Error>>, extra: Partial<ProviderCapabilities>) => ({

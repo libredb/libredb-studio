@@ -247,8 +247,7 @@ export function installFlags(targets: readonly string[]): readonly string[] {
 export function bundledArguments(
   argv: readonly string[],
 ):
-  | { out: string; nativeFiles: NativeFiles; withoutNative: readonly string[]; variant: string | undefined }
-  | undefined {
+  { out: string; nativeFiles: NativeFiles; withoutNative: readonly string[]; variant: string | undefined } | undefined {
   let out: string | undefined;
   let variant: string | undefined;
   let none = false;

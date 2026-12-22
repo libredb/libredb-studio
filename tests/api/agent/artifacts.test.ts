@@ -24,9 +24,10 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "user",
+  username: "ada",
+}));
 
 const READ_ARTIFACT = {
   correlationId: "corr_9",

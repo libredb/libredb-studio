@@ -82,9 +82,8 @@ const sigintListenersBefore = process.listeners("SIGINT");
 
 const nodeEnvBefore = process.env.NODE_ENV;
 (process.env as Record<string, string>).NODE_ENV = "production";
-const { clearProviderCache, getProviderCacheStats, getExecutionProfileCacheStats, withOneShotTunnel } = await import(
-  "@/lib/db/factory"
-);
+const { clearProviderCache, getProviderCacheStats, getExecutionProfileCacheStats, withOneShotTunnel } =
+  await import("@/lib/db/factory");
 if (nodeEnvBefore === undefined) {
   delete (process.env as Record<string, string>).NODE_ENV;
 } else {

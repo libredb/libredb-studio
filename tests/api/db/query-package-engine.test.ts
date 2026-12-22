@@ -540,11 +540,10 @@ const names = (seen: Seen) => seen.calls.map(({ name }) => name);
  * answer's where a register row grants the package's words.
  */
 function packageDefectSentence(...refusals: (string | [string, string])[]): string {
-  const read = refusals.map(
-    (refusal): CallRefusal =>
-      typeof refusal === "string"
-        ? { rule: "execute-answer-unreadable", pointer: refusal }
-        : { rule: "execute-answer-unreadable", pointer: refusal[0], name: refusal[1] },
+  const read = refusals.map((refusal): CallRefusal =>
+    typeof refusal === "string"
+      ? { rule: "execute-answer-unreadable", pointer: refusal }
+      : { rule: "execute-answer-unreadable", pointer: refusal[0], name: refusal[1] },
   );
   return `${PACKAGE_DEFECT_PREFIX} ${read.map(callRefusalSentence).join(" ")}`;
 }

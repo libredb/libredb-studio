@@ -64,7 +64,9 @@ async function enrol(
   const verified = await verifyRegistration({ response, challenge, rp: RP });
   const passkeyId = randomUUID();
   const now = new Date().toISOString();
-  await (await fixture.provider()).insertPasskey({
+  await (
+    await fixture.provider()
+  ).insertPasskey({
     passkey: {
       id: passkeyId,
       credentialId: verified.credentialId,

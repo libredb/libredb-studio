@@ -328,25 +328,23 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
         );
       }),
   },
-  ...BLOCKED_ROWS.map(
-    (blocked): OwnerClaimContractCase => ({
-      name: `${blocked.name} moves nothing, and the claim reads blocked with a reason that holds no value`,
-      run: (open) =>
-        withStore(open, async (store) => {
-          const secret = `canary-${randomUUID()}`;
-          await putConnections(store, CHEF, blocked.data(secret));
-          await store.provider.setCollection(CHEF, "dismissed_seeds", ["seed-1"]);
-          await store.provider.recordOwnerClaims([offer(), offer({ subject: "s2" })]);
-          const before = await rowsOf(store);
-          const { claim, omitted } = await store.provider.moveOwnerRows(move());
-          assert.deepEqual(omitted, []);
-          assert.deepEqual(claim, { ...pending(), state: "blocked", blockedReason: blocked.reason });
-          assert.deepEqual(await rowsOf(store), before);
-          assert.deepEqual(await store.provider.listOwnerClaims(), [claim, pending({ subject: "s2" })]);
-          assert.equal(JSON.stringify(claim).includes(secret), false);
-        }),
-    }),
-  ),
+  ...BLOCKED_ROWS.map((blocked): OwnerClaimContractCase => ({
+    name: `${blocked.name} moves nothing, and the claim reads blocked with a reason that holds no value`,
+    run: (open) =>
+      withStore(open, async (store) => {
+        const secret = `canary-${randomUUID()}`;
+        await putConnections(store, CHEF, blocked.data(secret));
+        await store.provider.setCollection(CHEF, "dismissed_seeds", ["seed-1"]);
+        await store.provider.recordOwnerClaims([offer(), offer({ subject: "s2" })]);
+        const before = await rowsOf(store);
+        const { claim, omitted } = await store.provider.moveOwnerRows(move());
+        assert.deepEqual(omitted, []);
+        assert.deepEqual(claim, { ...pending(), state: "blocked", blockedReason: blocked.reason });
+        assert.deepEqual(await rowsOf(store), before);
+        assert.deepEqual(await store.provider.listOwnerClaims(), [claim, pending({ subject: "s2" })]);
+        assert.equal(JSON.stringify(claim).includes(secret), false);
+      }),
+  })),
   {
     name: "a subject that has rows of its own makes no offer, and whether an owner has rows is answered by key",
     run: (open) =>

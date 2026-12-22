@@ -490,8 +490,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
   async getPasskeyUserHandle(email: string): Promise<string | null> {
     this.ensureDb();
     const row = this.db!.prepare("SELECT user_handle FROM passkey_users WHERE account_email = ?").get(email) as
-      | { user_handle: string }
-      | undefined;
+      { user_handle: string } | undefined;
     return row ? row.user_handle : null;
   }
 
@@ -725,8 +724,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
   async readProviderPlan(id: string): Promise<StoredProviderPlan | null> {
     this.ensureDb();
     const row = this.db!.prepare(`SELECT ${PLAN_COLUMNS} FROM provider_set_plans WHERE id = ?`).get(id) as
-      | ProviderPlanRow
-      | undefined;
+      ProviderPlanRow | undefined;
     return row ? planFromRow(row) : null;
   }
 
@@ -738,8 +736,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     this.ensureDb();
     const run = this.db!.transaction((): ProviderSetVersion => {
       const row = this.db!.prepare(`SELECT ${PLAN_COLUMNS} FROM provider_set_plans WHERE id = ?`).get(apply.id) as
-        | ProviderPlanRow
-        | undefined;
+        ProviderPlanRow | undefined;
       if (!row) throw new ProviderSetConflict("plan-missing");
       const plan = planFromRow(row);
       if (plan.expiresAt <= apply.now) throw new ProviderSetConflict("plan-expired");
@@ -944,8 +941,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
   /** The `credential_envelope` row's value, or undefined when the store has none. */
   private readEnvelopeMarker(): string | undefined {
     const row = this.db!.prepare("SELECT value FROM storage_meta WHERE key = ?").get(CREDENTIAL_ENVELOPE_KEY) as
-      | { value: string }
-      | undefined;
+      { value: string } | undefined;
     return row?.value;
   }
 

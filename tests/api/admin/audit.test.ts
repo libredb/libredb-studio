@@ -45,9 +45,10 @@ const mockBuffer = {
   clear: mock(() => {}),
 };
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // The route's own audit line for a role denial. Unlike the display-buffer push above, this one goes
 // through emitAuditEvent — the authoritative channel — so it is mocked separately and asserted on
@@ -87,9 +88,10 @@ const { GET, POST } = await import("@/app/api/admin/audit/route");
 describe("/api/admin/audit", () => {
   beforeEach(() => {
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockBuffer.push.mockClear();
     mockBuffer.getRecent.mockClear();
     mockBuffer.filter.mockClear();

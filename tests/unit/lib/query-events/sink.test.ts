@@ -43,9 +43,8 @@ const { closeGovernancePool } = await import("@/lib/governance/db");
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
 const { resetShutdownHooks, runShutdownHooks } = await import("@/lib/shutdown");
 const { logger } = await import("@/lib/logger");
-const { installUncaughtExceptionExit, resetUncaughtExceptionExit, uncaughtExceptionLine } = await import(
-  "@/lib/uncaught-exception"
-);
+const { installUncaughtExceptionExit, resetUncaughtExceptionExit, uncaughtExceptionLine } =
+  await import("@/lib/uncaught-exception");
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 

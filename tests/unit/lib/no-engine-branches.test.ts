@@ -316,8 +316,7 @@ function codeOf(path: string): string {
 function shippedExplainFormats(): string[] {
   const formats = shippedEngines().flatMap(({ declaration }) => {
     const editor = declaration.editor as
-      | { explainFormat?: string | null; explainFormatAlternatives?: readonly string[] }
-      | undefined;
+      { explainFormat?: string | null; explainFormatAlternatives?: readonly string[] } | undefined;
     return [editor?.explainFormat ?? [], editor?.explainFormatAlternatives ?? []].flat();
   });
   return [...new Set(formats)].sort();

@@ -89,11 +89,9 @@ describe("editors, Run and Cancel in a real extension host", () => {
   let warningAnswer: string | undefined;
   let errors: string[] = [];
   const window = vscode.window as {
-    -readonly [K in
-      | "showQuickPick"
-      | "showInputBox"
-      | "showWarningMessage"
-      | "showErrorMessage"]: (typeof vscode.window)[K];
+    -readonly [
+      K in "showQuickPick" | "showInputBox" | "showWarningMessage" | "showErrorMessage"
+    ]: (typeof vscode.window)[K];
   };
   const originals = {
     showQuickPick: window.showQuickPick,

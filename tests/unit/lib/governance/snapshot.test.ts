@@ -45,16 +45,14 @@ mock.module("@/lib/query-events/sink", () => ({
 const { loadGovernanceSnapshot } = await import("@/lib/governance/snapshot");
 const { closeGovernancePool } = await import("@/lib/governance/db");
 const { governanceFreshness, governanceServable } = await import("@/lib/governance/freshness");
-const { effectiveGrant, governanceState, resetGovernanceState, sessionRevoked } = await import(
-  "@/lib/governance/state"
-);
+const { effectiveGrant, governanceState, resetGovernanceState, sessionRevoked } =
+  await import("@/lib/governance/state");
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
 const { logger } = await import("@/lib/logger");
 const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { registerOwnerRemoval } = await import("@/lib/db/owner-removal");
-const { claimTransaction, releaseTransaction, transactionKey, transactionOwner } = await import(
-  "@/lib/api/transaction-ownership"
-);
+const { claimTransaction, releaseTransaction, transactionKey, transactionOwner } =
+  await import("@/lib/api/transaction-ownership");
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 

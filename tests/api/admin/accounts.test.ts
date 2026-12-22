@@ -26,9 +26,8 @@ const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 const { clearTotpReplayState } = await import("@/lib/totp");
 const { closeStorageProvider, getStorageProvider } = await import("@/lib/storage/factory");
 const { hashPassword, passwordVerificationCount, SCRYPT_N } = await import("@/lib/password-hash");
-const { beginTotpEnrolment, disableOwnTotp, ownFactorStatus, rehashStoredPassword, seedAccountsIfEmpty } = await import(
-  "@/lib/local-accounts"
-);
+const { beginTotpEnrolment, disableOwnTotp, ownFactorStatus, rehashStoredPassword, seedAccountsIfEmpty } =
+  await import("@/lib/local-accounts");
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-accounts-"));
 // The suite password lives in tests/setup.ts. Repeating the literal here is what GitGuardian flags.

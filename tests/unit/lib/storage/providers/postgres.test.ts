@@ -387,9 +387,8 @@ describe("PostgresStorageProvider", () => {
   test("mergeOverStoredConnections reads the stored connections row under a row lock in the transaction it writes in", async () => {
     await provider.initialize();
     const storedText = JSON.stringify([{ id: "c1", name: "Stored" }]);
-    const mockClientQuery = mock(
-      async (sql: string, ..._params: unknown[]): Promise<{ rows: unknown[] }> =>
-        sql.startsWith("SELECT") ? { rows: [{ data: storedText }] } : { rows: [] },
+    const mockClientQuery = mock(async (sql: string, ..._params: unknown[]): Promise<{ rows: unknown[] }> =>
+      sql.startsWith("SELECT") ? { rows: [{ data: storedText }] } : { rows: [] },
     );
     const client = poolClient({ query: mockClientQuery, release: mock(() => {}) });
     mockPool.connect = mock(async () => client);
@@ -424,11 +423,9 @@ describe("PostgresStorageProvider", () => {
 
   test("mergeOverStoredConnections hands null for no stored row, and rolls back with nothing written when the list throws", async () => {
     await provider.initialize();
-    const mockClientQuery = mock(
-      async (_sql: string, ..._params: unknown[]): Promise<{ rows: unknown[] }> => ({
-        rows: [],
-      }),
-    );
+    const mockClientQuery = mock(async (_sql: string, ..._params: unknown[]): Promise<{ rows: unknown[] }> => ({
+      rows: [],
+    }));
     const client = poolClient({ query: mockClientQuery, release: mock(() => {}) });
     mockPool.connect = mock(async () => client);
     const refusal = new Error("refused");
@@ -668,9 +665,8 @@ describe("PostgresStorageProvider", () => {
 
   test("a guarded write locks the enabled admins first and commits when one remains", async () => {
     await provider.initialize();
-    const clientQuery = mock(
-      async (sql: string): Promise<{ rows: unknown[] }> =>
-        sql.includes("COUNT(*)") ? { rows: [{ n: 1 }] } : { rows: [] },
+    const clientQuery = mock(async (sql: string): Promise<{ rows: unknown[] }> =>
+      sql.includes("COUNT(*)") ? { rows: [{ n: 1 }] } : { rows: [] },
     );
     const release = mock(() => {});
     mockPool.connect = mock(async () => poolClient({ query: clientQuery, release }));
@@ -685,9 +681,8 @@ describe("PostgresStorageProvider", () => {
 
   test("a guarded write that would leave no enabled admin rolls back with LastAdminError", async () => {
     await provider.initialize();
-    const clientQuery = mock(
-      async (sql: string): Promise<{ rows: unknown[]; rowCount: number }> =>
-        sql.includes("COUNT(*)") ? { rows: [{ n: "0" }], rowCount: 1 } : { rows: [], rowCount: 1 },
+    const clientQuery = mock(async (sql: string): Promise<{ rows: unknown[]; rowCount: number }> =>
+      sql.includes("COUNT(*)") ? { rows: [{ n: "0" }], rowCount: 1 } : { rows: [], rowCount: 1 },
     );
     const release = mock(() => {});
     mockPool.connect = mock(async () => poolClient({ query: clientQuery, release }));

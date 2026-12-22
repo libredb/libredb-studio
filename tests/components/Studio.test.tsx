@@ -581,9 +581,8 @@ mock.module("@/components/ui/resizable", () => {
 
 const { default: Studio } = await import("@/components/Studio");
 // After the mocks, as Studio: it imports none of the modules mocked above.
-const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } = await import(
-  "../helpers/package-engine-capabilities"
-);
+const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } =
+  await import("../helpers/package-engine-capabilities");
 const { SQL_EXPORT_REFUSED_SENTENCE } = await import("@/lib/export/result-export");
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";

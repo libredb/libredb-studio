@@ -503,8 +503,8 @@ export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapabilit
  * @throws {Error} A host defect, naming the engine and the count, when `levels` states more than two.
  */
 function capabilityLevels(engine: EngineRecord, levels: readonly ContainerLevel[]): ContainerLevels {
-  const specs = levels.map(
-    (level): ContainerLevelSpec => Object.freeze({ id: level.id, label: level.label, labelPlural: level.labelPlural }),
+  const specs = levels.map((level): ContainerLevelSpec =>
+    Object.freeze({ id: level.id, label: level.label, labelPlural: level.labelPlural }),
   );
   const [outer, inner, ...beyond] = specs;
   if (beyond.length > 0) {

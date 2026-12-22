@@ -9,7 +9,8 @@
  * package's request function, the module that calls any package function, or the library's server admission.
  *
  * The scanner is the one tests/unit/lib/agent/client-import-boundary.test.ts walks with: double-quoted specifiers only
- * (`biome.json` sets `quoteStyle: "double"`), comments stripped first, and an import whose every name is a type erased.
+ * (the formatter writes double quotes, bun fmt's default, held by `bun run format`), comments stripped first, and an
+ * import whose every name is a type erased.
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";

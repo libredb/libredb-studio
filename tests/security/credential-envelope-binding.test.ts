@@ -585,9 +585,9 @@ describe("control 3.1: version 1 is never retired over a credential the re-seal 
         const credentials = { password: randomUUID(), tenantToken: randomUUID() };
         serve();
         const writer = new MemoryStorageProvider();
-        await (await sealing(writer)).setCollection(OWNER, "connections", [
-          { ...base(), ...credentials } as unknown as Planted,
-        ]);
+        await (
+          await sealing(writer)
+        ).setCollection(OWNER, "connections", [{ ...base(), ...credentials } as unknown as Planted]);
         forgetServerCatalog();
         const [record] = JSON.parse(writer.row(OWNER, "connections")!) as Planted[];
         return { record: record!, credentials };

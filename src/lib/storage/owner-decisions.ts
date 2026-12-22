@@ -121,8 +121,7 @@ const BLOCKED_SENTENCE =
 
 /** What `approve-uncontested` did with one claim. */
 export type OwnerBulkResult = { legacyKey: string; subject: string } & (
-  | { outcome: "moved" | "blocked" }
-  | { outcome: "conflict"; reason: OwnerClaimConflictReason }
+  { outcome: "moved" | "blocked" } | { outcome: "conflict"; reason: OwnerClaimConflictReason }
 );
 
 export interface OwnerDecisionAnswer {

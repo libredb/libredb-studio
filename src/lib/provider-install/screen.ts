@@ -103,10 +103,7 @@ interface AuditFacts {
   readonly user: string;
   readonly details?: string;
   readonly reason?:
-    | "provider_install_unavailable"
-    | "provider_trial_refused"
-    | "provider_plan_expired"
-    | "provider_set_conflict";
+    "provider_install_unavailable" | "provider_trial_refused" | "provider_plan_expired" | "provider_set_conflict";
 }
 
 function audit({ action, target, user, details, reason }: AuditFacts): void {

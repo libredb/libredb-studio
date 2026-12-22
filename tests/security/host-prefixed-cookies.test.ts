@@ -43,9 +43,8 @@ const { POST: logoutRoute } = await import("@/app/api/auth/logout/route");
 const { GET: openShiftLogin } = await import("@/app/api/auth/openshift/login/route");
 const { GET: openShiftCallback } = await import("@/app/api/auth/openshift/callback/route");
 const { getSession } = await import("@/lib/auth");
-const { openRegistrationCeremony, openSignInCeremony, takeRegistrationCeremony, takeSignInCeremony } = await import(
-  "@/lib/passkey/ceremony"
-);
+const { openRegistrationCeremony, openSignInCeremony, takeRegistrationCeremony, takeSignInCeremony } =
+  await import("@/lib/passkey/ceremony");
 const { resetOpenShiftMetadataCache } = await import("@/lib/openshift-auth/metadata");
 const { resetOpenShiftSessions } = await import("@/lib/openshift-auth/token-store");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");

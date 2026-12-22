@@ -42,9 +42,8 @@ mock.module("next/headers", () => ({
 
 const { getSession, signJWT } = await import("@/lib/auth");
 type UserPayload = import("@/lib/auth").UserPayload;
-const { resetOpenShiftSessions, storeOpenShiftSession, openShiftBearerToken } = await import(
-  "@/lib/openshift-auth/token-store"
-);
+const { resetOpenShiftSessions, storeOpenShiftSession, openShiftBearerToken } =
+  await import("@/lib/openshift-auth/token-store");
 const { resetAccessReviewDecisions } = await import("@/lib/kubernetes-access/decisions");
 const { connectionsUnderAccessReview } = await import("@/lib/kubernetes-access/gate");
 const { logger } = await import("@/lib/logger");

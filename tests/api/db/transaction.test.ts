@@ -259,9 +259,10 @@ describe("POST /api/db/transaction", () => {
 
     // Reset to default implementations
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockGetOrCreateProvider.mockImplementation(async () => mockTxProvider as never);
     mockTxProvider.beginTransaction.mockImplementation(async () => {});
     mockTxProvider.commitTransaction.mockImplementation(async () => {});

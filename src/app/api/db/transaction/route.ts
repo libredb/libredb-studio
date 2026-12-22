@@ -494,8 +494,7 @@ export async function POST(req: NextRequest) {
       unlimited: action === "query" && options.unlimited === true,
     });
     let query:
-      | { readonly sql: string; readonly params: unknown[] | undefined; readonly unconfirmed: boolean }
-      | undefined;
+      { readonly sql: string; readonly params: unknown[] | undefined; readonly unconfirmed: boolean } | undefined;
     if (checked !== undefined) {
       const gate = await gateHttpRun({
         route: "transaction",

@@ -9,9 +9,10 @@ import { AuthConfigError } from "@/lib/auth-errors";
  * destroyed, which is only possible if getSession() runs BEFORE logout() clears the cookie.
  */
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin@libredb.org" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin@libredb.org",
+}));
 const mockLogout = mock(async () => {});
 const mockLogin = mock(async () => {});
 

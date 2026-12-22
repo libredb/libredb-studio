@@ -118,7 +118,7 @@ jobs:
         # output the runner prints only when it fails.
         run: bun scripts/isolation-ratchet.ts
 
-      - name: Check formatting (Biome)
+      - name: Check formatting
         run: bun run format
 
       - name: Run linters

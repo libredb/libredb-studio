@@ -81,18 +81,17 @@ export function clientCatalogOf(
 ): ClientCatalog {
   return Object.freeze({
     engines: Object.freeze(
-      [...engines.values()].map(
-        (record): ClientEngine =>
-          Object.freeze({
-            id: record.id as string,
-            client: record.client,
-            grants: clientGrantsOf(record),
-            sqlText: clientSqlTextOf(record),
-            agentRail: agentRailOf(record),
-            relatives: record.relatives,
-            presentation: record.presentation,
-            declaredCatalogCapture: (grantedDialect(record)?.catalogCapture ?? null) !== null,
-          }),
+      [...engines.values()].map((record): ClientEngine =>
+        Object.freeze({
+          id: record.id as string,
+          client: record.client,
+          grants: clientGrantsOf(record),
+          sqlText: clientSqlTextOf(record),
+          agentRail: agentRailOf(record),
+          relatives: record.relatives,
+          presentation: record.presentation,
+          declaredCatalogCapture: (grantedDialect(record)?.catalogCapture ?? null) !== null,
+        }),
       ),
     ),
     unavailable: Object.freeze([...unavailable].map(([id, codes]): UnavailableEngine => Object.freeze({ id, codes }))),

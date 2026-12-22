@@ -311,7 +311,7 @@ function trackDigests(): { settled(): Promise<void>; restore(): void } {
   });
   return {
     async settled() {
-      for (let seen = -1; seen !== started.length; ) {
+      for (let seen = -1; seen !== started.length;) {
         seen = started.length;
         await Promise.allSettled(started);
         await turns(1);

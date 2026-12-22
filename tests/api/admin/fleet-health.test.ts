@@ -37,9 +37,10 @@ const mockFindCachedMetadataEntry = mock<(...args: unknown[]) => Promise<unknown
 // The real factory is evaluated before its mock below replaces it: a module the route loads imports members of it the
 // mock does not list, and they bind to the real module's.
 await import("@/lib/db/factory");
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // ─── Mock @/lib/auth BEFORE importing the route ─────────────────────────────
 mock.module("@/lib/auth", () => ({
@@ -143,9 +144,10 @@ describe("control 0.7, 3.43: POST /api/admin/fleet-health", () => {
     mockGetSession.mockClear();
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateMetadataProvider.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
     (mockProvider.getHealth as ReturnType<typeof mock>).mockClear();
   });
@@ -535,9 +537,10 @@ describe("POST /api/admin/fleet-health billed compute", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateMetadataProvider.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
   });
 
@@ -636,9 +639,10 @@ describe("POST /api/admin/fleet-health fan-out cap", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateMetadataProvider.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
   });
 
@@ -684,9 +688,10 @@ describe("what fleet health answers today, which the host core keeps", () => {
 
   beforeEach(() => {
     clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     now = spyOn(Date, "now").mockImplementation(() => clock);
   });
 
@@ -796,9 +801,10 @@ describe("fleet health on the host core", () => {
 
   beforeEach(() => {
     clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     now = spyOn(Date, "now").mockImplementation(() => clock);
   });
 
@@ -956,9 +962,10 @@ describe("fleet health on the metadata session", () => {
 
   beforeEach(() => {
     clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateMetadataProvider.mockClear();
   });

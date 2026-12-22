@@ -85,9 +85,10 @@ const sessionEntry = (connection: unknown, engine: unknown, provider: unknown) =
 const declaredCapabilities = mockProvider.getCapabilities();
 const mockGetOrCreateProvider = mock(async () => mockProvider as never);
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 const mockResolveConnection = mock(async (_body: Record<string, unknown>): Promise<unknown> => undefined);
 
@@ -224,9 +225,10 @@ describe("control 3.43: POST /api/db/monitoring", () => {
     mockGetSession.mockClear();
 
     // Reset implementations
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider as never);
     (mockProvider.getCapabilities as Mocked).mockImplementation(() => ({ ...declaredCapabilities }));
     for (const member of PANEL_MEMBERS) (mockProvider[member] as Mocked).mockReset();
@@ -553,9 +555,10 @@ describe("control 3.43: POST /api/db/monitoring", () => {
     });
 
     test("governance: a user session gets 403 and no provider is created", async () => {
-      mockGetSession.mockImplementation(
-        async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "bob" }),
-      );
+      mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+        role: "user",
+        username: "bob",
+      }));
 
       const res = await POST(
         createMockRequest("/api/db/monitoring", { method: "POST", body: { connection: validConnection } }) as never,
@@ -607,9 +610,10 @@ describe("control 3.43: POST /api/db/monitoring", () => {
   test("without governance a user session keeps its monitoring access", async () => {
     const savedSource = process.env.GOVERNANCE_SOURCE;
     delete process.env.GOVERNANCE_SOURCE;
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "bob" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "user",
+      username: "bob",
+    }));
 
     try {
       const res = await POST(
@@ -713,9 +717,10 @@ describe("what the monitoring route answers today, which the host core keeps", (
 
   beforeEach(() => {
     clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   afterEach(() => {
@@ -923,9 +928,10 @@ describe("what the monitoring route answers today, which the host core keeps", (
 describe("the monitoring route on the host core", () => {
   beforeEach(() => {
     clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockResolveConnection.mockClear();
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateMetadataProvider.mockClear();
@@ -1117,9 +1123,10 @@ describe("the monitoring route on the host core", () => {
 describe("the monitoring route on the metadata session", () => {
   beforeEach(() => {
     clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateMetadataProvider.mockClear();
   });

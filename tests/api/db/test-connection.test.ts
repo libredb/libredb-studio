@@ -60,9 +60,10 @@ const mockSingleWriterFileHolder = mock((): { readonly allowExternalFileAccess: 
 /** The connect budget the resolved record states while a case sets one, else the record's own. */
 let budgetOverride: number | undefined;
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // ─── Mock auth + seed resolution BEFORE importing route ─────────────────────
 mock.module("@/lib/auth", () => ({
@@ -178,9 +179,10 @@ describe("control 3.43: POST /api/db/test-connection", () => {
 
     // Reset implementations to defaults
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
     mockOpenDouble.mockImplementation(async () => mockProvider);
     (mockProvider.connect as ReturnType<typeof mock>).mockImplementation(async () => {});
     (mockProvider.disconnect as ReturnType<typeof mock>).mockImplementation(async () => {});

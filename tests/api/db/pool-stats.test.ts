@@ -30,9 +30,10 @@ afterAll(forgetServerCatalog);
 const mockProvider = createMockProvider();
 const mockGetOrCreateProvider = mock(async () => mockProvider);
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "admin",
+  username: "admin",
+}));
 
 // ─── Mock auth + seed resolution BEFORE importing the route ─────────────────
 mock.module("@/lib/auth", () => ({
@@ -141,9 +142,10 @@ describe("control 3.43: POST /api/db/pool-stats", () => {
     mockGetOrCreateProvider.mockClear();
     mockGetOrCreateProvider.mockImplementation(async () => mockProvider);
     mockGetSession.mockClear();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   test("an error that holds the connection's credential keeps its status and code and holds none of it", async () => {
@@ -316,9 +318,10 @@ describe("what the pool-stats route answers today, which the host core keeps", (
   beforeEach(() => {
     clearRateLimitState();
     mockGetOrCreateProvider.mockImplementation(async () => mockProvider);
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   const send = () =>
@@ -385,9 +388,10 @@ describe("what the pool-stats route answers today, which the host core keeps", (
 describe("the pool-stats route on the host core", () => {
   beforeEach(() => {
     clearRateLimitState();
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   afterEach(() => {

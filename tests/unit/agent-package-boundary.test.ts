@@ -20,7 +20,7 @@
  * transitively (what the `dts` rollup can pull into `dist/*.d.ts`).
  *
  * The scanner reads double-quoted specifiers only, which is exact here rather than
- * lucky: `biome.json` sets `quoteStyle: "double"` and `bun run format` is a
+ * lucky: the formatter writes double quotes (bun fmt's default) and `bun run format` is a
  * mandatory gate, so a single-quoted specifier cannot survive a commit. A
  * template-literal dynamic import (`` import(`@/…/${name}`) `` ) would be missed —
  * there is none in `src/`, and it would defeat the bundler's own static analysis

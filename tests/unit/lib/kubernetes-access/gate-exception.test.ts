@@ -26,9 +26,8 @@ mock.module("@/lib/openshift-auth/token-store", () => ({
   endOpenShiftSession: () => false,
 }));
 
-const { connectionsUnderAccessReview, connectionUnderAccessReview, reviewedSessionRole } = await import(
-  "@/lib/kubernetes-access/gate"
-);
+const { connectionsUnderAccessReview, connectionUnderAccessReview, reviewedSessionRole } =
+  await import("@/lib/kubernetes-access/gate");
 const { logger } = await import("@/lib/logger");
 
 const ORDERS: ManagedConnection = {

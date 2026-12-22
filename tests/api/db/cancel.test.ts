@@ -124,9 +124,10 @@ describe("control 3.43: POST /api/db/cancel", () => {
     // Reset implementations
     mockGetOrCreateProvider.mockImplementation(async () => mockCancelProvider as never);
     mockCancelProvider.cancelQuery.mockImplementation(async () => true);
-    mockGetSession.mockImplementation(
-      async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
-    );
+    mockGetSession.mockImplementation(async (): Promise<{ role: string; username: string } | null> => ({
+      role: "admin",
+      username: "admin",
+    }));
   });
 
   test("an error that holds the connection's credential keeps its status and code and holds none of it", async () => {

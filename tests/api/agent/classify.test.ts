@@ -62,9 +62,10 @@ function servedExecutingNames(): string[] {
     .map((record) => record.displayName);
 }
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "user",
+  username: "ada",
+}));
 
 const mockClassify = mock<typeof realClassifier.classifyAgentWorkflow>(async () => ({
   workflowType: "query-optimization",

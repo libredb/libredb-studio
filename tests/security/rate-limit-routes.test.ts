@@ -15,9 +15,10 @@ import { discoverRoutes } from "./helpers/discover-routes";
  * /api/db/multi-query would otherwise get a second allowance for free.
  */
 
-const mockGetSession = mock(
-  async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "u@libredb.org" }),
-);
+const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
+  role: "user",
+  username: "u@libredb.org",
+}));
 
 mock.module("@/lib/auth", () => ({
   getSession: mockGetSession,
