@@ -635,12 +635,22 @@ const DESCRIBE_CALL = /^(?:describe|test\.describe)(?:\.|$)/;
 const HOLDING_FORMS = new Set([...DECLARING_FORMS, "describe.each()"]);
 
 /**
- * Whether a condition is truthy, read through any parentheses, when it is a boolean, `null`, numeric, bigint or string
- * literal, and undefined for any other condition, which is read without running it.
+ * Whether a condition is truthy, when it is a boolean, `null`, numeric, bigint or string literal, read through any
+ * parentheses, `as`, `satisfies`, `!` after it and `<type>` before it, which change no value at run time; a condition
+ * not passed is falsy. Undefined for any other condition, which is not computed: `!1`, `0 || 0`, `void 0` and the name
+ * `undefined` are among those, so a describe such a constant skips still counts.
  */
 function literalTruth(condition) {
-  if (condition === undefined) return undefined;
-  if (ts.isParenthesizedExpression(condition)) return literalTruth(condition.expression);
+  if (condition === undefined) return false;
+  if (
+    ts.isParenthesizedExpression(condition) ||
+    ts.isAsExpression(condition) ||
+    ts.isSatisfiesExpression(condition) ||
+    ts.isNonNullExpression(condition) ||
+    ts.isTypeAssertion(condition)
+  ) {
+    return literalTruth(condition.expression);
+  }
   if (condition.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (condition.kind === ts.SyntaxKind.FalseKeyword || condition.kind === ts.SyntaxKind.NullKeyword) return false;
   // A numeric literal's text is its value written in decimal, `0x0` and `0.0` as `0`.
@@ -654,7 +664,7 @@ function literalTruth(condition) {
 
 /**
  * Whether a `.skipIf(cond)(...)` or `.if(cond)(...)` call never runs, because its condition is a literal
- * (`literalTruth`) that skips it: `.skipIf` skips on a truthy one and `.if` on a falsy one, as Bun does.
+ * or not passed (`literalTruth`) and skips it: `.skipIf` skips on a truthy one and `.if` on a falsy one, as Bun does.
  */
 function neverRuns(call) {
   const condition = call.expression;
@@ -668,11 +678,12 @@ function neverRuns(call) {
 
 /**
  * A call `neverRuns` holds, as a refusal names it with its condition as written, on one line: `describe.skipIf(true)`,
- * `describe.if((0))`.
+ * `describe.if((0))`, `describe.if()`.
  */
 function neverRunningForm(call) {
   const form = calleeName(call.expression).replace(/\(\)/g, "");
-  return `${form}(${call.expression.arguments[0].getText().replace(/\s+/g, " ")})`;
+  const condition = call.expression.arguments[0]?.getText() ?? "";
+  return `${form}(${condition.replace(/\s+/g, " ")})`;
 }
 
 /**
