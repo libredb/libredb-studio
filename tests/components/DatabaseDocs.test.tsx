@@ -81,6 +81,18 @@ describe("DatabaseDocs", () => {
     expect(queryByText("2 tables")).not.toBeNull();
   });
 
+  test("a failed schema read is stated in place of an empty reference, and nothing of it can be exported (#3749)", () => {
+    const { queryByText, getByTestId, getByRole, getByTitle } = render(
+      <DatabaseDocs offersAiDescribe schema={emptySchema} schemaContext="[]" schemaError="permission denied" />,
+    );
+    expect(getByTestId("docs-schema-error").textContent).toContain("The schema could not be read");
+    expect(getByTitle("permission denied").className).toContain("line-clamp-3");
+    expect(queryByText("Table Reference")).toBeNull();
+    expect(queryByText("0 tables")).toBeNull();
+    expect(getByRole("button", { name: "Export MD" }).hasAttribute("disabled")).toBe(true);
+    expect(getByRole("button", { name: "AI Describe" }).hasAttribute("disabled")).toBe(true);
+  });
+
   test("renders search input", () => {
     const { queryByPlaceholderText } = render(<DatabaseDocs offersAiDescribe schema={schema} schemaContext="[]" />);
     expect(queryByPlaceholderText("Search tables or columns...")).not.toBeNull();

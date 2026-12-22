@@ -35,6 +35,8 @@ interface StudioModalsProps {
   activeConnection: DatabaseConnection | null;
   schema: readonly DetailedObject[];
   schemaContext: string;
+  /** Why the read behind `schema` failed, or null: the import and the generators say so in place of an empty schema. */
+  schemaError?: string | null;
   capabilities?: ProviderCapabilities;
   databaseType?: DatabaseConnection["type"];
   connectionName?: string;
@@ -99,6 +101,7 @@ export function StudioModals({
   activeConnection,
   schema,
   schemaContext,
+  schemaError,
   capabilities,
   databaseType,
   connectionName,
@@ -143,6 +146,7 @@ export function StudioModals({
           onClose={onCloseImport}
           onImport={onImport}
           tables={schema}
+          schemaError={schemaError}
           capabilities={capabilities}
           databaseType={databaseType}
         />
@@ -185,6 +189,7 @@ export function StudioModals({
           onClose={onCloseCodeGen}
           tablePath={codeGenPath ?? []}
           tableSchema={objectAtPath(schema, codeGenPath)}
+          schemaError={schemaError}
           databaseType={databaseType}
         />
       )}
@@ -195,6 +200,7 @@ export function StudioModals({
           onClose={onCloseTestData}
           tablePath={testDataPath ?? []}
           tableSchema={objectAtPath(schema, testDataPath)}
+          schemaError={schemaError}
           databaseType={databaseType}
           capabilities={capabilities}
           writeTestDataRequest={writeTestDataRequest}

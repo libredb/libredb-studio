@@ -285,8 +285,8 @@ export function useConnectionAdapter({
   /**
    * Why the current connection's last catalog read was rejected, in the rejection's own words, and which connection that
    * read was for, or null (#3749). An empty `schema` alone reads the same as a database with no objects, so the
-   * shell's schema-error line and the ER diagram are handed the message too, as standalone Studio hands its diagram
-   * its `schemaError`.
+   * shell's schema-error line and the surfaces that draw the schema are handed the message too, as standalone Studio
+   * hands them its `schemaError`.
    */
   const [failedRead, setFailedRead] = useState<{ connectionId: string; message: string } | null>(null);
   /** The connection whose deferred catalog read the user has explicitly asked for, by id. */

@@ -5,6 +5,7 @@ import type { CsvDelimiter } from "@/lib/export/csv";
 import React, { useState, useEffect, useImperativeHandle, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { TriangleAlert } from "lucide-react";
+import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { Sidebar } from "@/components/sidebar";
 import { Button } from "@/components/ui/button";
 import { type TreeRowActionHandlers } from "@/components/object-tree";
@@ -1153,6 +1154,11 @@ function StudioWorkspaceView({
     },
   };
 
+  /** Reads the open connection's schema again, from the schema-error line and from the diagram's failed state. */
+  const retrySchemaRead = () => {
+    if (conn.activeConnection) void conn.fetchSchema(conn.activeConnection);
+  };
+
   // === No-op callbacks for disabled features ===
   /** What the panel group may hold: below the breakpoint, only the body panel. */
   const isMobile = useIsMobile();
@@ -1272,18 +1278,23 @@ function StudioWorkspaceView({
               standalone Studio raises as a "Schema Error" toast. Drawn here and not toasted for the same reason as the
               lines above, and in their style, so it is stated at every width without the diagram being opened. The
               adapter withdraws it when the next read of that connection starts or another connection is opened, and
-              never hands over a message about a connection other than the open one, so this line has no Dismiss.
+              never hands over a message about a connection other than the open one, so this line has no Dismiss. In its
+              place is Try again, the only way to ask for the read where no diagram is offered (#3765).
             */}
             {conn.schemaError !== null && (
               <output
                 data-testid="workspace-schema-error"
                 className="flex items-start gap-2 border-b border-hairline bg-warning-tint/10 px-3 py-1.5 text-warning"
               >
-                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                <span className="min-w-0 text-xs break-words">
-                  <span className="font-medium">The schema could not be read</span>
-                  <span className="block text-fg-muted">{conn.schemaError}</span>
-                </span>
+                <SchemaReadFailure message={conn.schemaError} />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 px-1.5 ml-auto text-xs text-warning hover:text-fg-bright"
+                  onClick={retrySchemaRead}
+                >
+                  Try again
+                </Button>
               </output>
             )}
 
@@ -1318,9 +1329,7 @@ function StudioWorkspaceView({
                           capabilities={conn.metadata?.capabilities}
                           schemaError={conn.schemaError}
                           isLoadingSchema={conn.isLoadingSchema}
-                          onRetrySchema={() => {
-                            if (conn.activeConnection) void conn.fetchSchema(conn.activeConnection);
-                          }}
+                          onRetrySchema={retrySchemaRead}
                           onClose={() => setShowDiagram(false)}
                         />
                       </React.Suspense>
@@ -1515,6 +1524,7 @@ function StudioWorkspaceView({
                         runError={tabMgr.currentTab.runError}
                         schema={conn.schema}
                         schemaContext={conn.schemaContext}
+                        schemaError={conn.schemaError}
                         activeConnection={conn.activeConnection}
                         metadata={conn.metadata}
                         // Withheld, as the editor is handed no `onExplain`: a plan is built and drawn by Studio's
@@ -1559,6 +1569,7 @@ function StudioWorkspaceView({
         activeConnection={conn.activeConnection}
         schema={conn.schema}
         schemaContext={conn.schemaContext}
+        schemaError={conn.schemaError}
         capabilities={conn.metadata?.capabilities}
         databaseType={conn.activeConnection?.type}
         connectionName={conn.activeConnection?.name}

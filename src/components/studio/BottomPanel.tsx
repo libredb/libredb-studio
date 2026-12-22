@@ -250,6 +250,8 @@ interface BottomPanelProps {
   runError: string | undefined;
   schema: readonly DetailedObject[];
   schemaContext: string;
+  /** Why the read behind `schema` failed, or null: the Docs tab says so in place of an empty reference. */
+  schemaError?: string | null;
   activeConnection: DatabaseConnection | null;
   metadata: ProviderMetadata | null;
   /**
@@ -336,6 +338,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   runError,
   schema,
   schemaContext,
+  schemaError,
   activeConnection,
   metadata,
   withholdsExplain = false,
@@ -721,6 +724,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 databaseType={activeConnection?.type}
                 capabilities={metadata?.capabilities}
                 offersAiDescribe={offersAiDescribe}
+                schemaError={schemaError}
               />
             ) : mode === "history" ? (
               <QueryHistory

@@ -8,6 +8,7 @@ import { relationCountLabel, relationObjects, type DetailedObject } from "@/lib/
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { renderInline } from "@/components/rich-text";
+import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { downloadText } from "@/lib/export/download";
 import { MAX_SCHEMA_CONTEXT_CHARS } from "@/lib/llm/types";
 
@@ -27,6 +28,11 @@ interface DatabaseDocsProps {
    * serve that route, the embedded workspace, passes false and the page sends no request (#3739).
    */
   offersAiDescribe: boolean;
+  /**
+   * Why the read behind `schema` failed, or null. The page then says so in place of the reference and its count, and
+   * offers neither AI Describe nor the export, which would document an empty database.
+   */
+  schemaError?: string | null;
 }
 
 interface ParsedSchemaTable {
@@ -41,6 +47,7 @@ export function DatabaseDocs({
   databaseType,
   capabilities,
   offersAiDescribe,
+  schemaError = null,
 }: DatabaseDocsProps) {
   const [search, setSearch] = useState("");
   const [aiDocs, setAiDocs] = useState("");
@@ -223,15 +230,19 @@ export function DatabaseDocs({
             <FileText strokeWidth={1.5} className="w-3 h-3 text-hue-teal" />
           </div>
           <span className="text-xs font-medium text-hue-teal">Database Docs</span>
-          <span className="text-[0.625rem] text-fg-muted font-mono">{relationCountLabel(relations, capabilities)}</span>
+          {schemaError === null && (
+            <span className="text-[0.625rem] text-fg-muted font-mono">
+              {relationCountLabel(relations, capabilities)}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           {offersAiDescribe && (
             <button
               onClick={generateAiDocs}
-              disabled={isAiLoading}
+              disabled={isAiLoading || schemaError !== null}
               className={cn(
-                "flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors",
+                "flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-50",
                 isAiLoading
                   ? "bg-hue-teal-solid/20 text-hue-teal cursor-wait"
                   : "bg-hue-teal-solid hover:bg-hue-teal-solid-hover text-white",
@@ -244,7 +255,8 @@ export function DatabaseDocs({
           )}
           <button
             onClick={exportMarkdown}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-fill text-fg-tertiary text-xs font-medium hover:bg-fill-strong transition-colors"
+            disabled={schemaError !== null}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-fill text-fg-tertiary text-xs font-medium hover:bg-fill-strong transition-colors disabled:opacity-50"
           >
             <Download strokeWidth={1.5} className="w-3 h-3" /> Export MD
           </button>
@@ -281,7 +293,13 @@ export function DatabaseDocs({
           </div>
         )}
 
-        <h3 className="text-xs font-medium text-fg-tertiary">Table Reference</h3>
+        {schemaError === null ? (
+          <h3 className="text-xs font-medium text-fg-tertiary">Table Reference</h3>
+        ) : (
+          <div data-testid="docs-schema-error" className="flex items-start gap-2 text-warning">
+            <SchemaReadFailure message={schemaError} />
+          </div>
+        )}
         {filteredSchema.map((table) => (
           <div key={pathKey(table.path)} className="bg-surface border border-hairline rounded-lg overflow-hidden">
             <div className="px-3 py-2 flex items-center justify-between">

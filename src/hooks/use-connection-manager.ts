@@ -142,14 +142,16 @@ async function scopedContainers(payload: object, depth: 0 | 1 | 2): Promise<Scop
 }
 
 /**
- * What the last catalog read that ended wrote: the objects, the container the read's session resolves a bare name in,
- * and the id of the connection the read was for, whether it answered or ended with nothing read, or null for none
- * (#3762).
+ * What the last catalog read that ended wrote: the objects or why there are none, the container the read's session
+ * resolves a bare name in, and the id of the connection the read was for, whether it answered or ended with nothing
+ * read, or null for none (#3762).
  */
 interface SchemaRead {
   readonly owner: string | null;
   readonly objects: readonly DetailedObject[];
   readonly defaultContainer?: readonly string[];
+  /** Why the read failed, in the engine's own words; absent when it did not. */
+  readonly error?: string;
 }
 
 /** No objects. One value, so every render that hands out none hands out the same empty list. */
@@ -242,17 +244,6 @@ export function useConnectionManager(storageReady = false) {
    * another database keeps its id, and so its previous objects, until the read the edit starts ends.
    */
   const [schemaRead, setSchemaRead] = useState<SchemaRead>(NO_SCHEMA_READ);
-  /**
-   * Why the object browser is empty, in the engine's own words, or null when it is
-   * empty because the database really has nothing in it.
-   *
-   * Kept because a failed read used to leave the PREVIOUS connection's tables on
-   * screen under the new connection's name, row counts and all (D31, measured in
-   * Chrome across two connections). Clearing the tree alone would fix the lie and
-   * leave a second one: an empty explorer reads as "no tables here", which is not
-   * what happened.
-   */
-  const [schemaError, setSchemaError] = useState<string | null>(null);
   /** A server-level connection's active database, the one everything reads (#1530). */
   const [catalogState, setCatalogState] = useState<{
     readonly connectionId: string;
@@ -333,7 +324,6 @@ export function useConnectionManager(storageReady = false) {
             heldIdRef.current = conn.id;
             // Nothing was read for THIS connection, so the previous one's objects may not stay as its own (D31).
             setSchemaRead(nothingRead(conn.id));
-            setSchemaError(null);
           }
           return;
         }
@@ -344,7 +334,6 @@ export function useConnectionManager(storageReady = false) {
           if (isCurrent()) {
             setCatalogState(null);
             setSchemaRead(nothingRead(conn.id));
-            setSchemaError(null);
           }
           return;
         }
@@ -368,7 +357,6 @@ export function useConnectionManager(storageReady = false) {
           });
           if (chosen === undefined) {
             setSchemaRead(nothingRead(conn.id));
-            setSchemaError(null);
             return;
           }
           storage.setActiveCatalog(conn.id, chosen);
@@ -382,7 +370,6 @@ export function useConnectionManager(storageReady = false) {
           if (schemas.length === 0) {
             if (isCurrent()) {
               setSchemaRead(nothingRead(conn.id));
-              setSchemaError(null);
             }
             return;
           }
@@ -402,7 +389,6 @@ export function useConnectionManager(storageReady = false) {
         if (kinds.length === 0) {
           if (isCurrent()) {
             setSchemaRead(nothingRead(conn.id));
-            setSchemaError(null);
           }
           return;
         }
@@ -453,7 +439,6 @@ export function useConnectionManager(storageReady = false) {
           objects: detailedObjects(objects, details ?? []),
           defaultContainer: scoped?.defaultContainer ?? routeDefaultContainer,
         });
-        setSchemaError(null);
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : "Unknown error";
         // A read the reader has moved on from reports nothing at all, toast included: the
@@ -463,8 +448,7 @@ export function useConnectionManager(storageReady = false) {
         if (!isCurrent()) return;
         // Nothing read for THIS connection, so nothing may stay on screen as its
         // objects - the previous connection's list is not evidence about this one.
-        setSchemaRead(nothingRead(conn.id));
-        setSchemaError(errorMessage);
+        setSchemaRead({ ...nothingRead(conn.id), error: errorMessage });
         toast({ title: "Schema Error", description: errorMessage, variant: "destructive" });
       } finally {
         // Only the current read owns the flag; a superseded one clearing it would report
@@ -501,13 +485,12 @@ export function useConnectionManager(storageReady = false) {
         // previous one must not land under this connection's name.
         reads.supersede();
         // Nothing was read for THIS connection, so nothing may stay on screen or in the AI
-        // prompt as its objects. `readSchema` is the only writer of these two, so returning
+        // prompt as its objects. `readSchema` is the only other writer, so returning
         // without clearing them leaves the PREVIOUS connection's tables under this
         // connection's name - D31 again (see `readSchema`'s own catch), and the grounding
         // failure #414 measured, since `schemaContext` is what the AI panels and the agent
         // rail are handed.
         setSchemaRead(nothingRead(conn.id));
-        setSchemaError(null);
         // The superseded read will not clear this: its own `finally` asks whether it is still
         // current and it is not. Nothing is being read here, so a spinner would report a read
         // that is never going to answer.
@@ -620,6 +603,18 @@ export function useConnectionManager(storageReady = false) {
   const openRead = visibleActive !== null && schemaRead.owner === visibleActive.id ? schemaRead : NO_SCHEMA_READ;
   const schema = openRead.objects;
   const defaultContainer = openRead.defaultContainer;
+  /**
+   * Why the object browser is empty, in the engine's own words, or null when it is
+   * empty because the database really has nothing in it.
+   *
+   * Kept because a failed read used to leave the PREVIOUS connection's tables on
+   * screen under the new connection's name, row counts and all (D31, measured in
+   * Chrome across two connections). Clearing the tree alone would fix the lie and
+   * leave a second one: an empty explorer reads as "no tables here", which is not
+   * what happened. It is the open connection's read's, as `schema` is, so no render names
+   * the connection the reader left.
+   */
+  const schemaError = openRead.error ?? null;
 
   /**
    * Whether the open connection's objects are being read: its read is in flight, or no read of it has ended yet and one is

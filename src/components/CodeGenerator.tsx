@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Code, X, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { CopyButton } from "@/components/copy-button";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ColumnSchema } from "@/lib/types";
@@ -16,6 +17,11 @@ interface CodeGeneratorProps {
   tablePath: readonly string[];
   tableSchema: DetailedObject | null;
   databaseType?: string;
+  /**
+   * Why the schema read that would hold the object failed, or null. With no `tableSchema`, the dialog says so in place
+   * of the code and offers no Copy.
+   */
+  schemaError?: string | null;
 }
 
 type Language = "typescript" | "zod" | "prisma" | "go" | "python" | "java";
@@ -530,7 +536,15 @@ export function generateCode(lang: Language, table: DetailedObject): string {
   }
 }
 
-export function CodeGenerator({ isOpen, onClose, tablePath, tableSchema, databaseType }: CodeGeneratorProps) {
+export function CodeGenerator({
+  isOpen,
+  onClose,
+  tablePath,
+  tableSchema,
+  databaseType,
+  schemaError = null,
+}: CodeGeneratorProps) {
+  const readFailure = tableSchema === null ? schemaError : null;
   // Display only, and the qualified spelling rather than the last segment: two objects can
   // carry one label, so a header reading `customers` cannot say which one this is.
   const tableName = objectPathLabel(tablePath);
@@ -609,29 +623,37 @@ export function CodeGenerator({ isOpen, onClose, tablePath, tableSchema, databas
           </div>
         </div>
 
-        <div className="relative">
-          <pre className="p-5 text-xs font-mono text-fg-secondary overflow-auto max-h-[50vh] bg-canvas leading-relaxed whitespace-pre">
-            {code}
-          </pre>
-          {/*
-            `CopyButton` rather than a local `copied` flag (B43): the flag flipped in the
-            same statement that started the write, which reads "Copied!" over an empty
-            clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
-            which several distribution channels are.
-          */}
-          <CopyButton
-            text={code}
-            testId="code-generator-copy"
-            className="absolute top-3 right-3 gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
-          />
-        </div>
+        {readFailure !== null ? (
+          <div data-testid="code-generator-schema-error" className="flex items-start gap-2 p-5 text-warning">
+            <SchemaReadFailure message={readFailure} />
+          </div>
+        ) : (
+          <>
+            <div className="relative">
+              <pre className="p-5 text-xs font-mono text-fg-secondary overflow-auto max-h-[50vh] bg-canvas leading-relaxed whitespace-pre">
+                {code}
+              </pre>
+              {/*
+                `CopyButton` rather than a local `copied` flag (B43): the flag flipped in the
+                same statement that started the write, which reads "Copied!" over an empty
+                clipboard wherever `navigator.clipboard` is absent: plain HTTP off loopback,
+                which several distribution channels are.
+              */}
+              <CopyButton
+                text={code}
+                testId="code-generator-copy"
+                className="absolute top-3 right-3 gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
+              />
+            </div>
 
-        <div className="px-5 py-3 border-t border-hairline bg-surface">
-          <p className="text-xs text-fg-subtle">
-            Generated from <span className="text-fg-muted">{tableName}</span> • {tableSchema?.columns?.length || 0}{" "}
-            columns • {currentLang.ext} format
-          </p>
-        </div>
+            <div className="px-5 py-3 border-t border-hairline bg-surface">
+              <p className="text-xs text-fg-subtle">
+                Generated from <span className="text-fg-muted">{tableName}</span> • {tableSchema?.columns?.length || 0}{" "}
+                columns • {currentLang.ext} format
+              </p>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

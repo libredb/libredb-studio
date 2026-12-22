@@ -1910,6 +1910,7 @@ export default function Studio() {
                         runError={tabMgr.currentTab.runError}
                         schema={conn.schema}
                         schemaContext={conn.schemaContext}
+                        schemaError={conn.schemaError}
                         activeConnection={conn.activeConnection}
                         metadata={metadata}
                         offersAiDescribe
@@ -1986,6 +1987,7 @@ export default function Studio() {
         activeConnection={conn.activeConnection}
         schema={conn.schema}
         schemaContext={conn.schemaContext}
+        schemaError={conn.schemaError}
         capabilities={metadata?.capabilities}
         databaseType={conn.activeConnection?.type}
         connectionName={conn.activeConnection?.name}
