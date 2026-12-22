@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "@/components/ui/button";
@@ -458,6 +458,104 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
       { line: 12, variant: "ghost", callSite: "hover:bg-fill", rule: "dark:hover:bg-accent/50" },
       { line: 12, variant: "outline", callSite: "hover:bg-fill", rule: "dark:hover:bg-input/50" },
     ]);
+  });
+
+  /** The outranked classes of planted components, by file name under src/components/. */
+  function plantedFindings(files: Record<string, string>): string[] {
+    const sources = new Map(
+      Object.entries(files).map(([file, source]) => [join(ROOT, "src", "components", file), source]),
+    );
+    return primitiveUses(sources)
+      .uses.flatMap(outranked)
+      .map(({ file, line, primitive, callSite }) => `${basename(file)}:${line} ${primitive} ${callSite}`);
+  }
+
+  test.each<[string, string, string[]]>([
+    ["no twin", `"bg-red-500"`, ["bg-red-500"]],
+    ["the twin in the other arm", `{x ? "bg-red-500" : "bg-red-500 dark:bg-red-500"}`, ["bg-red-500"]],
+    ["the twin in each arm", `{x ? "bg-red-500 dark:bg-red-500" : "bg-fill dark:bg-fill"}`, []],
+    ["the twin beside the conditional", `{cn("dark:bg-red-500", x ? "bg-red-500" : "h-7")}`, []],
+    ["the twin behind &&", `{cn("bg-red-500", x && "dark:bg-red-500")}`, ["bg-red-500"]],
+    ["the twin behind an object key's condition", `{cn("bg-red-500", { "dark:bg-red-500": x })}`, ["bg-red-500"]],
+    ["the twin behind the same condition", `{cn(x && "bg-red-500", x ? "dark:bg-red-500" : "h-7")}`, []],
+    ["the twin behind the opposite condition", `{cn(x && "bg-red-500", !x && "dark:bg-red-500")}`, ["bg-red-500"]],
+    ["the twin in the other side of ??", `{y ?? "bg-red-500"}`, ["bg-red-500"]],
+    ["the twin in another row of a table", `{TABLE[x]}`, ["bg-red-500"]],
+    ["a constant used in both arms", `{x ? RED : cn(RED, "dark:bg-red-500")}`, ["bg-red-500"]],
+  ])("a class is judged with the classes of its own arm: %s", (_case, className, classes) => {
+    const source = [
+      `import { Input } from "@/components/ui/input";`,
+      `const RED = "bg-red-500"; const y = "dark:bg-red-500";`,
+      `const TABLE = { on: "bg-red-500", off: "bg-red-500 dark:bg-red-500" };`,
+      `export const Page = ({ x }) => <Input className=${className} />;`,
+    ].join("\n");
+
+    expect(plantedFindings({ "page.tsx": source })).toEqual(classes.map((name) => `page.tsx:4 Input ${name}`));
+  });
+
+  test("a class a use passes to a forwarding component is judged with the arm that forwards it", () => {
+    expect(
+      plantedFindings({
+        "field.tsx": `import { Input } from "@/components/ui/input";
+          export const Field = ({ x, className }) => <Input className={x ? "bg-red-500" : className} />;`,
+        "page.tsx": `import { Field } from "./field";
+          export const Page = () => <Field className="dark:bg-red-500" />;`,
+      }),
+    ).toEqual(["field.tsx:2 Input bg-red-500", "page.tsx:2 Input bg-red-500"]);
+  });
+
+  /** `Field` in a.tsx forwards to an Input that names a ground; `Field` in b.tsx forwards to a Button that names none. */
+  const TWO_FIELDS = {
+    "a.tsx": `import { Input } from "@/components/ui/input";
+      export const Field = ({ className }) => <Input className={cn("h-7", className)} />;
+      export const Own = () => <Field className="bg-red-500" />;`,
+    "b.tsx": `import { Button } from "@/components/ui/button";
+      export function Field({ className }) { return <Button className={className} />; }`,
+  };
+
+  test("a use of a forwarding component is read as the component its own file declares", () => {
+    expect(plantedFindings(TWO_FIELDS)).toEqual(["a.tsx:3 Input bg-red-500"]);
+  });
+
+  test.each<[string, Record<string, string>, string[]]>([
+    ["a relative import", { "c.tsx": `import { Field } from "./a";` }, ["c.tsx:2 Input bg-red-500"]],
+    ["an aliased path", { "c.tsx": `import { Field } from "@/components/a";` }, ["c.tsx:2 Input bg-red-500"]],
+    ["the other file", { "c.tsx": `import { Field } from "./b";` }, []],
+    ["a renamed import", { "c.tsx": `import { Other as Field } from "./b"; import { Field as F } from "./a";` }, []],
+    [
+      "a default import",
+      {
+        "c.tsx": `import Field from "./d";`,
+        "d.tsx": `import { Input } from "@/components/ui/input";
+          export default function Row({ className }) { return <Input className={className} />; }`,
+      },
+      ["c.tsx:2 Input bg-red-500"],
+    ],
+    [
+      "an index file's re-export",
+      { "c.tsx": `import { Field } from "./group";`, "group/index.ts": `export { Field } from "../a";` },
+      ["c.tsx:2 Input bg-red-500"],
+    ],
+    ["a package", { "c.tsx": `import { Field } from "some-package";` }, []],
+    ["neither an import nor a declaration", { "c.tsx": "" }, []],
+  ])("a use of a forwarding component is resolved through its file's imports: %s", (_case, files, findings) => {
+    const page = `${files["c.tsx"]}\nexport const Page = () => <Field className="bg-red-500" />;`;
+
+    expect(plantedFindings({ ...TWO_FIELDS, ...files, "c.tsx": page })).toEqual([
+      "a.tsx:3 Input bg-red-500",
+      ...findings,
+    ]);
+  });
+
+  test("a component that forwards to two primitives counts as both", () => {
+    expect(
+      plantedFindings({
+        "field.tsx": `import { Input } from "@/components/ui/input"; import { Textarea } from "@/components/ui/textarea";
+          export const Field = ({ long, className }) =>
+            long ? <Textarea className={className} /> : <Input className={className} />;
+          export const Page = () => <Field className="bg-red-500" />;`,
+      }),
+    ).toEqual(["field.tsx:4 Textarea bg-red-500", "field.tsx:4 Input bg-red-500"]);
   });
 
   test("every use names the dark: twin of a class its primitive's dark: rule would outrank", () => {
