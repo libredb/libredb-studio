@@ -179,9 +179,10 @@ export function useConnectionManager(storageReady = false) {
   const [connections, setConnections] = useState<DatabaseConnection[]>([]);
   const [activeConnection, setActiveConnection] = useState<DatabaseConnection | null>(null);
   /**
-   * The active connection as last committed, for the managed refresh: the refresh runs inside
-   * the storage effect, whose closure never sees a later render, and it has to know which
-   * connection is open to keep it open or to say that it is gone. It holds `visibleActive`, the
+   * The active connection as last committed, for the managed refresh and for `fetchSchema`: the
+   * refresh runs inside the storage effect, whose closure never sees a later render, and it has to
+   * know which connection is open to keep it open or to say that it is gone, and `fetchSchema` can
+   * be called with a connection that is no longer the open one. It holds `visibleActive`, the
    * connection the user sees, so a connection the custom connections policy hides never counts as
    * the open one.
    */
@@ -490,8 +491,18 @@ export function useConnectionManager(storageReady = false) {
     [scanRequested],
   );
 
+  /**
+   * Reads the open connection's objects, when `requested` still reaches what is open (`readOwner`).
+   *
+   * A caller can hold a connection the person has since left or edited: a statement's own refresh is asked for when the
+   * statement ends, with the connection it ran on (`use-query-execution.ts`). A read of that one would supersede the
+   * open connection's read and end with objects no surface may show, so it is not started (#3811). What is read is the
+   * open connection and not `requested`, whose other settings, its deferred scan among them, may be older.
+   */
   const fetchSchema = useCallback(
-    async (conn: DatabaseConnection) => {
+    async (requested: DatabaseConnection) => {
+      const conn = activeConnectionRef.current;
+      if (conn === null || readOwner(conn, engineCatalog) !== readOwner(requested, engineCatalog)) return;
       if (scanDeferred(conn)) {
         // This supersedes any read in flight, exactly as a read does (Minor 8): the reader
         // has moved to a connection that reads NOTHING, so an answer still on its way for the

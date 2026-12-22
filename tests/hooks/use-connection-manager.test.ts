@@ -4,6 +4,7 @@ import "../helpers/mock-navigation";
 
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
+import { flushSync } from "react-dom";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../helpers/package-engine-capabilities";
@@ -154,10 +155,12 @@ const inventoryRoute =
 
 /**
  * Opens `conn` and reads its objects, as the shell's connection effect does once the render that opened it has committed:
- * the hook hands out only the open connection's objects (#3762), so a read of a connection nobody opened shows nothing.
+ * the hook reads only the open connection (#3811), so a read of one nobody opened is never sent.
  */
 function openAndRead(hook: ReturnType<typeof useConnectionManager>, conn: DatabaseConnection): Promise<void> {
-  hook.setActiveConnection(conn);
+  flushSync(() => {
+    hook.setActiveConnection(conn);
+  });
   return hook.fetchSchema(conn);
 }
 
@@ -352,7 +355,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schema).toEqual([]);
@@ -387,7 +390,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schema).toEqual([]);
@@ -725,7 +728,7 @@ describe("useConnectionManager", () => {
 
     const conn = makeConnection();
     await act(async () => {
-      await result.current.fetchSchema(conn);
+      await openAndRead(result.current, conn);
     });
 
     expect(result.current.isLoadingSchema).toBe(false);
@@ -753,7 +756,7 @@ describe("useConnectionManager", () => {
 
     const conn = makeConnection();
     await act(async () => {
-      await result.current.fetchSchema(conn);
+      await openAndRead(result.current, conn);
     });
 
     expect(result.current.isLoadingSchema).toBe(false);
@@ -2536,7 +2539,7 @@ describe("deferring the object scan", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ skipObjectScan: true }));
+      await openAndRead(result.current, makeConnection({ skipObjectScan: true }));
     });
 
     expect(catalogPaths(fetchMock)).toEqual([]);
@@ -2638,7 +2641,7 @@ describe("deferring the object scan", () => {
       result.current.setActiveConnection(makeConnection({ skipObjectScan: true }));
     });
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ skipObjectScan: true }));
+      await openAndRead(result.current, makeConnection({ skipObjectScan: true }));
     });
     expect(catalogPaths(fetchMock)).toEqual([]);
 
@@ -2683,8 +2686,8 @@ describe("deferring the object scan", () => {
 
     const conn = makeConnection({ skipObjectScan: true });
     await act(async () => {
-      await result.current.fetchSchema(conn);
-      await result.current.fetchSchema(conn);
+      await openAndRead(result.current, conn);
+      await openAndRead(result.current, conn);
     });
 
     expect(catalogPaths(fetchMock)).toEqual([]);
@@ -2881,6 +2884,7 @@ describe("a restore of a connection whose requests resume billed compute", () =>
     const { result } = await restore(install(), plain);
     expect(result.current.schema).toHaveLength(2);
 
+    act(() => result.current.activateFallback(billed));
     await act(async () => {
       await result.current.fetchSchema(billed);
     });
@@ -2984,7 +2988,7 @@ describe("the object inventory the explorer reads", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(bodies).toHaveLength(1);
@@ -3006,7 +3010,7 @@ describe("the object inventory the explorer reads", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(bodies[0].kinds).toEqual(["table", "view"]);
@@ -3021,7 +3025,7 @@ describe("the object inventory the explorer reads", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     // Asking for every kind is the defect the kind filter exists to prevent, so with no
@@ -3046,7 +3050,7 @@ describe("the object inventory the explorer reads", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(requestPaths(fetchMock)).toEqual(["/api/db/provider-meta"]);
@@ -3071,10 +3075,10 @@ describe("the object inventory the explorer reads", () => {
 
     const conn = makeConnection();
     await act(async () => {
-      await result.current.fetchSchema(conn);
+      await openAndRead(result.current, conn);
     });
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "seeded", managed: true, seedId: "sample" }));
+      await openAndRead(result.current, makeConnection({ id: "seeded", managed: true, seedId: "sample" }));
     });
 
     expect(bodies).toEqual([
@@ -3663,7 +3667,7 @@ describe("scoping the connect-time read to the session default", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(bodies[0]).toMatchObject({
@@ -3686,7 +3690,7 @@ describe("scoping the connect-time read to the session default", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(bodies[0]).not.toHaveProperty("containers");
@@ -3705,7 +3709,7 @@ describe("scoping the connect-time read to the session default", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(bodies[0]).not.toHaveProperty("containers");
@@ -3717,7 +3721,7 @@ describe("scoping the connect-time read to the session default", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     const paths = fetchMock.mock.calls.map((call) => new URL(String(call[0]), "http://localhost:3000").pathname);
@@ -4227,7 +4231,7 @@ describe("useConnectionManager on a server-level connection (#1530)", () => {
     const { result } = renderHook(() => useConnectionManager(true));
     act(() => result.current.setActiveCatalog("shop"));
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
     expect(result.current.activeCatalog).toBeUndefined();
     expect(storage.getActiveCatalog("conn-1")).toBeNull();
