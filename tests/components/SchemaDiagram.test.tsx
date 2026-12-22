@@ -840,6 +840,18 @@ describe("SchemaDiagram", () => {
     expect(view.getByRole("button", { name: "Try again" })).not.toBeNull();
   });
 
+  test("a long failure is bounded with the whole of it in the title, so Try again stays in view (#3832)", () => {
+    const long = `<html>${"gateway error ".repeat(230)}</html>`;
+    const props = createDefaultProps({ schema: emptySchema, schemaError: long, onRetrySchema: mock(() => {}) });
+    const { container } = render(<SchemaDiagram {...props} />);
+
+    const bounded = within(container).getByTitle(long);
+    expect(bounded.textContent).toBe(long);
+    expect(bounded.className.split(" ")).toContain("line-clamp-6");
+    // The paragraph is centred in a flex column: without a width of its own, one long word widens it past a phone's window.
+    expect(bounded.closest("p")?.className.split(" ")).toContain("w-full");
+  });
+
   test("Try again on a failed catalog read asks for the read again", () => {
     const onRetrySchema = mock(() => {});
     const props = createDefaultProps({ schema: emptySchema, schemaError: "database is locked", onRetrySchema });

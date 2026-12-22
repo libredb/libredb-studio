@@ -1948,6 +1948,7 @@ export default function Studio() {
                         schemaContext={conn.schemaContext}
                         schemaError={conn.schemaError}
                         activeConnection={conn.activeConnection}
+                        activeCatalog={conn.activeCatalog}
                         metadata={metadata}
                         offersAiDescribe
                         historyKey={queryExec.historyKey}

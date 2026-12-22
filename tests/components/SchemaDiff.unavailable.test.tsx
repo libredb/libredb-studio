@@ -101,11 +101,10 @@ describe("the schema diff and a connection whose type names no provider (FND-1)"
       fireEvent.keyDown(getByRole("option", { name: /Acme/ }), { key: "Enter" });
     });
 
-    expect(
-      await findByText(
-        `Nothing was fetched from Acme, so the comparison on screen is not that database: ${unknownTypeSentence("acmefoo")}`,
-      ),
-    ).toBeTruthy();
+    const line = await findByText(/^Nothing was fetched from Acme, so the comparison on screen is not that database:/);
+    expect(line.textContent).toBe(
+      `Nothing was fetched from Acme, so the comparison on screen is not that database: ${unknownTypeSentence("acmefoo")}`,
+    );
     expect(providerMetaNames).not.toContain("Acme");
   });
 
@@ -140,11 +139,12 @@ describe("the schema diff and a provider package engine's connection", () => {
     const sentence = engineRefusal(catalog, R.type)?.sentence;
     expect(sentence).toBeDefined();
     expect(sentence).not.toBe(unknownTypeSentence(R.type));
-    expect(
-      await findByText(
-        `Nothing was fetched from Archive, so the comparison on screen is not that database: ${sentence}`,
-      ),
-    ).toBeTruthy();
+    const line = await findByText(
+      /^Nothing was fetched from Archive, so the comparison on screen is not that database:/,
+    );
+    expect(line.textContent).toBe(
+      `Nothing was fetched from Archive, so the comparison on screen is not that database: ${sentence}`,
+    );
     expect(providerMetaNames).not.toContain("Archive");
   });
 });

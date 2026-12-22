@@ -1575,6 +1575,7 @@ describe("Studio", () => {
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
     };
     const view = render(<Studio />);
+    expect(capturedBottomPanelProps.activeCatalog).toBe("libredb_objects");
     const click = (path: string[]) =>
       act(() =>
         (capturedSidebarProps.onObjectClick as (object: DatabaseObject) => void)({ path, name: "t", kind: "table" }),

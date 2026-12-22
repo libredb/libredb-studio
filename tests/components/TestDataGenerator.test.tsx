@@ -104,14 +104,15 @@ describe("TestDataGenerator", () => {
         tablePath={["employees"]}
         tableSchema={tableSchema}
         schemaError={schemaError}
+        databaseType="postgres"
         onExecuteQuery={mock(() => {})}
       />
     );
-    const { container, getByTestId, getByText, getByTitle, queryByTestId, queryByText, rerender } = render(
+    const { container, getByRole, getByTestId, getByText, getByTitle, queryByTestId, queryByText, rerender } = render(
       dialog(null, "permission denied"),
     );
     expect(getByTestId("test-data-schema-error").textContent).toContain("The schema could not be read");
-    expect(getByTitle("permission denied").className).toContain("line-clamp-3");
+    expect(getByTitle("permission denied").className).toContain("line-clamp-6");
     expect(container.textContent).not.toContain("0 columns");
     expect(queryByTestId("test-data-copy")).toBeNull();
     expect(queryByText("Execute")).toBeNull();
@@ -119,6 +120,8 @@ describe("TestDataGenerator", () => {
     expect(queryByText("Rows:")).toBeNull();
     expect(queryByText("Regenerate")).toBeNull();
     expect(queryByTestId("test-data-columns")).toBeNull();
+    // Nor does a bar with no text and no button in it close the dialog (#3832): the failure is the last thing drawn.
+    expect(getByRole("dialog").lastElementChild?.contains(getByTestId("test-data-schema-error"))).toBe(true);
 
     // The read answers while the dialog is open.
     rerender(dialog(schema, null));
