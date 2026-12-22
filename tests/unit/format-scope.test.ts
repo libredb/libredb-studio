@@ -7,7 +7,8 @@
  * fails here by name, and they show that a CSS, JSON, Markdown or YAML file never fails the check.
  * They also hold `embeddedLanguageFormatting = "off"`, which keeps a template of an embedded language as written, and
  * the built-in rule that skips a minified JavaScript file, and they show that the scripts' `--no-config` keeps a
- * Prettier configuration in the tree or above it from deciding the verdict, and that no other caller of bun fmt lacks it.
+ * Prettier configuration in the tree or above it from deciding the verdict, and that no other caller
+ * the finder in tests/helpers/bun-fmt-callers.ts reads lacks it.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
