@@ -167,4 +167,31 @@ describe("an SSH session whose end() throws", () => {
     expect(client.destroyed).toBe(true);
     expect(await dial(tunnel.localPort)).toBe("error ECONNREFUSED");
   });
+
+  test("whose loopback listener fails rejects that dial with the listener error and raises nothing on the process", async () => {
+    sessionPlan = "ready";
+    const connId = `teardown-throw-listen-${Date.now()}`;
+    const failed = spyOn(logger, "error");
+    const listen = spyOn(net.Server.prototype, "listen").mockImplementationOnce(function (this: net.Server) {
+      queueMicrotask(() => this.emit("error", new Error("listen EMFILE: too many open files")));
+      return this;
+    });
+    try {
+      let rejection: unknown;
+      const faults = await withProcessFaultsRecorded(async () => {
+        rejection = await createSSHTunnel(connId, BASTION, "db.internal", 5432).catch((error: unknown) => error);
+      });
+
+      expect(faults).toEqual([]);
+      expect(String(rejection)).toBe("Error: SSH tunnel local server error: listen EMFILE: too many open files");
+      expect(hasTunnel(connId)).toBe(false);
+      expect(clients[clients.length - 1].destroyed).toBe(true);
+      const reported = failed.mock.calls.filter(([, error]) => String(error).includes("invalid operation"));
+      expect(reported).toHaveLength(1);
+      expect(reported[0][2]).toEqual({ connectionId: connId });
+    } finally {
+      failed.mockRestore();
+      listen.mockRestore();
+    }
+  });
 });
