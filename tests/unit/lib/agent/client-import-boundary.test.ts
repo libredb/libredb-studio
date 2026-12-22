@@ -3,11 +3,8 @@
  * the client components that read them are walked through their VALUE imports (type-only imports are erased), and no
  * file reached may be a server module or a Node builtin.
  *
- * A server module is a Node or Bun builtin, one of the agent's named server modules, the provider factory, a
- * provider's `index.ts`, or a database driver package. Small constant files under `src/lib/db/providers/` (a host
- * pattern, a limit, a route table) are deliberately NOT on that list: the posture and the rail read them today, and
- * they import nothing a browser cannot hold. What matters is that no walk ever reaches the module that opens a
- * connection.
+ * A server module is a Node or Bun builtin, one of the agent's named server modules, the provider factory, or a
+ * database driver package. What matters is that no walk ever reaches the module that opens a connection.
  *
  * The scanner mirrors `tests/unit/agent-package-boundary.test.ts`: double-quoted specifiers only (the formatter
  * writes double quotes, bun fmt's default, held by `bun run format`), comments stripped first, and a statement with a
@@ -57,7 +54,6 @@ const SERVER = [
   // A package's bound request reader and the binding of it to a granted language: server code only.
   /src\/lib\/provider-host\/package-functions\.ts$/,
   /src\/lib\/db\/operations\/served-language-data\.ts$/,
-  /src\/lib\/db\/providers\/.*\/index\.tsx?$/,
   new RegExp(`^(${DRIVERS.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})(/|$)`),
 ];
 

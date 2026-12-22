@@ -504,8 +504,7 @@ describe("checkPosture", () => {
 });
 
 describe("engineOwner", () => {
-  test("an engine declaration and an agent overlay, file or directory, are an engine's", () => {
-    expect(engineOwner("src/lib/db/engine-declarations/acme.json", LAYOUT)).toBe("an engine declaration");
+  test("an agent overlay, file or directory, is an engine's", () => {
     expect(engineOwner("src/lib/agent/languages/sql/engines/acme.ts", LAYOUT)).toBe("an engine's agent overlay");
     expect(engineOwner("src/lib/agent/languages/sql/engines/", LAYOUT)).toBe("an engine's agent overlay");
     expect(engineOwner("src/lib/agent/languages/sql/engines", LAYOUT)).toBe("an engine's agent overlay");
@@ -513,11 +512,9 @@ describe("engineOwner", () => {
 
   test("a module of a statement language one engine alone speaks is an engine's, and a shared language's is not", () => {
     const rule = "a module of a statement language one engine alone speaks";
-    expect(engineOwner("src/lib/languages/acmeql/policy.ts", LAYOUT)).toBe(rule);
     expect(engineOwner("src/lib/agent/languages/acmeql/tools.ts", LAYOUT)).toBe(rule);
     expect(engineOwner("src/lib/db/operations/acmeql-admission.ts", LAYOUT)).toBe(rule);
     expect(engineOwner("src/lib/agent/languages/sql/composed.ts", LAYOUT)).toBeNull();
-    expect(engineOwner("src/lib/languages/sql/policy.ts", LAYOUT)).toBeNull();
     expect(engineOwner("src/lib/db/operations/read-only-statement.ts", LAYOUT)).toBeNull();
   });
 
@@ -537,12 +534,10 @@ describe("engineOwner", () => {
   });
 
   test("an engine's directory linked without a trailing slash is an engine's, under every directory rule", () => {
-    expect(engineOwner("src/lib/db/engine-declarations", LAYOUT)).toBe("an engine declaration");
     const language = "a module of a statement language one engine alone speaks";
-    expect(engineOwner("src/lib/languages/acmeql", LAYOUT)).toBe(language);
     expect(engineOwner("src/lib/agent/languages/acmeql", LAYOUT)).toBe(language);
     expect(engineOwner("tests/unit/db/acme", LAYOUT)).toBe("a test in an engine's test tree");
-    expect(engineOwner("src/lib/languages/sql", LAYOUT)).toBeNull();
+    expect(engineOwner("src/lib/agent/languages/sql", LAYOUT)).toBeNull();
     expect(engineOwner("tests/unit/db/acme-fully-qualified-host.test.ts", LAYOUT)).toBeNull();
   });
 

@@ -14,7 +14,7 @@ const TRACKED = [
   "src/lib/db/http/endpoint.ts",
   "src/components/agent/AnswerCard.tsx",
   "src/components/monitoring/tabs/StorageTab.tsx",
-  "src/lib/db/providers/sql/db2/migration-ddl.ts",
+  "src/lib/db/migration-ddl/index.ts",
   "src/lib/mcp/http-transport.ts",
   "docs/providers/druid.md",
   "e2e/object-edit.spec.ts",
@@ -143,7 +143,7 @@ describe("citationFindings", () => {
 describe("trackedPathResolver", () => {
   test("resolves a tracked path, its tail after a slash, and a relative link to it, and nothing else", () => {
     expect(resolves("src/lib/db/factory.ts")).toBe(true);
-    expect(resolves("db2/migration-ddl.ts")).toBe(true);
+    expect(resolves("migration-ddl/index.ts")).toBe(true);
     expect(resolves("factory.ts")).toBe(true);
     expect(resolves("../../src/lib/db/factory.ts")).toBe(true);
     expect(resolves("b/factory.ts")).toBe(false);

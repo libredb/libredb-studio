@@ -229,10 +229,6 @@ function isAgentModule(file: string): boolean {
   return /(^|\/)(agent|use-agent)/i.test(name);
 }
 
-// The false positives that conversation settled, provider code under src/lib/db/providers/ whose file name starts with
-// `agent` and which imports nothing from src/lib/agent, left with that directory's last files in M18a (#3204): every
-// provider's read-only profile ships in its provider package, outside src/.
-
 // ---------------------------------------------------------------------------
 // The scanner itself, before anything is concluded from it
 // ---------------------------------------------------------------------------

@@ -3,9 +3,8 @@
  *
  * Boot copies two committed, digest-pinned files (src/lib/seed/samples.ts) and opens no database, so nothing under
  * src/lib/seed may import an engine package, and the sample modules src/instrumentation.ts loads may not reach one
- * through any chain of value imports. The legacy provider modules under src/lib/db/providers, which the scan also
- * refused, went in M18a (#3204). Before the sample service, the two sample modules reached 112 provider
- * files and the LibreDB and SQLite engines from the boot hook.
+ * through any chain of value imports. Before the sample service, the two sample modules reached 112 provider files and
+ * the LibreDB and SQLite engines from the boot hook.
  *
  * Both checks parse the sources with the TypeScript compiler, so a specifier in a comment or a string is never read as
  * an import. The first reads every import, export-from, `import()` and `require()` of every file under src/lib/seed,

@@ -21,7 +21,7 @@ import {
 import type { DatabaseConnection } from "@/lib/types";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
-import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
+import { valueImportClosure } from "../../../helpers/value-import-closure";
 
 const MODULE = "src/lib/db/connection-field-rules.ts";
 
@@ -49,9 +49,8 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     expect(
       closure.modules.filter((path) => path.startsWith("src/components/") || path === "src/lib/db-ui-config.ts"),
     ).toEqual([]);
-    // No provider module of its own: it reads the rules its caller hands it, so what it reaches beyond itself is the
-    // storage classification alone, which says which fields are secrets.
-    expect(valueImportsOf(MODULE).filter((path) => path.startsWith("src/lib/db/providers/"))).toEqual([]);
+    // It reads the rules its caller hands it, so what it reaches beyond itself is the storage classification alone,
+    // which says which fields are secrets.
     expect([...closure.modules].sort()).toEqual([MODULE, "src/lib/storage/secret-fields.ts"]);
   });
 

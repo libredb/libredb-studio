@@ -1,7 +1,7 @@
 /**
  * The value-import closures of the lock command (scripts/providers-lock.ts) and the key command
  * (scripts/providers-key.ts). The lock command ships to operators, so it reaches none of Studio's engine knowledge: no
- * module of the engine catalog or the engine declarations, no compatibility table, no type-id module, no logger, and no
+ * module of the engine catalog, no compatibility table, no type-id module, no logger, and no
  * package but acorn and Node.js built-ins, so not the SDK's manifest validator. Of the grant register it reaches the
  * reader and schema (`src/lib/grant-register/parse.ts` and its `register.schema.json`), which read a lock entry's
  * grants, and not the register's root, which carries the committed register's rows. The key command is a repository
@@ -17,7 +17,6 @@ import { type ValueImportClosure, valueImportClosure } from "../../../helpers/va
 /** The modules no closure of the two commands may reach, by path or path prefix. */
 const FORBIDDEN_MODULES: readonly string[] = [
   "src/lib/db/engine-catalog/",
-  "src/lib/db/engine-declarations/",
   "src/lib/db/compatibility.ts",
   "src/lib/db/type-id.ts",
   "src/lib/logger.ts",

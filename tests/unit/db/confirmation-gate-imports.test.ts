@@ -6,8 +6,8 @@
  * The gate's modules are the entries below; each is walked with tests/helpers/value-import-closure.ts, so a type-only
  * import is left out and a re-export is counted. The declared languages are read from every provider package's manifest
  * (tests/helpers/declared-language-census.ts), so a language a package states is held the day the package lands. A
- * language's modules are every file under `src/lib/languages/<name>/` and every file under the package's directory.
- * That package branch matches a closure member by its path, so it sees a package module the gate reaches by a path; a
+ * language's modules are every file under the package's directory.
+ * That matches a closure member by its path, so it sees a package module the gate reaches by a path; a
  * gate module importing the package by its name is refused by tests/unit/package-imports.test.ts ("core imports no
  * provider package, by name or by path"), and the two tests hold the package case together. The check runs on every
  * package declaration that states its language as data.
@@ -112,16 +112,11 @@ function declaredLanguages(root: string = ROOT): DeclaredLanguage[] {
 }
 
 /**
- * The members of `closure` that are a module of a language in `declared`: a file under the language's family
- * directory, or any file under the provider package's directory.
+ * The members of `closure` that are a module of a language in `declared`: any file under the provider package's
+ * directory.
  */
 function declaredLanguageModules(closure: readonly string[], declared: readonly DeclaredLanguage[]): string[] {
-  return closure.filter((member) =>
-    declared.some(
-      ({ name, packageDirectory }) =>
-        member.startsWith(`src/lib/languages/${name}/`) || member.startsWith(`${packageDirectory}/`),
-    ),
-  );
+  return closure.filter((member) => declared.some(({ packageDirectory }) => member.startsWith(`${packageDirectory}/`)));
 }
 
 describe("the confirmation gate's imports", () => {
