@@ -72,6 +72,9 @@ describe("an edit is written where its rows were read", () => {
   let handedOver: Record<string, unknown>;
   /** The rows a statement answers, by the statement and the database it was sent to. */
   let rowsOf: (sql: string, catalog: string | undefined, offset: number) => Record<string, unknown>[];
+  /** What the answers of the next page and of the hand-over route wait for. */
+  let pageHeld: Promise<void>;
+  let handOverHeld: Promise<void>;
 
   beforeEach(() => {
     sent = [];
@@ -81,6 +84,8 @@ describe("an edit is written where its rows were read", () => {
       result: { rows: [{ id: 900, status: "open" }], fields: ["id", "status"], rowCount: 1, executionTime: 1 },
     };
     rowsOf = () => [{ id: 1, status: "active" }];
+    pageHeld = Promise.resolve();
+    handOverHeld = Promise.resolve();
     mockToastError.mockClear();
     mockToastSuccess.mockClear();
     const answer = (url: string) => async (request: Request) => {
@@ -96,6 +101,7 @@ describe("an edit is written where its rows were read", () => {
       const offset = body.options?.offset;
       sent.push({ url, sql, params, catalog, offset });
       if (sql.includes("key_rows")) return { json: { fields: ["id", "key_rows"], rows: [{ id: 1, key_rows: 1 }] } };
+      if (offset) await pageHeld;
       const rows = sql.startsWith("UPDATE") ? [] : rowsOf(sql, catalog, offset ?? 0);
       return {
         json: {
@@ -110,7 +116,10 @@ describe("an edit is written where its rows were read", () => {
     mockGlobalFetch({
       "/api/db/query": answer("/api/db/query"),
       "/api/db/transaction": answer("/api/db/transaction"),
-      "/api/agent/runs": () => ({ json: handedOver }),
+      "/api/agent/runs": async () => {
+        await handOverHeld;
+        return { json: handedOver };
+      },
     });
   });
 
@@ -304,6 +313,67 @@ describe("an edit is written where its rows were read", () => {
     const { rerender, run, edit, apply } = mount();
     await run("SELECT * FROM users");
     rerender({ connection, activeCatalog: "app2" });
+  test.each([
+    ["lands while a page of the tab's earlier statement loads", true],
+    ["was still running when that page was asked for", false],
+  ])("a hand-over that %s takes no row and no name of it", async (_name, pageFirst) => {
+    const history = spyOn(storage, "addToHistory").mockImplementation(() => {});
+    const page = Promise.withResolvers<void>();
+    const handOver = Promise.withResolvers<void>();
+    pageHeld = page.promise;
+    handOverHeld = handOver.promise;
+    const { result, run, edit, apply } = mount();
+    await run("SELECT * FROM users");
+
+    const loadMore = () => act(async () => result.current.run.handleLoadMore());
+    let handed: Promise<void> | undefined;
+    const startHandOver = () =>
+      act(async () => {
+        handed = result.current.run.executeHandedOverStatement("arun_1", HANDED_OVER);
+      });
+    if (pageFirst) await loadMore();
+    await startHandOver();
+    if (!pageFirst) await loadMore();
+    expect(sent.at(-1)?.offset).toBe(1);
+    await act(async () => {
+      handOver.resolve();
+      await handed;
+    });
+    await act(async () => {
+      page.resolve();
+      await new Promise((settled) => setTimeout(settled, 0));
+    });
+
+    const { currentTab } = result.current;
+    expect(currentTab.result!.rows).toEqual([{ id: 900, status: "open" }]);
+    expect(currentTab.resultQuery).toBe(HANDED_OVER);
+    expect(currentTab.isLoadingMore).toBe(false);
+
+    edit("paid");
+    await apply();
+    expect(updates()).toEqual([[`UPDATE orders SET "status" = $1 WHERE "id" = $2`, ["paid", 900]]]);
+    history.mockRestore();
+  });
+
+  test("a page of the same statement is not appended to the rows a hand-over read in another database", async () => {
+    const history = spyOn(storage, "addToHistory").mockImplementation(() => {});
+    const page = Promise.withResolvers<void>();
+    pageHeld = page.promise;
+    handedOver = { ...handedOver, sql: "SELECT * FROM users", catalog: "app2" };
+    const { result, run } = mount({ connection, activeCatalog: "app1" });
+    await run("SELECT * FROM users");
+    await act(async () => result.current.run.handleLoadMore());
+    await act(async () => void (await result.current.run.executeHandedOverStatement("arun_1", "SELECT * FROM users")));
+    await act(async () => {
+      page.resolve();
+      await new Promise((settled) => setTimeout(settled, 0));
+    });
+
+    expect(result.current.currentTab.result!.rows).toEqual([{ id: 900, status: "open" }]);
+    expect(result.current.currentTab.resultSource?.catalog).toBe("app2");
+    history.mockRestore();
+  });
+
     edit("blocked");
     const from = sent.length;
     await apply();

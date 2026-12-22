@@ -27,7 +27,7 @@ import {
 } from "@/lib/confirmation-connection";
 import { newLocalId } from "@/lib/ids";
 import { appendResultPage } from "@/lib/results/append-page";
-import { NO_ROWS_READ, reachSource, rowsRead } from "@/lib/results/result-source";
+import { NO_ROWS_READ, reachSource, rowsRead, sameSource } from "@/lib/results/result-source";
 import { keepJsonTexts } from "@/lib/results/json-texts";
 import { classifySelectPrefix } from "@/lib/sql/select-prefix";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
@@ -1155,6 +1155,12 @@ export function useQueryExecution({
         commitToTab((t) => {
           // Load More mode: append rows
           if (isLoadMore && t.result) {
+            // An agent run's hand-over can replace the rows while their next page loads, and claims the tab from no
+            // run. The page is of the rows it was asked for: under others it would put its own statement's name on them,
+            // and an edit of one would be written to that statement's table.
+            if ((t.resultQuery ?? t.query) !== queryToExecute || !sameSource(t.resultSource, source)) {
+              return { ...t, isLoadingMore: false };
+            }
             const existingRows = t.allRows || t.result.rows;
             // The append rule (rows, the shape they are rendered under, rowCount) is
             // `appendResultPage` in `src/lib/results/append-page.ts`.
