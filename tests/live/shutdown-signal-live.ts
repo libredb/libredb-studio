@@ -6,16 +6,16 @@
  * installs its own SIGTERM and SIGINT listener unless `NEXT_MANUAL_SIG_HANDLE` is set, `register()` runs in Next.js's
  * own start-up, and the exit code is what a platform sees (docs/DISTRIBUTION.md#stopping-the-server).
  *
- * Each case starts its own server with `node server.js` from `LIBREDB_LIVE_STANDALONE_DIR`, a payload directory holding
- * `server.js` and its bundled providers directory `providers/`: the CI payload tarball extracted with
- * `--strip-components=1`, or a local payload from scripts/build-standalone-payload.sh. The server gets an explicit
- * environment, with only PATH and HOME taken from the caller, so a developer's `.env` keys or `SEED_CONFIG_PATH` never
- * reach it: its own free port and data directory, SQLite storage, both samples off, a JWT secret and passwords
- * generated at run time, and `LIBREDB_BUNDLED_PROVIDERS_DIR` set to the payload's `providers/`, as every launcher sets
- * it, since Studio refuses to boot with no providers directory set. The case waits for a 200 from
- * `GET /health`, which proves `register()` has run and loads no provider factory, then sends one more, so the
- * request drain has seen the server, sends the signal to the server's PID, waits at most 30 s for it to exit (killing
- * it and failing past that), and removes the data directory.
+ * Each case starts its own server with `node server.js`, or with `bun server.js` when `LIBREDB_LIVE_SERVER_RUNTIME` is
+ * `bun`, from `LIBREDB_LIVE_STANDALONE_DIR`, a payload directory holding `server.js` and its bundled providers directory
+ * `providers/`: the CI payload tarball extracted with `--strip-components=1`, or a local payload from
+ * scripts/build-standalone-payload.sh. The server gets an explicit environment, with only PATH and HOME taken from the
+ * caller, so a developer's `.env` keys or `SEED_CONFIG_PATH` never reach it: its own free port and data directory,
+ * SQLite storage, both samples off, a JWT secret and passwords generated at run time, and
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR` set to the payload's `providers/`, as every launcher sets it, since Studio refuses to
+ * boot with no providers directory set. The case waits for a 200 from `GET /health`, which proves `register()` has run
+ * and loads no provider factory, then sends one more, so the request drain has seen the server, sends the signal to the
+ * server's PID, waits at most 30 s for it to exit (killing it and failing past that), and removes the data directory.
  *
  * The drain cases (L5, L6, L7) hold a request in flight by its own body: `POST /api/auth/login` with a body whose
  * first bytes are sent before the signal, so the client decides when the request ends, and no database is involved.
@@ -36,9 +36,11 @@
  * read Studio's lines rely on, so it runs on Linux.
  *
  * It is NOT in `bun run test`: the runner excludes `tests/live/` by name (`EXCLUDED` in `tests/runner/discover.ts`).
- * CI runs it in the "Shutdown Signal Live Check" job of .github/workflows/ci.yml, against the engine smoke payload.
+ * CI runs it in the "Shutdown Signal Live Check" job of .github/workflows/ci.yml, against the engine smoke payload, with
+ * the server on Node 24, on Node 26 and on the pinned Bun.
  *
  *   LIBREDB_LIVE_STANDALONE_DIR=/path/to/extracted/payload bun tests/live/shutdown-signal-live.ts
+ *   LIBREDB_LIVE_SERVER_RUNTIME=bun LIBREDB_LIVE_STANDALONE_DIR=/path/to/extracted/payload bun tests/live/shutdown-signal-live.ts
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -58,6 +60,16 @@ import { installNextHeadersMock } from "../helpers/next-cookie-jar";
 // src/lib/auth.ts imports next/headers, which only a running Next.js provides; the cookie is signed here.
 installNextHeadersMock();
 const { signJWT } = await import("../../src/lib/auth");
+
+/** The runtime every case starts its server on, from `LIBREDB_LIVE_SERVER_RUNTIME`: `node` when unset, or `bun`. */
+function serverRuntime(): "node" | "bun" {
+  const runtime = process.env.LIBREDB_LIVE_SERVER_RUNTIME;
+  if (runtime === undefined || runtime === "node") return "node";
+  if (runtime === "bun") return "bun";
+  throw new Error(`LIBREDB_LIVE_SERVER_RUNTIME must be node or bun, not "${runtime}"`);
+}
+
+const SERVER_RUNTIME = serverRuntime();
 
 /** The payload directory holding the standalone server.js and its bundled providers, from `LIBREDB_LIVE_STANDALONE_DIR`. */
 function standaloneDir(): string {
@@ -149,7 +161,7 @@ async function startServer(extra: Extra): Promise<Server> {
     ...extra,
   };
   for (const [name, value] of Object.entries(env)) if (value === undefined) delete env[name];
-  const child = spawn("node", ["server.js"], { cwd: STANDALONE_DIR, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(SERVER_RUNTIME, ["server.js"], { cwd: STANDALONE_DIR, env, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout?.on("data", (chunk: Buffer) => {
     output += chunk.toString();

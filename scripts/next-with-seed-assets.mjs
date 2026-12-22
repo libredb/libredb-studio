@@ -14,17 +14,17 @@
  *
  * Under `start`, and only there, the Next.js CLI also gets NEXT_MANUAL_SIG_HANDLE=true when this process runs on Node.js
  * and its caller set none, so Studio's shutdown handler ends the server (docs/DISTRIBUTION.md, "Stopping the server").
- * The CLI runs with this process's own runtime, so on Bun, where the server refuses `true` at boot, nothing is added;
- * a value the caller set, the empty one included, is passed on as given. `next dev` supports no manual signal
- * handling, and no other command starts a server. The variable is read from the caller's environment before the .env
- * files are loaded, and a value that only a .env file Next.js loads for `start` sets stops this launcher with exit
- * code 1 before the CLI runs: the documented rule is never to set it in a .env file, and this launcher's own `true` in
- * the process environment would otherwise replace the file's value unseen. The refusal names each file that sets it,
- * from the loader's loadedEnvFiles. It holds on Bun as on Node.js: under `bun start` Bun runs the script's `node`,
- * as Bun itself under `bun --bun run start` or where no Node.js is installed, and loads no .env file into its
- * environment; only a direct `bun scripts/next-with-seed-assets.mjs` run, which no package.json script makes, has Bun
- * load its own .env files first (.env, .env.local and the one for its NODE_ENV, development when unset), so that a
- * value from one of them arrives as the caller's.
+ * The CLI runs with this process's own runtime; on Bun nothing is added, and Studio's handler ends the server only when
+ * the caller sets `true` on Bun 1.5.0 or later. A value the caller set, the empty one included, is passed on as given.
+ * `next dev` supports no manual signal handling, and no other command starts a server. The variable is read from the
+ * caller's environment before the .env files are loaded, and a value that only a .env file Next.js loads for `start`
+ * sets stops this launcher with exit code 1 before the CLI runs: the documented rule is never to set it in a .env file,
+ * and this launcher's own `true` in the process environment would otherwise replace the file's value unseen. The
+ * refusal names each file that sets it, from the loader's loadedEnvFiles. It holds on Bun as on Node.js: under
+ * `bun start` Bun runs the script's `node`, as Bun itself under `bun --bun run start` or where no Node.js is installed,
+ * and loads no .env file into its environment; only a direct `bun scripts/next-with-seed-assets.mjs` run, which no
+ * package.json script makes, has Bun load its own .env files first (.env, .env.local and the one for its NODE_ENV,
+ * development when unset), so that a value from one of them arrives as the caller's.
  *
  * Under `start`, and only there, the Next.js CLI, which is the server, also gets
  * GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072 on Linux when its caller set no GLIBC_TUNABLES, as the npx launcher

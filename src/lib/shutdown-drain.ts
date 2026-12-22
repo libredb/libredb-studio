@@ -9,12 +9,13 @@
  * - How it learns the servers and the requests. node:diagnostics_channel's built-in `http.server.request.start`
  *   channel publishes one message per request a node:http server receives, naming the `request`, the `response`, the
  *   `socket` and the `server`. Node.js 24 and 26 document the module as stable and the HTTP channels as Stability 1
- *   Experimental, so tests/unit/lib/shutdown-drain-runtimes.test.ts watches the channel on Node 24 and on the Node
- *   release the images ship, in the required CI job. A message without the server or the response the drain uses
- *   throws an Error naming the channel; node:diagnostics_channel raises an error thrown by a subscriber as an uncaught
- *   exception, so the uncaught-exception exit ends the process with 70 at the first request of a release whose channel
- *   changed shape. There is no degraded mode. A release that renamed the channel or stopped publishing on it would
- *   deliver nothing: the runtime test fails on it, and the handler's start line shows `servers=0` on a running server.
+ *   Experimental, so tests/unit/lib/shutdown-drain-runtimes.test.ts watches the channel on Node 24, on the Node
+ *   release the images ship and on the Bun that runs the tests, in the required CI job. A message without the server
+ *   or the response the drain uses throws an Error naming the channel; node:diagnostics_channel raises an error thrown
+ *   by a subscriber as an uncaught exception, so the uncaught-exception exit ends the process with 70 at the first
+ *   request of a release whose channel changed shape. There is no degraded mode. A release that renamed the channel or
+ *   stopped publishing on it would deliver nothing: the runtime test fails on it, and the handler's start line shows
+ *   `servers=0` on a running server.
  * - What it does. `trackRequests()` subscribes at once and keeps every server it has seen and every response in
  *   flight until the response's `close`, which a finished response and one whose client went away both emit.
  *   It also keeps the newest response on each connection, by the message's `socket`: Node.js answers a connection's
@@ -39,14 +40,18 @@
  *   before all of its body arrived, is not idle by Node.js's definition, so neither `close()` nor
  *   `closeIdleConnections()` ends it: it serves that one request, with `Connection: close`, even after the drain has
  *   settled. On Node.js 24 so does an accepted connection that has sent nothing yet, which Node.js 26 closes at
- *   `close()`. tests/unit/lib/shutdown-drain-runtimes.test.ts holds the begun request, the pipelined requests and the
- *   unanswered one on every listed Node. A WebSocket upgrade is not a response, and Studio serves none.
- * - Node only. Bun's node:http published nothing on the `http.server.*` channels before Bun 1.5 (measured on Bun
- *   1.4.4), and Bun 1.5.0 publishes the request start, but the drain has not been verified on Bun. The server runs on
- *   Bun under `bun --bun run start` and `bunx --bun`, and under `bun start` and `bunx` on a host without Node.js,
- *   since package.json `start` and bin/studio.js spawn `process.execPath`; `exitOwnerAtBoot()` in
- *   src/lib/shutdown-handler.ts still refuses Studio's exit there.
- * - Test seam: `trackRequests()` takes the source of request starts, so a unit test under Bun hands it a stand-in
+ *   `close()`. Bun 1.5.0 closes one at `close()` too once its server has seen it, about a second after the accept, and
+ *   resets a younger one at its first request, which reaches no handler.
+ *   tests/unit/lib/shutdown-drain-runtimes.test.ts holds the begun request, the pipelined requests and the unanswered
+ *   one on every listed Node and on Bun. A WebSocket upgrade is not a response, and Studio serves none.
+ * - Node.js, and Bun from 1.5.0. Bun's node:http published nothing on the `http.server.*` channels before 1.5.0
+ *   (measured on 1.4.4 and 1.4.5). Bun 1.5.0 publishes the request start, the response's creation and its finish, the
+ *   request start with the same fields as Node.js, and the runtime test's cases and the cases L1 to L7 of
+ *   tests/live/shutdown-signal-live.ts hold on it (#3769). So `exitOwnerAtBoot()` in src/lib/shutdown-handler.ts
+ *   accepts `true` on a Bun at or above `DRAIN_MINIMUM_BUN_VERSION` and refuses it on an earlier one. The server runs
+ *   on Bun under `bun --bun run start` and `bunx --bun`, and under `bun start` and `bunx` on a host without Node.js,
+ *   since package.json `start` and bin/studio.js spawn `process.execPath`.
+ * - Test seam: `trackRequests()` takes the source of request starts, so a unit test hands it a stand-in
  *   (tests/helpers/request-starts-stand-in.ts), and `stop()` unsubscribes.
  */
 import diagnostics_channel from "node:diagnostics_channel";
@@ -57,6 +62,24 @@ export const REQUEST_START_CHANNEL = "http.server.request.start";
 
 /** How long the drain waits for the requests in flight. */
 export const DRAIN_DEADLINE_MS = 5000;
+
+/**
+ * The first Bun whose node:http publishes the request starts the drain reads, and the release the drain's cases were
+ * measured on (#3769).
+ */
+const MINIMUM_BUN = [1, 5, 0] as const;
+export const DRAIN_MINIMUM_BUN_VERSION = MINIMUM_BUN.join(".");
+
+/** Whether the drain's cases hold on Bun `version`: an `x.y.z` at or above DRAIN_MINIMUM_BUN_VERSION, and nothing else. */
+export function drainHoldsOnBun(version: string): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (match === null) return false;
+  for (const [index, minimum] of MINIMUM_BUN.entries()) {
+    const part = Number(match[index + 1]);
+    if (part !== minimum) return part > minimum;
+  }
+  return true;
+}
 
 /** Subscribes a message handler to the request starts, and returns the function that unsubscribes it. */
 export type RequestStarts = (onMessage: (message: unknown) => void) => () => void;
@@ -106,7 +129,7 @@ interface DrainResponse {
 
 function malformed(): Error {
   return new Error(
-    `A message on ${REQUEST_START_CHANNEL} has no server with close() and closeIdleConnections(), no response with once(), setHeader(), removeHeader() and headersSent, or no socket: the experimental channel changed in this Node.js release (src/lib/shutdown-drain.ts)`,
+    `A message on ${REQUEST_START_CHANNEL} has no server with close() and closeIdleConnections(), no response with once(), setHeader(), removeHeader() and headersSent, or no socket: the experimental channel changed in this Node.js or Bun release (src/lib/shutdown-drain.ts)`,
   );
 }
 

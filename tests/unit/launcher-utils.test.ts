@@ -834,7 +834,7 @@ describe("manualSignalHandlingEnv", () => {
     expect(manualSignalHandlingEnv(onNode, undefined)).toEqual({ NEXT_MANUAL_SIG_HANDLE: "true" });
   });
 
-  test("adds nothing on Bun, where the server refuses true at boot", () => {
+  test("adds nothing on Bun, where the operator decides", () => {
     expect(manualSignalHandlingEnv(onBun, undefined)).toEqual({});
   });
 
@@ -1703,7 +1703,7 @@ describe("launcher NEXT_MANUAL_SIG_HANDLE", () => {
     expect(output).toContain("MANUAL=<unset>\n");
   });
 
-  test("on Bun passes an operator's NEXT_MANUAL_SIG_HANDLE=true on, so the server's refusal names it", () => {
+  test("on Bun passes an operator's NEXT_MANUAL_SIG_HANDLE=true on, for the server to accept or refuse by its Bun version", () => {
     const output = onBun({ NEXT_MANUAL_SIG_HANDLE: "true" });
     expect(output).toContain("RUNTIME=bun\n");
     expect(output).toContain("MANUAL=true\n");

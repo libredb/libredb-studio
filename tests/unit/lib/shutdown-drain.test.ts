@@ -3,16 +3,22 @@
  * node:diagnostics_channel's `http.server.request.start` channel, and at the shutdown closes the servers to new
  * connections and waits at most `DRAIN_DEADLINE_MS` for the responses in flight (docs/DISTRIBUTION.md#stopping-the-server).
  *
- * Bun published nothing on the channel before 1.5, and the drain has not been verified on what Bun 1.5.0 publishes, so
- * every case but the first drives the drain through a stand-in source (tests/helpers/request-starts-stand-in.ts); the
- * channel itself is watched on Node by tests/unit/lib/shutdown-drain-runtimes.test.ts. The deadline runs on fake
- * timers, and a case settles the drain's promise with a plain await before it asserts, never with a timer-settled
- * promise assertion.
+ * The cases drive the drain through a stand-in source (tests/helpers/request-starts-stand-in.ts), so each one places
+ * every message exactly where it needs it; the channel itself is watched on Node.js and on Bun by
+ * tests/unit/lib/shutdown-drain-runtimes.test.ts. The deadline runs on fake timers, and a case settles the drain's
+ * promise with a plain await before it asserts, never with a timer-settled promise assertion.
  */
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
 import diagnostics_channel from "node:diagnostics_channel";
 import { logger } from "@/lib/logger";
-import { DRAIN_DEADLINE_MS, REQUEST_START_CHANNEL, type RequestDrain, trackRequests } from "@/lib/shutdown-drain";
+import {
+  DRAIN_DEADLINE_MS,
+  DRAIN_MINIMUM_BUN_VERSION,
+  drainHoldsOnBun,
+  REQUEST_START_CHANNEL,
+  type RequestDrain,
+  trackRequests,
+} from "@/lib/shutdown-drain";
 import {
   requestStart,
   requestStartsStandIn,
@@ -46,6 +52,18 @@ afterEach(() => {
   for (const drain of drains) drain.stop();
   drains = [];
   for (const spy of spies) spy.mockRestore();
+});
+
+describe("drainHoldsOnBun", () => {
+  test("drainHoldsOnBun accepts an x.y.z at or above the minimum and nothing else", () => {
+    expect(DRAIN_MINIMUM_BUN_VERSION).toBe("1.5.0");
+    for (const version of [DRAIN_MINIMUM_BUN_VERSION, "1.5.1", "1.6.0", "2.0.0"]) {
+      expect({ version, holds: drainHoldsOnBun(version) }).toEqual({ version, holds: true });
+    }
+    for (const version of ["1.4.5", "1.4.99", "0.9.9", "1.5", "1.5.0-canary.1", "1.6.0-canary.2", ""]) {
+      expect({ version, holds: drainHoldsOnBun(version) }).toEqual({ version, holds: false });
+    }
+  });
 });
 
 describe("trackRequests", () => {
@@ -376,7 +394,7 @@ describe("trackRequests", () => {
       { server, socket },
     ]) {
       expect(() => source.publish(message)).toThrow(
-        "A message on http.server.request.start has no server with close() and closeIdleConnections(), no response with once(), setHeader(), removeHeader() and headersSent, or no socket: the experimental channel changed in this Node.js release (src/lib/shutdown-drain.ts)",
+        "A message on http.server.request.start has no server with close() and closeIdleConnections(), no response with once(), setHeader(), removeHeader() and headersSent, or no socket: the experimental channel changed in this Node.js or Bun release (src/lib/shutdown-drain.ts)",
       );
     }
   });

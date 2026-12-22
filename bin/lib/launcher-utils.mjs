@@ -307,12 +307,13 @@ export const MANUAL_SIGNAL_HANDLING_VARIABLE = "NEXT_MANUAL_SIG_HANDLE";
 
 /**
  * The environment a launcher adds so that Studio's shutdown handler ends the server it starts
- * (docs/DISTRIBUTION.md, "Stopping the server"): `true` when the server runs on Node.js and the
- * operator set no value, nothing otherwise. The server runs on the launcher's own runtime, since
- * both launchers spawn process.execPath, so `versions` is the launcher's process.versions: on Bun
- * the server refuses `true` at boot, because its request drain has not been verified there. Presence decides,
- * not content: an empty value is the operator's choice of Next.js's handler, and any other value is
- * passed on for the server to accept or refuse by name. Pure.
+ * (docs/DISTRIBUTION.md, "Stopping the server"): `true` when the server runs on Node.js, the runtime
+ * every release channel starts it on, and the operator set no value, nothing otherwise. The server
+ * runs on the launcher's own runtime, since both launchers spawn process.execPath, so `versions` is
+ * the launcher's process.versions. On Bun the operator decides: the server accepts `true` on Bun
+ * 1.5.0 or later and refuses it on an earlier one (`exitOwnerAtBoot()` in src/lib/shutdown-handler.ts).
+ * Presence decides, not content: an empty value is the operator's choice of Next.js's handler, and any
+ * other value is passed on for the server to accept or refuse by name. Pure.
  *
  * @param {{ readonly node: string, readonly bun?: string }} versions
  * @param {string | undefined} current the variable in the launcher's environment, read from process.env
