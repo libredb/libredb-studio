@@ -15,15 +15,20 @@
  * declaration or under the `features` key itself. Passing the value on or `void`-ing it reads no member.
  *
  * The two sides read the mark differently. A member that is not read must carry a `@deprecated` that starts a line of
- * its last doc comment, the one place the mark is written. A member that is read is refused when any doc comment before
- * it holds `@deprecated` anywhere, because TypeScript reports a member deprecated for a tag mid-sentence or in an
- * earlier doc comment too, and strikes it through for every host.
+ * its last doc comment, the one place the mark is written, and ends where TypeScript's scanner ends a tag name (a
+ * space, a tab, a line end, `*` or `}`), so `@deprecated:` or `@deprecated-since` is not the mark: TypeScript 7.1.2
+ * reports neither. A member that is read is refused when any doc comment before it holds `@deprecated` anywhere:
+ * TypeScript 7.1.2 reports a member deprecated for a tag mid-sentence or in an earlier doc comment too, and strikes it
+ * through for every host. That side is wider than the compiler (it also refuses `@deprecated` in backticks or in an
+ * inline tag, which the compiler skips), so a read member's doc comment does not mention the tag at all.
  *
  * Those tracked reads find the members that are read. A member marked `@deprecated` that is read in a form they do not
  * follow (a plain parameter, a renamed key, a property chain, a cast) would keep its mark, so a second check holds the
  * marked ones by name, on any receiver: in the same files, no property access, static element access or object binding
  * key names a member any doc comment marks `@deprecated`, and outside types.ts no string literal equals one, so a read
  * by a variable key off a value neither check follows (`flags[key]` reached with `"charts"`) is refused at the string.
+ * A string that another module owns and that happens to equal such a name (a `BottomPanelMode` id such as `"charts"`)
+ * is imported from that module as a named constant it exports, so the workspace holds no literal of it.
  * The member's declaration in the interface and its key in `DEFAULT_WORKSPACE_FEATURES` are neither, so they are not
  * counted. A features value handed to a module outside src/workspace/ is not followed: a read there is found by neither
  * check.
@@ -103,17 +108,49 @@ export interface WorkspaceFeatures {
   /** @deprecated In the doc comment, with a line comment after it. */
   // A line comment is no doc comment.
   lineCommentAfter?: boolean;
+  /** @deprecated*/
+  endOfComment?: boolean;
+  /** @deprecated: after a colon, which TypeScript does not take as the tag. */
+  colon?: boolean;
+  /** @deprecated. after a full stop, which TypeScript does not take as the tag. */
+  fullStop?: boolean;
+  /** @deprecated-since-2.6, which TypeScript does not take as the tag. */
+  hyphen?: boolean;
+  /** @deprecated$ after a dollar sign, which TypeScript does not take as the tag. */
+  dollar?: boolean;
+  /** @deprecated\u00a0after a no-break space, which TypeScript does not take as the tag. */
+  noBreakSpace?: boolean;
   bare?: boolean;
 }
 `;
+/** The line of the planted interface that declares `name`. */
+const plantedLine = (name: string): number =>
+  PLANTED_INTERFACE_TEXT.split("\n").findIndex((line) => line.trimStart().startsWith(`${name}?:`)) + 1;
+/** A planted member and how the member reader is to take it. */
+const plantedMember = (name: string, deprecated: boolean, tagged: boolean) => ({
+  name,
+  line: plantedLine(name),
+  deprecated,
+  tagged,
+});
 const PLANTED_MEMBERS = [
-  { name: "starts", deprecated: true, tagged: true },
-  { name: "laterLine", deprecated: true, tagged: true },
-  { name: "midSentence", deprecated: false, tagged: true },
-  { name: "earlierComment", deprecated: false, tagged: true },
-  { name: "lineCommentAfter", deprecated: true, tagged: true },
-  { name: "bare", deprecated: false, tagged: false },
+  plantedMember("starts", true, true),
+  plantedMember("laterLine", true, true),
+  plantedMember("midSentence", false, true),
+  plantedMember("earlierComment", false, true),
+  plantedMember("lineCommentAfter", true, true),
+  plantedMember("endOfComment", true, true),
+  plantedMember("colon", false, true),
+  plantedMember("fullStop", false, true),
+  plantedMember("hyphen", false, true),
+  plantedMember("dollar", false, true),
+  plantedMember("noBreakSpace", false, true),
+  plantedMember("bare", false, false),
 ];
+/** The planted members that carry the tag somewhere but not the mark. */
+const PLANTED_TAGGED_UNMARKED = PLANTED_MEMBERS.filter((member) => member.tagged && !member.deprecated).map(
+  (member) => member.name,
+);
 
 /**
  * The deprecated members the planted forms below read, fixed here so that the planted case does not change when a
@@ -174,6 +211,9 @@ const PLANTED_FORMS: readonly { readonly code: string; readonly member?: string 
   },
   { code: `export interface Declared { transactions?: boolean }` },
   { code: `export const keyed = { dataMasking: false };` },
+  // A string another module owns that equals a deprecated member's name, imported from it as a named constant.
+  { code: `import { CHARTS_MODE, type BottomPanelMode } from "@/components/studio/BottomPanel";` },
+  { code: `export const charting = (mode: BottomPanelMode) => mode === CHARTS_MODE;` },
 ];
 const PLANTED_FORMS_PATH = `${WORKSPACE}/planted-deprecated-reads.tsx`;
 const PLANTED_FORMS_TEXT = PLANTED_FORMS.map((form) => form.code).join("\n");
@@ -183,12 +223,16 @@ const PLANTED_FORMS_USES = PLANTED_FORMS.flatMap((form, index) =>
 /** The line of the planted forms that names a deprecated member only in a string, which types.ts may hold. */
 const PLANTED_STRING_USE = `${PLANTED_FORMS_PATH}:${PLANTED_FORMS.findIndex((form) => form.code.includes(`"charts"`)) + 1}: charts`;
 
-/** A member of `WorkspaceFeatures` and the two readings of its leading doc comments. */
+/** A member of `WorkspaceFeatures`, the line that declares it and the two readings of its leading doc comments. */
 interface Member {
   readonly name: string;
+  readonly line: number;
   /** A `@deprecated` starts a line of its last doc comment: the mark a member that is not read must carry. */
   readonly deprecated: boolean;
-  /** Any doc comment before it holds `@deprecated`, which TypeScript reports wherever it stands. */
+  /**
+   * Any doc comment before it holds `@deprecated` anywhere, which covers each place TypeScript 7.1.2 was measured to
+   * report it (mid-sentence, an earlier doc comment) and some it skips (backticks, an inline tag).
+   */
   readonly tagged: boolean;
 }
 
@@ -232,7 +276,9 @@ function workspaceFeatureMembers(tree: ts.SourceFile, text: string): Member[] {
         const doc = docs.at(-1) ?? "";
         members.push({
           name,
-          deprecated: /^\s*\*?\s*@deprecated\b/m.test(doc.replace(/^\/\*\*/, "")),
+          line: tree.getLineAndCharacterOfPosition(member.name.getStart(tree)).line + 1,
+          // The tag name ends at TypeScript's jsDocTagTerminators: a space, a tab, a line end, `*` or `}`.
+          deprecated: /^\s*\*?\s*@deprecated(?=[ \t\n\r*}])/m.test(doc.replace(/^\/\*\*/, "")),
           tagged: docs.some((comment) => /@deprecated\b/.test(comment)),
         });
       }
@@ -387,39 +433,55 @@ async function scanWorkspace(): Promise<Scan> {
 
 // The scan parses the files of src/workspace/ and the planted ones through one `tsc --api` process, once, before the
 // tests read its result: the whole file took 0.62 s to 0.69 s as one of four copies of it on one core with coverage.
-// 40 s is the bound most other scans that pass platformTimeoutMs set; the one other `beforeAll` scan, in
+// 40 s is the bound most other scans that pass platformTimeoutMs set; the one `beforeAll` scan with another bound, in
 // tests/unit/db/grpc/seam-guard.test.ts, sets 120 s because it parses every file of the repository. 40 s leaves CI's
 // slower runners a wide margin, still reports a hung parser as this hook's one bounded failure rather than as the
 // file's kill, and doubled on Windows stays above the 60 s the runner gives every test there.
 const BOUND = platformTimeoutMs(40_000);
 
 const UNREAD_UNMARKED =
-  "a member is read in no form the tracked scan follows and no @deprecated starts a line of its last doc comment: " +
-  "mark it there, or write its read in a form the file docblock lists";
+  "a member of WorkspaceFeatures, listed as path:line: member, is read in no form the tracked scan follows and no " +
+  "@deprecated starts a line of its last doc comment: mark it there, or write its read in a form the file docblock " +
+  "lists";
 const READ_TAGGED =
-  "a member is read and a doc comment before it holds @deprecated, which TypeScript reports wherever it stands: " +
-  "drop the tag and its note";
+  "a member of WorkspaceFeatures, listed as path:line: member, is read and a doc comment before it holds @deprecated " +
+  "somewhere. TypeScript reports the tag mid-sentence and in an earlier doc comment too, and this check refuses any " +
+  "mention of it: drop the tag and its note";
 const DEPRECATED_USE =
   "a member a doc comment marks @deprecated is named by a read on some receiver, or by a string outside types.ts. " +
   "The check goes by name: a real read is to be written in a form the tracked scan follows (the file docblock lists " +
-  "them), and then its @deprecated and its note dropped; another object's property, or a string, takes another name";
+  "them), and then its @deprecated and its note dropped; another object's property, or a string the workspace owns, " +
+  "takes another name, and a string another module owns is imported from that module as a named constant it exports";
 
-/** Fails with `UNREAD_UNMARKED` naming each member that is not in `reads` and carries no mark. */
-function expectUnreadMarked(members: readonly Member[], reads: ReadonlySet<string>): void {
-  const unmarked = members.filter((member) => !reads.has(member.name) && !member.deprecated);
-  expect(
-    unmarked.map((member) => member.name),
-    UNREAD_UNMARKED,
-  ).toEqual([]);
+/** Each of `members`, declared in the file at `path`, as `path:line: member`. */
+function listed(members: readonly Member[], path: string): string[] {
+  return members.map((member) => `${path}:${member.line}: ${member.name}`);
 }
 
-/** Fails with `READ_TAGGED` naming each member in `reads` that any doc comment tags `@deprecated`. */
-function expectReadUntagged(members: readonly Member[], reads: ReadonlySet<string>): void {
-  const tagged = members.filter((member) => reads.has(member.name) && member.tagged);
-  expect(
-    tagged.map((member) => member.name),
-    READ_TAGGED,
-  ).toEqual([]);
+/** Each member, declared at `path`, that is not in `reads` and carries no mark, as `path:line: member`. */
+function unreadUnmarked(members: readonly Member[], reads: ReadonlySet<string>, path: string): string[] {
+  return listed(
+    members.filter((member) => !reads.has(member.name) && !member.deprecated),
+    path,
+  );
+}
+
+/** Each member, declared at `path`, in `reads` that any doc comment tags `@deprecated`, as `path:line: member`. */
+function readTagged(members: readonly Member[], reads: ReadonlySet<string>, path: string): string[] {
+  return listed(
+    members.filter((member) => reads.has(member.name) && member.tagged),
+    path,
+  );
+}
+
+/** Fails with `UNREAD_UNMARKED` listing each member `unreadUnmarked` finds. */
+function expectUnreadMarked(members: readonly Member[], reads: ReadonlySet<string>, path: string): void {
+  expect(unreadUnmarked(members, reads, path), UNREAD_UNMARKED).toEqual([]);
+}
+
+/** Fails with `READ_TAGGED` listing each member `readTagged` finds. */
+function expectReadUntagged(members: readonly Member[], reads: ReadonlySet<string>, path: string): void {
+  expect(readTagged(members, reads, path), READ_TAGGED).toEqual([]);
 }
 
 /** Fails with `DEPRECATED_USE` listing `uses`. */
@@ -441,17 +503,26 @@ describe("WorkspaceFeatures members the embedded workspace does not read are dep
     expect(() => featureReads(scan.computed)).toThrow("reads a features value by a computed key");
   });
 
-  test("a member is deprecated by a @deprecated that starts a line of the last doc comment before it", () => {
+  test("the mark is a @deprecated that starts a line of the last doc comment and ends as TypeScript ends a tag", () => {
     expect(workspaceFeatureMembers(scan.plantedInterface, PLANTED_INTERFACE_TEXT)).toEqual(PLANTED_MEMBERS);
   });
 
   test("a member that is not read needs the mark, and one that is read is refused for a @deprecated anywhere", () => {
     const members = workspaceFeatureMembers(scan.plantedInterface, PLANTED_INTERFACE_TEXT);
-    expect(() => expectUnreadMarked(members, new Set())).toThrow(UNREAD_UNMARKED);
-    expect(() => expectUnreadMarked(members, new Set(["midSentence", "earlierComment", "bare"]))).not.toThrow();
-    expect(() => expectReadUntagged(members, new Set(["midSentence"]))).toThrow(READ_TAGGED);
-    expect(() => expectReadUntagged(members, new Set(["earlierComment"]))).toThrow(READ_TAGGED);
-    expect(() => expectReadUntagged(members, new Set(["bare"]))).not.toThrow();
+    const at = (name: string) => `${PLANTED_INTERFACE_PATH}:${plantedLine(name)}: ${name}`;
+    expect(() => expectUnreadMarked(members, new Set(), PLANTED_INTERFACE_PATH)).toThrow(UNREAD_UNMARKED);
+    expect(() =>
+      expectUnreadMarked(members, new Set([...PLANTED_TAGGED_UNMARKED, "bare"]), PLANTED_INTERFACE_PATH),
+    ).not.toThrow();
+    // The unread side reads the mark, not the looser tag: each member tagged only where the mark is not taken fails.
+    expect(unreadUnmarked(members, new Set(["bare"]), PLANTED_INTERFACE_PATH)).toEqual(PLANTED_TAGGED_UNMARKED.map(at));
+    expect(() => expectReadUntagged(members, new Set(["midSentence"]), PLANTED_INTERFACE_PATH)).toThrow(READ_TAGGED);
+    expect(() => expectReadUntagged(members, new Set(["earlierComment"]), PLANTED_INTERFACE_PATH)).toThrow(READ_TAGGED);
+    expect(readTagged(members, new Set(["midSentence", "colon", "bare"]), PLANTED_INTERFACE_PATH)).toEqual([
+      at("midSentence"),
+      at("colon"),
+    ]);
+    expect(() => expectReadUntagged(members, new Set(["bare"]), PLANTED_INTERFACE_PATH)).not.toThrow();
   });
 
   test("the interface and the reads are found", () => {
@@ -467,11 +538,11 @@ describe("WorkspaceFeatures members the embedded workspace does not read are dep
   });
 
   test("every member that is not read carries @deprecated", () => {
-    expectUnreadMarked(scan.members, scan.reads);
+    expectUnreadMarked(scan.members, scan.reads, TYPES);
   });
 
   test("every member that is read carries no @deprecated", () => {
-    expectReadUntagged(scan.members, scan.reads);
+    expectReadUntagged(scan.members, scan.reads, TYPES);
   });
 
   test("the receiver-agnostic check finds a deprecated member read in each form the tracked scan does not follow", () => {
@@ -490,6 +561,9 @@ describe("WorkspaceFeatures members the embedded workspace does not read are dep
       /a real read is to be written in a form the tracked/,
     );
     expect(() => expectNoDeprecatedUse(PLANTED_FORMS_USES)).toThrow(/goes by name: .* another object's property/);
+    expect(() => expectNoDeprecatedUse(PLANTED_FORMS_USES)).toThrow(
+      /a string another module owns is imported from that module as a named constant/,
+    );
   });
 
   test("no file under src/workspace/ reads a deprecated member, on any receiver", () => {
