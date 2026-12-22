@@ -9,7 +9,8 @@
  *
  * A name is found in the syntax trees of every `.ts` and `.tsx` file under src/workspace/, never in their text, so a
  * comment or a string that names a prop is not one: any identifier spelled as a deprecated member (a destructured key,
- * a property access, a JSX attribute) counts, except the member's own declaration in the interface. `StudioWorkspace`
+ * a property access, a JSX attribute) counts, and so does a string key that names one (`props["name"]`, a quoted
+ * destructured key), except the member's own declaration in the interface. `StudioWorkspace`
  * hands its props on to `StudioWorkspaceView` by spread, which names none. A prop handed to a module outside
  * src/workspace/ is not followed.
  */
@@ -36,6 +37,9 @@ export const b = (props: Props) => props.onTestConnection;
 export const c = (props: Props) => <Child onTestConnection={props.other} />;
 // onTestConnection in a comment
 export const d = "onTestConnection";
+export const e = (props: Props) => props["onTestConnection"];
+export const f = (props: Props) => props[\`onTestConnection\`];
+export function G({ "onTestConnection": testIt }: Props) { return testIt; }
 `;
 
 /** A member of `StudioWorkspaceProps` and whether its last doc comment carries `@deprecated` at the start of a line. */
@@ -70,12 +74,29 @@ function propsMembers(tree: ts.SourceFile, text: string): Member[] {
   return members;
 }
 
-/** Each identifier in `tree`, at `path`, spelled as one of `names` and not in `skip`, as `path:line: name`. */
+/**
+ * The text of `node` where it names a member by a literal key: a string literal or substitution-free template that is
+ * an element access argument, or a string literal that is a binding element's property name.
+ */
+function literalKey(node: ts.Node): string | undefined {
+  if (!ts.isStringLiteral(node) && !ts.isNoSubstitutionTemplateLiteral(node)) return undefined;
+  const parent = node.parent;
+  const isKey =
+    (ts.isElementAccessExpression(parent) && parent.argumentExpression === node) ||
+    (ts.isBindingElement(parent) && parent.propertyName === node);
+  return isKey ? node.text : undefined;
+}
+
+/**
+ * Each identifier or literal key (see `literalKey`) in `tree`, at `path`, spelled as one of `names` and not in `skip`,
+ * as `path:line: name`.
+ */
 function namedUses(tree: ts.SourceFile, path: string, names: ReadonlySet<string>, skip: ReadonlySet<ts.Node>) {
   const uses: string[] = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node) && names.has(node.text) && !skip.has(node)) {
-      uses.push(`${path}:${tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1}: ${node.text}`);
+    const name = ts.isIdentifier(node) ? node.text : literalKey(node);
+    if (name !== undefined && names.has(name) && !skip.has(node)) {
+      uses.push(`${path}:${tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1}: ${name}`);
     }
     node.forEachChild(visit);
   };
@@ -129,6 +150,9 @@ describe("StudioWorkspaceProps members the embedded workspace does not read are 
       `${PLANTED_PATH}:2: onTestConnection`,
       `${PLANTED_PATH}:3: onTestConnection`,
       `${PLANTED_PATH}:4: onTestConnection`,
+      `${PLANTED_PATH}:7: onTestConnection`,
+      `${PLANTED_PATH}:8: onTestConnection`,
+      `${PLANTED_PATH}:9: onTestConnection`,
     ]);
   });
 

@@ -40,7 +40,12 @@ mock.module("@/workspace/library-package-engines", () => ({
   LIBRARY_PACKAGE_ENGINES: Object.freeze([...publishedLibraryPackageEngines(), PLANTED.engine]),
 }));
 const { StudioWorkspace } = await import("@/exports/workspace");
-const { HOST_LIST_FAILED_SENTENCE, HOST_LISTS_NO_SAVED_QUERIES_SENTENCE } = await import("@/components/SavedQueries");
+const {
+  HOST_LIST_FAILED_SENTENCE,
+  HOST_LIST_MALFORMED_SENTENCE,
+  HOST_LIST_READING_SENTENCE,
+  HOST_LISTS_NO_SAVED_QUERIES_SENTENCE,
+} = await import("@/components/SavedQueries");
 import type { SavedQueryInput, StudioWorkspaceProps, WorkspaceConnection } from "@/exports/workspace";
 import type { SavedQuery } from "@/lib/types";
 import { storage } from "@/lib/storage";
@@ -117,6 +122,32 @@ function listingHost(initial: SavedQuery[]) {
   };
 }
 
+/** A promise and the two hands that settle it, for a host read the test answers when it chooses. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  let reject: (error: unknown) => void = () => {};
+  const promise = new Promise<T>((settle, fail) => {
+    resolve = settle;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Saves the editor's query under `name` through the query toolbar's Save Query dialog. */
+async function saveThroughDialog(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: name } });
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Query" }));
+  });
+}
+
+/** A host read that answers what the published type does not allow, as a host's untyped code can. */
+function untypedRead(read: () => unknown): StudioWorkspaceProps["onLoadSavedQueries"] {
+  return read as StudioWorkspaceProps["onLoadSavedQueries"];
+}
+
 describe("the embedded workspace's Saved tab", () => {
   test("lists the host's saved queries and reads them again after a save through onSaveQuery", async () => {
     const host = listingHost([savedQuery("h1", "Host query")]);
@@ -159,9 +190,12 @@ describe("the embedded workspace's Saved tab", () => {
 
     const panel = await openSaved();
 
-    await within(panel).findByText(HOST_LISTS_NO_SAVED_QUERIES_SENTENCE);
+    const sentence = await within(panel).findByText(HOST_LISTS_NO_SAVED_QUERIES_SENTENCE);
     expect(within(panel).queryByText("Browser query")).toBeNull();
     expect(within(panel).queryByRole("button", { name: /Import JSON/ })).toBeNull();
+    // The only explanation of the empty tab is drawn at full strength, not in the faint empty-list placeholder.
+    expect(sentence.closest(".opacity-20")).toBeNull();
+    expect(within(panel).queryByText("No saved queries found")).toBeNull();
   });
 
   test("draws the host's failure to list its saved queries in the panel", async () => {
@@ -220,5 +254,176 @@ describe("the embedded workspace's Saved tab", () => {
     await act(async () => {});
 
     await waitFor(() => expect(host.reads).toEqual([1]));
+  });
+
+  test("keeps the later read's list when an earlier read answers after it", async () => {
+    const first = deferred<SavedQuery[]>();
+    const second = deferred<SavedQuery[]>();
+    const answers = [first, second];
+    let reads = 0;
+    await renderWorkspace({ onSaveQuery: async () => {}, onLoadSavedQueries: () => answers[reads++].promise });
+    const panel = await openSaved();
+    await waitFor(() => expect(reads).toBe(1));
+
+    await saveThroughDialog("Second");
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => {
+      second.resolve([savedQuery("h1", "First"), savedQuery("h2", "Second")]);
+    });
+    await within(panel).findByText("Second");
+    await act(async () => {
+      first.resolve([savedQuery("h1", "First")]);
+    });
+
+    expect(within(panel).getByText("Second")).toBeDefined();
+    expect(within(panel).getByText("First")).toBeDefined();
+  });
+
+  test("lists the host's answer and drops the failure sentence once a read after a failed one answers", async () => {
+    let reads = 0;
+    await renderWorkspace({
+      onSaveQuery: async () => {},
+      onLoadSavedQueries: async () => {
+        reads += 1;
+        if (reads === 1) throw new Error("The host's list is down.");
+        return [savedQuery("h1", "Back again")];
+      },
+    });
+    const panel = await openSaved();
+    await within(panel).findByText("The host's list is down.");
+
+    await saveThroughDialog("Any");
+
+    await within(panel).findByText("Back again");
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  test("draws a failed read after a listed one with its sentence and none of the earlier rows", async () => {
+    let reads = 0;
+    await renderWorkspace({
+      onSaveQuery: async () => {},
+      onLoadSavedQueries: async () => {
+        reads += 1;
+        if (reads === 2) throw new Error("The host's list went down.");
+        return [savedQuery("h1", "Earlier")];
+      },
+    });
+    const panel = await openSaved();
+    await within(panel).findByText("Earlier");
+
+    await saveThroughDialog("Any");
+
+    await within(panel).findByText("The host's list went down.");
+    expect(within(panel).queryByText("Earlier")).toBeNull();
+  });
+
+  test("keeps the browser's store out of a host that saves and lists nothing after a save", async () => {
+    storage.saveQuery(savedQuery("b1", "Browser query"));
+    const host = listingHost([]);
+    await renderWorkspace({ onSaveQuery: host.onSaveQuery });
+    const panel = await openSaved();
+    await within(panel).findByText(HOST_LISTS_NO_SAVED_QUERIES_SENTENCE);
+
+    await saveThroughDialog("Saved here");
+
+    expect(host.saves.map((save) => save.name)).toEqual(["Saved here"]);
+    expect(within(panel).queryByText("Browser query")).toBeNull();
+    expect(within(panel).getByText(HOST_LISTS_NO_SAVED_QUERIES_SENTENCE)).toBeDefined();
+  });
+
+  test("says no list is empty while the host's first read is pending", async () => {
+    const read = deferred<SavedQuery[]>();
+    await renderWorkspace({ onLoadSavedQueries: () => read.promise });
+    const panel = await openSaved();
+
+    await within(panel).findByText(HOST_LIST_READING_SENTENCE);
+    expect(within(panel).queryByText("No saved queries found")).toBeNull();
+
+    await act(async () => {
+      read.resolve([]);
+    });
+    await within(panel).findByText("No saved queries found");
+    expect(within(panel).queryByText(HOST_LIST_READING_SENTENCE)).toBeNull();
+  });
+
+  test("lists an answer whose dates are ISO text, as a host answers from JSON", async () => {
+    const entry = { ...savedQuery("h1", "From JSON"), createdAt: "2026-01-15T10:00:00Z", updatedAt: "2026-01-16" };
+    await renderWorkspace({ onLoadSavedQueries: untypedRead(async () => [entry]) });
+    const panel = await openSaved();
+
+    await within(panel).findByText("From JSON");
+    expect(within(panel).getByText("Jan 16, 2026")).toBeDefined();
+  });
+
+  const malformed = (fields: Record<string, unknown>) => [{ ...savedQuery("h1", "Malformed"), ...fields }];
+  test.each([
+    [
+      "throws instead of rejecting",
+      () =>
+        untypedRead(() => {
+          throw new Error("Thrown, not rejected.");
+        }),
+      "Thrown, not rejected.",
+    ],
+    [
+      "throws a value that is not an Error",
+      () =>
+        untypedRead(() => {
+          throw "thrown";
+        }),
+      HOST_LIST_FAILED_SENTENCE,
+    ],
+    [
+      "answers without a promise",
+      () => untypedRead(() => []),
+      `${HOST_LIST_MALFORMED_SENTENCE} its answer is not a promise.`,
+    ],
+    [
+      "answers no list",
+      () => untypedRead(async () => ({ queries: [] })),
+      `${HOST_LIST_MALFORMED_SENTENCE} its answer is not a list.`,
+    ],
+    [
+      "answers an entry that is no object",
+      () => untypedRead(async () => [null]),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 is not an object.`,
+    ],
+    [
+      "answers an entry with no id",
+      () => untypedRead(async () => malformed({ id: 7 })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no text id.`,
+    ],
+    [
+      "answers an entry with no name",
+      () => untypedRead(async () => malformed({ name: undefined })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no text name.`,
+    ],
+    [
+      "answers an entry with no query",
+      () => untypedRead(async () => malformed({ query: null })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no text query.`,
+    ],
+    [
+      "answers an entry with no creation date",
+      () => untypedRead(async () => malformed({ createdAt: undefined })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no createdAt date.`,
+    ],
+    [
+      "answers an entry whose date does not parse",
+      () => untypedRead(async () => malformed({ updatedAt: "yesterday" })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no updatedAt date.`,
+    ],
+    [
+      "answers an entry whose date is a number",
+      () => untypedRead(async () => malformed({ updatedAt: 0 })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no updatedAt date.`,
+    ],
+  ])("draws a host read that %s as a failed read in the tab", async (_form, read, sentence) => {
+    await renderWorkspace({ onLoadSavedQueries: read() });
+    const panel = await openSaved();
+
+    expect((await within(panel).findByRole("alert")).textContent).toBe(sentence);
+    expect(within(panel).queryByText("Malformed")).toBeNull();
+    expect(screen.queryByTestId("render-error")).toBeNull();
   });
 });

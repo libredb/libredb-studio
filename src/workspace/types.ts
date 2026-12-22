@@ -652,8 +652,14 @@ export interface StudioWorkspaceProps {
    * The host's saved queries, which the Saved tab lists: read when the tab opens and again after each save through
    * `onSaveQuery`. The tab lists those of the open connection's type, and offers no import and no delete over them.
    *
-   * A rejection is drawn in the tab with its `Error` message. Where it is missing and `onSaveQuery` is given, the tab
-   * lists nothing and says the host lists none; where both are missing, the tab lists the browser's own store.
+   * Each entry holds text `id`, `name` and `query`, a `connectionType` equal to a `WorkspaceConnection`'s `type`, which
+   * is what the tab filters by, and `createdAt` and `updatedAt` as a `Date` or as ISO text, as a host answering from JSON
+   * sends them.
+   *
+   * A rejection is drawn in the tab with its `Error` message, and so is a throw. An answer that is no promise, or no
+   * list of such entries, is drawn as a failed read with a sentence saying what is wrong with it. Where this prop is
+   * missing and `onSaveQuery` is given, the tab lists nothing and says the host lists none; where both are missing, the
+   * tab lists the browser's own store.
    */
   onLoadSavedQueries?: () => Promise<SavedQuery[]>;
 

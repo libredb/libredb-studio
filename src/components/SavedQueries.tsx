@@ -27,9 +27,49 @@ export interface SavedQueriesSource {
 /** What the Saved tab says where the host's list failed with no message of its own. */
 export const HOST_LIST_FAILED_SENTENCE = "The host could not list its saved queries.";
 
+/** What the Saved tab says before the host's first read has answered. */
+export const HOST_LIST_READING_SENTENCE = "Reading the host's saved queries.";
+
+/** What the Saved tab says, before what is wrong, where the host's read answered something it cannot list. */
+export const HOST_LIST_MALFORMED_SENTENCE = "The host answered saved queries this tab cannot list:";
+
 /** What the Saved tab says where its host saves queries and lists none. */
 export const HOST_LISTS_NO_SAVED_QUERIES_SENTENCE =
   "This workspace's host saves queries without listing them here, so none are shown.";
+
+/** Where the host's reads stand: none answered yet, the last one listed, or the last one failed with `message`. */
+type HostRead =
+  { readonly state: "pending" } | { readonly state: "listed" } | { readonly state: "failed"; readonly message: string };
+
+const PENDING: HostRead = { state: "pending" };
+const LISTED: HostRead = { state: "listed" };
+
+/** Whether `value` is a date the tab can draw: a `Date`, or text one parses from, that names a time. */
+function isDate(value: unknown): boolean {
+  return (value instanceof Date || typeof value === "string") && !Number.isNaN(new Date(value).getTime());
+}
+
+/**
+ * The host's answer as the saved queries it is, or an error that says what is wrong with it: the tab draws an answer
+ * that is not a list of entries with text `id`, `name` and `query` and two dates as a failed read, rather than let it
+ * fail the panel's drawing.
+ */
+function hostSavedQueries(answer: unknown): SavedQuery[] {
+  const refuse = (problem: string) => new Error(`${HOST_LIST_MALFORMED_SENTENCE} ${problem}.`);
+  if (!Array.isArray(answer)) throw refuse("its answer is not a list");
+  for (const [index, entry] of answer.entries()) {
+    const at = `entry ${index + 1}`;
+    if (typeof entry !== "object" || entry === null) throw refuse(`${at} is not an object`);
+    const fields = entry as Record<string, unknown>;
+    for (const field of ["id", "name", "query"]) {
+      if (typeof fields[field] !== "string") throw refuse(`${at} has no text ${field}`);
+    }
+    for (const field of ["createdAt", "updatedAt"]) {
+      if (!isDate(fields[field])) throw refuse(`${at} has no ${field} date`);
+    }
+  }
+  return answer;
+}
 
 interface SavedQueriesProps {
   onSelectQuery: (query: string) => void;
@@ -46,8 +86,9 @@ interface SavedQueriesProps {
 export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, source }: SavedQueriesProps) {
   const engineCatalog = useEngineCatalog();
   const [queries, setQueries] = useState<SavedQuery[]>(() => (source === undefined ? storage.getSavedQueries() : []));
-  // Why the host's last read listed nothing: its rejection's message, drawn in place of the list.
-  const [readFailure, setReadFailure] = useState<string | null>(null);
+  // Where the host's reads stand. Until the first answers the tab says it is reading rather than that the list is
+  // empty; a failure's message is drawn in place of the list.
+  const [hostRead, setHostRead] = useState<HostRead>(() => (source?.load === undefined ? LISTED : PENDING));
   const [search, setSearch] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   // The last import's report of the entries it left out, drawn in this panel until dismissed, replaced by the next
@@ -67,7 +108,7 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, so
 
   // The host's list, read on mount and on each `refreshTrigger`, through the host's latest `load`: a host that rebuilds
   // its callback on each render starts no new read. An answer that lands after a later read started is dropped, so the
-  // list is always the last read's.
+  // list is always the last read's. A callback that throws, or answers no promise, is a failed read like a rejection.
   const load = source?.load;
   const latestLoad = useRef(load);
   useLayoutEffect(() => {
@@ -79,18 +120,24 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, so
     const read = latestLoad.current;
     if (read === undefined) return;
     let current = true;
-    read().then(
-      (answer) => {
-        if (!current) return;
-        setQueries(answer);
-        setReadFailure(null);
-      },
-      (error: unknown) => {
-        if (!current) return;
-        setQueries([]);
-        setReadFailure(error instanceof Error ? error.message : HOST_LIST_FAILED_SENTENCE);
-      },
-    );
+    new Promise<unknown>((resolve) => {
+      const answer: unknown = read();
+      if (!(answer instanceof Promise)) throw new Error(`${HOST_LIST_MALFORMED_SENTENCE} its answer is not a promise.`);
+      resolve(answer);
+    })
+      .then(hostSavedQueries)
+      .then(
+        (answer) => {
+          if (!current) return;
+          setQueries(answer);
+          setHostRead(LISTED);
+        },
+        (error: unknown) => {
+          if (!current) return;
+          setQueries([]);
+          setHostRead({ state: "failed", message: error instanceof Error ? error.message : HOST_LIST_FAILED_SENTENCE });
+        },
+      );
     return () => {
       current = false;
     };
@@ -212,22 +259,25 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, so
       </div>
 
       <div className="flex-1 overflow-y-auto custom-scrollbar">
-        {readFailure !== null && (
+        {hostRead.state === "failed" && (
           <p role="alert" className="flex items-start gap-2 p-4 text-xs text-danger break-words">
             <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-            {readFailure}
+            {hostRead.message}
           </p>
         )}
-        {readFailure === null && filteredQueries.length === 0 && (
-          <div className="h-full flex flex-col items-center justify-center opacity-20 p-8 text-center">
-            <Bookmark strokeWidth={1.5} className="w-12 h-12 mb-4" />
-            <p className="text-xs italic">
-              {source !== undefined && source.load === undefined
-                ? HOST_LISTS_NO_SAVED_QUERIES_SENTENCE
-                : "No saved queries found"}
-            </p>
-          </div>
+        {hostRead.state === "pending" && (
+          <output className="block p-4 text-xs text-fg-tertiary">{HOST_LIST_READING_SENTENCE}</output>
         )}
+        {hostRead.state === "listed" &&
+          filteredQueries.length === 0 &&
+          (source !== undefined && source.load === undefined ? (
+            <p className="p-4 text-xs text-fg-tertiary">{HOST_LISTS_NO_SAVED_QUERIES_SENTENCE}</p>
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center opacity-20 p-8 text-center">
+              <Bookmark strokeWidth={1.5} className="w-12 h-12 mb-4" />
+              <p className="text-xs italic">No saved queries found</p>
+            </div>
+          ))}
         {filteredQueries.length > 0 && (
           <div className="grid grid-cols-1 gap-px bg-fill">
             {filteredQueries.map((q) => {
