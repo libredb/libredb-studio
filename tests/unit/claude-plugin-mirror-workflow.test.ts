@@ -266,7 +266,7 @@ const CANARY = "mirror-canary-value";
 const slash = (path: string): string => path.replaceAll("\\", "/");
 
 interface Run {
-  code: number;
+  code: number | null;
   stdout: string;
   stderr: string;
   scratch: string;

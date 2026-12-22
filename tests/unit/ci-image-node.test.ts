@@ -52,7 +52,7 @@ let runs = 0;
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** Runs the step's shell in a directory holding these Dockerfiles, as Actions runs it: bash -e, GITHUB_OUTPUT set. */
-function readStep(files: Readonly<Record<string, string>>): { code: number; output: string; log: string } {
+function readStep(files: Readonly<Record<string, string>>): { code: number | null; output: string; log: string } {
   const dir = join(scratch, String(runs++));
   mkdirSync(dir);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);

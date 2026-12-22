@@ -88,7 +88,7 @@ interface Manifest {
   };
 }
 
-function helmTemplate(args: string[]): { exitCode: number; stdout: string; stderr: string } {
+function helmTemplate(args: string[]): { exitCode: number | null; stdout: string; stderr: string } {
   const run = Bun.spawnSync(["helm", "template", RELEASE, CHART_DIR, ...JWT, ...args], {
     stdout: "pipe",
     stderr: "pipe",
@@ -178,7 +178,7 @@ describe("an older values set", () => {
 
 describe("helm lint --strict", () => {
   /** Lints the chart with `values` as a values file, which --strict checks against values.schema.json. */
-  function lint(values: string): { exitCode: number; output: string } {
+  function lint(values: string): { exitCode: number | null; output: string } {
     const dir = mkdtempSync(join(tmpdir(), "helm-chart-governance-"));
     try {
       const file = join(dir, "values.yaml");

@@ -41,7 +41,7 @@ interface RenderedManifest {
   spec?: { template: { spec: { containers: Array<{ env?: EnvVar[] }> } } };
 }
 
-function template(args: string[]): { exitCode: number; stdout: string; stderr: string } {
+function template(args: string[]): { exitCode: number | null; stdout: string; stderr: string } {
   const run = Bun.spawnSync(["helm", "template", RELEASE, CHART_DIR, ...args], { stdout: "pipe", stderr: "pipe" });
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }

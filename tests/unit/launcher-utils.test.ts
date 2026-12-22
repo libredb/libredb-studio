@@ -1211,7 +1211,7 @@ describe("launcher NODE_OPTIONS", () => {
 describe("launcher path variables", () => {
   /** Runs bin/studio.js from a fresh directory with `overrides`; the stub payload prints what it was given. */
   function launchFrom(overrides: Record<string, string>): {
-    exitCode: number;
+    exitCode: number | null;
     stdout: string;
     stderr: string;
     invokedFrom: string;
@@ -1286,7 +1286,7 @@ describe("launcher bundled providers directory", () => {
   function launch(
     overrides: Record<string, string> = {},
     { relativeHome = false } = {},
-  ): { exitCode: number; stdout: string; stderr: string; payload: string } {
+  ): { exitCode: number | null; stdout: string; stderr: string; payload: string } {
     const node = Bun.which("node");
     expect(node).not.toBeNull();
     const ambient = Bun.spawnSync([node!, "-p", "process.versions.node"]).stdout.toString().trim();

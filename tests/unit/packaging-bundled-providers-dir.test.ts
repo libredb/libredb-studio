@@ -64,7 +64,7 @@ function ambientEnv(): Record<string, string | undefined> {
 }
 
 interface WrapperRun {
-  exitCode: number;
+  exitCode: number | null;
   stdout: string;
   stderr: string;
   started: boolean;

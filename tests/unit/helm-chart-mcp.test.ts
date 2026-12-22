@@ -34,7 +34,7 @@ interface EnvVar {
   value?: string;
 }
 
-function helmTemplate(args: string[]): { exitCode: number; stdout: string; stderr: string } {
+function helmTemplate(args: string[]): { exitCode: number | null; stdout: string; stderr: string } {
   const run = Bun.spawnSync(["helm", "template", "release-under-test", CHART_DIR, ...JWT, ...args], {
     stdout: "pipe",
     stderr: "pipe",

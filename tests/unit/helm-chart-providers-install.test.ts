@@ -81,7 +81,7 @@ interface Manifest {
   };
 }
 
-function helmTemplate(args: string[]): { exitCode: number; stdout: string; stderr: string } {
+function helmTemplate(args: string[]): { exitCode: number | null; stdout: string; stderr: string } {
   const run = Bun.spawnSync(["helm", "template", RELEASE, CHART_DIR, ...BASE, ...args], {
     stdout: "pipe",
     stderr: "pipe",
