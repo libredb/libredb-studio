@@ -1,9 +1,11 @@
 import { describe, test, expect } from "bun:test";
-import { encodeText, decodeText, createSSEParser } from "@/lib/llm/utils/streaming";
+import { encodeText, createSSEParser } from "@/lib/llm/utils/streaming";
 
 // ============================================================================
-// Helper: read all chunks from a ReadableStream
+// Helpers: decode one chunk, and read all chunks from a ReadableStream
 // ============================================================================
+
+const decodeText = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
 async function readAllChunks(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader();
@@ -29,7 +31,7 @@ async function pipeSSE(input: string): Promise<string> {
 }
 
 // ============================================================================
-// encodeText / decodeText
+// encodeText
 // ============================================================================
 
 describe("encodeText", () => {
@@ -40,14 +42,7 @@ describe("encodeText", () => {
   });
 });
 
-describe("decodeText", () => {
-  test("converts Uint8Array back to string", () => {
-    const bytes = new Uint8Array([104, 101, 108, 108, 111]); // "hello"
-    expect(decodeText(bytes)).toBe("hello");
-  });
-});
-
-describe("encodeText + decodeText roundtrip", () => {
+describe("encodeText roundtrip", () => {
   test("roundtrip preserves the string", () => {
     const original = "Hello, World! 123 @#$";
     const encoded = encodeText(original);

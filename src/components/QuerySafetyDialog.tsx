@@ -309,11 +309,12 @@ export function QuerySafetyDialog({
         const reader = response.body?.getReader();
         if (!reader) throw new Error("No reader");
 
-        const fullResponse = await readTextStream(reader, setRawResponse, signal);
-        if (signal.aborted) return;
+        const fullResponse = await readTextStream(reader, setRawResponse, () => !signal.aborted);
+        // A run stopped while its answer was on its way: what it streamed is no longer shown.
+        if (fullResponse === null) return;
 
         const parsed = parseSafetyResponse(fullResponse);
-        if (parsed && !signal.aborted) {
+        if (parsed) {
           setAnalysis(parsed);
         }
       }
