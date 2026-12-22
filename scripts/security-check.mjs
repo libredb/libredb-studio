@@ -64,7 +64,7 @@ const GRANT_REGISTER = "src/lib/grant-register/register.json";
 const CONTROL_HEADER = ["ID", "Control", "Status"];
 
 /** The line that lists the ids the page retired, never reused: `Retired ids: 3.9, 3.10.` */
-const RETIRED_LINE = /^Retired ids: (.*?)\.?$/m;
+const RETIRED_LINE = /^Retired ids: (.*?)\.?$/;
 
 /** A control id: a group, a dot and a number within the group. */
 const CONTROL_ID = /^(\d+)\.(\d+)$/;
@@ -125,11 +125,24 @@ const LINK_DEFINITION = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*\[(?:\\.
 const CHARACTER_REFERENCE = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31});/i;
 
 /**
- * A table cell's text outside its code spans, where a URL or a character reference is text. A code span is read as
- * GitHub reads one: it opens on a run of backticks, whose first backtick is text when an odd number of backslashes
- * stands before it, and closes on the next run of exactly the opening's length, a backslash before it or not, and a
- * run that no such run follows is text. Each run's closing run is looked up by its length, never searched for, so a
- * cell is read in linear time.
+ * What starts an HTML tag, a comment, a processing instruction, a declaration or an autolink: a `<` before a letter, `/`,
+ * `!` or `?`, or before any other character an email autolink's local part can start with, a digit included.
+ */
+const HTML_START = /<[a-z0-9.!#$%&'*+/=?^_`{|}~-]/gi;
+
+/**
+ * A table cell's text outside its code spans, where a URL or a character reference is text, with one blank where each
+ * span stood, so the text on its two sides is not joined. A code span opens on a run of backticks, whose first backtick
+ * is text when an odd number of backslashes stands before it, and closes on the next run of exactly the opening's
+ * length, a backslash before it or not, and a run that no such run follows is text, as GitHub reads one.
+ *
+ * GitHub reads an HTML tag, a comment or an autolink, an email autolink included, that starts before a backtick first,
+ * so a backtick inside it opens no span. Where one ends is not read here: from the first `<` outside a span that
+ * `HTML_START` names, the rest of the cell is text. That is wider than GitHub's rule on purpose, so the check fails closed:
+ * an address in a code span after `<b>` or `x <y` is refused.
+ *
+ * Each run's closing run is looked up by its length, and the next `HTML_START` by its position, never searched for, so
+ * a cell is read in linear time.
  */
 function outsideCodeSpans(cell) {
   const runs = [...cell.matchAll(/`+/g)].map((match) => ({ start: match.index, end: match.index + match[0].length }));
@@ -149,16 +162,20 @@ function outsideCodeSpans(cell) {
     advanced.set(length, at);
     return list[at];
   };
+  const htmlStarts = [...cell.matchAll(HTML_START)].map((match) => match.index);
+  let nextHtml = 0;
   let prose = "";
   let from = 0;
   for (let index = 0; index < runs.length; index += 1) {
     const { start, end } = runs[index];
+    while (nextHtml < htmlStarts.length && htmlStarts[nextHtml] < from) nextHtml += 1;
+    if (nextHtml < htmlStarts.length && htmlStarts[nextHtml] < start) break;
     let backslashes = 0;
     while (start - backslashes > from && cell[start - backslashes - 1] === "\\") backslashes += 1;
     const escaped = backslashes % 2;
     const close = end - start > escaped ? closing(end - start - escaped, index) : undefined;
     if (close !== undefined) {
-      prose += cell.slice(from, start + escaped);
+      prose += `${cell.slice(from, start + escaped)} `;
       from = runs[close].end;
       index = close;
     }
@@ -439,8 +456,10 @@ export function isExecuted(target, { discoveredTests, playwrightConfig, requireT
  * the line may end with a full stop.
  */
 function readRetiredIds(markdown) {
-  const line = RETIRED_LINE.exec(markdown);
-  if (!line) return null;
+  const line = pageLines(markdown)
+    .map((text) => RETIRED_LINE.exec(text))
+    .find((match) => match !== null);
+  if (line === undefined) return null;
   return line[1]
     .split(",")
     .map((id) => id.trim())
@@ -672,8 +691,9 @@ function literalTruth(condition) {
   if (condition.kind === ts.SyntaxKind.FalseKeyword || condition.kind === ts.SyntaxKind.NullKeyword) return false;
   // A numeric literal's text is its value written in decimal, `0x0` and `0.0` as `0`.
   if (ts.isNumericLiteral(condition)) return Number(condition.text) !== 0;
-  // A bigint literal's text is as written, so a digit other than zero after any base prefix makes it non-zero.
-  if (ts.isBigIntLiteral(condition)) return /[1-9a-f]/i.test(condition.text.slice(0, -1).replace(/^0[box]/i, ""));
+  // A bigint literal's text is its value in decimal, or in lower case hexadecimal when written so (`0b0n` is `0n`, `0XAn`
+  // is `0xan`), so any digit other than zero makes it non-zero.
+  if (ts.isBigIntLiteral(condition)) return /[1-9a-f]/.test(condition.text);
   if (ts.isStringLiteral(condition) || ts.isNoSubstitutionTemplateLiteral(condition)) return condition.text !== "";
   return undefined;
 }
@@ -693,12 +713,12 @@ function neverRuns(call) {
 }
 
 /**
- * A call `neverRuns` holds, as a refusal names it with its condition as written: `describe.skipIf(true)`,
+ * A call `neverRuns` holds, as a refusal names it with its condition as written, on one line: `describe.skipIf(true)`,
  * `describe.if((0))`.
  */
 function neverRunningForm(call) {
   const form = calleeName(call.expression).replace(/\(\)/g, "");
-  return `${form}(${call.expression.arguments[0].getText()})`;
+  return `${form}(${call.expression.arguments[0].getText().replace(/\s+/g, " ")})`;
 }
 
 /**

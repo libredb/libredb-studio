@@ -125,7 +125,9 @@ describe("parseTables and findControlTable", () => {
 
   test("reads a backslash before a pipe as a pipe in the cell, removing that backslash, as GitHub does", () => {
     // Measured with `gh api markdown` in modes gfm and markdown: `a \\| b` renders `a | b`, one cell.
-    const table = ["| A | B |", "|---|---|", "| a \\| b | `c \\| d` |", "| a \\\\| b | e |", ""].join("\n");
+    const table = ["| A | B |", "|---|---|", "| a \\| b | `c \\| d` |", "| a \\\\| b | e |", "| x | y \\|", ""].join(
+      "\n",
+    );
 
     expect(parseTables(table)).toEqual([
       {
@@ -133,6 +135,7 @@ describe("parseTables and findControlTable", () => {
         rows: [
           ["a | b", "`c | d`"],
           ["a \\| b", "e"],
+          ["x", "y |"],
         ],
       },
     ]);
@@ -445,11 +448,35 @@ describe("checkPosture", () => {
 
   // GitHub renders each address as a link, measured with `gh api markdown` in modes gfm and markdown: a backtick run
   // closes a code span only on a run of its own length, a backslash before an opening backtick makes it text, and a
-  // backslash before a closing backtick does not.
+  // backslash before a closing backtick does not. An HTML tag, a comment or an autolink that starts before a backtick
+  // holds it, so that backtick opens no code span.
   test.each([
     ["between backtick runs of different lengths", "``` www.example.com `` x"],
     ["between backslash-escaped backticks", "\\` https://example.com/x \\`"],
-    ["after a code span whose closing backtick follows a backslash", "`a\\` www.example.com"],
+    ["after a code span whose closing backtick follows a backslash", "`a\\` www.example.com `"],
+    ["after a code span holding a longer run that a later run matches", "`a``b` www.example.com ``"],
+    ["between two tags whose attribute holds a backtick", '<span title="`"> www.example.com <span title="`">'],
+    ["in an element whose tag holds a backtick", '<b class="`"> www.example.com </b><b class="`">x</b>'],
+    [
+      "between two elements whose tag holds a backtick",
+      '<kbd title="`">k</kbd> https://example.com/x <kbd title="`">k</kbd>',
+    ],
+    ["between two comments that hold a backtick", "<!-- ` --> www.example.com <!-- ` -->"],
+    ["between two processing instructions that hold a backtick", "<? ` ?> www.example.com <? ` ?>"],
+    ["after a code span and between two tags that hold a backtick", '`x` <b class="`"> www.example.com <b class="`">'],
+    [
+      "between two email autolinks whose local part starts with a digit and holds a backtick",
+      "<1`@b.c> www.example.com <1`@b.c>",
+    ],
+    [
+      "between two email autolinks whose local part starts with _ and holds a backtick",
+      "<_`@b.c> www.example.com <_`@b.c>",
+    ],
+    [
+      "between two email autolinks whose local part starts with / and holds a backtick",
+      "</`@b.c> www.example.com </`@b.c>",
+    ],
+    ["between two different email autolinks that hold a backtick", "<1`@b.c> x <2`@b.c>"],
   ])("TABLE: an address %s is refused", (_, control) => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Implemented", control);
@@ -459,10 +486,13 @@ describe("checkPosture", () => {
     ]);
   });
 
-  test("TABLE: an address between an escaped backtick pair is refused", () => {
-    // mode=markdown links it; mode=gfm leaves it prose.
+  // mode=markdown links each address; mode=gfm leaves it prose.
+  test.each([
+    ["between an escaped backtick pair", "See \\`www.example.com\\`"],
+    ["right after a code span that follows a letter", "a`x`www.example.com"],
+  ])("TABLE: an address %s, a link in one of GitHub's modes, is refused", (_, control) => {
     const rows = cleanRows();
-    rows[0] = row("0.1", "Implemented", "See \\`www.example.com\\`");
+    rows[0] = row("0.1", "Implemented", control);
 
     expect(run({ posture: page(rows) })).toEqual([
       `${POSTURE}: control 0.1 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
@@ -476,6 +506,8 @@ describe("checkPosture", () => {
     ["in a code span holding shorter backtick runs", "``x`www.example.com`y``"],
     ["in a code span holding longer backtick runs", "`x``www.example.com``y`"],
     ["in a code span after a backtick run that closes nothing", "`` a ` www.example.com ` b"],
+    ["in a code span after a code span that holds a tag", "`<script>` and `www.example.com`"],
+    ["in a code span after a less-than sign and a blank", "x < y and `www.example.com`"],
   ])("TABLE: an address %s is text, not a link", (_, control) => {
     const rows = cleanRows();
     rows[0] = row("0.1", "Implemented", control);
@@ -511,6 +543,12 @@ describe("checkPosture", () => {
       `${POSTURE}: line ${link + 1} defines a link reference: a cell of the control table that names it is a link, so the page defines none`,
       `${POSTURE}: line ${link} links tests/unit/db/acme, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
     ]);
+  });
+
+  test("COVER: a 'Retired ids:' line behind a byte order mark is read, as the page's other lines are", () => {
+    const posture = `\uFEFFRetired ids: ${RETIRED.join(", ")}.\n\n${page(cleanRows(), null)}`;
+
+    expect(run({ posture })).toEqual([]);
   });
 
   test("CLAIM: a status outside the closed vocabulary is refused", () => {
@@ -618,6 +656,12 @@ describe("the time the page side takes on a long cell", () => {
     ["20 000 backticks then 20 000 letters", "`".repeat(20_000) + "a".repeat(20_000)],
     // The earlier bare email pattern took 11.8 s on 200 000 dots, growing with the square.
     ["a letter then 400 000 dots", `a${".".repeat(400_000)}`],
+    // Searching the runs for each closing run took 10 s on 100 000 of these, growing with the square.
+    ["200 000 escaped two-backtick runs", "\\``a".repeat(200_000)],
+    // Searching the text before each run for a tag again would grow with the square.
+    ["200 000 escaped backticks after text", `${"a".repeat(200_000)}${"\\`a".repeat(200_000)}`],
+    // Searching every tag start for each code span would grow with the square.
+    ["200 000 code spans that each hold a tag", "`<b` ".repeat(200_000)],
   ])(
     "%s are read in linear time",
     (_, cell) => {
@@ -1089,11 +1133,14 @@ describe("readDeclarations", () => {
     "describe.if(0.0)",
     "describe.if(0x0)",
     "describe.if(0n)",
+    "describe.if(0x0n)",
+    "describe.if(0b0n)",
     "describe.if(null)",
     'describe.if("")',
     "describe.if(``)",
     "describe.skipIf(1)",
     "describe.skipIf(2n)",
+    "describe.skipIf(0xan)",
     'describe.skipIf("x")',
     "describe.skipIf(((1)))",
   ]) {
@@ -1111,6 +1158,14 @@ describe("readDeclarations", () => {
       });
     });
   }
+
+  test("names a condition written over several lines on one line", async () => {
+    const call = `describe.if((\n  // parked\n  0\n))("control 0.2: x", () => ${TEST});`;
+
+    expect((await read(call)).refusals.map(({ reason }) => reason)).toEqual([
+      expect.stringMatching(/^describe\.if\(\( \/\/ parked 0 \)\) declares a control but never runs: [^\n]+$/),
+    ]);
+  });
 
   test("counts a declaration on describe.if or describe.skipIf whose literal condition runs it, as Bun 1.5.0 does", async () => {
     // Each form runs its describe on Bun 1.5.0, measured with a probe file of these forms.
