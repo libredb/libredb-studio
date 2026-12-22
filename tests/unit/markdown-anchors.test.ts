@@ -20,6 +20,7 @@ import {
   headingAnchors,
   headingTexts,
   markdownAnchors,
+  markdownBlocks,
 } from "../helpers/markdown-anchors";
 
 describe("githubSlug and headingAnchors, against GitHub's rendering", () => {
@@ -922,9 +923,10 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
       ["self-", "anchor-", "divv-", "after-self-rows", "selfa", "top"],
     ],
     ["a self-closed tag GitHub's tag filter prints as text", "## a <script/> b", ["a-script-b"]],
+    // Held to GitHub's rendering on 2026-12-22.
     [
       "a title, textarea, xmp, iframe, noembed or noframes tag followed by a slash and a space, which GitHub drops",
-      "<div>U <title/ > v</div>\n\n## After Slash Title",
+      "<div>U <title/ > v</div>\n\n<div>U <textarea/ > v</div>\n\n<div>U <xmp/ > v</div>\n\n<div>U <iframe/ > v</div>\n\n<div>U <noembed/ > v</div>\n\n<div>U <noframes/ > v</div>\n\n## After Slash Title",
       ["after-slash-title"],
     ],
     ["a filtered tag name followed by a space and an attribute", '## A <SCRIPT SRC="x.js"> b', ["a-script-srcxjs-b"]],
@@ -951,8 +953,49 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
       "## Mail first_last_@example.com done",
       ["mail-first_last_examplecom-done"],
     ],
+    // Held to GitHub's rendering on 2026-12-22.
+    [
+      "an upper-case hexadecimal reference in an HTML heading and an attribute, resolved",
+      '<h2>Hex &#X42; and &#x42; z</h2>\n\n<a id="up&#X42;x"></a>',
+      ["hex-b-and-b-z", "upBx"],
+    ],
+    [
+      "a filtered tag name followed by a carriage return, which GitHub's tag filter prints as text",
+      "<h2>E <title\rx> f</h2>\n\n## After Return",
+      ["e-titlex-f", "after-return"],
+    ],
+    [
+      "a filtered tag name followed by a vertical tab, which GitHub's tag filter leaves a tag",
+      "<h2>A <title\vx> b</h2>\n\n<h2>T <textarea\vx> u</h2>",
+      ["a--b", "t--u"],
+    ],
+    [
+      "a p inside a list, or a table part outside a table, inside an HTML heading, which does not end the heading",
+      "<h2>U <ul><p>para</p></ul> tail one</h2>\n\n<h2>O <ol><p>para</p></ol> tail two</h2>\n\n<h2>D <td><p>para</p></td> tail three</h2>\n\n<h2>R <tr><p>para</p></tr> tail four</h2>\n\n<h2>H <thead><p>para</p></thead> tail five</h2>\n\n<h2>E <th><p>para</p></th> tail six</h2>\n\n## After List Rows",
+      [
+        "u-para-tail-one",
+        "o-para-tail-two",
+        "d-para-tail-three",
+        "r-para-tail-four",
+        "h-para-tail-five",
+        "e-para-tail-six",
+        "after-list-rows",
+      ],
+    ],
+    ["a byte-order mark before a heading", "\ufeff# Bom Title\n\n## Second", ["bom-title", "second"]],
   ])("reads %s as GitHub does", (_name, source, anchors) => {
     expect([...markdownAnchors("x.md", source)]).toEqual(anchors);
+  });
+
+  // GitHub renders a task list item's marker as a checkbox in a file (.github/PULL_REQUEST_TEMPLATE.md, measured
+  // 2026-12-22) and in `gh api markdown -f mode=gfm`, and as the text `[ ]` in `-f mode=markdown`, which renders no
+  // task list. No endpoint renders both a task list and an anchor, so the anchor below is github-slugger's slug of
+  // the heading text the gfm mode rendered on 2026-12-22: `Unclosed task`, then each item's text after its checkbox.
+  test("a task list item inside an unclosed HTML heading gives the heading its text without the marker", () => {
+    expect(headingAnchors("x.md", "<h4>Unclosed task\n\n- [ ] item one\n- [x] item two\n\n# Next")).toEqual([
+      "unclosed-task-item-one-item-two",
+      "next",
+    ]);
   });
 
   // GitHub gives ["b"] for the first input and ["a", "b"] for the second (2026-12-21): it opens an HTML block at the
@@ -1001,7 +1044,9 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
   // GitHub gives ["spaced-para-one-tail-one", "slash-space-title", "tail-heading"] for the first input and [] for
   // each of the other three (2026-12-21): it ignores a `/` followed by white space before a tag's `>` and keeps the
   // tag open, so `<plaintext/ >`, `<style/ >` and `<script/ >` hide what follows them, and htmlparser2 reads the tag
-  // as self-closing, so it closes at once.
+  // as self-closing, so it closes at once. GitHub gives ["after-slash"] for the last input (2026-12-22): it prints what
+  // follows `<iframe/ >` in its HTML block as text, as it does after `<title/ >`, `<textarea/ >`, `<xmp/ >`,
+  // `<noembed/ >` and `<noframes/ >`, so an id there is no anchor.
   test("known gap: a slash followed by white space before a tag's > closes the tag", () => {
     expect(
       headingAnchors(
@@ -1012,6 +1057,25 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
     expect(headingAnchors("x.md", "<div>K <plaintext/ > l</div>\n\n## After Plaintext")).toEqual(["after-plaintext"]);
     expect(headingAnchors("x.md", "<div>M <style/ > n</div>\n\n## After Style")).toEqual(["after-style"]);
     expect(headingAnchors("x.md", "<div>O <script/ > p</div>\n\n## After Script")).toEqual(["after-script"]);
+    expect([...markdownAnchors("x.md", '<div>U <iframe/ > v <a id="in"></a></div>\n\n## After Slash')]).toEqual([
+      "after-slash",
+      "in",
+    ]);
+  });
+
+  // GitHub gives ["c--d", "after-title"] for the first input and [] for the second (2026-12-22): its tag filter leaves
+  // a filtered tag name followed by a vertical tab or a form feed a tag, which it reads as a raw text element, so an id
+  // after `<title\v` is text up to the end of its HTML block, and `<script\v` hides everything after it. htmlparser2
+  // reads a vertical tab as part of the tag name, so the tag is dropped and the id read, and a form feed as white
+  // space, so `<textarea\f` holds everything after it as text.
+  test("known gap: a filtered tag name followed by a vertical tab or a form feed is read on as htmlparser2 reads it", () => {
+    expect([
+      ...markdownAnchors(
+        "x.md",
+        '<div>A <title\vx> b <a id="in-title"></a></div>\n\n<h2>C <textarea\fx> d</h2>\n\n## After Title',
+      ),
+    ]).toEqual(["c--dh2h2after-titleh2", "in-title"]);
+    expect(headingAnchors("x.md", "<div>G <script\vx> h</div>\n\n## After Script")).toEqual(["after-script"]);
   });
 
   // GitHub gives ["q-"] (2026-12-21): its tag filter leaves `script` followed by a non-ASCII space a tag, which it
@@ -1023,14 +1087,39 @@ describe("markdownAnchors, against GitHub's rendering of the input", () => {
     ]);
   });
 
-  // GitHub gives ["unclosed-table", "next-four"] for the first input and [] for the second (2026-12-21): a table that
-  // opens inside an open HTML heading, or an li directly inside the heading, ends the heading there, and here the
-  // heading holds the text of what follows.
-  test("known gap: a table inside an unclosed HTML heading, or an li directly inside one, does not end the heading", () => {
+  // GitHub gives ["unclosed-table", "next-four"] for the first input and [] for the second (2026-12-21), and
+  // ["t-", "c-", "form-", "field-"] for the third (2026-12-22): a table that opens inside an open HTML heading, or an
+  // li, a form or a fieldset directly inside the heading, ends the heading there, and here the heading holds the text
+  // of what follows.
+  test("known gap: a table inside an HTML heading, or an li, a form or a fieldset directly inside one, does not end the heading", () => {
     expect(headingAnchors("x.md", "<h4>Unclosed table\n\n| a |\n|---|\n| b |\n\n# Next Four")).toEqual([
       "unclosed-tableab",
       "next-four",
     ]);
     expect(headingAnchors("x.md", "<h2><li>Item <p>para</p></li> tail</h2>")).toEqual(["item-para-tail"]);
+    expect(
+      headingAnchors(
+        "x.md",
+        "<h2>T <table><p>para</p></table> tail</h2>\n\n<h2>C <table><tr><td><p>para</p></td></tr></table> tail</h2>\n\n<h2>Form <form>in form</form> tail</h2>\n\n<h2>Field <fieldset>in field</fieldset> tail</h2>",
+      ),
+    ).toEqual(["t-para-tail", "c-para-tail", "form-in-form-tail", "field-in-field-tail"]);
+  });
+
+  // GitHub gives ["a", "c", "e", "g"] (2026-12-22): it ends an id or a name value at a numeric reference to NUL, to a
+  // surrogate or past U+10FFFF, and htmlparser2 resolves each to U+FFFD and reads on.
+  test("known gap: an invalid numeric reference in an id or a name value is read as U+FFFD", () => {
+    expect(
+      explicitAnchors(
+        "x.md",
+        '<a id="a&#0;b"></a> <a name="c&#0;d"></a> <a id="e&#1114112;f"></a> <a id="g&#xD800;h"></a>',
+      ),
+    ).toEqual(["a\ufffdb", "c\ufffdd", "e\ufffdf", "g\ufffdh"]);
+  });
+});
+
+describe("markdownBlocks headings, against GitHub's rendering of the input", () => {
+  // Held to GitHub's rendering on 2026-12-22, which renders each a heading holding the separator, anchored `ab`, `cd`.
+  test("reads an ATX heading holding a line or paragraph separator, which ends no line", () => {
+    expect(markdownBlocks("x.md", "## a\u2028b\n\n## c\u2029d").headings).toEqual(["a\u2028b", "c\u2029d"]);
   });
 });
