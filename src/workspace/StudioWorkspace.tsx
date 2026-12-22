@@ -530,7 +530,8 @@ function StudioWorkspaceView({
   // === Modal handlers (handed to `StudioModals`) ===
   const closeSaveQuery = useCallback(() => setSaveQueryDraft(null), []);
   const closeImport = useCallback(() => setImportOpenedOn(null), []);
-  const closeSafety = useCallback(() => queryExec.setSafetyCheckQuery(null), [queryExec.setSafetyCheckQuery]);
+  const { setSafetyCheckQuery, executeDialogStatement } = queryExec;
+  const closeSafety = useCallback(() => setSafetyCheckQuery(null), [setSafetyCheckQuery]);
   // Bound to the connection the statement was confirmed for: the adapter runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
@@ -552,9 +553,9 @@ function StudioWorkspaceView({
         onFailure(IMPORT_WITHOUT_CONNECTION_SENTENCE);
         return false;
       }
-      return queryExec.executeDialogStatement(sql, importOpenedOn.connectionId, onFailure);
+      return executeDialogStatement(sql, importOpenedOn.connectionId, onFailure);
     },
-    [importOpenedOn, conn.activeConnection, queryExec.executeDialogStatement],
+    [importOpenedOn, conn.activeConnection, executeDialogStatement],
   );
   /**
    * The Test Data dialog's run, only on the connection the dialog was opened on. It answers as the import dialog's run
@@ -566,9 +567,9 @@ function StudioWorkspaceView({
     (sql: string, onFailure?: (message: string) => void) => {
       // The dialog is drawn only while it holds what it was opened on, so this is a caller that bypassed it.
       if (testDataDraft === null) throw new Error("The Test Data dialog ran a statement without being opened.");
-      return queryExec.executeDialogStatement(sql, testDataDraft.connectionId, onFailure);
+      return executeDialogStatement(sql, testDataDraft.connectionId, onFailure);
     },
-    [testDataDraft, queryExec.executeDialogStatement],
+    [testDataDraft, executeDialogStatement],
   );
   // The embedded shell never talks to the AI safety route; it answers its own analysis.
   const analyzeSafety = useCallback(
@@ -1198,14 +1199,15 @@ function StudioWorkspaceView({
 
   const noop = useCallback(() => {}, []);
 
+  const { updateCurrentTab } = tabMgr;
   // Stable across keystrokes (X5): the loader gates on a boolean and writes through
   // `updateCurrentTab`, whose identity depends only on the active tab id.
   const handleLoadQuery = useCallback(
     (q: string) => {
       if (!runsTheActiveTab) return;
-      tabMgr.updateCurrentTab({ query: q });
+      updateCurrentTab({ query: q });
     },
-    [runsTheActiveTab, tabMgr.updateCurrentTab],
+    [runsTheActiveTab, updateCurrentTab],
   );
 
   const tabBarTabs = useTabSummaries(tabMgr.tabs);
