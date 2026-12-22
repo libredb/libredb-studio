@@ -106,8 +106,8 @@ describe("parseTables", () => {
     expect(parseTables("| not | a table |\n| still | not |\n")).toEqual([]);
   });
 
-  test("ignores a delimiter row with no data rows", () => {
-    expect(parseTables("| a | b |\n| :--- | :--- |\n")).toEqual([]);
+  test("reads a header and its delimiter alone as a table with no rows, as GitHub does", () => {
+    expect(parseTables("| a | b |\n| :--- | :--- |\n")).toEqual([{ line: 1, header: ["a", "b"], rows: [] }]);
   });
 });
 
@@ -126,6 +126,11 @@ describe("table lookup", () => {
 describe("extraction", () => {
   test("commandSpans collects every code span in the table", () => {
     expect(commandSpans(findInstallTable(parseTables(readme()))!)).toEqual(COMMANDS);
+  });
+
+  test("commandSpans reads a command holding an escaped pipe whole, as GitHub renders it", () => {
+    const [table] = parseTables("| Channel | Command |\n| --- | --- |\n| X | `tool a \\| tee b` |\n");
+    expect(commandSpans(table)).toEqual(["tool a | tee b"]);
   });
 
   test("commandSpans collects both commands from a two-command cell", () => {
@@ -276,6 +281,28 @@ describe("checkReadmes", () => {
     const violations = checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] });
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain("snap install libredb-studio");
+  });
+
+  test("rejects a drifted command that holds an escaped pipe", () => {
+    const localized = readme(ENGINES, [COMMANDS[0], "tool a \\| tee b"]);
+    expect(checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] })).toEqual([
+      `${ZH}: install command \`tool a | tee b\` does not appear verbatim in README.md`,
+    ]);
+  });
+
+  test.each([
+    ["a carriage return", "\r"],
+    ["a carriage return and a line feed", "\r\n"],
+  ])("reads a page whose lines end in %s as it reads one of line feeds", (_name, end) => {
+    const text = readme(ENGINES, [COMMANDS[0], "snap install libredb-studio"]);
+    const at = (page: string) => page.replaceAll("\n", end);
+    expect(checkReadmes({ canonical: at(canonical), localized: [{ name: ZH, text: at(text) }] })).toEqual([
+      `${ZH}: install command \`snap install libredb-studio\` does not appear verbatim in README.md`,
+    ]);
+    const bare = at(
+      withoutBanner(withoutWarning(readme())).replace("prose", "[x](../../README.md) AUTH_COOKIE_SECURE\n\n> quote"),
+    );
+    expect(checkReadmes({ canonical: at(canonical), localized: [{ name: ZH, text: bare }] })).toHaveLength(2);
   });
 
   test("rejects a localized command that only appears in README.md's Notes column", () => {

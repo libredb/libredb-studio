@@ -131,6 +131,7 @@ describe("parseTables and findControlTable", () => {
 
     expect(parseTables(table)).toEqual([
       {
+        line: 1,
         header: ["A", "B"],
         rows: [
           ["a | b", "`c | d`"],
@@ -143,6 +144,63 @@ describe("parseTables and findControlTable", () => {
 
   test("a line starting with a pipe that is not a table is not mistaken for one", () => {
     expect(parseTables("| not a table\nnor this\n")).toEqual([]);
+  });
+
+  // Every shape below is held to GitHub's rendering with `gh api markdown -f mode=gfm` on 2026-12-22.
+  const HEAD = "| A | B |\n| --- | --- |\n| a | b |\n";
+  const AFTER = "\n| c | d |";
+
+  test.each([
+    ["with no leading pipe", "c | see www.example.com", ["c", "see www.example.com"]],
+    ["with no pipe at all", "plain text", ["plain text"]],
+    ["that opens with an inline tag", "<b>c</b> | d", ["<b>c</b>", "d"]],
+    ["of a mark with no blank after it", "#c | d", ["#c", "d"]],
+    ["of a setext underline", "===", ["==="]],
+    ["of seven number signs", "####### c", ["####### c"]],
+    ["of a fence whose info string holds a backtick", "``` a`b | c", ["``` a`b", "c"]],
+    ["of a list mark followed by a no-break space", "-\u00a0c", ["-\u00a0c"]],
+    ["of two pipes", "||", [""]],
+  ])("reads the line after a table's rows as a row, one %s", (_name, line, row) => {
+    expect(parseTables(HEAD + line + AFTER)).toEqual([
+      { line: 1, header: ["A", "B"], rows: [["a", "b"], row, ["c", "d"]] },
+    ]);
+  });
+
+  test.each([
+    ["a blank line", " \t"],
+    ["a block quote", "> c | d"],
+    ["a heading", "# c | d"],
+    ["a backtick fence", "```sh"],
+    ["a tilde fence", "~~~ a`b"],
+    ["a bullet item", "- c | d"],
+    ["an empty bullet item", "+"],
+    ["an ordered item", "12) c | d"],
+    ["a thematic break", "* * *"],
+    ["a comment", "<!-- c | d -->"],
+    ["a block-level tag", "</details>"],
+    ["a <pre> tag", "<pre>"],
+    ["a declaration", "<!DOC c | d>"],
+    ["a processing instruction", "<?c | d ?>"],
+    ["a CDATA section", "<![CDATA[ c ]]>"],
+    ["a footnote definition", "[^c]: d | e"],
+    ["a lone pipe", "|"],
+  ])("ends a table at %s", (_name, line) => {
+    expect(parseTables(HEAD + line + AFTER)).toEqual([{ line: 1, header: ["A", "B"], rows: [["a", "b"]] }]);
+  });
+
+  test("reads a table with no outer pipes, and one whose header follows other text", () => {
+    const table = { header: ["A", "B"], rows: [["a", "b"]] };
+    expect(parseTables("A | B\n--- | ---\na | b")).toEqual([{ line: 1, ...table }]);
+    expect(parseTables(`text\n| x |\n${HEAD}`)).toEqual([{ line: 3, ...table }]);
+  });
+
+  test.each([
+    ["a delimiter row of another number of cells", "| A | B | C |\n| --- | --- |\n| a | b | c |"],
+    ["an empty delimiter cell", "| A | B |\n| --- | |\n| a | b |"],
+    ["a header in a list item", "- A | B\n--- | ---\na | b"],
+    ["a delimiter row that is a list item", "A | B\n- | -\na | b"],
+  ])("reads no table from %s", (_name, text) => {
+    expect(parseTables(text)).toEqual([]);
   });
 });
 
@@ -525,6 +583,28 @@ describe("checkPosture", () => {
     rows[0] = row("0.1", "Implemented", control);
 
     expect(run({ posture: page(rows) })).toEqual([]);
+  });
+
+  test("TABLE: a control row with no leading pipe is held to every rule of a row", () => {
+    const rows = [...cleanRows(), "0.2 | see www.example.com | Bogus"];
+
+    const violations = run({ posture: page(rows) });
+    expect(violations).toContain(
+      `${POSTURE}: control 0.2 has status 'Bogus', which is not one of ${[...STATUSES].join(", ")}`,
+    );
+    expect(violations).toContain(
+      `${POSTURE}: control 0.2 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+    );
+  });
+
+  test("ENGINE: a link in a control row is refused as the row's link alone, with a leading pipe or not", () => {
+    for (const lead of ["| ", "", "  | "]) {
+      const rows = cleanRows();
+      rows[0] = `${lead}0.1 | [x](../tests/unit/db/acme) | Implemented |`;
+      expect(run({ posture: page(rows) })).toEqual([
+        `${POSTURE}: control 0.1 holds a link in its Control cell: the control table links nothing, and a test declares the control it verifies`,
+      ]);
+    }
   });
 
   test("TABLE: a page of lone carriage return line endings is read as GitHub reads it, its lines numbered alike", () => {
@@ -1138,6 +1218,13 @@ describe("readDeclarations", () => {
     "describe.skipIf(0xan)",
     'describe.skipIf("x")',
     "describe.skipIf(((1)))",
+    "describe.if()",
+    "describe.if(0 as any)",
+    "describe.if(0 satisfies number)",
+    "describe.if(null!)",
+    "describe.if(<any>0)",
+    "describe.if((0 as unknown) as boolean)",
+    "describe.skipIf(1 as any)",
   ]) {
     test(`refuses a declaration on ${form}, which never runs, naming the form and its literal`, async () => {
       const call = `${form}("control 0.2: x", () => {\n  test("t", () => {});\n});`;
@@ -1170,6 +1257,8 @@ describe("readDeclarations", () => {
       'describe.if("x")',
       'describe.skipIf("")',
       "describe.skipIf(null)",
+      "describe.skipIf()",
+      "describe.if(1 as any)",
     ];
     const source = forms.map((form, index) => `${form}("control 0.${index + 1}: x", () => ${TEST});`).join("\n");
 

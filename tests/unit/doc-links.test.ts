@@ -420,6 +420,39 @@ describe("the link reader finds each link form and nothing else", () => {
     expect(readLinks("x.md", '<!-- a --> <!-- <a href="in-second-comment.md">x</a> -->')).toEqual([]);
   });
 
+  // Held to GitHub's rendering on 2026-12-22.
+  test.each([
+    ["an href inside it", 'text <!-- <a href="x.md">x</a> --> more', []],
+    ["a Markdown link inside it", "text <!-- [x](x.md) --> more", []],
+    ["a link after it", "text <!-- a --> [y](y.md)", ["y.md"]],
+    ["a link whose text holds it", "[a <!-- b --> c](y.md)", ["y.md"]],
+    ["a comment that holds a backtick, before a link", "text <!-- ` --> [y](y.md) ` b", ["y.md"]],
+    ["a comment opened inside it, which the first --> ends", "t <!-- a <!-- b --> [y](y.md) --> m", ["y.md"]],
+    ["the comments <!--> and <!--->", "t <!--> [y](y.md) --> <!---> [z](z.md) -->", ["y.md", "z.md"]],
+    ["the comment <!---->", "t <!----> [y](y.md) -->", ["y.md"]],
+    ["a comment that --!> ends", 't <!-- a --!> <a href="y.md">y</a> --> m', ["y.md"]],
+  ])("reads a comment on a prose line as GitHub does: %s", (_name, text, targets) => {
+    expect(readLinks("x.md", text)).toEqual(targets.map((target) => ({ line: 1, target })));
+  });
+
+  // Held to GitHub's rendering on 2026-12-22.
+  test.each([
+    ["in a code span", "write `<!--` then [y](y.md) and `-->` end"],
+    ["after a backslash", "text \\<!-- [y](y.md) --> more"],
+    ["in a tag's attribute", 'text <b title="<!--">t</b> [y](y.md) -->'],
+    ["never closed on its line", "text <!-- [y](y.md) more"],
+    ["whose only --> follows a hyphen", "text <!-- [y](y.md) ---> more"],
+  ])("a <!-- %s is text, so the link after it is read", (_name, text) => {
+    expect(readLinks("x.md", text)).toEqual([{ line: 1, target: "y.md" }]);
+  });
+
+  test("known gap: a comment that spans lines on prose lines is read per line, so the link inside it is read", () => {
+    expect(readLinks("x.md", "text <!-- a\n[x](x.md)\nb --> [y](y.md)")).toEqual([
+      { line: 2, target: "x.md" },
+      { line: 3, target: "y.md" },
+    ]);
+  });
+
   test("reads the line after front matter and after a <pre> block", () => {
     expect(readLinks("x.md", '---\nsee: "[a](gone-front.md)"\n---\n[x](after.md)')).toEqual([
       { line: 4, target: "after.md" },
