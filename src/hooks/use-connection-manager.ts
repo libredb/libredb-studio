@@ -498,17 +498,19 @@ export function useConnectionManager(storageReady = false) {
   );
 
   /**
-   * Reads the open connection's objects, when `requested` still reaches what is open (`readOwner`).
+   * Reads the open connection's objects, when `requested` is still the connection that is open.
    *
    * A caller can hold a connection the person has since left or edited: a statement's own refresh is asked for when the
-   * statement ends, with the connection it ran on (`use-query-execution.ts`). A read of that one would supersede the
-   * open connection's read and end with objects no surface may show, so it is not started (#3811). What is read is the
-   * open connection and not `requested`, whose other settings, its deferred scan among them, may be older.
+   * statement ends, with the connection it ran on (`use-query-execution.ts`). A read of one left would supersede the
+   * open connection's read and end with objects no surface may show, so it is not started (#3811). One edited in place
+   * keeps its id and is read as it is open now, never as `requested`, whose host, login or deferred scan may be older.
+   * The two are not compared by what they reach: a new password changes that answer and not the database, and the
+   * statement's own change would then stay out of the list.
    */
   const fetchSchema = useCallback(
     async (requested: DatabaseConnection) => {
       const conn = activeConnectionRef.current;
-      if (conn === null || readOwner(conn, engineCatalog) !== readOwner(requested, engineCatalog)) return;
+      if (conn === null || conn.id !== requested.id) return;
       if (scanDeferredUnder(conn, scanRequestedRef.current)) {
         // This supersedes any read in flight, exactly as a read does (Minor 8): the reader
         // has moved to a connection that reads NOTHING, so an answer still on its way for the
