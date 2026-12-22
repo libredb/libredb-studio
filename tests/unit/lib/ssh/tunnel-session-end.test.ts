@@ -239,6 +239,9 @@ describe("a session lost by an error to a bastion that never closes its side", (
 
     const socket = (lastSession() as unknown as { _sock: net.Socket })._sock;
     socket.allowHalfOpen = true;
+    // The bastion's ssh2 would close its side when it reads the tunnel's DISCONNECT, so it stops reading packets.
+    socket.removeAllListeners("data");
+    socket.resume();
     socket.write(MALFORMED_PACKET);
 
     expect(await closesUnderWrites(socket)).toBe(true);

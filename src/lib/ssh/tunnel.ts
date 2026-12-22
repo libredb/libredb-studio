@@ -241,6 +241,35 @@ function fingerprintOf(hostKey: Buffer): string {
   return `SHA256:${digest.replace(/=+$/, "")}`;
 }
 
+/**
+ * Hands a throw from any packet `channel` sends to `sendFailed`, instead of letting it leave the stream callback the
+ * send runs in, where nothing catches it and it ends the process (#3812).
+ *
+ * ssh2 encrypts and writes a packet synchronously inside the call that sends it, so a cipher that fails throws there.
+ * These five are the only calls of its Channel that send (ssh2 2.0.0, `lib/Channel.js`): `_write` sends data, `_read`
+ * of the channel and of its stderr send the window adjust, `eof` runs on 'finish', and `close` ends the channel. ssh2
+ * and node reach each of them through the instance, some from a later tick, so a `try` around `pipe` or around an
+ * 'end' listener would miss them.
+ *
+ * A `_write` that threw never calls back: the channel takes no more data, and `sendFailed` ends its connection.
+ */
+function guardChannelSends(channel: ClientChannel, sendFailed: (error: Error) => void): void {
+  const guarded =
+    <Args extends unknown[]>(send: (...args: Args) => void) =>
+    (...args: Args): void => {
+      try {
+        send(...args);
+      } catch (error) {
+        sendFailed(error as Error);
+      }
+    };
+  channel._write = guarded(channel._write.bind(channel));
+  channel._read = guarded(channel._read.bind(channel));
+  channel.stderr._read = guarded(channel.stderr._read.bind(channel.stderr));
+  channel.eof = guarded(channel.eof.bind(channel));
+  channel.close = guarded(channel.close.bind(channel));
+}
+
 export interface CreateSSHTunnelOptions {
   /**
    * Whether the tunnel joins the by-connection-id pool every other provider for that
@@ -314,7 +343,8 @@ export async function createSSHTunnel(
     // tunnel, and by then a newer forward may hold this pool key, so only the first run may act.
     let closed = false;
 
-    const cleanup = async () => {
+    // Takes the forward down, then ends its SSH session with `endSession`.
+    const closeTunnel = async (endSession: () => void) => {
       if (closed) return;
       closed = true;
       // Only a pooled tunnel owns its map entry, and only while the entry is still its own. A one-shot
@@ -330,6 +360,12 @@ export async function createSSHTunnel(
         localServer.close();
         localServer = null;
       }
+      endSession();
+    };
+
+    // The end of a session that still works, or that the bastion ended: DISCONNECT, then a half-close that lets
+    // what was already written reach the bastion.
+    const endGracefully = () => {
       // end() sends DISCONNECT, which encrypts a packet, so it throws when the session's outbound path
       // is what failed. The socket is then destroyed, since a DISCONNECT that could not be sent leaves
       // nothing to wait for, and the failure goes to whoever ran the cleanup.
@@ -341,10 +377,19 @@ export async function createSSHTunnel(
       }
     };
 
-    // A cleanup no caller awaits: the one a lost session or a failed loopback listener runs. Its failure
+    // The end of a session lost by an error. ssh2 only half-closes its socket then, so the connection and its file
+    // descriptor would stay for as long as the peer kept its own side open. ssh2 emits 'error' before that
+    // half-close, and its destroy() does nothing after it, so this has to run inside the 'error' listener.
+    const destroySession = () => {
+      sshClient.destroy();
+    };
+
+    const cleanup = () => closeTunnel(endGracefully);
+
+    // A close no caller awaits: the one a lost session or a failed loopback listener runs. Its failure
     // is logged here, since otherwise it would be a rejection nothing handles.
-    const cleanupUnawaited = () => {
-      cleanup().catch((error: unknown) => {
+    const closeUnawaited = (endSession: () => void) => {
+      closeTunnel(endSession).catch((error: unknown) => {
         logger.error(`Closing the SSH session for ${connectionId} failed`, error, { connectionId });
       });
     };
@@ -354,13 +399,13 @@ export async function createSSHTunnel(
     // next dial, and the next request for the forward opens a new session. Once the tunnel was handed
     // out, the loss is logged once here, since the event that ended the session reaches no caller. Before
     // that, the same event is the dial's own failure, which the caller receives as the rejection.
-    const sessionLost = (cause: string) => {
+    const sessionLost = (cause: string, endSession: () => void) => {
       if (handedOut && !closed) {
         logger.warn(`SSH tunnel for ${connectionId} to ${remoteHost}:${remotePort} closed: ${cause}`, {
           connectionId,
         });
       }
-      cleanupUnawaited();
+      closeUnawaited(endSession);
     };
 
     // ssh2 (1.17.0) dials the bastion with Nagle left on, so under Node every small request
@@ -396,6 +441,11 @@ export async function createSSHTunnel(
               failOpen(err);
               return;
             }
+            // The cipher that failed is the session's, so no other channel of it can send either.
+            guardChannelSends(stream, (sendError) => {
+              socket.destroy();
+              sessionLost(`the SSH session can no longer send: ${sendError.message}`, destroySession);
+            });
             channel = stream;
             // Prevent unhandled stream errors from crashing the process
             stream.on("error", () => {
@@ -411,13 +461,13 @@ export async function createSSHTunnel(
           });
         } catch (err) {
           failOpen(err as Error);
-          sessionLost(`the SSH session can no longer open channels: ${(err as Error).message}`);
+          sessionLost(`the SSH session can no longer open channels: ${(err as Error).message}`, destroySession);
         }
       });
 
       // Attach error handler before listen to catch bind/listen errors
       localServer.on("error", (err) => {
-        cleanupUnawaited();
+        closeUnawaited(endGracefully);
         reject(new Error(`SSH tunnel local server error: ${err.message}`));
       });
 
@@ -444,12 +494,12 @@ export async function createSSHTunnel(
       });
     });
 
-    // ssh2 has already ended or destroyed its socket by the time it emits a fatal error, or does so as soon
-    // as this listener returns. A few errors it reports and then carries on from (a key that fails to sign,
-    // an agent that fails, before it tries the next authentication method); the session is ended for those
-    // too, by the cleanup sessionLost runs, before the dial is rejected.
+    // ssh2 ends or destroys its socket for a fatal error only after this listener returned, unless the socket
+    // itself failed. A few errors it reports and then carries on from (a key that fails to sign, an agent that
+    // fails, before it tries the next authentication method); the session is ended for those too, before the dial
+    // is rejected.
     sshClient.on("error", (err) => {
-      sessionLost(`SSH connection error: ${err.message}`);
+      sessionLost(`SSH connection error: ${err.message}`, destroySession);
       reject(new Error(hostKeyRejection ?? `SSH connection error: ${err.message}`));
     });
 
@@ -458,7 +508,7 @@ export async function createSSHTunnel(
     // and 'close' and not as 'error', so the tunnel listens for them as well. Before the tunnel is
     // ready, the same end is the dial's failure.
     const sessionEnded = () => {
-      sessionLost("the bastion ended the SSH session");
+      sessionLost("the bastion ended the SSH session", endGracefully);
       reject(
         new Error(`SSH connection to ${pinAddress(sshConfig.host, sshConfig.port)} closed before the tunnel was ready`),
       );
