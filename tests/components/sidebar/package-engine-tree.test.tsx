@@ -292,6 +292,8 @@ describe("a provider package's engine in the sidebar", () => {
     const walk = requests.find(({ route }) => route === "/api/db/keys/scan");
     expect(walk?.body.pattern).toBe(`${name}${ROOTED_MODEL.keyScan!.separator}`);
     expect(walk?.body.level).toBe(true);
+    // The tree that held the focus is gone, so the focus goes to the view that took its place, never to the page.
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Keys" }));
   });
 
   test("a package engine that offers the key scan and no tree has the Keys panel as its sidebar", async () => {

@@ -351,6 +351,8 @@ export const Sidebar = React.memo(function Sidebar({
       ? keyPatternRequest.request
       : undefined;
 
+  /** The Keys tab, which takes the focus when a tree row hands over to its panel. */
+  const keysTab = React.useRef<HTMLButtonElement>(null);
   /**
    * Show one row's key pattern in the panel built to walk it.
    *
@@ -395,6 +397,9 @@ export const Sidebar = React.memo(function Sidebar({
         view: "keys",
         enumeratedNothing: capabilities !== undefined && enumerableKinds(capabilities).length === 0,
       });
+      // The tree leaves the page with the focus in it, which would drop the focus on the page's body and take a
+      // keyboard's place with it. The tab stays, and the panel's first control is one Tab further.
+      keysTab.current?.focus();
     },
     [connectionId, keyShape, metadata],
   );
@@ -555,6 +560,7 @@ export const Sidebar = React.memo(function Sidebar({
                   {(["objects", "keys"] as const satisfies readonly SidebarView[]).map((option) => (
                     <button
                       key={option}
+                      ref={option === "keys" ? keysTab : undefined}
                       type="button"
                       role="tab"
                       aria-selected={view === option}

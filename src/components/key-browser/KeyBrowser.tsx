@@ -1271,7 +1271,12 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                 // when the row is a prefix too, because a reader needs to know both and the label can
                 // only say one: `keyRowNames` words both in the declared separator.
                 title={names.title}
-                onClick={activate}
+                // The second click of a double-click acts on nothing. Its first one may have landed on the object
+                // tree this panel replaced, and the row now under the pointer is one nobody chose.
+                onClick={(event) => {
+                  if (event.detail > 1) return;
+                  activate();
+                }}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" && event.key !== " ") return;
                   event.preventDefault();

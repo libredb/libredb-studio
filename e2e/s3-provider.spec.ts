@@ -1,8 +1,8 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 import { type S3Stub, startS3Stub } from "./helpers/s3-stub";
 
-/**
+/*
  * The s3 provider's connection dialog and object tree in a browser.
  *
  * The unit and integration tests drive the provider over a recorded transport, so they prove the code is right and
@@ -11,8 +11,10 @@ import { type S3Stub, startS3Stub } from "./helpers/s3-stub";
  *
  * Both refusals come from Studio's own connection checks, so no S3 server is needed: a link-local endpoint, refused
  * whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says, and plain HTTP to a host that is not this machine without the consent
- * box. The tree runs against a stub S3 server (e2e/helpers/s3-stub.ts). It runs on the second server because Test Connection spends the shared account's per-process rate-limit bucket.
+ * box. The tree runs against a stub S3 server (e2e/helpers/s3-stub.ts). This file runs on the second server because
+ * Test Connection spends the shared account's per-process rate-limit bucket.
  */
+
 async function signInAndOpenDialog(page: Page) {
   await page.goto("/login");
   await page.locator('input[type="email"]').fill("user@libredb.org");
@@ -96,7 +98,8 @@ test.describe("S3 in the object tree, against a stub server", () => {
     await stub.close();
   });
 
-  test("a click on a bucket opens the first level of its keys", async ({ page }) => {
+  /** Connects to the stub and opens the Buckets folder; answers the tree's row of a label. */
+  async function openBuckets(page: Page): Promise<(label: string) => Locator> {
     await signInAndOpenDialog(page);
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "S3-compatible object storage", exact: true }).click();
@@ -114,9 +117,17 @@ test.describe("S3 in the object tree, against a stub server", () => {
         .filter({ has: page.getByTestId("tree-row-label").getByText(label, { exact: true }) });
     await expect(row("Buckets")).toBeVisible({ timeout: 20000 });
     if ((await row("Buckets").getAttribute("aria-expanded")) !== "true") await row("Buckets").click();
+    await expect(row("sales")).toBeVisible({ timeout: 20000 });
+    return row;
+  }
+
+  test("a click on a bucket opens the first level of its keys", async ({ page }) => {
+    const row = await openBuckets(page);
     await row("sales").click();
 
-    await expect(page.getByRole("tab", { name: "Keys", exact: true })).toHaveAttribute("aria-selected", "true");
+    const keysTab = page.getByRole("tab", { name: "Keys", exact: true });
+    await expect(keysTab).toHaveAttribute("aria-selected", "true");
+    await expect(keysTab).toBeFocused();
     const keys = page.getByTestId("key-browser");
     await expect(keys.getByLabel("Key prefix")).toHaveValue("sales/");
     // One level: the bucket's own object and its folder, and nothing from inside the folder.
@@ -125,5 +136,30 @@ test.describe("S3 in the object tree, against a stub server", () => {
     await expect(keys.getByText("q1.csv")).toHaveCount(0);
     // Nothing read the bucket's Source document, the click's only answer before.
     expect(stub.unanswered).toEqual([]);
+  });
+
+  test("the second click of a double-click on a bucket opens none of the keys drawn under it", async ({ page }) => {
+    const row = await openBuckets(page);
+    const target = await row("sales").boundingBox();
+    if (target === null) throw new Error("the bucket's row has no box");
+    const [x, y] = [target.x + target.width / 2, target.y + target.height / 2];
+    await page.mouse.click(x, y);
+    const keys = page.getByTestId("key-browser");
+    const readme = keys.getByRole("treeitem").filter({ hasText: "readme.txt" });
+    await expect(readme).toBeVisible({ timeout: 20000 });
+    // The browser counts the next press as the second of the same gesture; it lands on the row a reader sees there.
+    const landed = await readme.boundingBox();
+    if (landed === null) throw new Error("the key's row has no box");
+    await page.mouse.move(landed.x + landed.width / 2, landed.y + landed.height / 2);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    // A key opens in a tab of its own at once, before anything is read: no tab, so the press opened nothing. The
+    // same row opens one on a click of its own.
+    const opened = page.getByRole("tab", { name: /readme\.txt/ });
+    await expect(opened).toHaveCount(0);
+    await page.waitForTimeout(600);
+    await expect(opened).toHaveCount(0);
+    await readme.click();
+    await expect(opened).toHaveCount(1);
   });
 });
