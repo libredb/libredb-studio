@@ -2748,36 +2748,29 @@ describe("useQueryExecution", () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  // ── execute-query custom event listener ────────────────────────────────
+  // ── the editor's run (`QueryEditor`'s `onExecute`) ─────────────────────
 
-  test("listens for execute-query custom events", async () => {
+  test("runEditorStatement runs the statement it is handed once", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/query": { ok: true, json: mockQueryResult },
     });
     const params = createDefaultParams();
 
-    renderHook(() => useQueryExecution(params));
+    const { result } = renderHook(() => useQueryExecution(params));
 
-    // Dispatch custom event
     await act(async () => {
-      window.dispatchEvent(
-        new CustomEvent("execute-query", {
-          detail: { query: "SELECT 42" },
-        }),
-      );
+      result.current.runEditorStatement("SELECT 42");
     });
 
-    // Give it time to process
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    // The run's own request, not the background plan request a SELECT sends beside it.
+    await waitFor(() => {
+      const runs = fetchMock.mock.calls
+        .filter((call) => typeof call[0] === "string" && call[0].includes("/api/db/query"))
+        .map((call) => JSON.parse(call[1]!.body as string))
+        .filter((body) => body.explain === undefined);
+      expect(runs).toHaveLength(1);
+      expect(runs[0].sql).toBe("SELECT 42");
     });
-
-    const queryCall = fetchMock.mock.calls.find(
-      (call) => typeof call[0] === "string" && call[0].includes("/api/db/query"),
-    );
-    expect(queryCall).toBeDefined();
-    const body = JSON.parse(queryCall![1]!.body as string);
-    expect(body.sql).toBe("SELECT 42");
   });
 
   // ── the explain run asks for a mode and sends the original statement ────
@@ -3638,42 +3631,16 @@ describe("useQueryExecution", () => {
     // due to mock pattern, but the call itself covers the branch)
   });
 
-  // ── execute-query event with no detail → no fetch ─────────────────────
+  // ── the editor's run with an empty statement → no fetch ───────────────
 
-  test("execute-query event with no detail does nothing", async () => {
+  test("runEditorStatement with an empty statement does nothing", async () => {
     const fetchMock = mockGlobalFetch({});
     const params = createDefaultParams();
 
-    renderHook(() => useQueryExecution(params));
+    const { result } = renderHook(() => useQueryExecution(params));
 
     await act(async () => {
-      window.dispatchEvent(new CustomEvent("execute-query"));
-    });
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-
-    const queryCalls = fetchMock.mock.calls.filter(
-      (call) => typeof call[0] === "string" && call[0].includes("/api/db/query"),
-    );
-    expect(queryCalls.length).toBe(0);
-  });
-
-  // ── execute-query event with no query in detail → no fetch ────────────
-
-  test("execute-query event with empty query in detail does nothing", async () => {
-    const fetchMock = mockGlobalFetch({});
-    const params = createDefaultParams();
-
-    renderHook(() => useQueryExecution(params));
-
-    await act(async () => {
-      window.dispatchEvent(
-        new CustomEvent("execute-query", {
-          detail: { query: "" },
-        }),
-      );
+      result.current.runEditorStatement("");
     });
 
     await act(async () => {

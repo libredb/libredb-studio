@@ -1367,6 +1367,8 @@ function StudioWorkspaceView({
                                 value={tabMgr.currentTab.query}
                                 documentId={tabMgr.currentTab.id}
                                 onContentChange={(val) => tabMgr.updateTabById(tabMgr.currentTab.id, { query: val })}
+                                // RUN's path, handed the statement the editor resolved at the caret.
+                                onExecute={(query) => queryExec.executeQuery(query)}
                                 language={editorLanguageOfTabType(engineCatalog, tabMgr.currentTab.type)}
                                 databaseType={conn.activeConnection?.type}
                                 schemaContext={conn.schemaContext}
