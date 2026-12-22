@@ -16,9 +16,12 @@
  *   `<script>`, `<style>` and `<textarea>` too;
  *   an unclosed front matter, code fence or HTML comment of an HTML block is refused by file (and the line the fence
  *   or the comment opened on), since it would hide every link after it;
- * - an inline code span is blanked before a line outside an HTML block is read;
- * - a link split over two lines, or a code span that spans lines, is read per line: this is a line reader, not a
- *   CommonMark parser;
+ * - an inline code span and an HTML comment are blanked before a line outside an HTML block is read, whichever opens
+ *   first, and a `<!--` in a code span, after a backslash, in a tag's attribute or never closed on its line is text;
+ *   a comment that holds a `|` or a `)` it does not open is read as text too, links included, since its `<!--` may
+ *   stand in a link's title or target or in a table cell, where GitHub keeps the links after it live;
+ * - a link split over two lines, or a code span or a comment that spans lines, is read per line, and a code span
+ *   is read across the cells of a table row and from a backtick in a link's title: this is a line reader, not a CommonMark parser;
  * - a target with a URI scheme (`https:`, `mailto:`), a protocol-relative `//` target and an anchor alone are not
  *   relative; a relative target loses its `#anchor` and `?query` for resolution (its anchor is checked apart, below)
  *   and is percent-decoded, and a malformed escape is refused by file and line.
@@ -62,7 +65,15 @@ interface Link {
   readonly target: string;
 }
 
-const CODE_SPAN = /(`+)(?:.*?[^`])?\1(?!`)/g;
+/**
+ * What a prose line holds that is read whole, the first to open winning: an escaped character, an HTML tag, which holds
+ * no backtick outside its quoted values, a code span, a run of backticks that no run of its length closes, and an HTML
+ * comment. A comment is one only when a `-->` that no hyphen precedes closes it on the line, and it ends where the
+ * browser ends it: at `<!-->`, `<!--->`, or the first `-->` or `--!>`. One that holds a `|` or a `)` it does not open is
+ * not read as one (the module docblock).
+ */
+const INLINE_UNIT =
+  /\\[!-/:-@[-`{-~]|<\/?[a-z](?:"[^"]*"|'[^']*'|[^'"<>`])*>|(`+)(?!`)(?:.*?[^`])?\1(?!`)|`+|<!--(?:-?>|(?=-->|.*?[^-]-->)(?:[^)|]|\([^()|]*\))*?--!?>)/gi;
 const INLINE = /!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const NESTED_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const REFERENCE = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g;
@@ -84,7 +95,9 @@ function readLinks(file: string, text: string): Link[] {
       for (const match of blocks.markup[index].matchAll(HTML)) push(match[1]);
       continue;
     }
-    const scanned = lines[index].replace(CODE_SPAN, (span) => " ".repeat(span.length));
+    const scanned = lines[index].replace(INLINE_UNIT, (unit, ticks?: string) =>
+      ticks !== undefined || unit.startsWith("<!--") ? " ".repeat(unit.length) : unit,
+    );
     for (const match of scanned.matchAll(INLINE)) {
       push(match[2]);
       for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
@@ -418,6 +431,88 @@ describe("the link reader finds each link form and nothing else", () => {
 
   test("finds no link in a block of comments alone, as GitHub drops it", () => {
     expect(readLinks("x.md", '<!-- a --> <!-- <a href="in-second-comment.md">x</a> -->')).toEqual([]);
+  });
+
+  // Held to GitHub's rendering on 2026-12-22.
+  test.each([
+    ["an href inside it", 'text <!-- <a href="x.md">x</a> --> more', []],
+    ["a Markdown link inside it", "text <!-- [x](x.md) --> more", []],
+    ["a link after it", "text <!-- a --> [y](y.md)", ["y.md"]],
+    ["a link whose text holds it", "[a <!-- b --> c](y.md)", ["y.md"]],
+    ["a comment that holds a backtick, before a link", "text <!-- ` --> [y](y.md) ` b", ["y.md"]],
+    ["a comment opened inside it, which the first --> ends", "t <!-- a <!-- b --> [y](y.md) --> m", ["y.md"]],
+    ["the comments <!--> and <!--->", "t <!--> [y](y.md) --> <!---> [z](z.md) -->", ["y.md", "z.md"]],
+    ["the comment <!---->", "t <!----> [y](y.md) -->", ["y.md"]],
+    ["a comment that --!> ends", 't <!-- a --!> <a href="y.md">y</a> --> m', ["y.md"]],
+  ])("reads a comment on a prose line as GitHub does: %s", (_name, text, targets) => {
+    expect(readLinks("x.md", text)).toEqual(targets.map((target) => ({ line: 1, target })));
+  });
+
+  // Held to GitHub's rendering on 2026-12-22.
+  test.each([
+    ["in a code span", "write `<!--` then [y](y.md) and `-->` end"],
+    ["after a backslash", "text \\<!-- [y](y.md) --> more"],
+    ["in a tag's attribute", 'text <b title="<!--">t</b> [y](y.md) -->'],
+    ["never closed on its line", "text <!-- [y](y.md) more"],
+    ["whose only --> follows a hyphen", "text <!-- [y](y.md) ---> more"],
+  ])("a <!-- %s is text, so the link after it is read", (_name, text) => {
+    expect(readLinks("x.md", text)).toEqual([{ line: 1, target: "y.md" }]);
+  });
+
+  test("a backtick after a backslash opens no code span, so the link after it is read", () => {
+    expect(readLinks("x.md", "a \\` [y](y.md) \\` b")).toEqual([{ line: 1, target: "y.md" }]);
+  });
+
+  // Held to GitHub's rendering on 2026-12-22: a tag holds no backtick outside its quoted values.
+  test.each([
+    ["is live before a code span that holds a >", "When n <m, write `a > b`; then [y](y.md) and `c`.", ["y.md"]],
+    ["is live after a < and a lone backtick", "Pass <name `x -> y`; see [y](y.md) or `z`.", ["y.md"]],
+    ["stands in a code span before a >", "When n <m, write `[x](x.md)` for x > y.", []],
+    ["follows a quoted attribute that holds a > and a backtick", "a <b title='> `'> [y](y.md) ` c", ["y.md"]],
+    ["follows an upper-case tag that holds a backtick", 'a <B title="`"> [y](y.md) ` c', ["y.md"]],
+  ])(
+    "a < before a letter opens a tag only when one closes, so a link that %s is read as on GitHub",
+    (_n, text, live) => {
+      expect(readLinks("x.md", text)).toEqual(live.map((target) => ({ line: 1, target })));
+    },
+  );
+
+  // Held to GitHub's rendering on 2026-12-22.
+  test.each(["Use `` as in [y](y.md) or `x`.", "a ``` b [y](y.md) ` c", "a ` b [y](y.md) `` c"])(
+    "a run of backticks with no closing run of its length is text, so the link after it is read: %s",
+    (text) => {
+      expect(readLinks("x.md", text)).toEqual([{ line: 1, target: "y.md" }]);
+    },
+  );
+
+  test("known gap: a lone backtick in a link's title opens a code span, which hides a link before the next backtick", () => {
+    expect(readLinks("x.md", "[m](m.md '`') and [y](y.md) or ` b")).toEqual([{ line: 1, target: "m.md" }]);
+  });
+
+  test("a backtick in a target that opens no code span stays in the target", () => {
+    expect(readLinks("x.md", "[y](a`b.md)")).toEqual([{ line: 1, target: "a`b.md" }]);
+  });
+
+  // GitHub renders y.md as a live link in each, since the <!-- stands in another link's title or target, or in a cell.
+  test.each([
+    ["a link's title", 'See [m](m.md "<!--") and [y](y.md), closed by -->.', ["m.md", "y.md"]],
+    ["a link's title in parentheses", "See [m](m.md (<!--)) and [y](y.md), closed by -->.", ["m.md", "y.md"]],
+    ["a link's target", "See [m](m<!--.md) and [y](y.md), closed by -->.", ["m<!--.md", "y.md"]],
+    ["another cell of a row", "| a <!-- | [y](y.md) | --> |", ["y.md"]],
+  ])("a <!-- in %s hides no link before the next -->", (_name, text, targets) => {
+    expect(readLinks("x.md", text)).toEqual(targets.map((target) => ({ line: 1, target })));
+  });
+
+  test("known gap: a link in a comment that also holds a | or a ) it does not open is read, though GitHub hides it", () => {
+    expect(readLinks("x.md", "text <!-- a | [x](x.md) --> more")).toEqual([{ line: 1, target: "x.md" }]);
+    expect(readLinks("x.md", "text <!-- a) [x](x.md) --> more")).toEqual([{ line: 1, target: "x.md" }]);
+  });
+
+  test("known gap: a comment that spans lines on prose lines is read per line, so the link inside it is read", () => {
+    expect(readLinks("x.md", "text <!-- a\n[x](x.md)\nb --> [y](y.md)")).toEqual([
+      { line: 2, target: "x.md" },
+      { line: 3, target: "y.md" },
+    ]);
   });
 
   test("reads the line after front matter and after a <pre> block", () => {

@@ -18,6 +18,7 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 import { QUERY_SAFETY_ANALYSIS_TIMEOUT_MS } from "@/lib/llm/query-safety";
 import { cn } from "@/lib/utils";
 import { vocabularySendsToModel } from "@/lib/db/destructive-commands";
+import { knownRowCountText } from "@/lib/db/detailed-object";
 import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
@@ -277,7 +278,7 @@ export function QuerySafetyDialog({
                   ?.slice(0, 8)
                   .map((c) => `${c.name} (${c.type})`)
                   .join(", ") || "";
-              return `${t.name} (${t.rowCount || 0} rows): ${cols}`;
+              return `${t.name}${knownRowCountText(t)}: ${cols}`;
             })
             .join("\n");
         } catch {

@@ -58,6 +58,13 @@ interface PivotTableProps {
 
 type AggFunction = "count" | "sum" | "avg" | "min" | "max";
 
+/**
+ * What Generate SQL writes and where it cannot run (#3825): the statement is offered on every engine that reads SQL,
+ * and no fact Studio holds says which of them refuse this one (`pivotSourceStatement`).
+ */
+const GENERATE_SQL_TITLE =
+  "Writes a SELECT that reads this result's own statement as a derived table. Some engines refuse a statement with ORDER BY or a leading WITH there.";
+
 const AGG_LABELS: Record<AggFunction, string> = {
   count: "COUNT",
   sum: "SUM",
@@ -393,6 +400,7 @@ export function PivotTable({
                 );
                 if (sql) onLoadQuery(sql);
               }}
+              title={GENERATE_SQL_TITLE}
               className="ml-auto flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-fg-muted hover:text-brand hover:bg-brand-tint/10 transition-colors"
             >
               <ArrowRight strokeWidth={1.5} className="w-3 h-3" /> Generate SQL

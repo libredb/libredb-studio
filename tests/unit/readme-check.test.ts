@@ -5,12 +5,12 @@ import path from "node:path";
 import {
   checkReadmes,
   commandSpans,
-  findInstallTable,
+  findInstallTables,
   hasPlainHttpWarning,
   hasTranslationBanner,
   LOCALIZED,
-  parseTables,
 } from "../../scripts/readme-check.mjs";
+import { parseTables } from "../../scripts/markdown-tables.mjs";
 
 // The localized READMEs (#317) duplicate the install commands from README.md,
 // and nothing else in the repo notices when they drift. The bugs this guard
@@ -106,26 +106,31 @@ describe("parseTables", () => {
     expect(parseTables("| not | a table |\n| still | not |\n")).toEqual([]);
   });
 
-  test("ignores a delimiter row with no data rows", () => {
-    expect(parseTables("| a | b |\n| :--- | :--- |\n")).toEqual([]);
+  test("reads a header and its delimiter alone as a table with no rows, as GitHub does", () => {
+    expect(parseTables("| a | b |\n| :--- | :--- |\n")).toEqual([{ line: 1, header: ["a", "b"], rows: [] }]);
   });
 });
 
 describe("table lookup", () => {
   test("finds the install table by its docker run command", () => {
-    const table = findInstallTable(parseTables(readme()));
-    expect(table?.rows).toHaveLength(2);
+    const [table] = findInstallTables(parseTables(readme()));
+    expect(table.rows).toHaveLength(2);
   });
 
-  test("returns null when the marker row is absent", () => {
+  test("returns none when the marker row is absent", () => {
     const tables = parseTables(readme(["MySQL"], ["npx @libredb/studio"]));
-    expect(findInstallTable(tables)).toBeNull();
+    expect(findInstallTables(tables)).toEqual([]);
   });
 });
 
 describe("extraction", () => {
   test("commandSpans collects every code span in the table", () => {
-    expect(commandSpans(findInstallTable(parseTables(readme()))!)).toEqual(COMMANDS);
+    expect(commandSpans(findInstallTables(parseTables(readme()))[0])).toEqual(COMMANDS);
+  });
+
+  test("commandSpans reads a command holding an escaped pipe whole, as GitHub renders it", () => {
+    const [table] = parseTables("| Channel | Command |\n| --- | --- |\n| X | `tool a \\| tee b` |\n");
+    expect(commandSpans(table)).toEqual(["tool a | tee b"]);
   });
 
   test("commandSpans collects both commands from a two-command cell", () => {
@@ -276,6 +281,54 @@ describe("checkReadmes", () => {
     const violations = checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] });
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain("snap install libredb-studio");
+  });
+
+  test("rejects a drifted command that holds an escaped pipe", () => {
+    const localized = readme(ENGINES, [COMMANDS[0], "tool a \\| tee b"]);
+    expect(checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] })).toEqual([
+      `${ZH}: install command \`tool a | tee b\` does not appear verbatim in README.md`,
+    ]);
+  });
+
+  test("rejects a drifted command below a lone pipe, which ends the table on GitHub and leaves the command in view", () => {
+    const localized = readme(ENGINES, [COMMANDS[0], "snap install libredb-studio"]).replace(
+      "| **c1** |",
+      "|\n| **c1** |",
+    );
+    expect(checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] })).toEqual([
+      `${ZH}: install command \`snap install libredb-studio\` does not appear verbatim in README.md`,
+    ]);
+  });
+
+  test.each([
+    ["a line of text", `Try \`${COMMANDS[0]}\` first.`],
+    ["a row with the command in its second cell", `Docker | \`${COMMANDS[0]}\``],
+  ])("rejects a drifted command when %s right under an earlier table holds the Docker command", (_name, line) => {
+    const localized = readme(ENGINES, [COMMANDS[0], "snap install libredb-studio"]).replace(
+      "\n\nmore prose",
+      `\n${line}\n\nmore prose`,
+    );
+    expect(checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] })).toContain(
+      `${ZH}: install command \`snap install libredb-studio\` does not appear verbatim in README.md`,
+    );
+  });
+
+  test("rejects a code span in the first column of an install table, where no command is compared", () => {
+    const localized = readme().replace("| **c1** |", "| **c1** \\|");
+    expect(checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] })).toEqual([
+      `${ZH}: \`${COMMANDS[1]}\` stands in the first column of the install table, where no command is compared with README.md`,
+    ]);
+  });
+
+  test.each([
+    ["a carriage return", "\r"],
+    ["a carriage return and a line feed", "\r\n"],
+  ])("reads a page whose lines end in %s as it reads one of line feeds", (_name, end) => {
+    const text = readme(ENGINES, [COMMANDS[0], "snap install libredb-studio"]);
+    const at = (page: string) => page.replaceAll("\n", end);
+    expect(checkReadmes({ canonical: at(canonical), localized: [{ name: ZH, text: at(text) }] })).toEqual([
+      `${ZH}: install command \`snap install libredb-studio\` does not appear verbatim in README.md`,
+    ]);
   });
 
   test("rejects a localized command that only appears in README.md's Notes column", () => {

@@ -266,6 +266,14 @@ describe("PivotTable", () => {
     expect(sql).not.toContain("your_table");
   });
 
+  // Measured on SQL Server 2022: Msg 1033 for ORDER BY inside the derived table and Msg 156 for WITH.
+  test("Generate SQL says some engines refuse ORDER BY or WITH in the derived table it writes (#3825)", () => {
+    const { getByRole } = render(<PivotTable result={result} onLoadQuery={mock(() => {})} sourceStatement={SOURCE} />);
+    expect(getByRole("button", { name: "Generate SQL" }).getAttribute("title")).toBe(
+      "Writes a SELECT that reads this result's own statement as a derived table. Some engines refuse a statement with ORDER BY or a leading WITH there.",
+    );
+  });
+
   test("Generate SQL is withheld where the statement that produced the rows is not known (#3748)", () => {
     const { queryByText } = render(<PivotTable result={result} onLoadQuery={mock(() => {})} />);
     expect(queryByText("Generate SQL")).toBeNull();
