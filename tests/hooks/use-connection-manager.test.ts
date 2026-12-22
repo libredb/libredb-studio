@@ -3346,6 +3346,90 @@ describe("the object inventory the explorer reads", () => {
     expect(result.current.schema.map((object) => object.name)).toEqual(["a_table", "a_other"]);
   });
 
+  /** The first inventory read answers `old_host_table`; every later one waits for `release` and answers `new_table`. */
+  const heldRereadRoutes = () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const table = (name: string) => ({
+      ok: true,
+      json: { objects: [{ name, kind: "table", path: ["public", name] }], defaultContainer: ["public"] },
+    });
+    return {
+      release: () => release(),
+      routes: {
+        "/api/db/provider-meta": providerMeta(),
+        "/api/db/objects/inventory": async () => {
+          calls += 1;
+          if (calls === 1) return table("old_host_table");
+          await gate;
+          return table("new_table");
+        },
+      },
+    };
+  };
+
+  test("a connection edited to reach another host drops its objects from the render of the edit on (#3811)", async () => {
+    const { release, routes } = heldRereadRoutes();
+    mockGlobalFetch(routes);
+    const { result } = renderHook(() => useConnectionManager(true));
+    await act(async () => {
+      await openAndRead(result.current, makeConnection());
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["old_host_table"]);
+
+    // The edit alone, before the shell's effect has issued its read.
+    const edited = makeConnection({ host: "other-host" });
+    act(() => {
+      result.current.setActiveConnection(edited);
+    });
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schema).toEqual([]);
+
+    let reread: Promise<void> = Promise.resolve();
+    await act(async () => {
+      reread = result.current.fetchSchema(edited);
+      await Promise.resolve();
+    });
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.schemaContext).not.toContain("old_host_table");
+    expect(result.current.defaultContainer).toBeUndefined();
+
+    await act(async () => {
+      release();
+      await reread;
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["new_table"]);
+    expect(result.current.isLoadingSchema).toBe(false);
+  });
+
+  test("a renamed and recoloured connection keeps its objects while it is read again (#3811)", async () => {
+    const { release, routes } = heldRereadRoutes();
+    mockGlobalFetch(routes);
+    const { result } = renderHook(() => useConnectionManager(true));
+    await act(async () => {
+      await openAndRead(result.current, makeConnection());
+    });
+
+    let reread: Promise<void> = Promise.resolve();
+    await act(async () => {
+      reread = openAndRead(result.current, makeConnection({ name: "Renamed", color: "#ff0000" }));
+      await Promise.resolve();
+    });
+    expect(result.current.activeConnection?.name).toBe("Renamed");
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schema.map((object) => object.name)).toEqual(["old_host_table"]);
+
+    await act(async () => {
+      release();
+      await reread;
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["new_table"]);
+  });
+
   test("a switch back before the other connection's read lands keeps the first one's objects, and the late answer is dropped", async () => {
     // One entry per inventory read, in the order the reads were issued: A, B, then A again.
     const answers: ((names: string[]) => void)[] = [];
@@ -4049,6 +4133,68 @@ describe("useConnectionManager on a server-level connection (#1530)", () => {
     act(() => result.current.setActiveCatalog("shop"));
     await waitFor(() => expect(bodies.at(-1)?.containers).toEqual([["shop", "public"]]));
     expect(storage.getActiveCatalog(SERVER.id)).toBe("shop");
+  });
+
+  test("a new active database drops the previous one's objects while it is read, and a reload keeps them (#3811)", async () => {
+    let gate: Promise<void> = Promise.resolve();
+    const inventory = inventoryRoute(OBJECTS);
+    mockGlobalFetch({
+      ...routes(databases("analytics", "shop")),
+      "/api/db/objects/inventory": async (req: Request) => {
+        await gate;
+        return inventory(req);
+      },
+    });
+    const { result } = renderHook(() => useConnectionManager(true));
+    await readSchema(result);
+    expect(result.current.activeCatalog).toBe("analytics");
+    expect(result.current.schema).toHaveLength(2);
+
+    let release: () => void = () => {};
+    const hold = () => {
+      gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+
+    hold();
+    let reload: Promise<void> = Promise.resolve();
+    await act(async () => {
+      reload = result.current.fetchSchema(result.current.activeConnection!);
+      await Promise.resolve();
+    });
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schema).toHaveLength(2);
+    await act(async () => {
+      release();
+      await reload;
+    });
+
+    hold();
+    act(() => result.current.setActiveCatalog("shop"));
+    await waitFor(() => expect(result.current.activeCatalog).toBe("shop"));
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.defaultContainer).toBeUndefined();
+
+    act(() => release());
+    await waitFor(() => expect(result.current.isLoadingSchema).toBe(false));
+    expect(result.current.schema).toHaveLength(2);
+    expect(result.current.defaultContainer).toEqual(["shop", "public"]);
+  });
+
+  test("a reload that fails before it reaches a database states its error while one is active (#3811)", async () => {
+    mockGlobalFetch(routes(databases("analytics")));
+    const { result } = renderHook(() => useConnectionManager(true));
+    await readSchema(result);
+    expect(result.current.activeCatalog).toBe("analytics");
+
+    mockGlobalFetch(routes({ ok: false, status: 503, json: { error: "the server is unreachable" } }));
+    await readSchema(result);
+    expect(result.current.activeCatalog).toBe("analytics");
+    expect(result.current.schemaError).toBe("the server is unreachable");
+    expect(result.current.isLoadingSchema).toBe(false);
+    expect(result.current.schema).toEqual([]);
   });
 
   test("no database to open holds no objects, and a refused list is the schema error", async () => {
