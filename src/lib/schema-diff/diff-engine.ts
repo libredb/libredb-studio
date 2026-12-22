@@ -371,7 +371,8 @@ function keyedReadings(
   const targetDepth = readingDepth(target);
   const needed = (depth?: ReadingDepth) => (depth === undefined ? 0 : depth.path - depth.shared);
   const kept = Math.max(needed(sourceDepth), needed(targetDepth));
-  const dropOf = (depth?: ReadingDepth) => (depth === undefined ? 0 : depth.path - kept);
+  // A side whose paths are shorter than what the other needs is of another engine, and keeps its paths whole.
+  const dropOf = (depth?: ReadingDepth) => (depth === undefined ? 0 : Math.max(0, depth.path - kept));
   const byPath =
     (drop: number) =>
     (object: StoredObject): Keyed => {
@@ -446,14 +447,23 @@ export function diffSchemas(
 
   const segments = (entry: Keyed) => entry.object.path as readonly string[];
 
+  // The path the package gave for the table a foreign key of `from` references, at the depth of `from`'s own path. The
+  // package names it within its session, and where a connection reads one database of a server after another, that
+  // database is put in front of the objects' own paths alone (`inCatalog`, src/lib/api/object-tree.ts).
+  const referencedPathOf = (from: Keyed, fk: ForeignKeySchema): readonly string[] | undefined => {
+    const path = fk.referencedPath;
+    return path && [...segments(from).slice(0, Math.max(0, segments(from).length - path.length)), ...path];
+  };
+
   // The object of `reading` a foreign key of `from`, an object of that reading, references: the one at the key's
   // `referencedPath` where the package gave one, else the one its spelling names, a bare spelling resolved in `from`'s
   // own container first (Studio's rule, `resolveObjectAddress`; an engine may resolve it through a search path). A
   // reading without paths, or a reference that names no single object there, finds nothing.
   const referenced = (reading: readonly Keyed[], from: Keyed, fk: ForeignKeySchema): Keyed | undefined => {
     if (from.relative === undefined) return undefined;
-    if (fk.referencedPath !== undefined) {
-      const key = pathKey(fk.referencedPath);
+    const path = referencedPathOf(from, fk);
+    if (path !== undefined) {
+      const key = pathKey(path);
       return reading.find((entry) => pathKey(segments(entry)) === key);
     }
     const resolution = resolveObjectAddress(reading, segments, fk.referencedTable, segments(from).slice(0, -1));
@@ -476,7 +486,8 @@ export function diffSchemas(
     (fk) => {
       const entry = referenced(readings.target, from, fk);
       if (entry !== undefined) return addedPath(entry);
-      return from.relative !== undefined && fk.referencedPath !== undefined ? absentPath(fk.referencedPath) : undefined;
+      const path = from.relative === undefined ? undefined : referencedPathOf(from, fk);
+      return path && absentPath(path);
     };
 
   // A foreign key's referenced table as the comparison identifies it: the object of `from`'s reading it references,
@@ -488,12 +499,10 @@ export function diffSchemas(
       if (from.relative === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: false };
       const entry = referenced(reading, from, fk);
       if (entry !== undefined) return { id: `object:${entry.key}`, unheld: false };
-      if (fk.referencedPath === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: true };
-      const relative = belowRoot(fk.referencedPath, root);
-      return {
-        id: relative === undefined ? `path:${pathKey(fk.referencedPath)}` : `object:${pathKey(relative)}`,
-        unheld: true,
-      };
+      const path = referencedPathOf(from, fk);
+      if (path === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: true };
+      const relative = belowRoot(path, root);
+      return { id: relative === undefined ? `path:${pathKey(path)}` : `object:${pathKey(relative)}`, unheld: true };
     };
 
   const tables: TableDiff[] = [];
