@@ -237,6 +237,27 @@ describe("AdminDashboard", () => {
       expect(localStorage.getItem("libredb_workspace_owner")).toBeNull();
     });
 
+    test("server mode: a sign-out that keeps local-mode data in this browser says so", async () => {
+      mockToastSuccess.mockClear();
+      mockGlobalFetch({
+        "/api/auth/logout": { json: { success: true } },
+        "/api/storage/config": { json: { provider: "postgres", serverMode: true } },
+      });
+
+      await clickLogout();
+
+      expect(localStorage.getItem("libredb_connections")).toBe(JSON.stringify([{ id: "c1" }]));
+      expect(mockToastSuccess.mock.calls as unknown[][]).toEqual([
+        [
+          "Logged out successfully",
+          {
+            description:
+              "Some changes could not be saved to server storage. This browser keeps them for the next sign-in of this account here; a different account signing in here first discards them.",
+          },
+        ],
+      ]);
+    });
+
     test("a sign-out that cannot complete says so and keeps the copy", async () => {
       mockToastError.mockClear();
       mockGlobalFetch({

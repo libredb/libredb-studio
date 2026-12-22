@@ -1,7 +1,7 @@
 "use client";
 
 import { appFetch } from "@/lib/config/base-path";
-import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
+import { CHANGES_KEPT, releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -48,20 +48,22 @@ export default function AdminDashboard({ children }: AdminDashboardProps) {
   const sections = ADMIN_SECTIONS.filter((section) => section !== "storage-owners" || ownersKept);
 
   const handleLogout = async () => {
-    // In server storage mode the browser copy belongs to the signed-in account and is cleared once
-    // the session ended.
+    // In server storage mode the browser copy belongs to the signed-in account: once the session ended it is
+    // cleared, or kept when it holds changes the server has not taken, which the message says.
     let data: { redirectUrl?: string };
+    let kept: boolean;
     try {
-      const { signedOut, response } = await releaseAccountWorkspace(() =>
+      const { signedOut, response, changesKept } = await releaseAccountWorkspace(() =>
         appFetch("/api/auth/logout", { method: "POST" }),
       );
       if (!signedOut) throw new Error("Sign-out did not complete");
       data = response ? await response.json() : {};
+      kept = changesKept;
     } catch {
       toast.error("Failed to logout");
       return;
     }
-    toast.success("Logged out successfully");
+    toast.success("Logged out successfully", kept ? { description: CHANGES_KEPT } : undefined);
 
     // In OIDC mode the route answers with the provider's end_session URL. The local cookie is gone
     // either way, but the provider session only ends if the browser visits that URL, so dropping it

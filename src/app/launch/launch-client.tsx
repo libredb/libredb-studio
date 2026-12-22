@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { appFetch, withBasePath } from "@/lib/config/base-path";
-import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
+import { CHANGES_KEPT, releaseAccountWorkspace } from "@/lib/storage/sign-out";
 
 const NO_TOKEN =
   "This address carries no launch token. Open Studio again from the platform that sent you, or sign in with your password.";
@@ -110,13 +110,15 @@ async function finish(
  */
 function SessionConflict({ signedInAs, launchFor }: Conflict) {
   const [state, setState] = useState<"asking" | "signed-out" | "failed">("asking");
+  const [changesKept, setChangesKept] = useState(false);
 
   async function signOut() {
-    // In server storage mode the browser copy belongs to the signed-in account and is cleared once
-    // the session ended.
+    // In server storage mode the browser copy belongs to the signed-in account: once the session ended it is
+    // cleared, or kept when it holds changes the server has not taken, which the page says.
     const result = await releaseAccountWorkspace(() => appFetch("/api/auth/logout", { method: "POST" })).catch(
       () => null,
     );
+    setChangesKept(result?.changesKept ?? false);
     setState(result?.signedOut ? "signed-out" : "failed");
   }
 
@@ -127,9 +129,12 @@ function SessionConflict({ signedInAs, launchFor }: Conflict) {
         {`This browser is signed in as ${signedInAs}, and the launch link was for ${launchFor}. A launch link works once, so this one is used up.`}
       </p>
       {state === "signed-out" ? (
-        <p className="text-sm text-fg-tertiary">
-          {`You are signed out. Open Studio again from the platform to continue as ${launchFor}.`}
-        </p>
+        <>
+          {changesKept && <p className="mb-2 text-sm text-fg-tertiary">{CHANGES_KEPT}</p>}
+          <p className="text-sm text-fg-tertiary">
+            {`You are signed out. Open Studio again from the platform to continue as ${launchFor}.`}
+          </p>
+        </>
       ) : (
         <>
           <p className="mb-6 text-sm text-fg-tertiary">

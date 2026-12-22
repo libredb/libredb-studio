@@ -2085,7 +2085,7 @@ describe("useStorageSync", () => {
       expect(localStorage.getItem("libredb_unsaved_collections")).toBeNull();
     });
 
-    test("a pending push refused because the session had ended clears the copy", async () => {
+    test("a pending push refused because the session had ended keeps the copy for this account", async () => {
       localStorage.setItem("libredb_workspace_owner", USERNAME);
       localStorage.setItem("libredb_server_migrated", "2026-10-01");
       localStorage.setItem("libredb_connections", JSON.stringify([{ id: "c1", password: "pw" }]));
@@ -2114,10 +2114,11 @@ describe("useStorageSync", () => {
         outcome = await releaseAccountWorkspace(signOutAnswering(200, () => (signedOut = true)));
       });
 
-      expect(outcome).toMatchObject({ signedOut: true, changesKept: false });
+      expect(outcome).toMatchObject({ signedOut: true, changesKept: true });
       expect(signedOut).toBe(false);
-      expect(localStorage.getItem("libredb_connections")).toBeNull();
-      expect(localStorage.getItem("libredb_workspace_owner")).toBeNull();
+      expect(localStorage.getItem("libredb_connections")).not.toBeNull();
+      expect(localStorage.getItem("libredb_workspace_owner")).toBe(USERNAME);
+      expect(localStorage.getItem("libredb_unsaved_collections")).toBe(JSON.stringify(["history"]));
     });
 
     test("a retry armed while the sign-out waited for a failing push sends nothing afterwards", async () => {

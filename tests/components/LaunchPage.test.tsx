@@ -365,9 +365,25 @@ describe("the /launch page in a browser signed in as someone else", () => {
           "You are signed out. Open Studio again from the platform to continue as bob@example.com.",
         ),
       ).not.toBeNull();
+      expect(view.queryByText(/This browser keeps them/)).toBeNull();
       expect(atLogout).toBe(JSON.stringify([{ id: "c1" }]));
       expect(localStorage.getItem("libredb_connections")).toBeNull();
       expect(localStorage.getItem("libredb_workspace_owner")).toBeNull();
+    });
+
+    test("server mode: a sign-out that keeps changes in this browser says so", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
+      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections"]));
+      serveConflict(async () => answer(200, { success: true }), true);
+      const view = render(<LaunchPage />);
+      fireEvent.click(await view.findByRole("button", { name: "Sign out" }));
+      expect(
+        await view.findByText(
+          "Some changes could not be saved to server storage. This browser keeps them for the next sign-in of this account here; a different account signing in here first discards them.",
+        ),
+      ).not.toBeNull();
+      expect(view.queryByText(/^You are signed out/)).not.toBeNull();
+      expect(localStorage.getItem("libredb_connections")).toBe(JSON.stringify([{ id: "c1" }]));
     });
 
     test("server mode: a sign-out the server refused says so and keeps the copy", async () => {

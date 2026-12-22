@@ -177,7 +177,7 @@ describe("releaseAccountWorkspace", () => {
     expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
   });
 
-  test("server mode: a push that did not land because the session had ended clears the copy", async () => {
+  test("server mode: a push that did not land because the session had ended keeps the copy for this account", async () => {
     serverMode(true, "ended");
     const seen: (string | null)[] = [];
     const { calls, unregister } = failingSync();
@@ -185,11 +185,11 @@ describe("releaseAccountWorkspace", () => {
     const result = await releaseAccountWorkspace(signOutAnswering(200, seen));
     unregister();
 
-    expect(result).toEqual({ signedOut: true, response: null, changesKept: false });
+    expect(result).toEqual({ signedOut: true, response: null, changesKept: true });
     expect(seen).toEqual([]);
     expect(calls.resumed).toBe(0);
-    expect(localStorage.getItem("libredb_connections")).toBeNull();
-    expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBeNull();
+    expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
+    expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("admin@libredb.org");
   });
 
   test("server mode: a push that did not land otherwise still ends the session and keeps the copy for this account", async () => {
