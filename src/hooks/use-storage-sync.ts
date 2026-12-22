@@ -36,13 +36,6 @@ const MAX_MESSAGE_LENGTH = 300;
 const STORE_FAILURE_MESSAGE = "The storage server could not save the change. It is retried.";
 /** Shown for a push that got no answer. */
 const UNREACHABLE_MESSAGE = "The storage server could not be reached. The change is retried.";
-/**
- * What a flush answers while the storage mode was never read: the server may store connections, and none of this page's
- * changes were sent to it.
- */
-const MODE_UNREAD_MESSAGE =
-  "This browser's changes were not sent: the server's storage was not read when the page loaded. Reload the page to read it again.";
-
 /** What a storage route answers instead of a write while it keeps nothing for the caller (src/lib/storage/owner-refusal.ts). */
 const OWNER_REFUSALS: Readonly<Record<string, OwnerRefusalReason>> = {
   STORAGE_OWNER_PENDING: "pending",
@@ -380,9 +373,7 @@ export function useStorageSync(): StorageSyncState {
 
   // ── Flush now: a start on a user's own connection waits for the server to take the copy ──
   const flush = useCallback(async (): Promise<StorageFlushResult> => {
-    // An unread mode is not the local one: the server may store connections that this page never pushed to.
-    if (claim.mode === "unread") return { ok: false, error: MODE_UNREAD_MESSAGE };
-    if (claim.mode === "local") return { ok: true };
+    if (!isServerMode) return { ok: true };
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     await inFlightRef.current;
     // Read after the push in flight, which can be refused into a hold.
@@ -390,7 +381,7 @@ export function useStorageSync(): StorageSyncState {
     // Refused collections included: a start may not run on a copy the server refused.
     const failure = await pushPending(true);
     return failure === null ? { ok: true } : { ok: false, error: failure };
-  }, [claim, pushPending]);
+  }, [isServerMode, pushPending]);
 
   // ── First pull: the copy takes the server's rows, and what it holds unsent is added to them ──
   /**

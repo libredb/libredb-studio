@@ -218,17 +218,12 @@ function unsavedNames(raw: string | null): string[] {
   return parsed.filter((name): name is string => typeof name === "string" && known.includes(name));
 }
 
-/** Whether the copy holds changes an earlier sign-out could not push. */
-export function hasUnsavedCollections(): boolean {
-  return isClient() && localStorage.getItem(UNSAVED_COLLECTIONS_KEY) !== null;
-}
-
 /**
  * The collections of the copy the server has not taken: every one present while the copy is local-mode data
  * (`SERVER_MIGRATED_KEY`), and the recorded ones of any other copy.
  */
 export function unsentCollections(): string[] {
-  if (!isClient() || !holdsAccountWorkspace()) return [];
+  if (!isClient()) return [];
   if (localStorage.getItem(SERVER_MIGRATED_KEY) === null) {
     return STORAGE_COLLECTIONS.filter((collection) => localStorage.getItem(getKey(collection)) !== null);
   }

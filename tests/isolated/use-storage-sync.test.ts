@@ -68,10 +68,6 @@ const USERNAME = "user@libredb.org";
 /** What the hook shows for a store failure (5xx) and for a push that got no answer. */
 const STORE_FAILURE_MESSAGE = "The storage server could not save the change. It is retried.";
 const UNREACHABLE_MESSAGE = "The storage server could not be reached. The change is retried.";
-/** What a flush answers while the storage mode was never read. */
-const MODE_UNREAD_MESSAGE =
-  "This browser's changes were not sent: the server's storage was not read when the page loaded. Reload the page to read it again.";
-
 /** Makes the browser copy one that has already pulled the account's server rows, as an earlier load left it. */
 function heldCopy() {
   localStorage.setItem("libredb_workspace_owner", USERNAME);
@@ -157,41 +153,6 @@ describe("useStorageSync", () => {
       await waitFor(() => {
         expect(result.current.isServerMode).toBe(true);
       });
-    });
-
-    test("stays in local mode when config fetch fails", async () => {
-      const fetchMock = mockGlobalFetch({
-        "/api/storage/config": { ok: false, status: 500, json: { error: "Server error" } },
-      });
-
-      const { result } = renderSync();
-
-      // Give it time to settle
-      await waitFor(() => {
-        expect(result.current.isSyncing).toBe(false);
-      });
-
-      expect(result.current.isServerMode).toBe(false);
-      expect(result.current.hold).toBeNull();
-      expect(calledPaths(fetchMock).filter((p) => p === "/api/storage/config")).toHaveLength(1);
-    });
-
-    test("stays in local mode when config fetch throws network error", async () => {
-      const fetchMock = mock(async () => {
-        throw new Error("Network error");
-      });
-      globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-      const { result } = renderSync();
-
-      await waitFor(() => {
-        expect(result.current.isSyncing).toBe(false);
-      });
-
-      expect(result.current.isServerMode).toBe(false);
-      expect(result.current.syncError).toBeNull();
-      expect(result.current.hold).toBeNull();
-      expect(calledPaths(fetchMock as unknown as FetchMock).filter((p) => p === "/api/storage/config")).toHaveLength(1);
     });
   });
 
@@ -1624,34 +1585,6 @@ describe("useStorageSync", () => {
       expect(puts(fetchMock)).toEqual([]);
       answerOwner();
       await waitFor(() => expect(result.current.isReady).toBe(true));
-    });
-
-    /*
-      A storage mode that was never read is not the local mode: the server may store connections and the rail may hold
-      an own: id for one, while this hook pushed none of the edits of this page. So the flush answers that nothing was
-      sent rather than ok.
-    */
-    test("flush after the storage config answered an error answers that the mode was not read and sends nothing", async () => {
-      const fetchMock = mockGlobalFetch({
-        "/api/storage/config": { ok: false, status: 500, json: { error: "Server error" } },
-      });
-      const { result } = renderSync();
-      await waitFor(() => expect(result.current.isReady).toBe(true));
-
-      change("connections");
-      expect(await flushOf(result)).toEqual({ ok: false, error: MODE_UNREAD_MESSAGE });
-      expect(calledPaths(fetchMock)).toEqual(["/api/storage/config"]);
-    });
-
-    test("flush after the storage config could not be fetched answers that the mode was not read", async () => {
-      globalThis.fetch = mock(async () => {
-        throw new Error("Network error");
-      }) as unknown as typeof fetch;
-      const { result } = renderSync();
-      await waitFor(() => expect(result.current.isReady).toBe(true));
-
-      change("connections");
-      expect(await flushOf(result)).toEqual({ ok: false, error: MODE_UNREAD_MESSAGE });
     });
 
     test("flush outside server mode answers ok and sends nothing", async () => {

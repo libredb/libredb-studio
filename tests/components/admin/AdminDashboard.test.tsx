@@ -220,6 +220,7 @@ describe("AdminDashboard", () => {
     }
 
     test("server mode: the session ends, then the copy is cleared", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       let atLogout: string | null = "not called";
       mockGlobalFetch({
         "/api/auth/logout": () => {
@@ -282,6 +283,7 @@ describe("AdminDashboard", () => {
     });
 
     test("server mode: a refused sign-out after which no session is left clears the copy and goes to sign in", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       mockGlobalFetch({
         "/api/auth/logout": { ok: false, status: 500, json: { error: "Server error" } },
         "/api/auth/me": { ok: false, status: 401, json: { authenticated: false } },

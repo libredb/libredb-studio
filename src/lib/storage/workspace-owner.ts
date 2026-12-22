@@ -56,36 +56,26 @@ export const ASK_AGAIN_FIRST_MS = 1000;
 /** The longest wait between two asks, so a long outage settles into a slow poll. */
 export const ASK_AGAIN_MAX_MS = 30_000;
 
-/**
- * The page's storage mode: `server` and `local` as GET /api/storage/config answered, and `unread` for a mode that
- * could not be read on a copy never bound to a server account, which the page handles as local mode.
- */
-export type StorageMode = "server" | "local" | "unread";
+/** The storage mode, as GET /api/storage/config answers it. */
+export type StorageMode = "server" | "local";
 
 /** What a page is rendered for: in server mode, the account the browser copy now belongs to. */
-export type WorkspaceClaim =
-  { readonly mode: "server"; readonly owner: string } | { readonly mode: "local" | "unread" };
+export type WorkspaceClaim = { readonly mode: "server"; readonly owner: string } | { readonly mode: "local" };
 
 /**
- * The storage mode, from GET /api/storage/config, the one read of it a page makes when it opens. A storage mode that
- * cannot be read throws when the copy carries an owner or the migration flag, which only server mode writes, so such
- * a copy is never handled unchecked; a copy with neither is `unread`.
+ * The storage mode, from GET /api/storage/config, the one read of it a page makes when it opens. Throws when it cannot be
+ * read: the caller must not guess, since the server may hold rows of the account that this browser never read.
  */
 export async function readStorageMode(): Promise<StorageMode> {
-  try {
-    const res = await appFetch("/api/storage/config");
-    if (!res.ok) throw new Error(`Storage mode unavailable: HTTP ${res.status}`);
-    return ((await res.json()) as StorageConfigResponse).serverMode ? "server" : "local";
-  } catch (err) {
-    if (isServerBoundCopy()) throw err;
-    return "unread";
-  }
+  const res = await appFetch("/api/storage/config");
+  if (!res.ok) throw new Error(`Storage mode unavailable: HTTP ${res.status}`);
+  return ((await res.json()) as StorageConfigResponse).serverMode ? "server" : "local";
 }
 
 /**
  * Server mode: make the browser copy the signed-in account's before a page reads it, and answer that account. Local
- * mode, and a storage mode `readStorageMode` names unread: nothing changes. Throws in server mode when the signed-in
- * account cannot be read, and when `readStorageMode` throws: the copy must not be used.
+ * mode: nothing changes. Throws when the storage mode, or in server mode the signed-in account, cannot be read: the copy
+ * must not be used.
  */
 export async function claimWorkspaceForSignedInAccount(): Promise<WorkspaceClaim> {
   const mode = await readStorageMode();
@@ -95,6 +85,7 @@ export async function claimWorkspaceForSignedInAccount(): Promise<WorkspaceClaim
   return { mode, owner };
 }
 
-function isServerBoundCopy(): boolean {
+/** Whether the copy carries an owner or the mark that it is no local-mode data any more, which only server mode writes. */
+export function isServerBoundCopy(): boolean {
   return localStorage.getItem(WORKSPACE_OWNER_KEY) !== null || localStorage.getItem(SERVER_MIGRATED_KEY) !== null;
 }

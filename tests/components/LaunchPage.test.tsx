@@ -352,6 +352,7 @@ describe("the /launch page in a browser signed in as someone else", () => {
     });
 
     test("server mode: the session ends, then the copy is cleared", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       let atLogout: string | null = "not called";
       serveConflict(async () => {
         atLogout = localStorage.getItem("libredb_connections");

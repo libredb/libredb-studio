@@ -318,13 +318,6 @@ describe("local-storage: unsentCollections", () => {
     expect(unsentCollections()).toEqual(["connections"]);
   });
 
-  test("a copy another account took since has nothing of this tab's to send", () => {
-    localStorage.setItem(getKey("connections"), "[]");
-    claimAccountWorkspace("ada@example.com");
-    localStorage.setItem(WORKSPACE_OWNER_KEY, "grace@example.com");
-    expect(unsentCollections()).toEqual([]);
-  });
-
   test("keeping no collection removes the record", () => {
     keepUnsavedCollections(["connections"]);
     keepUnsavedCollections([]);

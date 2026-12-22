@@ -124,7 +124,7 @@ describe("WorkspaceOwnerGate", () => {
     expect(seen).toEqual([]);
   });
 
-  test("a storage mode that cannot be read renders the page for a copy never bound to a server account", async () => {
+  test("a storage mode that cannot be read shows no page for a copy never bound to a server account, and is asked again", async () => {
     localStorage.removeItem("libredb_workspace_owner");
     localStorage.removeItem("libredb_server_migrated");
     mockGlobalFetch({ "/api/storage/config": { ok: false, status: 502, json: { error: "down" } } });
@@ -136,7 +136,12 @@ describe("WorkspaceOwnerGate", () => {
       </WorkspaceOwnerGate>,
     );
 
-    expect(await view.findByText("workspace page")).not.toBeNull();
+    expect((await view.findByRole("alert")).textContent).toBe(ALERT_TEXT);
+    expect(seen).toEqual([]);
+    expect(localStorage.getItem("libredb_workspace_owner")).toBeNull();
+
+    mockGlobalFetch({ "/api/storage/config": { json: { provider: "local", serverMode: false } } });
+    expect(await view.findByText("workspace page", {}, { timeout: 4000 })).not.toBeNull();
     expect(seen.at(-2)).toBe(JSON.stringify([{ id: "c1", name: "Warehouse" }]));
   });
 
@@ -176,31 +181,15 @@ describe("WorkspaceOwnerGate", () => {
   });
 
   describe("the claim the page is rendered for", () => {
-    for (const [what, prepare, routes, claim] of [
+    for (const [what, routes, claim] of [
       [
         "server mode",
-        () => {},
         { ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } },
         { mode: "server", owner: "admin@libredb.org" },
       ],
-      [
-        "local mode",
-        () => {},
-        { "/api/storage/config": { json: { provider: "local", serverMode: false } } },
-        { mode: "local" },
-      ],
-      [
-        "a storage mode that cannot be read, for a copy never bound to a server account",
-        () => {
-          localStorage.removeItem("libredb_workspace_owner");
-          localStorage.removeItem("libredb_server_migrated");
-        },
-        { "/api/storage/config": { status: 502, json: { error: "down" } } },
-        { mode: "unread" },
-      ],
+      ["local mode", { "/api/storage/config": { json: { provider: "local", serverMode: false } } }, { mode: "local" }],
     ] as const) {
       test(`hands the page the claim it rendered for: ${what}`, async () => {
-        prepare();
         mockGlobalFetch(routes);
         const seen: WorkspaceClaim[] = [];
 

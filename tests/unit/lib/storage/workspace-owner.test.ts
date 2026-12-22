@@ -99,18 +99,18 @@ describe("claimWorkspaceForSignedInAccount", () => {
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
   });
 
-  test("a storage mode that cannot be read is handled as local mode and named unread for a copy never bound to a server account", async () => {
+  test("a storage mode that cannot be read throws for a copy never bound to a server account as well", async () => {
     localStorage.removeItem(WORKSPACE_OWNER_KEY);
     localStorage.removeItem(SERVER_MIGRATED_KEY);
 
     mockGlobalFetch({ "/api/storage/config": { ok: false, status: 500, json: { error: "down" } } });
-    expect(await claimWorkspaceForSignedInAccount()).toEqual({ mode: "unread" });
+    await expect(claimWorkspaceForSignedInAccount()).rejects.toThrow("HTTP 500");
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
 
     globalThis.fetch = (async () => {
       throw new Error("offline");
     }) as unknown as typeof fetch;
-    expect(await claimWorkspaceForSignedInAccount()).toEqual({ mode: "unread" });
+    await expect(claimWorkspaceForSignedInAccount()).rejects.toThrow("offline");
     expect(localStorage.getItem("libredb_connections")).not.toBeNull();
   });
 });

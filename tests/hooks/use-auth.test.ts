@@ -504,6 +504,7 @@ describe("useAuth", () => {
     });
 
     test("server mode: a sign-out refused after which no session is left clears the copy and goes to sign in", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       let signedIn = true;
       mockGlobalFetch({
         "/api/auth/me": () =>
