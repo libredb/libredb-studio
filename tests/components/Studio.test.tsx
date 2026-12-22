@@ -585,6 +585,8 @@ const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } =
 const { SQL_EXPORT_REFUSED_SENTENCE } = await import("@/lib/export/result-export");
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
+import type { MigrationControl } from "@/hooks/use-studio-migration";
+import { migrationPlan, migrationResult } from "../fixtures/migrations";
 import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { CreateTableNames } from "@/components/CreateTableModal";
 
@@ -2985,425 +2987,54 @@ describe("Studio", () => {
     expect(mockUpdateCurrentTab).toHaveBeenCalledWith({ query: "SELECT * FROM products" });
   });
 
-  test("BottomPanel wires onApplyMigration and onSchemaChanged when activeConnection exists (#3595)", async () => {
-    render(<Studio />);
-    expect(capturedBottomPanelProps.onApplyMigration).toBeUndefined();
-
+  describe("Schema Diff's Apply Migration (#3595)", () => {
+    const connection = {
+      id: "pg-studio",
+      name: "Studio PG",
+      type: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "appdb",
+      createdAt: new Date(0),
+    };
+    const markTransactionOpened = mock(() => {});
     const origFetch = globalThis.fetch;
-    let migrationCall = 0;
-    const seenUrls: string[] = [];
-    globalThis.fetch = mock(async (url: RequestInfo | URL) => {
-      const targetUrl = String(url);
-      if (!targetUrl.endsWith("/api/db/schema-migration")) {
-        return new Response(JSON.stringify({ enabled: false }), { status: 200 });
-      }
-      seenUrls.push(targetUrl);
-      migrationCall += 1;
-      if (migrationCall === 1) {
-        return new Response(
-          JSON.stringify({ outcome: "confirmation-required", confirmation: { token: "studio-tok" } }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          status: "applied",
-          strategy: "transactional",
-          statementCount: 1,
-          appliedStatements: [0],
-          rolledBackStatements: [],
-          unconfirmedStatements: [],
-          unansweredStatements: [],
-          notExecutedStatements: [],
-          rollback: { attempted: false, outcome: "not-needed" },
-          schemaRefreshRecommended: true,
-          correlationId: "corr-studio",
-          durationMs: 3,
-          message: "Migration applied successfully.",
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      );
-    }) as unknown as typeof fetch;
+    let answer = migrationResult();
 
-    try {
-      connMgrOverride = {
-        activeConnection: {
-          id: "pg-studio",
-          name: "Studio PG",
-          type: "postgres",
-          host: "localhost",
-          port: 5432,
-          database: "appdb",
-          createdAt: new Date(0),
-        },
-        activeCatalog: "analytics",
-      };
+    beforeEach(() => {
+      connMgrOverride = { activeConnection: connection };
+      txnOverride = { markTransactionOpened };
+      markTransactionOpened.mockClear();
+      globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/schema-migration")) return Response.json({ enabled: false });
+        const asks = String(init?.body).includes("ask-as-result");
+        return Response.json(asks ? { outcome: "confirmation-required", confirmation: { token: "t" } } : answer);
+      }) as unknown as typeof fetch;
+    });
+    afterEach(() => {
+      globalThis.fetch = origFetch;
+    });
+
+    const control = () => capturedBottomPanelProps.migration as MigrationControl;
+
+    test("a migration that ended reads the explorer's schema and its open branches again", async () => {
+      answer = migrationResult();
       render(<Studio />);
-      expect(capturedBottomPanelProps.activeCatalog).toBe("analytics");
-      const applyFn = capturedBottomPanelProps.onApplyMigration as (req: {
-        sql: string;
-        typedConfirmation?: string;
-        catalog?: string;
-      }) => Promise<{ status: string }>;
-      expect(applyFn).toBeFunction();
-
-      const res = await applyFn({ sql: "CREATE TABLE t (id INT);" });
-      expect(res.status).toBe("applied");
-      expect(seenUrls.every((u) => u.endsWith("/api/db/schema-migration"))).toBe(true);
-
-      const onSchemaChanged = capturedBottomPanelProps.onSchemaChanged as () => Promise<void>;
+      const before = capturedSidebarProps.objectRefreshToken as number;
       mockFetchSchema.mockClear();
-      await act(async () => {
-        await onSchemaChanged();
-      });
-      expect(mockFetchSchema).toHaveBeenCalledTimes(1);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
-  });
+      await act(async () => control().apply(migrationPlan()));
+      expect(control().run?.outcome).toEqual({ kind: "result", result: answer });
+      expect(mockFetchSchema.mock.calls as unknown[][]).toEqual([[connection]]);
+      expect(capturedSidebarProps.objectRefreshToken).toBe(before + 1);
+      expect(markTransactionOpened).not.toHaveBeenCalled();
+    });
 
-  test("Phase 3 (C3): Studio lifts unresolvedMigration lock across BottomPanel re-renders and isolates locks per connection/session", async () => {
-    const origFetch = globalThis.fetch;
-    let callIdx = 0;
-    globalThis.fetch = mock(async (url: RequestInfo | URL) => {
-      const targetUrl = String(url);
-      if (!targetUrl.endsWith("/api/db/schema-migration")) {
-        return new Response(JSON.stringify({ enabled: false }), { status: 200 });
-      }
-      callIdx += 1;
-      if (callIdx % 2 === 1) {
-        return new Response(
-          JSON.stringify({ outcome: "confirmation-required", confirmation: { token: `tok-${callIdx}` } }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          status: "rollback_failed",
-          strategy: "transactional",
-          statementCount: 2,
-          appliedStatements: [],
-          rolledBackStatements: [],
-          unconfirmedStatements: [0],
-          failedStatement: { index: 1, sql: "DROP TABLE t", error: "fail" },
-          unansweredStatements: [],
-          notExecutedStatements: [],
-          rollback: { attempted: true, outcome: "failed", error: "rollback failed" },
-          schemaRefreshRecommended: true,
-          correlationId: "corr-studio-lock",
-          durationMs: 7,
-          message: "Migration failed and rollback failed.",
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      );
-    }) as unknown as typeof fetch;
-
-    try {
-      const connA = {
-        id: "pg-a",
-        name: "Conn A",
-        type: "postgres",
-        host: "host-a",
-        port: 5432,
-        database: "appdb",
-        createdAt: new Date(0),
-      };
-      const connB = {
-        id: "pg-b",
-        name: "Conn B",
-        type: "postgres",
-        host: "host-b",
-        port: 5432,
-        database: "otherdb",
-        createdAt: new Date(0),
-      };
-      connMgrOverride = { activeConnection: connA };
-      const view = render(<Studio />);
-
-      const applyFn = capturedBottomPanelProps.onApplyMigration as (req: {
-        sql: string;
-        typedConfirmation?: string;
-        catalog?: string;
-      }) => Promise<{ status: string }>;
-
-      await act(async () => {
-        await applyFn({ sql: "DROP TABLE t;" });
-      });
-
-      expect(capturedBottomPanelProps.unresolvedMigration).toMatchObject({
-        inFlight: false,
-        status: "rollback_failed",
-        transactionState: "in-transaction",
-      });
-
-      // Cosmetic rename or BottomPanel mode switch keeps the lock for connA
-      connMgrOverride = { activeConnection: { ...connA, name: "Renamed A" } };
-      queryExecOverride = { bottomPanelMode: "results" };
-      view.rerender(<Studio />);
-      expect(capturedBottomPanelProps.unresolvedMigration).toMatchObject({ status: "rollback_failed" });
-
-      // Different underlying connection does not inherit connA's lock
-      connMgrOverride = { activeConnection: connB };
-      view.rerender(<Studio />);
-      expect(capturedBottomPanelProps.unresolvedMigration).toBeNull();
-
-      // Switching back to connA restores connA's unresolved lock
-      connMgrOverride = { activeConnection: connA };
-      view.rerender(<Studio />);
-      const restored = capturedBottomPanelProps.unresolvedMigration as { sessionKey: string; status: string } | null;
-      expect(restored?.status).toBe("rollback_failed");
-
-      // Only explicit recovery clearing removes it
-      const onChange = capturedBottomPanelProps.onUnresolvedMigrationChange as (k: string, lock: null) => void;
-      act(() => onChange(restored!.sessionKey, null));
-      expect(capturedBottomPanelProps.unresolvedMigration).toBeNull();
-    } finally {
-      globalThis.fetch = origFetch;
-    }
-  });
-
-  test("Phase 4 (C1): Studio applySchemaMigration omits conn.activeCatalog on db-scoped connection and forwards it on server-level connection", async () => {
-    const origFetch = globalThis.fetch;
-    const seenBodies: Record<string, unknown>[] = [];
-    let callNum = 0;
-    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-      const targetUrl = String(url);
-      if (!targetUrl.endsWith("/api/db/schema-migration")) {
-        return new Response(JSON.stringify({ enabled: false }), { status: 200 });
-      }
-      callNum += 1;
-      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
-      seenBodies.push(body);
-      if (callNum % 2 === 1) {
-        return new Response(
-          JSON.stringify({ outcome: "confirmation-required", confirmation: { token: `tok-c1-${callNum}` } }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      return new Response(
-        JSON.stringify({
-          status: "applied",
-          strategy: "transactional",
-          statementCount: 1,
-          appliedStatements: [0],
-          rolledBackStatements: [],
-          unconfirmedStatements: [],
-          unansweredStatements: [],
-          notExecutedStatements: [],
-          rollback: { attempted: false, outcome: "not-needed" },
-          schemaRefreshRecommended: false,
-          correlationId: `corr-c1-${callNum}`,
-          durationMs: 2,
-          message: "Applied.",
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      );
-    }) as unknown as typeof fetch;
-
-    try {
-      // 1. Db-scoped connection must NOT leak stale conn.activeCatalog into request body
-      connMgrOverride = {
-        activeConnection: {
-          id: "pg-scoped-c1",
-          name: "Scoped PG",
-          type: "postgres",
-          host: "localhost",
-          port: 5432,
-          database: "appdb",
-          createdAt: new Date(0),
-        },
-        activeCatalog: "analytics",
-      };
+    test("a transaction it could not roll back is offered to the person, above the editor", async () => {
+      answer = migrationResult({ status: "rollback_failed", appliedStatements: [] });
       render(<Studio />);
-      const applyScoped = capturedBottomPanelProps.onApplyMigration as (req: {
-        sql: string;
-        catalog?: string;
-      }) => Promise<unknown>;
-      await act(async () => {
-        await applyScoped({ sql: "CREATE TABLE c1_test (id INT);" });
-      });
-      expect("catalog" in seenBodies[0]!).toBe(false);
-      expect("catalog" in seenBodies[1]!).toBe(false);
-
-      cleanup();
-      seenBodies.length = 0;
-
-      // 2. Server-level connection (declaresCatalogSessions) sends activeCatalog
-      capabilitiesOverride = {
-        catalogSessions: true,
-        containerLevels: [
-          { id: "catalog", label: "Database", labelPlural: "Databases" },
-          { id: "schema", label: "Schema", labelPlural: "Schemas" },
-        ],
-      };
-      connMgrOverride = {
-        activeConnection: {
-          id: "pg-server-c1",
-          name: "Server PG",
-          type: "postgres",
-          host: "localhost",
-          port: 5432,
-          database: "",
-          createdAt: new Date(0),
-        },
-        activeCatalog: "analytics",
-      };
-      render(<Studio />);
-      const applyServer = capturedBottomPanelProps.onApplyMigration as (req: {
-        sql: string;
-        catalog?: string;
-      }) => Promise<unknown>;
-      await act(async () => {
-        await applyServer({ sql: "CREATE TABLE c1_srv (id INT);" });
-      });
-      expect(seenBodies[0]?.catalog).toBe("analytics");
-      expect(seenBodies[1]?.catalog).toBe("analytics");
-
-      cleanup();
-      seenBodies.length = 0;
-
-      // 3. When metadata is null: omits request.catalog on db-scoped connections, forwards on server-level
-      metadataOverride = { metadata: null };
-      connMgrOverride = {
-        activeConnection: {
-          id: "pg-null-meta-scoped",
-          name: "NullMeta Scoped",
-          type: "postgres",
-          host: "localhost",
-          port: 5432,
-          database: "appdb",
-          createdAt: new Date(0),
-        },
-        activeCatalog: "analytics",
-      };
-      render(<Studio />);
-      const applyNullMetaScoped = capturedBottomPanelProps.onApplyMigration as (req: {
-        sql: string;
-        catalog?: string;
-      }) => Promise<unknown>;
-      await act(async () => {
-        await applyNullMetaScoped({ sql: "CREATE TABLE t_nm (id INT);", catalog: "ignored" });
-      });
-      expect("catalog" in seenBodies[0]!).toBe(false);
-
-      cleanup();
-      seenBodies.length = 0;
-
-      connMgrOverride = {
-        activeConnection: {
-          id: "pg-null-meta-server",
-          name: "NullMeta Server",
-          type: "postgres",
-          host: "localhost",
-          port: 5432,
-          database: "",
-          createdAt: new Date(0),
-        },
-      };
-      render(<Studio />);
-      const applyNullMetaServer = capturedBottomPanelProps.onApplyMigration as (req: {
-        sql: string;
-        catalog?: string;
-      }) => Promise<unknown>;
-      await act(async () => {
-        await applyNullMetaServer({ sql: "CREATE TABLE t_nm_srv (id INT);", catalog: "explicit_cat" });
-      });
-      expect(seenBodies[0]?.catalog).toBe("explicit_cat");
-    } finally {
-      globalThis.fetch = origFetch;
-    }
-  });
-
-  test("Phase 3 (C3): Studio applySchemaMigration refuses direct calls when already locked/in-flight and records uncertain errors", async () => {
-    const origFetch = globalThis.fetch;
-    let fetchCount = 0;
-    let mode: "504" | "slow" = "504";
-    let releaseSlow: (() => void) | null = null;
-    globalThis.fetch = mock(async (url: RequestInfo | URL) => {
-      const targetUrl = String(url);
-      if (!targetUrl.endsWith("/api/db/schema-migration")) {
-        return new Response(JSON.stringify({ enabled: false }), { status: 200 });
-      }
-      fetchCount += 1;
-      if (fetchCount % 2 === 1) {
-        return new Response(
-          JSON.stringify({ outcome: "confirmation-required", confirmation: { token: `tok-lock-${fetchCount}` } }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (mode === "slow") {
-        await new Promise<void>((resolve) => {
-          releaseSlow = resolve;
-        });
-      }
-      return new Response(JSON.stringify({ error: "Gateway timeout" }), {
-        status: 504,
-        headers: { "content-type": "application/json" },
-      });
-    }) as unknown as typeof fetch;
-
-    try {
-      const { MigrationApplyError } = await import("@/lib/schema-diff/apply-migration");
-      connMgrOverride = {
-        activeConnection: {
-          id: "pg-lock-guards",
-          name: "PG Lock Guard",
-          type: "postgres",
-          host: "localhost",
-          port: 5432,
-          database: "appdb",
-          createdAt: new Date(0),
-        },
-      };
-      render(<Studio />);
-      const applyFn = capturedBottomPanelProps.onApplyMigration as (req: { sql: string }) => Promise<unknown>;
-
-      // 1. Slow in-flight call engages inFlight lock so concurrent direct call is refused immediately
-      mode = "slow";
-      let firstDone: Promise<unknown> | null = null;
-      await act(async () => {
-        firstDone = applyFn({ sql: "CREATE TABLE t_slow (id INT);" });
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-
-      let inFlightErr: unknown;
-      try {
-        await applyFn({ sql: "CREATE TABLE t_concurrent (id INT);" });
-      } catch (err) {
-        inFlightErr = err;
-      }
-      expect(inFlightErr).toBeInstanceOf(MigrationApplyError);
-      expect((inFlightErr as Error).message).toContain("already in progress");
-
-      // Release slow call (returns 504 -> catch branch records interrupted lock)
-      await act(async () => {
-        releaseSlow?.();
-        try {
-          await firstDone;
-        } catch {
-          // expected uncertain 504
-        }
-      });
-      expect(capturedBottomPanelProps.unresolvedMigration).toMatchObject({
-        inFlight: false,
-        status: "interrupted",
-      });
-
-      // 2. Subsequent direct call while post-execution uncertain lock is set is also refused without fetch
-      const callsBeforeLocked = fetchCount;
-      let postErr: unknown;
-      try {
-        await applyFn({ sql: "CREATE TABLE t_after (id INT);" });
-      } catch (err) {
-        postErr = err;
-      }
-      expect(postErr).toBeInstanceOf(MigrationApplyError);
-      expect((postErr as InstanceType<typeof MigrationApplyError>).uncertain).toBe(false);
-      expect(fetchCount).toBe(callsBeforeLocked);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
+      await act(async () => control().apply(migrationPlan()));
+      expect(markTransactionOpened).toHaveBeenCalledTimes(1);
+    });
   });
 
   // --- QuerySafetyDialog ---

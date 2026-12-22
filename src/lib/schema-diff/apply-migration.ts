@@ -1,181 +1,135 @@
-"use client";
-
-import { declaredFieldNames, type ClientCatalog, type ClientEngine } from "@/lib/catalog/client-catalog";
-import { connectionResolutionKey } from "@/hooks/use-connection-payload";
+/**
+ * What a person confirms before a migration is applied, read once from the generated SQL, the diff and the panel's own
+ * read of the connection, and how the applied migration ended.
+ *
+ * The plan is what is confirmed AND what is sent: a dialog opened over it never sends a text it did not show.
+ */
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { declaredLevels } from "@/lib/db/object-kinds";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
+import type { MigrationExecutionResult, MigrationUnit } from "@/lib/schema-diff/migration-execution-types";
+import { isTableDdlTarget } from "@/lib/schema-diff/migration-safety";
 import { validateAndUnwrapMigrationWith } from "@/lib/schema-diff/migration-sql";
-import type { MigrationSafetySummary } from "@/lib/schema-diff/migration-safety";
-import type { MigrationExecutionResult, UnresolvedMigrationLock } from "@/lib/schema-diff/migration-execution-types";
+import type { SchemaDiff } from "@/lib/schema-diff/types";
+import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import type { DatabaseConnection } from "@/lib/types";
 
-export interface MigrationConfirmationContext {
-  readonly connectionName: string;
-  readonly database?: string;
-  readonly schema?: string;
-  readonly summary: MigrationSafetySummary | null;
-  readonly summaryUnavailable?: boolean;
-  readonly transactionalDdl: boolean;
-  readonly strategyDescription: string;
-  readonly partialApplicationRisk: string;
+/** The containers of one level a migration changes, under the engine's own word for the level. */
+export interface MigrationPlace {
+  readonly label: string;
+  readonly names: readonly string[];
 }
 
-export interface SchemaMigrationApplyRequest {
+/** A generated migration as a person confirms it. */
+export interface MigrationPlan {
   readonly sql: string;
-  readonly typedConfirmation?: string;
+  /** What is sent to the database one by one, in order, and what each of them is. */
+  readonly units: readonly string[];
+  readonly unit: MigrationUnit;
+  readonly statementCount: number;
+  readonly places: readonly MigrationPlace[];
+  /** The database of a server-level connection the migration runs in. */
   readonly catalog?: string;
+  /** Whether it runs in one transaction, so that a failure leaves nothing behind. */
+  readonly transactional: boolean;
+  /** Whether the SQL shows a BEGIN and a COMMIT that are not sent, because this engine's DDL cannot run in one. */
+  readonly wrapperNotSent: boolean;
 }
 
-/** Error raised when a migration execution request fails before or during execution. */
-export class MigrationApplyError extends Error {
-  readonly uncertain: boolean;
+export type MigrationPlanOutcome =
+  { readonly ok: true; readonly plan: MigrationPlan } | { readonly ok: false; readonly error: string };
 
-  constructor(message: string, uncertain = false) {
-    super(message);
-    this.name = "MigrationApplyError";
-    this.uncertain = uncertain;
-  }
-}
+/** How a confirmed migration ended. */
+export type MigrationOutcome =
+  | { readonly kind: "result"; readonly result: MigrationExecutionResult }
+  /** Nothing was run. */
+  | { readonly kind: "refused"; readonly message: string }
+  /** The answer was lost, so it may have run. */
+  | { readonly kind: "unknown"; readonly message: string };
 
-/**
- * Stable lock key identifying the connection target and optional server catalog session. Never varies with
- * migration SQL text, comparison snapshot IDs, cosmetic connection labels, or session-container scopes.
- */
-export function migrationSessionKey(conn: DatabaseConnection, catalog: ClientCatalog, serverCatalog?: string): string {
-  const target =
-    conn.managed && conn.seedId
-      ? `seed:${conn.seedId}`
-      : connectionResolutionKey(conn, declaredFieldNames(catalog, conn.type));
-  return `${target}::${serverCatalog ?? ""}`;
-}
-
-/** True when a migration outcome left unknown execution or open/unverified transaction state requiring lock recovery. */
-function isUncertainMigrationResult(result: MigrationExecutionResult): boolean {
-  return (
-    result.status === "interrupted" ||
-    result.status === "rollback_failed" ||
-    result.rollback.outcome === "failed" ||
-    result.rollback.outcome === "unknown" ||
-    result.unconfirmedStatements.length > 0 ||
-    result.unansweredStatements.length > 0
-  );
-}
-
-/** Computes the durable session lock record for a settled migration result, or `null` when resolved cleanly. */
-export function unresolvedLockFromResult(
-  sessionKey: string,
-  result: MigrationExecutionResult,
-  supportsTransactions?: boolean,
-): UnresolvedMigrationLock | null {
-  if (!isUncertainMigrationResult(result)) return null;
-  const openTx = result.status === "rollback_failed" || result.rollback.outcome === "failed";
-  return {
-    sessionKey,
-    inFlight: false,
-    status: result.status === "rollback_failed" ? "rollback_failed" : "interrupted",
-    transactionState: openTx ? "in-transaction" : "unknown",
-    supportsTransactions,
-    correlationId: result.correlationId,
-    message: result.message,
-    recoveryError: null,
-  };
-}
-
-/** Computes the durable session lock record when a migration request threw an error, or `null` when non-uncertain. */
-export function unresolvedLockFromError(
-  sessionKey: string,
-  error: unknown,
-  supportsTransactions?: boolean,
-): UnresolvedMigrationLock | null {
-  if (!(error instanceof MigrationApplyError) || !error.uncertain) return null;
-  return {
-    sessionKey,
-    inFlight: false,
-    status: "interrupted",
-    transactionState: "unknown",
-    supportsTransactions,
-    message: error.message,
-    recoveryError: null,
-  };
+/** Whether the database may hold another schema than before `outcome`, so that what was read of it is out of date. */
+export function mayHaveChangedSchema(outcome: MigrationOutcome): boolean {
+  return outcome.kind === "unknown" || (outcome.kind === "result" && outcome.result.schemaRefreshRecommended);
 }
 
 /**
- * Builds the confirmation disclosure for Schema Diff's Apply Migration modal from client-visible engine facts and
- * session capabilities without branching on engine IDs.
+ * Where a migration of `diff` runs, outermost first: the containers its tables' own paths name, level by level, and
+ * what the connection opens with only where they name none.
+ *
+ * Never the connection's database alone. A connection can read, and so change, more databases than the one it opens
+ * with: an ordinary SQL Server connection to `master` reads every database of its server.
  */
-export function migrationConfirmationContext(params: {
+function placesOf(
+  connection: DatabaseConnection,
+  capabilities: ProviderCapabilities,
+  catalog: string | undefined,
+  diff: SchemaDiff,
+): MigrationPlace[] {
+  const places = new Map<string, MigrationPlace>();
+  const opened = catalog ?? connection.database;
+  if (opened) places.set("Database", { label: "Database", names: [opened] });
+  if (connection.schema) places.set("Schema", { label: "Schema", names: [connection.schema] });
+
+  const containers = diff.tables.filter(isTableDdlTarget).map((table) => (table.path ?? []).slice(0, -1));
+  const levels = declaredLevels(capabilities);
+  levels.forEach((level, depth) => {
+    // From the end: a table added to an empty reading is named by the inner levels alone, or by none.
+    const named = containers.map((container) => container.at(depth - levels.length));
+    const names = [...new Set(named)].filter((name) => name !== undefined);
+    if (names.length === 0) return;
+    places.delete(level.id === "catalog" ? "Database" : "Schema");
+    places.set(level.label, { label: names.length === 1 ? level.label : level.labelPlural, names });
+  });
+  return [...places.values()];
+}
+
+/**
+ * The plan of the generated migration `sql` of `diff` on `connection`, or why it cannot be applied.
+ *
+ * `capabilities` and `catalog` are what the panel's own read of the connection answered. How it runs is decided again
+ * by the server, by the same rules (`determineMigrationStrategy` in src/lib/api/schema-migration.ts).
+ */
+export function planMigration(input: {
   readonly connection: DatabaseConnection;
-  readonly engine: ClientEngine | undefined;
-  readonly capabilities: ProviderCapabilities | undefined;
+  readonly engine: ClientEngine;
+  readonly capabilities: ProviderCapabilities;
+  readonly catalog?: string;
+  readonly diff: SchemaDiff;
   readonly sql: string;
-  readonly summary: MigrationSafetySummary | null;
-  readonly summaryUnavailable: boolean;
-  readonly database?: string;
-  readonly schema?: string;
-}): MigrationConfirmationContext {
-  const { connection, engine, capabilities, sql, summary, summaryUnavailable, database, schema } = params;
-  const ddlEntry = engine?.client.migrationDdl ?? null;
-  const wrapper = ddlEntry !== null && ddlEntry.tableDdl === "written" ? ddlEntry.transactionWrapper : null;
-  const hasWrapper = wrapper !== null;
-  const grammarSpec = sqlTextOf(engine);
-  const parsed = validateAndUnwrapMigrationWith(sql, grammarSpec?.grammar ?? null, wrapper);
-  const implicitRefusal =
-    grammarSpec === null
-      ? "grammar-unavailable"
-      : !parsed.ok
-        ? "validation-failed"
-        : sandboxRefusal(
-            parsed.migration.innerSql,
-            grammarSpec.grammar,
-            capabilities?.implicitCommitStatements,
-            capabilities?.implicitCommitExceptions,
-          );
-
-  const transactionalDdl =
-    hasWrapper &&
-    parsed.ok &&
-    capabilities !== undefined &&
-    capabilities.supportsTransactions === true &&
-    implicitRefusal === undefined;
-
-  let strategyDescription: string;
-  let partialApplicationRisk: string;
-
-  if (transactionalDdl) {
-    strategyDescription = "Server-managed transaction (BEGIN -> DDL statements -> COMMIT).";
-    partialApplicationRisk =
-      "Statements execute inside one transaction and roll back on failure when the session stays healthy. If the connection drops or rollback fails, inspect database state before retrying.";
-  } else if (!hasWrapper) {
-    strategyDescription = "Sequential statement execution (no engine transactional DDL wrapper).";
-    partialApplicationRisk =
-      "Statements commit as they run. If a later statement fails, earlier statements will remain applied in the database.";
-  } else if (capabilities === undefined) {
-    strategyDescription = "Server-verified migration execution (strategy verified against live database session).";
-    partialApplicationRisk =
-      "If the database commits DDL implicitly or the session does not support transactional DDL, earlier statements may remain applied when a later statement fails.";
-  } else if (!capabilities.supportsTransactions) {
-    strategyDescription = "Sequential statement execution (session does not offer server transactions).";
-    partialApplicationRisk =
-      "Statements commit individually. If a later statement fails, earlier statements remain applied.";
-  } else if (!parsed.ok) {
-    strategyDescription =
-      "Sequential execution or validation refusal (transaction wrapper/control check did not confirm safety).";
-    partialApplicationRisk = parsed.error;
-  } else {
-    strategyDescription = "Sequential execution (migration includes statements that commit DDL implicitly).";
-    partialApplicationRisk =
-      "This database commits DDL implicitly. A failure partway through will leave earlier statements applied.";
+}): MigrationPlanOutcome {
+  const { connection, engine, capabilities, catalog, diff, sql } = input;
+  const innermost = declaredLevels(capabilities).at(-1);
+  if (innermost !== undefined && diff.tables.some((table) => isTableDdlTarget(table) && table.path === undefined)) {
+    const error = `The snapshot does not say which ${innermost.label.toLowerCase()} its tables are in. Take a new one to apply a migration.`;
+    return { ok: false, error };
   }
 
+  const ddl = engine.client.migrationDdl;
+  const wrapper = ddl !== null && ddl.tableDdl === "written" ? ddl.transactionWrapper : null;
+  const grammar = sqlTextOf(engine)?.grammar ?? null;
+  const parsed = validateAndUnwrapMigrationWith(sql, grammar, wrapper);
+  if (!parsed.ok) return parsed;
+
+  const { innerSql, unit, units } = parsed.migration;
+  const { supportsTransactions, implicitCommitStatements, implicitCommitExceptions } = capabilities;
+  const transactional =
+    wrapper !== null &&
+    grammar !== null &&
+    supportsTransactions === true &&
+    sandboxRefusal(innerSql, grammar, implicitCommitStatements, implicitCommitExceptions) === undefined;
   return {
-    connectionName: connection.name || connection.database || "Current connection",
-    ...(database ? { database } : {}),
-    ...(schema ? { schema } : {}),
-    summary,
-    summaryUnavailable,
-    transactionalDdl,
-    strategyDescription,
-    partialApplicationRisk,
+    ok: true,
+    plan: {
+      sql,
+      units: units.map(({ sql: text }) => text),
+      unit,
+      statementCount: countCodeStatements(innerSql, grammar ?? undefined),
+      places: placesOf(connection, capabilities, catalog, diff),
+      ...(catalog === undefined ? {} : { catalog }),
+      transactional,
+      wrapperNotSent: wrapper !== null && !transactional,
+    },
   };
 }

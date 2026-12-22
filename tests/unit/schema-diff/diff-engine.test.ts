@@ -901,6 +901,25 @@ describe("diffSchemas: objects keyed by their path below the compared roots", ()
     expect(diffSchemas([], []).hasChanges).toBe(false);
   });
 
+  test("an empty source read in one container places an added object there", () => {
+    // MySQL's Scope: the database that was read is where the table is missing, whatever database the session is in.
+    const added = (readIn?: readonly string[]) =>
+      diffSchemas([], [at(["shop", "t"], ["a"])], readIn).tables.map((table) => table.path);
+    expect(added(["shop_next"])).toEqual([["shop_next", "t"]]);
+    expect(added()).toEqual([["t"]]);
+    // A target that spans containers names them itself, and a source that holds a table is placed by it.
+    const both = [at(["s1", "t"], ["a"]), at(["s2", "t"], ["a"])];
+    expect(diffSchemas([], both, ["shop_next"]).tables.map((table) => table.path)).toEqual([
+      ["s1", "t"],
+      ["s2", "t"],
+    ]);
+    const beside = diffSchemas([at(["shop", "u"], ["a"])], [at(["old", "t"], ["a"])], ["elsewhere"]);
+    expect(beside.tables.map((table) => table.path)).toEqual([
+      ["shop", "t"],
+      ["shop", "u"],
+    ]);
+  });
+
   test("a pair whose either side is not a table is judged by that kind", () => {
     const diff = diffSchemas([at(["db", "v1"], ["name"], "view")], [at(["db", "v1"], ["name", "x"], "table")]);
     expect(diff.tables[0].kind).toBe("view");

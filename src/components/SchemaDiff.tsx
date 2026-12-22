@@ -4,7 +4,7 @@ import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { appFetch } from "@/lib/config/base-path";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useReadGeneration } from "@/hooks/use-read-generation";
-import { buildConnectionPayload, catalogField } from "@/hooks/use-connection-payload";
+import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import { readOwner } from "@/lib/connection-read-target";
 import {
   GitCompare,
@@ -19,40 +19,30 @@ import {
   Database,
   Play,
   RefreshCw,
-  ShieldAlert,
   TriangleAlert,
-  CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { BoundedMessage } from "@/components/BoundedMessage";
 import { CopyButton } from "@/components/copy-button";
+import { MigrationRunBanner } from "@/components/MigrationRunBanner";
 import { QuerySafetyDialog } from "@/components/QuerySafetyDialog";
+import type { MigrationControl } from "@/hooks/use-studio-migration";
 import { cn } from "@/lib/utils";
 import type { SchemaSnapshot, DatabaseConnection } from "@/lib/types";
 import { detailedObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { containerDepth, declaresCatalogSessions, relationKindIds } from "@/lib/db/object-kinds";
 import type { Container, ProviderCapabilities } from "@/lib/db/types";
-import type { MigrationExecutionResult, UnresolvedMigrationLock } from "@/lib/schema-diff/migration-execution-types";
-import { ApiErrorCode } from "@/lib/api/error-codes";
-import { NO_ACTIVE_TRANSACTION } from "@/lib/db/errors";
-import { typedConfirmationFor } from "@/lib/editor/statement-analysis";
 import { storage } from "@/lib/storage";
 import { newLocalId } from "@/lib/ids";
 import { logger } from "@/lib/logger";
 import { useAllConnections } from "@/hooks/use-all-connections";
+import { typedConfirmationFor } from "@/lib/editor/statement-analysis";
+import { type MigrationPlan, planMigration } from "@/lib/schema-diff/apply-migration";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
 import { migrationSafety, migrationWarningText, type MigrationSafetySummary } from "@/lib/schema-diff/migration-safety";
-import {
-  MigrationApplyError,
-  migrationConfirmationContext,
-  migrationSessionKey,
-  unresolvedLockFromError,
-  unresolvedLockFromResult,
-  type SchemaMigrationApplyRequest,
-} from "@/lib/schema-diff/apply-migration";
 import { migrationWrittenOnServer } from "@/lib/db/migration-ddl";
 import { httpSqlWriter } from "@/hooks/server-request";
 import { SQL_WRITER_UNAVAILABLE_SENTENCE, type ServerSqlWriter } from "@/lib/export/sql-export-chunks";
@@ -65,14 +55,14 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 interface SchemaDiffProps {
   schema: readonly DetailedObject[];
   connection: DatabaseConnection | null;
-  capabilities?: ProviderCapabilities;
+  onOpenInEditor?: (sql: string) => void;
+  /** What the migration is applied through, in standalone Studio alone. Absent, the panel offers no Apply. */
+  migration?: MigrationControl;
+}
+
+interface StandaloneSchemaDiffProps extends SchemaDiffProps {
   /** The database a server-level connection reads (#1530), which `readLiveSchema` takes from the browser's store. */
   activeCatalog?: string;
-  onOpenInEditor?: (sql: string) => void;
-  onApplyMigration?: (request: SchemaMigrationApplyRequest) => Promise<MigrationExecutionResult>;
-  onSchemaChanged?: () => void | Promise<void>;
-  unresolvedMigration?: UnresolvedMigrationLock | null;
-  onUnresolvedMigrationChange?: (sessionKey: string, lock: UnresolvedMigrationLock | null) => void;
 }
 
 /** A diffed object's identity in the list: two schemas' `t1` are two rows (SF-047). */
@@ -165,23 +155,12 @@ const DATABASE_PREFIX = "db:";
 /** What a read of one connection answered, and the scopes it could have been narrowed to (#1791). */
 export interface LiveRead {
   readonly objects: DetailedObject[];
-  /** What the connection's provider answered for it; absent from an embedded host's read, which asks no provider. */
+  /** What the connection's provider answers for it; absent from an embedded host's read, which asks no provider. */
   readonly capabilities?: ProviderCapabilities;
-  /** Server-level active catalog read during `readLiveSchema` when `declaresCatalogSessions` holds. */
+  /** The database a server-level connection was read in. */
   readonly catalog?: string;
   /** Present only on an engine that declares `schemaDiffScope: "session-container"`; `selected` null is the whole connection. */
   readonly scopes?: { readonly names: readonly string[]; readonly selected: string | null };
-}
-
-interface MigrationApplyReport {
-  readonly target: string;
-  readonly sourceId: string;
-  readonly targetId: string;
-  readonly sql: string;
-  readonly result: MigrationExecutionResult | null;
-  readonly error: string | null;
-  readonly refreshError: string | null;
-  readonly uncertain: boolean;
 }
 
 /**
@@ -237,7 +216,7 @@ async function readLiveSchema(
   // first it lists, since a read of every database on the server is refused.
   let scope: { containers?: readonly (readonly string[])[] } = {};
   let scopes: LiveRead["scopes"];
-  let resolvedCatalog: string | undefined;
+  let database: string | undefined;
   const capabilities = meta.capabilities as ProviderCapabilities;
   if (declaresCatalogSessions(capabilities)) {
     const listRes = await post("/api/db/objects/containers", payload);
@@ -245,10 +224,9 @@ async function readLiveSchema(
     if (!listRes.ok) throw new Error(listed.error);
     const names = (listed as { name: string }[]).map((container) => container.name);
     const stored = storage.getActiveCatalog(conn.id);
-    const database = stored !== null && names.includes(stored) ? stored : names[0];
+    database = stored !== null && names.includes(stored) ? stored : names[0];
     if (database === undefined) throw new Error(`${conn.name} lists no database this role can open`);
     onDatabase?.(database);
-    resolvedCatalog = database;
     const schemasRes = await post("/api/db/objects/containers", { ...payload, parent: [database] });
     const schemas = await schemasRes.json();
     if (!schemasRes.ok) throw new Error(schemas.error);
@@ -304,12 +282,8 @@ async function readLiveSchema(
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
 
-  return {
-    objects: [...detailedObjects(data.objects ?? [], data.details ?? [])],
-    capabilities,
-    ...(resolvedCatalog !== undefined ? { catalog: resolvedCatalog } : {}),
-    scopes,
-  };
+  const objects = [...detailedObjects(data.objects ?? [], data.details ?? [])];
+  return { objects, scopes, capabilities, catalog: database };
 }
 
 /**
@@ -337,7 +311,7 @@ export interface SchemaDiffSource {
 }
 
 /** The panel in standalone Studio, reading through Studio's own routes. */
-export function SchemaDiff({ activeCatalog, ...props }: SchemaDiffProps) {
+export function SchemaDiff({ activeCatalog, ...props }: StandaloneSchemaDiffProps) {
   const { connections } = useAllConnections();
   const engineCatalog = useEngineCatalog();
   const reach = props.connection ? readOwner(props.connection, engineCatalog) : "";
@@ -382,20 +356,15 @@ export function SchemaDiff({ activeCatalog, ...props }: SchemaDiffProps) {
     () => ({ connections, read, targetKey, sqlWriter: httpSqlWriter }),
     [connections, read, targetKey],
   );
-  return <SchemaDiffPanel {...props} activeCatalog={activeCatalog} source={source} />;
+  return <SchemaDiffPanel {...props} source={source} />;
 }
 
 /** The panel over the `SchemaDiffSource` its shell supplies. */
 export function SchemaDiffPanel({
   schema,
   connection,
-  capabilities,
-  activeCatalog,
   onOpenInEditor,
-  onApplyMigration,
-  onSchemaChanged,
-  unresolvedMigration,
-  onUnresolvedMigrationChange,
+  migration,
   source,
 }: SchemaDiffProps & { readonly source: SchemaDiffSource }) {
   const engineCatalog = useEngineCatalog();
@@ -537,17 +506,15 @@ export function SchemaDiffPanel({
     error: string | null;
     /** The error is a `ScopeRefusal`: nothing was read, and Current Schema is not compared at all. */
     refused?: boolean;
+    /** A migration may have changed the schema since: Current Schema is unknown until the read it starts answers. */
+    outdated?: boolean;
   } | null>(null);
-
-  const [applyConfirmOpen, setApplyConfirmOpen] = useState(false);
-  const [applyingMigration, setApplyingMigration] = useState(false);
-  const applyInFlight = useRef(false);
-  const [applyReport, setApplyReport] = useState<MigrationApplyReport | null>(null);
-  const [internalUnresolvedBySession, setInternalUnresolvedBySession] = useState<
-    Record<string, UnresolvedMigrationLock>
-  >({});
-  const [recoveringSession, setRecoveringSession] = useState(false);
-  const recoveryInFlight = useRef(false);
+  const changes = migration?.changes ?? 0;
+  const [readAtChanges, setReadAtChanges] = useState(changes);
+  if (readAtChanges !== changes) {
+    setReadAtChanges(changes);
+    setLiveRead((prev) => (prev === null ? null : { ...prev, outdated: true }));
+  }
 
   /**
    * What every read of this panel's own connection is keyed on, and what every read of it is
@@ -600,48 +567,6 @@ export function SchemaDiffPanel({
 
   const readForThisConnection = liveRead?.target === readTarget ? liveRead : null;
   const liveSchema = readForThisConnection?.objects ?? null;
-  const liveCapabilities = readForThisConnection?.capabilities ?? capabilities;
-  const serverCatalogActive =
-    connection !== null &&
-    liveCapabilities !== undefined &&
-    declaresCatalogSessions(liveCapabilities) &&
-    !connection.database &&
-    !connection.connectionString;
-  const requestCatalog = serverCatalogActive ? activeCatalog || readForThisConnection?.catalog : undefined;
-  const serverCatalogForLock = requestCatalog;
-  const sessionKey = connection ? migrationSessionKey(connection, engineCatalog, serverCatalogForLock) : null;
-  const latestUnresolvedLock = useRef<UnresolvedMigrationLock | null>(null);
-  const setSessionUnresolvedLock = useCallback(
-    (key: string, next: UnresolvedMigrationLock | null) => {
-      if (sessionKey === null || key === sessionKey) {
-        latestUnresolvedLock.current = next;
-      }
-      if (onUnresolvedMigrationChange) {
-        onUnresolvedMigrationChange(key, next);
-        return;
-      }
-      if (!mounted.current) return;
-      setInternalUnresolvedBySession((prev) => {
-        if (next === null) {
-          if (!(key in prev)) return prev;
-          const copy = { ...prev };
-          delete copy[key];
-          return copy;
-        }
-        return { ...prev, [key]: next };
-      });
-    },
-    [onUnresolvedMigrationChange, sessionKey],
-  );
-  const unresolvedLock =
-    unresolvedMigration !== undefined
-      ? unresolvedMigration
-      : sessionKey !== null
-        ? (internalUnresolvedBySession[sessionKey] ?? null)
-        : null;
-  useEffect(() => {
-    latestUnresolvedLock.current = unresolvedLock;
-  }, [unresolvedLock]);
   const liveSchemaError = readForThisConnection?.error ?? null;
   const scopes = readForThisConnection?.scopes;
   /**
@@ -696,16 +621,9 @@ export function SchemaDiffPanel({
     if (!conn) return;
     const { read, isCurrent } = beginRead(conn);
     read
-      .then(({ objects, scopes, capabilities: nextCapabilities, catalog: nextCatalog }) => {
+      .then((answer) => {
         if (!isCurrent()) return;
-        setLiveRead({
-          target: readTarget,
-          objects,
-          scopes,
-          capabilities: nextCapabilities,
-          catalog: nextCatalog,
-          error: null,
-        });
+        setLiveRead({ target: readTarget, ...answer, error: null });
         // The snapshot report is NOT touched here, and that is the whole of this fix. This
         // write says one thing - Current Schema is fresh - and a snapshot that was not
         // written stays not written however many reads land afterwards. Clearing it here put
@@ -732,7 +650,8 @@ export function SchemaDiffPanel({
           error: reason,
         });
       });
-  }, [readTarget, beginRead]);
+    // `changes`, because a migration that may have changed the schema makes what was read before it another schema's.
+  }, [readTarget, beginRead, changes]);
 
   /**
    * A comparison reads the database again.
@@ -752,16 +671,9 @@ export function SchemaDiffPanel({
     if (sourceId !== "current" && targetId !== "current") return;
     const { read, isCurrent } = beginRead(conn);
     read
-      .then(({ objects, scopes, capabilities: nextCapabilities, catalog: nextCatalog }) => {
+      .then((answer) => {
         if (!isCurrent()) return;
-        setLiveRead({
-          target: readTarget,
-          objects,
-          scopes,
-          capabilities: nextCapabilities,
-          catalog: nextCatalog,
-          error: null,
-        });
+        setLiveRead({ target: readTarget, ...answer, error: null });
         // Same rule as the read when the panel opens, and this is the call site that did the
         // damage: choosing a target is the commonest way a snapshot in flight gets overtaken,
         // so this read and the snapshot it superseded are two halves of one gesture. It
@@ -802,16 +714,8 @@ export function SchemaDiffPanel({
       setScopePick(pick);
       const { read, isCurrent } = beginRead(conn);
       read
-        .then(({ objects, scopes, capabilities: nextCapabilities, catalog: nextCatalog }) => {
-          if (isCurrent())
-            setLiveRead({
-              target: readTarget,
-              objects,
-              scopes,
-              capabilities: nextCapabilities,
-              catalog: nextCatalog,
-              error: null,
-            });
+        .then((answer) => {
+          if (isCurrent()) setLiveRead({ target: readTarget, ...answer, error: null });
         })
         .catch((err) => {
           const reason = err instanceof Error ? err.message : String(err);
@@ -870,193 +774,14 @@ export function SchemaDiffPanel({
    * Pressed TWICE in one tick it reads once: `disabled` is a re-render behind the second
    * click, so the ref is what actually makes a second read impossible rather than unlikely.
    */
-  const reconcileUnresolvedSession = useCallback(
-    async (
-      conn: DatabaseConnection,
-      targetSnapshot: string,
-      keySnapshot: string,
-      catalogSnapshot: string | undefined,
-      mode: "verify" | "rollback",
-    ) => {
-      if (recoveryInFlight.current || applyInFlight.current || latestUnresolvedLock.current?.inFlight) return;
-      const startLock = latestUnresolvedLock.current;
-      if (!startLock) return;
-
-      recoveryInFlight.current = true;
-      refreshInFlight.current = true;
-      if (mounted.current) {
-        setRecoveringSession(true);
-        setRefreshing(true);
-      }
-
-      const failLock = (patch: Partial<UnresolvedMigrationLock>) => {
-        const current = latestUnresolvedLock.current ?? startLock;
-        setSessionUnresolvedLock(keySnapshot, { ...current, ...patch });
-      };
-
-      try {
-        if (mode === "rollback") {
-          try {
-            const rbRes = await appFetch("/api/db/transaction", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ...buildConnectionPayload(conn),
-                ...catalogField(catalogSnapshot),
-                action: "rollback",
-              }),
-            });
-            const rbBody = (await rbRes.json().catch(() => ({}))) as {
-              error?: string;
-              code?: string;
-              inTransaction?: boolean | null;
-            };
-            const endedAlready =
-              rbBody.inTransaction === false ||
-              rbBody.code === ApiErrorCode.TRANSACTION_LOST ||
-              (rbBody.code === ApiErrorCode.QUERY_ERROR && rbBody.error === NO_ACTIVE_TRANSACTION);
-            if (!rbRes.ok && !endedAlready) {
-              failLock({ recoveryError: rbBody.error || `Rollback failed (${rbRes.status}).` });
-              return;
-            }
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            failLock({ recoveryError: `Rollback request failed: ${msg}` });
-            return;
-          }
-        }
-
-        let nextCapabilities: ProviderCapabilities | undefined;
-        const { read, isCurrent } = beginRead(conn);
-        try {
-          const { objects, scopes: nextScopes, capabilities: readCaps, catalog: nextCatalog } = await read;
-          nextCapabilities = readCaps;
-          if (isCurrent() && mounted.current) {
-            setLiveRead({
-              target: targetSnapshot,
-              objects,
-              scopes: nextScopes,
-              capabilities: readCaps,
-              catalog: nextCatalog,
-              error: null,
-            });
-          }
-        } catch (err) {
-          const reason = err instanceof Error ? err.message : String(err);
-          if (isCurrent() && mounted.current) {
-            setLiveRead((prev) => ({
-              target: targetSnapshot,
-              objects: prev?.target === targetSnapshot ? prev.objects : null,
-              scopes: prev?.target === targetSnapshot ? prev.scopes : undefined,
-              capabilities: prev?.target === targetSnapshot ? prev.capabilities : undefined,
-              error: reason,
-              refused: err instanceof ScopeRefusal,
-            }));
-          }
-          logger.warn("Failed to re-read the current schema for a diff", { route: "SchemaDiff", error: reason });
-          failLock({ recoveryError: `Live schema refresh failed: ${reason}` });
-          return;
-        }
-
-        if (onSchemaChanged) {
-          try {
-            await onSchemaChanged();
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            logger.warn("Schema change callback failed during lock verification", { route: "SchemaDiff", error: msg });
-            failLock({ recoveryError: `Schema state refresh failed: ${msg}` });
-            return;
-          }
-        }
-
-        if (nextCapabilities?.supportsTransactions !== false) {
-          try {
-            const statusRes = await appFetch("/api/db/transaction", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ...buildConnectionPayload(conn),
-                ...catalogField(catalogSnapshot),
-                action: "status",
-              }),
-            });
-            const statusBody = (await statusRes.json().catch(() => ({}))) as {
-              inTransaction?: boolean | null;
-              error?: string;
-            };
-            if (!statusRes.ok) {
-              failLock({
-                supportsTransactions: nextCapabilities?.supportsTransactions,
-                recoveryError: statusBody.error || `Could not verify session transaction state (${statusRes.status}).`,
-              });
-              return;
-            }
-            if (statusBody.inTransaction === true) {
-              failLock({
-                status: "rollback_failed",
-                transactionState: "in-transaction",
-                supportsTransactions: true,
-                recoveryError:
-                  "Database session still has an active transaction. Run Roll Back & Verify before executing another migration.",
-              });
-              return;
-            }
-            if (statusBody.inTransaction !== false) {
-              failLock({
-                transactionState: "unknown",
-                supportsTransactions: nextCapabilities?.supportsTransactions,
-                recoveryError: "Database transaction state could not be confirmed closed (session may still be busy).",
-              });
-              return;
-            }
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            failLock({
-              supportsTransactions: nextCapabilities?.supportsTransactions,
-              recoveryError: `Transaction status probe failed: ${msg}`,
-            });
-            return;
-          }
-        }
-
-        if (applyInFlight.current || latestUnresolvedLock.current?.inFlight) {
-          failLock({ recoveryError: "Previous migration execution is still running." });
-          return;
-        }
-        setSessionUnresolvedLock(keySnapshot, null);
-      } finally {
-        recoveryInFlight.current = false;
-        refreshInFlight.current = false;
-        if (mounted.current) {
-          setRecoveringSession(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [beginRead, onSchemaChanged, setSessionUnresolvedLock],
-  );
-
   const refreshCurrentSchema = useCallback(() => {
     if (!connection || refreshInFlight.current) return;
-    if (latestUnresolvedLock.current && sessionKey !== null) {
-      void reconcileUnresolvedSession(connection, readTarget, sessionKey, serverCatalogForLock, "verify");
-      return;
-    }
     refreshInFlight.current = true;
     const { read, isCurrent } = beginRead(connection);
     setRefreshing(true);
     read
-      .then(({ objects, scopes, capabilities: nextCapabilities, catalog: nextCatalog }) => {
-        if (isCurrent()) {
-          setLiveRead({
-            target: readTarget,
-            objects,
-            scopes,
-            capabilities: nextCapabilities,
-            catalog: nextCatalog,
-            error: null,
-          });
-        }
+      .then((answer) => {
+        if (isCurrent()) setLiveRead({ target: readTarget, ...answer, error: null });
       })
       .catch((err) => {
         const reason = err instanceof Error ? err.message : String(err);
@@ -1089,7 +814,7 @@ export function SchemaDiffPanel({
         refreshInFlight.current = false;
         if (mounted.current) setRefreshing(false);
       });
-  }, [connection, readTarget, beginRead, sessionKey, serverCatalogForLock, reconcileUnresolvedSession]);
+  }, [connection, readTarget, beginRead]);
 
   /**
    * What "Current Schema" means on both sides of the diff, or null until this panel's read of the open connection has
@@ -1097,7 +822,8 @@ export function SchemaDiffPanel({
    * empty while the explorer's own read is out, and a diff against either offered a migration for objects this
    * connection may not have. A read that failed falls back to the explorer's copy, and the banner says so.
    */
-  const currentSchema = connection !== null && readForThisConnection === null ? null : (liveSchema ?? schema);
+  const unread = readForThisConnection === null || readForThisConnection.outdated === true;
+  const currentSchema = connection !== null && unread ? null : (liveSchema ?? schema);
 
   /**
    * Freeze the schema the database holds AT THIS MOMENT, not the one the panel read when
@@ -1130,12 +856,7 @@ export function SchemaDiffPanel({
       // The same read that becomes "Current Schema", so the snapshot and the side it will
       // be compared against are the same instant.
       const { read, isCurrent } = beginRead(connection);
-      const {
-        objects,
-        scopes,
-        capabilities: nextCapabilities,
-        catalog: nextCatalog,
-      } = await read.catch((err) => {
+      const answer = await read.catch((err) => {
         // This read superseded whatever read of Current Schema was still out, so its failure has to say what Current
         // Schema is now, as every other read's does, or the panel would report a read that no longer exists (#3752).
         // Said here and not in the outer `catch`, which a refused store reaches too, after a read that answered.
@@ -1175,14 +896,8 @@ export function SchemaDiffPanel({
         }
         return;
       }
-      setLiveRead({
-        target: readTarget,
-        objects,
-        scopes,
-        capabilities: nextCapabilities,
-        catalog: nextCatalog,
-        error: null,
-      });
+      const { objects, scopes } = answer;
+      setLiveRead({ target: readTarget, ...answer, error: null });
       const snapshot: SchemaSnapshot = {
         // Random, not the clock. `Date.now()` is the id two snapshots taken in the same
         // millisecond SHARE, and every use of a snapshot id keys on it being one snapshot:
@@ -1299,8 +1014,10 @@ export function SchemaDiffPanel({
     // ends the comparison here too, rather than standing an empty array in for a schema.
     if (!sourceSchema || !targetSchema) return null;
 
-    return diffSchemas(sourceSchema, targetSchema);
-  }, [sourceId, targetId, currentSchema, snapshots, missingSnapshotId, liveRefusal]);
+    // A side read in one database is that database's schema even where it holds no table to say so.
+    const readIn = sourceId === "current" ? scopes?.selected : snapshots.find((s) => s.id === sourceId)?.scope;
+    return diffSchemas(sourceSchema, targetSchema, readIn ? [readIn] : undefined);
+  }, [sourceId, targetId, currentSchema, snapshots, missingSnapshotId, liveRefusal, scopes?.selected]);
 
   // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's. Every
   // engine is read from its served entry, and only
@@ -1363,221 +1080,52 @@ export function SchemaDiffPanel({
   const hasMigrationToOpen = migrationSafetyResult !== null && migrationSafetyResult.status !== "none";
   // The migration changes the source side, and an editor tab runs on the active connection (#3592).
   const sourceIsCurrent = sourceId === "current";
-  const migrationDatabase = serverCatalogActive
-    ? requestCatalog
-    : connection?.database || scopes?.selected || activeCatalog || undefined;
-  const migrationSchema = connection?.schema || undefined;
-  const connectionReadOnly =
-    connection?.readOnly === true || (connection as { access?: string } | null)?.access === "read";
-  const writeReachNone = migrationEngine?.grants.writeReach === "none";
-  const rawConnectionName = typeof connection?.name === "string" ? connection.name : "";
-  const migrationTypedConfirmation = useMemo(
-    () =>
-      connection
-        ? typedConfirmationFor(rawConnectionName.trim() === "" ? "" : rawConnectionName, connection.environment)
-        : null,
-    [connection, rawConnectionName],
-  );
-  const activeApplyReport = applyReport !== null && applyReport.target === readTarget ? applyReport : null;
-  const unresolvedMigrationLock = unresolvedLock !== null;
 
-  const migrationApplyDisabledReason = !sourceIsCurrent
-    ? "Switch the source to Current Schema to apply this migration"
-    : connectionReadOnly
-      ? "Cannot apply migration on a read-only connection"
-      : writeReachNone
-        ? "Migrations cannot be applied directly for this engine"
-        : migrationTypedConfirmation === undefined
-          ? "Set a connection name before applying a migration on a production connection"
-          : applyingMigration || unresolvedLock?.inFlight
-            ? "Migration execution is in progress"
-            : unresolvedMigrationLock
-              ? unresolvedLock.transactionState === "in-transaction" || unresolvedLock.status === "rollback_failed"
-                ? "Previous migration left an active or unrolled-back transaction; roll back and verify before running another migration"
-                : "Previous migration outcome could not be verified; verify session state and refresh schema first"
-              : null;
-  const migrationApplyDisabled = migrationApplyDisabledReason !== null;
-
-  const migrationConfirmDetails = useMemo(() => {
-    if (!applyConfirmOpen || !connection || !migrationSQL || !hasMigrationToOpen) return null;
-    const summary = migrationSafetyResult.status === "summary" ? migrationSafetyResult.summary : null;
-    return migrationConfirmationContext({
+  const offersApply = migration !== undefined && connection !== null && hasMigrationToOpen;
+  const liveCapabilities = readForThisConnection?.capabilities;
+  const liveCatalog = readForThisConnection?.catalog;
+  /** The migration on screen as it would be applied, or why it cannot be. */
+  const planned = useMemo(() => {
+    if (!offersApply || !connection || !diff || !migrationEngine || !liveCapabilities) return null;
+    return planMigration({
       connection,
       engine: migrationEngine,
       capabilities: liveCapabilities,
+      catalog: liveCatalog,
+      diff,
       sql: migrationSQL,
-      summary,
-      summaryUnavailable: migrationSafetyResult.status === "unavailable",
-      database: migrationDatabase,
-      schema: migrationSchema,
     });
-  }, [
-    applyConfirmOpen,
-    connection,
-    migrationSQL,
-    hasMigrationToOpen,
-    migrationSafetyResult,
-    migrationEngine,
-    liveCapabilities,
-    migrationDatabase,
-    migrationSchema,
-  ]);
-
-  const refreshSchemaAfterMigration = useCallback(async (): Promise<string | null> => {
-    const errors: string[] = [];
-    if (onSchemaChanged) {
-      try {
-        await onSchemaChanged();
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        logger.warn("Schema change callback failed after migration", { route: "SchemaDiff", error: message });
-        errors.push(message);
-      }
-    }
-    const conn = latestConnection.current;
-    if (conn) {
-      const { read, isCurrent } = beginRead(conn);
-      try {
-        const { objects, scopes: nextScopes, capabilities: nextCapabilities, catalog: nextCatalog } = await read;
-        if (isCurrent() && mounted.current) {
-          setLiveRead({
-            target: readTarget,
-            objects,
-            scopes: nextScopes,
-            capabilities: nextCapabilities,
-            catalog: nextCatalog,
-            error: null,
-          });
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (isCurrent() && mounted.current) {
-          setLiveRead((prev) => ({
-            target: readTarget,
-            objects: prev?.target === readTarget ? prev.objects : null,
-            scopes: prev?.target === readTarget ? prev.scopes : undefined,
-            capabilities: prev?.target === readTarget ? prev.capabilities : undefined,
-            error: message,
-            refused: err instanceof ScopeRefusal,
-          }));
-        }
-        logger.warn("Live schema re-read failed after migration", { route: "SchemaDiff", error: message });
-        errors.push(message);
-      }
-    }
-    return errors.length > 0 ? errors.join("; ") : null;
-  }, [onSchemaChanged, beginRead, readTarget]);
-
-  const handleConfirmApplyMigration = useCallback(
-    async (typedConfirmation?: string) => {
-      if (
-        !onApplyMigration ||
-        !connection ||
-        !migrationSQL ||
-        !hasMigrationToOpen ||
-        migrationApplyDisabled ||
-        applyInFlight.current ||
-        sessionKey === null
-      )
-        return;
-      const targetSnapshot = readTarget;
-      const keySnapshot = sessionKey;
-      const capsSnapshot = liveCapabilities;
-      const sourceSnapshot = sourceId;
-      const targetIdSnapshot = targetId;
-      const sqlSnapshot = migrationSQL;
-      applyInFlight.current = true;
-      setApplyingMigration(true);
-      setApplyConfirmOpen(false);
-      setApplyReport(null);
-      // Studio claims the session inside onApplyMigration. Pre-claiming it here would
-      // make the callback reject its own request as a concurrent migration.
-      if (!onUnresolvedMigrationChange) {
-        setSessionUnresolvedLock(keySnapshot, {
-          sessionKey: keySnapshot,
-          inFlight: true,
-          status: "running",
-          transactionState: "unknown",
-          supportsTransactions: capsSnapshot?.supportsTransactions,
-          message: "Migration execution is in progress on this session.",
-          recoveryError: null,
-        });
-      }
-
-      try {
-        const result = await onApplyMigration({
-          sql: sqlSnapshot,
-          ...(typedConfirmation !== undefined ? { typedConfirmation } : {}),
-          ...(requestCatalog !== undefined ? { catalog: requestCatalog } : {}),
-        });
-        const nextLock = unresolvedLockFromResult(keySnapshot, result, capsSnapshot?.supportsTransactions);
-        setSessionUnresolvedLock(keySnapshot, nextLock);
-        const uncertain = nextLock !== null;
-        const refreshError = result.schemaRefreshRecommended ? await refreshSchemaAfterMigration() : null;
-        if (nextLock !== null && refreshError !== null) {
-          setSessionUnresolvedLock(keySnapshot, {
-            ...nextLock,
-            recoveryError: `Schema refresh failed: ${refreshError}`,
-          });
-        }
-        if (mounted.current) {
-          setApplyReport({
-            target: targetSnapshot,
-            sourceId: sourceSnapshot,
-            targetId: targetIdSnapshot,
-            sql: sqlSnapshot,
-            result,
-            error: null,
-            refreshError,
-            uncertain,
-          });
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        const nextLock = unresolvedLockFromError(keySnapshot, err, capsSnapshot?.supportsTransactions);
-        setSessionUnresolvedLock(keySnapshot, nextLock);
-        const uncertain = nextLock !== null;
-        const refreshError = uncertain ? await refreshSchemaAfterMigration() : null;
-        if (nextLock !== null && refreshError !== null) {
-          setSessionUnresolvedLock(keySnapshot, {
-            ...nextLock,
-            recoveryError: `Schema refresh failed: ${refreshError}`,
-          });
-        }
-        if (mounted.current) {
-          setApplyReport({
-            target: targetSnapshot,
-            sourceId: sourceSnapshot,
-            targetId: targetIdSnapshot,
-            sql: sqlSnapshot,
-            result: null,
-            error: message,
-            refreshError,
-            uncertain,
-          });
-        }
-      } finally {
-        applyInFlight.current = false;
-        if (mounted.current) setApplyingMigration(false);
-      }
-    },
-    [
-      onApplyMigration,
-      connection,
-      migrationSQL,
-      hasMigrationToOpen,
-      migrationApplyDisabled,
-      sessionKey,
-      liveCapabilities,
-      readTarget,
-      sourceId,
-      targetId,
-      requestCatalog,
-      refreshSchemaAfterMigration,
-      onUnresolvedMigrationChange,
-      setSessionUnresolvedLock,
-    ],
-  );
+  }, [offersApply, connection, diff, migrationEngine, liveCapabilities, liveCatalog, migrationSQL]);
+  const typedConfirmation = typedConfirmationFor(connection?.name, connection?.environment);
+  // Under governance the server lists a connection with the access it was granted, read or write.
+  const grantedReadOnly = connection !== null && "access" in connection && connection.access === "read";
+  /** Why the migration on screen cannot be applied, or null where it can. */
+  const applyRefusal = !sourceIsCurrent
+    ? "Switch the source to Current Schema to apply this migration"
+    : connection?.readOnly === true || grantedReadOnly || migrationEngine?.grants.writeReach === "none"
+      ? "This connection is read-only"
+      : liveSchemaError !== null
+        ? "Current Schema could not be read, so this migration may not fit the database. Refresh before applying it"
+        : typedConfirmation === undefined
+          ? "Set a connection name before applying a migration on a production connection"
+          : migration?.run?.outcome === null
+            ? "A migration is running on this connection"
+            : planned?.ok === false
+              ? planned.error
+              : null;
+  /**
+   * What the person is asked to confirm, and the database it was asked about. The plan as it was when they pressed
+   * Apply is what the dialog shows and what is sent, whatever a read that lands meanwhile makes of the comparison.
+   */
+  const [asked, setAsked] = useState<{
+    readonly target: string;
+    readonly plan: MigrationPlan;
+    readonly summary: MigrationSafetySummary;
+  } | null>(null);
+  const toAsk =
+    applyRefusal === null && planned?.ok === true && migrationSafetyResult?.status === "summary"
+      ? { target: readTarget, plan: planned.plan, summary: migrationSafetyResult.summary }
+      : null;
 
   // The connections a comparison can target, as the source lists them.
   const allConnections = source.connections;
@@ -2015,35 +1563,7 @@ export function SchemaDiffPanel({
         </div>
       )}
 
-      {unresolvedLock && connection && (
-        <UnresolvedMigrationBanner
-          lock={unresolvedLock}
-          recovering={recoveringSession}
-          supportsTransactions={liveCapabilities?.supportsTransactions}
-          onVerify={() =>
-            void reconcileUnresolvedSession(
-              connection,
-              readTarget,
-              unresolvedLock.sessionKey,
-              serverCatalogForLock,
-              "verify",
-            )
-          }
-          onRollback={() =>
-            void reconcileUnresolvedSession(
-              connection,
-              readTarget,
-              unresolvedLock.sessionKey,
-              serverCatalogForLock,
-              "rollback",
-            )
-          }
-        />
-      )}
-
-      {activeApplyReport && (
-        <MigrationExecutionBanner report={activeApplyReport} onDismiss={() => setApplyReport(null)} />
-      )}
+      {migration?.run && <MigrationRunBanner run={migration.run} onDismiss={migration.dismiss} />}
 
       {/* Content */}
       <div className="flex-1 overflow-hidden flex">
@@ -2113,7 +1633,13 @@ export function SchemaDiffPanel({
               </div>
             )}
             <div className="relative">
-              <pre className="text-xs font-mono text-fg-secondary bg-raised border border-hairline-strong rounded-lg p-4 overflow-auto max-h-[50vh] whitespace-pre-wrap">
+              <pre
+                className={cn(
+                  "text-xs font-mono text-fg-secondary bg-raised border border-hairline-strong rounded-lg p-4 overflow-auto max-h-[50vh] whitespace-pre-wrap",
+                  // Three buttons are wider than a narrow panel leaves beside the first lines.
+                  offersApply && "pt-12",
+                )}
+              >
                 {migrationSQL}
               </pre>
               {/*
@@ -2125,21 +1651,20 @@ export function SchemaDiffPanel({
                 scrollable `pre` (#1080) so the buttons do not scroll away with long migrations.
               */}
               <div className="absolute top-3 right-3 flex items-center gap-2">
-                {onApplyMigration && hasMigrationToOpen && (
+                {offersApply && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={migrationApplyDisabled}
-                    title={migrationApplyDisabledReason ?? "Apply migration to the active connection"}
-                    onClick={() => {
-                      if (!migrationApplyDisabled) setApplyConfirmOpen(true);
-                    }}
+                    disabled={toAsk === null}
+                    title={applyRefusal ?? "Apply this migration to the active connection"}
+                    onClick={() => setAsked(toAsk)}
                     data-testid="schema-diff-migration-apply"
+                    // Pointer events stay on while disabled, or the title that says why would never show.
                     className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-brand-solid hover:bg-brand-solid-hover dark:hover:bg-brand-solid-hover text-white text-xs disabled:pointer-events-auto"
                   >
                     <Play strokeWidth={1.5} className="w-3.5 h-3.5" />
-                    {applyingMigration ? "Applying..." : "Apply Migration"}
+                    Apply Migration
                   </Button>
                 )}
                 {onOpenInEditor && hasMigrationToOpen && (
@@ -2222,17 +1747,20 @@ export function SchemaDiffPanel({
         )}
       </div>
 
-      {connection && onApplyMigration && (
+      {migration && connection && asked?.target === readTarget && (
         <QuerySafetyDialog
-          isOpen={applyConfirmOpen && migrationConfirmDetails !== null}
-          query={migrationSQL}
+          isOpen
+          query={asked.plan.sql}
           schemaContext=""
           databaseType={connection.type}
           connectionName={connection.name}
-          typedConfirmation={migrationTypedConfirmation ?? undefined}
-          migrationConfirmation={migrationConfirmDetails ?? undefined}
-          onClose={() => setApplyConfirmOpen(false)}
-          onProceed={(typed) => void handleConfirmApplyMigration(typed)}
+          typedConfirmation={typedConfirmation}
+          migrationConfirmation={asked}
+          onClose={() => setAsked(null)}
+          onProceed={(typed) => {
+            setAsked(null);
+            migration.apply(asked.plan, typed);
+          }}
         />
       )}
     </div>
@@ -2241,144 +1769,6 @@ export function SchemaDiffPanel({
 
 function tableNames(tables: readonly string[]): string {
   return tables.length === 0 ? "none" : tables.join(", ");
-}
-
-function UnresolvedMigrationBanner({
-  lock,
-  recovering,
-  supportsTransactions,
-  onVerify,
-  onRollback,
-}: {
-  lock: UnresolvedMigrationLock;
-  recovering: boolean;
-  supportsTransactions: boolean | undefined;
-  onVerify: () => void;
-  onRollback: () => void;
-}) {
-  const showRollback =
-    !lock.inFlight &&
-    (lock.status === "rollback_failed" ||
-      lock.transactionState === "in-transaction" ||
-      (supportsTransactions !== false &&
-        lock.supportsTransactions !== false &&
-        lock.transactionState !== "not-in-transaction"));
-
-  return (
-    <div
-      data-testid="schema-diff-unresolved-lock"
-      className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-hairline bg-hue-red-tint/10 text-danger text-xs"
-    >
-      <ShieldAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0" />
-      <div className="flex-1 min-w-0 space-y-0.5">
-        <div className="font-medium">
-          {lock.inFlight
-            ? "Migration execution is currently in progress on this session."
-            : lock.transactionState === "in-transaction" || lock.status === "rollback_failed"
-              ? "Migration locked: the previous transaction rollback failed or remains open. Roll back and verify before applying another migration."
-              : "Migration locked: previous execution outcome is unresolved. Verify session state and reconcile schema before applying another migration."}
-        </div>
-        {lock.recoveryError && <div className="text-fg-secondary">{lock.recoveryError}</div>}
-      </div>
-      {!lock.inFlight && (
-        <div className="flex items-center gap-1.5 shrink-0">
-          {showRollback && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-xs bg-fill-strong hover:bg-edge dark:hover:bg-edge text-fg-bright"
-              disabled={recovering}
-              onClick={onRollback}
-              data-testid="schema-diff-migration-rollback-recover"
-            >
-              {recovering ? "Verifying..." : "Roll Back & Verify"}
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 px-2 text-xs bg-fill-strong hover:bg-edge dark:hover:bg-edge text-fg-bright"
-            disabled={recovering}
-            onClick={onVerify}
-            data-testid="schema-diff-migration-verify-unlock"
-          >
-            {recovering ? "Verifying..." : "Verify Session & Refresh"}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function MigrationExecutionBanner({ report, onDismiss }: { report: MigrationApplyReport; onDismiss: () => void }) {
-  const { result, error, refreshError } = report;
-  const succeeded = result?.status === "applied";
-  const failedStatus = result !== null && !succeeded;
-
-  return (
-    <div className="border-b border-hairline">
-      <div
-        data-testid="schema-diff-migration-result"
-        className={cn(
-          "flex flex-col gap-1 px-3 py-2 text-xs",
-          succeeded
-            ? "bg-hue-emerald-tint/10 text-hue-emerald"
-            : report.uncertain
-              ? "bg-hue-red-tint/10 text-danger"
-              : "bg-warning-tint/10 text-warning",
-        )}
-      >
-        <div className="flex items-start gap-2">
-          {succeeded ? (
-            <CheckCircle2 strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-          ) : (
-            <ShieldAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-          )}
-          <div className="flex-1 space-y-0.5">
-            <div className="font-medium">{result ? result.message : error}</div>
-            {result && (
-              <div className="text-fg-muted flex flex-wrap gap-x-3 gap-y-0.5">
-                <span>{`Strategy: ${result.strategy}`}</span>
-                <span>{`Applied: ${result.appliedStatements.length}/${result.statementCount}`}</span>
-                {result.rolledBackStatements.length > 0 && (
-                  <span>{`Rolled back: ${result.rolledBackStatements.length}`}</span>
-                )}
-                {result.notExecutedStatements.length > 0 && (
-                  <span>{`${result.notExecutedStatements.length} not executed`}</span>
-                )}
-                {result.unconfirmedStatements.length > 0 && (
-                  <span>{`${result.unconfirmedStatements.length} unconfirmed`}</span>
-                )}
-                {result.correlationId && <span className="font-mono">{`Ref: ${result.correlationId}`}</span>}
-              </div>
-            )}
-            {failedStatus && result.failedStatement && (
-              <div className="text-fg-secondary font-mono text-[0.6875rem]">
-                {`Failed at statement ${result.failedStatement.index + 1}: ${result.failedStatement.error}`}
-              </div>
-            )}
-            {failedStatus && result.unansweredStatements.length > 0 && (
-              <div className="text-fg-secondary font-mono text-[0.6875rem]">
-                {result.unansweredStatements.map((s) => `Statement ${s.index + 1}: ${s.error}`).join(" | ")}
-              </div>
-            )}
-          </div>
-          <Button variant="ghost" size="sm" className="h-5 px-1.5 text-xs hover:text-fg-bright" onClick={onDismiss}>
-            Dismiss
-          </Button>
-        </div>
-      </div>
-      {refreshError && (
-        <div
-          data-testid="schema-diff-migration-refresh-error"
-          className="flex items-center gap-2 px-3 py-1.5 border-t border-hairline bg-warning-tint/10 text-warning text-xs"
-        >
-          <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0" />
-          <span>{`Schema refresh did not complete after migration (${refreshError}). Click Refresh to inspect the current schema.`}</span>
-        </div>
-      )}
-    </div>
-  );
 }
 
 /** The safety summary drawn above the generated migration's SQL (#3593). */

@@ -93,6 +93,8 @@ function onProcedural(sql: string): boolean {
   return entryIsDangerousQuery(sql, proceduralEngine().engine);
 }
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import type { MigrationPlan } from "@/lib/schema-diff/apply-migration";
+import { migrationPlan } from "../fixtures/migrations";
 
 // The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
 // their engines; the published component is imported after the mock and dynamically, for the reason
@@ -3334,97 +3336,78 @@ describe("a typed field reopened during the dialog's exit animation", () => {
   });
 });
 
-describe("QuerySafetyDialog: migration confirmation mode", () => {
-  test("displays connection, database, schema, safety summary, transaction risks, and enforces production typed confirmation without AI call", () => {
+describe("QuerySafetyDialog: a schema migration (#3595)", () => {
+  const summary = {
+    statementCount: 4,
+    confirmationCount: 1,
+    createdTables: ["widgets"],
+    alteredTables: [],
+    droppedTables: ["legacy"],
+    warnings: [{ kind: "dropped-table" as const, table: "legacy" }],
+  };
+
+  function confirm(plan: Partial<MigrationPlan>, props: Partial<React.ComponentProps<typeof QuerySafetyDialog>> = {}) {
+    const onProceed = mock((_typed?: string) => {});
+    render(
+      <QuerySafetyDialog
+        isOpen
+        query={'CREATE TABLE "widgets" ("id" INT);\nDROP TABLE "legacy";'}
+        schemaContext=""
+        databaseType="postgres"
+        connectionName="Main"
+        migrationConfirmation={{ plan: migrationPlan(plan), summary }}
+        onClose={() => {}}
+        onProceed={onProceed}
+        {...props}
+      />,
+    );
+    return { details: screen.getByTestId("migration-confirmation-details").textContent, onProceed };
+  }
+
+  test("says what changes and where, counts what is sent, and sends nothing to an AI", () => {
     const origFetch = globalThis.fetch;
     const fetchMock = mock(async () => new Response("{}", { status: 200 }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
-    const onProceed = mock((_typed?: string) => {});
-    const onClose = mock(() => {});
-
     try {
-      render(
-        <QuerySafetyDialog
-          isOpen
-          query={'CREATE TABLE "widgets" ("id" INT);\nDROP TABLE "legacy";'}
-          schemaContext=""
-          databaseType="postgres"
-          connectionName="Prod Main"
-          typedConfirmation={{ type: "connection-name", expected: "Prod Main", targets: [] }}
-          migrationConfirmation={{
-            connectionName: "Prod Main",
-            database: "orders_db",
-            schema: "public",
-            summary: {
-              statementCount: 2,
-              confirmationCount: 1,
-              createdTables: ["widgets"],
-              alteredTables: [],
-              droppedTables: ["legacy"],
-              warnings: [{ kind: "dropped-table", table: "legacy" }],
-            },
-            summaryUnavailable: false,
-            transactionalDdl: false,
-            strategyDescription: "Sequential execution (no single atomic DDL transaction).",
-            partialApplicationRisk: "If a later statement fails, earlier statements remain permanently applied.",
-          }}
-          onClose={onClose}
-          onProceed={onProceed}
-        />,
-      );
-
+      const { details } = confirm({ places: [{ label: "Databases", names: ["shop", "archive"] }] });
       expect(screen.getByText("Confirm Schema Migration")).toBeTruthy();
-      const details = screen.getByTestId("migration-confirmation-details");
-      expect(details.textContent).toContain("Prod Main");
-      expect(details.textContent).toContain("orders_db");
-      expect(details.textContent).toContain("public");
-      expect(details.textContent).toContain("2 statements");
-      expect(details.textContent).toContain("widgets");
-      expect(details.textContent).toContain("legacy");
-      expect(details.textContent).toContain("Dropped table legacy");
-      expect(details.textContent).toContain("earlier statements remain permanently applied");
-
+      expect(details).toContain("ConnectionMainDatabasesshop, archive");
+      // The plan's count: the summary's holds the BEGIN and the COMMIT too.
+      expect(details).toContain("2 statements");
+      expect(details).toContain("Creates: widgetsAlters: noneDrops: legacy");
+      expect(details).toContain("Dropped table legacy");
       expect(fetchMock).not.toHaveBeenCalled();
-
-      const applyBtn = screen.getByRole("button", { name: "Apply Migration" }) as HTMLButtonElement;
-      expect(applyBtn.disabled).toBe(true);
-
-      fireEvent.change(screen.getByLabelText("Type Prod Main to confirm"), { target: { value: "Prod Main" } });
-      expect(applyBtn.disabled).toBe(false);
-
-      fireEvent.click(applyBtn);
-      expect(onProceed).toHaveBeenCalledWith("Prod Main");
-
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      expect(onClose).toHaveBeenCalled();
     } finally {
       globalThis.fetch = origFetch;
     }
   });
 
-  test("renders unavailable summary notice when summaryUnavailable is true", () => {
-    render(
-      <QuerySafetyDialog
-        isOpen
-        query="CREATE TABLE widgets (id INT);"
-        schemaContext=""
-        databaseType="postgres"
-        connectionName="Dev PG"
-        migrationConfirmation={{
-          connectionName: "Dev PG",
-          summary: null,
-          summaryUnavailable: true,
-          transactionalDdl: true,
-          strategyDescription: "Server-managed transaction",
-          partialApplicationRisk: "Transaction rolls back on failure",
-        }}
-        onClose={() => {}}
-        onProceed={() => {}}
-      />,
-    );
+  test("says before it runs whether a failure undoes the earlier statements", () => {
+    const oneByOne = "Runs one statement at a time. If one fails, the ones before it stay applied.";
+    const cases: [Partial<MigrationPlan>, string][] = [
+      [{}, "Runs in one transaction. If a statement fails, everything is rolled back."],
+      [{ transactional: false }, oneByOne],
+      [
+        { transactional: false, wrapperNotSent: true },
+        `${oneByOne} The BEGIN and COMMIT shown in the SQL are not sent.`,
+      ],
+      [{ transactional: false, unit: "batch", statementCount: 1 }, "Runs one batch at a time."],
+    ];
+    for (const [plan, sentence] of cases) {
+      const { details } = confirm(plan);
+      expect(details).toContain(sentence);
+      expect(details?.includes("are not sent")).toBe(plan.wrapperNotSent === true);
+      cleanup();
+    }
+  });
 
-    expect(screen.getByTestId("migration-confirmation-details").textContent).toContain(
-      "Migration statement summary is unavailable",
-    );
+  test("a production connection's name is typed before Apply Migration can be pressed", () => {
+    const typedConfirmation = { type: "connection-name" as const, expected: "Prod", targets: [] };
+    const { onProceed } = confirm({}, { connectionName: "Prod", typedConfirmation });
+    const apply = screen.getByRole("button", { name: "Apply Migration" }) as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Type Prod to confirm"), { target: { value: "Prod" } });
+    fireEvent.click(apply);
+    expect(onProceed.mock.calls).toEqual([["Prod"]]);
   });
 });

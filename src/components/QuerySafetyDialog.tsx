@@ -23,8 +23,8 @@ import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 import { hasUnreadableRun } from "@/lib/sql/dangerous-query";
-import type { MigrationConfirmationContext } from "@/lib/schema-diff/apply-migration";
-import { migrationWarningText } from "@/lib/schema-diff/migration-safety";
+import type { MigrationPlan } from "@/lib/schema-diff/apply-migration";
+import { type MigrationSafetySummary, migrationWarningText } from "@/lib/schema-diff/migration-safety";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 
 // The gate lives in `@/lib/sql/dangerous-query` so the VS Code extension's child, which bundles no component, asks
@@ -43,6 +43,12 @@ interface SafetyAnalysis {
   affectedRows: string;
   cascadeEffects: string;
   recommendation: string;
+}
+
+/** A schema migration to confirm: what is applied, and what it does to which tables. */
+interface MigrationConfirmation {
+  readonly plan: MigrationPlan;
+  readonly summary: MigrationSafetySummary;
 }
 
 interface QuerySafetyDialogProps {
@@ -75,8 +81,8 @@ interface QuerySafetyDialogProps {
    * drew none. The field compares exactly, so the value handed on is the expected value it matched.
    */
   onProceed: (typed?: string) => void;
-  /** Optional schema migration confirmation metadata when confirming an Apply Migration action. */
-  migrationConfirmation?: MigrationConfirmationContext;
+  /** Given, `query` is a generated schema migration: the dialog says what it changes and sends nothing to an AI. */
+  migrationConfirmation?: MigrationConfirmation;
   /**
    * Optional API adapter: when provided, bypasses the built-in /api/ai/query-safety fetch. `signal` aborts when the
    * dialog stops waiting (the person skipped the analysis, the wait ran out, or the dialog closed); an adapter that
@@ -238,7 +244,7 @@ export function QuerySafetyDialog({
   // QUERY_SAFETY_ANALYSIS_TIMEOUT_MS ends it anyway, so a slow or hung model can no longer hold every write back.
   // A refused type never proceeds.
   const proceedBlocked = typeRefusal !== null || isAnalyzing || (typedAsk !== undefined && !typedMatches);
-  // False keeps the statement on this device (#1089, E10), and migration confirmations never auto-send DDL to AI.
+  // False keeps the statement on this device (#1089, E10). A migration is described from its own diff, so it stays too.
   const sendsToModel = typeRefusal === null && migrationConfirmation === undefined && vocabularySendsToModel(engine);
 
   /**
@@ -449,7 +455,7 @@ export function QuerySafetyDialog({
             )}
 
             {migrationConfirmation !== undefined && (
-              <MigrationConfirmationSection confirmation={migrationConfirmation} />
+              <MigrationConfirmationSection connectionName={connectionName} {...migrationConfirmation} />
             )}
 
             {!sendsToModel && migrationConfirmation === undefined && (
@@ -624,72 +630,60 @@ export function QuerySafetyDialog({
   );
 }
 
-function MigrationConfirmationSection({ confirmation }: { confirmation: MigrationConfirmationContext }) {
-  const { summary, summaryUnavailable } = confirmation;
+/** What a schema migration changes, where, and what a failure leaves (#3595). */
+function MigrationConfirmationSection({
+  connectionName,
+  plan,
+  summary,
+}: MigrationConfirmation & { connectionName: string | undefined }) {
+  const lists = [
+    ["Creates", summary.createdTables],
+    ["Alters", summary.alteredTables],
+    ["Drops", summary.droppedTables],
+  ] as const;
   return (
     <div data-testid="migration-confirmation-details" className="mb-3 space-y-2.5 text-xs">
-      <div className="rounded-lg border border-hairline bg-surface p-3 space-y-1">
-        <div>
-          <span className="text-fg-muted">Connection: </span>
-          <span className="font-medium text-fg">{confirmation.connectionName}</span>
-        </div>
-        {confirmation.database && (
-          <div>
-            <span className="text-fg-muted">Database: </span>
-            <span className="font-mono text-fg-secondary">{confirmation.database}</span>
-          </div>
-        )}
-        {confirmation.schema && (
-          <div>
-            <span className="text-fg-muted">Schema: </span>
-            <span className="font-mono text-fg-secondary">{confirmation.schema}</span>
-          </div>
-        )}
+      <dl className="rounded-lg border border-hairline bg-surface p-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        <dt className="text-fg-muted">Connection</dt>
+        <dd className="font-medium text-fg break-words min-w-0">{connectionName}</dd>
+        {plan.places.map(({ label, names }) => (
+          <React.Fragment key={label}>
+            <dt className="text-fg-muted">{label}</dt>
+            <dd className="font-mono text-fg-secondary break-words min-w-0">{names.join(", ")}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+
+      <div className="rounded-lg border border-hairline bg-surface p-3 space-y-1 text-fg-muted">
+        <p className="font-medium text-fg">
+          {`${plan.statementCount} ${plan.statementCount === 1 ? "statement" : "statements"}`}
+        </p>
+        {lists.map(([verb, tables]) => (
+          <p key={verb} className="break-words">{`${verb}: ${tables.length === 0 ? "none" : tables.join(", ")}`}</p>
+        ))}
+        {summary.warnings
+          .map((warning) => migrationWarningText(warning))
+          .map((warning) => (
+            <p key={warning} className="flex items-start gap-1.5 text-warning">
+              <TriangleAlert strokeWidth={1.5} className="w-3 h-3 mt-0.5 shrink-0" />
+              <span className="min-w-0 break-words">{warning}</span>
+            </p>
+          ))}
       </div>
 
-      {summary !== null && (
-        <div className="rounded-lg border border-hairline bg-surface p-3 space-y-1">
-          <div className="flex flex-wrap items-center gap-x-2">
-            <span className="font-medium text-fg">Migration Summary:</span>
-            <span className="text-fg-muted">
-              {`${summary.statementCount} ${summary.statementCount === 1 ? "statement" : "statements"}`}
-            </span>
-          </div>
-          <div className="text-fg-muted">{`Creates: ${summary.createdTables.length === 0 ? "none" : summary.createdTables.join(", ")}`}</div>
-          <div className="text-fg-muted">{`Alters: ${summary.alteredTables.length === 0 ? "none" : summary.alteredTables.join(", ")}`}</div>
-          <div className="text-fg-muted">{`Drops: ${summary.droppedTables.length === 0 ? "none" : summary.droppedTables.join(", ")}`}</div>
-          {summary.warnings.length > 0 && (
-            <ul className="mt-1.5 space-y-1 text-warning">
-              {summary.warnings.map((w, idx) => (
-                // oxlint-disable-next-line react/no-array-index-key -- fixed summary snapshot order for confirmation view.
-                <li key={idx} className="flex items-start gap-1.5">
-                  <TriangleAlert strokeWidth={1.5} className="w-3 h-3 mt-0.5 shrink-0" />
-                  <span>{migrationWarningText(w)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {summaryUnavailable && (
-        <div className="flex items-start gap-2 rounded-lg border border-warning-tint/20 bg-warning-tint/10 p-2.5 text-warning">
-          <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-          <span>Migration statement summary is unavailable for this engine; review SQL carefully before applying.</span>
-        </div>
-      )}
-
-      <div
+      <p
         className={cn(
-          "rounded-lg border p-3 space-y-1",
-          confirmation.transactionalDdl
+          "rounded-lg border p-3",
+          plan.transactional
             ? "border-hairline bg-surface text-fg-secondary"
             : "border-warning-tint/20 bg-warning-tint/10 text-warning",
         )}
       >
-        <div className="font-medium">{confirmation.strategyDescription}</div>
-        <div className="text-fg-muted">{confirmation.partialApplicationRisk}</div>
-      </div>
+        {plan.transactional
+          ? "Runs in one transaction. If a statement fails, everything is rolled back."
+          : `Runs one ${plan.unit} at a time. If one fails, the ones before it stay applied.`}
+        {plan.wrapperNotSent && " The BEGIN and COMMIT shown in the SQL are not sent."}
+      </p>
     </div>
   );
 }

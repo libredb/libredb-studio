@@ -3,12 +3,11 @@
 import type { CsvDelimiter } from "@/lib/export/csv";
 
 import React, { useMemo } from "react";
-import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { MigrationExecutionResult, UnresolvedMigrationLock } from "@/lib/schema-diff/migration-execution-types";
-import type { SchemaMigrationApplyRequest } from "@/lib/schema-diff/apply-migration";
+import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import type { MigrationControl } from "@/hooks/use-studio-migration";
 import type { MaskingConfig } from "@/lib/data-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
@@ -340,10 +339,8 @@ interface BottomPanelProps {
    * the tab is open mounts the tab afresh, so it never keeps the earlier kind's list or read state.
    */
   savedQueriesSource?: SavedQueriesSource;
-  onApplyMigration?: (request: SchemaMigrationApplyRequest) => Promise<MigrationExecutionResult>;
-  onSchemaChanged?: () => Promise<void> | void;
-  unresolvedMigration?: UnresolvedMigrationLock | null;
-  onUnresolvedMigrationChange?: (sessionKey: string, lock: UnresolvedMigrationLock | null) => void;
+  /** What the Diff tab applies a migration through, in standalone Studio alone. */
+  migration?: MigrationControl;
 }
 
 export const BottomPanel = React.memo(function BottomPanel({
@@ -386,10 +383,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   onOpenMigrationInEditor,
   schemaDiffSource,
   savedQueriesSource,
-  onApplyMigration,
-  onSchemaChanged,
-  unresolvedMigration,
-  onUnresolvedMigrationChange,
+  migration,
 }: BottomPanelProps) {
   const engineCatalog = useEngineCatalog();
   // The active engine's dialect row, as its catalog entry states it: whether the export menus offer the SQL formats.
@@ -810,13 +804,9 @@ export const BottomPanel = React.memo(function BottomPanel({
                 <SchemaDiff
                   schema={schema}
                   connection={activeConnection}
-                  capabilities={metadata?.capabilities}
                   activeCatalog={activeCatalog}
                   onOpenInEditor={onOpenMigrationInEditor}
-                  onApplyMigration={onApplyMigration}
-                  onSchemaChanged={onSchemaChanged}
-                  unresolvedMigration={unresolvedMigration}
-                  onUnresolvedMigrationChange={onUnresolvedMigrationChange}
+                  migration={migration}
                 />
               ) : (
                 <SchemaDiffPanel

@@ -47,16 +47,3 @@ export interface MigrationExecutionResult {
   readonly message: string;
   readonly error?: string;
 }
-
-export type UnresolvedTransactionState = "unknown" | "in-transaction" | "not-in-transaction";
-
-export interface UnresolvedMigrationLock {
-  readonly sessionKey: string;
-  readonly inFlight: boolean;
-  readonly status: "running" | "interrupted" | "rollback_failed" | "unverified";
-  readonly transactionState: UnresolvedTransactionState;
-  readonly supportsTransactions?: boolean;
-  readonly correlationId?: string;
-  readonly message: string;
-  readonly recoveryError?: string | null;
-}

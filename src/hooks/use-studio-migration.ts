@@ -2,119 +2,79 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { declaresCatalogSessions } from "@/lib/db/object-kinds";
-import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseConnection } from "@/lib/types";
-import {
-  MigrationApplyError,
-  migrationSessionKey,
-  unresolvedLockFromError,
-  unresolvedLockFromResult,
-  type SchemaMigrationApplyRequest,
-} from "@/lib/schema-diff/apply-migration";
-import type { UnresolvedMigrationLock } from "@/lib/schema-diff/migration-execution-types";
+import { useStableCallback } from "@/hooks/use-stable-callback";
+import { readOwner } from "@/lib/connection-read-target";
+import { mayHaveChangedSchema, type MigrationOutcome, type MigrationPlan } from "@/lib/schema-diff/apply-migration";
 import { applySchemaMigrationRequest } from "@/lib/schema-diff/apply-migration-request";
+import type { DatabaseConnection } from "@/lib/types";
 
-/** Keep unresolved sessions in Studio across BottomPanel tab changes. */
-export function useStudioMigration(
-  connection: DatabaseConnection | null,
-  activeCatalog: string | undefined,
-  capabilities: ProviderCapabilities | undefined,
-  applyInFlight: boolean,
-  refuseWhileApplying: () => void,
-) {
+/** A migration that was confirmed on a connection, and how it ended: null while it runs. */
+export interface MigrationRun {
+  readonly plan: MigrationPlan;
+  readonly outcome: MigrationOutcome | null;
+}
+
+/** What Schema Diff applies a migration through, and what it shows of the last one, for the open connection. */
+export interface MigrationControl {
+  readonly run: MigrationRun | null;
+  /** How many migrations may have changed this connection's schema: a new number means what was read of it is old. */
+  readonly changes: number;
+  readonly apply: (plan: MigrationPlan, typedConfirmation?: string) => void;
+  readonly dismiss: () => void;
+}
+
+type ConnectionMigrations = Pick<MigrationControl, "run" | "changes">;
+
+const NO_MIGRATIONS: ConnectionMigrations = { run: null, changes: 0 };
+
+/**
+ * Applies Schema Diff's migrations in standalone Studio.
+ *
+ * It lives in the shell and not in the panel, which a change of tab unmounts: a migration goes on in the database
+ * whatever is on screen, and its end is there to read when the person comes back to the tab or to the connection.
+ * Whether a migration may start is the server's to say, which holds the connection by its open transaction
+ * (src/app/api/db/schema-migration/route.ts); this only keeps one from being sent twice.
+ */
+export function useStudioMigration(params: {
+  readonly connection: DatabaseConnection | null;
+  readonly activeCatalog: string | undefined;
+  readonly onSchemaChanged: (connection: DatabaseConnection) => void;
+  /** Told that a migration on the open connection left its transaction open for the person to end. */
+  readonly onTransactionLeftOpen: () => void;
+}): MigrationControl {
+  const { connection, activeCatalog, onSchemaChanged, onTransactionLeftOpen } = params;
   const engineCatalog = useEngineCatalog();
-  const [unresolvedMigrations, setUnresolvedMigrations] = useState<Record<string, UnresolvedMigrationLock>>({});
-  const unresolvedMigrationsRef = useRef(unresolvedMigrations);
-  const handleUnresolvedMigrationChange = useCallback((key: string, next: UnresolvedMigrationLock | null) => {
-    const updated = { ...unresolvedMigrationsRef.current };
-    if (next === null) delete updated[key];
-    else updated[key] = next;
-    // A second submission can arrive before React renders the first state update.
-    unresolvedMigrationsRef.current = updated;
-    setUnresolvedMigrations(updated);
+  const owner = connection === null ? null : readOwner(connection, engineCatalog);
+  const [migrations, setMigrations] = useState<Readonly<Record<string, ConnectionMigrations>>>({});
+  /** The connections one is running on, as a ref: a second press comes before the first one's state is drawn. */
+  const running = useRef(new Set<string>());
+
+  const keep = useCallback((key: string, run: MigrationRun | null, changed = false) => {
+    setMigrations((all) => ({ ...all, [key]: { run, changes: (all[key]?.changes ?? 0) + (changed ? 1 : 0) } }));
   }, []);
 
-  const activeServerCatalog = useMemo(() => {
-    const activeConn = connection;
-    const caps = capabilities;
-    if (!activeConn || !caps) return undefined;
-    return declaresCatalogSessions(caps) && !activeConn.database && !activeConn.connectionString
-      ? activeCatalog
-      : undefined;
-  }, [connection, activeCatalog, capabilities]);
+  /** Runs with what is open when the migration ends, which may not be what it was applied on. */
+  const ended = useStableCallback((on: DatabaseConnection, { catalog }: MigrationPlan, outcome: MigrationOutcome) => {
+    if (mayHaveChangedSchema(outcome)) onSchemaChanged(on);
+    const leftOpen = outcome.kind === "result" && outcome.result.status === "rollback_failed";
+    if (leftOpen && connection?.id === on.id && activeCatalog === catalog) onTransactionLeftOpen();
+  });
 
-  const activeMigrationSessionKey = useMemo(() => {
-    const activeConn = connection;
-    if (!activeConn) return null;
-    return migrationSessionKey(activeConn, engineCatalog, activeServerCatalog);
-  }, [connection, engineCatalog, activeServerCatalog]);
+  const apply = useStableCallback((plan: MigrationPlan, typedConfirmation?: string) => {
+    if (connection === null || owner === null || running.current.has(owner)) return;
+    running.current.add(owner);
+    keep(owner, { plan, outcome: null });
+    void applySchemaMigrationRequest({ connection, plan, typedConfirmation }).then((outcome) => {
+      running.current.delete(owner);
+      keep(owner, { plan, outcome }, mayHaveChangedSchema(outcome));
+      ended(connection, plan, outcome);
+    });
+  });
 
-  /** Schema Diff's guarded Apply Migration (#3595), standalone Studio only. */
-  const applySchemaMigration = useMemo(() => {
-    const activeConn = connection;
-    if (!activeConn) return undefined;
-    const caps = capabilities;
-    const supportsTransactions = caps?.supportsTransactions;
-    const sessionKey = migrationSessionKey(activeConn, engineCatalog, activeServerCatalog);
-    return async (request: SchemaMigrationApplyRequest) => {
-      if (applyInFlight) {
-        refuseWhileApplying();
-        throw new Error("A schema edit is currently in flight; wait for it to finish.");
-      }
-      const existingLock = unresolvedMigrationsRef.current[sessionKey];
-      if (existingLock) {
-        throw new MigrationApplyError(
-          existingLock.inFlight
-            ? "A migration execution is already in progress on this connection."
-            : existingLock.message,
-          false,
-        );
-      }
-      handleUnresolvedMigrationChange(sessionKey, {
-        sessionKey,
-        inFlight: true,
-        status: "running",
-        transactionState: "unknown",
-        supportsTransactions,
-        message: "Migration execution is in progress on this session.",
-      });
-      try {
-        const resolvedCatalog =
-          caps !== undefined
-            ? declaresCatalogSessions(caps) && !activeConn.database && !activeConn.connectionString
-              ? (request.catalog ?? activeCatalog)
-              : undefined
-            : !activeConn.database && !activeConn.connectionString
-              ? request.catalog
-              : undefined;
-        const result = await applySchemaMigrationRequest({
-          connection: activeConn,
-          sql: request.sql,
-          typedConfirmation: request.typedConfirmation,
-          catalog: resolvedCatalog,
-        });
-        handleUnresolvedMigrationChange(sessionKey, unresolvedLockFromResult(sessionKey, result, supportsTransactions));
-        return result;
-      } catch (err) {
-        handleUnresolvedMigrationChange(sessionKey, unresolvedLockFromError(sessionKey, err, supportsTransactions));
-        throw err;
-      }
-    };
-  }, [
-    applyInFlight,
-    refuseWhileApplying,
-    connection,
-    activeCatalog,
-    engineCatalog,
-    activeServerCatalog,
-    capabilities,
-    handleUnresolvedMigrationChange,
-  ]);
+  const dismiss = useStableCallback(() => {
+    if (owner !== null) keep(owner, null);
+  });
 
-  return {
-    onApplyMigration: applySchemaMigration,
-    unresolvedMigration: activeMigrationSessionKey ? (unresolvedMigrations[activeMigrationSessionKey] ?? null) : null,
-    onUnresolvedMigrationChange: handleUnresolvedMigrationChange,
-  };
+  const { run, changes } = (owner === null ? undefined : migrations[owner]) ?? NO_MIGRATIONS;
+  return useMemo(() => ({ run, changes, apply, dismiss }), [run, changes, apply, dismiss]);
 }

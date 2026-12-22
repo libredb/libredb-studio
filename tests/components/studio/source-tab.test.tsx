@@ -1940,33 +1940,6 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
     await waitFor(() => expect(tabNames()).toEqual(["Query 1", "Source: app.order_total(integer)", "Query 3"]));
   });
 
-  test("applying a schema migration is refused while an object edit apply is in flight", async () => {
-    applyAnswer = { status: 200, body: CONFLICT };
-    await confirmAndHold();
-
-    let caught: unknown;
-    try {
-      await (capturedBottomPanelProps.onApplyMigration as (req: { sql: string }) => Promise<unknown>)({
-        sql: "CREATE TABLE held_t (id INT);",
-      });
-    } catch (err) {
-      caught = err;
-    }
-
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toContain("schema edit is currently in flight");
-    expect(mockToast).toHaveBeenCalledWith({
-      title: "Waiting for the apply to answer",
-      description:
-        "Opening a tab would close this dialog before the apply reports. Try again once you have read the answer.",
-    });
-
-    await act(async () => {
-      releaseApply?.();
-      await Promise.resolve();
-    });
-  });
-
   /** A table opened from the palette, addressed the way the palette addresses it (#789). */
   function openTableFromPalette(): void {
     act(() => {

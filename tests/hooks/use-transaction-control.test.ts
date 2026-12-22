@@ -543,4 +543,12 @@ describe("useTransactionControl", () => {
     expect(result.current.transactionActive).toBe(false);
     expect(result.current.playgroundMode).toBe(true);
   });
+
+  test("markTransactionOpened offers COMMIT and ROLLBACK for a transaction Studio left open", () => {
+    const { result } = renderHook(() => useTransactionControl({ activeConnection: makeConnection() }));
+    act(() => {
+      result.current.markTransactionOpened();
+    });
+    expect(result.current.transactionActive).toBe(true);
+  });
 });

@@ -61,7 +61,7 @@ function tableLabel(table: TableDiff): string {
  * Whether the migration writes table DDL for `table`. A view, materialized view or stream is skipped
  * by the generator, so it is not reported among the tables the migration creates, alters or drops.
  */
-function isTableDdlTarget(table: TableDiff): boolean {
+export function isTableDdlTarget(table: TableDiff): boolean {
   return table.kind === undefined || table.kind === "table";
 }
 

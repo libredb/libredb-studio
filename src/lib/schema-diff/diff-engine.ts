@@ -349,6 +349,7 @@ function sharedContainerDepth(objects: readonly StoredObject[]): number | undefi
 function keyedReadings(
   source: readonly StoredObject[],
   target: readonly StoredObject[],
+  readIn: readonly string[] | undefined,
 ): { source: Keyed[]; target: Keyed[]; root?: readonly string[]; targetRoot?: readonly string[] } {
   const hasPath = (object: StoredObject) => Array.isArray(object.path) && object.path.length > 0;
   if (![...source, ...target].every(hasPath)) {
@@ -363,7 +364,8 @@ function keyedReadings(
     const relative = (object.path as readonly string[]).slice(drop);
     return { key: pathKey(relative), label: objectPathLabel(relative), object, relative };
   };
-  const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, drop) : undefined;
+  const emptyRoot = readIn?.length === drop ? readIn : undefined;
+  const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, drop) : emptyRoot;
   const targetRoot = target.length > 0 ? (target[0].path as readonly string[]).slice(0, drop) : undefined;
   return {
     source: source.map((object) => byPath(object)),
@@ -404,9 +406,16 @@ function placed(entry: Keyed, path: readonly string[] | undefined, kind: string 
  * The cost, stated rather than left to be discovered: this cannot say that a table became a view. Both sides carry the
  * kind when both are current readings, and the pair's `kind` is whichever is not a table, so the migration leaves such
  * a pair to a human instead of altering a view as a table.
+ *
+ * `readIn` is the container the source was read in, where the read was narrowed to one: its root when it holds no
+ * object to take one from, so what an empty database lacks is created there and not where the session happens to be.
  */
-export function diffSchemas(source: readonly StoredObject[], target: readonly StoredObject[]): SchemaDiff {
-  const readings = keyedReadings(source, target);
+export function diffSchemas(
+  source: readonly StoredObject[],
+  target: readonly StoredObject[],
+  readIn?: readonly string[],
+): SchemaDiff {
+  const readings = keyedReadings(source, target, readIn);
   const sourceMap = new Map(readings.source.map((entry) => [entry.key, entry]));
   const targetMap = new Map(readings.target.map((entry) => [entry.key, entry]));
   // Where an added object goes: the target's path below the roots, under the source's root. An empty source has no

@@ -527,19 +527,16 @@ export default function Studio() {
     [openQueryTab, applyInFlight, refuseWhileApplying],
   );
 
-  const migration = useStudioMigration(
-    conn.activeConnection,
-    conn.activeCatalog,
-    metadata?.capabilities,
-    applyInFlight,
-    refuseWhileApplying,
-  );
-
-  const { activeConnection: activeConnForMigration, fetchSchema: fetchSchemaForMigration } = conn;
-  const handleMigrationSchemaChanged = useCallback(async () => {
-    if (activeConnForMigration) await fetchSchemaForMigration(activeConnForMigration);
-    objectsChanged();
-  }, [activeConnForMigration, fetchSchemaForMigration, objectsChanged]);
+  /** Schema Diff's Apply Migration (#3595). */
+  const migration = useStudioMigration({
+    connection: conn.activeConnection,
+    activeCatalog: conn.activeCatalog,
+    onSchemaChanged: (changed) => {
+      void conn.fetchSchema(changed);
+      objectsChanged();
+    },
+    onTransactionLeftOpen: txn.markTransactionOpened,
+  });
 
   // 5. Query Execution
   const queryExec = useQueryExecution({
@@ -1991,8 +1988,7 @@ export default function Studio() {
                         agentArtifact={agentArtifact.artifact}
                         onDismissAgentArtifact={agentArtifact.dismiss}
                         onOpenMigrationInEditor={openMigrationInEditor}
-                        {...migration}
-                        onSchemaChanged={handleMigrationSchemaChanged}
+                        migration={migration}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>
