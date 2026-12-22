@@ -138,6 +138,9 @@ const NO_GENERATOR_TYPE = new RegExp(
 /** A type built of members, which its declaration lists: `integer[]`, `array<int>`, `struct(a integer)`. */
 const MEMBERS = /\[\d*\]|<|^(?:array|map|struct|row|tuple|nested|union)\(/;
 
+/** An array of JSON, whose generated `{}` is an empty array too. */
+const JSON_ARRAY = /^json(?:b|path)?\[\]$/;
+
 /** A decimal type's word that holds none of the names `typeGenerator` finds inside a longer one. */
 const DECIMAL_WORD = /^(?:real|dec|(?:small)?money)$/;
 
@@ -147,6 +150,7 @@ const DECIMAL_WORD = /^(?:real|dec|(?:small)?money)$/;
  */
 function typeGenerator(declared: string): { generator: string; example: string } {
   const type = readType(declared);
+  if (JSON_ARRAY.test(type)) return { generator: "json", example: "{}" };
   if (MEMBERS.test(type) || NO_GENERATOR_TYPE.test(type)) return NO_GENERATOR;
   if (type.includes("bool")) return { generator: "boolean", example: "true" };
   // Anywhere in the name: a domain or a free declaration such as `positive_int` or `LONGINT` is an integer too.

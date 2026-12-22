@@ -208,6 +208,10 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     expect(inferFakerType("email", type).generator).toBe("ip");
   });
 
+  test.each(["json[]", "jsonb[]", "jsonpath[]"])("%s is given {}, which PostgreSQL reads as an empty array", (type) => {
+    for (const name of ["c", "email", "price"]) expect(inferFakerType(name, type).generator).toBe("json");
+  });
+
   test("a UNIQUEIDENTIFIER is given a UUID", () => {
     expect(byType("uniqueidentifier")).toBe("uuid");
   });
