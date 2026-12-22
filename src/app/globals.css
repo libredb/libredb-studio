@@ -5,7 +5,17 @@
  * still wins. scripts/copy-theme.mjs opens the package's dist/styles.css with the same line.
  */
 @layer theme, base, xyflow, components, utilities;
-@import "tailwindcss";
+/*
+ * Tailwind reads class names from the files under src/ only: the tests, documents, seeds and packaging beside it hold no
+ * markup of standalone Studio, and a class-like word in one of them added a rule to this stylesheet.
+ */
+@import "tailwindcss" source("../");
+/*
+ * An agent answer's statement block takes its border class from the served engine's manifest
+ * (`editor.language.accent`), which no file under src/ spells: every class the provider SDK's manifest schema admits
+ * over the theme's `--color-hue-*` tokens, so an accent any provider package states has its rule.
+ */
+@source inline("border-hue-{blue,blue-alt,sky,sky-alt,indigo,indigo-alt,violet,violet-alt,purple,purple-alt,pink,pink-alt,red,red-alt,orange,orange-alt,yellow,yellow-alt,green,green-alt,teal,teal-alt,cyan,cyan-alt,fuchsia,fuchsia-alt,lime,lime-alt,mist,slate,slate-alt,stone,neutral,taupe,mauve,zinc,olive}/40");
 /*
  * Tailwind's default `dark` variant is the `prefers-color-scheme` media query, which follows the operating system.
  * The theme toggle writes a `dark` class on `<html>` (next-themes, `attribute="class"`), so `dark:` utilities match
