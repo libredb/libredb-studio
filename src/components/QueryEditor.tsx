@@ -81,8 +81,8 @@ export interface QueryEditorProps {
   /**
    * Runs the statement this editor resolves to: the selection, else the statement at the caret, else the whole text.
    * Called by Cmd/Ctrl+Enter, the "Run Query" context-menu entry and the Run Selected button, after `onChange` has
-   * been handed the current text. Each shell passes its own run, so one key press runs in the editor that received it
-   * and nowhere else.
+   * been handed the current text. Each shell passes its own run, and the key is bound to this editor alone, so with two
+   * editors on one page the key runs only in the one that has focus.
    */
   onExecute?: (query: string) => void;
   language?: EditorLanguage;
@@ -828,16 +828,32 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
                 setHasSelection(selection ? !selection.isEmpty() : false);
               });
 
+              // Monaco's `addCommand` binds its key for every editor on the page unless a context names one
+              // editor, and a key press runs the last binding that holds in the focused editor, so without a
+              // context the key in any editor would run the command of the editor mounted last. This context
+              // holds only while this editor has focus, as an action's keybinding does.
+              const thisEditorOnly = `editorId == '${editor.getId()}'`;
+
               // Add custom keyboard shortcut
-              editor.addCommand(monacoKeybinding(SHORTCUTS.executeQuery, monaco), () => {
-                latestHandlersRef.current.execute();
-              });
+              editor.addCommand(
+                monacoKeybinding(SHORTCUTS.executeQuery, monaco),
+                () => {
+                  latestHandlersRef.current.execute();
+                },
+                thisEditorOnly,
+              );
 
               // Add format shortcut. Not gated by the format key: a JSON tab formats through it,
-              // and on a tab with no formatter the current handleFormat returns.
-              editor.addCommand(monacoKeybinding(SHORTCUTS.formatQuery, monaco), () => {
-                latestHandlersRef.current.format();
-              });
+              // and on a tab with no formatter the current handleFormat returns. A command and not
+              // the format action's keybinding alone for that reason: the action's precondition
+              // excludes the tabs this command still formats.
+              editor.addCommand(
+                monacoKeybinding(SHORTCUTS.formatQuery, monaco),
+                () => {
+                  latestHandlersRef.current.format();
+                },
+                thisEditorOnly,
+              );
 
               // Context Menu Actions
               editor.addAction({

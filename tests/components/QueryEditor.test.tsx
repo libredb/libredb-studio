@@ -114,6 +114,7 @@ mock.module("@monaco-editor/react", () => ({
       };
 
       const editorMock = {
+        getId: () => "vs.editor.ICodeEditor:1",
         getValue: () => valueRef.current,
         setValue: (next: string) => {
           capturedSetValues.push(next);

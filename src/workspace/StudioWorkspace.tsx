@@ -1338,7 +1338,9 @@ function StudioWorkspaceView({
                                   ? () => setSaveQueryDraft({ type: activeType, query: tabMgr.currentTab.query })
                                   : undefined
                               }
-                              onExecuteQuery={() => queryExec.executeQuery()}
+                              // The editor's run target, as the standalone RUN reads it: the selection,
+                              // else the statement at the caret, else the whole text.
+                              onExecuteQuery={() => queryExec.executeQuery(queryEditorRef.current?.getEffectiveQuery())}
                               onCancelQuery={queryExec.cancelQuery}
                               // Withheld, not `noop`: this shell runs no transaction,
                               // no sandbox and no inline editing, so `transactionActive`
