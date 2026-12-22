@@ -75,7 +75,9 @@
  *   because Node's CommonJS loader also searches `$HOME/.node_modules` and `$HOME/.node_libraries` (Node docs,
  *   "Loading from the global folders");
  * - the check refuses when `<node prefix>/lib/node`, the third global folder, exists;
- * - each child has a 1 GB heap and a 120 s timeout, so a module whose top-level code hangs is named, not waited on.
+ * - each child has a 1 GB heap and a 120 s timeout, so a module whose top-level code hangs is named, not waited on;
+ *   the first entry whose load times out ends step 3, naming it, so a hang in a chunk the entries share costs one
+ *   timeout rather than one per entry.
  *
  * It prints one failure per line and a summary line, exits 1 on any failure, and always removes its temporary root.
  */
@@ -469,8 +471,10 @@ export function packPackage(root, temp, tar = "tar") {
 /**
  * Loads each entry's closure from `<packageDir>/dist`, the entry first, in a child `node` of its own per entry
  * (scripts/load-lib-closure.mjs) with a 1 GB heap, as a host loads it, and returns how many module loads the children
- * checked, summed over the entries, and one sentence per failing module, or one naming an entry's timeout, or one
- * naming a child's exit status and output when that status does not match its failure lines.
+ * checked, summed over the entries, so a chunk two entries reach counts once for each, and one sentence per failing
+ * module, once however many entries reach it, or one naming a child's exit status and output when that status does
+ * not match its failure lines. The first entry whose load times out ends the loop with one sentence naming it and the
+ * entries not loaded after it: a hang in a chunk the entries share would otherwise cost each of them the timeout.
  * @param {string} packageDir
  * @param {string[]} entries
  * @param {{ env: Record<string, string | undefined>, timeoutMs?: number }} options
@@ -478,13 +482,19 @@ export function packPackage(root, temp, tar = "tar") {
  */
 export function loadFailures(packageDir, entries, options) {
   let modules = 0;
-  const failures = [];
-  for (const entry of entries) {
+  const failures = new Set();
+  for (const [index, entry] of entries.entries()) {
     const load = entryLoadFailures(packageDir, entry, options);
+    if (load.timedOut) {
+      const rest = entries.slice(index + 1);
+      const skipped = rest.length === 0 ? "" : ` The entries after it are not loaded: ${rest.join(", ")}.`;
+      failures.add(`${load.failure}${skipped}`);
+      break;
+    }
     modules += load.modules;
-    failures.push(...load.failures);
+    for (const failure of load.failures) failures.add(failure);
   }
-  return { modules, failures };
+  return { modules, failures: [...failures] };
 }
 
 /**
@@ -493,7 +503,7 @@ export function loadFailures(packageDir, entries, options) {
  * @param {string} packageDir
  * @param {string} entry
  * @param {{ env: Record<string, string | undefined>, timeoutMs?: number }} options
- * @returns {{ modules: number, failures: string[] }}
+ * @returns {{ timedOut: true, failure: string } | { timedOut: false, modules: number, failures: string[] }}
  */
 function entryLoadFailures(packageDir, entry, { env, timeoutMs = 120_000 }) {
   const result = spawnSync(
@@ -503,10 +513,8 @@ function entryLoadFailures(packageDir, entry, { env, timeoutMs = 120_000 }) {
   );
   if (result.error?.code === "ETIMEDOUT") {
     return {
-      modules: 0,
-      failures: [
-        `the load of ${entry} did not finish within ${timeoutMs / 1000} s: a module's top-level code hangs or keeps the process open.`,
-      ],
+      timedOut: true,
+      failure: `the load of ${entry} did not finish within ${timeoutMs / 1000} s: a module's top-level code hangs or keeps the process open.`,
     };
   }
   if (result.error) throw result.error;
@@ -518,13 +526,14 @@ function entryLoadFailures(packageDir, entry, { env, timeoutMs = 120_000 }) {
   const consistent = (result.status === 0 && failureLines === 0) || (result.status === 1 && failureLines > 0);
   if (summary === null || !consistent) {
     return {
+      timedOut: false,
       modules: 0,
       failures: [
         `the load child of ${entry} exited ${result.status ?? result.signal}: ${`${result.stdout}${result.stderr}`.trim()}`,
       ],
     };
   }
-  return { modules: Number(summary[1]), failures: lines.slice(0, -1) };
+  return { timedOut: false, modules: Number(summary[1]), failures: lines.slice(0, -1) };
 }
 
 /**
@@ -836,7 +845,7 @@ async function check(root, temp) {
   failures.push(...bundled.failures);
   if (failures.length === 0) {
     console.log(
-      `lib:load: ${manifest.name}@${manifest.version} packed, ${scan.files} dist files scanned, ${load.modules} modules loaded from ${load.entries.join(", ")}, each entry first in a child of its own, and the ${admission.packages} bundled provider packages admitted and opened, ESM and CJS, under Node ${process.version}, unbundled and by a bundled host with no providers directory`,
+      `lib:load: ${manifest.name}@${manifest.version} packed, ${scan.files} dist files scanned, ${load.modules} module loads summed over ${load.entries.join(", ")}, each entry first in a child of its own, and the ${admission.packages} bundled provider packages admitted and opened, ESM and CJS, under Node ${process.version}, unbundled and by a bundled host with no providers directory`,
     );
   }
   return failures;
