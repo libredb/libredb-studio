@@ -36,6 +36,7 @@ const FAMILY_ACCEPTS: Readonly<Record<string, ReadonlySet<string>>> = {
   uuid: new Set(),
   json: new Set(),
   ip: new Set(),
+  ipv6: new Set(),
 };
 
 /**
@@ -130,16 +131,20 @@ const NO_GENERATOR_TYPE = new RegExp(
     "interval(?: .*)?",
     // Ranges
     "(?:int[48]|num|ts|tstz|date)(?:multi)?range",
-    // An array reported without its element type, network addresses with no generator, and bit strings
-    "array|macaddr8?|inet6|bit(?: varying)?",
+    // An array reported without its element type, MAC addresses, and bit strings
+    "array|macaddr8?|bit(?: varying)?",
   ].join("|")})(?:\\(.*\\))?$`,
 );
 
-/** A type built of members, which its declaration lists: `integer[]`, `array<int>`, `struct(a integer)`. */
-const MEMBERS = /\[\d*\]|<|^(?:array|map|struct|row|tuple|nested|union)\(/;
+/** A type built of members, which its declaration lists: `integer[]`, `array<int>`, `row(a integer)`. */
+const MEMBERS = /\[\d*\]|<|^(?:row|tuple|nested|union)\(/;
 
-/** An array of JSON, whose generated `{}` is an empty array too. */
-const JSON_ARRAY = /^json(?:b|path)?\[\]$/;
+/**
+ * The types built of members that take the generated `{}`: a map and a struct in parentheses, and an array of a JSON
+ * type or of a domain named after one. An engine that writes an array in braces reads `{}` as an empty one; an engine
+ * that writes it in brackets refuses it, as it did before #3825.
+ */
+const EMPTY_BRACES = /^(?:map|struct)\([\s\S]*\)$|json[^()[\]]*\[\]$/;
 
 /** A decimal type's word that holds none of the names `typeGenerator` finds inside a longer one. */
 const DECIMAL_WORD = /^(?:real|dec|(?:small)?money)$/;
@@ -150,7 +155,7 @@ const DECIMAL_WORD = /^(?:real|dec|(?:small)?money)$/;
  */
 function typeGenerator(declared: string): { generator: string; example: string } {
   const type = readType(declared);
-  if (JSON_ARRAY.test(type)) return { generator: "json", example: "{}" };
+  if (EMPTY_BRACES.test(type)) return { generator: "json", example: "{}" };
   if (MEMBERS.test(type) || NO_GENERATOR_TYPE.test(type)) return NO_GENERATOR;
   if (type.includes("bool")) return { generator: "boolean", example: "true" };
   // Anywhere in the name: a domain or a free declaration such as `positive_int` or `LONGINT` is an integer too.
@@ -175,6 +180,8 @@ function typeGenerator(declared: string): { generator: string; example: string }
     return { generator: "uuid", example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" };
   if (type.includes("json")) return { generator: "json", example: "{}" };
   if (/^(?:inet4?|cidr|ipv4)$/.test(type)) return { generator: "ip", example: "192.168.1.1" };
+  // The IPv4 address in its IPv6 form, because an engine may refuse the plain one here (MariaDB before 11.3 does).
+  if (type === "inet6") return { generator: "ipv6", example: "::ffff:192.168.1.1" };
   return { generator: "text", example: "Lorem ipsum" };
 }
 
@@ -226,6 +233,7 @@ const FORMAT_BOUND_GENERATORS: ReadonlySet<string> = new Set([
   "datetime",
   "uuid",
   "ip",
+  "ipv6",
   "color",
   "phone",
   "hash",
@@ -328,6 +336,7 @@ export const FAKE = {
       .padStart(6, "0"),
   ip: () =>
     `${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
+  ipv6: () => `::ffff:${FAKE.ip()}`,
   username: (i: number) => `user_${String.fromCharCode(97 + (i % 26))}${Math.floor(Math.random() * 100)}`,
   hash: () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(""),
   price: () => (Math.random() * 999 + 0.01).toFixed(2),
