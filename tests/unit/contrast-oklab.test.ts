@@ -8,8 +8,9 @@ import { parseColor, type Rgb, toOklab } from "../helpers/contrast";
  * CSS Color 4, section "Specifying Oklab and OkLCh". Each value is copied from the file its row names.
  *
  * The a row of the sRGB to Oklab matrix was once typed with -0.2429228246 for -2.428592205 and with the sign of its s
- * term flipped: every contrast ratio stayed right, since none uses Oklab, and every separation figure was wrong. A
- * round trip through both matrices would not be enough here, because it passes when the two hold a matching error.
+ * term flipped: every contrast ratio stayed right, since none converts a colour to Oklab, and every separation figure was
+ * wrong. A round trip through both matrices would not be enough here, because it passes when the two hold a matching
+ * error.
  */
 const percent = (r: number, g: number, b: number): Rgb => [r / 100, g / 100, b / 100];
 

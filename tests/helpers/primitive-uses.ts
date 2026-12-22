@@ -125,6 +125,7 @@ const PRIMITIVES: Record<string, Primitive> = {
   },
 };
 
+export const PRIMITIVE_NAMES = Object.keys(PRIMITIVES);
 /** The ui files the table covers, and the ui files that carry a `dark:` utility or pass on a primitive's that does. */
 export const PRIMITIVE_FILES = [...new Set(Object.values(PRIMITIVES).map((primitive) => primitive.file))].sort();
 export function uiFilesWithDarkRules(): string[] {

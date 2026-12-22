@@ -12,6 +12,7 @@ import {
   mergedClasses,
   outranked,
   PRIMITIVE_FILES,
+  PRIMITIVE_NAMES,
   primitiveUses,
   uiFilesWithDarkRules,
 } from "../helpers/primitive-uses";
@@ -484,17 +485,70 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
     ["the twin behind the opposite condition", `{cn(x && "bg-red-500", !x && "dark:bg-red-500")}`, ["bg-red-500"]],
     ["the twin in the other side of ??", `{y ?? "bg-red-500"}`, ["bg-red-500"]],
     ["a class beside a lookup in an empty table", `{cn("bg-red-500", NONE[x])}`, ["bg-red-500"]],
-    ["the twin in another row of a table", `{TABLE[x]}`, ["bg-red-500"]],
-    ["a constant used in both arms", `{x ? RED : cn(RED, "dark:bg-red-500")}`, ["bg-red-500"]],
+    ["the twin in the first row of a table", `{TABLE[x]}`, ["bg-red-500"]],
+    ["a constant used in both arms", `{x ? cn(RED, "dark:bg-red-500") : RED}`, ["bg-red-500"]],
+    ["the right side of ||", `{x || "bg-red-500"}`, ["bg-red-500"]],
+    ["the left side of ||", `{RED || "h-7"}`, ["bg-red-500"]],
+    ["!x as the other arm of x", `{cn(x ? "bg-red-500" : "h-7", !x ? "h-8" : "dark:bg-red-500")}`, []],
+    ["two lookups in one expression", `{cn("bg-red-500", TABLE[x], NAMES[x])}`, ["bg-red-500"]],
+    ["a lookup that is its own condition in ||", `{TABLE[x] || "h-7"}`, ["bg-red-500"]],
+    ["a lookup that is its own condition in &&", `{TABLE[x] && TABLE[x]}`, ["bg-red-500"]],
+    ["a lookup that is its own condition in ?:", `{TABLE[x] ? TABLE[x] : "h-7"}`, ["bg-red-500"]],
+    ["a class beside a property and a condition on it", `{cn(RED, x.tone, x.tone && "w-7")}`, ["bg-red-500"]],
   ])("a class is judged with the classes of its own arm: %s", (_case, className, classes) => {
     const source = [
       `import { Input } from "@/components/ui/input";`,
       `const RED = "bg-red-500"; const y = "dark:bg-red-500";`,
-      `const TABLE = { on: "bg-red-500", off: "bg-red-500 dark:bg-red-500" }; const NONE = {};`,
+      `const TABLE = { on: "bg-red-500 dark:bg-red-500", off: "bg-red-500" }; const NONE = {};`,
+      `const NAMES = { on: "h-7", off: "h-8" }; const ROWS = [{ tone: "h-7" }, { tone: "h-8" }];`,
       `export const Page = ({ x }) => <Input className=${className} />;`,
     ].join("\n");
 
-    expect(plantedFindings({ "page.tsx": source })).toEqual(classes.map((name) => `page.tsx:4 Input ${name}`));
+    expect(plantedFindings({ "page.tsx": source })).toEqual(classes.map((name) => `page.tsx:5 Input ${name}`));
+  });
+
+  /** A page whose one Input, on its third line, has `className`; `before` is the line above the component. */
+  const inputPage = (className: string, before = "") => ({
+    "page.tsx": [
+      `import { Input } from "@/components/ui/input";`,
+      before,
+      `export const Page = ({ a, tone, act }) => <Input className={${className}} />;`,
+    ].join("\n"),
+  });
+  const conditions = (count: number) =>
+    `cn(${Array.from({ length: count }, (_, index) => `a[${index}] && "c-${index}"`).join(", ")}, "bg-red-500")`;
+
+  test("a variant read from a property with a fallback is each of its values and the fallback", () => {
+    const source = `import { Button } from "@/components/ui/button";
+      const ACTIONS = [{ variant: "outline" }, { variant: "ghost" }];
+      export const Page = ({ action }) => <Button variant={action.variant || "secondary"} />;`;
+
+    expect(primitiveUses(new Map([[join(ROOT, "src", "page.tsx"), source]])).uses[0].variants).toEqual([
+      "outline",
+      "ghost",
+      "secondary",
+    ]);
+  });
+
+  test("an expression of ten conditions is read, and one of eleven is refused with its file and line", () => {
+    expect(plantedFindings(inputPage(conditions(10)))).toEqual(["page.tsx:3 Input bg-red-500"]);
+    expect(() => plantedFindings(inputPage(conditions(11)))).toThrow(/^src\/components\/page\.tsx:3: .*4096 steps/);
+  });
+
+  test("an expression that gives few class lists after much work is refused too", () => {
+    const doubled = Array.from({ length: 12 }, (_, index) => `const C${index + 1} = cn(C${index}, C${index});`);
+
+    expect(() => plantedFindings(inputPage("C12", `const C0 = "h-7"; ${doubled.join(" ")}`))).toThrow(
+      /^src\/components\/page\.tsx:3: .*4096 steps/,
+    );
+  });
+
+  test("properties that pass a value on under its own name are each read once", () => {
+    const calls = Array.from({ length: 8 }, (_, index) => `act({ id: ${index}, tone });`).join(" ");
+
+    expect(plantedFindings(inputPage(`cn("bg-red-500", tone)`, `const run = (act, tone) => { ${calls} };`))).toEqual([
+      "page.tsx:3 Input bg-red-500",
+    ]);
   });
 
   test("a class a use passes to a forwarding component is judged with the arm that forwards it", () => {
@@ -518,6 +572,16 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
     ).toEqual(["field.tsx:3 Input bg-red-500"]);
   });
 
+  test("a component that uses itself is two components, whatever its conditions", () => {
+    expect(
+      plantedFindings({
+        "field.tsx": `import { Input } from "@/components/ui/input";
+          export const Field = ({ x, className }) => <><Input className={x ? "h-7" : className} />
+            <Field className={x ? "bg-red-500" : "w-7"} /></>;`,
+      }),
+    ).toEqual(["field.tsx:3 Input bg-red-500"]);
+  });
+
   /** `Field` in a.tsx forwards to an Input that names a ground; `Field` in b.tsx forwards to a Button that names none. */
   const TWO_FIELDS = {
     "a.tsx": `import { Input } from "@/components/ui/input";
@@ -535,7 +599,11 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
     ["a relative import", { "c.tsx": `import { Field } from "./a";` }, ["c.tsx:2 Input bg-red-500"]],
     ["an aliased path", { "c.tsx": `import { Field } from "@/components/a";` }, ["c.tsx:2 Input bg-red-500"]],
     ["the other file", { "c.tsx": `import { Field } from "./b";` }, []],
-    ["a renamed import", { "c.tsx": `import { Other as Field } from "./b"; import { Field as F } from "./a";` }, []],
+    [
+      "another component under the same name",
+      { "c.tsx": `import { Other as Field } from "./b"; import { Field as F } from "./a";` },
+      [],
+    ],
     [
       "a default import",
       {
@@ -550,6 +618,33 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
       { "c.tsx": `import { Field } from "./group";`, "group/index.ts": `export { Field } from "../a";` },
       ["c.tsx:2 Input bg-red-500"],
     ],
+    [
+      "a renamed import",
+      {
+        "c.tsx": `import { Row as Field } from "./d";`,
+        "d.tsx": `import { Input } from "@/components/ui/input";
+          export const Row = ({ className }) => <Input className={className} />;`,
+      },
+      ["c.tsx:2 Input bg-red-500"],
+    ],
+    [
+      "a constant exported as the default",
+      {
+        "c.tsx": `import Field from "./d";`,
+        "d.tsx": `import { Input } from "@/components/ui/input";
+          const Row = ({ className }) => <Input className={className} />;
+          export default Row;`,
+      },
+      ["c.tsx:2 Input bg-red-500"],
+    ],
+    [
+      "an index file that imports, then exports under another name",
+      {
+        "c.tsx": `import { Row as Field } from "@/components/group";`,
+        "group/index.ts": `import { Field as Inner } from "../a"; export { Inner as Row };`,
+      },
+      ["c.tsx:2 Input bg-red-500"],
+    ],
     ["a package", { "c.tsx": `import { Field } from "some-package";` }, []],
     ["neither an import nor a declaration", { "c.tsx": "" }, []],
   ])("a use of a forwarding component is resolved through its file's imports: %s", (_case, files, findings) => {
@@ -558,6 +653,70 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
     expect(plantedFindings({ ...TWO_FIELDS, ...files, "c.tsx": page })).toEqual([
       "a.tsx:3 Input bg-red-500",
       ...findings,
+    ]);
+  });
+
+  /** The unread entries of planted components, as `file:line expression`. */
+  const plantedUnread = (files: Record<string, string>) =>
+    primitiveUses(
+      new Map(Object.entries(files).map(([file, source]) => [join(ROOT, "src", "components", file), source])),
+    ).unread.map(({ file, line, expression }) => `${basename(file)}:${line} ${expression}`);
+
+  test.each<[string, Record<string, string>]>([
+    [
+      "export * in an index file",
+      { "c.tsx": `import { Field } from "./group";`, "group/index.ts": `export * from "../a";` },
+    ],
+    ["a file the scan does not read", { "c.tsx": `import { Field } from "./fields";` }],
+    ["a .js extension", { "c.tsx": `import { Field } from "./a.js";` }],
+    ["React.lazy", { "c.tsx": `const Field = lazy(() => import("./a").then((m) => ({ default: m.Field })));` }],
+    [
+      "a default export through memo",
+      { "c.tsx": `import Field from "./d";`, "d.tsx": `import { Field } from "./a"; export default memo(Field);` },
+    ],
+    ["no import and no declaration", { "c.tsx": "" }],
+  ])("a use by a forwarding component's name that cannot be resolved is reported: %s", (_case, files) => {
+    const page = `${files["c.tsx"]}\nexport const Page = () => <Field className="bg-red-500" />;`;
+    const read = { "a.tsx": TWO_FIELDS["a.tsx"], ...files, "c.tsx": page };
+
+    expect(plantedUnread(read)).toEqual(["c.tsx:2 Field (component not resolved)"]);
+  });
+
+  test("a member tag with a forwarding component's name is reported", () => {
+    expect(
+      plantedUnread({
+        "a.tsx": TWO_FIELDS["a.tsx"],
+        "c.tsx": `import * as Fields from "./a"; export const Page = () => <Fields.Field className="bg-red-500" />;`,
+      }),
+    ).toEqual(["c.tsx:1 Fields.Field (component not resolved)"]);
+  });
+
+  test("a component of a package or of ui/ with a forwarding component's name is not reported", () => {
+    const uses = `export const Page = () => <Field className="bg-red-500" />;`;
+
+    expect(
+      plantedUnread({
+        "a.tsx": TWO_FIELDS["a.tsx"],
+        "c.tsx": `import { Field } from "some-package"; ${uses}`,
+        "d.tsx": `import { Field } from "@/components/ui/field"; ${uses}`,
+      }),
+    ).toEqual([]);
+  });
+
+  test.each<[string, string]>([
+    [
+      "under another name",
+      `const Field = ({ className }) => <Input className={className} />;
+      const Row = memo(Field); export const Page = () => <Row className="bg-red-500" />;`,
+    ],
+    [
+      "inside another component",
+      `export function Page() {
+      const Field = ({ className }) => <Input className={className} />; return render(Field, "bg-red-500"); }`,
+    ],
+  ])("a forwarding component that no use resolves to is reported: %s", (_case, source) => {
+    expect(plantedUnread({ "page.tsx": `import { Input } from "@/components/ui/input"; ${source}` })).toEqual([
+      expect.stringMatching(/^page\.tsx:[12] Field \(no use resolved\)$/),
     ]);
   });
 
@@ -570,6 +729,15 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
           export const Page = () => <Field className="bg-red-500" />;`,
       }),
     ).toEqual(["field.tsx:4 Textarea bg-red-500", "field.tsx:4 Input bg-red-500"]);
+  });
+
+  test("the scan reads every file that opens a primitive's tag", () => {
+    const tag = new RegExp(`<(?:${PRIMITIVE_NAMES.join("|")})[\\s/>]`);
+    const opening = componentFiles().filter((file) => tag.test(readFileSync(join(ROOT, "src", file), "utf8")));
+    const read = new Set(uses.map(({ file }) => file));
+
+    expect(opening.length).toBeGreaterThan(0);
+    expect(opening.map((file) => `src/${file.split(sep).join("/")}`).filter((file) => !read.has(file))).toEqual([]);
   });
 
   test("every use names the dark: twin of a class its primitive's dark: rule would outrank", () => {
