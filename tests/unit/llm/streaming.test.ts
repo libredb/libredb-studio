@@ -121,6 +121,35 @@ describe("createSSEParser", () => {
     expect(output).toBe("obj");
   });
 
+  test("a character cut between two chunks of the response reaches the content whole", async () => {
+    const event = encodeText('data: {"choices":[{"delta":{"content":"müşteri 日本"}}]}\n\n');
+    const outputs = new Set<string>();
+    for (let cut = 1; cut < event.length; cut++) {
+      const response = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(event.slice(0, cut));
+          controller.enqueue(event.slice(cut));
+          controller.close();
+        },
+      });
+      outputs.add(await readAllChunks(response.pipeThrough(createSSEParser())));
+    }
+    expect([...outputs]).toEqual(["müşteri 日本"]);
+  });
+
+  test("two responses read at once do not share a cut character", async () => {
+    const event = encodeText('data: {"choices":[{"delta":{"content":"日"}}]}\n\n');
+    const cut = event.indexOf(encodeText("日")[0]!) + 1;
+    const parsers = [createSSEParser(), createSSEParser()];
+    const outputs = parsers.map((parser) => readAllChunks(parser.readable));
+    const writers = parsers.map((parser) => parser.writable.getWriter());
+    for (const part of [event.slice(0, cut), event.slice(cut)]) {
+      for (const writer of writers) await writer.write(part);
+    }
+    for (const writer of writers) await writer.close();
+    expect(await Promise.all(outputs)).toEqual(["日", "日"]);
+  });
+
   test("skips data lines where delta has no content field", async () => {
     const input = ['data: {"choices":[{"delta":{}}]}', 'data: {"choices":[{"delta":{"content":"real"}}]}', ""].join(
       "\n",

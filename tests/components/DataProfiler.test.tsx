@@ -474,6 +474,52 @@ describe("DataProfiler", () => {
     globalThis.fetch = originalFetch;
   });
 
+  test("preserves multi-byte characters split across streamed AI summary chunks", async () => {
+    const aiText = "müşteri 日本";
+    const bytes = new TextEncoder().encode(aiText);
+    restoreGlobalFetch();
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url, "http://localhost:3000").pathname;
+
+      if (pathname.includes("/api/db/profile")) {
+        return new Response(JSON.stringify(mockProfileResponse), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      if (pathname.includes("/api/ai/describe-schema")) {
+        const stream = new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < bytes.length; i += 2) {
+              controller.enqueue(bytes.slice(i, i + 2));
+            }
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        });
+      }
+
+      return new Response("Not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    try {
+      const { container } = render(<DataProfiler {...createDefaultProps()} />);
+      const view = within(container);
+      await waitFor(() => {
+        expect(view.queryByText(aiText)).not.toBeNull();
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("displays AI error when describe-schema route refuses", async () => {
     const originalFetch = globalThis.fetch;
     const refusalError = "The request is too large for the configured model's context.";
@@ -995,6 +1041,30 @@ describe("DataProfiler", () => {
 
     expect(container.textContent).not.toContain("The users table.");
     expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+
+  test("an AI summary that only closes after the reader moved to another object is not drawn under that one", async () => {
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    globalThis.fetch = mock(
+      async () =>
+        new Response(new ReadableStream<Uint8Array>({ start: (controller) => void streams.push(controller) })),
+    ) as unknown as typeof fetch;
+    const onProfile = async ({ tablePath }: { tablePath: readonly string[] }) => profileOf(tablePath);
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    await settle();
+    streams[0]!.enqueue(new TextEncoder().encode("The users table."));
+    await settle();
+    expect(container.textContent).toContain("The users table.");
+
+    rerender(<DataProfiler {...createDefaultProps({ onProfile, ...ORDERS })} />);
+    await settle();
+    streams[1]!.enqueue(new TextEncoder().encode("The orders table."));
+    await settle();
+    streams[0]!.close();
+    await settle();
+
+    expect(container.textContent).toContain("The orders table.");
+    expect(container.textContent).not.toContain("The users table.");
   });
 
   test("a profiler closed while its profile is read is not still loading when it opens on an object it cannot read", async () => {
@@ -1782,51 +1852,5 @@ describe("DataProfiler masks exactly what the results grid masks", () => {
     expect(container.textContent).not.toContain("Alice");
     expect(container.textContent).not.toContain("alice@example.com");
     expect(bodies[0]).toContain("min=********");
-  });
-
-  test("preserves multi-byte characters split across streamed AI summary chunks", async () => {
-    const aiText = "müşteri 日本";
-    const bytes = new TextEncoder().encode(aiText);
-    restoreGlobalFetch();
-
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      const pathname = new URL(url, "http://localhost:3000").pathname;
-
-      if (pathname.includes("/api/db/profile")) {
-        return new Response(JSON.stringify(mockProfileResponse), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-
-      if (pathname.includes("/api/ai/describe-schema")) {
-        const stream = new ReadableStream({
-          start(controller) {
-            for (let i = 0; i < bytes.length; i += 2) {
-              controller.enqueue(bytes.slice(i, i + 2));
-            }
-            controller.close();
-          },
-        });
-        return new Response(stream, {
-          status: 200,
-          headers: { "content-type": "text/plain" },
-        });
-      }
-
-      return new Response("Not found", { status: 404 });
-    }) as unknown as typeof fetch;
-
-    try {
-      const { container } = render(<DataProfiler {...createDefaultProps()} />);
-      const view = within(container);
-      await waitFor(() => {
-        expect(view.queryByText(aiText)).not.toBeNull();
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
   });
 });

@@ -263,8 +263,9 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
     expect(document.activeElement).toBe(close);
   });
 
-  test("a chunk that arrives after a skip is not shown", async () => {
+  test("a chunk that arrives after a skip is not shown, and its stream is cancelled", async () => {
     let deliver: () => void = () => {};
+    const cancel = mock(async () => {});
     globalThis.fetch = mock(async (_url: string, init?: RequestInit) => {
       lastSignal = init?.signal ?? undefined;
       return {
@@ -277,6 +278,7 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
               new Promise((resolve) => {
                 deliver = () => resolve({ done: false, value: new TextEncoder().encode("late chunk") });
               }),
+            cancel,
           }),
         },
       } as unknown as Response;
@@ -288,7 +290,36 @@ describe("QuerySafetyDialog: a slow or hung AI analysis", () => {
     deliver();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText("late chunk")).toBeNull();
+    expect(cancel).toHaveBeenCalledTimes(1);
     expect(screen.getByText(SKIPPED)).toBeTruthy();
+  });
+
+  test("a whole answer whose stream closes only after a skip gives no verdict", async () => {
+    const payload = {
+      riskLevel: "critical",
+      summary: "Too late to matter.",
+      warnings: [],
+      affectedRows: "all",
+      cascadeEffects: "none",
+      recommendation: "Cancel.",
+    };
+    let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+    // The body does not honour the abort, so only the dialog's own check keeps the verdict out.
+    globalThis.fetch = mock(
+      async () => new Response(new ReadableStream<Uint8Array>({ start: (controller) => void (stream = controller) })),
+    ) as unknown as typeof fetch;
+    renderDialog();
+    await waitFor(() => expect(stream).toBeDefined());
+    stream!.enqueue(new TextEncoder().encode(JSON.stringify(payload)));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fireEvent.click(screen.getByRole("button", { name: "Skip analysis" }));
+    stream!.close();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(screen.queryByText("Critical Risk")).toBeNull();
+    expect(screen.queryByText("Too late to matter.")).toBeNull();
+    expect(screen.getByText(SKIPPED)).toBeTruthy();
+    expect(execute().disabled).toBe(false);
   });
 
   test("closing the dialog stops the request it was waiting on", () => {
