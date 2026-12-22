@@ -98,7 +98,7 @@ export interface StorageSyncState {
  * Mounts in Studio.tsx, under `WorkspaceOwnerGate`.
  *
  * - Takes the storage mode and the signed-in account from the claim the page's gate rendered it for
- *   (`useWorkspaceClaim`): the page reads GET /api/storage/config once, and this hook never reads it again
+ *   (`useWorkspaceClaim`): the page reads GET /api/storage/config each time it opens, and this hook never reads it
  * - In server mode: pulls data on mount, pushes mutations (debounced)
  * - Handles first-login migration from localStorage to server
  * - Asks whose the user's earlier rows are before any of that, and holds the copy while they wait

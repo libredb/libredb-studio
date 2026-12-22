@@ -67,9 +67,9 @@ export type WorkspaceClaim =
   { readonly mode: "server"; readonly owner: string } | { readonly mode: "local" | "unread" };
 
 /**
- * The storage mode, from GET /api/storage/config, the one read of it a page makes. A storage mode that cannot be read
- * throws when the copy carries an owner or the migration flag, which only server mode writes, so such a copy is never
- * handled unchecked; a copy with neither is `unread`.
+ * The storage mode, from GET /api/storage/config, the one read of it a page makes when it opens. A storage mode that
+ * cannot be read throws when the copy carries an owner or the migration flag, which only server mode writes, so such
+ * a copy is never handled unchecked; a copy with neither is `unread`.
  */
 export async function readStorageMode(): Promise<StorageMode> {
   try {

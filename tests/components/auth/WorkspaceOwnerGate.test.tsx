@@ -1,8 +1,8 @@
 import "../../setup-dom";
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
+import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { onSessionEnded } from "@/lib/config/base-path";
 
 import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
@@ -175,29 +175,6 @@ describe("WorkspaceOwnerGate", () => {
     expect(seen).toEqual([]);
   });
 
-  test("an unreadable account answered after unmount changes nothing", async () => {
-    let answer: (value: Response) => void = () => {};
-    mockGlobalFetch({
-      ...SERVER_MODE,
-      "/api/auth/me": () =>
-        new Promise((resolve) => {
-          answer = () => resolve({ ok: false, status: 503, json: { error: "down" } });
-        }),
-    });
-
-    const view = render(
-      <WorkspaceOwnerGate>
-        <p>workspace page</p>
-      </WorkspaceOwnerGate>,
-    );
-    await waitFor(() => expect(answer).not.toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    view.unmount();
-    answer(new Response(""));
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(view.queryByRole("alert")).toBeNull();
-  });
-
   describe("the claim the page is rendered for", () => {
     for (const [what, prepare, routes, claim] of [
       [
@@ -256,6 +233,26 @@ describe("WorkspaceOwnerGate", () => {
     const paths: Paths = (calls) =>
       calls.map((call) => new URL(typeof call[0] === "string" ? call[0] : "", "http://localhost:3000").pathname);
 
+    // A test that calls jest.useFakeTimers() drives the gate's waits by hand. Its own timers go with it, so none
+    // reaches the next test.
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    /** Lets the answers already given reach the gate, on the fake clock: promise steps only, no timer. */
+    const settle = () =>
+      act(async () => {
+        for (let step = 0; step < 50; step++) await Promise.resolve();
+      });
+
+    /** Moves the fake clock by `ms` and lets the check a due timer started come to its end. */
+    const advance = async (ms: number) => {
+      act(() => {
+        jest.advanceTimersByTime(ms);
+      });
+      await settle();
+    };
+
     test("a storage mode that could not be read is asked for again by itself, and the page comes without a reload", async () => {
       let modeReads = 0;
       const fetchMock = mockGlobalFetch({
@@ -303,7 +300,8 @@ describe("WorkspaceOwnerGate", () => {
       expect(paths(fetchMock.mock.calls as unknown[][]).filter((path) => path === "/api/auth/me")).toHaveLength(2);
     });
 
-    test("it waits longer after each failure", async () => {
+    test("it waits twice as long after each failure, up to 30 seconds", async () => {
+      jest.useFakeTimers();
       const fetchMock = mockGlobalFetch({ "/api/storage/config": { status: 502, json: { error: "down" } } });
 
       render(
@@ -311,13 +309,89 @@ describe("WorkspaceOwnerGate", () => {
           <p>workspace page</p>
         </WorkspaceOwnerGate>,
       );
+      await settle();
+      let asked = 1;
+      expect(fetchMock.mock.calls).toHaveLength(asked);
 
-      await wait(2500);
-      // At the load and one second later; the next one is due two seconds after that.
-      expect(fetchMock.mock.calls).toHaveLength(2);
-      await wait(1000);
-      expect(fetchMock.mock.calls).toHaveLength(3);
+      for (const seconds of [1, 2, 4, 8, 16, 30, 30]) {
+        await advance(seconds * 1000 - 1);
+        expect(fetchMock.mock.calls).toHaveLength(asked);
+        await advance(1);
+        asked += 1;
+        expect(fetchMock.mock.calls).toHaveLength(asked);
+      }
     });
+
+    for (const [what, unanswered, status, asked] of [
+      ["storage mode", "/api/storage/config", 502, ["/api/storage/config"]],
+      ["account", "/api/auth/me", 503, ["/api/storage/config", "/api/auth/me"]],
+    ] as const) {
+      test(`server mode: a failed answer for the ${what} that comes after the page is gone is not asked for again`, async () => {
+        jest.useFakeTimers();
+        const { promise, resolve } = Promise.withResolvers<MockFetchResponse>();
+        const fetchMock = mockGlobalFetch({
+          ...SERVER_MODE,
+          "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+          [unanswered]: () => promise,
+        });
+
+        const view = render(
+          <WorkspaceOwnerGate>
+            <p>workspace page</p>
+          </WorkspaceOwnerGate>,
+        );
+        await settle();
+        expect(paths(fetchMock.mock.calls as unknown[][])).toEqual([...asked]);
+        view.unmount();
+        resolve({ status, json: { error: "down" } });
+        await settle();
+        await advance(2500);
+
+        expect(paths(fetchMock.mock.calls as unknown[][])).toEqual([...asked]);
+      });
+    }
+
+    for (const [what, unanswered, answer, asked] of [
+      ["storage mode", "/api/storage/config", SERVER_MODE["/api/storage/config"], ["/api/storage/config"]],
+      [
+        "account",
+        "/api/auth/me",
+        { json: { user: { username: "admin@libredb.org" } } },
+        ["/api/storage/config", "/api/auth/me"],
+      ],
+    ] as const) {
+      test(`server mode: an answer for the ${what} that comes after the page is gone leaves nothing listening`, async () => {
+        jest.useFakeTimers();
+        const { promise, resolve } = Promise.withResolvers<MockFetchResponse>();
+        const fetchMock = mockGlobalFetch({
+          ...SERVER_MODE,
+          "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+          [unanswered]: () => promise,
+        });
+
+        const view = render(
+          <WorkspaceOwnerGate>
+            <p>workspace page</p>
+          </WorkspaceOwnerGate>,
+        );
+        await settle();
+        expect(paths(fetchMock.mock.calls as unknown[][])).toEqual([...asked]);
+        view.unmount();
+        resolve(answer);
+        await settle();
+        // The check itself runs to its end: the mode, then the account.
+        expect(paths(fetchMock.mock.calls as unknown[][])).toEqual(["/api/storage/config", "/api/auth/me"]);
+
+        expect(document.visibilityState).toBe("visible");
+        act(() => {
+          window.dispatchEvent(new window.StorageEvent("storage", { key: "libredb_workspace_owner", newValue: null }));
+          document.dispatchEvent(new window.Event("visibilitychange"));
+        });
+        await settle();
+
+        expect(paths(fetchMock.mock.calls as unknown[][])).toEqual(["/api/storage/config", "/api/auth/me"]);
+      });
+    }
 
     test("it stops asking with the page", async () => {
       const fetchMock = mockGlobalFetch({ "/api/storage/config": { status: 502, json: { error: "down" } } });
