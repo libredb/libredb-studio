@@ -143,6 +143,27 @@ async function saveThroughDialog(name: string) {
   });
 }
 
+/**
+ * A promise that is not an instance of the native one, as a lazy query builder answers: it runs `run` only when it is
+ * awaited. The published type admits it, since it implements `Promise`.
+ */
+class QueryPromise<T> implements Promise<T> {
+  readonly [Symbol.toStringTag] = "QueryPromise";
+  constructor(private readonly run: () => Promise<T>) {}
+  then<A = T, B = never>(
+    ok?: ((value: T) => A | PromiseLike<A>) | null,
+    fail?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): Promise<A | B> {
+    return this.run().then(ok, fail);
+  }
+  catch<B = never>(fail?: ((reason: unknown) => B | PromiseLike<B>) | null): Promise<T | B> {
+    return this.then(undefined, fail);
+  }
+  finally(done?: (() => void) | null): Promise<T> {
+    return this.run().finally(done);
+  }
+}
+
 /** A host read that answers what the published type does not allow, as a host's untyped code can. */
 function untypedRead(read: () => unknown): StudioWorkspaceProps["onLoadSavedQueries"] {
   return read as StudioWorkspaceProps["onLoadSavedQueries"];
@@ -279,6 +300,30 @@ describe("the embedded workspace's Saved tab", () => {
     expect(within(panel).getByText("First")).toBeDefined();
   });
 
+  test("keeps the later read's list when an earlier read fails after it", async () => {
+    const first = deferred<SavedQuery[]>();
+    const second = deferred<SavedQuery[]>();
+    const answers = [first, second];
+    let reads = 0;
+    await renderWorkspace({ onSaveQuery: async () => {}, onLoadSavedQueries: () => answers[reads++].promise });
+    const panel = await openSaved();
+    await waitFor(() => expect(reads).toBe(1));
+
+    await saveThroughDialog("Second");
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => {
+      second.resolve([savedQuery("h1", "Second")]);
+    });
+    await within(panel).findByText("Second");
+    await act(async () => {
+      first.reject(new Error("The first read failed late."));
+    });
+
+    expect(within(panel).getByText("Second")).toBeDefined();
+    expect(within(panel).queryByRole("alert")).toBeNull();
+    expect(within(panel).queryByText("The first read failed late.")).toBeNull();
+  });
+
   test("lists the host's answer and drops the failure sentence once a read after a failed one answers", async () => {
     let reads = 0;
     await renderWorkspace({
@@ -331,6 +376,33 @@ describe("the embedded workspace's Saved tab", () => {
     expect(within(panel).getByText(HOST_LISTS_NO_SAVED_QUERIES_SENTENCE)).toBeDefined();
   });
 
+  test("draws the save-only sentence once the host stops passing onLoadSavedQueries while a read is pending", async () => {
+    const read = deferred<SavedQuery[]>();
+    const workspace = (saveProps: Pick<StudioWorkspaceProps, "onSaveQuery" | "onLoadSavedQueries">) => (
+      <StudioWorkspace
+        connections={[CONNECTION]}
+        onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
+        onSchemaFetch={async () => []}
+        onObjectsFetch={{ listContainers: async () => [], countObjects: async () => ({}), listObjects: async () => [] }}
+        {...saveProps}
+      />
+    );
+    const onSaveQuery = async () => {};
+    let view: ReturnType<typeof render> | undefined;
+    await act(async () => {
+      view = render(workspace({ onSaveQuery, onLoadSavedQueries: () => read.promise }));
+    });
+    const panel = await openSaved();
+    await within(panel).findByText(HOST_LIST_READING_SENTENCE);
+
+    await act(async () => {
+      view?.rerender(workspace({ onSaveQuery }));
+    });
+
+    await screen.findByText(HOST_LISTS_NO_SAVED_QUERIES_SENTENCE);
+    expect(screen.queryByText(HOST_LIST_READING_SENTENCE)).toBeNull();
+  });
+
   test("says no list is empty while the host's first read is pending", async () => {
     const read = deferred<SavedQuery[]>();
     await renderWorkspace({ onLoadSavedQueries: () => read.promise });
@@ -353,6 +425,28 @@ describe("the embedded workspace's Saved tab", () => {
 
     await within(panel).findByText("From JSON");
     expect(within(panel).getByText("Jan 16, 2026")).toBeDefined();
+  });
+
+  test("lists an answer that is a promise but not the native one's instance", async () => {
+    await renderWorkspace({
+      onLoadSavedQueries: () => new QueryPromise(async () => [savedQuery("h1", "From a query builder")]),
+    });
+    const panel = await openSaved();
+
+    await within(panel).findByText("From a query builder");
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  test.each([
+    ["null tags and description", { tags: null, description: null }],
+    ["text tags and a text description", { tags: ["daily"], description: "Counts the day." }],
+  ])("lists an answer whose entry has %s", async (_form, fields) => {
+    const entry = { ...savedQuery("h1", "Optional fields"), ...fields };
+    await renderWorkspace({ onLoadSavedQueries: untypedRead(async () => [entry]) });
+    const panel = await openSaved();
+
+    await within(panel).findByText("Optional fields");
+    expect(within(panel).queryByRole("alert")).toBeNull();
   });
 
   const malformed = (fields: Record<string, unknown>) => [{ ...savedQuery("h1", "Malformed"), ...fields }];
@@ -389,6 +483,16 @@ describe("the embedded workspace's Saved tab", () => {
       `${HOST_LIST_MALFORMED_SENTENCE} entry 1 is not an object.`,
     ],
     [
+      "answers an entry that is text",
+      () => untypedRead(async () => ["Malformed"]),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 is not an object.`,
+    ],
+    [
+      "answers a malformed entry after a sound one",
+      () => untypedRead(async () => [savedQuery("h0", "Fine"), ...malformed({ name: undefined })]),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 2 has no text name.`,
+    ],
+    [
       "answers an entry with no id",
       () => untypedRead(async () => malformed({ id: 7 })),
       `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no text id.`,
@@ -406,17 +510,37 @@ describe("the embedded workspace's Saved tab", () => {
     [
       "answers an entry with no creation date",
       () => untypedRead(async () => malformed({ createdAt: undefined })),
-      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no createdAt date.`,
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no createdAt that is a Date or date text.`,
     ],
     [
       "answers an entry whose date does not parse",
       () => untypedRead(async () => malformed({ updatedAt: "yesterday" })),
-      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no updatedAt date.`,
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no updatedAt that is a Date or date text.`,
     ],
     [
       "answers an entry whose date is a number",
       () => untypedRead(async () => malformed({ updatedAt: 0 })),
-      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no updatedAt date.`,
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has no updatedAt that is a Date or date text.`,
+    ],
+    [
+      "answers an entry whose tags are text",
+      () => untypedRead(async () => malformed({ tags: "daily" })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has tags that are not a list of text.`,
+    ],
+    [
+      "answers an entry whose tags are a number",
+      () => untypedRead(async () => malformed({ tags: 3 })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has tags that are not a list of text.`,
+    ],
+    [
+      "answers an entry whose tags hold an object",
+      () => untypedRead(async () => malformed({ tags: ["daily", { name: "weekly" }] })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has tags that are not a list of text.`,
+    ],
+    [
+      "answers an entry whose description is an object",
+      () => untypedRead(async () => malformed({ description: { text: "Counts" } })),
+      `${HOST_LIST_MALFORMED_SENTENCE} entry 1 has a description that is not text.`,
     ],
   ])("draws a host read that %s as a failed read in the tab", async (_form, read, sentence) => {
     await renderWorkspace({ onLoadSavedQueries: read() });

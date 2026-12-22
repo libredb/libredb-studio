@@ -304,7 +304,8 @@ interface BottomPanelProps {
   schemaDiffSource?: SchemaDiffSource;
   /**
    * Where the Saved tab lists saved queries. Absent, the browser's store, which standalone Studio saves to; the embedded
-   * workspace passes its host's where the host passes a save prop.
+   * workspace passes its host's where the host passes a save prop. A change of its kind (none, saves only, lists) while
+   * the tab is open mounts the tab afresh, so it never keeps the earlier kind's list or read state.
    */
   savedQueriesSource?: SavedQueriesSource;
 }
@@ -714,6 +715,9 @@ export const BottomPanel = React.memo(function BottomPanel({
               />
             ) : mode === "saved" ? (
               <SavedQueries
+                key={
+                  savedQueriesSource === undefined ? "store" : savedQueriesSource.load === undefined ? "saves" : "lists"
+                }
                 refreshTrigger={savedKey}
                 source={savedQueriesSource}
                 connectionType={activeConnection?.type}

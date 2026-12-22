@@ -9,8 +9,8 @@
  *
  * A name is found in the syntax trees of every `.ts` and `.tsx` file under src/workspace/, never in their text, so a
  * comment or a string that names a prop is not one: any identifier spelled as a deprecated member (a destructured key,
- * a property access, a JSX attribute) counts, and so does a string key that names one (`props["name"]`, a quoted
- * destructured key), except the member's own declaration in the interface. `StudioWorkspace`
+ * a property access, a JSX attribute) counts, and so does a string key that names one (`props["name"]`, a quoted or
+ * computed destructured key), except the member's own declaration in the interface. `StudioWorkspace`
  * hands its props on to `StudioWorkspaceView` by spread, which names none. A prop handed to a module outside
  * src/workspace/ is not followed.
  */
@@ -40,6 +40,7 @@ export const d = "onTestConnection";
 export const e = (props: Props) => props["onTestConnection"];
 export const f = (props: Props) => props[\`onTestConnection\`];
 export function G({ "onTestConnection": testIt }: Props) { return testIt; }
+export function H({ ["onTestConnection"]: testIt }: Props) { return testIt; }
 `;
 
 /** A member of `StudioWorkspaceProps` and whether its last doc comment carries `@deprecated` at the start of a line. */
@@ -76,14 +77,15 @@ function propsMembers(tree: ts.SourceFile, text: string): Member[] {
 
 /**
  * The text of `node` where it names a member by a literal key: a string literal or substitution-free template that is
- * an element access argument, or a string literal that is a binding element's property name.
+ * an element access argument, or a binding element's property name, quoted or computed (`{ ["name"]: alias }`).
  */
 function literalKey(node: ts.Node): string | undefined {
   if (!ts.isStringLiteral(node) && !ts.isNoSubstitutionTemplateLiteral(node)) return undefined;
   const parent = node.parent;
   const isKey =
     (ts.isElementAccessExpression(parent) && parent.argumentExpression === node) ||
-    (ts.isBindingElement(parent) && parent.propertyName === node);
+    (ts.isBindingElement(parent) && parent.propertyName === node) ||
+    (ts.isComputedPropertyName(parent) && ts.isBindingElement(parent.parent) && parent.parent.propertyName === parent);
   return isKey ? node.text : undefined;
 }
 
@@ -153,6 +155,7 @@ describe("StudioWorkspaceProps members the embedded workspace does not read are 
       `${PLANTED_PATH}:7: onTestConnection`,
       `${PLANTED_PATH}:8: onTestConnection`,
       `${PLANTED_PATH}:9: onTestConnection`,
+      `${PLANTED_PATH}:10: onTestConnection`,
     ]);
   });
 

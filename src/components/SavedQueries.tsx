@@ -51,8 +51,9 @@ function isDate(value: unknown): boolean {
 
 /**
  * The host's answer as the saved queries it is, or an error that says what is wrong with it: the tab draws an answer
- * that is not a list of entries with text `id`, `name` and `query` and two dates as a failed read, rather than let it
- * fail the panel's drawing.
+ * that is not a list of entries with text `id`, `name` and `query` and two dates, whose `description`, where given, is
+ * text and whose `tags`, where given, are a list of text, as a failed read, rather than let it fail the panel's drawing.
+ * A null `description` or `tags` counts as not given, as a host answering from JSON sends it.
  */
 function hostSavedQueries(answer: unknown): SavedQuery[] {
   const refuse = (problem: string) => new Error(`${HOST_LIST_MALFORMED_SENTENCE} ${problem}.`);
@@ -65,7 +66,14 @@ function hostSavedQueries(answer: unknown): SavedQuery[] {
       if (typeof fields[field] !== "string") throw refuse(`${at} has no text ${field}`);
     }
     for (const field of ["createdAt", "updatedAt"]) {
-      if (!isDate(fields[field])) throw refuse(`${at} has no ${field} date`);
+      if (!isDate(fields[field])) throw refuse(`${at} has no ${field} that is a Date or date text`);
+    }
+    const { description, tags } = fields;
+    if (description != null && typeof description !== "string") {
+      throw refuse(`${at} has a description that is not text`);
+    }
+    if (tags != null && !(Array.isArray(tags) && tags.every((tag) => typeof tag === "string"))) {
+      throw refuse(`${at} has tags that are not a list of text`);
     }
   }
   return answer;
@@ -108,7 +116,8 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, so
 
   // The host's list, read on mount and on each `refreshTrigger`, through the host's latest `load`: a host that rebuilds
   // its callback on each render starts no new read. An answer that lands after a later read started is dropped, so the
-  // list is always the last read's. A callback that throws, or answers no promise, is a failed read like a rejection.
+  // list is always the last read's. A callback that throws, or answers a value with no callable `then`, is a failed read
+  // like a rejection; any thenable is read, since the promise it resolves adopts it.
   const load = source?.load;
   const latestLoad = useRef(load);
   useLayoutEffect(() => {
@@ -122,7 +131,9 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, so
     let current = true;
     new Promise<unknown>((resolve) => {
       const answer: unknown = read();
-      if (!(answer instanceof Promise)) throw new Error(`${HOST_LIST_MALFORMED_SENTENCE} its answer is not a promise.`);
+      if (typeof (answer as { then?: unknown } | null | undefined)?.then !== "function") {
+        throw new Error(`${HOST_LIST_MALFORMED_SENTENCE} its answer is not a promise.`);
+      }
       resolve(answer);
     })
       .then(hostSavedQueries)
