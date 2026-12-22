@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ShortcutsDialog } from "@/components/ShortcutsDialog";
+import { renderProse } from "@/components/rich-text";
 
 /**
  * The null share a card draws. Read only on a column without `error`, which the route
@@ -579,9 +580,7 @@ export function DataProfiler({
                       <span className="text-xs font-medium text-hue-cyan">AI Analysis</span>
                       {isAiLoading && <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin text-hue-cyan" />}
                     </div>
-                    {aiSummary && (
-                      <div className="text-xs text-fg-tertiary leading-relaxed whitespace-pre-wrap">{aiSummary}</div>
-                    )}
+                    {aiSummary && <div className="space-y-1 text-fg-tertiary">{renderProse(aiSummary)}</div>}
                     {aiError && <div className="text-xs text-danger leading-relaxed">{aiError}</div>}
                   </div>
                 )}

@@ -737,7 +737,7 @@ describe("DatabaseDocs and the schema it hands a model (#3833)", () => {
     queryLanguage: "sql",
     objectKinds: [
       { id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true },
-      { id: "index", role: "index", label: "Index", labelPlural: "Indexes" },
+      { id: "index", role: "attached", label: "Index", labelPlural: "Indexes" },
     ],
   } as unknown as ProviderCapabilities;
 
