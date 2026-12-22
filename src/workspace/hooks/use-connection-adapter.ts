@@ -256,6 +256,12 @@ export function useConnectionAdapter({
   const [activeConnectionId, setActiveConnectionId] = useState<string | null>(null);
   const [schema, setSchema] = useState<readonly DetailedObject[]>([]);
   const [isLoadingSchema, setIsLoadingSchema] = useState(false);
+  /**
+   * Why the current connection's last catalog read was rejected, in the rejection's own words, or null (#3749). An
+   * empty `schema` alone reads the same as a database with no objects, so the surfaces it feeds are handed this too,
+   * as standalone Studio hands them its `schemaError`.
+   */
+  const [schemaError, setSchemaError] = useState<string | null>(null);
   /** The connection whose deferred catalog read the user has explicitly asked for, by id. */
   const [scanRequested, setScanRequested] = useState<string | null>(null);
 
@@ -404,13 +410,19 @@ export function useConnectionAdapter({
     async (conn: DatabaseConnection) => {
       const isCurrent = reads.begin();
       setIsLoadingSchema(true);
+      // This read is now the current one, so an earlier read's failure no longer describes what is on screen.
+      setSchemaError(null);
       try {
         const result = await onSchemaFetch(conn.id);
         if (isCurrent()) setSchema(result);
-      } catch {
+      } catch (error) {
         // A read the reader has moved on from reports nothing at all: clearing the list here
         // would blame the CURRENT connection for a read that was never issued against it.
-        if (isCurrent()) setSchema([]);
+        if (isCurrent()) {
+          setSchema([]);
+          // A non-Error rejection carries no sentence to quote; standalone's `readSchema` says the same for one.
+          setSchemaError(error instanceof Error ? error.message : "Unknown error");
+        }
       } finally {
         // Only the current read owns the flag; a superseded one clearing it would report the
         // newer read as finished while it is still in flight.
@@ -444,6 +456,7 @@ export function useConnectionAdapter({
         // Nothing was read for THIS connection, so the previous one's tables may not stay
         // on screen under its name (D31). `readSchema` is the only other writer.
         setSchema([]);
+        setSchemaError(null);
         // The superseded read will not clear this: its own `finally` asks whether it is still
         // current and it is not. Nothing is being read here, so a spinner would report a read
         // that is never going to answer.
@@ -462,6 +475,7 @@ export function useConnectionAdapter({
   const clearSchema = useCallback(() => {
     reads.supersede();
     setSchema([]);
+    setSchemaError(null);
     setIsLoadingSchema(false);
   }, [reads]);
 
@@ -731,6 +745,8 @@ export function useConnectionAdapter({
     schema,
     setSchema,
     isLoadingSchema,
+    /** Why the current connection's last catalog read was rejected, or null. */
+    schemaError,
     connectionPulse: null as "healthy" | "degraded" | "error" | null,
     fetchSchema,
     /** Whether the active connection is holding its catalog reads back. */

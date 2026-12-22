@@ -1293,6 +1293,11 @@ function StudioWorkspaceView({
                         <SchemaDiagram
                           schema={conn.schema}
                           capabilities={conn.metadata?.capabilities}
+                          schemaError={conn.schemaError}
+                          isLoadingSchema={conn.isLoadingSchema}
+                          onRetrySchema={() => {
+                            if (conn.activeConnection) void conn.fetchSchema(conn.activeConnection);
+                          }}
                           onClose={() => setShowDiagram(false)}
                         />
                       </React.Suspense>
