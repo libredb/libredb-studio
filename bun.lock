@@ -116,7 +116,6 @@
   },
   "trustedDependencies": [
     "esbuild",
-    "ssh2",
   ],
   "overrides": {
     "dompurify": "^3.5.0",

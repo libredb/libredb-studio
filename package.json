@@ -121,8 +121,7 @@
   },
   "packageManager": "bun@1.4.5",
   "trustedDependencies": [
-    "esbuild",
-    "ssh2"
+    "esbuild"
   ],
   "overrides": {
     "dompurify": "^3.5.0",
