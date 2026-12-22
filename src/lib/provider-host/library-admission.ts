@@ -42,6 +42,9 @@
  *   result export's SQL forms, the migration or one row's inline edit bound values, for a host's server to answer its
  *   browser's workspace with. It holds its input to `SqlWritingInput` before it admits anything, and refuses a form the
  *   engine's package names no function for with the route's own sentence.
+ * - `readSchemaObjects` opens the connection's provider as `getOrCreateProvider` does, then answers the schema objects
+ *   the embedded workspace's `onSchemaFetch` answers (`schemaObjects`, ./schema-objects), read as Studio's own
+ *   connect-time schema reading reads them, for a host's server to answer its browser's workspace with.
  * - `readStatementVerdict` admits as the opens do, then answers the verdict on a statement of an engine whose package
  *   reads its own confirmation (`statementVerdict`, src/lib/editor/statement-analysis.ts, over the reading of the
  *   engine's record), the one Studio's run gate reads, for a host's server to answer its browser's workspace with. It
@@ -49,7 +52,7 @@
  *   browser with `VERDICT_READ_IN_BROWSER_SENTENCE`.
  *
  * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider`, `withOneShotTunnel`,
- * `writeObjectRequest`, `writeEngineSql` and `readStatementVerdict`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
+ * `readSchemaObjects`, `writeObjectRequest`, `writeEngineSql` and `readStatementVerdict`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
  * `LIBRARY_BUNDLED_PACKAGES`, read on the first admission by a literal import of ./library-bundled-packages, the
  * module the library's build resolves to the list its stage step wrote. `libraryAdmission` itself is not exported by
  * the providers entry, so the list a package's manifest grants are read from has that one source. The library reserves
@@ -57,6 +60,7 @@
  * (src/workspace/library-catalog.ts): a package refused here is listed there and answered as unavailable when opened.
  */
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import type { DetailedObject } from "@/lib/db/detailed-object";
 import { buildPhase } from "@/lib/db/errors";
 import { withOneShotTunnel as factoryWithOneShotTunnel } from "@/lib/db/factory";
 import {
@@ -104,6 +108,7 @@ import {
   writePackageRowAction,
   writePackageTestData,
 } from "./dialect-requests";
+import { schemaObjects } from "./schema-objects";
 import { sqlWritingInput, writeEngineSql as writeServerSql } from "./server-sql-writing";
 import { cachedSessionBackedProvider, sessionBackedProvider } from "./session-backed-provider";
 
@@ -145,6 +150,11 @@ export interface LibraryAdmission {
     connection: DatabaseConnection,
     run: (effective: DatabaseConnection) => Promise<T>,
   ) => Promise<T>;
+  /** The schema objects the embedded workspace's `onSchemaFetch` answers; see `readSchemaObjects`. */
+  readonly readSchemaObjects: (
+    connection: DatabaseConnection,
+    execution?: EditorExecutionContext,
+  ) => Promise<readonly DetailedObject[]>;
   /** The request a package engine's own function writes for an object or a row action; see `writeObjectRequest`. */
   readonly writeObjectRequest: (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
   /** The SQL Studio's server writes with a package engine's own functions; see `writeEngineSql`. */
@@ -342,6 +352,15 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       await admitFor();
       return await factoryWithOneShotTunnel(connection, run);
     },
+    readSchemaObjects: async (
+      connection: DatabaseConnection,
+      execution?: EditorExecutionContext,
+    ): Promise<readonly DetailedObject[]> => {
+      await admitFor();
+      // Opened as `getOrCreateProvider` opens it, so the read shares the host's cached session of the connection.
+      const engine = await packageEngineRecord(connection);
+      return await schemaObjects(await cachedSessionBackedProvider(connection, engine, execution ?? {}));
+    },
     writeObjectRequest: async (connection: DatabaseConnection, input: ObjectRequestInput): Promise<string> => {
       // Validate, then admit, then call: a malformed input admits nothing and calls no package.
       const request = objectRequestInput(input);
@@ -421,6 +440,26 @@ export const getOrCreateProvider = LIBRARY_ADMISSION.getOrCreateProvider;
 
 /** The provider factory's `withOneShotTunnel`, after the library's admission when the type asks for it. */
 export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
+
+/**
+ * The schema objects of `connection`, each with its columns, as standalone Studio's own schema reading reads them
+ * (`schemaObjects`, ./schema-objects): the relation kinds the engine declares, under the root container on an engine
+ * with no container level, in every container on an engine with one, and on an engine with two in the schemas of the
+ * session-default catalog, or of every catalog where no single catalog is the session's. It reads under the
+ * inventory's bounds, at most `INVENTORY_LIMIT` objects from at most `INVENTORY_PAIR_LIMIT` listings
+ * (src/lib/db/inventory-bounds.ts), with each column's default SQL, which the embedded Diff's migration writes; on an
+ * engine whose catalog reports a default only as a value, that can cost one more read per table that has a default, on
+ * every call. It is what a host's server answers its browser's `StudioWorkspaceProps.onSchemaFetch` with
+ * (src/workspace/types.ts). The provider is opened as `getOrCreateProvider(connection, undefined, execution)` opens it,
+ * the cached one the host's tree reads, after the library's admission when the type asks for it, so `execution` is the
+ * server-owned context `getOrCreateProvider` takes: a connection that opens a file on the host's server needs
+ * `{ allowExternalFileAccess: true }` here too. A read a bound cut answers what it read and logs the bound once at warn.
+ *
+ * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
+ * unavailable, by name and not-sent; and every refusal of `getOrCreateProvider`'s open as it answers it.
+ * @throws {Error} A listing's or a description's failure as the provider answers it, with no partial answer.
+ */
+export const readSchemaObjects = LIBRARY_ADMISSION.readSchemaObjects;
 
 /**
  * The request a provider package engine's own function writes for the object at `input.path` and its `input.columns`,

@@ -13,6 +13,9 @@
 // connection, which `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on. The
 // packages are the ones the library's build composed into
 // it, so a host that bundles the library carries them with no providers directory beside it.
+// `readSchemaObjects` answers, on a host's server, the schema objects the embedded workspace's `onSchemaFetch` asks its
+// host for, each with its columns, read from the connection's cached provider as Studio's own schema reading reads them
+// (../lib/provider-host/schema-objects), after the same admission.
 // `writeObjectRequest` answers, on a host's server, the request a provider package engine's own
 // function writes for an object or a row action, which the embedded workspace asks its host for through
 // `WorkspaceObjectReader.writeObjectRequest` (../workspace/types), after the same admission.
@@ -28,6 +31,7 @@ export {
   createDatabaseProvider,
   getOrCreateProvider,
   type LibraryAdmissionSummary,
+  readSchemaObjects,
   readStatementVerdict,
   withOneShotTunnel,
   writeEngineSql,

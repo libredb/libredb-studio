@@ -608,6 +608,7 @@ export interface StudioWorkspaceProps {
    * the read could be narrowed by. A migration writes a column's default from its `defaultExpression` where the reading
    * carries one and from `defaultValue` otherwise, so a host reads columns with `describeObjects`' `{ defaultSql: true }`,
    * as the standalone diff does, or a default its engine's catalog reports as a value reaches the migration unquoted.
+   * `readSchemaObjects` from `@libredb/studio/providers` answers this read on the host's server, default SQL included.
    */
   onSchemaFetch: (connectionId: string) => Promise<readonly DetailedObject[]>;
   /**

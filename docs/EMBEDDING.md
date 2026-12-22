@@ -52,7 +52,7 @@ export function Editor({ connections }: { connections: WorkspaceConnection[] }) 
 
 A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) lists them.
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
-`onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted.
+`onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted, which `readSchemaObjects` below does.
 The optional props are `currentUser`, `onStatementVerdict`, `onTestConnection`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
 `features` turns four panels on and off: `codeGenerator`, `testDataGenerator`, `schemaDiagram` and `dataImport`, all on in `DEFAULT_WORKSPACE_FEATURES`.
 Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking`, are not read, so setting them has no effect.
@@ -117,11 +117,32 @@ The provider packages it carries hold native addons a bundler cannot place in a 
 `@libredb/studio/providers` opens connections on your server with the provider packages the package carries.
 `getOrCreateProvider(connection, options, context)` answers a cached provider for a `DatabaseConnection`, and its `listContainers`, `countObjects` and `listObjects` take the arguments of the `onObjectsFetch` methods of the same names, without the connection id.
 Without a context the provider opens with file access denied; `{ allowExternalFileAccess: true }` as the third argument grants it, which [Embedded file connection boundaries](#embedded-file-connection-boundaries) explains.
+`readSchemaObjects(connection, context)` answers `onSchemaFetch`: the objects of each kind the engine declares as a relation, each with its columns, read the way Studio's own schema reading reads them and under the same bounds.
+On an engine with two container levels it reads the schemas of the catalog the session is in, or of every catalog where no single catalog is the session's.
+It answers at most 5,000 objects from at most 1,000 listings, one per container and object kind, and logs a warning on your server when a bound cuts the read.
+It reads each column's default as SQL text, which the migration of the Diff tab writes.
+On an engine whose catalog reports a default only as a value, that can cost one more read per table that has a default, on every call.
+It takes the context `getOrCreateProvider` takes, so a connection that opens a file on your server needs `{ allowExternalFileAccess: true }` here too.
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
 The first open admits the carried packages; `admitBundledProviders()` admits them on an explicit call and answers which packages it admitted and which it refused.
 `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on the provider cache, and `createLLMProvider`, `getDefaultProvider` and `resetDefaultProvider` build the AI model clients.
+
+The schema endpoint of the browser example above is one line on your server, where `connectionOf` stands for your own lookup of the `DatabaseConnection` a workspace connection id names:
+
+```ts
+// app/api/studio/schema/route.ts
+import { readSchemaObjects } from "@libredb/studio/providers";
+import { connectionOf } from "@/lib/studio-server";
+
+export async function POST(request: Request) {
+  const { connectionId } = await request.json();
+  return Response.json(await readSchemaObjects(connectionOf(connectionId)));
+}
+```
+
+A connection that opens a file on your server needs `{ allowExternalFileAccess: true }` as the second argument, or the read is refused and the workspace shows no objects.
 
 ## Embedded file connection boundaries
 
