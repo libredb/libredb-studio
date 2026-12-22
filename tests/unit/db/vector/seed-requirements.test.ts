@@ -1,7 +1,7 @@
 /**
  * The seeds' install rules: docker/lock-requirements.sh downloads the wheels it hashes as linux/amd64, and every seed
  * one-shot of database-compose.yml that installs by hash runs as that platform, so `pip install --require-hashes` finds
- * a wheel for every line. Studio builds these seeds from its own docker/ folders, so this file also holds each
+ * a wheel for every line. Studio runs these seeds from its own docker/ folders, so this file also holds each
  * docker/<seed>/requirements.txt to its requirements.in: the same pins, each with one wheel hash, generated for the
  * image of the compose service that installs it.
  */
@@ -91,6 +91,16 @@ describe("the seeds' platform", () => {
 describe("each seed's requirements.txt", () => {
   test("a folder under docker/ holds a requirements.in", () => {
     expect(seeds.length).toBeGreaterThan(0);
+  });
+
+  test("every compose service that installs by hash installs the requirements.txt of one of those folders", () => {
+    const held = new Set(seeds.flatMap((seed) => installers(seed).map(([name]) => name)));
+    const installing = Object.entries(compose.services)
+      .filter(([, service]) =>
+        [...parts(service.entrypoint), ...parts(service.command)].some((part) => part.includes("--require-hashes")),
+      )
+      .map(([name]) => name);
+    expect(installing.filter((name) => !held.has(name))).toEqual([]);
   });
 
   test.each(seeds)(
