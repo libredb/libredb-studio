@@ -3293,7 +3293,7 @@ export interface DatabaseObject {
    * own vocabulary rather than a normalised one, and leaves it unset otherwise.
    */
   readonly status?: string;
-  /** Relations only, and only where the engine counts. */
+  /** What the object holds, only where the engine counts it: rows, or what the provider's `rowName` label names. */
   readonly rowCount?: number;
   readonly sizeBytes?: number;
   /**

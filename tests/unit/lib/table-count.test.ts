@@ -15,6 +15,15 @@ describe("compact row counts (#702)", () => {
     expect(formatting.formatRowCountTitle(-1)).toBe("Row count unavailable");
     expect(formatting.formatRowCountTitle(Number.NaN)).toBe("Row count unavailable");
   });
+  test("the title counts in the provider's own noun, and in rows where no label is loaded", () => {
+    const tail = ", as the engine reported them, which is an estimate on most engines";
+    const messages = { rowName: "Message", rowNamePlural: "Messages" };
+    expect(formatting.formatRowCountTitle(400, messages)).toBe(`400 messages${tail}`);
+    expect(formatting.formatRowCountTitle(1, messages)).toBe(`1 message${tail}`);
+    expect(formatting.formatRowCountTitle(0, messages)).toBe(`0 messages${tail}`);
+    expect(formatting.formatRowCountTitle(400, { rowName: "row", rowNamePlural: "rows" })).toBe(`400 rows${tail}`);
+    expect(formatting.formatRowCountTitle(400)).toBe(`400 rows${tail}`);
+  });
   test.each([
     [0, "0"],
     [999, "999"],

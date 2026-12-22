@@ -96,7 +96,7 @@ export interface ObjectTreeProps {
    * maintenance page and no create-table modal, and passes neither handler.
    */
   readonly actions?: TreeRowActionHandlers;
-  /** The engine's own wording. Only the menu's maintenance items read it. */
+  /** The engine's own wording, which the menu's maintenance items and a count's title read. */
   readonly labels?: ProviderLabels;
   /**
    * Who answers this tree's reads (#789, B76). Absent means this application's own
@@ -796,6 +796,7 @@ export function ObjectTree({
                   key={row.id}
                   row={row}
                   object={tree.objectFor(row)}
+                  labels={labels}
                   active={row.id === activeRowId}
                   selected={row.id === activeId}
                   current={row.kind === "container" && row.id === currentRowId}

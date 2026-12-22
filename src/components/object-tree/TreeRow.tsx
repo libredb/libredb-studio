@@ -25,7 +25,7 @@ import {
   Table2,
   TriangleAlert,
 } from "lucide-react";
-import type { DatabaseObject } from "@/lib/db/types";
+import type { DatabaseObject, ProviderLabels } from "@/lib/db/types";
 import type { TreeRowModel } from "./flatten";
 import type { TreeReadFailure } from "./use-tree-nodes";
 
@@ -148,6 +148,8 @@ export interface TreeRowProps {
   readonly row: TreeRowModel;
   /** The object an object row was built from, for `status` and `rowCount`, which the model omits. */
   readonly object?: DatabaseObject;
+  /** The provider's wording, whose noun titles the count. Absent while no label is loaded. */
+  readonly labels?: ProviderLabels;
   /** This row holds the tree's single tab stop. */
   readonly active: boolean;
   /**
@@ -196,6 +198,7 @@ export interface TreeRowProps {
 export function TreeRow({
   row,
   object,
+  labels,
   active,
   selected,
   current = false,
@@ -488,7 +491,7 @@ export function TreeRow({
         <span
           id={rowNameId("count", row.id)}
           data-testid="tree-row-count"
-          title={formatRowCountTitle(object.rowCount)}
+          title={formatRowCountTitle(object.rowCount, labels)}
           aria-label={object.rowCount.toLocaleString("en-US")}
           className="ml-auto shrink-0 pl-2 text-[10px] text-muted-foreground tabular-nums"
         >
