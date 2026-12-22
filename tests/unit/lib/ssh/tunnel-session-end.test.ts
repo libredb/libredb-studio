@@ -181,6 +181,74 @@ describe("a pooled tunnel whose SSH session the bastion ends", () => {
   });
 });
 
+/**
+ * Resolves once `socket`, the bastion's side of a connection it never ends itself, has closed, or with `false` after
+ * two seconds. It keeps writing, because a peer that only half-closed and one that closed both send a FIN, and only
+ * the second answers a write with a reset.
+ */
+async function closesUnderWrites(socket: net.Socket): Promise<boolean> {
+  let closed = false;
+  socket.on("error", () => {});
+  socket.on("close", () => {
+    closed = true;
+  });
+  const writes = setInterval(() => socket.write("\0"), 10);
+  try {
+    await until("the connection to close", () => closed);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearInterval(writes);
+    socket.destroy();
+  }
+}
+
+/** A packet no cipher accepts: its length field is far above the largest packet ssh2 reads. */
+const MALFORMED_PACKET = Buffer.alloc(64, 0xff);
+
+// ssh2 only half-closes its socket on an error, so a peer that keeps its own side open would keep the connection,
+// and its file descriptor, for as long as it likes (#3812).
+describe("a session lost by an error to a bastion that never closes its side", () => {
+  test("during the dial closes the connection and rejects with ssh2's error", async () => {
+    const accepted: net.Socket[] = [];
+    const halfOpen = net.createServer({ allowHalfOpen: true }, (socket) => {
+      accepted.push(socket);
+      socket.on("error", () => {});
+      socket.write("SSH-2.0-malformed\r\n");
+      socket.write(MALFORMED_PACKET);
+    });
+    await new Promise<void>((resolve) => halfOpen.listen(0, "127.0.0.1", resolve));
+    try {
+      const config = { ...bastionConfig(), port: (halfOpen.address() as net.AddressInfo).port };
+      await expect(createSSHTunnel(`session-error-dial-${Date.now()}`, config, "127.0.0.1", echoPort)).rejects.toThrow(
+        "SSH connection error: Bad packet length",
+      );
+
+      expect(accepted).toHaveLength(1);
+      expect(await closesUnderWrites(accepted[0])).toBe(true);
+    } finally {
+      halfOpen.close();
+    }
+  });
+
+  test("after the tunnel was handed out closes the connection and takes the forward out of the pool", async () => {
+    const connId = `session-error-ready-${Date.now()}`;
+    const tunnel = await open(connId);
+    expect(await roundTrip(tunnel.localPort)).toBe("echoed ping");
+
+    const socket = (lastSession() as unknown as { _sock: net.Socket })._sock;
+    socket.allowHalfOpen = true;
+    // The bastion's ssh2 would close its side when it reads the tunnel's DISCONNECT, so it stops reading packets.
+    socket.removeAllListeners("data");
+    socket.resume();
+    socket.write(MALFORMED_PACKET);
+
+    expect(await closesUnderWrites(socket)).toBe(true);
+    expect(hasTunnel(connId, forwardOf())).toBe(false);
+  });
+});
+
 describe("a tunnel whose bastion closes the connection before the handshake", () => {
   test("is refused by name instead of never settling", async () => {
     bastionMode = "close-before-handshake";

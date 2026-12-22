@@ -17,6 +17,7 @@ class MockSSHClient extends EventEmitter {
   connectOptions: Record<string, unknown> | null = null;
   forwardOutCalls: Array<{ bindAddr: string; bindPort: number; host: string; port: number }> = [];
   ended = false;
+  destroyed = false;
   /** What the tunnel last passed to `setNoDelay`, or undefined when it never called it. */
   noDelay: boolean | undefined = undefined;
 
@@ -68,9 +69,25 @@ class MockSSHClient extends EventEmitter {
   end() {
     this.ended = true;
   }
+
+  destroy() {
+    this.destroyed = true;
+    return this;
+  }
 }
 
+/** A loopback socket or a channel. The underscored members are what ssh2's Channel sends its packets from. */
 class MockDuplexStream extends EventEmitter {
+  stderr = { _read() {} };
+
+  _write() {}
+
+  _read() {}
+
+  eof() {}
+
+  close() {}
+
   pipe() {
     return this;
   }
@@ -787,6 +804,83 @@ describe("SSH Tunnel", () => {
         expect(String(warn.mock.calls[0][0])).toContain("could not open a channel to db.internal:5432: Not connected");
         expect(String(warn.mock.calls[1][0])).toContain(`SSH tunnel for ${connId} to db.internal:5432 closed`);
         expect(String(warn.mock.calls[1][0])).toContain("Not connected");
+        expect(mockSSHInstance.destroyed).toBe(true);
+        expect(mockSSHInstance.ended).toBe(false);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    // ssh2 registers the callback before it sends the channel open, so a send that throws leaves it registered, and
+    // the session's close then calls it with an error of its own.
+    test("a channel open whose send throws reports its connection once, with the send's error", async () => {
+      const connId = "test-opensend-" + Date.now();
+      lastConnectionId = connId;
+      await createSSHTunnel(connId, BASTION, "db.internal", 5432);
+
+      let answer: ((err: Error) => void) | null = null;
+      mockSSHInstance.forwardOut = (
+        _bindAddr: string,
+        _bindPort: number,
+        _host: string,
+        _port: number,
+        cb: (err: Error | null, stream: unknown) => void,
+      ) => {
+        answer = (err) => cb(err, undefined);
+        throw new Error("cipher failure");
+      };
+
+      const warn = spyOn(logger, "warn").mockImplementation(() => {});
+      try {
+        const mockSocket = Object.assign(new MockDuplexStream(), {
+          destroyed: false,
+          destroy() {
+            this.destroyed = true;
+          },
+        });
+        mockServerInstance.connectionHandler!(mockSocket);
+        answer!(new Error("No response from server"));
+
+        expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+          expect.stringContaining("could not open a channel to db.internal:5432: cipher failure"),
+          expect.stringContaining("the SSH session can no longer open channels: cipher failure"),
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    // The same against ssh2's real channel, on Node, is tunnel-channel-send-bounds.test.ts.
+    test("a channel send that throws destroys its loopback socket and ends the tunnel once", async () => {
+      const connId = "test-sendthrow-" + Date.now();
+      lastConnectionId = connId;
+      await createSSHTunnel(connId, BASTION, "db.internal", 5432);
+
+      const stream = new MockDuplexStream();
+      stream.eof = () => {
+        throw new Error("cipher failure");
+      };
+      mockSSHInstance.forwardOut = (_bindAddr, _bindPort, _host, _port, cb) => cb(null, stream);
+
+      const warn = spyOn(logger, "warn").mockImplementation(() => {});
+      try {
+        const mockSocket = new MockDuplexStream();
+        let destroyed = false;
+        (mockSocket as unknown as { destroy: () => void }).destroy = () => {
+          destroyed = true;
+        };
+        mockServerInstance.connectionHandler!(mockSocket);
+
+        expect(() => stream.eof()).not.toThrow();
+        expect(destroyed).toBe(true);
+        expect(hasTunnel(connId)).toBe(false);
+        expect(mockServerInstance.closed).toBe(true);
+        expect(mockSSHInstance.destroyed).toBe(true);
+        stream.eof();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0][0])).toContain(
+          `SSH tunnel for ${connId} to db.internal:5432 closed: the SSH session can no longer send: cipher failure`,
+        );
       } finally {
         warn.mockRestore();
       }
@@ -941,6 +1035,7 @@ describe("SSH Tunnel", () => {
         expect(mockServerInstance.closed).toBe(true);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(String(warn.mock.calls[0][0])).toContain("read ECONNRESET");
+        expect(mockSSHInstance.destroyed).toBe(true);
       } finally {
         warn.mockRestore();
       }
@@ -952,6 +1047,9 @@ describe("SSH Tunnel", () => {
       const warn = spyOn(logger, "warn").mockImplementation(() => {});
       try {
         await tunnel.close();
+        // A close of a working session is graceful: DISCONNECT and a half-close, and the socket is not destroyed.
+        expect(mockSSHInstance.ended).toBe(true);
+        expect(mockSSHInstance.destroyed).toBe(false);
         mockSSHInstance.emit("end");
         mockSSHInstance.emit("close");
 

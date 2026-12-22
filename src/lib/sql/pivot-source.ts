@@ -5,6 +5,10 @@
  * so the table the statement reads is not the pivot's source: its rows are. The statement that produced them is, read
  * as a derived table. It qualifies only where the text holds exactly one statement and that statement leads with
  * SELECT or WITH: a script's other statements and a statement of another kind cannot stand inside parentheses.
+ *
+ * Not every engine runs the result (#3825): one was measured refusing a derived table that holds an ORDER BY with no
+ * row bound, and one that leads with WITH, each with its own syntax error. No contract row states what an engine's
+ * derived table takes, so the statement is written all the same and the Generate SQL button says so.
  */
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { classifySelectPrefix } from "./select-prefix";

@@ -2,16 +2,25 @@
  * The lint gate runs only on the pinned Bun and holds the rules that guard an XSS sink, an un-awaited async assertion, a
  * focused test, a non-null assertion before `??` and the promise rules on the asynchronous paths, it lists each
  * react-hooks suppression, neither bunfig.toml nor a tracked suppressions file, nested configuration or .eslintignore can
- * override its configuration, and the planted-root helper bounds a tool run.
+ * override its configuration, no ignore file hides a tracked source file from it, and the planted-root helper bounds a
+ * tool run.
  *
  * Each lint case plants one violation in a throwaway root that carries the repository's own lint configuration, runs
  * `bun lint` there, and asserts the gate reports it, so a Bun upgrade that stops reporting it fails here by name.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
-import { REPOSITORY_ROOT, plantedRoot, removePlantedRoot, runBun, runTool } from "../helpers/planted-package";
+import {
+  REPOSITORY_ROOT,
+  plantedGitEnvironment,
+  plantedRoot,
+  removePlantedRoot,
+  runBun,
+  runTool,
+  trackPlantedFiles,
+} from "../helpers/planted-package";
 
 const roots: string[] = [];
 
@@ -21,11 +30,47 @@ const TYPE_AWARE_DIRECTORIES = ["src/app/api", "src/lib/db", "src/lib/storage", 
 /** The configuration file names Bun 1.5.0's `bun lint` reads in a directory below the root, measured one by one. */
 const NESTED_LINT_CONFIGURATIONS = [".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts", "oxlint.config.mts"];
 
-/** The files git tracks under a repository directory, read NUL-separated so git quotes no path. */
-function trackedFiles(directory: string): string[] {
-  return execFileSync("git", ["ls-files", "-z", "--", directory], { cwd: REPOSITORY_ROOT, encoding: "utf8" })
+/** The extensions Bun 1.5.0's `bun lint` reads, measured one by one. */
+const LINTED_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"];
+
+/** The paths `git ls-files` lists with `args` in `cwd`, read NUL-separated so git quotes no path. */
+function listedFiles(args: readonly string[], cwd = REPOSITORY_ROOT, env = process.env): string[] {
+  return execFileSync("git", ["ls-files", "-z", ...args], { cwd, env, encoding: "utf8" })
     .split("\0")
     .filter(Boolean);
+}
+
+/** The files git tracks under a repository directory. */
+function trackedFiles(directory: string): string[] {
+  return listedFiles(["--", directory]);
+}
+
+/**
+ * The tracked files of the repository at `cwd` that `bun lint` should read and does not: each has a linted extension,
+ * the root .oxlintrc.json does not leave it out, and the linter's own listing lacks it. The linter is asked and not
+ * git, because the two read some ignore lines differently. The ignorePatterns are written as .gitignore lines, so git
+ * answers which files they cover.
+ */
+function skippedSources(cwd: string, env = process.env): string[] {
+  const config = Bun.JSONC.parse(readFileSync(path.join(cwd, ".oxlintrc.json"), "utf8")) as {
+    ignorePatterns: string[];
+  };
+  const leftOut = new Set(
+    listedFiles(["-c", "-i", ...config.ignorePatterns.map((pattern) => `--exclude=${pattern}`)], cwd, env),
+  );
+  // The listing holds absolute paths; both sides are resolved, since a temporary directory can have a second name.
+  const listing = runBun(cwd, ["lint", "--no-script", "--list-files"], { timeoutMs: 50_000 }).stdout;
+  const linted = new Set(
+    listing
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((file) => realpathSync.native(file)),
+  );
+  const top = realpathSync.native(cwd);
+  return listedFiles(["-c"], cwd, env).filter(
+    (file) =>
+      LINTED_EXTENSIONS.includes(path.posix.extname(file)) && !leftOut.has(file) && !linted.has(path.join(top, file)),
+  );
 }
 
 function root(options: Parameters<typeof plantedRoot>[0]): string {
@@ -151,6 +196,54 @@ describe("the lint gate", () => {
 
     expect(refused).toEqual([]);
   });
+
+  test("bun lint reads every tracked source file ignorePatterns does not leave out", () => {
+    expect(skippedSources(REPOSITORY_ROOT)).toEqual([]);
+  }, 60_000);
+
+  test.each([
+    { ignoreFile: ".gitignore", line: "src/planted.ts", hidden: "src/planted.ts" },
+    { ignoreFile: "operator/.gitignore", line: "gen/", hidden: "operator/gen/planted.ts" },
+    // `bun lint` expands a brace group, which git reads as written.
+    { ignoreFile: ".gitignore", line: "src/{planted,other}/", hidden: "src/planted/a.ts" },
+    ...LINTED_EXTENSIONS.map((extension) => ({
+      ignoreFile: ".gitignore",
+      line: `other/*${extension}`,
+      hidden: `other/planted${extension}`,
+    })),
+  ])(
+    "bun lint passes over a tracked $hidden that the line $line of $ignoreFile hides, and the check names it",
+    ({ ignoreFile, line, hidden }) => {
+      const component = [".vue", ".svelte", ".astro"].includes(path.posix.extname(hidden));
+      const made = root({
+        copy: [".oxlintrc.json"],
+        files: {
+          [hidden]: component ? "<script>\ndebugger;\n</script>\n" : "debugger;\n",
+          "src/clean.ts": "export const clean = 1;\n",
+          // Two tracked files the check leaves out: one ignorePatterns covers, and one bun lint does not read.
+          ".claude/workflows/covered.js": "debugger;\n",
+          "src/data.json": "{}\n",
+          "operator/.gitignore": "",
+        },
+        linkNodeModules: false,
+      });
+      appendFileSync(path.join(made, ".gitignore"), ".claude/\n*.json\n");
+      trackPlantedFiles(made);
+      const env = plantedGitEnvironment(made);
+
+      expect(lint(made, [])).toEqual({
+        exitCode: 1,
+        findings: [[hidden, "eslint(no-debugger)", "error", component ? 2 : 1]],
+      });
+      expect(skippedSources(made, env)).toEqual([]);
+
+      appendFileSync(path.join(made, ignoreFile), `${line}\n`);
+
+      expect(lint(made, [])).toEqual({ exitCode: 0, findings: [] });
+      expect(skippedSources(made, env)).toEqual([hidden]);
+    },
+    60_000,
+  );
 
   test("bun lint lists a react-hooks suppression, inside which the React Compiler rules report nothing", () => {
     // The React Compiler rules skip a whole function that holds a react-hooks disable comment, so the render-time ref
