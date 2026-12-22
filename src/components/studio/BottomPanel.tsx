@@ -236,6 +236,11 @@ interface BottomPanelProps {
   schemaContext: string;
   activeConnection: DatabaseConnection | null;
   metadata: ProviderMetadata | null;
+  /**
+   * True for a shell that has no way to ask a plan, so the Explain tab is not drawn whatever the connection answers:
+   * the embedded workspace, whose host's `onQueryExecute` carries no plan request. Absent in the standalone shell.
+   */
+  withholdsExplain?: boolean;
   historyKey: number;
   savedKey: number;
   // Masking
@@ -305,6 +310,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   schemaContext,
   activeConnection,
   metadata,
+  withholdsExplain = false,
   historyKey,
   savedKey,
   maskingEnabled,
@@ -490,7 +496,8 @@ export const BottomPanel = React.memo(function BottomPanel({
     },
   ];
 
-  const explainTabs = metadata?.capabilities.explainFormat ? tabs : tabs.filter((tab) => tab.key !== "explain");
+  const explainTabs =
+    metadata?.capabilities.explainFormat && !withholdsExplain ? tabs : tabs.filter((tab) => tab.key !== "explain");
   // The Graph tab is offered only for a result that holds a graph value (U72); every other tab is unaffected.
   const visibleTabs = offersGraph ? explainTabs : explainTabs.filter((tab) => tab.key !== "graph");
 
@@ -810,8 +817,8 @@ export const BottomPanel = React.memo(function BottomPanel({
                 The tab's last run failed, and its failure stands where its rows would.
                 After the grid, so a hydrated result keeps its precedence, and before the
                 empty state, which would read as "nothing ran". Rendered here rather than
-                left to the toast: the embedded shell mounts no Toaster, so in that product
-                this block is the only failure signal there is.
+                left to the toast: the embedded shell shows a toast only when its host mounts
+                a sonner Toaster, so in a host without one this block is the only failure signal.
               */
               <div
                 role="alert"

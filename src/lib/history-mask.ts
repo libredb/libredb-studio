@@ -25,8 +25,8 @@
  *
  * A history entry's error text is stored through the same mask, since an error can repeat the statement it refuses.
  *
- * Only history is masked. The tab keeps what the user typed, a saved query keeps what the user saved, and the
- * embedded workspace writes no history of its own.
+ * Only history is masked. The tab keeps what the user typed and a saved query keeps what the user saved. The embedded
+ * workspace writes the same history entry through the same mask (`use-query-adapter.ts`).
  */
 import {
   INITIAL_SHELL_LINE_STATE,

@@ -1,7 +1,7 @@
 import "../setup-dom";
 import "../helpers/mock-sonner";
 
-import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { describe, test, expect, mock, spyOn, beforeEach, afterEach } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
@@ -17,6 +17,9 @@ import {
   VERDICT_READER_FAILED,
 } from "@/workspace/statement-verdict";
 import { confirmationCatalog, DROP_CONFIRMATION } from "../helpers/planted-confirmation-readers";
+import { defaultClientCatalog } from "../helpers/engine-catalog";
+import { craftedCatalog, engineIn } from "../helpers/planted-editor-engine";
+import { storage } from "@/lib/storage";
 
 import {
   CONFIRMED_ELSEWHERE_SENTENCE,
@@ -1354,13 +1357,12 @@ describe("useQueryAdapter", () => {
     expect(onQueryExecute).toHaveBeenCalledWith("conn-1", "SELECT * FROM users", { limit: 50 });
   });
 
-  // ── The one-shot star invitation exists in the embedded mode too ───────────
+  // ── No star invitation in the embedded mode ───────────────────────────────
   //
-  // The embedded workspace does NOT run `useQueryExecution`; it runs this
-  // adapter. Wiring the nudge only into the standalone hook would have made it
-  // structurally unreachable for every platform tenant - and because the prompt
-  // fires on the single run that reaches the threshold, a path that counts
-  // without being able to display would be worse than one that never counts.
+  // The package depends on `sonner`, so a host that mounts a sonner Toaster from the same
+  // copy shows every toast this adapter raises. An invitation to star the project inside a
+  // host's product is not the workspace's to make (#3744), so neither run path counts a
+  // success or invites, at any count.
 
   describe("star prompt", () => {
     const COUNT_KEY = "libredb_star_prompt_query_count";
@@ -1368,12 +1370,15 @@ describe("useQueryAdapter", () => {
 
     beforeEach(() => {
       mockToastDefault.mockClear();
-      localStorage.removeItem(COUNT_KEY);
+      localStorage.setItem(COUNT_KEY, "9");
       localStorage.removeItem(HANDLED_KEY);
     });
 
-    test("executeQuery invites a star on the tenth successful query", async () => {
-      localStorage.setItem(COUNT_KEY, "9");
+    afterEach(() => {
+      localStorage.removeItem(COUNT_KEY);
+    });
+
+    test("executeQuery's tenth successful query invites nothing and counts nothing", async () => {
       const params = makeHookParams();
       const { result } = renderHook(() => useQueryAdapter(params as never));
 
@@ -1381,35 +1386,12 @@ describe("useQueryAdapter", () => {
         await result.current.executeQuery("SELECT 1");
       });
 
-      expect(mockToastDefault).toHaveBeenCalled();
-    });
-
-    test("executeQuery counts quietly before the threshold", async () => {
-      const params = makeHookParams();
-      const { result } = renderHook(() => useQueryAdapter(params as never));
-
-      await act(async () => {
-        await result.current.executeQuery("SELECT 1");
-      });
-
-      expect(mockToastDefault).not.toHaveBeenCalled();
-      expect(localStorage.getItem(COUNT_KEY)).toBe("1");
-    });
-
-    test("a failed query is not a success", async () => {
-      localStorage.setItem(COUNT_KEY, "9");
-      const params = makeHookParams({ onQueryExecute: mock(() => Promise.reject(new Error("boom"))) });
-      const { result } = renderHook(() => useQueryAdapter(params as never));
-
-      await act(async () => {
-        await result.current.executeQuery("SELECT 1");
-      });
-
+      expect(params.onQueryExecute).toHaveBeenCalled();
       expect(mockToastDefault).not.toHaveBeenCalled();
       expect(localStorage.getItem(COUNT_KEY)).toBe("9");
     });
 
-    test("forceExecuteQuery counts the query the safety dialog confirmed", async () => {
+    test("forceExecuteQuery's confirmed query invites nothing and counts nothing", async () => {
       const params = makeHookParams();
       const { result } = renderHook(() => useQueryAdapter(params as never));
 
@@ -1418,31 +1400,7 @@ describe("useQueryAdapter", () => {
         await new Promise((r) => setTimeout(r, 10));
       });
 
-      expect(localStorage.getItem(COUNT_KEY)).toBe("1");
-    });
-
-    test("a load-more page is not a query the user ran", async () => {
-      localStorage.setItem(COUNT_KEY, "9");
-      const tabWithResults = makeTab({
-        result: {
-          rows: [{ id: 1, name: "Alice" }],
-          fields: ["id", "name"],
-          rowCount: 1,
-          executionTime: 1,
-          pagination: { limit: 500, offset: 0, hasMore: true, totalReturned: 1, wasLimited: true },
-        },
-        allRows: [{ id: 1, name: "Alice" }],
-        currentOffset: 1,
-      });
-      const { tabs, setTabs } = createMutableTabs([tabWithResults]);
-      const params = makeHookParams({ tabs, setTabs, currentTab: tabWithResults });
-      const { result } = renderHook(() => useQueryAdapter(params as never));
-
-      await act(async () => {
-        result.current.handleLoadMore();
-        await new Promise((r) => setTimeout(r, 10));
-      });
-
+      expect(params.onQueryExecute).toHaveBeenCalled();
       expect(mockToastDefault).not.toHaveBeenCalled();
       expect(localStorage.getItem(COUNT_KEY)).toBe("9");
     });
@@ -1582,6 +1540,19 @@ describe("a statement the connection type's editor refuses", () => {
       result.current.forceExecuteQuery(REFUSED);
     });
     expectRefused(tabs, onQueryExecute);
+  });
+
+  test("enters no history entry, on executeQuery or on the dialog's Proceed", async () => {
+    storage.clearHistory();
+    const { result, tabs, onQueryExecute } = mount();
+    await act(async () => {
+      await result.current.executeQuery(REFUSED);
+    });
+    await act(async () => {
+      result.current.forceExecuteQuery(REFUSED);
+    });
+    expectRefused(tabs, onQueryExecute);
+    expect(storage.getHistory()).toEqual([]);
   });
 
   test("Load More refuses the statement it pages", async () => {
@@ -1814,6 +1785,19 @@ describe("the host's statement verdict on an engine whose package reads its conf
     expect(tabs[0].result).toBeNull();
     expect(tabs[0].isExecuting).toBe(false);
     expect(mockToastError).toHaveBeenCalledWith("Statement Refused", { description: REFUSAL });
+  });
+
+  test("a verdict of refuse enters no history entry", async () => {
+    storage.clearHistory();
+    const verdict = mock((_id: string, statement: string) => Promise.resolve(verdictOf(statement)));
+    const { result, tabs } = mount({ verdict });
+
+    await act(async () => {
+      await result.current.executeQuery(REFUSED);
+    });
+
+    expect(tabs[0].runError).toBe(REFUSAL);
+    expect(storage.getHistory()).toEqual([]);
   });
 
   test("a verdict of run calls the host with no dialog", async () => {
@@ -2293,5 +2277,203 @@ describe("a dialog's statement and the connection its dialog was opened on", () 
     expect(params.onQueryExecute).not.toHaveBeenCalled();
     expect(onFailure.mock.calls).toEqual([[DIALOG_ELSEWHERE_SENTENCE]]);
     expect(params.tabs[0].runError).toBe(DIALOG_ELSEWHERE_SENTENCE);
+  });
+});
+
+// =============================================================================
+// The browser's query history
+// =============================================================================
+//
+// The History tab reads `storage.getHistory()`. A run whose answer the workspace showed enters it, through the history
+// mask of the connection's dialect; a cancelled run, a run a newer one superseded and a Load More page enter nothing.
+describe("the browser's query history", () => {
+  beforeEach(() => {
+    storage.clearHistory();
+    mockToastError.mockClear();
+  });
+
+  /** A host whose every call waits until the case settles it, and the settlers in call order. */
+  function deferredHost() {
+    const settlers: { resolve: (result: WorkspaceQueryResult) => void; reject: (error: Error) => void }[] = [];
+    const onQueryExecute = mock(
+      () =>
+        new Promise<WorkspaceQueryResult>((resolve, reject) => {
+          settlers.push({ resolve, reject });
+        }),
+    );
+    return { onQueryExecute, settlers };
+  }
+
+  const settle = (
+    settler: { resolve: (result: WorkspaceQueryResult) => void; reject: (error: Error) => void },
+    outcome: "success" | "rejection",
+  ) => (outcome === "success" ? settler.resolve(makeQueryResult()) : settler.reject(new Error("the host failed late")));
+
+  for (const outcome of ["success", "rejection"] as const) {
+    test(`a run on executeQuery cancelled before the host answers (${outcome}) enters nothing`, async () => {
+      const { onQueryExecute, settlers } = deferredHost();
+      const params = makeHookParams({ onQueryExecute });
+      const { result } = renderHook(() => useQueryAdapter(params as never));
+
+      let run: Promise<boolean> = Promise.resolve(true);
+      act(() => {
+        run = result.current.executeQuery("SELECT 1");
+      });
+      act(() => {
+        result.current.cancelQuery();
+      });
+      await act(async () => {
+        settle(settlers[0], outcome);
+        await run;
+      });
+
+      expect(onQueryExecute).toHaveBeenCalledTimes(1);
+      expect(storage.getHistory()).toEqual([]);
+    });
+
+    test(`a run on the dialog's Proceed cancelled before the host answers (${outcome}) enters nothing`, async () => {
+      const { onQueryExecute, settlers } = deferredHost();
+      const params = makeHookParams({ onQueryExecute });
+      const { result } = renderHook(() => useQueryAdapter(params as never));
+
+      act(() => {
+        result.current.forceExecuteQuery("DELETE FROM users");
+      });
+      act(() => {
+        result.current.cancelQuery();
+      });
+      await act(async () => {
+        settle(settlers[0], outcome);
+        await new Promise((r) => setTimeout(r, 10));
+      });
+
+      expect(onQueryExecute).toHaveBeenCalledTimes(1);
+      expect(storage.getHistory()).toEqual([]);
+    });
+  }
+
+  test("a run a newer run superseded enters nothing, and the newer one is listed", async () => {
+    const { onQueryExecute, settlers } = deferredHost();
+    const params = makeHookParams({ onQueryExecute });
+    const { result } = renderHook(() => useQueryAdapter(params as never));
+
+    let older: Promise<boolean> = Promise.resolve(true);
+    let newer: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      older = result.current.executeQuery("SELECT 'older'");
+    });
+    act(() => {
+      newer = result.current.executeQuery("SELECT 'newer'");
+    });
+    await act(async () => {
+      settlers[0].resolve(makeQueryResult());
+      settlers[1].resolve(makeQueryResult());
+      await older;
+      await newer;
+    });
+
+    expect(storage.getHistory().map((entry) => entry.query)).toEqual(["SELECT 'newer'"]);
+  });
+
+  test("a Load More page enters nothing", async () => {
+    const tab = makeTab({
+      resultQuery: "SELECT * FROM users",
+      result: makeQueryResult({
+        pagination: { limit: 2, offset: 0, hasMore: true, totalReturned: 2, wasLimited: true },
+      }),
+      currentOffset: 2,
+    });
+    const { tabs, setTabs } = createMutableTabs([tab]);
+    const params = makeHookParams({ tabs, setTabs, currentTab: tab });
+    const { result } = renderHook(() => useQueryAdapter(params as never));
+
+    await act(async () => {
+      result.current.handleLoadMore();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+
+    expect(params.onQueryExecute).toHaveBeenCalledTimes(1);
+    expect(tabs[0].result?.rows).toHaveLength(4);
+    expect(storage.getHistory()).toEqual([]);
+  });
+
+  test("an entry keeps none of the flags its engine's catalog entry masks, on every run path", async () => {
+    // A crafted entry whose dialect row masks a flag no shipped row names: the statement and the host's error text,
+    // which repeats it, are both stored without the flag's value.
+    const flag = `--acme-${randomUUID()}`;
+    const value = randomUUID();
+    const catalog = craftedCatalog(defaultClientCatalog(), (copy) => {
+      engineIn(copy, makeConnection().type).client.editor.dialect = {
+        tabType: "sql",
+        offersColumnProfiling: false,
+        offersCodeGeneration: false,
+        offersCountQuery: false,
+        offersSqlExport: false,
+        historyMask: { credentialFlags: [flag] },
+        generators: null,
+      };
+    });
+    const answered = `SELECT 1 ${flag} ${value}`;
+    const failed = `SELECT 2 ${flag} ${value}`;
+    const onQueryExecute = mock((_id: string, sql: string) =>
+      sql === failed ? Promise.reject(new Error(`refused: ${sql}`)) : Promise.resolve(makeQueryResult()),
+    );
+    const params = makeHookParams({ onQueryExecute });
+    const { result } = renderHook(() => useQueryAdapter(params as never), { catalog });
+
+    await act(async () => {
+      await result.current.executeQuery(answered);
+    });
+    await act(async () => {
+      await result.current.executeQuery(failed);
+    });
+    await act(async () => {
+      result.current.forceExecuteQuery(answered);
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    await act(async () => {
+      result.current.forceExecuteQuery(failed);
+      await new Promise((r) => setTimeout(r, 10));
+    });
+
+    const history = storage.getHistory();
+    expect(history.map((entry) => entry.status)).toEqual(["error", "success", "error", "success"]);
+    for (const entry of history) {
+      expect(entry.query).toContain(flag);
+      expect(entry.query).not.toContain(value);
+    }
+    const errors = history.flatMap((entry) => (entry.errorMessage === undefined ? [] : [entry.errorMessage]));
+    expect(errors).toHaveLength(2);
+    for (const error of errors) {
+      expect(error).toContain(`refused: SELECT 2 ${flag}`);
+      expect(error).not.toContain(value);
+    }
+  });
+
+  test("a history store that throws still lets a failed run's toast and onFailure happen", async () => {
+    // The store's failure is not caught: `executeQuery` rejects with it, after the failure's signals.
+    const storeFailure = new Error(`the history store failed (${randomUUID()})`);
+    const addToHistory = spyOn(storage, "addToHistory").mockImplementation(() => {
+      throw storeFailure;
+    });
+    try {
+      const params = makeHookParams({ onQueryExecute: mock(() => Promise.reject(new Error("the host failed"))) });
+      const { result } = renderHook(() => useQueryAdapter(params as never));
+      const onFailure = mock<(message: string) => void>(() => {});
+
+      let thrown: unknown;
+      await act(async () => {
+        await result.current.executeQuery("SELECT 1", undefined, false, undefined, onFailure).catch((error) => {
+          thrown = error;
+        });
+      });
+
+      expect(thrown).toBe(storeFailure);
+      expect(mockToastError).toHaveBeenCalledWith("Query Error", { description: "the host failed" });
+      expect(onFailure.mock.calls).toEqual([["the host failed"]]);
+      expect(params.tabs[0].runError).toBe("the host failed");
+    } finally {
+      addToHistory.mockRestore();
+    }
   });
 });
