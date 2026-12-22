@@ -564,17 +564,17 @@ function spawnFindings(sources: readonly { path: string }[], trees: readonly ts.
     if (later) finding(module, node, `the run of ${spawn} is not in a test or a hook this check reads`);
   };
 
-  for (const module of modules) {
-    for (const node of module.identifiers) {
+  for (const file of modules) {
+    for (const node of file.identifiers) {
       const callee = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node;
       const call = callee.parent;
       if (!SPAWNS.test(node.text) || !ts.isCallExpression(call) || call.expression !== callee) continue;
-      const spawn = `the ${node.text} of ${module.path} line ${lineOf(call, module.tree)}`;
+      const spawn = `the ${node.text} of ${file.path} line ${lineOf(call, file.tree)}`;
       for (const options of call.arguments.map(inner).filter(ts.isObjectLiteralExpression)) {
         const timeout = memberOf(options, "timeout");
-        if (timeout !== undefined) follow(module, call, spawn, timeoutOf(timeout, module.names), false, []);
+        if (timeout !== undefined) follow(file, call, spawn, timeoutOf(timeout, file.names), false, []);
         else if (options.properties.some(ts.isSpreadAssignment)) {
-          finding(module, call, "the spawn's options hold a spread, so a timeout in it is not read");
+          finding(file, call, "the spawn's options hold a spread, so a timeout in it is not read");
         }
       }
     }
@@ -1024,6 +1024,7 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
       [[`const run = () => ${SPAWN};`, "const cases = [{ run }];"], [loose(2)]],
       [[`const run = () => ${SPAWN};`, "const other = run;"], [loose(2)]],
       [[`const cases = [() => ${SPAWN}];`], [loose(1)]],
+      [[`const held = { run() { return ${SPAWN}; } };`], [loose(1)]],
       [[`custom("t", () => ${SPAWN});`], [loose(1)]],
       // Run as the file loads, where no bound of a test applies.
       [[`const probe = ${SPAWN};`, `describe("d", () => { ${SPAWN}; });`], []],
@@ -1038,8 +1039,8 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
     const chosen = new Set(texts.filter(({ text }) => /\b(?:spawn|exec|fork)/.test(text) && /\btimeout\b/.test(text)));
     for (const { path: file } of chosen) {
       if (/\.test\.[cm]?tsx?$/.test(file)) continue;
-      const module = `/${path.posix.basename(file).replace(/\.[cm]?tsx?$/, "")}"`;
-      for (const source of texts) if (source.text.includes(module)) chosen.add(source);
+      const imported = `/${path.posix.basename(file).replace(/\.[cm]?tsx?$/, "")}"`;
+      for (const source of texts) if (source.text.includes(imported)) chosen.add(source);
     }
     const sources = [...chosen];
     expect(spawnFindings(sources, await parseSources(sources))).toEqual([]);
