@@ -9,6 +9,7 @@ import React from "react";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 
 import { DataProfiler } from "@/components/DataProfiler";
+import { DataProfiler as PublishedDataProfiler } from "@/exports/components";
 import { DEFAULT_MASKING_CONFIG, saveMaskingConfig, shouldMask, type MaskingConfig } from "@/lib/data-masking";
 import type { ProfileData } from "@/lib/export/data-profile";
 import { mockPostgresConnection } from "../fixtures/connections";
@@ -1143,6 +1144,15 @@ describe("DataProfiler", () => {
     expect(container.querySelector("li strong")?.textContent).toBe("Stores");
     expect(view.queryByText("A closing line.")?.tagName).toBe("P");
     expect(container.querySelector("img")).toBeNull();
+  });
+
+  test("the published DataProfiler draws a summary with a fenced statement and no editor control", async () => {
+    const onProfile = mock(async () => mockProfileResponse);
+    const onDescribeSchema = mock(async () => "Try this:\n```sql\nSELECT 1;\n```");
+    // Rendered with no catalog value above it, as a host renders the published component.
+    const { container } = render(<PublishedDataProfiler {...createDefaultProps({ onProfile, onDescribeSchema })} />);
+    await waitFor(() => expect(container.querySelector("pre")?.textContent).toBe("SELECT 1;"));
+    expect(within(container).queryByTestId("prose-code-apply")).toBeNull();
   });
 
   test("hands onProfile the columns of the object's schema row", async () => {

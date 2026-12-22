@@ -11,6 +11,7 @@
  */
 import { type ComponentProps, forwardRef } from "react";
 import { type ConnectionModalProps, ConnectionModal as StudioConnectionModal } from "@/components/ConnectionModal";
+import { DataProfiler as StudioDataProfiler } from "@/components/DataProfiler";
 import { QueryEditor as StudioQueryEditor, type QueryEditorProps, type QueryEditorRef } from "@/components/QueryEditor";
 import { QuerySafetyDialog as StudioQuerySafetyDialog } from "@/components/QuerySafetyDialog";
 import {
@@ -60,6 +61,18 @@ export function QuerySafetyDialog(props: ComponentProps<typeof StudioQuerySafety
   return (
     <EngineCatalogValue catalog={LIBRARY_CATALOG}>
       <StudioQuerySafetyDialog {...props} />
+    </EngineCatalogValue>
+  );
+}
+
+/**
+ * The published `DataProfiler`, inside the catalog the library serves; its props are the profiler's own. The renderer
+ * of its AI summary reads the catalog for the editor control of a fenced statement, which the profiler does not offer.
+ */
+export function DataProfiler(props: ComponentProps<typeof StudioDataProfiler>) {
+  return (
+    <EngineCatalogValue catalog={LIBRARY_CATALOG}>
+      <StudioDataProfiler {...props} />
     </EngineCatalogValue>
   );
 }
