@@ -9,6 +9,7 @@ import React from "react";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 
 import { DataProfiler } from "@/components/DataProfiler";
+import { DataProfiler as PublishedDataProfiler } from "@/exports/components";
 import { DEFAULT_MASKING_CONFIG, saveMaskingConfig, shouldMask, type MaskingConfig } from "@/lib/data-masking";
 import type { ProfileData } from "@/lib/export/data-profile";
 import { mockPostgresConnection } from "../fixtures/connections";
@@ -806,6 +807,32 @@ describe("DataProfiler", () => {
     expect(onProfile).not.toHaveBeenCalled();
   });
 
+  test("a failed schema read is stated in place of that sentence (#3832)", () => {
+    const onProfile = mock(async () => mockProfileResponse);
+    const { container, rerender } = render(
+      <DataProfiler {...createDefaultProps({ tableSchema: null, schemaError: "permission denied", onProfile })} />,
+    );
+    const view = within(container);
+
+    expect(view.getByTestId("data-profiler-schema-error").textContent).toContain("The schema could not be read");
+    expect(view.getByTitle("permission denied").className).toContain("line-clamp-6");
+    expect(container.textContent).not.toContain(NOT_IN_READING);
+    expect(onProfile).not.toHaveBeenCalled();
+
+    rerender(<DataProfiler {...createDefaultProps({ tableSchema: null, schemaError: null, onProfile })} />);
+    expect(view.queryByTestId("data-profiler-schema-error")).toBeNull();
+    expect(container.textContent).toContain(NOT_IN_READING);
+  });
+
+  test("an object the schema holds is profiled with no word of a failed read (#3832)", async () => {
+    const onProfile = mock(async () => mockProfileResponse);
+    const { container } = render(
+      <DataProfiler {...createDefaultProps({ schemaError: "permission denied", onProfile })} />,
+    );
+    await waitFor(() => expect(within(container).queryByText("Total Rows")).not.toBeNull());
+    expect(container.textContent).not.toContain("permission denied");
+  });
+
   test("an object that reaches the schema reading while the profiler is open is read once and drawn", async () => {
     const onProfile = mock(async () => mockProfileResponse);
     const { container, rerender } = render(<DataProfiler {...createDefaultProps({ tableSchema: null, onProfile })} />);
@@ -1126,6 +1153,32 @@ describe("DataProfiler", () => {
 
     // Neither endpoint is hit when the adapters are provided
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test("draws the summary's markdown as elements, and an HTML payload in it as text (#3833)", async () => {
+    const payload = '<img src=x onerror="steal()">';
+    const onProfile = mock(async () => mockProfileResponse);
+    const onDescribeSchema = mock(async () => `## Purpose\n- **Stores** users\n- ${payload}\n\nA closing line.`);
+    const { container } = render(<DataProfiler {...createDefaultProps({ onProfile, onDescribeSchema })} />);
+    const view = within(container);
+
+    await waitFor(() => expect(view.queryByRole("heading", { name: "Purpose" })).not.toBeNull());
+    expect([...container.querySelectorAll("ul > li")].map((item) => item.textContent)).toEqual([
+      "Stores users",
+      payload,
+    ]);
+    expect(container.querySelector("li strong")?.textContent).toBe("Stores");
+    expect(view.queryByText("A closing line.")?.tagName).toBe("P");
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  test("the published DataProfiler draws a summary with a fenced statement and no editor control", async () => {
+    const onProfile = mock(async () => mockProfileResponse);
+    const onDescribeSchema = mock(async () => "Try this:\n```sql\nSELECT 1;\n```");
+    // Rendered with no catalog value above it, as a host renders the published component.
+    const { container } = render(<PublishedDataProfiler {...createDefaultProps({ onProfile, onDescribeSchema })} />);
+    await waitFor(() => expect(container.querySelector("pre")?.textContent).toBe("SELECT 1;"));
+    expect(within(container).queryByTestId("prose-code-apply")).toBeNull();
   });
 
   test("hands onProfile the columns of the object's schema row", async () => {

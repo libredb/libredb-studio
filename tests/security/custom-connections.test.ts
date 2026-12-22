@@ -13,7 +13,7 @@ import {
   resetFakePackage,
 } from "../helpers/fake-package-provider";
 import { discoverRoutes } from "./helpers/discover-routes";
-import { PROVIDER_OPENERS } from "./helpers/provider-openers";
+import { PROVIDER_OPENERS, ROUTE_HELPER_OPENERS } from "./helpers/provider-openers";
 
 /**
  * Threat: a signed-in account opening a connection to a host the operator never seeded.
@@ -34,13 +34,12 @@ import { PROVIDER_OPENERS } from "./helpers/provider-openers";
  * that build a provider outside the factory are pinned to a known set the same way.
  *
  * A route or module builds a provider when its source calls a provider opener: PROVIDER_OPENERS in
- * tests/security/helpers/provider-openers.ts lists every exported function under src/lib/db and
- * src/lib/provider-host that opens a provider or a package session for a connection its caller hands
- * it, and tests/security/kubernetes-access-callers.test.ts gates the same list. In a route, the
- * src/lib/api helpers ROUTE_BUILDS names count too. A new opener is added to PROVIDER_OPENERS under
- * its module, so both censuses see its first caller, and a new src/lib/api helper that opens through
- * one is added to ROUTE_BUILDS here. The planted cases in the census section plant a route and a
- * src/lib module that call each opener and expect this census to fail on them.
+ * tests/security/helpers/provider-openers.ts lists every exported function under src/lib/db,
+ * src/lib/provider-host and src/lib/ssh that opens a provider, a package session or an SSH tunnel for
+ * a connection its caller hands it, and tests/security/kubernetes-access-callers.test.ts gates the same list and holds it complete. In a
+ * route, the src/lib/api helpers ROUTE_HELPER_OPENERS lists beside it count too; the helpers of ROUTE_HELPER_LOOKUPS
+ * there do not, since each only looks up a session the cache already holds. The planted cases in the census section
+ * plant a route and a src/lib module that call each opener and expect this census to fail on them.
  *
  * This census matches an opener's name followed by a call in the comment-stripped source, so it
  * sees a call by that name only. The Kubernetes access caller census reads the import forms, and it
@@ -56,8 +55,10 @@ import { PROVIDER_OPENERS } from "./helpers/provider-openers";
  * The agent runtime and the MCP endpoint are not sent a connection here because neither accepts
  * one at all: an agent run is opened on a connection id and refuses an inline connection with 400
  * (`tests/api/agent/runs.test.ts`), which PROVIDER_ROUTES_OUTSIDE_DB records for the catalog it
- * admits, and an MCP tool reaches only the seeds that opted in (`src/lib/mcp/context.ts`). What
- * each of the two opens is pinned by its own tests and by the Kubernetes access caller census.
+ * admits, and an MCP tool reaches only the listing `src/lib/mcp/context.ts` builds: the seeds that
+ * opted in, and the caller's own stored connections ticked for MCP, which are listed only while
+ * custom connections are on (`ownConnectionsAvailability`). What each of the two opens is pinned by
+ * its own tests and by the Kubernetes access caller census.
  */
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
@@ -114,6 +115,8 @@ const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
     "resolves every item through resolveServedConnection before the factory sees it; the fleet health case below sends it a caller's connection",
   "agent/runs":
     "admits a run's catalog through admitCatalog only on the connection it resolved from the request's connectionId through resolveServedConnection, and refuses a connection supplied inline with 400 before it resolves anything (tests/api/agent/runs.test.ts)",
+  "agent/runs/[runId]/handover":
+    "opens a read-only statement session through readOnlyStatementSession only on the connection it resolved from the run's recorded connectionId through resolveServedConnection under the run's actor, and reads no connection from the request",
 };
 
 /**
@@ -122,7 +125,7 @@ const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
  */
 const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
   "api/editor-provider.ts":
-    "editorProvider, editorTarget, metadataTreeTarget, metadataMonitoringTarget, editorMonitoringTarget, editorCancelTargets, editorSourceTarget, editorMaintenanceOpening and metadataMaintenanceOpening build for the connection their caller hands them, and every caller is a route this census reaches or the maintenance route helper, handleMaintenanceRequest, which every maintenance route reaches, each having resolved it through resolveServedConnection first",
+    "its helpers in ROUTE_HELPER_OPENERS build for the connection their caller hands them, and REVIEWED_CALLERS in tests/security/kubernetes-access-callers.test.ts lists every caller of each with where its connection comes from: resolveServedConnection, or MCP's own listing (src/lib/mcp/context.ts): the seeds that opted in and the caller's own stored connections ticked for MCP, which ownConnectionsAvailability keeps off while custom connections are off or the access review is on",
   "api/test-connection.ts":
     "testConnection opens the connection its caller hands it, and its one caller in src is POST /api/db/test-connection (pinned by the caller test below), which resolved it through resolveServedConnection first",
   "provider-host/library-admission.ts":
@@ -139,31 +142,9 @@ const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
  */
 const PROVIDER_BUILDERS = [...new Set(Object.values(PROVIDER_OPENERS).flat())];
 
-/**
- * In a route, `handleObjectRequest` builds too: it is the shared body of the object routes. So do `editorProvider`,
- * which every editor route but the query, multi-query, transaction and profile routes opens its provider through
- * (#1530), `editorTarget`, which the query, multi-query, transaction and profile routes open every engine through,
- * `metadataMonitoringTarget` and `editorMonitoringTarget`, which the monitoring, health and fleet health routes open
- * every engine's metadata session through and the pool statistics route its editor session, `editorCancelTargets`,
- * which the cancel route opens every engine's editor session through, `handleMaintenanceRequest`, the shared path the
- * maintenance and preview routes open every engine's editor session through, and a kill its metadata session, by
- * `editorMaintenanceOpening` and `metadataMaintenanceOpening`, and so does `testConnection`, the Test Connection core,
- * which opens the connection it is handed.
- */
+/** In a route, a call of a src/lib/api helper that opens, from ROUTE_HELPER_OPENERS beside them, builds too. */
 const ROUTE_BUILDS = new RegExp(
-  `\\b(${[
-    ...PROVIDER_BUILDERS,
-    "handleObjectRequest",
-    "handleMaintenanceRequest",
-    "editorProvider",
-    "editorTarget",
-    "metadataMonitoringTarget",
-    "editorMonitoringTarget",
-    "editorCancelTargets",
-    "editorMaintenanceOpening",
-    "metadataMaintenanceOpening",
-    "testConnection",
-  ].join("|")})\\s*\\(`,
+  `\\b(${[...PROVIDER_BUILDERS, ...Object.values(ROUTE_HELPER_OPENERS).flat()].join("|")})\\s*\\(`,
 );
 
 /**
@@ -402,6 +383,25 @@ describe("control 0.7: the census reaches the whole API tree, not only src/app/a
         expect({ fn, builders: libBuilders(new Map([...LIB_MODULES, [PROBE, source]])) }).toEqual({
           fn,
           builders: [...Object.keys(PROVIDER_MODULES_IN_LIB), PROBE].sort(),
+        });
+      }
+    }
+  });
+
+  test("a planted route outside src/app/api/db that opens through any src/lib/api helper fails the census", () => {
+    for (const [origin, helpers] of Object.entries(ROUTE_HELPER_OPENERS)) {
+      for (const fn of helpers) {
+        const route = [
+          `import { ${fn} } from "@/${origin.slice("src/".length, -".ts".length)}";`,
+          "export async function POST(req: Request) {",
+          "  const { connection } = await req.json();",
+          `  return Response.json(await ${fn}(connection));`,
+          "}",
+        ].join("\n");
+
+        expect({ fn, problems: routeCensus(new Map([...API_ROUTES, ["probe-schema", route]])) }).toEqual({
+          fn,
+          problems: [PLANTED_ROUTE_PROBLEM],
         });
       }
     }

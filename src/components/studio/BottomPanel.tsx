@@ -253,6 +253,8 @@ interface BottomPanelProps {
   /** Why the read behind `schema` failed, or null: the Docs tab says so in place of an empty reference. */
   schemaError?: string | null;
   activeConnection: DatabaseConnection | null;
+  /** The active database of a server-level connection (#1530), which the standalone schema diff reads. */
+  activeCatalog?: string;
   metadata: ProviderMetadata | null;
   /**
    * True for a shell that has no way to ask a plan, so the Explain tab is not drawn whatever the connection answers:
@@ -347,6 +349,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   schemaContext,
   schemaError,
   activeConnection,
+  activeCatalog,
   metadata,
   withholdsExplain = false,
   withholdsCharts = false,
@@ -783,7 +786,12 @@ export const BottomPanel = React.memo(function BottomPanel({
               />
             ) : mode === "schemadiff" ? (
               schemaDiffSource === undefined ? (
-                <SchemaDiff schema={schema} connection={activeConnection} onOpenInEditor={onOpenMigrationInEditor} />
+                <SchemaDiff
+                  schema={schema}
+                  connection={activeConnection}
+                  activeCatalog={activeCatalog}
+                  onOpenInEditor={onOpenMigrationInEditor}
+                />
               ) : (
                 <SchemaDiffPanel
                   schema={schema}

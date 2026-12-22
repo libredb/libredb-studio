@@ -136,6 +136,19 @@ describe("StudioModals: the profiler's masking", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  test("the profiler of an object with no schema entry states the failed read, or that the reading holds no such object (#3832)", () => {
+    const masking = { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" };
+    const failed = renderModals(masking, { schema: [], schemaError: "permission denied" });
+    expect(within(failed.container).getByTitle("permission denied")).toBeTruthy();
+    expect(failed.container.textContent).not.toContain("not in the connection's schema reading");
+    cleanup();
+
+    const answered = renderModals(masking, { schema: [] });
+    expect(answered.container.textContent).toContain(
+      "This object is not in the connection's schema reading, so Studio cannot profile it.",
+    );
+  });
+
   test("a shell that passes no profiler mounts none and sends nothing, with the code generator on (#3739)", async () => {
     restoreGlobalFetch();
     const sent = mockGlobalFetch({ "/api/db/profile": { ok: true, json: profile } });

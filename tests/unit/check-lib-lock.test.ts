@@ -18,6 +18,7 @@ import { buildLockModule } from "../../scripts/build-lock-module.mjs";
 import { checkLibLock } from "../../scripts/check-lib-lock";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
 import { lockEntryOf, writeArtifact, writeLock } from "../helpers/provider-artifacts";
+import { assertOwnExit } from "../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 const CHECK_LIB_LOCK = path.join(REPOSITORY_ROOT, "scripts", "check-lib-lock.ts");
@@ -204,13 +205,14 @@ describe("the lock command check's wiring", () => {
   test("the check refuses by name when the lock module is not built", () => {
     const root = plantedRoot("lib-lock-nomodule-");
 
-    const run = spawnSync(process.execPath, [CHECK_LIB_LOCK], { cwd: root, encoding: "utf8", timeout: 60_000 });
+    const run = spawnSync(process.execPath, [CHECK_LIB_LOCK], { cwd: root, encoding: "utf8", timeout: 30_000 });
 
+    assertOwnExit(run, "check-lib-lock.ts");
     expect(run.status).toBe(1);
     expect(run.stderr).toContain(
       `lib:lock: ${path.join(root, "dist", "providers-lock.mjs")} is missing, so there is no lock command to pack. Run bun run build:lib first.`,
     );
-  });
+  }, 60_000);
 
   test("package.json runs the check as lib:lock, and ci.yml runs it in the build job right after lib:load", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));

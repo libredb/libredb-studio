@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCRIPT = path.join(ROOT, "scripts/generate-monaco-languages.ts");
@@ -19,12 +20,14 @@ const COMMITTED = path.join(ROOT, "src/lib/editor/monaco-languages.generated.ts"
 
 /** The generator run with `args` in a child, bounded so a load that never ends fails here. */
 function run(...args: string[]) {
-  return Bun.spawnSync([process.execPath, SCRIPT, ...args], {
+  const child = Bun.spawnSync([process.execPath, SCRIPT, ...args], {
     cwd: ROOT,
     stdout: "pipe",
     stderr: "pipe",
-    timeout: 60_000,
+    timeout: 30_000,
   });
+  assertOwnExit(child, "generate-monaco-languages.ts");
+  return child;
 }
 
 describe("the installed editor's own languages", () => {
@@ -51,7 +54,7 @@ describe("the installed editor's own languages", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   test("the list is frozen, sorted by code unit, each id once, and its module names the generator first", () => {
     const committed = readFileSync(COMMITTED, "utf8");

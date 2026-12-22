@@ -32,6 +32,7 @@ import { CONSOLE_ROUTE_DATA, consoleRouteLanguageData } from "../../helpers/cons
 import { artifactDirectoryOf, removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { readFixture } from "../../../scripts/out-of-tree-acceptance";
 import { packageKeys } from "../../../scripts/providers-key";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const SCRIPT = path.join(REPOSITORY_ROOT, "scripts", "providers-key.ts");
@@ -39,6 +40,13 @@ const FIXTURE = path.join(REPOSITORY_ROOT, "tests", "fixtures", "out-of-tree-pro
 const USAGE = "Usage: bun run providers:key -- --dir <absolute artifact directory>";
 const scratch = scratchDirectory("libredb-providers-key-command-");
 let counter = 0;
+
+/**
+ * Every test of this file but one runs the key command, a fresh bun process that packs and hashes a package. On CI's
+ * runner a test that runs it twice took 4.1 s, and the test that runs it seven times went past bun's 5 s default, so
+ * the file states its own bound, above the 30 s its spawns allow a command.
+ */
+setDefaultTimeout(60_000);
 
 afterAll(() => {
   removeScratch(scratch);
@@ -64,19 +72,13 @@ function runScript(script: string, args: readonly string[]): Run {
     cwd: REPOSITORY_ROOT,
     stdout: "pipe",
     stderr: "pipe",
-    timeout: 60_000,
+    timeout: 30_000,
   });
+  assertOwnExit(run, `bun run ${script}`);
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
 
 const runKey = (...args: string[]): Run => runScript("providers:key", args);
-
-/**
- * Every test of this file but one runs the key command, a fresh bun process that packs and hashes a package. On CI's
- * runner a test that runs it twice took 4.1 s, and the test that runs it seven times went past bun's 5 s default, so
- * the file states its own bound.
- */
-setDefaultTimeout(30_000);
 
 /** The digest the lock command writes for the one package of `providers`. */
 function lockedDigest(providers: string): string {

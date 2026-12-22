@@ -54,6 +54,8 @@ A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATAB
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
 `onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted.
 Use `readSchemaObjects`, below, which reads them so.
+`onSchemaFetch` is addressed by the connection's `id` alone, so the workspace takes one `id` for one database and keeps the objects it read for it until the next read of that `id` ends.
+It cannot see that a host pointed an `id` at another database, so give a connection you point elsewhere a new `id`, which the workspace treats as another connection.
 The optional props are `currentUser`, `onStatementVerdict`, `onDescribeSchema`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
 `features` turns five parts of the workspace on and off, all on in `DEFAULT_WORKSPACE_FEATURES`: `codeGenerator`, `testDataGenerator`, `schemaDiagram`, `dataImport` and `charts`.
 `charts` draws the Charts tab of the results panel and the Dashboard tab, which shows the charts saved from it; set to `false`, neither is drawn.
@@ -84,8 +86,8 @@ The workspace offers no Explain tab, since Studio's server builds and draws a pl
 The package depends on `sonner` `^2`, so a host that mounts a sonner `<Toaster />` shows the workspace's toasts, such as a failed run's, when its `sonner` resolves to the same copy as the package's.
 A host that mounts none shows none, and a failed run is stated in the results panel either way.
 A rejected `onSchemaFetch` of the open connection's schema is stated on a line above the tabs with its `Error` message, toaster or not, and the Diff tab states a rejected read of its own.
-That line draws three lines of the message, with the whole of it in its tooltip, and its Try again calls `onSchemaFetch` for the open connection again.
-The Docs tab, the Import dialog's table list and the Generate Code and Generate Test Data dialogs state the rejection too, in place of an empty schema, and the editor completes no object names until a read answers.
+That line draws up to six lines of the message, with the whole of it in its tooltip, and its Try again calls `onSchemaFetch` for the open connection again.
+The Docs tab, the data profiler, the Import dialog's table list and the Generate Code and Generate Test Data dialogs state the rejection too, in place of an empty schema, and the editor completes no object names until a read answers.
 
 The published JavaScript imports no stylesheet.
 Import the package's stylesheet once, in the stylesheet that imports Tailwind CSS, after Tailwind, with the cascade layer order named first:
