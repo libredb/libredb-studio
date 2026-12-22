@@ -99,7 +99,7 @@ export const StudioDesktopHeader = React.memo(function StudioDesktopHeader({
         <Button
           variant="ghost"
           size="sm"
-          className="h-7 px-3 text-xs font-medium gap-2 text-fg-muted hover:text-hue-purple hover:bg-hue-purple-tint/10"
+          className="h-7 px-3 text-xs font-medium gap-2 text-fg-muted hover:text-hue-purple hover:bg-hue-purple-tint/10 dark:hover:bg-hue-purple-tint/10"
           onClick={() => router.push("/monitoring")}
         >
           <Gauge strokeWidth={1.5} className="w-3 h-3" /> Monitoring

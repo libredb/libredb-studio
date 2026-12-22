@@ -375,7 +375,7 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
                   <TabsTrigger
                     key={value}
                     value={value}
-                    className="flex-1 sm:flex-initial gap-2 px-2 sm:px-4 rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent text-xs sm:text-xs"
+                    className="flex-1 sm:flex-initial gap-2 px-2 sm:px-4 rounded-none border-b-2 border-transparent data-[state=active]:border-primary dark:data-[state=active]:border-primary data-[state=active]:bg-transparent dark:data-[state=active]:bg-transparent text-xs sm:text-xs"
                     title={title}
                   >
                     <Icon strokeWidth={1.5} className="h-4 w-4 sm:h-4 sm:w-4" />

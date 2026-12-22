@@ -146,7 +146,7 @@ export function QueryHistory({ onSelectQuery, activeConnectionId, refreshTrigger
               variant="ghost"
               size="sm"
               onClick={handleClearHistory}
-              className="h-8 text-xs font-medium text-danger/70 hover:text-danger hover:bg-danger/10"
+              className="h-8 text-xs font-medium text-danger/70 hover:text-danger hover:bg-danger/10 dark:hover:bg-danger/10"
             >
               <Trash2 strokeWidth={1.5} className="w-3 h-3 mr-2" /> Clear
             </Button>
@@ -365,7 +365,7 @@ export function QueryHistory({ onSelectQuery, activeConnectionId, refreshTrigger
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-8 w-8 p-0 hover:bg-hue-emerald-tint/10 hover:text-hue-emerald"
+                        className="h-8 w-8 p-0 hover:bg-hue-emerald-tint/10 dark:hover:bg-hue-emerald-tint/10 hover:text-hue-emerald"
                         onClick={() => onSelectQuery(item.query)}
                         title={item.kind === "explain" ? "Restore Query (it was run as a plan)" : "Restore Query"}
                       >

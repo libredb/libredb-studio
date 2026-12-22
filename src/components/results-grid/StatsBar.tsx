@@ -439,7 +439,7 @@ export function StatsBar({
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 px-1.5 text-xs text-success hover:bg-success-tint/10"
+                className="h-6 px-1.5 text-xs text-success hover:bg-success-tint/10 dark:hover:bg-success-tint/10"
                 aria-label="Apply changes"
                 onClick={onApplyChanges}
               >
@@ -448,7 +448,7 @@ export function StatsBar({
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 px-1.5 text-xs text-danger hover:bg-danger-tint/10"
+                className="h-6 px-1.5 text-xs text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10"
                 aria-label="Discard changes"
                 onClick={onDiscardChanges}
               >

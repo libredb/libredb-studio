@@ -1,7 +1,10 @@
 /**
  * The Cancel buttons in the confirmation dialogs use the `bg-fill` token, but
  * the shadcn outline variant under `AlertDialogCancel` adds `dark:bg-input/30`,
- * and `dark:` follows the OS colour scheme rather than studio's theme (#1199).
+ * which outranks the call site's fill in the dark theme unless the call site
+ * gives it a `dark:` counterpart (#1199). Each theme runs with the OS in dark
+ * mode, where #1199 was reported; since the class-based variant (#3756) the OS
+ * scheme no longer changes the result.
  * happy-dom computes no CSS, so the colour is checked here, in a real browser.
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -16,7 +19,7 @@ test.describe("Confirmation dialog Cancel colour", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
   for (const theme of ["dark", "light"] as const) {
-    test.describe(`studio in ${theme} theme, OS in dark mode`, () => {
+    test.describe(`studio in ${theme} theme`, () => {
       test.beforeEach(async ({ page }) => {
         await page.emulateMedia({ colorScheme: "dark" });
         if (theme === "light") {

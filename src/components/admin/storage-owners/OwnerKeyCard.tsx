@@ -17,7 +17,8 @@ export type AskedDecision =
   | { action: "approve-uncontested"; entries: OwnerKeyEntry[] };
 
 const OUTLINE = "border-hairline-strong text-fg-tertiary hover:text-fg";
-const DANGER_OUTLINE = "border-danger-tint/20 text-danger hover:bg-danger-tint/10 hover:text-danger-bright";
+const DANGER_OUTLINE =
+  "border-danger-tint/20 dark:border-danger-tint/20 text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger-bright";
 
 function decidedText({ state, decidedAt, decidedBy }: OwnerKeyClaimant): string | null {
   if (decidedAt === null || (state !== "moved" && state !== "refused")) return null;

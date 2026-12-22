@@ -192,7 +192,7 @@ export const QueryToolbar = React.memo(function QueryToolbar({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 text-xs font-medium text-success hover:text-success-bright hover:bg-success-tint/10 gap-1"
+                    className="h-7 text-xs font-medium text-success hover:text-success-bright hover:bg-success-tint/10 dark:hover:bg-success-tint/10 gap-1"
                     onClick={transaction.commit}
                   >
                     COMMIT
@@ -200,7 +200,7 @@ export const QueryToolbar = React.memo(function QueryToolbar({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 text-xs font-medium text-danger hover:text-danger-bright hover:bg-danger-tint/10 gap-1"
+                    className="h-7 text-xs font-medium text-danger hover:text-danger-bright hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 gap-1"
                     onClick={transaction.rollback}
                   >
                     ROLLBACK
@@ -225,7 +225,7 @@ export const QueryToolbar = React.memo(function QueryToolbar({
                 className={cn(
                   "h-7 text-xs font-medium gap-1",
                   playgroundMode
-                    ? "text-success bg-success-tint/10 hover:bg-success-tint/20"
+                    ? "text-success bg-success-tint/10 hover:bg-success-tint/20 dark:hover:bg-success-tint/20"
                     : "text-fg-muted hover:text-fg-bright",
                 )}
                 onClick={onTogglePlayground}
@@ -244,7 +244,7 @@ export const QueryToolbar = React.memo(function QueryToolbar({
                 className={cn(
                   "h-7 text-xs font-medium gap-1",
                   editingEnabled
-                    ? "text-warning bg-warning-tint/10 hover:bg-warning-tint/20"
+                    ? "text-warning bg-warning-tint/10 hover:bg-warning-tint/20 dark:hover:bg-warning-tint/20"
                     : "text-fg-muted hover:text-fg-bright",
                 )}
                 onClick={onToggleEditing}

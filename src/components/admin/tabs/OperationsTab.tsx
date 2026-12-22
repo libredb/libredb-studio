@@ -929,7 +929,7 @@ export function OperationsTab() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs border-hairline-strong hover:bg-hue-yellow-tint/10 hover:text-hue-yellow"
+                    className="h-7 text-xs border-hairline-strong hover:bg-hue-yellow-tint/10 dark:hover:bg-hue-yellow-tint/10 hover:text-hue-yellow"
                     onClick={() => handleRunMaintenance("analyze")}
                     disabled={!!actionLoading || !selectedConnection}
                   >
@@ -954,7 +954,7 @@ export function OperationsTab() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs border-hairline-strong hover:bg-hue-blue-tint/10 hover:text-hue-blue"
+                    className="h-7 text-xs border-hairline-strong hover:bg-hue-blue-tint/10 dark:hover:bg-hue-blue-tint/10 hover:text-hue-blue"
                     onClick={() => handleRunMaintenance(vacuumOperation)}
                     disabled={!!actionLoading || !selectedConnection}
                   >
@@ -985,7 +985,7 @@ export function OperationsTab() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs border-hairline-strong hover:bg-hue-purple-tint/10 hover:text-hue-purple"
+                    className="h-7 text-xs border-hairline-strong hover:bg-hue-purple-tint/10 dark:hover:bg-hue-purple-tint/10 hover:text-hue-purple"
                     onClick={() => handleRunMaintenance("reindex")}
                     disabled={!!actionLoading || !selectedConnection}
                   >
@@ -1013,7 +1013,7 @@ export function OperationsTab() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 text-xs border-hairline-strong hover:bg-brand-tint/10 hover:text-brand"
+                    className="h-7 text-xs border-hairline-strong hover:bg-brand-tint/10 dark:hover:bg-brand-tint/10 hover:text-brand"
                     onClick={() => handleRunMaintenance(card.type)}
                     disabled={!!actionLoading || !selectedConnection}
                   >
@@ -1328,7 +1328,7 @@ export function OperationsTab() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-6 w-6 text-fg-subtle hover:text-danger hover:bg-danger-tint/10 opacity-0 group-hover:opacity-100 transition-all"
+                                className="h-6 w-6 text-fg-subtle hover:text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 opacity-0 group-hover:opacity-100 transition-all"
                                 onClick={() => handleKillClick(session)}
                                 aria-label={`Terminate session ${session.pid}`}
                                 disabled={killingPid === session.pid}
