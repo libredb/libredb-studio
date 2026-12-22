@@ -4732,11 +4732,15 @@ describe("SchemaDiff on a server-level connection", () => {
    * Answers a server-level connection's reads; each database holds one table, `<database>_orders`.
    *
    * `held.inventories` and `held.listings` hold the answer at the same position until their promise settles; one past
-   * the end is answered at once.
+   * the end is answered at once. The login sees no schema in the database `held.noSchemaIn`.
    */
   function serverReads(
     listing: { ok: boolean; body: unknown },
-    held: { readonly inventories?: readonly Promise<void>[]; readonly listings?: readonly Promise<void>[] } = {},
+    held: {
+      readonly inventories?: readonly Promise<void>[];
+      readonly listings?: readonly Promise<void>[];
+      readonly noSchemaIn?: string;
+    } = {},
   ) {
     const orig = globalThis.fetch;
     const inventoryBodies: Record<string, unknown>[] = [];
@@ -4758,10 +4762,13 @@ describe("SchemaDiff on a server-level connection", () => {
           const turn = held.listings?.[listings++] ?? Promise.resolve();
           return turn.then(() => answer(listing.ok, listing.body));
         }
-        return answer(true, [{ path: [...parent, "public"], name: "public" }]);
+        return answer(true, parent[0] === held.noSchemaIn ? [] : [{ path: [...parent, "public"], name: "public" }]);
       }
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const name = `${(body.containers as string[][])[0][0]}_orders`;
+      const [first] = body.containers as string[][];
+      // As the route refuses it.
+      if (first === undefined) return answer(false, { error: '"containers" was given as an empty list' });
+      const name = `${first[0]}_orders`;
       const turn = held.inventories?.[inventoryBodies.length] ?? Promise.resolve();
       inventoryBodies.push(body);
       return turn.then(() => answer(true, { objects: [{ name, kind: "table", path: ["public", name] }], details: [] }));
@@ -4988,6 +4995,48 @@ describe("SchemaDiff on a server-level connection", () => {
       await act(async () => analytics.release());
       const [current] = mockDiffSchemas.mock.calls.at(-1) as unknown as [{ name: string }[]];
       expect(current.map((object) => object.name)).toEqual(["shop_orders"]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("another connection to the same server and login is read in its own database (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
+    mockActiveCatalog = (connectionId) => (connectionId === "twin" ? "shop" : "analytics");
+    try {
+      const view = renderDiff({ activeCatalog: "analytics" });
+      await act(async () => {});
+
+      // The connection manager names no active database until its own read of the twin has chosen one.
+      const twin = { ...mockPostgresConnection, id: "twin" };
+      for (const activeCatalog of [undefined, "shop"]) {
+        view.rerender(<SchemaDiff schema={mockSchema} connection={twin} activeCatalog={activeCatalog} />);
+        await act(async () => {});
+        expect(inventoryBodies.map((body) => body.containers)).toEqual([
+          [["analytics", "public"]],
+          [["shop", "public"]],
+        ]);
+      }
+    } finally {
+      restore();
+    }
+  });
+
+  test("a database in which the login sees no schema is read as empty (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads(
+      { ok: true, body: [{ name: "analytics" }] },
+      { noSchemaIn: "analytics" },
+    );
+    mockGetSchemaSnapshots.mockImplementation(() => [...mockSnapshots]);
+    try {
+      const view = renderDiff({ activeCatalog: "analytics" });
+      await act(async () => {
+        getTargetCallback()?.("snap-1");
+      });
+      expect(view.container.textContent).not.toContain("may be out of date");
+      const [current] = mockDiffSchemas.mock.calls.at(-1) as unknown as [{ name: string }[]];
+      expect(current).toEqual([]);
+      expect(inventoryBodies).toEqual([]);
     } finally {
       restore();
     }

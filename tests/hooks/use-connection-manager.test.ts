@@ -2594,6 +2594,39 @@ describe("deferring the object scan", () => {
     expect(result.current.isLoadingSchema).toBe(false);
   });
 
+  test("deferring the open connection while its read is out ends the loading and drops the answer", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockGlobalFetch({
+      "/api/db/provider-meta": providerMeta(),
+      "/api/db/objects/inventory": async () => {
+        await held;
+        return { ok: true, json: { objects: OBJECTS, details: DETAILS } };
+      },
+    });
+    const { result } = renderHook(() => useConnectionManager(true));
+    let first: Promise<void> = Promise.resolve();
+    await act(async () => {
+      first = openAndRead(result.current, makeConnection());
+      await Promise.resolve();
+    });
+    expect(result.current.isLoadingSchema).toBe(true);
+
+    await act(async () => {
+      await openAndRead(result.current, makeConnection({ skipObjectScan: true }));
+    });
+    expect(result.current.isLoadingSchema).toBe(false);
+
+    await act(async () => {
+      release();
+      await first;
+    });
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.isLoadingSchema).toBe(false);
+  });
+
   test("deferring a connection also drops the PREVIOUS connection's failure", async () => {
     mockGlobalFetch({
       "/api/db/provider-meta": providerMeta(),
