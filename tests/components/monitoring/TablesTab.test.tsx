@@ -375,7 +375,7 @@ describe("TablesTab", () => {
     // Apache Cassandra publishes `supportsMaintenance: false, maintenanceOperations: []`
     // and every maintenance action on it is a `nodetool` call the studio never makes, so
     // a green "OK" is a clean bill of health for an operation that does not exist.
-    const { queryByText } = render(
+    const { queryByText, queryAllByText } = render(
       <TablesTab
         data={makeData()}
         loading={false}
@@ -384,7 +384,8 @@ describe("TablesTab", () => {
       />,
     );
 
-    expect(queryByText("Not supported")).not.toBeNull();
+    // The table's column keeps its heading; the card is not drawn.
+    expect(queryAllByText("Vacuum")).toHaveLength(1);
     expect(queryByText("OK")).toBeNull();
     expect(queryByText("Need")).toBeNull();
     // The statistics the engine did publish are untouched.
@@ -1074,6 +1075,79 @@ describe("a provider that declares what its list holds", () => {
       expect(getByTestId("tables-stat-count").textContent).toBe("N/A");
       cleanup();
     }
+  });
+});
+
+describe("the panel speaks the engine's own words (#3851)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const DOCUMENTS: ProviderLabels = {
+    ...TABLE_LABELS,
+    entityName: "Collection",
+    entityNamePlural: "Collections",
+    rowName: "document",
+    rowNamePlural: "Documents",
+  };
+  const panel = (props: Partial<Parameters<typeof TablesTab>[0]>) =>
+    render(<TablesTab data={makeData()} loading={false} onRunMaintenance={mock(async () => true)} {...props} />);
+
+  test("the count card, the list and its columns name the engine's objects and what they hold", () => {
+    const { queryByText, getAllByRole } = panel({ labels: DOCUMENTS });
+
+    expect(queryByText("Collections")).not.toBeNull();
+    expect(queryByText("501.2K documents")).not.toBeNull();
+    expect(queryByText("Collection Statistics")).not.toBeNull();
+    expect(
+      getAllByRole("columnheader")
+        .slice(0, 2)
+        .map((head) => head.textContent),
+    ).toEqual(["Collection", "Documents"]);
+    for (const word of ["Tables", "Table", "Table Statistics", "Rows"]) expect(queryByText(word)).toBeNull();
+  });
+
+  test("a label a package writes in lower case heads the card with a capital", () => {
+    const labels = { ...DOCUMENTS, entityName: "graph object", entityNamePlural: "graph objects" };
+    const { queryByText } = panel({ labels });
+    expect(queryByText("Graph objects")).not.toBeNull();
+    expect(queryByText("Graph object Statistics")).not.toBeNull();
+  });
+
+  test("an empty list, an unread one and a search with no match say it in the engine's words", () => {
+    const base = makeData();
+    const empty = { ...base, tables: [], overview: { ...base.overview, tableCount: 0 } } as MonitoringData;
+    const unread = { ...base, tables: [], overview: { ...base.overview, tableCount: 6 } } as MonitoringData;
+
+    expect(panel({ labels: DOCUMENTS, data: empty }).queryByText("No collections found.")).not.toBeNull();
+    cleanup();
+    const absent = panel({ labels: DOCUMENTS, data: unread, isAdmin: true, capabilities: makeCapabilities() });
+    expect(absent.queryByText("No collection statistics available.")).not.toBeNull();
+    expect(absent.getByTestId("tables-maintenance-unattachable").textContent).toBe(
+      "Per-collection maintenance (Analyze, Vacuum, Reindex) is run from a row of this list, and this database published no collection statistics - so there is no row to run it on.",
+    );
+    cleanup();
+    const scoped = panel({ labels: { ...DOCUMENTS, tableStatsCaption: "The first 200 collections" } });
+    fireEvent.change(scoped.getByPlaceholderText("Search..."), { target: { value: "nothing-of-the-name" } });
+    expect(scoped.queryByText("No listed collection matches the search.")).not.toBeNull();
+  });
+
+  test("the vacuum card is drawn for an engine that vacuums, and for one whose metadata has not arrived", () => {
+    for (const capabilities of [undefined, makeCapabilities({ maintenanceOperations: ["vacuum"] })]) {
+      // The card and the list's column.
+      expect(panel({ capabilities }).queryAllByText("Vacuum")).toHaveLength(2);
+      cleanup();
+    }
+  });
+
+  test("no vacuum card is drawn for an engine that maintains its tables another way", () => {
+    // `optimize` and no `vacuum`: a "Vacuum 0 OK" is a finding about an operation the engine does not have.
+    const { queryAllByText, queryByText } = panel({
+      capabilities: makeCapabilities({ maintenanceOperations: ["analyze", "optimize"] }),
+    });
+    expect(queryAllByText("Vacuum")).toHaveLength(1);
+    expect(queryByText("OK")).toBeNull();
+    expect(queryByText("Need")).toBeNull();
   });
 });
 

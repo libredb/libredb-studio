@@ -60,6 +60,7 @@ import {
   type ProviderCapabilities,
   type TableStats,
 } from "@/lib/db/types";
+import { entityWords } from "@/lib/db/entity-words";
 import { readObjectPathParam } from "@/lib/db/object-path";
 import { withConnectedMaintenance } from "@/lib/db/types";
 import { useProviderMetadata } from "@/hooks/use-provider-metadata";
@@ -185,11 +186,12 @@ function addressedMaintenanceRow(
 function TableMaintenanceUnreachableNote({
   actions,
   missingTable,
-}: Readonly<{ actions: string[]; missingTable: string | null }>) {
+  entity,
+}: Readonly<{ actions: string[]; missingTable: string | null; entity: string }>) {
   const where = missingTable === null ? "no row to run it on" : `no row for "${missingTable}" to run it on`;
   return (
     <p className="px-4 pb-4 text-xs text-fg-muted leading-relaxed" data-testid="operations-maintenance-unreachable">
-      {`Per-table maintenance (${actions.join(", ")}) is run from a row of this list, and this page has ${where}.`}
+      {`Per-${entity} maintenance (${actions.join(", ")}) is run from a row of this list, and this page has ${where}.`}
     </p>
   );
 }
@@ -496,6 +498,7 @@ export function OperationsTab() {
   // engines' own words written and never shown, and sending
   // `vacuum` to any of those four is a 400 from /api/db/maintenance.
   const vacuumOperation = labels?.vacuumActionOperation ?? "vacuum";
+  const words = entityWords(labels);
   // One card per operation the gate offers globally with a `title`, in declaration order and in the provider's own
   // words (#1089, section 7.2). Keyed on the title, not on "offered globally with no card of its own": that rule
   // would give cards to one engine's optimize and to the global check of four others, and a
@@ -760,7 +763,7 @@ export function OperationsTab() {
   // list said no table was found. Only over a list that is there: a refused read, or an empty list
   // beside a counted overview, has nothing to scope and keeps the rendering below.
   const listScope = tableStatsAbsent ? undefined : labels?.tableStatsCaption;
-  const listNoun = listScope === undefined ? "Tables" : "Listed";
+  const listNoun = listScope === undefined ? words.title : "Listed";
   const maintenanceUnreachable =
     tableActions.length > 0 && visibleTables.length === 0 && (deepLinkRowMissing || tableStatsAbsent);
 
@@ -1078,7 +1081,7 @@ export function OperationsTab() {
       {derivedTablesOnly && (
         <p className="text-sm text-fg-muted" data-testid="operations-derived-tables-only">
           This engine offers no maintenance and no session list in LibreDB Studio. Its table statistics group keys
-          rather than name tables, so they are drawn on the Monitoring dashboard&apos;s Tables tab and not here.
+          rather than name tables, so they are drawn on the Monitoring dashboard&apos;s {words.title} tab and not here.
         </p>
       )}
 
@@ -1093,7 +1096,7 @@ export function OperationsTab() {
                 <div className="flex items-center gap-2">
                   <Table2 className="w-4 h-4 text-brand" />
                   <span className="text-xs font-bold text-fg-secondary">
-                    {tablesUnavailable ? "Tables" : `${listNoun} (${tables.length})`}
+                    {tablesUnavailable ? words.title : `${listNoun} (${tables.length})`}
                   </span>
                 </div>
                 <Input
@@ -1125,8 +1128,8 @@ export function OperationsTab() {
                       table outside them may match, so it must not say no table was found. */}
                     {tablesUnavailable ??
                       (listScope !== undefined && tables.length > 0
-                        ? "No listed table matches the filter."
-                        : "No tables found.")}
+                        ? `No listed ${words.entity} matches the filter.`
+                        : `No ${words.entities} found.`)}
                   </div>
                 ) : (
                   <div className="divide-y divide-hairline">
@@ -1158,7 +1161,9 @@ export function OperationsTab() {
                                   estimate - a NULL `reltuples` (#1540). */}
                                 {table.rowCount !== undefined && (
                                   <>
-                                    <span className="font-mono">{table.rowCount.toLocaleString()} rows</span>
+                                    <span className="font-mono">
+                                      {table.rowCount.toLocaleString()} {words.rows}
+                                    </span>
                                     <span>-</span>
                                   </>
                                 )}
@@ -1208,6 +1213,7 @@ export function OperationsTab() {
                 <TableMaintenanceUnreachableNote
                   actions={tableActions.map((a) => a.label)}
                   missingTable={deepLinkRowMissing ? deepLinkedTable : null}
+                  entity={words.entity}
                 />
               )}
             </div>

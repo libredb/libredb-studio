@@ -35,6 +35,7 @@ import { TablesTab } from "./tabs/TablesTab";
 import { StorageTab } from "./tabs/StorageTab";
 import { PoolTab } from "./tabs/PoolTab";
 import { withConnectedMaintenance } from "@/lib/db/types";
+import { entityWords } from "@/lib/db/entity-words";
 import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
@@ -55,7 +56,8 @@ interface MonitoringDashboardProps {
  * The dashboard's tabs in display order, each with the monitoring panel it draws. Pool has no panel: it reads the
  * connection pool, not `getMonitoringData`, so it is drawn for every engine that offers at least one panel; an engine
  * that offers none gets the "No Monitoring Panels" body and no tab at all. A tab whose panel the connection's engine
- * does not offer is not drawn. The index panel has no tab.
+ * does not offer is not drawn. The tables tab is titled with the engine's word for its objects (`entityWords`), and the
+ * title here is the panel's own, for the line that names what an engine does not offer. The index panel has no tab.
  */
 const TABS: readonly { value: string; panel: MonitoringPanel | null; title: string; Icon: typeof Activity }[] = [
   { value: "overview", panel: "overview", title: "Overview", Icon: LayoutDashboard },
@@ -179,6 +181,7 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
   // `withConnectedMaintenance`. The Sessions tab's Terminate and the Tables tab's per-row
   // controls both read it.
   const capabilities = withConnectedMaintenance(metadata?.capabilities, data?.maintenance);
+  const words = entityWords(metadata?.labels);
 
   // The route refuses maintenance and `kill` to anyone but an admin, so both tabs that offer
   // them are told the signed-in role (#1424). Unknown until /api/auth/me answers, which reads
@@ -371,17 +374,21 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
             {/* Tab Bar - Icon only on mobile, Icon + Text on desktop */}
             <div className="border-b bg-muted/30">
               <TabsList className="h-12 w-full justify-between sm:justify-start rounded-none bg-transparent p-0">
-                {offeredTabs.map(({ value, title, Icon }) => (
-                  <TabsTrigger
-                    key={value}
-                    value={value}
-                    className="flex-1 sm:flex-initial gap-2 px-2 sm:px-4 rounded-none border-b-2 border-transparent data-[state=active]:border-primary dark:data-[state=active]:border-primary data-[state=active]:bg-transparent dark:data-[state=active]:bg-transparent text-xs sm:text-xs"
-                    title={title}
-                  >
-                    <Icon strokeWidth={1.5} className="h-4 w-4 sm:h-4 sm:w-4" />
-                    <span className="hidden sm:inline">{title}</span>
-                  </TabsTrigger>
-                ))}
+                {offeredTabs.map(({ value, title: panelTitle, Icon }) => {
+                  // What the engine calls the objects this panel lists.
+                  const title = value === "tables" ? words.title : panelTitle;
+                  return (
+                    <TabsTrigger
+                      key={value}
+                      value={value}
+                      className="flex-1 sm:flex-initial gap-2 px-2 sm:px-4 rounded-none border-b-2 border-transparent data-[state=active]:border-primary dark:data-[state=active]:border-primary data-[state=active]:bg-transparent dark:data-[state=active]:bg-transparent text-xs sm:text-xs"
+                      title={title}
+                    >
+                      <Icon strokeWidth={1.5} className="h-4 w-4 sm:h-4 sm:w-4" />
+                      <span className="hidden sm:inline">{title}</span>
+                    </TabsTrigger>
+                  );
+                })}
               </TabsList>
               {notOfferedTitles.length > 0 && (
                 <p className="px-3 py-1 text-xs text-muted-foreground sm:px-4" data-testid="monitoring-not-offered">
