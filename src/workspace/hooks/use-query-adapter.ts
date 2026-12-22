@@ -9,6 +9,7 @@ import { newLocalId } from "@/lib/ids";
 import { isDangerousQuery } from "@/components/QuerySafetyDialog";
 import { confirmationReadByServer, statementRefusal } from "@/lib/db/destructive-commands";
 import type { StatementVerdict, TypedConfirmation } from "@/lib/editor/statement-analysis";
+import { appendResultPage } from "@/lib/results/append-page";
 import { heldStatementVerdict, VERDICT_ELSEWHERE_SENTENCE, VERDICT_READER_FAILED } from "@/workspace/statement-verdict";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
@@ -31,25 +32,20 @@ import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
  *
  * The host's vector columns ride the same channel (vector-family spec 3.10), so
  * every path that builds a tab result carries them: a run, a confirmed run and a
- * page. A page of the same statement names the same columns, so a
- * page that declares none keeps the declaration of the rows already on screen
- * (`previous`), which is what keeps a vector column from turning back into JSON
- * after Load More; a page that declares its own is believed.
+ * page. What a page keeps of the rows already on screen is `appendResultPage`'s rule.
  */
 function carriedChannels(
   result: WorkspaceQueryResult,
-  previous?: QueryTab["result"],
 ): Pick<QueryTab["result"] & object, "warnings" | "columnTypes" | "vectorColumns"> {
   // A column the host declared without a type contributes no entry rather than an
   // undefined one every reader would have to test for.
   const declared = (result.columns ?? []).filter((column) => column.type !== undefined);
-  const vectorColumns = result.vectorColumns ?? previous?.vectorColumns;
   return {
     ...(result.warnings && { warnings: result.warnings }),
     ...(declared.length > 0 && {
       columnTypes: Object.fromEntries(declared.map((column) => [column.name, column.type as string])),
     }),
-    ...(vectorColumns !== undefined && { vectorColumns }),
+    ...(result.vectorColumns !== undefined && { vectorColumns: result.vectorColumns }),
   };
 }
 
@@ -794,33 +790,28 @@ export function useQueryAdapter({
             if (t.id !== currentTab.id) return t;
 
             const existingRows = t.allRows || t.result?.rows || [];
-            const newAllRows = [...existingRows, ...result.rows];
-
-            return {
-              ...t,
-              result: {
-                rows: newAllRows,
-                // THE SHAPE COMES FROM THE ROWS ON SCREEN, NOT FROM THE PAGE THAT ARRIVED.
-                //
-                // A page of the same statement cannot legitimately name different columns,
-                // and an empty page often names none at all: one embedded engine answers `... LIMIT 50
-                // OFFSET 100` on a hundred-row table with `rows: 0, fields: []`. Taking the
-                // page's own list left the grid holding its hundred rows under zero columns
-                // - the strip read "100 rows / 0 columns" and the table rendered
-                // header-less, cell-less stripes. The standalone hook applies the same
-                // guard, for the same reason (#816), through `appendResultPage` in
-                // `src/lib/results/append-page.ts`.
-                fields: result.fields.length > 0 ? result.fields : (t.result?.fields ?? []),
-                rowCount: newAllRows.length,
+            // The append rule (rows, the fields and declarations they are rendered under, rowCount) is
+            // `appendResultPage` in `src/lib/results/append-page.ts`, the standalone hook's too.
+            const merged = appendResultPage(
+              { ...t.result, fields: t.result?.fields ?? [], rows: existingRows },
+              {
+                rows: result.rows,
+                fields: result.fields,
+                rowCount: result.rowCount,
                 executionTime: t.result?.executionTime || 0,
                 pagination: result.pagination,
                 // The first-page commit above carries these, and this one did not: a
                 // paged result silently lost the engine warnings and the declared column
                 // types the first page had shown (#285's class, on the paging path).
-                ...carriedChannels(result, t.result),
+                ...carriedChannels(result),
               },
+            );
+
+            return {
+              ...t,
+              result: merged,
               resultQuery: pagedStatement,
-              allRows: newAllRows,
+              allRows: merged.rows,
               currentOffset: currentOffset + result.rows.length,
               isExecuting: false,
               isLoadingMore: false,

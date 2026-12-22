@@ -1,38 +1,54 @@
 import type { QueryResult } from "@/lib/types";
 
 /**
- * The Load More append rule, in one place for both of its callers: `executeQuery` in
- * `src/hooks/use-query-execution.ts`, and the VS Code extension's results webview reducer.
+ * The Load More append rule, in one place for its three callers: `executeQuery` in `src/hooks/use-query-execution.ts`,
+ * the embedded adapter's `handleLoadMore` in `src/workspace/hooks/use-query-adapter.ts`, and the VS Code extension's
+ * results webview reducer.
  *
  * The module imports nothing but types, so the webview can bundle it with no Node, React or Next
  * code behind it.
  */
 
 /** The rows on screen and the shape they are rendered under. */
-export type ShownResult = Pick<QueryResult, "rows" | "fields" | "vectorColumns">;
+export type ShownResult = Pick<QueryResult, "rows" | "fields" | "columnTypes" | "vectorColumns">;
 
 /**
- * The result a page leaves once it is appended to the rows on screen: the rows concatenated, the
- * shape kept from the rows on screen where the page names none, `rowCount` the merged count, and
- * every other key from the newest page. Neither input is changed.
+ * What a merged page declares per column: the page's own word, and for a field in `kept`, which only the rows on
+ * screen name, theirs. Undefined where neither declares anything.
+ */
+function mergedDeclarations<T>(
+  shown: Readonly<Record<string, T>> | undefined,
+  page: Readonly<Record<string, T>> | undefined,
+  kept: ReadonlySet<string>,
+): Record<string, T> | undefined {
+  const carried = Object.entries(shown ?? {}).filter(([field]) => kept.has(field));
+  return page === undefined && carried.length === 0 ? undefined : { ...Object.fromEntries(carried), ...page };
+}
+
+/**
+ * The result a page leaves once it is appended to the rows on screen: the rows concatenated, every field either side
+ * names, `rowCount` the merged count, and every other key from the newest page. Neither input is changed.
  */
 export function appendResultPage(shown: ShownResult, page: QueryResult): QueryResult {
   const rows = [...shown.rows, ...page.rows];
-  // The vector declaration describes those rows too, so a page that declares none keeps theirs, as
-  // the embedded adapter's load-more does (`carriedChannels` in `use-query-adapter.ts`).
-  const vectorColumns = page.vectorColumns ?? shown.vectorColumns;
+  const named = new Set(page.fields);
+  const kept = new Set(shown.fields.filter((field) => !named.has(field)));
+  const columnTypes = mergedDeclarations(shown.columnTypes, page.columnTypes, kept);
+  // A page that declares no vector column at all keeps the declaration of the rows on screen, which it describes too.
+  const vectorColumns =
+    page.vectorColumns === undefined
+      ? shown.vectorColumns
+      : mergedDeclarations(shown.vectorColumns, page.vectorColumns, kept);
   return {
     ...page,
-    // THE SHAPE COMES FROM THE ROWS ON SCREEN, NOT FROM THE PAGE THAT ARRIVED.
+    // EVERY FIELD EITHER SIDE NAMES, THE ROWS' OWN FIRST.
     //
-    // A page of the same statement cannot legitimately name different columns,
-    // and an empty page often names none at all: an embedded engine answers `... LIMIT 50
-    // OFFSET 100` on a hundred-row table with `rows: 0, fields: []`. Spreading
-    // that over the tab left the grid holding its hundred rows under zero
-    // columns - the strip read "100 rows / 0 columns" and the table rendered
-    // header-less, cell-less stripes. A table whose size is an exact multiple
-    // of the page size reaches that state in one click.
-    fields: page.fields.length > 0 ? page.fields : shown.fields,
+    // Masking, and every surface that draws or writes the rows, reads their columns from this list, so a value whose
+    // column is not in it is in the rows with no rule over it. A document engine can derive a page's columns from that
+    // page's rows, so two pages of one statement can name different ones, and an empty page often names none at all:
+    // an embedded engine answers `... LIMIT 50 OFFSET 100` on a hundred-row table with `rows: 0, fields: []`.
+    fields: [...new Set([...shown.fields, ...page.fields])],
+    ...(columnTypes !== undefined && { columnTypes }),
     ...(vectorColumns !== undefined && { vectorColumns }),
     rows,
     rowCount: rows.length,

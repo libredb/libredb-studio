@@ -447,8 +447,9 @@ export function ResultsGridView({
    * - A different RUN clears them all. The run is the statement that produced the rows
    *   (`resultQuery`, unchanged by Load More, which only appends a page to the same run); with none
    *   given, as for a hydrated result, the column set stands in for it.
-   * - Within one run a changed column set (Load More on a document engine re-derives it from the
-   *   rows) only drops the filters whose column is gone, so the user's filter survives the page.
+   * - Within one run a changed column set (a document engine derives it from the rows, so the same statement run
+   *   again can answer another) only drops the filters whose column is gone. Load More only adds columns, so every
+   *   filter survives the page.
    *
    * The same statement re-run keeps its filter on purpose: it is the same question asked again.
    */

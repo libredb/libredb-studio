@@ -36,6 +36,22 @@ describe("appendResultPage", () => {
   test("a page that names fields is believed", () => {
     expect(appendResultPage(shownOf(), pageOf({ fields: ["n", "m"] })).fields).toEqual(["n", "m"]);
   });
+  test("a page that names other fields adds them after the rows' own, which stay", () => {
+    const merged = appendResultPage(shownOf({ fields: ["type", "email"] }), pageOf({ fields: ["type", "total"] }));
+    expect(merged.fields).toEqual(["type", "email", "total"]);
+  });
+  test("a field only the rows on screen have keeps its declared type and vector, and the page's own are believed", () => {
+    const merged = appendResultPage(
+      shownOf({ fields: ["n", "emb"], columnTypes: { n: "int4", emb: "vector" }, vectorColumns: vectors }),
+      pageOf({
+        fields: ["n", "v"],
+        columnTypes: { n: "int8", v: "vector" },
+        vectorColumns: { v: { kind: "dense", dtype: "float32", dimension: 2 } },
+      }),
+    );
+    expect(merged.columnTypes).toEqual({ n: "int8", emb: "vector", v: "vector" });
+    expect(merged.vectorColumns).toEqual({ ...vectors, v: { kind: "dense", dtype: "float32", dimension: 2 } });
+  });
   test("a page that declares no vectorColumns keeps the rows' declaration", () => {
     expect(appendResultPage(shownOf({ vectorColumns: vectors }), pageOf()).vectorColumns).toEqual(vectors);
   });
