@@ -291,8 +291,9 @@ describe("ObjectTree after an edit of the same connection (#1443)", () => {
     user = "app";
     rerender(<ObjectTree connection={{ ...root, user: "app" }} capabilities={oneLevel} />);
 
-    await waitFor(() => expect(screen.queryByRole("treeitem", { name: /other/ })).toBeNull());
-    expect(screen.getByRole("treeitem", { name: /app/ })).toBeTruthy();
+    // The old tree goes as soon as the new read starts, so wait for the new tree before checking what it holds.
+    expect(await screen.findByRole("treeitem", { name: /app/ })).toBeTruthy();
+    expect(screen.queryByRole("treeitem", { name: /other/ })).toBeNull();
   });
 
   test("a cosmetic edit keeps the tree and reads nothing", async () => {
