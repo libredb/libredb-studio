@@ -193,10 +193,11 @@ export function machineColumns(columns: readonly ColumnSchema[]): readonly Colum
 
 /**
  * What the text a model reads says of an object's row count: " (100 rows)" where the count is known, 0 included, and
- * nothing where it is not, because a model told "0 rows" takes the table for an empty one (#3833).
+ * nothing where it is not, because a model told "0 rows" takes the table for an empty one (#3833). The callers read
+ * the context back from JSON, where a count can also be null.
  */
 export function knownRowCountText(object: Pick<DetailedObject, "rowCount">): string {
-  return object.rowCount === undefined ? "" : ` (${object.rowCount} rows)`;
+  return typeof object.rowCount === "number" ? ` (${object.rowCount} rows)` : "";
 }
 
 /** What a human view adds to a column's type text: " (sampled)" for a sampled column, nothing for a declared one. */

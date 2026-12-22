@@ -87,12 +87,7 @@ export function DatabaseDocs({
           let truncated = false;
 
           for (const t of tables.slice(0, 50)) {
-            const allCols =
-              t.columns
-                ?.map(
-                  (c) => `${c.name} (${c.type}${c.isPrimary ? ", PK" : ""}${c.nullable === false ? ", NOT NULL" : ""})`,
-                )
-                .join(", ") || "";
+            const allCols = t.columns?.map((c) => `${c.name} (${c.type}${c.isPrimary ? ", PK" : ""})`).join(", ") || "";
             const fullTableText = `Table: ${t.name}${knownRowCountText(t)}\nColumns: ${allCols}`;
             const separatorLen = tableEntries.length > 0 ? 2 : 0;
 

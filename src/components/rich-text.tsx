@@ -55,11 +55,11 @@ export function renderInline(text: string): ReactNode[] {
   return nodes;
 }
 
-/** A heading line: the hash marks, then at least one space, then what it says. */
-const HEADING_LINE = /^(#{1,6})\s+(.*)$/;
+/** A heading line: the hash marks, then at least one space, then what it says. The line may end in CRLF. */
+const HEADING_LINE = /^(#{1,6})\s+(.*)\r?$/;
 
-/** A bullet: a dash or asterisk followed by a space, which `**bold**` cannot be. */
-const BULLET_LINE = /^\s*[-*]\s+(.*)$/;
+/** A bullet: a dash or asterisk followed by a space, which `**bold**` cannot be. The line may end in CRLF. */
+const BULLET_LINE = /^\s*[-*]\s+(.*)\r?$/;
 
 /**
  * A fence line: three backticks, and whatever the model called the block.
