@@ -162,26 +162,23 @@ describe("a copy that has not pulled the server's rows", () => {
     expect(result.current.hold).toBeNull();
   });
 
-  test("rows that arrive after another account claimed the copy leave that copy as it is", async () => {
-    storage.saveQuery(query("local") as never);
+  test("rows that arrive after another account signed in on this page leave that account's copy as it is", async () => {
     const pull = late(() => ({ json: { saved_queries: [query("ada-private")] } }));
     server.pullAnswer = pull.answer;
     open();
     await waitFor(() => expect(server.requests).toContain("GET /api/storage"));
-    // Another tab signed in as someone else, whose rows it has already read.
-    localStorage.clear();
-    heldCopy("grace@example.com");
-    localStorage.setItem("libredb_saved_queries", JSON.stringify([query("grace")]));
-    const copy = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) as string).sort();
-    const keys = copy();
+    expect(await signOut()).toMatchObject({ signedOut: true });
 
+    server.username = "grace@example.com";
+    server.pullAnswer = down;
+    const result = await load();
     await pull.release();
     await pastDebounce();
 
-    expect(savedIds()).toEqual(["grace"]);
-    expect(copy()).toEqual(keys);
+    expect(savedIds()).toEqual([]);
     expect(localStorage.getItem(OWNER_KEY)).toBe("grace@example.com");
-    expect(puts()).toEqual([]);
+    expect(localStorage.getItem("libredb_server_rows_held")).toBeNull();
+    expect(result.current.hold?.reason).toBe("unread");
   });
 
   test("moved rows another tab took meanwhile do not replace what it saved since", async () => {
