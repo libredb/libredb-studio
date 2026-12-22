@@ -1234,13 +1234,13 @@ describe("StudioWorkspace", () => {
     expect(mockDismissConnectionRefusal).toHaveBeenCalledTimes(1);
   });
 
-  test("sidebar noop callbacks and references are wired", () => {
+  test("the sidebar selects through the adapter and gets no add, edit or delete callback (#3743)", () => {
     renderWorkspace();
     expect(capturedSidebarProps.onSelectConnection).toBe(mockSetActiveConnection);
-    // noop callbacks do not throw
-    act(() => (capturedSidebarProps.onDeleteConnection as () => void)());
-    act(() => (capturedSidebarProps.onEditConnection as () => void)());
-    act(() => (capturedSidebarProps.onAddConnection as () => void)());
+    // The connections are the host's: a callback here draws a control that does nothing.
+    expect(capturedSidebarProps.onDeleteConnection).toBeUndefined();
+    expect(capturedSidebarProps.onEditConnection).toBeUndefined();
+    expect(capturedSidebarProps.onAddConnection).toBeUndefined();
   });
 
   // Awaited because the diagram is code-split: opening it resolves a dynamic import

@@ -37,6 +37,7 @@ import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
 import { EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
 import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import type { SchemaDiffSource } from "@/components/SchemaDiff";
+import type { SavedQueriesSource } from "@/components/SavedQueries";
 import { generatorRefusalFor } from "@/lib/query-generators";
 import { requestWrittenOnServer } from "@/lib/db/query-generators";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
@@ -202,7 +203,7 @@ function StudioWorkspaceView({
   onSchemaFetch,
   onObjectsFetch,
   onSaveQuery: onSaveQueryProp,
-  // onLoadSavedQueries — reserved for future saved-queries panel integration
+  onLoadSavedQueries,
   features: featuresProp,
   className,
   ref,
@@ -487,6 +488,17 @@ function StudioWorkspaceView({
       }
     }
   });
+
+  /**
+   * The Saved tab's list: the host's where it passes either save prop, read through `onLoadSavedQueries` and read again
+   * after each save (`savedKey`), since a query saved through `onSaveQuery` never reaches the browser's store; the
+   * browser's store only where it passes neither.
+   */
+  const savesHostQueries = onSaveQueryProp !== undefined;
+  const savedQueriesSource = useMemo<SavedQueriesSource | undefined>(
+    () => (savesHostQueries || onLoadSavedQueries !== undefined ? { load: onLoadSavedQueries } : undefined),
+    [savesHostQueries, onLoadSavedQueries],
+  );
 
   // === Modal handlers (handed to `StudioModals`) ===
   const closeSaveQuery = useCallback(() => setSaveQueryDraft(null), []);
@@ -1182,9 +1194,8 @@ function StudioWorkspaceView({
                 connections={conn.connections}
                 activeConnection={conn.activeConnection}
                 onSelectConnection={conn.setActiveConnection}
-                onDeleteConnection={noop}
-                onEditConnection={noop}
-                onAddConnection={noop}
+                // No add, edit or delete: the connections are the host's `connections` prop, and a control this
+                // shell cannot act on is not drawn (U7).
                 onObjectClick={onObjectClick}
                 objectActions={objectActions}
                 onShowDiagram={features.schemaDiagram ? () => setShowDiagram(true) : undefined}
@@ -1504,6 +1515,7 @@ function StudioWorkspaceView({
                         onCopyResults={copyResults}
                         onOpenMigrationInEditor={openMigrationInEditor}
                         schemaDiffSource={schemaDiffSource}
+                        savedQueriesSource={savedQueriesSource}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>

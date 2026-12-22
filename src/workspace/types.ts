@@ -420,7 +420,7 @@ export interface WorkspaceFeatures {
    * @deprecated Declared but not read: setting it has no effect.
    *
    * The connections are the host's `connections` prop: `StudioWorkspace` passes
-   * no-op add, edit and delete callbacks to the sidebar whether it is set or not.
+   * the sidebar no add, edit or delete callback whether it is set or not.
    *
    * Kept rather than removed because this interface is published and implemented
    * outside this repo, so deleting the field would stop a host that sets it from
@@ -623,6 +623,15 @@ export interface StudioWorkspaceProps {
    */
   onObjectsFetch: WorkspaceObjectReader;
 
+  /**
+   * @deprecated Declared but not read: passing it has no effect.
+   *
+   * The embedded workspace draws no connection dialog: the connections are the host's `connections` prop, so nothing
+   * here tests one.
+   *
+   * Kept rather than removed because this interface is published and implemented outside this repo, so deleting the
+   * prop would stop a host that passes it from compiling. It goes away in the next major (#3702).
+   */
   onTestConnection?: (config: {
     type: string;
     host: string;
@@ -632,7 +641,27 @@ export interface StudioWorkspaceProps {
     password: string;
     sslEnabled?: boolean;
   }) => Promise<{ success: boolean; message: string }>;
+  /**
+   * Saves a query the user named in the Save Query dialog. Where it is missing the query toolbar draws no Save button.
+   *
+   * With this prop or `onLoadSavedQueries` the Saved tab lists the host's saved queries and never the browser's store,
+   * which a save through this prop does not reach.
+   */
   onSaveQuery?: (query: SavedQueryInput) => Promise<void>;
+  /**
+   * The host's saved queries, which the Saved tab lists: read when the tab opens and again after each save through
+   * `onSaveQuery`. The tab lists those of the open connection's type, and offers no import and no delete over them.
+   *
+   * Each entry holds text `id`, `name` and `query`, a `connectionType` equal to a `WorkspaceConnection`'s `type`, which
+   * is what the tab filters by, and `createdAt` and `updatedAt` as a `Date` or as ISO text, as a host answering from JSON
+   * sends them. It may hold a text `description` and `tags` as a list of text, either of which may be absent or null.
+   * An entry of another `connectionType`, or of none, is not listed.
+   *
+   * A rejection is drawn in the tab with its `Error` message, and so is a throw. An answer that is no promise (anything
+   * with a callable `then` is read as one), or no list of such entries, is drawn as a failed read with a sentence saying
+   * what is wrong with it. Where this prop is missing and `onSaveQuery` is given, the tab lists nothing and says the
+   * host lists none; where both are missing, the tab lists the browser's own store.
+   */
   onLoadSavedQueries?: () => Promise<SavedQuery[]>;
 
   features?: WorkspaceFeatures;

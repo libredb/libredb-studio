@@ -654,6 +654,13 @@ describe("Sidebar", () => {
     }
   });
 
+  // The embedded workspace with its schemaDiagram feature off mounts no diagram and hands no handler (#3743).
+  test("draws no ERD button where the shell offers no diagram", () => {
+    const { container } = render(<Sidebar {...createDefaultProps({ onShowDiagram: undefined })} />);
+
+    expect(container.querySelector('[title="Show ERD Diagram"]')).toBeNull();
+  });
+
   test("clicking ERD button calls onShowDiagram", () => {
     const onShowDiagram = mock(() => {});
     const props = createDefaultProps({

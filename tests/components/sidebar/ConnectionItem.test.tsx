@@ -84,6 +84,14 @@ describe("ConnectionItem", () => {
     expect(queryByText("Test PostgreSQL")).not.toBeNull();
   });
 
+  test("draws no Delete connection where the shell deletes none (#3743)", () => {
+    const { queryByRole } = render(
+      <ConnectionItem connection={mockPostgresConnection} isActive={false} onSelect={defaultOnSelect} />,
+    );
+
+    expect(queryByRole("button", { name: "Delete connection" })).toBeNull();
+  });
+
   test("activating the row with Enter or Space selects the connection", () => {
     const { container } = render(
       <ConnectionItem

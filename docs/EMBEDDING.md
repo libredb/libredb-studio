@@ -57,6 +57,11 @@ Use `readSchemaObjects`, below, which reads them so.
 The optional props are `currentUser`, `onStatementVerdict`, `onTestConnection`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
 `features` turns four panels on and off: `codeGenerator`, `testDataGenerator`, `schemaDiagram` and `dataImport`, all on in `DEFAULT_WORKSPACE_FEATURES`.
 Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking`, are not read, so setting them has no effect.
+`onSaveQuery` saves a query the user names in the Save Query dialog; without it the toolbar draws no Save button.
+`onLoadSavedQueries` answers the host's saved queries, which the Saved tab lists when it opens and reads again after each save, with no import or delete over them.
+Each entry holds text `id`, `name` and `query`, a `connectionType` equal to a connection's `type`, since the tab lists only the open connection's, `createdAt` and `updatedAt` as a `Date` or ISO text, and optionally a text `description` and `tags` as a list of text; a malformed answer, a throw or an answer that is no promise is drawn in the tab as a failed read.
+With either of the two the Saved tab never lists the browser's own store, which only a host that passes neither gets.
+`onTestConnection` is not read, so passing it has no effect; it is deprecated and goes away in the next major.
 The workspace offers no Profile item in an object's menu, because a data profile is read through Studio's own `/api/db/profile` route, which a host does not serve.
 Its Docs tab offers no AI Describe, because a schema description is written through Studio's own `/api/ai/describe-schema` route; a host seam for either would come with [#3750](https://github.com/libredb/libredb-studio/issues/3750).
 The type declarations of `StudioWorkspaceProps` describe each callback.

@@ -12,7 +12,7 @@ import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import type { SchemaDiffSource } from "@/components/SchemaDiff";
 import { type CellChange, ResultsGridView, type ResultsGridViewProps } from "@/components/results-grid/ResultsGridView";
 import { QueryHistory } from "@/components/QueryHistory";
-import { SavedQueries } from "@/components/SavedQueries";
+import { SavedQueries, type SavedQueriesSource } from "@/components/SavedQueries";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { describeExportScope } from "@/lib/export/scope";
@@ -302,6 +302,12 @@ interface BottomPanelProps {
    * through Studio's own routes, which only standalone Studio serves; the embedded workspace passes its host's.
    */
   schemaDiffSource?: SchemaDiffSource;
+  /**
+   * Where the Saved tab lists saved queries. Absent, the browser's store, which standalone Studio saves to; the embedded
+   * workspace passes its host's where the host passes a save prop. A change of its kind (none, saves only, lists) while
+   * the tab is open mounts the tab afresh, so it never keeps the earlier kind's list or read state.
+   */
+  savedQueriesSource?: SavedQueriesSource;
 }
 
 export const BottomPanel = React.memo(function BottomPanel({
@@ -338,6 +344,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   onDismissAgentArtifact,
   onOpenMigrationInEditor,
   schemaDiffSource,
+  savedQueriesSource,
 }: BottomPanelProps) {
   const engineCatalog = useEngineCatalog();
   // The active engine's dialect row, as its catalog entry states it: whether the export menus offer the SQL formats.
@@ -708,7 +715,11 @@ export const BottomPanel = React.memo(function BottomPanel({
               />
             ) : mode === "saved" ? (
               <SavedQueries
+                key={
+                  savedQueriesSource === undefined ? "store" : savedQueriesSource.load === undefined ? "saves" : "lists"
+                }
                 refreshTrigger={savedKey}
+                source={savedQueriesSource}
                 connectionType={activeConnection?.type}
                 onSelectQuery={(q) => {
                   onLoadQuery(q);
