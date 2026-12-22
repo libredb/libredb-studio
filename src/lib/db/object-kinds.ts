@@ -209,6 +209,21 @@ export function activationRowActionForKind<A extends RowActionView>(
 }
 
 /**
+ * Whether an activation of this kind's rows opens the key space at that row, as Browse Keys does: the kind is the
+ * walk's declared root kind (`keyScan.levels.rootKind`), and neither arm the shells' object click tries first takes
+ * it, a relation's data preview or an activating row action.
+ *
+ * It reads the declaration alone. Whether a Keys panel is there to open is the sidebar's question, which asks it first.
+ */
+export function activationBrowsesKeys(capabilities: ProviderCapabilities, kindId: string): boolean {
+  return (
+    capabilities.keyScan?.levels?.rootKind === kindId &&
+    !relationKindIds(capabilities).includes(kindId) &&
+    activationRowActionForKind(capabilities, kindId) === undefined
+  );
+}
+
+/**
  * The one kind only the Keys panel enumerates, or undefined on every engine that declares none
  * (#1089 3.4, 4.6).
  *

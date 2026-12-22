@@ -18,7 +18,7 @@ import {
 import { ObjectTreeNotOffered } from "@/components/object-tree/not-offered";
 import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { prefixPattern } from "@/components/key-browser/tree";
-import { containerDepth, enumerableKinds } from "@/lib/db/object-kinds";
+import { activationBrowsesKeys, containerDepth, enumerableKinds } from "@/lib/db/object-kinds";
 import { GitHubRepoLink } from "@/components/github-repo-link";
 import { getAppVersion } from "@/lib/app-version";
 import { cn } from "@/lib/utils";
@@ -399,6 +399,22 @@ export const Sidebar = React.memo(function Sidebar({
     [connectionId, keyShape, metadata],
   );
   /**
+   * A row activated in the tree, by click, Enter or Space: a key space root opens its keys, every other row is the
+   * shell's. Decided here because the panel is this component's; where this shell has none (`keyScan` above), the
+   * shell keeps the row, so the gesture always has an answer.
+   */
+  const activateObject = React.useCallback(
+    (object: DatabaseObject) => {
+      const capabilities = metadata?.capabilities;
+      if (keyScan !== undefined && capabilities !== undefined && activationBrowsesKeys(capabilities, object.kind)) {
+        browseKeys(object);
+        return;
+      }
+      onObjectClick?.(object);
+    },
+    [browseKeys, keyScan, metadata, onObjectClick],
+  );
+  /**
    * The mounted tree, so the refresh control can ask it to read again (#1986).
    *
    * The tree's own `refresh` rather than the shell's `objectRefreshToken`: that counter also marks
@@ -588,7 +604,7 @@ export const Sidebar = React.memo(function Sidebar({
                     deferred={objectScanDeferred}
                     deferredForBilledCompute={deferredForBilledCompute}
                     onLoad={onLoadObjects}
-                    onObjectClick={onObjectClick}
+                    onObjectClick={activateObject}
                     onContainerActivate={onContainerActivate}
                     currentContainer={currentContainer}
                     actions={actions}

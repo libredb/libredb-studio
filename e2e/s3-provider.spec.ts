@@ -1,8 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { openConnectionDialog } from "./helpers/connection-dialog";
+import { type S3Stub, startS3Stub } from "./helpers/s3-stub";
 
 /**
- * The s3 provider's connection dialog in a browser.
+ * The s3 provider's connection dialog and object tree in a browser.
  *
  * The unit and integration tests drive the provider over a recorded transport, so they prove the code is right and
  * nothing about whether a user can reach it. What makes a new type-id SELECTABLE lives outside the provider, and the
@@ -10,20 +11,22 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  *
  * Both refusals come from Studio's own connection checks, so no S3 server is needed: a link-local endpoint, refused
  * whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says, and plain HTTP to a host that is not this machine without the consent
- * box. It runs on the second server because Test Connection spends the shared account's per-process rate-limit bucket.
+ * box. The tree runs against a stub S3 server (e2e/helpers/s3-stub.ts). It runs on the second server because Test Connection spends the shared account's per-process rate-limit bucket.
  */
-test.describe("S3 in the connection dialog", () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto("/login");
-    await page.locator('input[type="email"]').fill("user@libredb.org");
-    await page.locator('input[type="password"]').fill("test-user");
-    await page.getByRole("button", { name: "Sign In" }).click();
-    await page.waitForURL("/");
-    await expect(page.locator("text=Query 1").first()).toBeVisible({ timeout: 10000 });
+async function signInAndOpenDialog(page: Page) {
+  await page.goto("/login");
+  await page.locator('input[type="email"]').fill("user@libredb.org");
+  await page.locator('input[type="password"]').fill("test-user");
+  await page.getByRole("button", { name: "Sign In" }).click();
+  await page.waitForURL("/");
+  await expect(page.locator("text=Query 1").first()).toBeVisible({ timeout: 10000 });
 
-    await openConnectionDialog(page);
-    await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 5000 });
-  });
+  await openConnectionDialog(page);
+  await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 5000 });
+}
+
+test.describe("S3 in the connection dialog", () => {
+  test.beforeEach(async ({ page }) => signInAndOpenDialog(page));
 
   test("is offered as its own driver", async ({ page }) => {
     await expect(
@@ -76,5 +79,51 @@ test.describe("S3 in the connection dialog", () => {
       timeout: 15000,
     });
     await expect(result).not.toContainText("Zq9pw-not-a-secret");
+  });
+});
+
+test.describe("S3 in the object tree, against a stub server", () => {
+  let stub: S3Stub;
+
+  test.beforeAll(async () => {
+    stub = await startS3Stub({
+      sales: { "readme.txt": "sales by quarter", "2026/q1.csv": "id,total\n1,20\n", "2026/q2.csv": "id,total\n2,30\n" },
+      archive: {},
+    });
+  });
+
+  test.afterAll(async () => {
+    await stub.close();
+  });
+
+  test("a click on a bucket opens the first level of its keys", async ({ page }) => {
+    await signInAndOpenDialog(page);
+    const dialog = page.locator('[role="dialog"]');
+    await dialog.getByRole("button", { name: "S3-compatible object storage", exact: true }).click();
+    await dialog.locator("#host").fill("127.0.0.1");
+    await dialog.locator("#port").fill(String(stub.port));
+    await dialog.locator("#user").fill("studio-browse");
+    await dialog.locator("#password").fill("Zq9pw-not-a-secret");
+    await dialog.getByRole("button", { name: "Establish Connection" }).click();
+    await expect(dialog).not.toBeVisible({ timeout: 20000 });
+
+    const tree = page.getByRole("tree", { name: "Database objects" });
+    const row = (label: string) =>
+      tree
+        .locator('[role="treeitem"]')
+        .filter({ has: page.getByTestId("tree-row-label").getByText(label, { exact: true }) });
+    await expect(row("Buckets")).toBeVisible({ timeout: 20000 });
+    if ((await row("Buckets").getAttribute("aria-expanded")) !== "true") await row("Buckets").click();
+    await row("sales").click();
+
+    await expect(page.getByRole("tab", { name: "Keys", exact: true })).toHaveAttribute("aria-selected", "true");
+    const keys = page.getByTestId("key-browser");
+    await expect(keys.getByLabel("Key prefix")).toHaveValue("sales/");
+    // One level: the bucket's own object and its folder, and nothing from inside the folder.
+    await expect(keys.getByText("readme.txt", { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(keys.getByText("2026/", { exact: true })).toBeVisible();
+    await expect(keys.getByText("q1.csv")).toHaveCount(0);
+    // Nothing read the bucket's Source document, the click's only answer before.
+    expect(stub.unanswered).toEqual([]);
   });
 });
