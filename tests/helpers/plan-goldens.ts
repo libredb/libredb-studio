@@ -24,7 +24,7 @@ export interface DrawnCase {
 }
 
 /** `value` as indented JSON with every character outside printable ASCII escaped, and a final newline. */
-export function goldenText(value: unknown): string {
+function goldenText(value: unknown): string {
   const text = JSON.stringify(value, null, 2).replace(
     /[^\n\x20-\x7e]/g,
     (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,

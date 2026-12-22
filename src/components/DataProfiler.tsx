@@ -1,7 +1,6 @@
 "use client";
 
 import { appFetch } from "@/lib/config/base-path";
-import { readTextStream } from "@/lib/llm/utils/read-text-stream";
 import { useState, useEffect, useMemo } from "react";
 import { LoaderCircle, ChartColumn, X, CircleAlert, Sparkles, Lock, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -17,6 +16,8 @@ import {
   type MaskingPattern,
 } from "@/lib/data-masking";
 import { buildConnectionPayload, catalogField } from "@/hooks/use-connection-payload";
+import { useReadGeneration } from "@/hooks/use-read-generation";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { dataProfileText, type ColumnProfile, type ProfileData } from "@/lib/export/data-profile";
 import { downloadText } from "@/lib/export/download";
 import { MAX_SCHEMA_CONTEXT_CHARS } from "@/lib/llm/types";
@@ -64,10 +65,22 @@ interface DataProfilerProps {
   /** The object's database on a server-level connection (#1530), where its profile is read. */
   catalog?: string;
   databaseType?: string;
-  /** Optional API adapter: when provided, bypasses the built-in /api/db/profile fetch. */
-  onProfile?: (params: { connectionId: string; tablePath: readonly string[] }) => Promise<ProfileData>;
+  /**
+   * Optional API adapter: when provided, bypasses the built-in /api/db/profile fetch. It is handed the names of the
+   * columns of the object's schema row, the list the built-in fetch sends.
+   */
+  onProfile?: (params: {
+    connectionId: string;
+    tablePath: readonly string[];
+    columns: readonly string[];
+  }) => Promise<ProfileData>;
   /** Optional API adapter: when provided, bypasses the built-in /api/ai/describe-schema fetch. */
   onDescribeSchema?: (params: { tableName: string; schemaContext: string }) => Promise<string>;
+  /**
+   * Whether a profile is followed by the AI summary, through `onDescribeSchema` or the built-in fetch; true when
+   * absent. False asks no summary and draws no AI Analysis block: a shell that can ask no model says so here.
+   */
+  offersAiSummary?: boolean;
   /**
    * The three masking inputs the results grid takes, with the grid's defaults: the saved
    * configuration when none is given, an absent role read as `user`, and an absent switch
@@ -89,6 +102,7 @@ export function DataProfiler({
   databaseType,
   onProfile,
   onDescribeSchema,
+  offersAiSummary = true,
   maskingConfig,
   maskingEnabled,
   userRole,
@@ -99,6 +113,12 @@ export function DataProfiler({
   const [aiError, setAiError] = useState<string | null>(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Which profile run is the CURRENT one. A run belongs to the object and the connection it was started for, and its
+   * answer, a host's or the route's, can arrive after the reader moved on from either, so every write of a run and of
+   * its AI summary asks first (`useReadGeneration`).
+   */
+  const runs = useReadGeneration();
   // The address as one string, for the header and for the AI prompt. `pathKey` is the
   // comparable spelling and is what the effect below depends on: an array prop is a new
   // identity on every render, so depending on it directly would re-fetch forever.
@@ -143,7 +163,7 @@ export function DataProfiler({
     );
   };
 
-  const fetchAiSummary = async (data: ProfileData) => {
+  const fetchAiSummary = async (data: ProfileData, isCurrent: () => boolean) => {
     setIsAiLoading(true);
     setAiError(null);
     try {
@@ -178,7 +198,7 @@ export function DataProfiler({
       if (onDescribeSchema) {
         // Platform adapter: use callback instead of fetch
         const result = await onDescribeSchema({ tableName, schemaContext: fullSchemaContext });
-        setAiSummary(result);
+        if (isCurrent()) setAiSummary(result);
       } else {
         // Default: existing fetch behavior
         const response = await appFetch("/api/ai/describe-schema", {
@@ -193,39 +213,52 @@ export function DataProfiler({
 
         if (!response.ok) {
           const err = await response.json().catch(() => ({ error: "AI summary failed" }));
-          setAiError(err.error || "AI summary failed");
+          if (isCurrent()) setAiError(err.error || "AI summary failed");
           return;
         }
 
         const reader = response.body?.getReader();
         if (!reader) return;
 
-        await readTextStream(reader, setAiSummary);
+        let full = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          // Nobody reads the rest of a summary the reader moved on from, so its stream is stopped.
+          if (!isCurrent()) {
+            await reader.cancel();
+            return;
+          }
+          full += new TextDecoder().decode(value);
+          setAiSummary(full);
+        }
       }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : "AI summary failed");
+      if (isCurrent()) setAiError(err instanceof Error ? err.message : "AI summary failed");
     } finally {
-      setIsAiLoading(false);
+      if (isCurrent()) setIsAiLoading(false);
     }
   };
 
   // Declared above the effect that calls it: react-compiler
   // (react-hooks/immutability) rejects reading a `const` binding from a position
-  // earlier than its declaration. Pure code motion - no hook order changes.
-  const fetchProfile = async () => {
-    if (!connection || !tableSchema) return;
+  // earlier than its declaration. Stable, so the effect lists it and only the keys below start a run:
+  // a new `onProfile`, column list or masking configuration reaches the next run and starts none.
+  const fetchProfile = useStableCallback(async () => {
+    if (!connection || !tableSchema || tablePath.length === 0) return;
+    const isCurrent = runs.begin();
     setIsLoading(true);
     setError(null);
 
     try {
       let data: ProfileData;
+      const columns = tableSchema.columns?.map((c) => c.name) || [];
 
       if (onProfile) {
         // Platform adapter: use callback instead of fetch
-        data = await onProfile({ connectionId: connection.id, tablePath });
+        data = await onProfile({ connectionId: connection.id, tablePath, columns });
       } else {
         // Default: existing fetch behavior
-        const columns = tableSchema.columns?.map((c) => c.name) || [];
         const response = await appFetch("/api/db/profile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -243,31 +276,36 @@ export function DataProfiler({
         data = await response.json();
       }
 
+      if (!isCurrent()) return;
       setProfile(data);
 
-      // Trigger AI summary
-      void fetchAiSummary(data);
+      // Trigger AI summary, where the shell offers one.
+      if (offersAiSummary) void fetchAiSummary(data, isCurrent);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      if (isCurrent()) setError(err instanceof Error ? err.message : "Unknown error");
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
-  };
+  });
 
   // Keyed on whether the object has a schema entry as well: one that arrives while the profiler is open is read then,
-  // and one that leaves clears the drawn profile, so the card never shows the sentence below beside a profile.
+  // and one that leaves clears the drawn profile, so the card never shows the sentence below beside a profile. Keyed on
+  // the connection's id too, since two connections can hold one path. The cleanup supersedes the run it ends, whose
+  // own writes no longer land, so it clears both loading flags for it.
+  const hasSchemaEntry = tableSchema !== null;
+  const connectionId = connection?.id;
   useEffect(() => {
-    if (isOpen && tablePath.length > 0 && connection) {
-      void fetchProfile();
-    }
+    if (isOpen) void fetchProfile();
     return () => {
+      runs.supersede();
+      setIsLoading(false);
+      setIsAiLoading(false);
       setProfile(null);
       setAiSummary("");
       setAiError(null);
       setError(null);
     };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, tableKey, tableSchema === null]);
+  }, [isOpen, tableKey, hasSchemaEntry, connectionId, fetchProfile, runs]);
 
   /*
     Escape closes the modal.

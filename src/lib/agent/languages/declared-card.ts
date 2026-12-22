@@ -60,7 +60,7 @@ import type {
   AgentEvidenceReference,
   AgentRunEvent,
 } from "../types";
-import { nameForPrompt } from "../untrusted-content";
+import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { declaredCardFills, fillAgentText, readDeclaredCardWord } from "./declared-words";
 import { composeDeclaredLanguages } from "./declared-registry";
 import type { AgentRecommendationCard } from "./pack";

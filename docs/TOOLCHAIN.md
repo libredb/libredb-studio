@@ -83,7 +83,10 @@ A Node.js heap option bounds neither Bun nor a native program, so the type check
 ## Unused code (knip)
 
 `bun run knip` ([`knip.json`](../knip.json)) fails on an unused file, an unused export and an unused or unlisted dependency.
-Under `tests/` its entries are the test files and the files nothing imports that a test, a workflow or a person runs by path, so a helper nothing imports or runs fails it; an unused exported value there is not reported (`ignoreIssues`), an unused exported type is.
+Under `tests/` its entries are the test files and the files nothing imports that a test, a workflow or a person runs by path, so a helper nothing imports or runs fails it.
+knip does not report an unused export, value or type, in an entry file, so not in a test file or a file run by path.
+In any other file it reports an unused value even when its own file uses it, but not such a type, because of `ignoreExportsUsedInFile`.
+An unused helper fails knip only as a `.ts` or `.tsx` file, since `project` under `tests/` is `tests/**/*.{ts,tsx}`.
 
 ## Dependencies
 

@@ -96,6 +96,38 @@ describe("TestDataGenerator", () => {
     else Object.defineProperty(globalThis.document, "execCommand", originalExecCommand);
   });
 
+  test("a failed schema read is stated in place of the statement, with nothing to copy or run (#3749)", () => {
+    const dialog = (tableSchema: DetailedObject | null, schemaError: string | null) => (
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={["employees"]}
+        tableSchema={tableSchema}
+        schemaError={schemaError}
+        onExecuteQuery={mock(() => {})}
+      />
+    );
+    const { container, getByTestId, getByText, getByTitle, queryByTestId, queryByText, rerender } = render(
+      dialog(null, "permission denied"),
+    );
+    expect(getByTestId("test-data-schema-error").textContent).toContain("The schema could not be read");
+    expect(getByTitle("permission denied").className).toContain("line-clamp-3");
+    expect(container.textContent).not.toContain("0 columns");
+    expect(queryByTestId("test-data-copy")).toBeNull();
+    expect(queryByText("Execute")).toBeNull();
+    // Nothing is written, so nothing sets its rows, writes it again or lists its columns.
+    expect(queryByText("Rows:")).toBeNull();
+    expect(queryByText("Regenerate")).toBeNull();
+    expect(queryByTestId("test-data-columns")).toBeNull();
+
+    // The read answers while the dialog is open.
+    rerender(dialog(schema, null));
+    expect(queryByTestId("test-data-schema-error")).toBeNull();
+    expect(getByText("Rows:")).toBeTruthy();
+    expect(getByText("Regenerate")).toBeTruthy();
+    expect(getByTestId("test-data-columns").textContent).toContain("email");
+  });
+
   test("does not render when isOpen is false", () => {
     const { container } = render(
       <TestDataGenerator
@@ -1631,6 +1663,36 @@ describe("TestDataGenerator on an engine whose package writes the request", () =
     expect(asked.map(([, , scope]) => scope.rows)).toEqual([10, 25, 25]);
   });
 
+  test("an equal path in a new array asks nothing again, and another object's path does", async () => {
+    const marker = randomUUID();
+    const { asked, writer } = recordingWriter(marker);
+    const view = (tablePath: readonly string[]) => (
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={tablePath}
+        tableSchema={users}
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />
+    );
+    const { findByText, queryByText, rerender } = render(view(["shop", "users"]));
+    await findByText(`request ${marker} for 10 rows, ask 1`);
+
+    rerender(view(["shop", "users"]));
+    expect(queryByText(`request ${marker} for 10 rows, ask 1`)).not.toBeNull();
+    expect(asked).toHaveLength(1);
+
+    rerender(view(["archive", "users"]));
+    await findByText(`request ${marker} for 10 rows, ask 2`);
+    expect(asked.map(([path]) => path)).toEqual([
+      ["shop", "users"],
+      ["archive", "users"],
+    ]);
+  });
+
   test("offers neither Copy nor Execute while the request is asked for", () => {
     const { queryByText, queryByTestId } = render(
       <TestDataGenerator
@@ -1720,6 +1782,25 @@ describe("TestDataGenerator on an engine whose package writes the request", () =
     );
     await findByText(`request ${marker} for 10 rows, ask 1`);
     expect(asked[0]?.[2].unique).toEqual(["_id", "email"]);
+  });
+
+  test("a failed schema read asks the package for no request of an object with unknown columns (#3749)", () => {
+    const writer = mock(() => Promise.resolve("a request"));
+    const { getByTestId } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={users.path}
+        tableSchema={null}
+        schemaError="permission denied"
+        databaseType="mongodb"
+        capabilities={jsonCaps}
+        writeTestDataRequest={writer}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+    expect(getByTestId("test-data-schema-error").textContent).toContain("permission denied");
+    expect(writer).not.toHaveBeenCalled();
   });
 
   test("a refused request draws the writer's sentence in place of the request, and offers neither Copy nor Execute", async () => {

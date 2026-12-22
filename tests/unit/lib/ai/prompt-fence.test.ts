@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { fenceExplainPlan, fenceForPrompt } from "@/lib/ai/prompt-fence";
-import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
+import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 
 // ─── fenceForPrompt ─────────────────────────────────────────────────────────
 

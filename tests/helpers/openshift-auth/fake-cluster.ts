@@ -28,12 +28,12 @@ import { answerWithUpgrade, type UpgradeAnswer } from "../upgrade-answer";
 export const CLIENT_ID = "system:serviceaccount:os-lab-studio:studio";
 /** Clearly not a credential: gitleaks scans every commit. */
 export const CLIENT_SECRET = "client-secret-not-a-real-token";
-export const PUBLIC_URL = "https://studio.apps.example.com";
+const PUBLIC_URL = "https://studio.apps.example.com";
 export const ACCESS_TOKEN = "sha256~not-a-real-token-1";
 export const METADATA_PATH = "/.well-known/oauth-authorization-server";
 export const USER_PATH = "/apis/user.openshift.io/v1/users/~";
 export const TOKEN_PATH = "/oauth/token";
-export const AUTHORIZE_PATH = "/oauth/authorize";
+const AUTHORIZE_PATH = "/oauth/authorize";
 export const SELF_REVIEW_PATH = "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews";
 
 /** A rule the self review answers allowed for: a user or a group, and the exact resource attributes. */

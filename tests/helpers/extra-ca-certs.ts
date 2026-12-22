@@ -15,14 +15,3 @@ export function setExtraCaCerts(path: string | undefined): void {
   else process.env.NODE_EXTRA_CA_CERTS = path;
   forgetTrustMaterial();
 }
-
-/** Sets the variable for `body`, then restores the value it found, forgetting the kept outcome both times. */
-export async function withExtraCaCerts<T>(path: string | undefined, body: () => Promise<T>): Promise<T> {
-  const previous = process.env.NODE_EXTRA_CA_CERTS;
-  setExtraCaCerts(path);
-  try {
-    return await body();
-  } finally {
-    setExtraCaCerts(previous);
-  }
-}

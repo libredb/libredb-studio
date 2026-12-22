@@ -20,7 +20,7 @@
 import { addressKeys as keysOfSegments, resolveObjectAddress } from "@/lib/db/object-address";
 import type { ObjectAddressResolution } from "@/lib/db/object-address";
 import type { AgentInventoryObject } from "./types";
-import { nameForPrompt } from "./untrusted-content";
+import { nameForPrompt } from "@/lib/ai/untrusted-content";
 
 /**
  * The segments of an entry's address.

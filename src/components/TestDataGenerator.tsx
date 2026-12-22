@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { LoaderCircle, Play, RefreshCw, TriangleAlert, WandSparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
+import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { sqlWritingOf } from "@/lib/db/sql-writing";
 import { connectionEngineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
@@ -72,6 +73,12 @@ export interface TestDataGeneratorProps {
    */
   writeTestDataRequest?: TestDataRequestWriter;
   /**
+   * Why the schema read that would hold the object failed, or null. With no `tableSchema`, the dialog says so in place
+   * of the statement and its columns, asks no provider package for one and offers no row count, Regenerate, Copy or
+   * Execute.
+   */
+  schemaError?: string | null;
+  /**
    * Runs the statement the dialog hands over, and says how it went (#3316). The contract is the Import dialog's
    * (#1396): `onFailure` beside the statement, and `false` together with a message handed to it keeps this dialog open
    * with the statement, the row count and the message shown; anything else closes it, a host that reports no outcome
@@ -82,6 +89,135 @@ export interface TestDataGeneratorProps {
   onExecuteQuery: (query: string, onFailure?: (message: string) => void) => Promise<boolean | void> | void;
 }
 
+/** A column of the object and the generator its values come from. */
+type ColumnConfig = DetailedObject["columns"][number] & { readonly faker: ReturnType<typeof inferFakerType> };
+
+/** What one INSERT is written from. */
+interface TestDataInsertInput {
+  readonly tableSchema: DetailedObject;
+  readonly columnConfigs: readonly ColumnConfig[];
+  readonly rowCount: number;
+  /**
+   * The Regenerate count. Nothing here reads it, since every call draws new random values: it is an input so the memo
+   * that calls this lists the count, and a new count makes a new statement.
+   */
+  readonly generation: number;
+  readonly tablePath: readonly string[];
+  readonly databaseType: string | undefined;
+  readonly engine: ReturnType<typeof servedEngine> | undefined;
+  readonly capabilities: ProviderCapabilities | undefined;
+}
+
+/** The INSERT of `rowCount` rows of generated values, new on each call. */
+function testDataInsert({
+  tableSchema,
+  columnConfigs,
+  rowCount,
+  tablePath,
+  databaseType,
+  engine,
+  capabilities,
+}: TestDataInsertInput): string {
+  // Every value and request is written under the engine's SQL writing from its catalog entry, Studio's no-connection
+  // writing with no connection; an entry that states none gets no statement at all.
+  const writing = sqlWritingOf(engine);
+  if (writing === null) throw new Error("Cannot generate test data: this engine's provider states no SQL writing.");
+
+  // Filter out the columns the engine or the user fills in
+  const cols = columnConfigs.filter((c) => !LEFT_OUT_GENERATORS.has(c.faker.generator));
+
+  // The columns under a unique constraint: the primary key and every column of a unique index.
+  const uniqueColumns = new Set([
+    ...cols.filter((c) => c.isPrimary).map((c) => c.name),
+    ...(Array.isArray(tableSchema.indexes)
+      ? tableSchema.indexes.filter((index) => index.unique).flatMap((index) => index.columns)
+      : []),
+  ]);
+  // One token per generation, so Regenerate and the next opening give values no earlier run used.
+  const runToken = uniqueColumns.size > 0 ? randomHex(3) : "";
+  // What each unique column has already written in this run.
+  const taken = new Map<string, Set<string>>();
+
+  if (capabilities?.queryLanguage === "json") {
+    // A JSON language's insert is a request of the engine's own, which no SQL writing row writes.
+    throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
+  }
+
+  // SQL INSERT
+  // A served engine here, or no type and no declaration: a refused value returned first, so no generator reads it.
+  /*
+    What the statement names. With a declaration it is the address quoted per segment, the
+    same rule and the same function the query generators use, so a name containing a dot
+    cannot become a qualifier. Without one - `provider-meta` has not answered yet - it is the
+    dotted spelling, which is what `useTabManager` writes in the same position for the same
+    reason: a qualified address is valid wherever the bare label is, and a bare label here
+    would write rows into another container's table.
+  */
+  const target =
+    capabilities === undefined ? objectPathLabel(tablePath) : quoteObjectPath(tablePath, engine, capabilities);
+  // Quoted by the CONNECTED engine's rule, like the target above: a hardcoded `"`
+  // made the two halves of one statement speak different dialects, and an engine that quotes
+  // names otherwise reads `"email"` as a string literal rather than a column, so the INSERT did not parse.
+  // The fallback is the old spelling, for a caller that has no declaration to read.
+  const colNames = cols
+    .map((c) => (capabilities === undefined ? `"${c.name}"` : quoteIdentifier(c.name, engine, capabilities)))
+    .join(", ");
+  const rows = Array.from({ length: rowCount }, (_, i) => {
+    const values = cols.map((col) => {
+      const gen = FAKE[col.faker.generator as keyof typeof FAKE];
+      const next = (): string => (gen ? gen(i) : `value_${i}`);
+      const val = uniqueColumns.has(col.name)
+        ? String(uniqueValue(col.name, col.faker.generator, next, i, runToken, taken))
+        : next();
+      // Determine if value should be quoted. The generator is picked by column
+      // NAME and this test reads the column TYPE, so the two can disagree:
+      // `phone BIGINT` yields `+1-555-…`. The value itself decides, not the
+      // type alone: a value written unquoted IS statement grammar, so one that
+      // does not look like a number is quoted and the engine gets to object
+      // (PR #304 review).
+      const type = (col.baseType ?? col.type).toLowerCase();
+      if (type.includes("bool") && /^(true|false)$/i.test(val)) return val;
+      if (
+        (type.includes("int") ||
+          type.includes("float") ||
+          type.includes("double") ||
+          type.includes("decimal") ||
+          type.includes("numeric") ||
+          type.includes("real") ||
+          type.startsWith("number")) &&
+        /^-?\d+(\.\d+)?$/.test(val)
+      )
+        return val;
+      // A date or a timestamp in the engine's own literal where its row states one
+      // (#1400: one engine reads quoted ISO text through a session date format and refuses
+      // it, and another reads a datetime's through the session's date order, so each
+      // package states templates); every other engine writes the text as its literal.
+      if (col.faker.generator === "date") return writing.temporalLiteral?.(val, "date") ?? writing.escapeLiteral(val);
+      if (col.faker.generator === "datetime")
+        return writing.temporalLiteral?.(val, "timestamp") ?? writing.escapeLiteral(val);
+      // No generator can produce a quote or a backslash today, so the quoting
+      // itself is shared rather than a fix: the next generator added inherits a
+      // literal the connected engine reads as data (#290).
+      return writing.escapeLiteral(val);
+    });
+    return `(${values.join(", ")})`;
+  });
+
+  // One statement per row where an INSERT takes a single row (#1410).
+  if (capabilities?.supportsMultiRowInsert === false) {
+    return rows.map((row) => `INSERT INTO ${target} (${colNames})\nVALUES\n  ${row};`).join("\n\n");
+  }
+  return `INSERT INTO ${target} (${colNames})\nVALUES\n  ${rows.join(",\n  ")};`;
+}
+
+/** `value` under the identity it had when `key` last changed, for a dependency list that must read it by content. */
+function useKeptWhileKeyed<T>(value: T, key: string | undefined): T {
+  const [kept, setKept] = useState({ value, key });
+  if (kept.key === key) return kept.value;
+  setKept({ value, key });
+  return value;
+}
+
 export function TestDataGenerator({
   isOpen,
   onClose,
@@ -90,17 +226,21 @@ export function TestDataGenerator({
   databaseType,
   capabilities,
   writeTestDataRequest,
+  schemaError = null,
   onExecuteQuery,
 }: TestDataGeneratorProps) {
-  const queryLanguage = capabilities?.queryLanguage;
   const tableName = objectPathLabel(tablePath);
-  // The comparable spelling of the address, for the memo's dependency list: an array prop is
+  // The address, kept by its comparable spelling for the dependency lists below: an array prop is
   // a new identity on every render and would defeat the memo.
   const tablePathKey = pathKey(tablePath);
-  // The declaration's content, for the same list: the statement holds random values, so a host that builds an
+  const keptTablePath = useKeptWhileKeyed(tablePath, tablePathKey);
+  // The declaration, kept by its content for the same lists: the statement holds random values, so a host that builds an
   // equal declaration in a new object on each render would otherwise regenerate every row. Keyed on its JSON, as
   // `CreateTableModal` keys its draft on the spec's JSON: a declaration arrives as JSON.
-  const capabilitiesKey = capabilities === undefined ? undefined : JSON.stringify(capabilities);
+  const keptCapabilities = useKeptWhileKeyed(
+    capabilities,
+    capabilities === undefined ? undefined : JSON.stringify(capabilities),
+  );
   const [rowCount, setRowCount] = useState(10);
   const [refreshKey, setRefreshKey] = useState(0);
   // The run's own state (#3316): whether one is in flight, the refusal it ended in, and a counter bumped by every
@@ -121,6 +261,7 @@ export function TestDataGenerator({
   useEffect(() => {
     if (!isOpen) {
       openingRef.current += 1;
+      // oxlint-disable-next-line react/set-state-in-effect -- the close is the host's own `isOpen` prop, an event no handler of this component carries.
       setIsRunning(false);
       setFailureMessage(null);
     }
@@ -147,6 +288,9 @@ export function TestDataGenerator({
   // This dialog takes no connection name, so the notice names "This connection".
   const typeNotice = typeRefusal === null ? null : unavailableConnectionNotice({}, typeRefusal.sentence);
 
+  // The failed read that left the object's columns unknown: no statement is written from it, and none is asked for.
+  const readFailure = typeNotice === null && tableSchema === null ? schemaError : null;
+
   // An engine whose provider package writes Generate Test Data's whole request on a server (its dialect row names that
   // function): the dialog asks the shell for it and shows the answer as written, whatever the engine's language.
   const packageWrites = engine !== undefined && testDataFunctionNamed(engine);
@@ -159,7 +303,7 @@ export function TestDataGenerator({
     readonly sentence?: string;
   } | null>(null);
   useEffect(() => {
-    if (!isOpen || !packageWrites || writeTestDataRequest === undefined) return undefined;
+    if (!isOpen || !packageWrites || writeTestDataRequest === undefined || readFailure !== null) return undefined;
     let current = true;
     const columns = (tableSchema?.columns ?? []).map(({ name, type }) => ({ name, type }));
     const names = new Set(columns.map(({ name }) => name));
@@ -173,7 +317,7 @@ export function TestDataGenerator({
           : []),
       ]),
     ].filter((name) => names.has(name));
-    writeTestDataRequest(tablePath, columns, { rows: rowCount, unique }).then(
+    writeTestDataRequest(keptTablePath, columns, { rows: rowCount, unique }).then(
       (text) => {
         if (current) setPackageAnswer({ key: askKey, text });
       },
@@ -187,9 +331,7 @@ export function TestDataGenerator({
     return () => {
       current = false;
     };
-    // `tablePath` is read through `askKey`, and the row count too.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, packageWrites, writeTestDataRequest, askKey, tableSchema]);
+  }, [isOpen, packageWrites, writeTestDataRequest, askKey, keptTablePath, rowCount, tableSchema, readFailure]);
   // The answer for this ask, or undefined while it is asked for.
   const answered = packageWrites && packageAnswer?.key === askKey ? packageAnswer : undefined;
   const packageSentence = !packageWrites
@@ -221,108 +363,25 @@ export function TestDataGenerator({
 
   const generatedQuery = useMemo(() => {
     if (typeRefusal !== null || packageWrites || !tableSchema?.columns || columnConfigs.length === 0) return "";
-    // Every value and request is written under the engine's SQL writing from its catalog entry, Studio's no-connection
-    // writing with no connection; an entry that states none gets no statement at all.
-    const writing = sqlWritingOf(engine);
-    if (writing === null) throw new Error("Cannot generate test data: this engine's provider states no SQL writing.");
-
-    // Filter out the columns the engine or the user fills in
-    const cols = columnConfigs.filter((c) => !LEFT_OUT_GENERATORS.has(c.faker.generator));
-
-    // The columns under a unique constraint: the primary key and every column of a unique index.
-    const uniqueColumns = new Set([
-      ...cols.filter((c) => c.isPrimary).map((c) => c.name),
-      ...(Array.isArray(tableSchema.indexes)
-        ? tableSchema.indexes.filter((index) => index.unique).flatMap((index) => index.columns)
-        : []),
-    ]);
-    // One token per generation, so Regenerate and the next opening give values no earlier run used.
-    const runToken = uniqueColumns.size > 0 ? randomHex(3) : "";
-    // What each unique column has already written in this run.
-    const taken = new Map<string, Set<string>>();
-
-    // Read through `capabilities`; `queryLanguage` is the same field and stays in the deps.
-    if (capabilities?.queryLanguage === "json") {
-      // A JSON language's insert is a request of the engine's own, which no SQL writing row writes.
-      throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
-    }
-
-    // SQL INSERT
-    // A served engine here, or no type and no declaration: a refused value returned first, so no generator reads it.
-    /*
-      What the statement names. With a declaration it is the address quoted per segment, the
-      same rule and the same function the query generators use, so a name containing a dot
-      cannot become a qualifier. Without one - `provider-meta` has not answered yet - it is the
-      dotted spelling, which is what `useTabManager` writes in the same position for the same
-      reason: a qualified address is valid wherever the bare label is, and a bare label here
-      would write rows into another container's table.
-    */
-    const target =
-      capabilities === undefined ? objectPathLabel(tablePath) : quoteObjectPath(tablePath, engine, capabilities);
-    // Quoted by the CONNECTED engine's rule, like the target above: a hardcoded `"`
-    // made the two halves of one statement speak different dialects, and an engine that quotes
-    // names otherwise reads `"email"` as a string literal rather than a column, so the INSERT did not parse.
-    // The fallback is the old spelling, for a caller that has no declaration to read.
-    const colNames = cols
-      .map((c) => (capabilities === undefined ? `"${c.name}"` : quoteIdentifier(c.name, engine, capabilities)))
-      .join(", ");
-    const rows = Array.from({ length: rowCount }, (_, i) => {
-      const values = cols.map((col) => {
-        const gen = FAKE[col.faker.generator as keyof typeof FAKE];
-        const next = (): string => (gen ? gen(i) : `value_${i}`);
-        const val = uniqueColumns.has(col.name)
-          ? String(uniqueValue(col.name, col.faker.generator, next, i, runToken, taken))
-          : next();
-        // Determine if value should be quoted. The generator is picked by column
-        // NAME and this test reads the column TYPE, so the two can disagree —
-        // `phone BIGINT` yields `+1-555-…`. The value itself decides, not the
-        // type alone: a value written unquoted IS statement grammar, so one that
-        // does not look like a number is quoted and the engine gets to object
-        // (PR #304 review).
-        const type = (col.baseType ?? col.type).toLowerCase();
-        if (type.includes("bool") && /^(true|false)$/i.test(val)) return val;
-        if (
-          (type.includes("int") ||
-            type.includes("float") ||
-            type.includes("double") ||
-            type.includes("decimal") ||
-            type.includes("numeric") ||
-            type.includes("real") ||
-            type.startsWith("number")) &&
-          /^-?\d+(\.\d+)?$/.test(val)
-        )
-          return val;
-        // A date or a timestamp in the engine's own literal where its row states one
-        // (#1400: one engine reads quoted ISO text through a session date format and refuses
-        // it, and another reads a datetime's through the session's date order, so each
-        // package states templates); every other engine writes the text as its literal.
-        if (col.faker.generator === "date") return writing.temporalLiteral?.(val, "date") ?? writing.escapeLiteral(val);
-        if (col.faker.generator === "datetime")
-          return writing.temporalLiteral?.(val, "timestamp") ?? writing.escapeLiteral(val);
-        // No generator can produce a quote or a backslash today, so the quoting
-        // itself is shared rather than a fix: the next generator added inherits a
-        // literal the connected engine reads as data (#290).
-        return writing.escapeLiteral(val);
-      });
-      return `(${values.join(", ")})`;
+    return testDataInsert({
+      tableSchema,
+      columnConfigs,
+      rowCount,
+      generation: refreshKey,
+      tablePath: keptTablePath,
+      databaseType,
+      engine,
+      capabilities: keptCapabilities,
     });
-
-    // One statement per row where an INSERT takes a single row (#1410).
-    if (capabilities?.supportsMultiRowInsert === false) {
-      return rows.map((row) => `INSERT INTO ${target} (${colNames})\nVALUES\n  ${row};`).join("\n\n");
-    }
-    return `INSERT INTO ${target} (${colNames})\nVALUES\n  ${rows.join(",\n  ")};`;
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [
     tableSchema,
     columnConfigs,
     rowCount,
-    queryLanguage,
-    capabilitiesKey,
-    tablePathKey,
+    refreshKey,
+    keptTablePath,
     databaseType,
     engine,
-    refreshKey,
+    keptCapabilities,
     typeRefusal,
     packageWrites,
   ]);
@@ -390,73 +449,82 @@ export function TestDataGenerator({
           </button>
         </div>
 
-        {/* Controls */}
-        <div className="px-5 py-3 border-b border-hairline bg-surface flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-fg-muted font-medium">Rows:</span>
-            <div className="flex items-center gap-1">
-              {[5, 10, 25, 50, 100].map((n) => (
-                <button
-                  key={n}
-                  onClick={() => setRowCount(n)}
-                  className={cn(
-                    "px-2 py-0.5 rounded text-xs font-medium transition-colors",
-                    rowCount === n
-                      ? "bg-hue-amber-tint/20 text-hue-amber border border-hue-amber-tint/20"
-                      : "text-fg-muted hover:text-fg-secondary hover:bg-fill",
-                  )}
-                >
-                  {n}
-                </button>
-              ))}
+        {/* A failed read leaves nothing to write, so it draws neither the controls nor the columns. */}
+        {readFailure === null && (
+          <>
+            {/* Controls */}
+            <div className="px-5 py-3 border-b border-hairline bg-surface flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-fg-muted font-medium">Rows:</span>
+                <div className="flex items-center gap-1">
+                  {[5, 10, 25, 50, 100].map((n) => (
+                    <button
+                      key={n}
+                      onClick={() => setRowCount(n)}
+                      className={cn(
+                        "px-2 py-0.5 rounded text-xs font-medium transition-colors",
+                        rowCount === n
+                          ? "bg-hue-amber-tint/20 text-hue-amber border border-hue-amber-tint/20"
+                          : "text-fg-muted hover:text-fg-secondary hover:bg-fill",
+                      )}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button
+                onClick={() => setRefreshKey((k) => k + 1)}
+                className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-fg-muted hover:text-fg-secondary hover:bg-fill transition-colors"
+                title="Regenerate random data"
+              >
+                <RefreshCw strokeWidth={1.5} className="w-3 h-3" /> Regenerate
+              </button>
             </div>
-          </div>
-          <button
-            onClick={() => setRefreshKey((k) => k + 1)}
-            className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-fg-muted hover:text-fg-secondary hover:bg-fill transition-colors"
-            title="Regenerate random data"
-          >
-            <RefreshCw strokeWidth={1.5} className="w-3 h-3" /> Regenerate
-          </button>
-        </div>
 
-        {/* Column mapping preview */}
-        <div className="px-5 py-2 border-b border-hairline bg-surface">
-          <div className="flex flex-wrap gap-1.5">
-            {columnConfigs.map((col) => (
-              <span
-                key={col.name}
-                className={cn(
-                  "text-xs px-1.5 py-0.5 rounded font-mono",
-                  LEFT_OUT_GENERATORS.has(col.faker.generator)
-                    ? "bg-overlay text-fg-subtle line-through"
-                    : "bg-hue-amber-tint/10 text-hue-amber/80",
-                )}
-                title={`${col.name} → ${col.faker.generator} (e.g., ${col.faker.example})`}
-              >
-                {col.name}: {col.faker.generator}
-              </span>
-            ))}
-            {packageColumns.map((col) => (
-              <span
-                key={col.name}
-                className="text-xs px-1.5 py-0.5 rounded font-mono bg-hue-amber-tint/10 text-hue-amber/80"
-              >
-                {col.name}: {col.type}
-              </span>
-            ))}
-          </div>
-          {foreignKeyNames.length > 0 && (
-            <p className="mt-2 text-xs text-fg-subtle">
-              Foreign key columns are left out of the INSERT ({foreignKeyNames.join(", ")}). Fill them with ids that
-              exist in the table they reference if they are NOT NULL.
-            </p>
-          )}
-        </div>
+            {/* Column mapping preview */}
+            <div data-testid="test-data-columns" className="px-5 py-2 border-b border-hairline bg-surface">
+              <div className="flex flex-wrap gap-1.5">
+                {columnConfigs.map((col) => (
+                  <span
+                    key={col.name}
+                    className={cn(
+                      "text-xs px-1.5 py-0.5 rounded font-mono",
+                      LEFT_OUT_GENERATORS.has(col.faker.generator)
+                        ? "bg-overlay text-fg-subtle line-through"
+                        : "bg-hue-amber-tint/10 text-hue-amber/80",
+                    )}
+                    title={`${col.name} → ${col.faker.generator} (e.g., ${col.faker.example})`}
+                  >
+                    {col.name}: {col.faker.generator}
+                  </span>
+                ))}
+                {packageColumns.map((col) => (
+                  <span
+                    key={col.name}
+                    className="text-xs px-1.5 py-0.5 rounded font-mono bg-hue-amber-tint/10 text-hue-amber/80"
+                  >
+                    {col.name}: {col.type}
+                  </span>
+                ))}
+              </div>
+              {foreignKeyNames.length > 0 && (
+                <p className="mt-2 text-xs text-fg-subtle">
+                  Foreign key columns are left out of the INSERT ({foreignKeyNames.join(", ")}). Fill them with ids that
+                  exist in the table they reference if they are NOT NULL.
+                </p>
+              )}
+            </div>
+          </>
+        )}
 
         {/* Preview */}
         <div className="flex-1 overflow-auto relative">
-          {refusalNotice === null ? (
+          {readFailure !== null ? (
+            <div data-testid="test-data-schema-error" className="flex items-start gap-2 p-5 text-warning">
+              <SchemaReadFailure message={readFailure} />
+            </div>
+          ) : refusalNotice === null ? (
             <pre className="p-5 text-xs font-mono text-hue-blue-alt whitespace-pre-wrap leading-relaxed">
               {shownRequest}
             </pre>
@@ -486,7 +554,7 @@ export function TestDataGenerator({
         {/* Actions */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-hairline bg-surface">
           <p className="text-xs text-fg-subtle">
-            {columnCount} columns • {rowCount} rows
+            {readFailure === null && `${columnCount} columns • ${rowCount} rows`}
           </p>
           <div className="flex items-center gap-2">
             {/*
@@ -495,7 +563,7 @@ export function TestDataGenerator({
               clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
               which several distribution channels are. A refused type offers neither: there is no statement.
             */}
-            {refusalNotice === null && !awaitingRequest && (
+            {readFailure === null && refusalNotice === null && !awaitingRequest && (
               <>
                 <CopyButton
                   text={shownRequest}

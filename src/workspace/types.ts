@@ -14,6 +14,7 @@ import type {
   ObjectEditOutcome,
   ObjectEditPlan,
   ObjectEditRequest,
+  ObjectProfileInput,
   ObjectRequestInput,
   ObjectSourceDocument,
   ProviderCapabilities,
@@ -22,6 +23,8 @@ import type {
   SqlWritingInput,
 } from "@/lib/db/types";
 import type { StatementVerdict } from "@/lib/editor/statement-analysis";
+import type { ProfileData } from "@/lib/export/data-profile";
+import type { SchemaDescriptionInput } from "@/lib/ai/describe-schema";
 
 // === Connection (platform → studio) ===
 
@@ -244,6 +247,28 @@ export interface WorkspaceObjectReader {
    * THE WORKSPACE CALLS IT BOUND, for the reason `describeObject` above states.
    */
   writeEngineSql?(connectionId: string, input: SqlWritingInput): Promise<SqlWritingAnswer>;
+  /**
+   * The data profile of one object, if this host can ask its server for one: its row count, each column's null,
+   * distinct, min and max figures, and the first columns' sample values.
+   *
+   * The workspace's tree offers Profile on a row whose engine offers the column profile, and the profiler asks here,
+   * since its standalone route is Studio's. The host's server answers with `readObjectProfile` of
+   * `@libredb/studio/providers`, which reads the profile as Studio's own profile route does, on the connection's cached
+   * editor session. `input` is the object's path and the names of its columns as the workspace's schema holds them
+   * (`ObjectProfileInput`), frozen. Two lines are the whole of a host's part: in the browser, forward `connectionId` and
+   * `input` whole to the host's server; on the server, `readObjectProfile(connectionOf(connectionId), input, context,
+   * { signal: request.signal })`, whose answer goes back unchanged.
+   *
+   * OPTIONAL, by B76's rule, which `readObjectSource` above states: where it is missing, the tree offers no Profile item,
+   * so a host that declares nothing is offered nothing that cannot work.
+   *
+   * THE ADAPTER CALLS IT BOUND, for the reason `describeObject` above states. The declared type is not a runtime
+   * guarantee and the seam does not assume it is: the answer is copied and held to the profile's shape, and refused
+   * with the seam's own sentence otherwise. A rejection's `Error` message is drawn to the user, so a host relays the
+   * server export's sentence; any other rejection is drawn as the seam's own sentence. See `profileReader` in
+   * `src/workspace/hooks/use-connection-adapter.ts`.
+   */
+  readObjectProfile?(connectionId: string, input: ObjectProfileInput): Promise<ProfileData>;
   /**
    * The host's own editor, if it has one (#789 Phase 3, from discussion #778).
    *
@@ -512,6 +537,31 @@ export interface StudioWorkspaceProps {
    * and the limits of the host's run endpoint.
    */
   onStatementVerdict?: (connectionId: string, statement: string) => Promise<StatementVerdict>;
+  /**
+   * An AI model's description of the open connection's schema, in markdown, if this host can ask its server for one.
+   *
+   * Asked by AI Describe on the Docs tab, with `mode: "full"` and the schema's tables and columns as text, and by the
+   * data profiler after each profile, with `mode: "table"` and that object's columns and figures; the profiler is offered
+   * only where `onObjectsFetch` declares `readObjectProfile`. `databaseType` is the open connection's `type`, and the
+   * input is frozen. The host's server answers with `describeSchema` of `@libredb/studio/providers`, which writes it as
+   * Studio's own description route does. A host's part is to send `input` whole to its server, answer
+   * `new Response(await describeSchema(input, { signal: request.signal }))` there, and resolve to that response's text.
+   *
+   * The profiler's context holds each column's lowest and highest value, REAL VALUES of the user's data, which this
+   * workspace masks nowhere, and the object's schema as `onSchemaFetch` answered it, each column's name, type, default
+   * and comment included: a host that must hide a column from its model leaves it out of both answers, since leaving it
+   * out of `readObjectProfile`'s answer withholds only its figures.
+   *
+   * OPTIONAL: where it is missing the workspace draws no AI Describe and no AI Analysis, and asks nothing.
+   *
+   * The text is drawn once it has arrived whole. A rejection's `Error` message is drawn to the user; any other rejection,
+   * and an answer that is not text, are drawn as the workspace's own sentence. See `schemaDescriberOf` in
+   * src/workspace/schema-description.ts.
+   *
+   * The host's endpoint for it spends the model's quota on text the browser sent, so it belongs behind the host's own
+   * session and rate limit.
+   */
+  onDescribeSchema?: (input: SchemaDescriptionInput) => Promise<string>;
   /**
    * The host's reading of one connection's objects (#789).
    *

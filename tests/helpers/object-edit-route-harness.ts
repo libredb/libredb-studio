@@ -86,7 +86,7 @@ const KINDS: readonly ObjectKindSpec[] = [
 ];
 
 /** The planted engine's id: no engine Studio ships. */
-export const EDIT_ENGINE = "acmeedit";
+const EDIT_ENGINE = "acmeedit";
 
 /** A kind of the planted model: `spec`'s members, a relation having columns. */
 const plantedKind = (spec: ObjectKindSpec) => declaredObjectKind({ hasColumns: spec.role === "relation", ...spec });
@@ -259,7 +259,7 @@ const PREIMAGE_DIGEST = await digestPreimage(PREIMAGE.text);
  * A valid plan against `CONNECTION`, as the build route stamps the package's plan, carrying NO consequence, so a request
  * needs no acknowledgement.
  */
-export const PLAN: ObjectEditPlan = {
+const PLAN: ObjectEditPlan = {
   ...stampPackagePlan(planAnswerFor(STEP_USER_TEXT), ADDRESS, EDIT_ENGINE, FINGERPRINT),
   planId: "plan-task-11",
   issuedAt: "2026-09-13T00:00:00.000Z",
@@ -317,7 +317,7 @@ export function planAnswerOfLength(text: string, characters: number): BuiltPacka
 export const mockGetSession = mock(async () => ({ role: "user", username: "reader" }) as unknown);
 
 /** The session the route's guard answers now, which a plan the harness mints is sealed under. */
-export async function postingSession(): Promise<PlanSealSession> {
+async function postingSession(): Promise<PlanSealSession> {
   return (await mockGetSession()) as PlanSealSession;
 }
 export const mockResolveConnection = mock(async (): Promise<DatabaseConnection> => CONNECTION);

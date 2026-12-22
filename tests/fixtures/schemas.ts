@@ -34,7 +34,7 @@ export const mockUsersTable: DetailedObject = {
   size: "64 kB",
 };
 
-export const mockOrdersTable: DetailedObject = {
+const mockOrdersTable: DetailedObject = {
   name: "orders",
   kind: "table",
   path: ["public", "orders"],
@@ -54,7 +54,7 @@ export const mockOrdersTable: DetailedObject = {
   size: "128 kB",
 };
 
-export const mockProductsTable: DetailedObject = {
+const mockProductsTable: DetailedObject = {
   name: "products",
   kind: "table",
   path: ["public", "products"],

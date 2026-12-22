@@ -16,8 +16,8 @@ import { gzipSync } from "node:zlib";
 import type { NpmRegistryKey } from "@/lib/provider-install/verify";
 
 export const FIXTURES = path.join(import.meta.dir, "..", "fixtures", "provider-install");
-export const REGISTRY = "https://registry.npmjs.org";
-export const CATALOG = "@libredb/provider-catalog";
+const REGISTRY = "https://registry.npmjs.org";
+const CATALOG = "@libredb/provider-catalog";
 
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 
@@ -47,7 +47,7 @@ function header(name: string, size: number): Uint8Array {
 }
 
 /** A gzip over a ustar archive of `files`, each a regular file by its path. */
-export function tarball(files: Readonly<Record<string, string | Uint8Array>>): Uint8Array {
+function tarball(files: Readonly<Record<string, string | Uint8Array>>): Uint8Array {
   const parts: Uint8Array[] = [];
   for (const [name, text] of Object.entries(files)) {
     const body = typeof text === "string" ? new TextEncoder().encode(text) : text;
@@ -80,7 +80,7 @@ export function catalogVersion(version: string, catalogJson?: string): CatalogVe
 }
 
 /** The packument of the catalog package holding `versions`, `latest` its `dist-tags.latest`. */
-export function catalogPackument(versions: readonly CatalogVersion[], latest: string): unknown {
+function catalogPackument(versions: readonly CatalogVersion[], latest: string): unknown {
   const entries = versions.map(({ version, integrity }) => {
     const signature = sign("sha256", Buffer.from(`${CATALOG}@${version}:${integrity}`), privateKey).toString("base64");
     return [
@@ -101,7 +101,7 @@ export function catalogPackument(versions: readonly CatalogVersion[], latest: st
   };
 }
 
-export function packumentUrl(name: string): string {
+function packumentUrl(name: string): string {
   return `${REGISTRY}/${name.replace("/", "%2f")}`;
 }
 
@@ -109,12 +109,12 @@ export function tarballUrl(name: string, version: string): string {
   return `${REGISTRY}/${name}/-/${name.split("/")[1]}-${version}.tgz`;
 }
 
-export function attestationsUrl(name: string, version: string): string {
+function attestationsUrl(name: string, version: string): string {
   return `${REGISTRY}/-/npm/v1/attestations/${name.replace("/", "%2f")}@${version}`;
 }
 
 /** The recorded responses of the three provider packages: packuments, tarballs and attestation documents by URL. */
-export function recordedResponses(): Map<string, Uint8Array> {
+function recordedResponses(): Map<string, Uint8Array> {
   const responses = new Map<string, Uint8Array>();
   const read = (file: string) => readFileSync(path.join(FIXTURES, file));
   for (const engine of ["redis", "opcua", "db2"]) {

@@ -10,6 +10,10 @@
  * specifiers are kept, so an edge to `pg` is seen. Only value edges are walked, because what the proxy loads at run
  * time is the question: an `import type` or `export type` is erased before anything runs, and over such edges the
  * proxy's types do reach the storage and database providers, which import `pg` for the routes that use them.
+ *
+ * The boot checks of the two PostgreSQL URLs hold the same boundary for `pg`: `src/instrumentation.ts` runs them on
+ * every boot, also with governance off and another storage provider, so they build each connection's config from a
+ * module without `pg`, and only the pool, the listener and the storage provider load it.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -128,5 +132,20 @@ describe("src/proxy.ts", () => {
     expect(proxy.unresolved).toEqual([]);
     expect(FORBIDDEN_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
     expect([...proxy.packages].filter(isPg)).toEqual([]);
+  });
+});
+
+describe("the boot checks of the PostgreSQL URLs", () => {
+  test.each([
+    ["src/lib/governance/preflight.ts", "src/lib/governance/connection-config.ts"],
+    ["src/lib/storage/url-preflight.ts", "src/lib/storage/pool-config.ts"],
+  ])("%s builds the connection's config and never reaches pg", (preflight, config) => {
+    const check = walkFrom(preflight);
+
+    // The walk reaches the config the connection is built from, and the parser both read the URL with.
+    expect([...check.files]).toContain(config);
+    expect([...check.packages]).toContain("pg-connection-string");
+    expect(check.unresolved).toEqual([]);
+    expect([...check.packages].filter(isPg)).toEqual([]);
   });
 });

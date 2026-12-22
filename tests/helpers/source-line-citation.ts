@@ -67,8 +67,7 @@ export function citationSyntax(path: string): CitationSyntax | null {
 }
 
 /** A path with an extension, then a line or a range. */
-export const PATH_LINE =
-  /\b[\w@./-]+\.(?:tsx?|mts|mjs|cjs|jsx?|go|proto|g4|md|ya?ml|json|d\.ts)(?::|#L)\d+(?:[-:]\d+)?\b/g;
+const PATH_LINE = /\b[\w@./-]+\.(?:tsx?|mts|mjs|cjs|jsx?|go|proto|g4|md|ya?ml|json|d\.ts)(?::|#L)\d+(?:[-:]\d+)?\b/g;
 
 /**
  * A line suffix right after a backticked name or a Markdown link, read only on a line that names a file. A lone

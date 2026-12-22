@@ -2,18 +2,18 @@
  * The prompt-side fence for the standalone AI surfaces.
  *
  * The agent runtime already wraps every database-derived block before it reaches a
- * prompt (`src/lib/agent/untrusted-content.ts`). The three standalone AI routes —
- * `describe-schema`, `explain` and `query-safety` — did not, so a table name, a
+ * prompt (`untrusted-content.ts`, beside this file). The three standalone AI surfaces,
+ * `describe-schema`, `explain` and `query-safety`, did not, so a table name, a
  * column comment or an engine plan written by whoever can write to the database
  * reached the model as if the server had said it. This module is that shared fence,
- * reusing the agent's `fenceUntrustedContent` so the two paths cannot disagree about
+ * reusing the agent's own `fenceUntrustedContent` so the two paths cannot disagree about
  * the marker pair or the neutralisation rule.
  *
  * The fence is a labeling boundary, not a sanitiser: it says where the server
  * stopped talking.
  */
 
-import { fenceUntrustedContent } from "@/lib/agent/untrusted-content";
+import { fenceUntrustedContent } from "./untrusted-content";
 
 /** The three standalone AI surfaces that reach a model with user/database content. */
 export type AiSurface = "describe-schema" | "explain" | "query-safety";

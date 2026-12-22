@@ -16,6 +16,9 @@
 // `readSchemaObjects` answers, on a host's server, the schema objects the embedded workspace's `onSchemaFetch` asks its
 // host for, each with its columns, read from the connection's cached provider as Studio's own schema reading reads them
 // (../lib/provider-host/schema-objects), after the same admission.
+// `readObjectProfile` answers, on a host's server, the data profile of one object the embedded workspace asks its host for
+// through `WorkspaceObjectReader.readObjectProfile`, read on the connection's cached session as Studio's own profile
+// route reads it (../lib/api/object-profile), after the same admission; `ObjectProfileOptions` names its last argument.
 // `writeObjectRequest` answers, on a host's server, the request a provider package engine's own
 // function writes for an object or a row action, which the embedded workspace asks its host for through
 // `WorkspaceObjectReader.writeObjectRequest` (../workspace/types), after the same admission.
@@ -31,6 +34,8 @@ export {
   createDatabaseProvider,
   getOrCreateProvider,
   type LibraryAdmissionSummary,
+  type ObjectProfileOptions,
+  readObjectProfile,
   readSchemaObjects,
   readStatementVerdict,
   withOneShotTunnel,
@@ -43,3 +48,8 @@ export {
 export { isProviderPackageOpenFailure } from "../lib/provider-host/package-open-failures";
 export { removeProvider, clearProviderCache, getProviderCacheStats } from "../lib/db/factory";
 export { createLLMProvider, getDefaultProvider, resetDefaultProvider } from "../lib/llm/factory";
+// `describeSchema` answers, on a host's server, the AI description the embedded workspace asks its host for through
+// `StudioWorkspaceProps.onDescribeSchema` (../workspace/types), as Studio's own description route answers it
+// (../lib/ai/describe-schema): the same checks, prompts and fence, on the model the `LLM_*` variables configure. It opens
+// no connection and admits no package; `SchemaDescriptionOptions` names its last argument.
+export { describeSchema, type SchemaDescriptionOptions } from "../lib/ai/describe-schema";

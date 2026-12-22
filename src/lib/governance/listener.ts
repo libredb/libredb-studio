@@ -31,8 +31,7 @@
 import { randomBytes } from "node:crypto";
 import { Client, type ClientConfig, type Notification } from "pg";
 import { logger } from "@/lib/logger";
-import { pgConnection } from "@/lib/pg-ssl";
-import { governancePostgresUrl } from "./config";
+import { governanceListenerConfig } from "./connection-config";
 import {
   buildListenerProbeStatement,
   buildListenStatement,
@@ -58,13 +57,6 @@ const RELOAD_WINDOW_MS = 250;
 /** The bound of the first reconnect delay, and the most the bound doubles to. */
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
-
-/** The connection's options beside the URL and its TLS setting, which it gets as the governance pool does. */
-const CLIENT_OPTIONS = {
-  keepAlive: true,
-  connectionTimeoutMillis: 5000,
-  application_name: "libredb-studio-governance-listener",
-} as const;
 
 const ROUTE = "governance/listener";
 
@@ -279,12 +271,12 @@ async function connect(listener: Listener): Promise<void> {
 export function startGovernanceListener(reload: () => Promise<void>, options: GovernanceListenerOptions = {}): void {
   const holder = globalThis as ListenerHolder;
   if (holder[LISTENER_KEY] !== undefined) return;
-  const connection = pgConnection("GOVERNANCE_POSTGRES_URL", governancePostgresUrl());
+  const clientConfig = governanceListenerConfig();
   const instanceId = governanceInstanceId();
   const listener: Listener = {
     reload,
     pingIntervalMs: options.pingIntervalMs ?? PING_INTERVAL_MS,
-    clientConfig: { ...connection, ...CLIENT_OPTIONS },
+    clientConfig,
     instanceId,
     pingChannel: pingChannel(instanceId),
     state: "reconnecting",

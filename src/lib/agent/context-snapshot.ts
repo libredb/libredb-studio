@@ -99,7 +99,7 @@ import type {
   AgentRunEvent,
   AgentUnreadPart,
 } from "./types";
-import { fenceUntrustedContent, quoteIdentifierForPrompt } from "./untrusted-content";
+import { fenceUntrustedContent, quoteIdentifierForPrompt } from "@/lib/ai/untrusted-content";
 import { DatabaseError, ExecutionProfileError, type ExecutionProfileDenyCode } from "@/lib/db/errors";
 import { spelledName } from "@libredb/provider-sdk/completion";
 import type { ErrorKind } from "@libredb/provider-sdk/errors";

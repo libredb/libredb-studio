@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useMemo } from "react";
+import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CopyButton } from "@/components/copy-button";
@@ -49,6 +50,8 @@ interface DataImportModalProps {
    */
   onImport: (sql: string, onFailure: (message: string) => void) => Promise<boolean | void> | void;
   tables: readonly DetailedObject[];
+  /** Why the read behind `tables` failed, or null: said under the table list it leaves empty. */
+  schemaError?: string | null;
   databaseType?: string;
   /**
    * The provider's own declaration, used for one question: which of `tables` an import may
@@ -431,6 +434,7 @@ export function DataImportModal({
   onClose,
   onImport,
   tables,
+  schemaError = null,
   databaseType,
   capabilities,
 }: DataImportModalProps) {
@@ -481,6 +485,14 @@ export function DataImportModal({
     setIsImporting(false);
     setImportError(null);
   }, []);
+
+  // A shell that closes the dialog on its own (`isOpen` falls) drops the file, the mapping and the run in flight as well:
+  // standalone Studio does when the connection changes under it, and the next opening is for another connection.
+  useEffect(() => {
+    if (isOpen) return;
+    openingRef.current += 1;
+    resetState();
+  }, [isOpen, resetState]);
 
   const handleClose = () => {
     openingRef.current += 1;
@@ -886,6 +898,11 @@ export function DataImportModal({
                       </option>
                     ))}
                   </select>
+                  {schemaError !== null && (
+                    <div data-testid="import-schema-error" className="mt-2 flex items-start gap-2 text-warning">
+                      <SchemaReadFailure message={schemaError} />
+                    </div>
+                  )}
                 </div>
               )}
 

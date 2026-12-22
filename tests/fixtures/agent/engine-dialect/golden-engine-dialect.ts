@@ -186,7 +186,7 @@ function jsonText(value: unknown): string {
 }
 
 /** The per-engine entries alone, over `engines`, as the oracle writes them under its `engines` member. */
-export function goldenEngineEntries(engines: readonly string[]): string {
+function goldenEngineEntries(engines: readonly string[]): string {
   return jsonText({ engines: Object.fromEntries(engines.map((engine) => [engine, engineEntry(engine)])) });
 }
 

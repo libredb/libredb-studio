@@ -31,7 +31,7 @@ import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { UNAVAILABLE_TEXT } from "@/lib/agent/tool-contracts";
 import { runReadQueryTool } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentInventoryKind, AgentInventoryObject } from "@/lib/agent/types";
-import { UNTRUSTED_PROVIDER_TEXT_BEGIN, UNTRUSTED_PROVIDER_TEXT_END } from "@/lib/agent/untrusted-content";
+import { UNTRUSTED_PROVIDER_TEXT_BEGIN, UNTRUSTED_PROVIDER_TEXT_END } from "@/lib/ai/untrusted-content";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { clearProviderCache } from "@/lib/db/factory";
 import { languageDataSha256 } from "@libredb/provider-sdk/digests";

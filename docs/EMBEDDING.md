@@ -54,7 +54,7 @@ A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATAB
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
 `onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted.
 Use `readSchemaObjects`, below, which reads them so.
-The optional props are `currentUser`, `onStatementVerdict`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
+The optional props are `currentUser`, `onStatementVerdict`, `onDescribeSchema`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
 `features` turns five parts of the workspace on and off, all on in `DEFAULT_WORKSPACE_FEATURES`: `codeGenerator`, `testDataGenerator`, `schemaDiagram`, `dataImport` and `charts`.
 `charts` draws the Charts tab of the results panel and the Dashboard tab, which shows the charts saved from it; set to `false`, neither is drawn.
 Releases up to 2.5.0 did not read `charts`, so a host that already sets it to `false` loses the two tabs on upgrading.
@@ -66,8 +66,15 @@ So `features` has no `inlineEditing`, `transactions`, `connectionManagement` or 
 `onLoadSavedQueries` answers the host's saved queries, which the Saved tab lists when it opens and reads again after each save, with no import or delete over them.
 Each entry holds text `id`, `name` and `query`, a `connectionType` equal to a connection's `type`, since the tab lists only the open connection's, `createdAt` and `updatedAt` as a `Date` or ISO text, and optionally a text `description` and `tags` as a list of text; a malformed answer, a throw or an answer that is no promise is drawn in the tab as a failed read.
 With either of the two the Saved tab never lists the browser's own store, which only a host that passes neither gets.
-The workspace offers no Profile item in an object's menu, because a data profile is read through Studio's own `/api/db/profile` route, which a host does not serve.
-Its Docs tab offers no AI Describe, because a schema description is written through Studio's own `/api/ai/describe-schema` route; a host seam for either would come with [#3750](https://github.com/libredb/libredb-studio/issues/3750).
+The workspace offers Profile in a relation's menu only where `onObjectsFetch` declares the optional `readObjectProfile(connectionId, input)` method, since Studio's own `/api/db/profile` route is not the host's.
+Its `input` holds the object's `path` and the names of its `columns`, frozen; `readObjectProfile`, below, answers it.
+The workspace copies the answer and draws it only where it has the profile's shape, and draws a rejection's `Error` message.
+The Docs tab offers AI Describe, and the profiler draws its AI Analysis, only where the host passes `onDescribeSchema`, since Studio's own `/api/ai/describe-schema` route is not the host's.
+Its `input` holds `mode`, `full` from the Docs tab and `table` from the profiler, the `schemaContext` text and the connection's `databaseType`, frozen; `describeSchema`, below, answers it.
+The prop answers the whole text, which the workspace draws once it has arrived, and it draws a rejection's `Error` message.
+The profiler asks after every profile, and its context holds each column's lowest and highest value, so with both seams real values of the profiled object reach your model.
+The workspace masks none of them, and the same context holds the object's schema as `onSchemaFetch` answered it, each column's name, type, default and comment included.
+So leaving a column out of the `readObjectProfile` answer withholds only its figures: a column your model must not see is one your server leaves out of both answers.
 The type declarations of `StudioWorkspaceProps` describe each callback.
 
 The History tab lists each run whose answer the workspace showed, a failed one included, kept in the browser's local storage.
@@ -77,6 +84,8 @@ The workspace offers no Explain tab, since Studio's server builds and draws a pl
 The package depends on `sonner` `^2`, so a host that mounts a sonner `<Toaster />` shows the workspace's toasts, such as a failed run's, when its `sonner` resolves to the same copy as the package's.
 A host that mounts none shows none, and a failed run is stated in the results panel either way.
 A rejected `onSchemaFetch` of the open connection's schema is stated on a line above the tabs with its `Error` message, toaster or not, and the Diff tab states a rejected read of its own.
+That line draws three lines of the message, with the whole of it in its tooltip, and its Try again calls `onSchemaFetch` for the open connection again.
+The Docs tab, the Import dialog's table list and the Generate Code and Generate Test Data dialogs state the rejection too, in place of an empty schema, and the editor completes no object names until a read answers.
 
 The published JavaScript imports no stylesheet.
 Import the package's stylesheet once, in the stylesheet that imports Tailwind CSS, after Tailwind, with the cascade layer order named first:
@@ -140,6 +149,15 @@ It answers at most 5,000 objects from at most 1,000 listings, one per container 
 It reads each column's default as SQL text, which the migration of the Diff tab writes.
 On an engine whose catalog reports a default only as a value, that can cost one more read per table that has a default, on every call.
 It takes the context `getOrCreateProvider` takes, so a connection that opens a file on your server needs `{ allowExternalFileAccess: true }` here too.
+`readObjectProfile(connection, input, context, options)` answers `onObjectsFetch.readObjectProfile`: the object's row count, each column's null, distinct, min and max figures, and sample values of the first five columns, read the way Studio's own profile route reads them, on the session `getOrCreateProvider` caches.
+It profiles at most 20 columns, one statement at a time, each a scan of the object, and names the rest as `omittedColumns`; an engine whose provider package writes its own requests is profiled over at most 1,000 documents and its count request.
+Every read waits on the connection's statement timeout, and `options.signal`, a request's own signal, stops the read in flight and sends no further read when it aborts.
+It takes the context `getOrCreateProvider` takes, so a connection that opens a file on your server needs `{ allowExternalFileAccess: true }` here too.
+It has no session, no rate limit and no query event of its own, so its route belongs behind your own session and limits.
+`describeSchema(input, options)` answers `onDescribeSchema`: it checks the input, fences the schema context as untrusted text, and answers the markdown of the model your `LLM_*` variables configure, as a stream of bytes for a `Response`.
+It refuses a context over 30,000 characters, opens no database connection, and `options.signal`, a request's own signal, ends the model's request when it aborts.
+A refused input is thrown as an `Error` whose message is a plain sentence and whose `status` is 400 for a malformed member or 413 for a context over that limit; the route below answers any throw as a server error, so a route that answers those catches it.
+It asks the model on every call and has no session and no rate limit of its own, so its route belongs behind your own session and limits, or any caller spends your model's quota.
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
@@ -161,6 +179,56 @@ export async function POST(request: Request) {
 
 A connection that opens a file on your server needs `{ allowExternalFileAccess: true }` as the second argument, or the read is refused and the workspace shows no objects.
 
+The profile endpoint is one line too, with the browser's method `readObjectProfile: (connectionId, input) => post("/api/studio/profile", { connectionId, input })` added to `onObjectsFetch`:
+
+```ts
+// app/api/studio/profile/route.ts
+import { readObjectProfile } from "@libredb/studio/providers";
+import { connectionOf } from "@/lib/studio-server";
+
+export async function POST(request: Request) {
+  const { connectionId, input } = await request.json();
+  return Response.json(await readObjectProfile(connectionOf(connectionId), input, {}, { signal: request.signal }));
+}
+```
+
+The `{}` in it is the context, and it denies file access.
+A connection that opens a file on your server needs `{ allowExternalFileAccess: true }` in its place, the context its other reads take: under `{}` an engine that refuses denied file access refuses the profile, and any other that reads the file access setting profiles on a session of its own, opened with file access denied.
+
+Every rejection's message has the connection's credentials withheld, so a route may answer it to its browser, where the workspace draws it.
+
+The description endpoint answers the model's stream as its body:
+
+```ts
+// app/api/studio/describe/route.ts
+import { describeSchema } from "@libredb/studio/providers";
+
+export async function POST(request: Request) {
+  const description = await describeSchema(await request.json(), { signal: request.signal });
+  return new Response(description, { headers: { "content-type": "text/plain; charset=utf-8" } });
+}
+```
+
+In the browser, `onDescribeSchema` answers that response's text, since the prop takes text and not a stream:
+
+```tsx
+import type { SchemaDescriptionInput } from "@libredb/studio/types";
+
+async function describe(input: SchemaDescriptionInput): Promise<string> {
+  const response = await fetch("/api/studio/describe", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(text);
+  return text;
+}
+```
+
+Pass it as `onDescribeSchema={describe}`.
+A failure of the model client carries the client's own message, which can name the model endpoint's address, so decide what your route answers to its browser.
+
 ## Embedded file connection boundaries
 
 The file a connection names under a grant that opens a local file (`opensLocalFile`) is never reserved server state or a credential file, through a filesystem alias neither, while other database files in the same directory stay usable.
@@ -180,7 +248,7 @@ An engine whose manifest declares a state directory keeps it under that name in 
 `DB_HTTP_BLOCK_PRIVATE_HOSTS` decides whether the dials Studio guards may reach a private address, as control 0.6 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls) and its [known limits](./SECURITY_CONTROLS.md#known-limits) describe.
 `LIBREDB_ENABLED_PROVIDERS` narrows which carried engines an open may use, as [`.env.example`](../.env.example) describes, and an entry in it that names no carried engine refuses every open.
 A variable of your own with one of these names changes what Studio refuses or reaches.
-A carried provider package also reads the variables its own document names, its driver can read its own, and `getDefaultProvider` reads the `LLM_*` variables of [`.env.example`](../.env.example).
+A carried provider package also reads the variables its own document names, its driver can read its own, and `describeSchema`, `createLLMProvider` and `getDefaultProvider` read the `LLM_*` variables of [`.env.example`](../.env.example).
 The admission logs each admitted package once at info, and each of these settings but `LIBREDB_ENABLED_PROVIDERS` is logged once at info when an open first reads it.
 `LOG_LEVEL=warn` keeps those lines out, and the default level is debug when `NODE_ENV` is not `production`.
 

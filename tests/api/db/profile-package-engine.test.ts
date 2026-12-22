@@ -43,6 +43,7 @@ import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import * as dialectRequests from "@/lib/provider-host/dialect-requests";
 import { PACKAGE_REQUEST_DECLINED_SENTENCE } from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
+import { PARITY_COLUMNS, PARITY_PATH, PARITY_PROFILE, parityExecute } from "../../helpers/profile-parity-fixture";
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -369,6 +370,17 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       { statement: combined(quoted), page: { unlimited: true } },
       { statement: `SELECT ${quoted} FROM ${QUOTED_PATH}`, page: { limit: 6, offset: 0 } },
     ]);
+  });
+
+  test("answers the parity fixture's profile, the one the providers entry's readObjectProfile answers for the same answers", async () => {
+    hooksFor(SESSION, parityExecute);
+    const { status, body } = await post({
+      connection: connectionOf(SESSION),
+      tablePath: PARITY_PATH,
+      columns: PARITY_COLUMNS,
+    });
+    expect(status).toBe(200);
+    expect(body as unknown).toEqual(PARITY_PROFILE);
   });
 
   test("a package engine whose record offers no column profile is refused by name before any open, and a catalog is refused one that offers it", async () => {

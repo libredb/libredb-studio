@@ -172,7 +172,7 @@ export function failNextCall(prototype: object, name: string, error: Error): Met
  * lets the first call finish before the others reach the factory's cache, which then serves them
  * and hides a missing join.
  */
-export const CONCURRENT_HOLD_MS = 100;
+const CONCURRENT_HOLD_MS = 100;
 
 export async function holdGate(ms: number = CONCURRENT_HOLD_MS): Promise<void> {
   await new Promise((resolveTick) => setTimeout(resolveTick, ms));

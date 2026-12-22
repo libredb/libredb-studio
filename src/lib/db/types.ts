@@ -3639,6 +3639,17 @@ export type ObjectRequestInput =
     };
 
 /**
+ * What one object's data profile is read from: the object's path, one element per segment, and the names of the
+ * columns to profile, in order. The profile reads the first 20 of them and names the rest as omitted. It holds no
+ * read-only mode, no catalog and no statement timeout: Studio reads those from the connection the host's server passes.
+ * A record rather than arguments, as `ObjectRequestInput` is.
+ */
+export interface ObjectProfileInput {
+  readonly path: readonly string[];
+  readonly columns: readonly string[];
+}
+
+/**
  * What Studio's server writes an engine's SQL from, for an engine whose provider package names a function of its own
  * at an SQL writing or migration DDL slot (the SDK's `PACKAGE_SQL_WRITING_SLOTS` and `PACKAGE_MIGRATION_DDL_SLOTS`),
  * one record per form:

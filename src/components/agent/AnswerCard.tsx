@@ -5,7 +5,7 @@ import { LoaderCircle, PencilLine, RotateCcw, Square, TriangleAlert } from "luci
 import { CopyButton } from "@/components/copy-button";
 import { renderProse } from "@/components/rich-text";
 import type { AgentChartSpec, AgentRunStatus } from "@/lib/agent/types";
-import { nameForPrompt } from "@/lib/agent/untrusted-content";
+import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { editorLanguageOfTabType, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
 import type { EditorLanguage } from "@/lib/db/editor-language";

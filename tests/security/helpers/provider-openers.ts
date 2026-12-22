@@ -30,6 +30,7 @@ export const PROVIDER_OPENERS: Readonly<Record<string, readonly string[]>> = {
     "libraryAdmission",
     "createDatabaseProvider",
     "getOrCreateProvider",
+    "readObjectProfile",
     "readSchemaObjects",
     "withOneShotTunnel",
   ],

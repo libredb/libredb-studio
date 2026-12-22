@@ -233,6 +233,47 @@ describe("DataImportModal", () => {
       expect(body.getByText("Execute Import")).toBeDefined();
     });
 
+    test.each([
+      ["landed", true],
+      ["failed", false],
+    ])(
+      "a dialog its shell closed during a run opens again at the first step, and the late outcome of a run that %s is dropped",
+      async (_, ran) => {
+        let settle: () => void = () => {};
+        const onImport = (_sql: string, onFailure: (message: string) => void) =>
+          new Promise<boolean>((resolve) => {
+            settle = () => {
+              if (!ran) onFailure("late failure");
+              resolve(ran);
+            };
+          });
+        const onClose = mock(() => {});
+        const dialog = (isOpen: boolean) => (
+          <DataImportModal isOpen={isOpen} onClose={onClose} onImport={onImport} tables={[]} />
+        );
+        const { baseElement, rerender } = render(dialog(true));
+        const body = within(baseElement);
+        const toReview = () => {
+          act(() => simulateFileUpload(baseElement, "id\n1", "data.csv"));
+          fireEvent.click(body.getByText("Configure Import"));
+          fireEvent.click(body.getByText("New Table"));
+          fireEvent.click(body.getByText("Review SQL"));
+        };
+        toReview();
+        fireEvent.click(body.getByText("Execute Import"));
+
+        rerender(dialog(false));
+        rerender(dialog(true));
+        expect(body.queryByText("data.csv")).toBeNull();
+        toReview();
+        await act(async () => settle());
+
+        expect(onClose).not.toHaveBeenCalled();
+        expect(body.queryByText("late failure")).toBeNull();
+        expect(body.getByText("Execute Import")).toBeDefined();
+      },
+    );
+
     test("an import that landed closes the dialog", async () => {
       const onClose = mock(() => {});
       const body = toReview(
@@ -1229,6 +1270,35 @@ describe("DataImportModal target filtering", () => {
       .map((option) => option.textContent ?? "")
       .filter((text) => text !== "-- Select a table --");
   }
+
+  test("a failed schema read is stated under the table list it leaves empty, and only then (#3749)", () => {
+    for (const schemaError of ["permission denied", null]) {
+      const { baseElement } = render(
+        <DataImportModal
+          isOpen
+          onClose={noop}
+          onImport={noop}
+          tables={[]}
+          capabilities={capabilities}
+          schemaError={schemaError}
+        />,
+      );
+      act(() => {
+        simulateFileUpload(baseElement, "name,age\nAlice,30", "data.csv");
+      });
+      act(() => {
+        fireEvent.click(within(baseElement).getByText("Configure Import"));
+      });
+      const stated = within(baseElement).queryByTestId("import-schema-error");
+      if (schemaError === null) {
+        expect(stated).toBeNull();
+      } else {
+        expect(stated?.textContent).toContain("The schema could not be read");
+        expect(within(baseElement).getByTitle(schemaError).className).toContain("line-clamp-3");
+      }
+      cleanup();
+    }
+  });
 
   test("a view has columns and is a relation, and is still not an import target", () => {
     expect(targetNames(capabilities)).toEqual(["orders"]);

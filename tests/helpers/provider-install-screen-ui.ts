@@ -13,7 +13,7 @@ import type { ProviderSetVersionSummary } from "@/lib/storage/types";
 
 export const DIGEST_ONE = "1".repeat(64);
 export const DIGEST_TWO = "2".repeat(64);
-export const INTEGRITY = `sha512-${"A".repeat(86)}==`;
+const INTEGRITY = `sha512-${"A".repeat(86)}==`;
 
 export function catalogRow(overrides: Partial<CatalogAnswerRow> = {}): CatalogAnswerRow {
   return {
@@ -80,7 +80,7 @@ export function rolloutAnswer(overrides: Partial<RolloutAnswer> = {}): RolloutAn
 }
 
 /** The expiry of the plan planAnswer gives, a fixed time so a test never depends on the day it runs. */
-export const PLAN_EXPIRES_AT = "2026-12-15T10:15:00.000Z";
+const PLAN_EXPIRES_AT = "2026-12-15T10:15:00.000Z";
 
 /**
  * A time before PLAN_EXPIRES_AT. A test that renders a screen holding the plan dialog, which reads the wall clock,

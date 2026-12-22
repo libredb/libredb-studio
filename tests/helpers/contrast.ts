@@ -59,7 +59,7 @@ function oklabToLinearSrgb(L: number, a: number, b: number): Rgb {
 }
 
 /** Linear sRGB → Oklab, the inverse of the above. */
-export function toOklab([r, g, b]: Rgb): Rgb {
+function toOklab([r, g, b]: Rgb): Rgb {
   const lr = toLinear(r);
   const lg = toLinear(g);
   const lb = toLinear(b);
@@ -71,19 +71,6 @@ export function toOklab([r, g, b]: Rgb): Rgb {
     1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
     0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
   ];
-}
-
-/**
- * A round trip through the two matrices above, so a transcription slip in either
- * one fails loudly instead of quietly measuring distance in a space that is not
- * Oklab. The a-row cost this file a day: `-2.4285922050` was typed as
- * `-0.2429228246` and the sign on the s term flipped, which left every ratio
- * correct (they never touch Oklab) and every separation figure wrong.
- */
-export function oklabRoundTripError(rgb: Rgb): number {
-  const [L, a, b] = toOklab(rgb);
-  const back = oklabToLinearSrgb(L, a, b).map((channel) => toGamma(clamp01(channel))) as unknown as Rgb;
-  return Math.max(...rgb.map((channel, i) => Math.abs(channel - back[i])));
 }
 
 /**
@@ -99,7 +86,7 @@ export function deltaEOk(a: Rgb, b: Rgb): number {
 }
 
 /** oklch(L% C H) → gamma-encoded sRGB, clipped to gamut the way a browser clips. */
-export function oklchToRgb(lightnessPercent: number, chroma: number, hueDegrees: number): Rgb {
+function oklchToRgb(lightnessPercent: number, chroma: number, hueDegrees: number): Rgb {
   const hue = (hueDegrees * Math.PI) / 180;
   const linear = oklabToLinearSrgb(lightnessPercent / 100, chroma * Math.cos(hue), chroma * Math.sin(hue));
   return linear.map((channel) => toGamma(clamp01(channel))) as unknown as Rgb;

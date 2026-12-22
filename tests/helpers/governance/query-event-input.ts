@@ -6,7 +6,7 @@ import { queryEventStart } from "@/lib/query-events/build";
 import type { QueryEventInput } from "@/lib/query-events/types";
 
 /** The subject the inputs name, as an identity provider's `sub`. */
-export const QUERY_EVENT_SUBJECT = "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d";
+const QUERY_EVENT_SUBJECT = "8d0f6a4e-2b1c-4f3a-9e7d-5c6b4a3f2e1d";
 
 export function queryEventInput(overrides: Partial<QueryEventInput> = {}): QueryEventInput {
   return {

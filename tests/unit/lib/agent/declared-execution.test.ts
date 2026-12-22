@@ -50,7 +50,7 @@ import type {
   AgentRunEvent,
   AgentRunWorkflowType,
 } from "@/lib/agent/types";
-import { UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
+import { UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { resolveAgentAvailability } from "@/lib/agent/config";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";

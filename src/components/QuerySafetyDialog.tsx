@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { TypedConfirmField } from "@/components/typed-confirm";
 import { useReturnFocus } from "@/hooks/use-return-focus";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { QUERY_SAFETY_ANALYSIS_TIMEOUT_MS } from "@/lib/llm/query-safety";
 import { cn } from "@/lib/utils";
 import { vocabularySendsToModel } from "@/lib/db/destructive-commands";
@@ -234,10 +235,27 @@ export function QuerySafetyDialog({
   // False keeps the statement on this device (#1089, E10), and a refused type sends nothing either.
   const sendsToModel = typeRefusal === null && vocabularySendsToModel(engine);
 
+  /**
+   * Stops waiting for `run`, the analysis in flight: aborts its request, drops what it streamed so far (half a
+   * verdict is not one) and says why Execute no longer waits for it. A run that already ended is left alone.
+   */
+  function stopWaiting(run: AbortController, why: AnalysisStopped) {
+    if (analysisRun.current !== run) return;
+    analysisRun.current = null;
+    run.abort();
+    // The Skip button leaves with the wait it ended. Focus that was on it goes to Cancel, where the dialog put it
+    // on opening, rather than to the Execute button this just enabled.
+    if (document.activeElement === skipButton.current) cancelButton.current?.focus();
+    setIsAnalyzing(false);
+    setRawResponse("");
+    setStopped(why);
+  }
+
   // Declared above the effect that calls it: react-compiler
   // (react-hooks/immutability) rejects reading a `const` binding from a position
-  // earlier than its declaration. Pure code motion - no hook order changes.
-  const analyzeQuery = async () => {
+  // earlier than its declaration. Stable, so the effect lists it and only an opening, a new statement or
+  // a changed `sendsToModel` asks: a schema or an `onAnalyzeSafety` that changes while the dialog is open does not.
+  const analyzeQuery = useStableCallback(async () => {
     const run = new AbortController();
     analysisRun.current = run;
     const { signal } = run;
@@ -311,23 +329,7 @@ export function QuerySafetyDialog({
         setIsAnalyzing(false);
       }
     }
-  };
-
-  /**
-   * Stops waiting for `run`, the analysis in flight: aborts its request, drops what it streamed so far (half a
-   * verdict is not one) and says why Execute no longer waits for it. A run that already ended is left alone.
-   */
-  function stopWaiting(run: AbortController, why: AnalysisStopped) {
-    if (analysisRun.current !== run) return;
-    analysisRun.current = null;
-    run.abort();
-    // The Skip button leaves with the wait it ended. Focus that was on it goes to Cancel, where the dialog put it
-    // on opening, rather than to the Execute button this just enabled.
-    if (document.activeElement === skipButton.current) cancelButton.current?.focus();
-    setIsAnalyzing(false);
-    setRawResponse("");
-    setStopped(why);
-  }
+  });
 
   const skipAnalysis = () => {
     if (analysisRun.current) stopWaiting(analysisRun.current, "skipped");
@@ -353,8 +355,7 @@ export function QuerySafetyDialog({
       setError(null);
       setStopped(null);
     };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, query, sendsToModel]);
+  }, [isOpen, query, sendsToModel, analyzeQuery]);
 
   const risk = analysis ? RISK_CONFIG[analysis.riskLevel] || RISK_CONFIG.medium : null;
   const RiskIcon = risk?.icon || ShieldAlert;

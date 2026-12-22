@@ -466,6 +466,24 @@ describe("PivotTable", () => {
     expect(queryByText("Select row and value fields to build pivot")).not.toBeNull();
   });
 
+  test("a row field the reader cleared stays cleared when new rows of the same fields arrive", () => {
+    const { container, rerender } = render(<PivotTable result={result} />);
+    const rowSelect = () => container.querySelectorAll("select")[0]!;
+    fireEvent.change(rowSelect(), { target: { value: "" } });
+
+    rerender(<PivotTable result={{ ...result, rows: [...result.rows], fields: [...result.fields] }} />);
+    expect(rowSelect().value).toBe("");
+  });
+
+  test("a result with another number of fields has its fields detected while none is picked", () => {
+    const single: QueryResult = { rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 };
+    const { container, rerender } = render(<PivotTable result={single} />);
+    expect(container.querySelectorAll("select")[0]!.value).toBe("");
+
+    rerender(<PivotTable result={result} />);
+    expect(container.querySelectorAll("select")[0]!.value).toBe("dept");
+  });
+
   // --- New tests ---
 
   test("aggregate sum returns correct total", () => {

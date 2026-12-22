@@ -434,6 +434,7 @@ const PROVIDER_TEXT_PATHS = [
   join("src", "lib", "api", "editor-query.ts"),
   join("src", "lib", "api", "read-only-execute.ts"),
   join("src", "lib", "api", "editor-provider.ts"),
+  join("src", "lib", "api", "object-profile.ts"),
   join("src", "lib", "api", "editor-transaction.ts"),
   join("src", "lib", "api", "object-tree.ts"),
   join("src", "lib", "api", "provider-maintenance.ts"),
@@ -461,6 +462,7 @@ const fleetHealth = join("src", "app", "api", "admin", "fleet-health", "route.ts
 const recordedRun = join("src", "lib", "query-events", "recorded-run.ts");
 const editorQuery = join("src", "lib", "api", "editor-query.ts");
 const readOnlyExecute = join("src", "lib", "api", "read-only-execute.ts");
+const objectProfile = join("src", "lib", "api", "object-profile.ts");
 const editorProvider = join("src", "lib", "api", "editor-provider.ts");
 const providerHost = (...path: string[]) => join("src", "lib", "provider-host", ...path);
 const testConnectionCore = join("src", "lib", "api", "test-connection.ts");
@@ -549,7 +551,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [dbRoute("keys", "scan"), "POST", "scrubKeyScanPage"],
   [dbRoute("statement", "analyze"), "POST", "connectionTextScrub"],
   [dbRoute("profile"), "POST", "connectionTextScrub"],
-  [dbRoute("profile"), "reasonOf", "withheldProviderError"],
+  [objectProfile, "reasonOf", "withheldProviderError"],
   [fleetHealth, "POST", "connectionTextScrub"],
   [fleetHealth, "POST", "withheldProviderError"],
   [objectRoute, "handleObjectRequest", "connectionTextScrub"],
@@ -719,7 +721,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "Studio's own sentence: a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE) or PackageFunctionError's, which quotes nothing the package's function wrote",
   [`${dbRoute("sql-writing")}: POST: error.message`]:
     "Studio's own sentence: a malformed input (SqlWritingInputError), a form written in the browser (SQL_WRITTEN_IN_BROWSER_SENTENCE), or PackageFunctionError's or AgentComposedSqlError's, which quote nothing the package's function wrote or was handed",
-  [`${dbRoute("profile")}: packageRequest: error.message`]:
+  [`${objectProfile}: packageRequest: error.message`]:
     "Studio's own sentence: a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE) or PackageFunctionError's, which quotes nothing the package's function wrote",
   [`${dbRoute("disconnect")}: POST: createErrorResponse(error)`]:
     "a seed resolution or unknown-provider refusal, Studio's own; removeProvider logs a provider's disconnect failure itself and never throws it",

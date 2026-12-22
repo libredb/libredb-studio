@@ -5,6 +5,7 @@ import type { CsvDelimiter } from "@/lib/export/csv";
 import React, { useState, useEffect, useImperativeHandle, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { TriangleAlert } from "lucide-react";
+import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { Sidebar } from "@/components/sidebar";
 import { Button } from "@/components/ui/button";
 import { type TreeRowActionHandlers } from "@/components/object-tree";
@@ -41,6 +42,7 @@ import type { SavedQueriesSource } from "@/components/SavedQueries";
 import { generatorRefusalFor } from "@/lib/query-generators";
 import { requestWrittenOnServer } from "@/lib/db/query-generators";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
+import { schemaDescriberOf } from "@/workspace/schema-description";
 import { type StudioWorkspaceProps, DEFAULT_WORKSPACE_FEATURES } from "@/workspace/types";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -200,6 +202,7 @@ function StudioWorkspaceView({
   currentUser,
   onQueryExecute,
   onStatementVerdict,
+  onDescribeSchema,
   onSchemaFetch,
   onObjectsFetch,
   onSaveQuery: onSaveQueryProp,
@@ -221,6 +224,16 @@ function StudioWorkspaceView({
     onSchemaFetch,
     onObjectsFetch,
   });
+
+  /**
+   * What the Docs tab's AI Describe and the profiler's AI summary ask, or undefined where the host gave no
+   * `onDescribeSchema`: both are then withheld, since they would otherwise post Studio's own `/api/ai/describe-schema`,
+   * which a host does not serve (#3739, #3750).
+   */
+  const describeSchema = useMemo(
+    () => (onDescribeSchema === undefined ? undefined : schemaDescriberOf(onDescribeSchema)),
+    [onDescribeSchema],
+  );
 
   /**
    * Whether the Source pane has an apply in flight: sent, and no answer back yet (D82).
@@ -274,7 +287,7 @@ function StudioWorkspaceView({
    * in flight raises the apply refusal and rejects, so no tab is opened or activated under the
    * dialog: the gesture was taken before the apply began, and only its answer is late (D82).
    */
-  const { requestWriter } = conn;
+  const { requestWriter, profileReader } = conn;
   const requestingConnection = conn.activeConnection;
   const { writeServerRequest, writeServerRowAction, writeTestDataRequest } = useMemo<{
     readonly writeServerRequest?: ServerRequestWriter;
@@ -348,19 +361,21 @@ function StudioWorkspaceView({
   useStudioTheme();
 
   // === Connection change effect ===
-  useEffect(() => {
+  const readOpenSchema = useStableCallback(() => {
     if (conn.activeConnection) {
       conn.fetchSchema(conn.activeConnection);
     } else {
       // Supersedes the read in flight too, so the closed connection's late answer cannot land while nothing is open.
       conn.clearSchema();
     }
+  });
+  useEffect(() => {
+    readOpenSchema();
     // Keyed on the ID, not the object: `activeConnection` is derived from the
     // host's `connections` prop, so a host that passes a fresh array on every
     // render would otherwise re-fetch the schema on every render. The ID is the
     // trigger this effect always meant — the active connection actually changing.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [conn.activeConnection?.id]);
+  }, [openConnectionId, readOpenSchema]);
 
   /*
    * Every open tab takes the tab type the connection's engine entry in the page's catalog states (#1085),
@@ -391,15 +406,15 @@ function StudioWorkspaceView({
    * with the reason, rather than asking a method that is not there.
    */
   const requestUnavailable = requestWrittenOnServer(activeEngine ?? undefined) && requestWriter === undefined;
+  const { setTabs } = tabMgr;
   useEffect(() => {
-    if (!conn.activeConnection) return;
-    tabMgr.setTabs((previous) =>
+    if (openConnectionId === undefined) return;
+    setTabs((previous) =>
       previous.some((tab) => tab.type !== tabType)
         ? previous.map((tab) => (tab.type === tabType ? tab : { ...tab, type: tabType }))
         : previous,
     );
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [conn.activeConnection?.id, tabType]);
+  }, [openConnectionId, tabType, setTabs]);
 
   // === Modal / overlay state ===
   const [showDiagram, setShowDiagram] = useState(false);
@@ -458,6 +473,18 @@ function StudioWorkspaceView({
   useImperativeHandle(ref, () => ({ catalogChanged }), [catalogChanged]);
   const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
   /**
+   * What the data profiler is open on: the object's path and the id of the connection open then, or null while it is
+   * closed; it opens only where the host reads profiles.
+   */
+  const [profilerOpenedOn, setProfilerOpenedOn] = useState<{
+    path: readonly string[];
+    connectionId: string | undefined;
+  } | null>(null);
+  // A path belongs to its connection, so the profiler closes when another one becomes the open one. While rendering and
+  // not in an effect: the profiler's own effect would run first and ask the new connection for the old one's object,
+  // with the old one's columns, which `conn.schema` still holds until the new reading answers.
+  if (profilerOpenedOn !== null && profilerOpenedOn.connectionId !== openConnectionId) setProfilerOpenedOn(null);
+  /**
    * What the Test Data dialog was opened on: the object's path and the id of the connection open then, undefined where
    * none was; null while it is closed. Its statement runs only on that connection, for the reason `importOpenedOn` gives.
    */
@@ -507,6 +534,7 @@ function StudioWorkspaceView({
   // Bound to the connection the statement was confirmed for: the adapter runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
+  const closeProfiler = useCallback(() => setProfilerOpenedOn(null), []);
   const closeTestData = useCallback(() => setTestDataDraft(null), []);
   /**
    * The import dialog's run. While no connection is open, the host's list having closed the one the dialog was opened
@@ -853,7 +881,7 @@ function StudioWorkspaceView({
    */
   const runsTheActiveTab = sourceTab === undefined;
 
-  const { setTabs, activeTabId } = tabMgr;
+  const { activeTabId } = tabMgr;
   /**
    * What the source viewer writes back onto the tab it is mounted in (#789 Phase 2).
    *
@@ -1008,8 +1036,9 @@ function StudioWorkspaceView({
    *
    * - `StudioTabBar` in `src/components/studio/StudioTabBar.tsx`, on `document`: the new-tab shortcut, which is
    *   the one this handler guards. It opens a tab and `addTab` activates it.
-   * - `src/components/DataProfiler.tsx` (its Escape effect), on `document`, and NOT mounted by this shell, which
-   *   offers no profiler: a profile is read through Studio's own `/api/db/profile`, which a host does not serve.
+   * - `src/components/DataProfiler.tsx` (its Escape effect), on `document`, and MOUNTED BY THIS SHELL below only where
+   *   the host declared `readObjectProfile`. It is bound only while the profiler is open, answers an unhandled Escape
+   *   alone, closes only the profiler and moves no tab.
    * - `src/components/CodeGenerator.tsx`, on `document`, and MOUNTED BY THIS SHELL below. It is
    *   bound only while the generator is open, answers an unhandled Escape alone, closes only that
    *   modal and moves no tab (#879).
@@ -1017,7 +1046,7 @@ function StudioWorkspaceView({
    *   turns on `testDataGenerator`. It is bound only while the generator is open, answers an
    *   unhandled Escape alone, closes only that modal and moves no tab (#3748).
    * - `ShortcutsDialog` in `src/components/ShortcutsDialog.tsx`, on `document` (#746), mounted by the standalone
-   *   shell (`StudioOverlays.tsx`) and by `DataProfiler.tsx` while it is open, neither of which this shell mounts.
+   *   shell (`StudioOverlays.tsx`) and by `DataProfiler.tsx` while it is open, which this shell mounts only as above.
    *   It answers `?` alone, opens a dialog of shortcut labels, and moves no tab.
    * - `CommandPalette` in `src/components/CommandPalette.tsx`, on `document`, whose table rows call
    *   `handleTableClick` and DO move the active tab. That is the standalone shell's second gesture
@@ -1085,9 +1114,10 @@ function StudioWorkspaceView({
    * this file at all. Each one follows the SAME feature flag as the modal it opens, so a
    * host that turned a feature off is not offered a menu item that opens nothing.
    *
-   * Profile is not offered (#3739): the profiler reads through Studio's own `/api/db/profile`
-   * and describes its summary through `/api/ai/describe-schema`, a host serves neither, and the
-   * published props carry no seam to answer either through the host.
+   * Profile is offered only where the host declared `readObjectProfile` (#3750): without it the
+   * profiler would read through Studio's own `/api/db/profile`, which a host does not serve
+   * (#3739). Its AI summary is asked of the host's `onDescribeSchema`, and withheld without it
+   * (`describeSchema` above).
    *
    * Per-table maintenance and creating a table are deliberately absent: this shell mounts
    * neither destination, and passed `onOpenMaintenance={noop}` and
@@ -1124,6 +1154,10 @@ function StudioWorkspaceView({
       tabMgr.handleGenerateCount(object.path);
     },
     onGenerateCode: features.codeGenerator ? (object) => setCodeGenPath(object.path) : undefined,
+    onProfileObject:
+      profileReader === undefined
+        ? undefined
+        : (object) => setProfilerOpenedOn({ path: object.path, connectionId: openConnectionId }),
     onGenerateTestData: features.testDataGenerator
       ? (object) => setTestDataDraft({ path: object.path, connectionId: conn.activeConnection?.id })
       : undefined,
@@ -1151,6 +1185,11 @@ function StudioWorkspaceView({
       if (refuseWhileApplying()) return;
       tabMgr.runRowAction(object, actionId, queryExec.executeQuery);
     },
+  };
+
+  /** Reads the open connection's schema again, from the schema-error line and from the diagram's failed state. */
+  const retrySchemaRead = () => {
+    if (conn.activeConnection) void conn.fetchSchema(conn.activeConnection);
   };
 
   // === No-op callbacks for disabled features ===
@@ -1272,18 +1311,23 @@ function StudioWorkspaceView({
               standalone Studio raises as a "Schema Error" toast. Drawn here and not toasted for the same reason as the
               lines above, and in their style, so it is stated at every width without the diagram being opened. The
               adapter withdraws it when the next read of that connection starts or another connection is opened, and
-              never hands over a message about a connection other than the open one, so this line has no Dismiss.
+              never hands over a message about a connection other than the open one, so this line has no Dismiss. In its
+              place is Try again, the only way to ask for the read where no diagram is offered (#3765).
             */}
             {conn.schemaError !== null && (
               <output
                 data-testid="workspace-schema-error"
                 className="flex items-start gap-2 border-b border-hairline bg-warning-tint/10 px-3 py-1.5 text-warning"
               >
-                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                <span className="min-w-0 text-xs break-words">
-                  <span className="font-medium">The schema could not be read</span>
-                  <span className="block text-fg-muted">{conn.schemaError}</span>
-                </span>
+                <SchemaReadFailure message={conn.schemaError} />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 px-1.5 ml-auto text-xs text-warning hover:text-fg-bright"
+                  onClick={retrySchemaRead}
+                >
+                  Try again
+                </Button>
               </output>
             )}
 
@@ -1318,9 +1362,7 @@ function StudioWorkspaceView({
                           capabilities={conn.metadata?.capabilities}
                           schemaError={conn.schemaError}
                           isLoadingSchema={conn.isLoadingSchema}
-                          onRetrySchema={() => {
-                            if (conn.activeConnection) void conn.fetchSchema(conn.activeConnection);
-                          }}
+                          onRetrySchema={retrySchemaRead}
                           onClose={() => setShowDiagram(false)}
                         />
                       </React.Suspense>
@@ -1515,6 +1557,7 @@ function StudioWorkspaceView({
                         runError={tabMgr.currentTab.runError}
                         schema={conn.schema}
                         schemaContext={conn.schemaContext}
+                        schemaError={conn.schemaError}
                         activeConnection={conn.activeConnection}
                         metadata={conn.metadata}
                         // Withheld, as the editor is handed no `onExplain`: a plan is built and drawn by Studio's
@@ -1529,9 +1572,12 @@ function StudioWorkspaceView({
                         onToggleMasking={undefined}
                         userRole={currentUser?.role}
                         maskingConfig={NOOP_MASKING_CONFIG}
-                        // Withheld: a description is written by Studio's `/api/ai/describe-schema`, which a host
-                        // does not serve.
-                        offersAiDescribe={false}
+                        offersAiDescribe={describeSchema !== undefined}
+                        onDescribeSchema={
+                          describeSchema === undefined
+                            ? undefined
+                            : (input) => describeSchema({ mode: "full", ...input })
+                        }
                         editingEnabled={false}
                         pendingChanges={[]}
                         onCellChange={noop as never}
@@ -1562,6 +1608,7 @@ function StudioWorkspaceView({
         activeConnection={conn.activeConnection}
         schema={conn.schema}
         schemaContext={conn.schemaContext}
+        schemaError={conn.schemaError}
         capabilities={conn.metadata?.capabilities}
         databaseType={conn.activeConnection?.type}
         connectionName={conn.activeConnection?.name}
@@ -1587,6 +1634,28 @@ function StudioWorkspaceView({
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
         writeTestDataRequest={writeTestDataRequest}
+        profiler={
+          profileReader === undefined
+            ? undefined
+            : {
+                path: profilerOpenedOn?.path ?? null,
+                onClose: closeProfiler,
+                // The masking the shell hands its results grid, so the profiler masks the columns the grid masks.
+                masking: { config: NOOP_MASKING_CONFIG, enabled: false, role: currentUser?.role },
+                onProfile: ({ connectionId, tablePath, columns }) =>
+                  profileReader(connectionId, { path: tablePath, columns }),
+                offersAiSummary: describeSchema !== undefined,
+                onDescribeSchema:
+                  describeSchema === undefined
+                    ? undefined
+                    : ({ schemaContext }) =>
+                        describeSchema({
+                          mode: "table",
+                          schemaContext,
+                          databaseType: conn.activeConnection?.type,
+                        }),
+              }
+        }
       />
 
       {/*

@@ -254,6 +254,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   libraryAdmission: {},
   createDatabaseProvider: {},
   getOrCreateProvider: {},
+  readObjectProfile: {},
   readSchemaObjects: {},
   sessionBackedProvider: {
     "src/lib/provider-host/library-admission.ts":
@@ -290,7 +291,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   getOrCreateEditorSession: {
     "src/lib/api/editor-provider.ts":
       "editorTarget, editorMonitoringTarget, editorCancelTargets, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, POST /api/db/profile, handleObjectRequest, a route listed under editorMonitoringTarget or editorCancelTargets or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
-    "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider acquires the factory's cached session of that connection`,
+    "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider and its object profile (cachedSessionProfile, readObjectProfile's reader) acquire the factory's cached session of that connection`,
   },
   openEngineOnce: {
     "src/lib/api/test-connection.ts":
@@ -1227,6 +1228,7 @@ describe("the census reads every import form", () => {
       expect([...(GATED.get(barrel)?.keys() ?? [])].sort()).toEqual([
         "createDatabaseProvider",
         "getOrCreateProvider",
+        "readObjectProfile",
         "readSchemaObjects",
         "withOneShotTunnel",
       ]);
@@ -1297,6 +1299,7 @@ describe("the census reads every import form", () => {
     expect([...(GATED.get("src/exports/index.js")?.keys() ?? [])].sort()).toEqual([
       "createDatabaseProvider",
       "getOrCreateProvider",
+      "readObjectProfile",
       "readSchemaObjects",
       "withOneShotTunnel",
     ]);

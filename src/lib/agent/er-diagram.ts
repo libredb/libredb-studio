@@ -42,7 +42,7 @@
 import { addressContainer, resolveInventoryAddress } from "./inventory-address";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import type { AgentContextSnapshot, AgentRunWorkflowType } from "./types";
-import { quoteIdentifierForPrompt } from "./untrusted-content";
+import { quoteIdentifierForPrompt } from "@/lib/ai/untrusted-content";
 
 /** How much is said about each relation. Never how many are shown. */
 export type AgentErDetail = "minimal" | "medium" | "full";

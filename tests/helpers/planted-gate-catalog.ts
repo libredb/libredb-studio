@@ -54,7 +54,7 @@ export const PLANTED_GATE_IDS = Object.freeze({
 });
 
 /** The statement language the `languageSql` engine declares and its register row grants. */
-export const LANGUAGE_SQL_NAME = "acmeqlsql";
+const LANGUAGE_SQL_NAME = "acmeqlsql";
 
 /** The exempt form the `sqlReviewed` engine declares and its register row grants. */
 export const SQL_REVIEWED_EXEMPT_FORM: readonly string[] = Object.freeze(["ALTER", "SESSION", "SET"]);

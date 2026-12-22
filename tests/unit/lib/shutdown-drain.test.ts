@@ -60,7 +60,7 @@ describe("drainHoldsOnBun", () => {
     for (const version of [DRAIN_MINIMUM_BUN_VERSION, "1.5.1", "1.6.0", "2.0.0"]) {
       expect({ version, holds: drainHoldsOnBun(version) }).toEqual({ version, holds: true });
     }
-    for (const version of ["1.4.5", "1.4.99", "0.9.9", "1.5", "1.5.0-canary.1", "1.6.0-canary.2", ""]) {
+    for (const version of ["1.4.5", "1.4.99", "0.9.9", "1.5", "1.5.1-unparseable", "v1.5.1", ""]) {
       expect({ version, holds: drainHoldsOnBun(version) }).toEqual({ version, holds: false });
     }
   });

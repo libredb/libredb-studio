@@ -57,7 +57,7 @@ describe("charts/libredb-studio STORAGE_POSTGRES_URL for the bundled PostgreSQL"
     expect(url).toBe(
       "postgresql://libredb:$(POSTGRES_PASSWORD)@release-under-test-postgresql:5432/libredb_storage?sslmode=disable",
     );
-    expect(pgConnection("STORAGE_POSTGRES_URL", expanded(url ?? "")).ssl).toBe(false);
+    expect(pgConnection("STORAGE_POSTGRES_URL", expanded(url ?? ""), {}).ssl).toBe(false);
   });
 
   test("postgresql.tls.enabled=false explicitly is the same as the default", () => {
@@ -79,7 +79,7 @@ describe("charts/libredb-studio STORAGE_POSTGRES_URL for the bundled PostgreSQL"
       ]),
     )?.value;
     expect(url).toBe("postgresql://libredb:$(POSTGRES_PASSWORD)@release-under-test-postgresql:5432/libredb_storage");
-    expect(pgConnection("STORAGE_POSTGRES_URL", expanded(url ?? "")).ssl).toEqual({ rejectUnauthorized: false });
+    expect(pgConnection("STORAGE_POSTGRES_URL", expanded(url ?? ""), {}).ssl).toEqual({ rejectUnauthorized: false });
   });
 
   test("a non-boolean postgresql.tls.enabled fails schema validation instead of reading as truthy", () => {

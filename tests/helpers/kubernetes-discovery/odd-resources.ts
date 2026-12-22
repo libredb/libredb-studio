@@ -1,7 +1,7 @@
 /**
  * The odd-value corpus of Kubernetes discovery: planted resources of a declared resource kind, built from the kind's
- * declaration, so every path the declaration reads is planted with every odd value, and Secret shapes for the ownership
- * rule. It is a generator, never a held list: a kind that reads a new path is planted there without a change here.
+ * declaration, so every path the declaration reads is planted with every odd value. It is a generator, never a held
+ * list: a kind that reads a new path is planted there without a change here.
  *
  * `oddResources(kind)` answers, for each resource metadata form, the resource with no spec, with an empty spec and with
  * a valid spec (`validSpec`), and then the valid spec with one path changed: each path the kind reads at the resource
@@ -9,7 +9,7 @@
  * each of ODD_VALUES or left out, each list field's list in each of LIST_FORMS, and, for a kind with users, the user
  * list in each of LIST_FORMS and each path the kind reads in a user (its name, each user field's `at` and list member,
  * `secretNamespaceAt`, `databasesAt`) changed the same way in one user, once in a user that names its own Secret and
- * once in a user that names only itself. `oddSecrets` answers the Secret shapes the ownership rule reads.
+ * once in a user that names only itself.
  *
  * The values are lower-case words, a few planted forms that break one rule each, and texts of 63, 64 and 254 characters,
  * around the bounds of a label and an object name; no Secret value is planted.
@@ -192,26 +192,4 @@ export function oddResources(kind: ResourceKind): unknown[] {
     }
   }
   return resources;
-}
-
-/**
- * The Secret shapes the ownership rule reads, for a resource named `name` whose uid is `uid`: no metadata, empty
- * metadata, an ownerReference to the uid and to another, references that are no list, each of `ownerLabels` with the
- * resource's name, another name and a number, empty references with empty labels, and a label beside another owner.
- */
-export function oddSecrets(uid: unknown, name: string, ownerLabels: readonly string[]): unknown[] {
-  return [
-    {},
-    { metadata: {} },
-    { metadata: { ownerReferences: [{ uid }] } },
-    { metadata: { ownerReferences: [{ uid: "uid-other" }] } },
-    { metadata: { ownerReferences: "uid-other" } },
-    ...ownerLabels.flatMap((label) => [
-      { metadata: { labels: { [label]: name } } },
-      { metadata: { labels: { [label]: "other" } } },
-      { metadata: { labels: { [label]: 42 } } },
-      { metadata: { ownerReferences: [{ uid: "uid-other" }], labels: { [label]: name } } },
-    ]),
-    { metadata: { ownerReferences: [], labels: {} } },
-  ];
 }

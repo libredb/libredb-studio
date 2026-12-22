@@ -13,7 +13,7 @@ import { AgentRunService } from "@/lib/agent/run-service";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import type { AgentArtifactReference, AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
-import { fenceUntrustedContent } from "@/lib/agent/untrusted-content";
+import { fenceUntrustedContent } from "@/lib/ai/untrusted-content";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";

@@ -45,6 +45,7 @@ const LIBRARY_SLOT_READERS = [
   "src/lib/api/key-scan.ts",
   "src/lib/api/object-source.ts",
   "src/lib/api/object-tree.ts",
+  "src/lib/api/profile-reads.ts",
   "src/lib/api/provider-maintenance.ts",
   "src/lib/api/provider-monitoring.ts",
   "src/lib/api/read-only-execute.ts",

@@ -94,7 +94,7 @@ export function readsText(content: string): boolean {
  * A `.md` path with at least one directory, not inside a URL, a glob, a placeholder or a template substitution: the
  * character before it is none of those a longer path, a URL or a substitution would put there.
  */
-export const DOCUMENT_PATH = /(?<![\w./<>*{}$@:\\-])((?:\.\.?\/)*(?:[\w@.-]+\/)+[\w@.-]+\.md)(?![\w/-])/g;
+const DOCUMENT_PATH = /(?<![\w./<>*{}$@:\\-])((?:\.\.?\/)*(?:[\w@.-]+\/)+[\w@.-]+\.md)(?![\w/-])/g;
 
 /** A commit after a document path, `@` and seven to forty hex digits: the path names the file at that commit. */
 const PINNED = /^@[0-9a-f]{7,40}(?!\w)/;
@@ -131,7 +131,7 @@ export function decodedAnchor(anchor: string): string | null {
 }
 
 /** A provider contract clause id: a family letter, a hyphen and a number, standing alone (a sentence may end after it). */
-export const CLAUSE_ID = /(?<![\w./-])[CMSEV]-\d+[a-z]?(?![\w-]|\.\w)/g;
+const CLAUSE_ID = /(?<![\w./-])[CMSEV]-\d+[a-z]?(?![\w-]|\.\w)/g;
 
 /** The Markdown headings of the document `file`, each as written, as `markdownBlocks` reads them. */
 export function markdownHeadings(file: string, source: string): readonly string[] {

@@ -10,9 +10,10 @@ import type { QueryResult } from "@/lib/types";
 /*
  * THE DATA PROFILE'S READS ON THE PROVIDER HOST CORE.
  *
- * `openProfileReads` is the caller facade of `POST /api/db/profile` (src/app/api/db/profile/route.ts): every read the
- * route sends is one host core execute on the editor's console target the route opened, so the route
- * calls no provider statement member and forks on no form. A read the route composes, the row count, a column's
+ * `openProfileReads` is the caller facade of the data profile's shared core (`objectProfile` in
+ * src/lib/api/object-profile.ts), which `POST /api/db/profile` and the providers entry's `readObjectProfile` read: every
+ * read the profile sends is one host core execute on the editor's console target its caller opened, so the profile
+ * calls no provider statement member and forks on no form. A read the profile composes, the row count, a column's
  * measures and its null count, runs as the target's composed read
  * (`ConsoleTarget.composedRead`), so it reaches the engine exactly as written, with every row as its page: a provider
  * package's as the composed
@@ -36,7 +37,7 @@ import type { QueryResult } from "@/lib/types";
  * when the request left, `StudioTimeoutRefusal` with the editor statement's sentence when its deadline ended it, each
  * not-sent when refused at its start, outcome unknown otherwise. No read sends a run id, so no cancel is sent, and a
  * read's failure after the stop is logged under the route by kind and code, never its text (`hostPorts`). Every failure
- * of a read is thrown as the request's answer of it (`ProfileRequest.answer`), the route's one answer of the engine's
+ * of a read is thrown as the request's answer of it (`ProfileRequest.answer`), the caller's one answer of the engine's
  * failures, which answers Studio's own as themselves.
  */
 
