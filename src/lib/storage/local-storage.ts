@@ -137,10 +137,31 @@ export function removeWorkspaceTabs(connectionId: string): void {
 export const WORKSPACE_OWNER_KEY = `${KEY_PREFIX}workspace_owner`;
 
 /**
- * Set once this browser's copy has been handed to a server account: by `useStorageSync` after
- * the migration, and by `resetAccountWorkspace` when the copy is cleared.
+ * Set once nothing of this browser's copy is local-mode data any more: by the first pull (`recordServerRowsHeld`),
+ * and by `resetAccountWorkspace` when the copy is cleared.
  */
 export const SERVER_MIGRATED_KEY = `${KEY_PREFIX}server_migrated`;
+
+/**
+ * Names the account whose server rows this copy has held, set by its first pull (`joinServerRows`). Until it names the
+ * copy's owner, nothing of the copy is pushed: a collection is sent whole, so it would replace rows never read here.
+ */
+const SERVER_ROWS_HELD_KEY = `${KEY_PREFIX}server_rows_held`;
+
+/** Record that the copy has held its owner's server rows, and that none of it is local-mode data any more. */
+export function recordServerRowsHeld(): void {
+  const owner = localStorage.getItem(WORKSPACE_OWNER_KEY);
+  if (owner === null || !holdsAccountWorkspace()) return;
+  localStorage.setItem(SERVER_MIGRATED_KEY, new Date().toISOString());
+  // Last: when a write throws, the copy still counts as one that has not held them, and is joined again.
+  localStorage.setItem(SERVER_ROWS_HELD_KEY, owner);
+}
+
+/** Whether the copy has held its owner's server rows, so a collection of it may be pushed. */
+export function holdsServerRows(): boolean {
+  const owner = localStorage.getItem(WORKSPACE_OWNER_KEY);
+  return owner !== null && localStorage.getItem(SERVER_ROWS_HELD_KEY) === owner;
+}
 
 /** Unsaved object-source edits (`components/object-source/source-drafts.ts`). */
 export const SOURCE_DRAFTS_KEY = `${KEY_PREFIX}source_drafts_v1`;
@@ -149,19 +170,45 @@ export const SOURCE_DRAFTS_KEY = `${KEY_PREFIX}source_drafts_v1`;
 export const AGENT_THREAD_KEY = `${KEY_PREFIX}agent_thread`;
 
 /**
- * The collections a sign-out could not push (`useStorageSync`). Their changes stay in the copy,
- * and the same account's next sign-in on this browser pushes them before it pulls.
+ * The collections the server has not taken (`useStorageSync`): a push of them was refused with no retry, a sign-out could
+ * not send them, or they changed while the copy was held. Their changes stay in the copy, and the account's next load on
+ * this browser sends them.
  */
 export const UNSAVED_COLLECTIONS_KEY = `${KEY_PREFIX}unsaved_collections`;
 
-/** Record the collections a sign-out could not push, while the copy is still this tab's. */
+/** Record these collections as the only ones the server has not taken, while the copy is still this tab's. */
 export function keepUnsavedCollections(collections: readonly string[]): void {
   if (!isClient() || !holdsAccountWorkspace()) return;
-  localStorage.setItem(UNSAVED_COLLECTIONS_KEY, JSON.stringify(collections));
+  if (collections.length === 0) localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
+  else localStorage.setItem(UNSAVED_COLLECTIONS_KEY, JSON.stringify(collections));
+}
+
+/** Add collections to the record. Every tab of the account shares it, so what another tab recorded stays. */
+export function addUnsavedCollections(collections: readonly string[]): void {
+  if (!isClient()) return;
+  keepUnsavedCollections([
+    ...new Set([...unsavedNames(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)), ...collections]),
+  ]);
+}
+
+/** Take collections the server has taken now out of the record, and leave the others in it. */
+export function removeUnsavedCollections(collections: readonly string[]): void {
+  if (!isClient()) return;
+  const left = unsavedNames(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).filter(
+    (name) => !collections.includes(name),
+  );
+  keepUnsavedCollections(left);
+}
+
+/** Write a collection as the server answered it: a string as it is, any other value as JSON, null or undefined as no value. */
+export function writeCollection(collection: string, data: unknown): void {
+  const key = getKey(collection);
+  if (data === null || data === undefined) localStorage.removeItem(key);
+  else localStorage.setItem(key, typeof data === "string" ? data : JSON.stringify(data));
 }
 
 /**
- * The collections a sign-out could not push, removed from the copy: the caller pushes them now.
+ * The recorded unsaved collections, with the record removed from the copy: the caller pushes them now.
  * Only names of collections the sync knows come back; a record that is not a list of names (a copy
  * edited by hand) is dropped with a warning rather than failing the sync that reads it.
  */
@@ -169,6 +216,11 @@ export function takeUnsavedCollections(): string[] {
   if (!isClient() || !holdsAccountWorkspace()) return [];
   const raw = localStorage.getItem(UNSAVED_COLLECTIONS_KEY);
   localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
+  return unsavedNames(raw);
+}
+
+/** The collection names of a record of unsaved collections, as stored. */
+function unsavedNames(raw: string | null): string[] {
   if (raw === null) return [];
   let parsed: unknown;
   try {
@@ -184,9 +236,16 @@ export function takeUnsavedCollections(): string[] {
   return parsed.filter((name): name is string => typeof name === "string" && known.includes(name));
 }
 
-/** Whether the copy holds changes an earlier sign-out could not push. */
-export function hasUnsavedCollections(): boolean {
-  return isClient() && localStorage.getItem(UNSAVED_COLLECTIONS_KEY) !== null;
+/**
+ * The collections of the copy the server has not taken: every one present while the copy is local-mode data
+ * (`SERVER_MIGRATED_KEY`), and the recorded ones of any other copy.
+ */
+export function unsentCollections(): string[] {
+  if (!isClient()) return [];
+  if (localStorage.getItem(SERVER_MIGRATED_KEY) === null) {
+    return STORAGE_COLLECTIONS.filter((collection) => localStorage.getItem(getKey(collection)) !== null);
+  }
+  return unsavedNames(localStorage.getItem(UNSAVED_COLLECTIONS_KEY));
 }
 
 /**
@@ -239,7 +298,7 @@ export function isPulledAfter(move: OwnerMove): boolean {
 }
 
 /**
- * Drop the copy's collections, its unsaved ones and its first migration, right before the rows that came back are
+ * Drop the copy's collections and its unsaved ones, local-mode data included, right before the rows that came back are
  * written: a collection the server does not hold is gone too. Editor tabs and drafts stay, since no row replaces them.
  */
 export function dropCollections(): void {
@@ -290,6 +349,7 @@ const ACCOUNT_KEYS: readonly string[] = [
   OWNER_HOLD_KEY,
   PULLED_MOVE_KEY,
   SERVER_MIGRATED_KEY,
+  SERVER_ROWS_HELD_KEY,
   WORKSPACE_OWNER_KEY,
 ];
 
@@ -327,7 +387,7 @@ export function resetAccountWorkspace(owner: string | null): void {
  * reads it, and hold that account for the requests this tab sends (`holdWorkspaceOwner`). The
  * same owner keeps it. A copy with no owner that was never handed to a server
  * account is local-mode data: it now belongs to the signed-in account and is kept for
- * `useStorageSync` to migrate into that account alone (docs/STORAGE.md). Anything else is
+ * `useStorageSync` to add to that account alone (docs/STORAGE.md). Anything else is
  * cleared, and the signed-in account starts from its own server data.
  */
 export function claimAccountWorkspace(account: string): void {

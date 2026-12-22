@@ -99,19 +99,12 @@ class CaptureProvider implements SealableStorageProvider {
   ): Promise<void> {
     this.rows.set(collection, data);
   }
-  async mergeData(_userId: string, data: Partial<StorageData>): Promise<void> {
-    for (const [key, value] of Object.entries(data)) this.rows.set(key, value);
-  }
   async mergeOverStoredConnections(
-    userId: string,
-    data: Omit<Partial<StorageData>, "connections">,
+    _userId: string,
     connections: (stored: string | null) => DatabaseConnection[],
   ): Promise<void> {
     const stored = this.rows.get("connections");
-    await this.mergeData(userId, {
-      ...data,
-      connections: connections(stored === undefined ? null : JSON.stringify(stored)),
-    });
+    this.rows.set("connections", connections(stored === undefined ? null : JSON.stringify(stored)));
   }
 
   async listAccounts() {
@@ -265,20 +258,6 @@ describe("control 3.1: no plaintext credential reaches the server store", () => 
     }
   });
 
-  test("through the migration write, the path that carries a whole localStorage dump at once", async () => {
-    const inner = new CaptureProvider();
-    await (
-      await initialized(inner)
-    ).mergeData("u@example.org", {
-      connections: [connectionWithEverySecret()],
-      history: [],
-    });
-
-    for (const canary of CANARIES) {
-      expect({ canary, inTheStore: inner.persisted().includes(canary) }).toEqual({ canary, inTheStore: false });
-    }
-  });
-
   test("the record is still there, still identifiable, and still usable after a round trip", async () => {
     const inner = new CaptureProvider();
     const provider = withCredentialEncryption(inner);
@@ -380,7 +359,7 @@ describe("the SQLite default-key backup boundary the docs carve out", () => {
  * store, and every connection reads back as written.
  */
 describe("control 3.1: no plaintext API key reaches the server store, for the engines that state a field alone", () => {
-  test("neither half of Elasticsearch's API key pair is in the bytes handed to the store, through either write, and each of the nine engines' connections reads back as written", async () => {
+  test("neither half of Elasticsearch's API key pair is in the bytes handed to the store, and each of the nine engines' connections reads back as written", async () => {
     installServerCatalog(servingSingleEnginePackages());
     try {
       const connections = SINGLE_ENGINE_TYPES.map((type) => singleEngineConnection(type));
@@ -390,17 +369,12 @@ describe("control 3.1: no plaintext API key reaches the server store, for the en
       >;
       const halves = [keys.apiKeyId, keys.apiKeySecret] as string[];
       const passwords = connections.map((connection) => connection.password as string);
-      for (const write of ["setCollection", "mergeData"] as const) {
-        const inner = new CaptureProvider();
-        const provider = withCredentialEncryption(inner);
-        await provider.initialize();
-        if (write === "setCollection") await provider.setCollection("u@example.org", "connections", connections);
-        else await provider.mergeData("u@example.org", { connections, history: [] });
-        for (const value of [...halves, ...passwords]) {
-          expect({ write, inTheStore: inner.persisted().includes(value) }).toEqual({ write, inTheStore: false });
-        }
-        expect(await provider.getCollection("u@example.org", "connections")).toEqual(connections);
-      }
+      const inner = new CaptureProvider();
+      const provider = withCredentialEncryption(inner);
+      await provider.initialize();
+      await provider.setCollection("u@example.org", "connections", connections);
+      for (const value of [...halves, ...passwords]) expect(inner.persisted().includes(value)).toBe(false);
+      expect(await provider.getCollection("u@example.org", "connections")).toEqual(connections);
     } finally {
       forgetServerCatalog();
     }
@@ -413,21 +387,13 @@ describe("control 3.1: no plaintext API key reaches the server store, for the en
     const keyed = { ...(singleEngineConnection("elasticsearch") as unknown as Record<string, string>) };
     delete keyed.password;
     const halves = [keyed.apiKeyId, keyed.apiKeySecret] as string[];
-    for (const write of ["setCollection", "mergeData"] as const) {
-      const inner = new CaptureProvider();
-      const provider = withCredentialEncryption(inner);
-      await provider.initialize();
-      const connections = [keyed as unknown as DatabaseConnection];
-      const writing =
-        write === "setCollection"
-          ? provider.setCollection("u@example.org", "connections", connections)
-          : provider.mergeData("u@example.org", { connections, history: [] });
-      await expect(writing).rejects.toThrow(
-        "connections[0] cannot be stored: its engine elasticsearch is not served here, so which of its fields are secret cannot be known, and apiKeyId, apiKeySecret hold text that is neither sealed nor the value the store holds there.",
-      );
-      for (const value of halves) {
-        expect({ write, inTheStore: inner.persisted().includes(value) }).toEqual({ write, inTheStore: false });
-      }
-    }
+    const inner = new CaptureProvider();
+    const provider = withCredentialEncryption(inner);
+    await provider.initialize();
+    const writing = provider.setCollection("u@example.org", "connections", [keyed as unknown as DatabaseConnection]);
+    await expect(writing).rejects.toThrow(
+      "connections[0] cannot be stored: its engine elasticsearch is not served here, so which of its fields are secret cannot be known, and apiKeyId, apiKeySecret hold text that is neither sealed nor the value the store holds there.",
+    );
+    for (const value of halves) expect(inner.persisted().includes(value)).toBe(false);
   });
 });

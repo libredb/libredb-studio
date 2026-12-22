@@ -438,6 +438,7 @@ describe("useAuth", () => {
     });
 
     test("server mode: pending pushes go out, then the session ends, then the copy is cleared", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       const order: string[] = [];
       mockGlobalFetch({
         "/api/auth/me": { ok: true, json: { user: { role: "user" } } },
@@ -498,12 +499,13 @@ describe("useAuth", () => {
       expect(localStorage.getItem("libredb_workspace_owner")).toBe("user@libredb.org");
       expect(mockToastSuccess).toHaveBeenCalledWith("Logged out", {
         description:
-          "Some changes could not be saved to server storage. This browser keeps them and saves them when this account signs in here again; a different account signing in here first discards them.",
+          "Some changes could not be saved to server storage. This browser keeps them for the next sign-in of this account here; a different account signing in here first discards them.",
       });
       expect(mockRouterPush).toHaveBeenCalledWith("/login");
     });
 
     test("server mode: a sign-out refused after which no session is left clears the copy and goes to sign in", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       let signedIn = true;
       mockGlobalFetch({
         "/api/auth/me": () =>

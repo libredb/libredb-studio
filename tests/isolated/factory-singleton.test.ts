@@ -16,18 +16,15 @@ function makeMockProvider() {
   const writtenConnections: unknown[] = [];
   return {
     writtenConnections,
-    mergeOverStoredConnections: mock(
-      async (_userId: string, _data: unknown, connections: (stored: string | null) => unknown) => {
-        writtenConnections.push(connections(null));
-      },
-    ),
+    mergeOverStoredConnections: mock(async (_userId: string, connections: (stored: string | null) => unknown) => {
+      writtenConnections.push(connections(null));
+    }),
     initialize: mockInitialize,
     close: mockClose,
     getAllData: mockGetAllData,
     readEnvelopeState: mock(async () => "v1-retired"),
     getCollection: mock(async () => null),
     setCollection: mock(async () => {}),
-    mergeData: mock(async () => {}),
     isHealthy: mock(async () => true),
   };
 }

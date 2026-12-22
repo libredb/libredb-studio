@@ -332,13 +332,7 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
 
   setCollection<K extends StorageCollection>(userId: string, collection: K, data: StorageData[K]): Promise<void> {
     if (collection !== CONNECTIONS) return this.inner.setCollection(userId, collection, data);
-    return this.writeConnections(userId, {}, data as DatabaseConnection[]);
-  }
-
-  mergeData(userId: string, data: Partial<StorageData>): Promise<void> {
-    if (!data.connections) return this.inner.mergeData(userId, data);
-    const { connections, ...others } = data;
-    return this.writeConnections(userId, others, connections);
+    return this.writeConnections(userId, data as DatabaseConnection[]);
   }
 
   /**
@@ -348,13 +342,9 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
    * so it takes the envelope state initialize read, before the store operation starts: a write before initialize is
    * refused as a read is.
    */
-  private async writeConnections(
-    userId: string,
-    others: Omit<Partial<StorageData>, "connections">,
-    connections: DatabaseConnection[],
-  ): Promise<void> {
+  private async writeConnections(userId: string, connections: DatabaseConnection[]): Promise<void> {
     const state = this.envelopeState();
-    return this.inner.mergeOverStoredConnections(userId, others, (stored) =>
+    return this.inner.mergeOverStoredConnections(userId, (stored) =>
       encryptConnections(userId, connections, state, storedFieldClasses, storedConnectionList(userId, stored)),
     );
   }

@@ -220,6 +220,7 @@ describe("AdminDashboard", () => {
     }
 
     test("server mode: the session ends, then the copy is cleared", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       let atLogout: string | null = "not called";
       mockGlobalFetch({
         "/api/auth/logout": () => {
@@ -234,6 +235,27 @@ describe("AdminDashboard", () => {
       expect(atLogout).toBe(JSON.stringify([{ id: "c1" }]));
       expect(localStorage.getItem("libredb_connections")).toBeNull();
       expect(localStorage.getItem("libredb_workspace_owner")).toBeNull();
+    });
+
+    test("server mode: a sign-out that keeps local-mode data in this browser says so", async () => {
+      mockToastSuccess.mockClear();
+      mockGlobalFetch({
+        "/api/auth/logout": { json: { success: true } },
+        "/api/storage/config": { json: { provider: "postgres", serverMode: true } },
+      });
+
+      await clickLogout();
+
+      expect(localStorage.getItem("libredb_connections")).toBe(JSON.stringify([{ id: "c1" }]));
+      expect(mockToastSuccess.mock.calls as unknown[][]).toEqual([
+        [
+          "Logged out successfully",
+          {
+            description:
+              "Some changes could not be saved to server storage. This browser keeps them for the next sign-in of this account here; a different account signing in here first discards them.",
+          },
+        ],
+      ]);
     });
 
     test("a sign-out that cannot complete says so and keeps the copy", async () => {
@@ -282,6 +304,7 @@ describe("AdminDashboard", () => {
     });
 
     test("server mode: a refused sign-out after which no session is left clears the copy and goes to sign in", async () => {
+      localStorage.setItem("libredb_server_migrated", "2026-12-01");
       mockGlobalFetch({
         "/api/auth/logout": { ok: false, status: 500, json: { error: "Server error" } },
         "/api/auth/me": { ok: false, status: 401, json: { authenticated: false } },

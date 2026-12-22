@@ -40,7 +40,22 @@ describe("StorageOwnerNotice", () => {
     [
       "unread",
       { reason: "unread", legacyKeys: [] },
-      "Your saved work could not be read yet. The server did not say where it is filed, and is asked again by itself. Until it answers, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+      "Your saved work could not be read yet. The server did not hand it over, and is asked again by itself. Until it does, changes you make stay in this browser only. They are saved to the server afterwards, unless saved work from before the upgrade came back to this account: that replaces them.",
+    ],
+    [
+      "unread, by a copy that never held the saved work",
+      { reason: "unread", legacyKeys: [], addsOnly: true },
+      "Your saved work could not be read yet. The server did not hand it over, and is asked again by itself. Until it does, changes you make stay in this browser only. Afterwards, new entries are added to your saved work. An entry or a setting the account already has keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept. If saved work from before the upgrade came back to this account, it replaces all of these changes.",
+    ],
+    [
+      "ready",
+      { reason: "ready", legacyKeys: [] },
+      "Your saved work is ready. The server answers again. Reload the page to use it. New entries you added in this browser are added to it. An entry or a setting the account already has keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept.",
+    ],
+    [
+      "failed on a full storage",
+      { reason: "failed", error: "The quota has been exceeded.", storageFull: true },
+      `This browser's saved work could not be opened. This site's browser storage is full: the browser reported "The quota has been exceeded.". Nothing is sent to the server from this page, and a change made here may not be kept. Make room first, for example by closing editor tabs or deleting entries you added only in this browser, then reload the page.`,
     ],
     [
       "moved",
@@ -72,10 +87,10 @@ describe("StorageOwnerNotice", () => {
     expect(getByTestId("storage-owner-hold").querySelector("output")?.textContent).toMatch(/ Last checked at .+\.$/);
   });
 
-  test("offers the reload once the saved work came back", async () => {
+  test.each(["moved", "ready"] as const)("offers the reload once the saved work can be used: %s", async (reason) => {
     const onCheck = mock(noCheck);
     const { getByRole, queryByRole } = render(
-      <StorageOwnerNotice hold={{ reason: "moved", legacyKeys: [] }} refusedKeys={[]} onCheck={onCheck} />,
+      <StorageOwnerNotice hold={{ reason, legacyKeys: [] }} refusedKeys={[]} onCheck={onCheck} />,
     );
     expect(queryByRole("button", { name: "Check again" })).toBeNull();
     await act(async () => {
@@ -88,13 +103,13 @@ describe("StorageOwnerNotice", () => {
     const onCheck = mock(noCheck);
     const { getByRole, getByTestId, queryByRole } = render(
       <StorageOwnerNotice
-        hold={{ reason: "failed", error: "The quota has been exceeded." }}
+        hold={{ reason: "failed", error: "Access is denied.", storageFull: false }}
         refusedKeys={[]}
         onCheck={onCheck}
       />,
     );
     expect(getByTestId("storage-owner-hold").querySelector("output")?.textContent).toBe(
-      `This browser's saved work could not be opened. The browser reported "The quota has been exceeded.". Nothing is sent to the server from this page, and a change made here may not be kept. Reload the page to try again.`,
+      `This browser's saved work could not be opened. The browser reported "Access is denied.". Nothing is sent to the server from this page, and a change made here may not be kept. Reload the page to try again.`,
     );
     expect(queryByRole("button", { name: "Check again" })).toBeNull();
     await act(async () => {

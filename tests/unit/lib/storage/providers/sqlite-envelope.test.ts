@@ -357,9 +357,9 @@ describe("SQLiteStorageProvider credential envelope", () => {
       provider = new SQLiteStorageProvider(path);
       const sealing = withCredentialEncryption(provider);
       await sealing.initialize();
-      const write = sealing.mergeData("alice", { connections: [{ id: "c2" }] as never, history: [] });
+      const write = sealing.setCollection("alice", "connections", [{ id: "c2" }] as never);
       await expect(write).rejects.toBeInstanceOf(StoredConnectionsUnreadable);
-      // The transaction wrote nothing: the row holds its text, and the merge's other collection has no row.
+      // The transaction wrote nothing: the row holds its text.
       expect(stored()).toEqual([{ collection: "connections", data: unparsed }]);
       // A read answers no list for the same row, with the store's own warning.
       expect(await sealing.getCollection("alice", "connections")).toBeNull();

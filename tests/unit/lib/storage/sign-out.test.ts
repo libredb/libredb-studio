@@ -7,7 +7,13 @@ if (typeof globalThis.window === "undefined") {
 
 import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch";
 import { registerWorkspaceSync, releaseAccountWorkspace } from "@/lib/storage/sign-out";
-import { SERVER_MIGRATED_KEY, UNSAVED_COLLECTIONS_KEY, WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
+import {
+  claimAccountWorkspace,
+  SERVER_MIGRATED_KEY,
+  UNSAVED_COLLECTIONS_KEY,
+  WORKSPACE_OWNER_KEY,
+} from "@/lib/storage/local-storage";
+import { holdWorkspaceOwner } from "@/lib/config/base-path";
 
 const CONNECTIONS = JSON.stringify([{ id: "c1", password: "pw" }]);
 
@@ -61,10 +67,12 @@ describe("releaseAccountWorkspace", () => {
 
   afterEach(() => {
     restoreGlobalFetch();
+    holdWorkspaceOwner(null);
   });
 
   test("server mode: pushes what is pending, ends the session, then clears this browser's copy", async () => {
     serverMode(true);
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
     const order: string[] = [];
     const unregister = registerWorkspaceSync({
       flush: async () => {
@@ -91,6 +99,7 @@ describe("releaseAccountWorkspace", () => {
 
   test("server mode with no sync mounted: ends the session, then clears this browser's copy", async () => {
     serverMode(true);
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
     const seen: (string | null)[] = [];
     const result = await releaseAccountWorkspace(signOutAnswering(200, seen));
     expect(result.signedOut).toBe(true);
@@ -112,7 +121,64 @@ describe("releaseAccountWorkspace", () => {
     expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("admin@libredb.org");
   });
 
-  test("server mode: a push that did not land because the session had ended clears the copy", async () => {
+  test("server mode with no sync mounted: local-mode data the server never received stays with the copy", async () => {
+    serverMode(true);
+
+    const result = await releaseAccountWorkspace(signOutAnswering(200));
+
+    expect(result).toMatchObject({ signedOut: true, changesKept: true });
+    expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
+    expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("admin@libredb.org");
+    expect(localStorage.getItem(SERVER_MIGRATED_KEY)).toBeNull();
+  });
+
+  test("server mode with no sync mounted: what another account's sign-out kept since is not cleared", async () => {
+    serverMode(true);
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
+    claimAccountWorkspace("admin@libredb.org");
+    // Another tab claimed the copy for a different account, which left an unsaved change in it.
+    localStorage.setItem(WORKSPACE_OWNER_KEY, "grace@example.com");
+    localStorage.setItem(UNSAVED_COLLECTIONS_KEY, JSON.stringify(["connections"]));
+
+    expect(await releaseAccountWorkspace(signOutAnswering(200))).toMatchObject({ signedOut: true, changesKept: true });
+    expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
+  });
+
+  test("server mode: local-mode data no page has claimed stays for the account that signs out, and for no other", async () => {
+    localStorage.removeItem(WORKSPACE_OWNER_KEY);
+    serverMode(true);
+
+    expect(await releaseAccountWorkspace(signOutAnswering(200))).toMatchObject({ signedOut: true, changesKept: true });
+    expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
+    expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("admin@libredb.org");
+
+    claimAccountWorkspace("grace@example.com");
+    expect(localStorage.getItem("libredb_connections")).toBeNull();
+  });
+
+  test("server mode: local-mode data no page has claimed stays unclaimed when the session had already ended", async () => {
+    localStorage.removeItem(WORKSPACE_OWNER_KEY);
+    serverMode(true, "ended");
+
+    expect(await releaseAccountWorkspace(signOutAnswering(401))).toMatchObject({ signedOut: true, changesKept: true });
+    expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
+    expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBeNull();
+  });
+
+  test("server mode: an account that cannot be read fails the sign-out of unclaimed local-mode data, and clears nothing", async () => {
+    localStorage.removeItem(WORKSPACE_OWNER_KEY);
+    mockGlobalFetch({
+      "/api/storage/config": { json: { provider: "postgres", serverMode: true } },
+      "/api/auth/me": { status: 503, json: { error: "down" } },
+    });
+    const seen: (string | null)[] = [];
+
+    await expect(releaseAccountWorkspace(signOutAnswering(200, seen))).rejects.toThrow("HTTP 503");
+    expect(seen).toEqual([]);
+    expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
+  });
+
+  test("server mode: a push that did not land because the session had ended keeps the copy for this account", async () => {
     serverMode(true, "ended");
     const seen: (string | null)[] = [];
     const { calls, unregister } = failingSync();
@@ -120,11 +186,11 @@ describe("releaseAccountWorkspace", () => {
     const result = await releaseAccountWorkspace(signOutAnswering(200, seen));
     unregister();
 
-    expect(result).toEqual({ signedOut: true, response: null, changesKept: false });
+    expect(result).toEqual({ signedOut: true, response: null, changesKept: true });
     expect(seen).toEqual([]);
     expect(calls.resumed).toBe(0);
-    expect(localStorage.getItem("libredb_connections")).toBeNull();
-    expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBeNull();
+    expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
+    expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("admin@libredb.org");
   });
 
   test("server mode: a push that did not land otherwise still ends the session and keeps the copy for this account", async () => {
@@ -198,6 +264,7 @@ describe("releaseAccountWorkspace", () => {
 
   test("server mode: a refused or failed sign-out after which no session is left clears the copy", async () => {
     serverMode(true, "ended");
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
     let resumed = 0;
     const unregister = registerWorkspaceSync({ flush: async () => {}, resume: () => (resumed += 1) });
 

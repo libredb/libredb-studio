@@ -1,4 +1,6 @@
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { join } from "node:path";
+import { Glob } from "bun";
 import { NextRequest } from "next/server";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 
@@ -24,7 +26,6 @@ const mockProvider = {
   })),
   getCollection: mock(async () => [{ id: "c1" }]),
   setCollection: mock(async () => {}),
-  mergeData: mock(async () => {}),
 };
 
 let providerEnabled = true;
@@ -51,7 +52,6 @@ mock.module("@/lib/storage/types", () => ({
 
 import { GET } from "@/app/api/storage/route";
 import { PUT } from "@/app/api/storage/[collection]/route";
-import { POST } from "@/app/api/storage/migrate/route";
 
 /** GET /api/storage takes a request now: the shared guard reads the client address off it. */
 function getRequest() {
@@ -59,6 +59,15 @@ function getRequest() {
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
+
+/**
+ * A browser copy that never read the account's rows must not be able to replace them all at once, so each request
+ * writes one collection.
+ */
+test("the only storage route that writes an account's collections writes one of them", () => {
+  const routes = [...new Glob("**/route.ts").scanSync(join(import.meta.dir, "../../../src/app/api/storage"))].sort();
+  expect(routes).toEqual(["[collection]/route.ts", "config/route.ts", "owner/route.ts", "route.ts"]);
+});
 
 describe("GET /api/storage", () => {
   beforeEach(() => {
@@ -155,65 +164,6 @@ describe("PUT /api/storage/[collection]", () => {
   });
 });
 
-describe("POST /api/storage/migrate", () => {
-  beforeEach(() => {
-    clearRateLimitState();
-    mockSession = { username: "admin@test.com", role: "admin" };
-    providerEnabled = true;
-    mockProvider.mergeData.mockClear();
-  });
-
-  function makeMigrateRequest(data: Record<string, unknown>) {
-    return POST(
-      new NextRequest("http://localhost/api/storage/migrate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      }),
-    );
-  }
-
-  test("returns 404 when storage not enabled", async () => {
-    providerEnabled = false;
-    const res = await makeMigrateRequest({});
-    expect(res.status).toBe(404);
-  });
-
-  test("returns 401 with the shared guard body when not authenticated", async () => {
-    mockSession = null;
-    const res = await makeMigrateRequest({});
-    expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "Authentication required", code: "AUTH_REQUIRED" });
-  });
-
-  test("merges data on success", async () => {
-    const data = { connections: [{ id: "c1" }], history: [] };
-    const res = await makeMigrateRequest(data);
-    expect(res.status).toBe(200);
-    const json = await res.json();
-    expect(json.ok).toBe(true);
-    expect(json.migrated).toContain("connections");
-    expect(json.migrated).toContain("history");
-    expect(mockProvider.mergeData).toHaveBeenCalledWith("admin@test.com", data);
-  });
-
-  test("returns empty migrated array for empty payload", async () => {
-    const res = await makeMigrateRequest({});
-    expect(res.status).toBe(200);
-    const json = await res.json();
-    expect(json.ok).toBe(true);
-    expect(json.migrated).toEqual([]);
-  });
-
-  test("returns 500 when mergeData fails", async () => {
-    mockProvider.mergeData.mockRejectedValueOnce(new Error("Merge failed"));
-    const res = await makeMigrateRequest({ connections: [] });
-    expect(res.status).toBe(500);
-    const json = await res.json();
-    expect(json.error).toBe("Merge failed");
-  });
-});
-
 // ── Malformed JSON body tests ──────────────────────────────────────────────
 
 describe("PUT /api/storage/[collection]: malformed JSON", () => {
@@ -236,26 +186,6 @@ describe("PUT /api/storage/[collection]: malformed JSON", () => {
   });
 });
 
-describe("POST /api/storage/migrate: malformed JSON", () => {
-  beforeEach(() => {
-    clearRateLimitState();
-    mockSession = { username: "admin@test.com", role: "admin" };
-    providerEnabled = true;
-  });
-
-  test("returns 400 for malformed JSON body in POST", async () => {
-    const request = new NextRequest("http://localhost/api/storage/migrate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{invalid json}",
-    });
-    const res = await POST(request);
-    expect(res.status).toBe(400);
-    const json = await res.json();
-    expect(json.error).toContain("Invalid JSON");
-  });
-});
-
 // ── Error propagation from provider ────────────────────────────────────────
 
 describe("API routes: provider error propagation", () => {
@@ -265,7 +195,6 @@ describe("API routes: provider error propagation", () => {
     providerEnabled = true;
     mockProvider.getAllData.mockClear();
     mockProvider.setCollection.mockClear();
-    mockProvider.mergeData.mockClear();
   });
 
   test("GET /api/storage returns 500 on provider error", async () => {
@@ -351,18 +280,6 @@ describe("API routes: provider error propagation", () => {
       expect(res.status).toBe(400);
     }
   });
-
-  test("migrate uses session username for user scoping", async () => {
-    mockSession = { username: "user@test.com", role: "user" };
-    await POST(
-      new NextRequest("http://localhost/api/storage/migrate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ connections: [] }),
-      }),
-    );
-    expect(mockProvider.mergeData).toHaveBeenCalledWith("user@test.com", { connections: [] });
-  });
 });
 
 // ── The owner key under governance (docs/STORAGE.md, docs/GOVERNANCE.md) ────
@@ -384,7 +301,6 @@ describe("API routes: the storage owner key", () => {
     providerEnabled = true;
     mockProvider.getAllData.mockClear();
     mockProvider.setCollection.mockClear();
-    mockProvider.mergeData.mockClear();
   });
 
   afterEach(() => {
@@ -392,7 +308,7 @@ describe("API routes: the storage owner key", () => {
     else process.env.GOVERNANCE_SOURCE = savedSource;
   });
 
-  /** GET /api/storage, PUT /api/storage/history and POST /api/storage/migrate, one after the other; their statuses. */
+  /** GET /api/storage and PUT /api/storage/history, one after the other; their statuses. */
   async function callEachRoute(): Promise<number[]> {
     const read = await GET(getRequest());
     const write = await PUT(
@@ -403,38 +319,28 @@ describe("API routes: the storage owner key", () => {
       }),
       { params: Promise.resolve({ collection: "history" }) },
     );
-    const merge = await POST(
-      new NextRequest("http://localhost/api/storage/migrate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ history: HISTORY }),
-      }),
-    );
-    return [read.status, write.status, merge.status];
+    return [read.status, write.status];
   }
 
-  test("governance keys getAllData, setCollection and mergeData by sub:<idpSubject>", async () => {
+  test("governance keys getAllData and setCollection by sub:<idpSubject>", async () => {
     process.env.GOVERNANCE_SOURCE = "postgres";
-    expect(await callEachRoute()).toEqual([200, 200, 200]);
+    expect(await callEachRoute()).toEqual([200, 200]);
     expect(mockProvider.getAllData).toHaveBeenCalledWith("sub:kc-user-1");
     expect(mockProvider.setCollection).toHaveBeenCalledWith("sub:kc-user-1", "history", HISTORY);
-    expect(mockProvider.mergeData).toHaveBeenCalledWith("sub:kc-user-1", { history: HISTORY });
   });
 
   test("without governance an OIDC session's rows stay keyed by its username, exactly as before", async () => {
     delete process.env.GOVERNANCE_SOURCE;
-    expect(await callEachRoute()).toEqual([200, 200, 200]);
+    expect(await callEachRoute()).toEqual([200, 200]);
     expect(mockProvider.getAllData).toHaveBeenCalledWith("alice@example.com");
     expect(mockProvider.setCollection).toHaveBeenCalledWith("alice@example.com", "history", HISTORY);
-    expect(mockProvider.mergeData).toHaveBeenCalledWith("alice@example.com", { history: HISTORY });
   });
 
   test("governance answers 500 and reads or writes no rows for a session without an IdP subject", async () => {
     process.env.GOVERNANCE_SOURCE = "postgres";
     mockSession = { username: "alice@example.com", role: "user" };
-    expect(await callEachRoute()).toEqual([500, 500, 500]);
+    expect(await callEachRoute()).toEqual([500, 500]);
     expect(mockProvider.getAllData).not.toHaveBeenCalled();
     expect(mockProvider.setCollection).not.toHaveBeenCalled();
-    expect(mockProvider.mergeData).not.toHaveBeenCalled();
   });
 });

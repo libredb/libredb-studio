@@ -89,8 +89,6 @@ export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, O
   getCollection<K extends StorageCollection>(userId: string, collection: K): Promise<StorageData[K] | null>;
   /** Set a single collection for a user */
   setCollection<K extends StorageCollection>(userId: string, collection: K, data: StorageData[K]): Promise<void>;
-  /** Merge multiple collections (used for migration) */
-  mergeData(userId: string, data: Partial<StorageData>): Promise<void>;
   /** Health check */
   isHealthy(): Promise<boolean>;
   /** Cleanup resources */
@@ -144,14 +142,12 @@ export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, O
  */
 export interface SealableStorageProvider extends ServerStorageProvider {
   /**
-   * Write `data`'s collections for `userId`, as mergeData does, together with the connection list `connections`
-   * returns, in one transaction holding the store's write lock on the user's `connections` row: `connections` is called
-   * inside it, before anything is written, with that row's `data` text as stored, or null when there is none. A throw
-   * from it writes nothing and is rethrown.
+   * Write the connection list `connections` returns for `userId`, in one transaction holding the store's write lock on
+   * the user's `connections` row: `connections` is called inside it, before anything is written, with that row's `data`
+   * text as stored, or null when there is none. A throw from it writes nothing and is rethrown.
    */
   mergeOverStoredConnections(
     userId: string,
-    data: Omit<Partial<StorageData>, "connections">,
     connections: (stored: string | null) => DatabaseConnection[],
   ): Promise<void>;
   /**

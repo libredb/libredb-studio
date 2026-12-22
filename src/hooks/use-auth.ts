@@ -6,11 +6,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import { logger } from "@/lib/logger";
-import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
-
-/** What a sign-out says when changes that could not be pushed stay in this browser's copy. */
-const CHANGES_KEPT =
-  "Some changes could not be saved to server storage. This browser keeps them and saves them when this account signs in here again; a different account signing in here first discards them.";
+import { CHANGES_KEPT, releaseAccountWorkspace } from "@/lib/storage/sign-out";
 
 interface AuthUser {
   role?: string;
