@@ -618,7 +618,9 @@ export type ContainerLevels =
 export interface KeyScanLevels {
   /**
    * The object kind whose rows name the key space's FIRST SEGMENT, when one does: a row of this kind
-   * named `sales` is the folder `sales<separator>` of the walk. The row menu offers Browse Keys on it.
+   * named `sales` is the folder `sales<separator>` of the walk. The row menu offers Browse Keys on it,
+   * and activating it opens the same keys unless the kind is a relation or has an activating row action
+   * (`activationBrowsesKeys`).
    * Only for an engine with no container level: a key space per container has no first segment
    * that a row could name.
    * Absent: no tree row stands for a folder of the walk.
@@ -3296,7 +3298,7 @@ export interface DatabaseObject {
    * own vocabulary rather than a normalised one, and leaves it unset otherwise.
    */
   readonly status?: string;
-  /** Relations only, and only where the engine counts. */
+  /** What the object holds, only where the engine counts it: rows, or what the provider's `rowName` label names. */
   readonly rowCount?: number;
   readonly sizeBytes?: number;
   /**

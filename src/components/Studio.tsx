@@ -1376,6 +1376,8 @@ export default function Studio() {
    *
    * THREE ARMS, in this order, each gated on a declaration: a relation kind previews its rows; else
    * a kind with an activating row action runs it; else a kind with source opens its Source tab.
+   * A key space root the first two arms would not take never arrives: the sidebar opens its keys
+   * (`activationBrowsesKeys`).
    */
   const onObjectClick = useCallback(
     (object: DatabaseObject) => {

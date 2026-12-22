@@ -18,7 +18,7 @@ import {
 import { ObjectTreeNotOffered } from "@/components/object-tree/not-offered";
 import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { prefixPattern } from "@/components/key-browser/tree";
-import { containerDepth, enumerableKinds } from "@/lib/db/object-kinds";
+import { activationBrowsesKeys, containerDepth, enumerableKinds } from "@/lib/db/object-kinds";
 import { GitHubRepoLink } from "@/components/github-repo-link";
 import { getAppVersion } from "@/lib/app-version";
 import { cn } from "@/lib/utils";
@@ -351,6 +351,8 @@ export const Sidebar = React.memo(function Sidebar({
       ? keyPatternRequest.request
       : undefined;
 
+  /** The Keys tab, which takes the focus when a tree row hands over to its panel. */
+  const keysTab = React.useRef<HTMLButtonElement>(null);
   /**
    * Show one row's key pattern in the panel built to walk it.
    *
@@ -395,8 +397,27 @@ export const Sidebar = React.memo(function Sidebar({
         view: "keys",
         enumeratedNothing: capabilities !== undefined && enumerableKinds(capabilities).length === 0,
       });
+      // The tree leaves the page with the focus in it, which would drop the focus on the page's body and take a
+      // keyboard's place with it. The tab stays, and the panel's first control is one Tab further.
+      keysTab.current?.focus();
     },
     [connectionId, keyShape, metadata],
+  );
+  /**
+   * A row activated in the tree, by click, Enter or Space: a key space root opens its keys, every other row is the
+   * shell's. Decided here because the panel is this component's; where this shell has none (`keyScan` above), the
+   * shell keeps the row, so the gesture always has an answer.
+   */
+  const activateObject = React.useCallback(
+    (object: DatabaseObject) => {
+      const capabilities = metadata?.capabilities;
+      if (keyScan !== undefined && capabilities !== undefined && activationBrowsesKeys(capabilities, object.kind)) {
+        browseKeys(object);
+        return;
+      }
+      onObjectClick?.(object);
+    },
+    [browseKeys, keyScan, metadata, onObjectClick],
   );
   /**
    * The mounted tree, so the refresh control can ask it to read again (#1986).
@@ -539,6 +560,7 @@ export const Sidebar = React.memo(function Sidebar({
                   {(["objects", "keys"] as const satisfies readonly SidebarView[]).map((option) => (
                     <button
                       key={option}
+                      ref={option === "keys" ? keysTab : undefined}
                       type="button"
                       role="tab"
                       aria-selected={view === option}
@@ -588,7 +610,7 @@ export const Sidebar = React.memo(function Sidebar({
                     deferred={objectScanDeferred}
                     deferredForBilledCompute={deferredForBilledCompute}
                     onLoad={onLoadObjects}
-                    onObjectClick={onObjectClick}
+                    onObjectClick={activateObject}
                     onContainerActivate={onContainerActivate}
                     currentContainer={currentContainer}
                     actions={actions}

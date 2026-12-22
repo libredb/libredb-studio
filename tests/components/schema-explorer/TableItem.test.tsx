@@ -269,13 +269,19 @@ const db2Caps = caps({
 });
 
 /**
- * Labels are partial for the same reason capabilities are: TableItem reads four
+ * Labels are partial for the same reason capabilities are: TableItem reads seven
  * of the fifteen. The two defaults spelled out here were the deleted base
  * provider's own, so a case that overrides one is visibly overriding it (#427).
  */
 type Labels = ProviderMetadata["labels"];
 const labelsFor = (partial: Partial<Labels>): Labels =>
-  ({ analyzeAction: "Analyze Table", vacuumAction: "Vacuum Table", ...partial }) as Labels;
+  ({
+    rowName: "row",
+    rowNamePlural: "rows",
+    analyzeAction: "Analyze Table",
+    vacuumAction: "Vacuum Table",
+    ...partial,
+  }) as Labels;
 
 // ── Test data ───────────────────────────────────────────────────────────────
 
@@ -396,6 +402,20 @@ describe("TableItem", () => {
     // The count itself ignores pointer events; the slot under its menu button must
     // carry the title too, otherwise a real pointer can never reach that tooltip.
     expect(getByText("1.6M").parentElement?.title).toBe(getByText("1.6M").title);
+  });
+
+  test("the count's title names what the provider's labels say an object holds", () => {
+    const { getByText } = render(
+      <TableItem
+        table={{ ...largeTable, rowCount: 400 }}
+        isExpanded={false}
+        onToggle={mock(() => {})}
+        isAdmin={false}
+        labels={labelsFor({ rowName: "Message", rowNamePlural: "Messages" })}
+      />,
+    );
+    expect(getByText("400").title).toStartWith("400 messages, as the engine reported them");
+    expect(getByText("400").parentElement?.title).toBe(getByText("400").title);
   });
 
   test.each(["dropdown", "context-menu"])(

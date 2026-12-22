@@ -15,11 +15,13 @@ mock.module("@/components/schema-explorer/TableItem", () => ({
     isExpanded,
     onToggle,
     onGenerateCount,
+    labels,
   }: {
     table: { name: string; path: readonly string[] };
     isExpanded: boolean;
     onToggle: () => void;
     onGenerateCount?: (path: readonly string[]) => void;
+    labels?: { rowNamePlural?: string };
   }) => {
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
@@ -29,6 +31,7 @@ mock.module("@/components/schema-explorer/TableItem", () => ({
         "data-testid": `table-${table.name}`,
         "data-address": table.path.join("."),
         "data-expanded": String(isExpanded),
+        "data-row-noun": labels?.rowNamePlural,
         onClick: onToggle,
       },
       table.name,
@@ -522,6 +525,12 @@ describe("SchemaExplorer", () => {
   });
 
   // ── Custom labels ───────────────────────────────────────────────────────
+
+  test("hands each object the provider's labels, whose noun titles its count", () => {
+    const metadata = { ...defaultMetadata, labels: { ...defaultLabels, rowNamePlural: "Messages" } };
+    const { queryByTestId } = render(<SchemaExplorer {...createDefaultProps({ metadata })} />);
+    expect(queryByTestId("table-users")?.getAttribute("data-row-noun")).toBe("Messages");
+  });
 
   test("uses custom search placeholder from labels", () => {
     const props = createDefaultProps({
