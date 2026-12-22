@@ -2372,6 +2372,28 @@ describe("ResultsGrid", () => {
       expect(within(container).getByRole("menuitem", { name: "Copy Row as JSON" })).not.toBeNull();
     });
 
+    test("Copy Cell still copies the cell the menu was opened on after a sort or a filter moved its row", async () => {
+      const { container } = render(React.createElement(ResultsGrid, { result: mockResult, editingEnabled: true }));
+      const grid = within(desktopGrid(container));
+      const copiesCharlie = async () => {
+        mockClipboardWriteText.mockClear();
+        fireEvent.click(within(container).getByRole("menuitem", { name: "Copy Cell" }));
+        await waitFor(() => expect(mockClipboardWriteText).toHaveBeenCalledWith("Charlie"));
+      };
+      const firstRow = () => desktopGrid(container).querySelector("[data-index]")?.textContent;
+      fireEvent.contextMenu(findDesktopCell(container, "Charlie")!);
+
+      fireEvent.click(grid.getByRole("button", { name: "name" }));
+      fireEvent.click(grid.getByRole("button", { name: "name, sorted ascending" }));
+      expect(firstRow()).toContain("Charlie");
+      await copiesCharlie();
+
+      fireEvent.click(findDesktopHeader(container, "name").querySelector('[title="Filter column"]')!);
+      fireEvent.change(grid.getByPlaceholderText("Filter name..."), { target: { value: "li" } });
+      expect(findDesktopRow(container, "Bob")).toBeUndefined();
+      await copiesCharlie();
+    });
+
     test("desktop-table revealed cell auto-hides after timeout", () => {
       setupMasking();
 

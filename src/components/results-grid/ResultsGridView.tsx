@@ -471,15 +471,15 @@ export function ResultsGridView({
   const columnFilters = typedFilters;
 
   /**
-   * A reveal and the copy menu's cell name a position in one result, and a new sort or filter can retire the menu's
-   * too. Both end during render, as the filters above do: ended in an effect, one frame drew the new result's masked
-   * value in clear at a position revealed in the old one (#3835).
+   * A reveal and the copy menu's cell name a position in one result, whatever the sort and the filters, so a new result
+   * ends both. During render, as the filters above do: ended in an effect, one frame drew the new result's masked value
+   * in clear at a position revealed in the old one (#3835).
    */
-  const [seenView, setSeenView] = useState({ result, sorting, columnFilters });
-  if (seenView.result !== result || seenView.sorting !== sorting || seenView.columnFilters !== columnFilters) {
-    setSeenView({ result, sorting, columnFilters });
+  const [seenResult, setSeenResult] = useState(result);
+  if (seenResult !== result) {
+    setSeenResult(result);
     setContextCell(null);
-    if (seenView.result !== result) setRevealedCells(new Set());
+    setRevealedCells(new Set());
   }
 
   // Per-cell reveal with auto-hide
