@@ -75,7 +75,7 @@ const KEY_CASES: ReadonlyArray<readonly [declared: string | undefined, key: unkn
   ["text", "abc"],
 ];
 
-const { useInlineEditing } = await import("@/hooks/use-inline-editing");
+const { useInlineEditingOfRowsReadHere } = await import("../../../helpers/inline-editing-harness");
 
 const QUERY = "SELECT id, v FROM t";
 
@@ -152,9 +152,12 @@ async function applyOne(
   const realFetch = globalThis.fetch;
   globalThis.fetch = answerKeyCheck(requests);
   try {
-    const { result, unmount } = renderHook(() => useInlineEditing({ activeConnection, currentTab, executeQuery }), {
-      catalog,
-    });
+    const { result, unmount } = renderHook(
+      () => useInlineEditingOfRowsReadHere({ activeConnection, currentTab, executeQuery }),
+      {
+        catalog,
+      },
+    );
     act(() => {
       result.current.handleCellChange({ rowIndex: 0, columnId: "v", originalValue: ORIGINAL, newValue: text });
     });

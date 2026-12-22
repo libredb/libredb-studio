@@ -688,6 +688,14 @@ export interface SourceTabState {
   readonly dirty?: boolean;
 }
 
+/** Where a result's rows were read from, beside the statement that read them (`QueryTab.resultQuery`). */
+export interface ResultSource {
+  /** The connection as it was then: its id and every field that decides what it reaches (`connectionReadKey`). */
+  readonly connection: string;
+  /** The database a server-level connection read them in (#1530); absent where the read named none. */
+  readonly catalog?: string;
+}
+
 export interface QueryTab {
   id: string;
   name: string;
@@ -705,6 +713,12 @@ export interface QueryTab {
    * Absent on a tab whose result predates this field, and on one that has never run.
    */
   resultQuery?: string;
+  /**
+   * The connection and the database `result` was read from, written with it by the standalone shell, so an edit and the
+   * next page go there and not to whichever became the open one since. Never persisted, as `result` is not. Absent in
+   * the embedded workspace, which writes no edit back and whose host reads every page.
+   */
+  resultSource?: ResultSource;
   /**
    * Why the tab's last NEW run failed, in the words the failure arrived with.
    *

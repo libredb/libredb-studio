@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendResultPage, type ShownResult } from "@/lib/results/append-page";
+import { appendResultPage, onlyAppendsTo, type ShownResult } from "@/lib/results/append-page";
 import type { QueryResult } from "@/lib/types";
 
 const vectors = { emb: { kind: "dense", dtype: "float32", dimension: 3 } } as const;
@@ -36,6 +36,22 @@ describe("appendResultPage", () => {
   test("a page that names fields is believed", () => {
     expect(appendResultPage(shownOf(), pageOf({ fields: ["n", "m"] })).fields).toEqual(["n", "m"]);
   });
+  test("a page that names other fields adds them after the rows' own, which stay", () => {
+    const merged = appendResultPage(shownOf({ fields: ["type", "email"] }), pageOf({ fields: ["type", "total"] }));
+    expect(merged.fields).toEqual(["type", "email", "total"]);
+  });
+  test("a field only the rows on screen have keeps its declared type and vector, and the page's own are believed", () => {
+    const merged = appendResultPage(
+      shownOf({ fields: ["n", "emb"], columnTypes: { n: "int4", emb: "vector" }, vectorColumns: vectors }),
+      pageOf({
+        fields: ["n", "v"],
+        columnTypes: { n: "int8", v: "vector" },
+        vectorColumns: { v: { kind: "dense", dtype: "float32", dimension: 2 } },
+      }),
+    );
+    expect(merged.columnTypes).toEqual({ n: "int8", emb: "vector", v: "vector" });
+    expect(merged.vectorColumns).toEqual({ ...vectors, v: { kind: "dense", dtype: "float32", dimension: 2 } });
+  });
   test("a page that declares no vectorColumns keeps the rows' declaration", () => {
     expect(appendResultPage(shownOf({ vectorColumns: vectors }), pageOf()).vectorColumns).toEqual(vectors);
   });
@@ -71,5 +87,25 @@ describe("appendResultPage", () => {
     expect(shown.rows).toEqual([{ n: 1 }, { n: 2 }]);
     expect(page.rows).toEqual([{ n: 3 }]);
     expect(merged.rows).not.toBe(shown.rows);
+  });
+});
+
+describe("onlyAppendsTo", () => {
+  const shown = shownOf({ fields: ["n", "m"] });
+
+  test("holds for a page appended to the rows, for an empty one and for the same result", () => {
+    expect(onlyAppendsTo(shown, appendResultPage(shown, pageOf({ fields: ["n", "k"] })))).toBe(true);
+    expect(onlyAppendsTo(shown, appendResultPage(shown, pageOf({ rows: [], fields: [] })))).toBe(true);
+    expect(onlyAppendsTo(shown, shown)).toBe(true);
+  });
+  test("does not hold for the same statement run again, whose equal rows are other rows", () => {
+    expect(onlyAppendsTo(shown, { ...shown, rows: [{ n: 1 }, { n: 2 }, { n: 3 }] })).toBe(false);
+  });
+  test("does not hold where a row on screen is gone or a page stands before it", () => {
+    expect(onlyAppendsTo(shown, { ...shown, rows: shown.rows.slice(0, 1) })).toBe(false);
+    expect(onlyAppendsTo(shown, { ...shown, rows: [{ n: 0 }, ...shown.rows] })).toBe(false);
+  });
+  test("does not hold where a field of the rows on screen is no longer named", () => {
+    expect(onlyAppendsTo(shown, { fields: ["n"], rows: [...shown.rows, { n: 3 }] })).toBe(false);
   });
 });

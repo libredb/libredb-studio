@@ -17,6 +17,8 @@ import type { ProviderCapabilities } from "@/lib/db/types";
  *
  * The declaration it takes is the one Studio's producer of client capabilities answered from the engine record's
  * `maskingExemptColumns` grant (`recordCapabilities` in `./client-capabilities`), not the provider's own.
+ * For an agent run's rows it is the same grant of the engine the run read, answered beside them by
+ * `GET /api/agent/runs/[runId]/artifacts/[correlationId]`.
  *
  * Takes the declaration rather than the whole capabilities for the reason
  * `inlineEditRefusedColumns` is passed that way: the grid is handed one field, not a provider. An

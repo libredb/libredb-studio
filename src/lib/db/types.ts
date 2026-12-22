@@ -1058,8 +1058,11 @@ export interface ProviderCapabilities {
    * value the request was about.
    *
    * WHERE THIS BOUNDARY WILL BREAK. The exemption is read, through `splitMaskedColumns`, by the
-   * grid, `PivotTable.tsx` and `DataCharts.tsx` from the capabilities `BottomPanel.tsx` hands them,
-   * and by `Studio.tsx` for the result rows it hands on. That is enough TODAY only because the two
+   * grid, `PivotTable.tsx` and `DataCharts.tsx` from what `BottomPanel.tsx` hands them, by
+   * `BottomPanel.tsx` itself for the columns its export menu names, and by `Studio.tsx` for the
+   * result rows it hands on. For the tab's own rows it comes from the open connection's
+   * capabilities, and for an agent run's rows from the `maskingExemptColumns` the run's artifact
+   * route answers beside them. That is enough TODAY only because the two
    * other surfaces that mask do not read it and cannot reach the engines needing it: the Graph
    * tab is offered only for a result holding a graph value (`hasGraphValues`), and the column
    * profiler only where `offersColumnProfiling` is true, which every one of the eighteen

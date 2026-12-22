@@ -44,7 +44,8 @@ import { confirmationCatalog } from "../helpers/planted-confirmation-readers";
 import { readingOfEngine, statementAsks } from "@/lib/sql/dangerous-query";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
-import { servedEngine } from "@/lib/catalog/client-catalog";
+import { declaredFieldNames, servedEngine } from "@/lib/catalog/client-catalog";
+import { connectionReadKey } from "@/hooks/use-connection-payload";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { isMultiStatement } from "@/lib/sql/statement-splitter";
 import { engineText } from "@/lib/results/json-texts";
@@ -138,6 +139,11 @@ function catalogWithPlanOffer(offer: PlanOffer): ClientCatalog {
   });
 }
 
+/** What rows read on `connection` carry (`QueryTab.resultSource`), under `catalog`'s declared fields. */
+const readOn = (connection: DatabaseConnection, catalog: ClientCatalog = defaultClientCatalog()) => ({
+  connection: connectionReadKey(connection, declaredFieldNames(catalog, connection.type)),
+});
+
 const createTab = (overrides?: Partial<QueryTab>): QueryTab => ({
   id: "tab-1",
   name: "Query 1",
@@ -145,6 +151,7 @@ const createTab = (overrides?: Partial<QueryTab>): QueryTab => ({
   result: null,
   isExecuting: false,
   type: "sql",
+  ...(overrides?.result ? { resultSource: readOn(mockConnection) } : {}),
   ...overrides,
 });
 
@@ -5688,6 +5695,7 @@ describe("useQueryExecution", () => {
         ...createTab(),
         query: "SELECT * FROM orders",
         resultQuery: "SELECT * FROM users",
+        resultSource: readOn(mockConnection),
         result: { ...mockQueryResult, pagination: { ...mockQueryResult.pagination, hasMore: true } },
       };
       const params = createDefaultParams({ tabs: [tab], currentTab: tab });
@@ -5823,6 +5831,7 @@ describe("a statement the connection type's editor refuses", () => {
         pagination: { limit: 50, offset: 0, hasMore: true, totalReturned: 50, wasLimited: true },
       },
       resultQuery,
+      resultSource: readOn(standInConnection, catalog),
       currentOffset: 50,
     });
 

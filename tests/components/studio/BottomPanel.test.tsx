@@ -1060,6 +1060,21 @@ describe("BottomPanel", () => {
       expect(menu.queryByText("Export as DDL (CREATE TABLE)")).not.toBeNull();
     });
 
+    test("says nothing of a column the engine's exemption leaves unmasked", async () => {
+      const exemption = { column: "^email$", reason: "a register name" };
+      const props = maskedProps({
+        maskingEnabled: true,
+        metadata: { capabilities: { maskingExemptColumns: exemption } },
+      });
+      const { getByText } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+
+      await userEvent.click(getByText("Export"));
+      const menu = within(document.body as HTMLElement);
+
+      expect(menu.queryByTestId("export-masked")).toBeNull();
+      expect(menu.queryByText("Export as SQL INSERT")).not.toBeNull();
+    });
+
     test("says nothing while masking is off", async () => {
       const props = maskedProps({ maskingEnabled: false });
       const { getByText } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
@@ -1393,6 +1408,15 @@ describe("BottomPanel", () => {
       executionTime: 4,
     };
 
+    const RESULTS_ARTIFACT = {
+      runId: "arun_1",
+      correlationId: "corr_9",
+      operationId: "sql.query.read",
+      surface: "results",
+      result: ARTIFACT_RESULT,
+      explainPlan: null,
+    };
+
     function hydratedProps(overrides: Record<string, unknown> = {}) {
       return createDefaultProps({
         mode: "results",
@@ -1404,14 +1428,7 @@ describe("BottomPanel", () => {
           isExecuting: false,
           type: "sql" as const,
         },
-        agentArtifact: {
-          runId: "arun_1",
-          correlationId: "corr_9",
-          operationId: "sql.query.read",
-          surface: "results",
-          result: ARTIFACT_RESULT,
-          explainPlan: null,
-        },
+        agentArtifact: RESULTS_ARTIFACT,
         onDismissAgentArtifact: mock(() => {}),
         ...overrides,
       });
@@ -1606,6 +1623,79 @@ describe("BottomPanel", () => {
       expect(queryByTestId("datacharts")).toBeTruthy();
       expect(capturedDataChartsProps.result).toEqual(TAB_RESULT);
       expect(capturedDataChartsProps.spec).toBeNull();
+    });
+
+    test("a run's rows are masked by the exemption of the run's own engine, not of the open connection's", () => {
+      const open = { column: "^id$", reason: "the open connection's key" };
+      const own = { column: "^total$", reason: "the run engine's total" };
+      const shown = (mode: BottomPanelMode, surface: string, exemption: typeof own | undefined) => {
+        const props = hydratedProps({
+          mode,
+          metadata: { capabilities: { maskingExemptColumns: open } },
+          agentArtifact: { ...RESULTS_ARTIFACT, surface, maskingExemptColumns: exemption },
+        });
+        render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+        const drawn = mode === "charts" ? capturedDataChartsProps : capturedResultsGridProps;
+        cleanup();
+        return drawn.maskingExemptColumns;
+      };
+
+      for (const surface of ["results", "charts"] as const) {
+        expect(shown(surface, surface, own)).toEqual(own);
+        expect(shown(surface, surface, undefined)).toBeUndefined();
+      }
+      // The tab's own rows, on the surface the artifact is not on.
+      expect(shown("results", "charts", own)).toEqual(open);
+      expect(shown("charts", "results", own)).toEqual(open);
+    });
+
+    test("the export menu names a run's masked columns by the exemption of the run's own engine", async () => {
+      const pattern = { maskType: "full" as const, enabled: true, isBuiltin: false };
+      const props = hydratedProps({
+        maskingEnabled: true,
+        maskingConfig: {
+          enabled: true,
+          patterns: [
+            { ...pattern, id: "p-id", name: "Id", columnPatterns: ["id"] },
+            { ...pattern, id: "p-total", name: "Total", columnPatterns: ["total"] },
+          ],
+          roleSettings: {
+            admin: { canToggle: true, canReveal: true },
+            user: { canToggle: false, canReveal: false },
+          },
+        },
+        metadata: { capabilities: { maskingExemptColumns: { column: "^id$", reason: "the open connection's key" } } },
+        agentArtifact: {
+          ...RESULTS_ARTIFACT,
+          maskingExemptColumns: { column: "^total$", reason: "the run engine's total" },
+        },
+      });
+      const { getByText } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+
+      await userEvent.click(getByText("Export"));
+
+      const menu = within(document.body as HTMLElement);
+      expect(menu.getByTestId("export-masked").textContent).toContain("Masked columns (id)");
+    });
+
+    test("the tab's pending edits are not drawn over a run's rows", () => {
+      const pendingChanges = [
+        { rowIndex: 0, columnId: "id", originalValue: 7, newValue: "9", row: ARTIFACT_RESULT.rows[0] },
+      ];
+      const { rerender } = render(
+        <BottomPanel {...(hydratedProps({ pendingChanges }) as React.ComponentProps<typeof BottomPanel>)} />,
+      );
+      expect(capturedResultsGridProps.pendingChanges).toBeUndefined();
+
+      const own = hydratedProps({ pendingChanges, agentArtifact: null });
+      rerender(<BottomPanel {...(own as React.ComponentProps<typeof BottomPanel>)} />);
+      expect(capturedResultsGridProps.pendingChanges).toBe(pendingChanges);
+    });
+
+    test("the grid is told why the tab's rows cannot be edited", () => {
+      const props = hydratedProps({ agentArtifact: null, rowsEditRefusal: "Run the query again." });
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      expect(capturedResultsGridProps.rowsEditRefusal).toBe("Run the query again.");
     });
 
     test("without an artifact nothing about the panel changes", () => {

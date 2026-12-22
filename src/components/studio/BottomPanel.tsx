@@ -7,7 +7,8 @@ import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import { detectSensitiveColumnsFromConfig, type MaskingConfig } from "@/lib/data-masking";
+import type { MaskingConfig } from "@/lib/data-masking";
+import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import type { SchemaDiffSource } from "@/components/SchemaDiff";
 import { type CellChange, ResultsGridView } from "@/components/results-grid/ResultsGridView";
@@ -283,6 +284,8 @@ interface BottomPanelProps {
   maskingConfig: MaskingConfig;
   // Editing
   editingEnabled: boolean;
+  /** Why none of the tab's rows can be edited (`useInlineEditing`); absent in the embedded shell, which edits none. */
+  rowsEditRefusal?: string;
   pendingChanges: CellChange[];
   onCellChange: (change: CellChange) => void;
   onApplyChanges: () => void;
@@ -362,6 +365,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   userRole,
   maskingConfig,
   editingEnabled,
+  rowsEditRefusal,
   pendingChanges,
   onCellChange,
   onApplyChanges,
@@ -428,6 +432,13 @@ export const BottomPanel = React.memo(function BottomPanel({
       (mode === "charts" && hydratedChart !== null));
   const displayedResult = hydratedResult ?? result;
   /**
+   * The columns the masking rules leave alone, per surface: a run's rows by the grant of the engine the run read, the
+   * tab's own by the open connection's.
+   */
+  const tabExemption = metadata?.capabilities.maskingExemptColumns;
+  const gridExemption = hydratedResult === null ? tabExemption : agentArtifact?.maskingExemptColumns;
+  const chartExemption = hydratedChart === null ? tabExemption : agentArtifact?.maskingExemptColumns;
+  /**
    * What an export must be attributed to: the artifact when the run's rows are the
    * ones on screen, null when they are the tab's own. Only the results surface has an
    * export, so this is the grid's artifact and no other's.
@@ -450,13 +461,13 @@ export const BottomPanel = React.memo(function BottomPanel({
   // the shortfall the menu states. Derived here so both read the same numbers.
   const exportScope = describeExportScope(displayedResult ?? { rows: [] }, gridPageOffer !== undefined);
   /**
-   * The columns an export writes masked: the same detection the file builder applies, so the
+   * The columns an export writes masked: the same split the file builder applies, exemption included, so the
    * menu says exactly what the file will hold (#1433). Empty when masking is off or no column
    * of this result matches a pattern, and then nothing is claimed.
    */
   const maskedColumns =
     maskingEnabled && displayedResult
-      ? [...detectSensitiveColumnsFromConfig(displayedResult.fields, maskingConfig).keys()]
+      ? [...splitMaskedColumns(displayedResult.fields, maskingConfig, gridExemption).masked.keys()]
       : [];
   // One list for both menus, filtered once, so the file items and the clipboard items cannot disagree (#701).
   // SQL INSERT is withheld while a column is masked: its mask text would be written as the
@@ -713,7 +724,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingEnabled={maskingEnabled}
                 userRole={userRole}
                 maskingConfig={maskingConfig}
-                maskingExemptColumns={metadata?.capabilities.maskingExemptColumns}
+                maskingExemptColumns={tabExemption}
                 onLoadQuery={(q) => {
                   onLoadQuery(q);
                   onSetMode("results");
@@ -775,7 +786,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingEnabled={maskingEnabled}
                 userRole={userRole}
                 maskingConfig={maskingConfig}
-                maskingExemptColumns={metadata?.capabilities.maskingExemptColumns}
+                maskingExemptColumns={chartExemption}
               />
             ) : mode === "graph" && result ? (
               <GraphView
@@ -806,7 +817,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingEnabled={maskingEnabled}
                 userRole={userRole}
                 maskingConfig={maskingConfig}
-                maskingExemptColumns={metadata?.capabilities.maskingExemptColumns}
+                maskingExemptColumns={tabExemption}
               />
             ) : mode === "explain" ? (
               <VisualExplain
@@ -868,9 +879,11 @@ export const BottomPanel = React.memo(function BottomPanel({
                       userRole={userRole}
                       maskingConfig={maskingConfig}
                       editingEnabled={hydratedHere ? false : editingEnabled}
+                      rowsEditRefusal={rowsEditRefusal}
                       inlineEditRefusedColumns={metadata?.capabilities.inlineEditRefusedColumns}
-                      maskingExemptColumns={metadata?.capabilities.maskingExemptColumns}
-                      pendingChanges={pendingChanges}
+                      maskingExemptColumns={gridExemption}
+                      // The tab's edits are not edits of a run's rows, not even where the two rows are equal.
+                      pendingChanges={hydratedHere ? undefined : pendingChanges}
                       onCellChange={onCellChange}
                       onApplyChanges={onApplyChanges}
                       onDiscardChanges={onDiscardChanges}
