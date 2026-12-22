@@ -12,7 +12,7 @@ import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentRunEvent } from "@/lib/agent/types";
-import { nameForPrompt } from "@/lib/agent/untrusted-content";
+import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { ProviderCapabilities } from "@/lib/db/types";

@@ -14,7 +14,7 @@ import {
   UNTRUSTED_CONTENT_END,
   UNTRUSTED_PROVIDER_TEXT_BEGIN,
   UNTRUSTED_PROVIDER_TEXT_END,
-} from "@/lib/agent/untrusted-content";
+} from "@/lib/ai/untrusted-content";
 import { parseSources, type SourceText } from "../../../../scripts/typescript-syntax.mjs";
 
 /**

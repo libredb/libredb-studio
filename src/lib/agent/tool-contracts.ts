@@ -26,7 +26,7 @@ import type {
   AgentReadingDenyCode,
   AgentRunEvent,
 } from "./types";
-import { fenceUntrustedContent } from "./untrusted-content";
+import { fenceUntrustedContent } from "@/lib/ai/untrusted-content";
 
 export const catalogSelectorSchema = z.strictObject({
   /**

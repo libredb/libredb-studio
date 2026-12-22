@@ -69,7 +69,7 @@ An Agent-mode run also sends, for each read the model asked for:
    A reading of the server's own sessions or slow statements can carry other users' statement text and user names.
 8. On a resumed run, the reads the run already made are named by id and row count and not sent again (`describeSettled` in `src/lib/agent/investigation.ts`).
 
-Everything derived from the database is wrapped in an untrusted-content fence before it reaches a prompt (`src/lib/agent/untrusted-content.ts`), so a name or a value written into the database is never read as Studio's instruction.
+Everything derived from the database is wrapped in an untrusted-content fence before it reaches a prompt (`src/lib/ai/untrusted-content.ts`), so a name or a value written into the database is never read as Studio's instruction.
 A model's own earlier messages are sent back defanged the same way.
 The fence marks text as data; it does not stop a model from being persuaded by it, which is why every write is refused by the engine and not by the model.
 
@@ -116,10 +116,11 @@ Three routes reach the model outside the agent, each from a control the user pre
 | The AI explanation of a visual plan | `POST /api/ai/explain` | The statement, its plan, the schema context and the engine type. |
 | The query safety dialog | `POST /api/ai/query-safety` | The statement, a filtered schema context and the engine type, unless the engine's statement language declares that its statements are not sent (`vocabularySendsToModel` in `src/lib/db/destructive-commands.ts`). |
 | Database documentation | `POST /api/ai/describe-schema` | Table names, row counts and column definitions. |
-| The Data Profiler's AI summary | `POST /api/ai/describe-schema` | Per column: null percent, distinct count, and `min` and `max`, which are real values from the column. |
+| The Data Profiler's AI summary | `POST /api/ai/describe-schema` | Per column: null percent, distinct count, and `min` and `max`, which are real values from the column; and the object's schema, each column's name, type, default and comment. |
 
-The Data Profiler's `min` and `max` are the sharpest difference from the agent: they are values out of your data, masked only where the data masking configuration masks the column for the user.
-A host embedding Studio that supplies its own `onDescribeSchema` or `onAnalyzeSafety` adapter sends its own prompt instead, and must fence that context itself.
+The Data Profiler's `min` and `max` are the sharpest difference from the agent: they are values out of your data, masked only where the data masking configuration masks the column for the user; the embedded workspace masks none, as [EMBEDDING.md](EMBEDDING.md) states.
+A host embedding Studio reaches the same checks, prompts and fence for a schema description through `describeSchema` of `@libredb/studio/providers` (`src/lib/ai/describe-schema.ts`).
+A host that answers `onDescribeSchema` or `onAnalyzeSafety` with a model call of its own sends its own prompt instead, and must fence that context itself.
 
 ## Outside the model
 

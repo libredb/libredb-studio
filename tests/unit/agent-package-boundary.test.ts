@@ -320,6 +320,9 @@ describe("the scanner reads what it claims to read", () => {
       "src/components/studio/BottomPanel.tsx",
       "src/lib/db/operations/execution.ts",
       "src/workspace/StudioWorkspace.tsx",
+      // The prompt fence's home: the package's `describeSchema` fences with it, so it is no agent module (#3750).
+      "src/lib/ai/untrusted-content.ts",
+      "src/lib/ai/prompt-fence.ts",
     ]) {
       expect(isAgentModule(path.join(ROOT, ordinaryFile))).toBe(false);
     }

@@ -4,8 +4,8 @@
  *
  * Two surfaces used to: a relation row's Profile Table or Profile View posted `/api/db/profile`, and the Docs tab's AI
  * Describe posted `/api/ai/describe-schema`. The workspace offers neither to this host, which declares no profile reader
- * (embedded-object-profile.test.tsx is the host that does, #3750) and has no seam for a description, so this file opens
- * every bottom tab and chooses every item a relation row's menu draws, and counts the requests. The tab case counts what
+ * (embedded-object-profile.test.tsx is the host that does, #3750) and gives no `onDescribeSchema`
+ * (embedded-describe-schema.test.tsx is the host that does), so this file opens every bottom tab and chooses every item a relation row's menu draws, and counts the requests. The tab case counts what
  * each view sends when it opens; it presses no control inside a view.
  *
  * The engine is planted (tests/helpers/generator-engine.ts); no engine id of Studio's is named. The query editor and the

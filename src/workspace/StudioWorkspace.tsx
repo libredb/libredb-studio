@@ -42,6 +42,7 @@ import type { SavedQueriesSource } from "@/components/SavedQueries";
 import { generatorRefusalFor } from "@/lib/query-generators";
 import { requestWrittenOnServer } from "@/lib/db/query-generators";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
+import { schemaDescriberOf } from "@/workspace/schema-description";
 import { type StudioWorkspaceProps, DEFAULT_WORKSPACE_FEATURES } from "@/workspace/types";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -201,6 +202,7 @@ function StudioWorkspaceView({
   currentUser,
   onQueryExecute,
   onStatementVerdict,
+  onDescribeSchema,
   onSchemaFetch,
   onObjectsFetch,
   onSaveQuery: onSaveQueryProp,
@@ -222,6 +224,16 @@ function StudioWorkspaceView({
     onSchemaFetch,
     onObjectsFetch,
   });
+
+  /**
+   * What the Docs tab's AI Describe and the profiler's AI summary ask, or undefined where the host gave no
+   * `onDescribeSchema`: both are then withheld, since they would otherwise post Studio's own `/api/ai/describe-schema`,
+   * which a host does not serve (#3739, #3750).
+   */
+  const describeSchema = useMemo(
+    () => (onDescribeSchema === undefined ? undefined : schemaDescriberOf(onDescribeSchema)),
+    [onDescribeSchema],
+  );
 
   /**
    * Whether the Source pane has an apply in flight: sent, and no answer back yet (D82).
@@ -1104,8 +1116,8 @@ function StudioWorkspaceView({
    *
    * Profile is offered only where the host declared `readObjectProfile` (#3750): without it the
    * profiler would read through Studio's own `/api/db/profile`, which a host does not serve
-   * (#3739). The profiler asks no AI summary, since a host has no seam yet to answer
-   * `/api/ai/describe-schema` through.
+   * (#3739). Its AI summary is asked of the host's `onDescribeSchema`, and withheld without it
+   * (`describeSchema` above).
    *
    * Per-table maintenance and creating a table are deliberately absent: this shell mounts
    * neither destination, and passed `onOpenMaintenance={noop}` and
@@ -1560,9 +1572,12 @@ function StudioWorkspaceView({
                         onToggleMasking={undefined}
                         userRole={currentUser?.role}
                         maskingConfig={NOOP_MASKING_CONFIG}
-                        // Withheld: a description is written by Studio's `/api/ai/describe-schema`, which a host
-                        // does not serve.
-                        offersAiDescribe={false}
+                        offersAiDescribe={describeSchema !== undefined}
+                        onDescribeSchema={
+                          describeSchema === undefined
+                            ? undefined
+                            : (input) => describeSchema({ mode: "full", ...input })
+                        }
                         editingEnabled={false}
                         pendingChanges={[]}
                         onCellChange={noop as never}
@@ -1629,7 +1644,16 @@ function StudioWorkspaceView({
                 masking: { config: NOOP_MASKING_CONFIG, enabled: false, role: currentUser?.role },
                 onProfile: ({ connectionId, tablePath, columns }) =>
                   profileReader(connectionId, { path: tablePath, columns }),
-                offersAiSummary: false,
+                offersAiSummary: describeSchema !== undefined,
+                onDescribeSchema:
+                  describeSchema === undefined
+                    ? undefined
+                    : ({ schemaContext }) =>
+                        describeSchema({
+                          mode: "table",
+                          schemaContext,
+                          databaseType: conn.activeConnection?.type,
+                        }),
               }
         }
       />

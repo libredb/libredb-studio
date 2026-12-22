@@ -24,10 +24,16 @@ interface DatabaseDocsProps {
    */
   capabilities?: ProviderCapabilities;
   /**
-   * Whether AI Describe is drawn. It posts to Studio's own `/api/ai/describe-schema`, so a shell whose server does not
-   * serve that route, the embedded workspace, passes false and the page sends no request (#3739).
+   * Whether AI Describe is drawn. Without `onDescribeSchema` it posts to Studio's own `/api/ai/describe-schema`, so a
+   * shell whose server does not serve that route and that has no description to give passes false, and the page sends no
+   * request (#3739).
    */
   offersAiDescribe: boolean;
+  /**
+   * Where given, AI Describe asks it for the description in place of Studio's route: the embedded workspace's host
+   * (#3750). Its text is drawn once it has answered whole, and a rejection's message where the route's error is.
+   */
+  onDescribeSchema?: (input: { schemaContext: string; databaseType?: string }) => Promise<string>;
   /**
    * Why the read behind `schema` failed, or null. The page then says so in place of the reference and its count, and
    * offers neither AI Describe nor the export, which would document an empty database.
@@ -47,6 +53,7 @@ export function DatabaseDocs({
   databaseType,
   capabilities,
   offersAiDescribe,
+  onDescribeSchema,
   schemaError = null,
 }: DatabaseDocsProps) {
   const [search, setSearch] = useState("");
@@ -117,6 +124,11 @@ export function DatabaseDocs({
         } catch {
           filteredSchemaStr = schemaContext.substring(0, 5000);
         }
+      }
+
+      if (onDescribeSchema) {
+        setAiDocs(await onDescribeSchema({ schemaContext: filteredSchemaStr, databaseType }));
+        return;
       }
 
       const response = await appFetch("/api/ai/describe-schema", {

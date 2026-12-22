@@ -11,7 +11,7 @@ import { redactError, redactErrorMessage } from "./serializer";
  * Database content is data a stranger may have written, so a result that carries any of it puts a
  * notice naming the provider that relayed it (`databaseContentNotice`) in the first text block and the
  * compact JSON of structuredContent in the second: a labelling boundary in the spirit of
- * src/lib/agent/untrusted-content.ts, not a sanitiser. A result made only of this server's own words
+ * src/lib/ai/untrusted-content.ts, not a sanitiser. A result made only of this server's own words
  * carries no notice. A tool description, which serves every engine its tool serves and so names no
  * single relaying provider, carries the generic `MCP_UNTRUSTED_NOTICE`.
  *
