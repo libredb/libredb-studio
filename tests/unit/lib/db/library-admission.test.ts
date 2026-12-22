@@ -347,6 +347,7 @@ describe("the published library's admission", () => {
     // The providers entry's provider states no catalog sessions, so the read has no server-level arm to take.
     const provider = await library.getOrCreateProvider(server, undefined, context);
     expect(declaresCatalogSessions(provider.getCapabilities())).toBe(false);
+    expect(provider.getCapabilities().catalogSessions).toBeUndefined();
 
     const objects = await library.readSchemaObjects(server, context);
     expect(objects.map((object) => object.path)).toEqual([["public", "widgets"]]);
@@ -422,7 +423,7 @@ describe("the published library's admission", () => {
     expect((unavailable as DatabaseError).outcome).toBe("not-sent");
   });
 
-  test("getOrCreateProvider refuses a type that names no engine, and an engine whose package was refused at admission, by name and not-sent, before any open", async () => {
+  test("getOrCreateProvider and readSchemaObjects refuse a type that names no engine, and an engine whose package was refused at admission, by name and not-sent, before any open", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-mismatched-cached", engine: "acmemismatchedcached" };
     // A composed manifest other than its entry's: the package is refused at admission, and its engine is unavailable.
@@ -434,10 +435,16 @@ describe("the published library's admission", () => {
     const unknown = await rejection(() => library.getOrCreateProvider(connection("acmenamesnone")));
     expect(unknown).toBeInstanceOf(UnknownProviderError);
     expect((unknown as DatabaseError).outcome).toBe("not-sent");
+    const unknownRead = await rejection(() => library.readSchemaObjects(connection("acmenamesnone")));
+    expect(unknownRead).toBeInstanceOf(UnknownProviderError);
+    expect((unknownRead as DatabaseError).outcome).toBe("not-sent");
     expect((await library.admitBundledProviders()).refused.map(({ name }) => name)).toEqual([pkg.name]);
     const unavailable = await rejection(() => library.getOrCreateProvider(connection(pkg.engine)));
     expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
     expect((unavailable as DatabaseError).outcome).toBe("not-sent");
+    const unavailableRead = await rejection(() => library.readSchemaObjects(connection(pkg.engine)));
+    expect(unavailableRead).toBeInstanceOf(ProviderUnavailableError);
+    expect((unavailableRead as DatabaseError).outcome).toBe("not-sent");
     expect(getProviderCacheStats().size).toBe(0);
   });
 });

@@ -118,8 +118,8 @@ export async function scanInventory(
       details.push(...batch.details);
       // The provider's own bound. It is reported even when the listing above fitted, because a complete list of objects
       // whose columns were cut is still an incomplete answer, and a reader that trusted it would read a missing column
-      // as an absent one. Column bounds are all the same statement about the same read, and only the precedence below
-      // decides whether any of them is reported.
+      // as an absent one. Where several pairs answer a column bound, the last pair's bound is the one reported, and only
+      // the precedence below decides whether it is reported at all.
       if (batch.truncated !== undefined) {
         columnBound = { limit: batch.truncated.limit, reason: batch.truncated.reason, writtenBy: "provider" };
       }

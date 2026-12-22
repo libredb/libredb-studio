@@ -445,11 +445,11 @@ export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
  * The schema objects of `connection`, each with its columns, as standalone Studio's own schema reading reads them
  * (`schemaObjects`, ./schema-objects): the relation kinds the engine declares, under the root container on an engine
  * with no container level, in every container on an engine with one, and on an engine with two in the schemas of the
- * session-default catalog, or of every catalog where no single catalog is the session's. It reads under the
- * inventory's bounds, at most `INVENTORY_LIMIT` objects from at most `INVENTORY_PAIR_LIMIT` listings
- * (src/lib/db/inventory-bounds.ts), with each column's default SQL, which the embedded Diff's migration writes; on an
- * engine whose catalog reports a default only as a value, that can cost one more read per table that has a default, on
- * every call. It is what a host's server answers its browser's `StudioWorkspaceProps.onSchemaFetch` with
+ * session-default catalog, or of every catalog where no single catalog is the session's or that catalog lists no
+ * schema. It reads under the inventory's bounds, at most `INVENTORY_LIMIT` objects from at most `INVENTORY_PAIR_LIMIT`
+ * listings (src/lib/db/inventory-bounds.ts), with each column's default SQL, which the embedded Diff's migration writes;
+ * on an engine whose catalog reports a default only as a value, that can cost one more read per table that has a
+ * default, on every call. It is what a host's server answers its browser's `StudioWorkspaceProps.onSchemaFetch` with
  * (src/workspace/types.ts). The provider is opened as `getOrCreateProvider(connection, undefined, execution)` opens it,
  * the cached one the host's tree reads, after the library's admission when the type asks for it, so `execution` is the
  * server-owned context `getOrCreateProvider` takes: a connection that opens a file on the host's server needs

@@ -443,6 +443,7 @@ const PROVIDER_TEXT_PATHS = [
   join("src", "lib", "api", "connection-paste.ts"),
   join("src", "lib", "query-events"),
   join("src", "lib", "db", "factory.ts"),
+  join("src", "lib", "db", "inventory-scan.ts"),
   join("vscode-extension", "src", "backend", "handlers.ts"),
 ];
 
@@ -595,6 +596,15 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [factory, "openCachedSession", "connectionTextScrub"],
 ];
 
+/**
+ * The reason the inventory's shared scan (src/lib/db/inventory-scan.ts) and the library's schema read are no crossing of
+ * their own: the scan hands each detail and the provider's column bound on as it was answered, and each caller scrubs
+ * them, the inventory route through its POST crossings and `readSchemaObjects` through the session-backed provider's
+ * own describeObjects crossings.
+ */
+const INVENTORY_SCAN_HANDED_ON =
+  "a describeObjects answer handed on as answered: the inventory route's POST crossings scrub it, and the session-backed provider's describeObjects crossings scrub it before readSchemaObjects reads it";
+
 /** The reason a read of an inventory snapshot's provider sentence is no crossing of its own. */
 const SNAPSHOT_SENTENCE =
   "a snapshot's provider sentence: walkObjectInventory read it under the record's grant of its words at the capture, scrubSnapshotSentences before a prompt";
@@ -746,6 +756,9 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "core's own egress refusal sentence, read when core's socket egress service raises it, before any package holds the object",
   [`${providerHost("package-read-allowance.ts")}: recordReadAllowanceRefusal: refusal.message`]:
     "core's own read allowance sentence, read when core's ledger raises it for a package's charge, before any package holds the object",
+  [`${join("src", "lib", "db", "inventory-scan.ts")}: scanInventory: reader.describeObjects`]: INVENTORY_SCAN_HANDED_ON,
+  [`${join("src", "lib", "db", "inventory-scan.ts")}: scanInventory: batch.truncated.reason`]: INVENTORY_SCAN_HANDED_ON,
+  [`${providerHost("schema-objects.ts")}: schemaObjects: scan.truncated.reason`]: INVENTORY_SCAN_HANDED_ON,
 };
 
 /**

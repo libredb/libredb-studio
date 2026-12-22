@@ -53,18 +53,15 @@ export async function schemaObjects(provider: DatabaseProvider): Promise<readonl
   const pairs = dedupePaths(enumerated.containers).flatMap((container) =>
     applicableKinds(relations, kindsOf.get(JSON.stringify(container))).map((kind) => ({ container, kind: kind.id })),
   );
-  const { objects, details, truncated } = await scanInventory(provider, pairs, {
-    includeColumns: true,
-    includeDefaultSql: true,
-  });
-  if (truncated !== undefined) {
+  const scan = await scanInventory(provider, pairs, { includeColumns: true, includeDefaultSql: true });
+  if (scan.truncated !== undefined) {
     logger.warn("Object inventory truncated; objects beyond the limit are not listed", {
       route: "library/readSchemaObjects",
-      limit: truncated.limit,
-      reason: truncated.reason,
+      limit: scan.truncated.limit,
+      reason: scan.truncated.reason,
     });
   }
-  return Object.freeze(detailedObjects(objects, details));
+  return Object.freeze(detailedObjects(scan.objects, scan.details));
 }
 
 /**

@@ -141,7 +141,8 @@ export async function POST(req: NextRequest) {
       const { objects } = scan;
       // Each detail, and the provider's own bound on a column read, is kept in the provider's own words as each
       // detail's index sentence is: through the connection's scrub where the record grants them, Studio's sentence
-      // where it does not. The object and pair bounds are Studio's sentences, answered as written.
+      // where it does not. The object and pair bounds are Studio's sentences, answered as written. Only the reported
+      // bound's words are logged: a column bound another bound outranks, or a later pair's replaces, is not.
       const details = scan.details.map((detail) => scrubObjectDetail(ctx.words, detail));
       const truncated: ObjectInventory["truncated"] =
         scan.truncated === undefined

@@ -52,7 +52,8 @@ export function Editor({ connections }: { connections: WorkspaceConnection[] }) 
 
 A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) lists them.
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
-`onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted, which `readSchemaObjects` below does.
+`onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted.
+Use `readSchemaObjects`, below, which reads them so.
 The optional props are `currentUser`, `onStatementVerdict`, `onTestConnection`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
 `features` turns four panels on and off: `codeGenerator`, `testDataGenerator`, `schemaDiagram` and `dataImport`, all on in `DEFAULT_WORKSPACE_FEATURES`.
 Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking`, are not read, so setting them has no effect.
@@ -118,7 +119,7 @@ The provider packages it carries hold native addons a bundler cannot place in a 
 `getOrCreateProvider(connection, options, context)` answers a cached provider for a `DatabaseConnection`, and its `listContainers`, `countObjects` and `listObjects` take the arguments of the `onObjectsFetch` methods of the same names, without the connection id.
 Without a context the provider opens with file access denied; `{ allowExternalFileAccess: true }` as the third argument grants it, which [Embedded file connection boundaries](#embedded-file-connection-boundaries) explains.
 `readSchemaObjects(connection, context)` answers `onSchemaFetch`: the objects of each kind the engine declares as a relation, each with its columns, read the way Studio's own schema reading reads them and under the same bounds.
-On an engine with two container levels it reads the schemas of the catalog the session is in, or of every catalog where no single catalog is the session's.
+On an engine with two container levels it reads the schemas of the catalog the session is in, or of every catalog where no single catalog is the session's or that catalog lists no schema.
 It answers at most 5,000 objects from at most 1,000 listings, one per container and object kind, and logs a warning on your server when a bound cuts the read.
 It reads each column's default as SQL text, which the migration of the Diff tab writes.
 On an engine whose catalog reports a default only as a value, that can cost one more read per table that has a default, on every call.
