@@ -24,6 +24,12 @@ const ROOT_EXTENSIONS = [".ts", ".mts", ".mjs"];
 /** In-scope files the formatter leaves alone: the YAML parser entry, a third-party bundle a generator writes. */
 const EXCLUDED = ["src/lib/yaml/yaml-entry.generated.mjs"];
 
+/**
+ * The endings bun fmt skips by a built-in rule, whatever ignorePatterns says, so a file with one of them under a root
+ * is not listed and is left out of the table's scope too. `.min.ts`, `.min.mts` and `.min.jsx` are still formatted.
+ */
+const MINIFIED_ENDINGS = [".min.js", ".min.mjs", ".min.cjs"];
+
 /** The languages the formatter must never touch. */
 const UNFORMATTED_EXTENSIONS = [".css", ".json", ".md", ".yaml", ".yml"];
 
@@ -56,12 +62,24 @@ function lines(text: string): string[] {
 
 function inScope(file: string): boolean {
   if (EXCLUDED.includes(file)) return false;
+  if (MINIFIED_ENDINGS.some((ending) => file.endsWith(ending))) return false;
   const extension = path.posix.extname(file);
   if (!file.includes("/")) return ROOT_EXTENSIONS.includes(extension);
   return ROOTS.includes(file.split("/")[0]) && EXTENSIONS.includes(extension);
 }
 
 describe("the formatter's scope in this repository", () => {
+  test("bunfig.toml's [fmt] options are the print width and embedded languages off, beside the ignore lines", () => {
+    const { fmt } = Bun.TOML.parse(readFileSync(path.join(REPOSITORY_ROOT, "bunfig.toml"), "utf8")) as {
+      fmt: Record<string, unknown>;
+    };
+    const { ignorePatterns: _ignorePatterns, ...options } = fmt;
+
+    // A tagged template's contents are a runtime value, so bun fmt must not rewrite them as embedded CSS, GraphQL,
+    // HTML or Markdown.
+    expect(options).toEqual({ printWidth: 120, embeddedLanguageFormatting: "off" });
+  });
+
   test("bunfig.toml's ignorePatterns are the lines the table generates, in order", () => {
     const { fmt } = Bun.TOML.parse(readFileSync(path.join(REPOSITORY_ROOT, "bunfig.toml"), "utf8")) as {
       fmt: { ignorePatterns: string[] };
@@ -138,6 +156,38 @@ describe("the formatter's scope over planted files", () => {
 
     expect(run.exitCode).toBe(1);
     expect(lines(run.stdout)).toEqual(["src/a.ts"]);
+  }, 60_000);
+
+  test("a template literal of an embedded language keeps its contents as written", () => {
+    // One badly spaced template of each kind bun fmt formats as an embedded language by default, in a file whose
+    // JavaScript is otherwise formatted, so the check fails only if a template's contents would be rewritten.
+    const embedded = [
+      "const a = gql`query   {  a  {b}  }`;",
+      "const b = graphql`query   {  a  {b}  }`;",
+      "const c = graphql(`query   {  a  {b}  }`);",
+      "const d = /* GraphQL */ `query   {  a  {b}  }`;",
+      "const e = css`a{color:red}`;",
+      "const f = styled.div`color:red;`;",
+      "const g = html`<div><p>x</p>   </div>`;",
+      "const h = /* HTML */ `<div><p>x</p>   </div>`;",
+      "const i = markdown`#   Title`;",
+      "const j = md`#   Title`;",
+      "",
+    ].join("\n");
+    const run = bunFmt(planted({ "src/embedded.ts": embedded }, true), ["--check"]);
+
+    expect(run.output).toBe("1 file is formatted.\n");
+    expect(run.exitCode).toBe(0);
+  }, 60_000);
+
+  test("a minified JavaScript file under a root is not listed", () => {
+    const files = Object.fromEntries(
+      [...MINIFIED_ENDINGS, ".min.ts"].map((ending) => [`src/x${ending}`, "const a = {b:1}\n"]),
+    );
+    const run = bunFmt(planted(files, true), ["--list-files"]);
+
+    expect(run.exitCode).toBe(0);
+    expect(lines(run.stdout)).toEqual(["src/x.min.ts"]);
   }, 60_000);
 
   test("badly formatted CSS, JSON, Markdown and YAML files leave the check green", () => {
