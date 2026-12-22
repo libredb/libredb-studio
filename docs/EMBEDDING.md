@@ -84,8 +84,9 @@ Import the package's stylesheet once, in the stylesheet that imports Tailwind CS
 @custom-variant dark (&:where(.dark, .dark *));
 ```
 
-The workspace follows a `dark` class on an ancestor, and its `dark:` utilities compile against your stylesheet's `dark` variant, which Tailwind CSS ties to the operating system's colour scheme unless you declare a class-based one.
+The workspace follows a `dark` class on `<html>`, and its `dark:` utilities compile against your stylesheet's `dark` variant, which Tailwind CSS ties to the operating system's colour scheme unless you declare a class-based one.
 A shadcn/ui app already declares one; keep it.
+The line applies to your own `dark:` utilities too, so an app that themes by the operating system's colour scheme sets the `dark` class on `<html>` from it.
 The stylesheet needs Tailwind CSS 4.1 or later, because its `@source not` line is an error in 4.0.
 Never import it from JavaScript: its `@source` lines tell Tailwind CSS which of the package's files hold the workspace's class names, and Tailwind reads them only in a stylesheet it compiles.
 It also carries Studio's tokens, and maps the shadcn/ui colour names that the parts of the workspace rendered outside its own element use to the host's own variables of those names, or to Studio's values where the host defines none.
@@ -167,13 +168,16 @@ Such a connection needs trusted file access: Studio denies it to non-admin calle
 ## What the providers entry reads in your server's process
 
 On its first open the providers entry takes Studio's storage location for the life of the process from `STORAGE_SQLITE_PATH`, by default `./data/libredb-storage.db` resolved against the working directory at that moment.
-It creates no file and takes no lock there: the location only names paths no connection may open.
-That file, its `-wal` and `-shm` sidecars and the other files Studio keeps beside it are refused as a connection's database file.
+Taking it creates no file and takes no lock.
+That file, its `-wal` and `-shm` sidecars, its `.pre-reseal-` backups, and the bootstrap credentials file `auth-bootstrap.json` beside it with its `.bak` backup and temporary names are refused as a connection's database file, while other files in that directory stay usable.
 So is every path in the state directory an engine's manifest declares, both under its name in the directory that holds that file and under the absolute path in the variable the engine names for it.
+An engine whose manifest declares a state directory keeps it under that name in that directory, created by its provider package on that engine's first open, unless the variable the engine names holds an absolute path elsewhere; with the default location, a read-only working directory then refuses that open.
 `LIBREDB_PROVIDERS_DIR` and `LIBREDB_BUNDLED_PROVIDERS_DIR` are read only to refuse those directories as connection targets: the library loads the provider packages it carries and reads no providers directory.
 `DB_HTTP_BLOCK_PRIVATE_HOSTS` decides whether the dials Studio guards may reach a private address, as control 0.6 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls) and its [known limits](./SECURITY_CONTROLS.md#known-limits) describe.
+`LIBREDB_ENABLED_PROVIDERS` narrows which carried engines an open may use, as [`.env.example`](../.env.example) describes, and an entry in it that names no carried engine refuses every open.
 A variable of your own with one of these names changes what Studio refuses or reaches.
-The admission logs each admitted package once at info, and each of these settings is logged once at info when an open first reads it.
+A carried provider package also reads the variables its own document names, its driver can read its own, and `getDefaultProvider` reads the `LLM_*` variables of [`.env.example`](../.env.example).
+The admission logs each admitted package once at info, and each of these settings but `LIBREDB_ENABLED_PROVIDERS` is logged once at info when an open first reads it.
 `LOG_LEVEL=warn` keeps those lines out, and the default level is debug when `NODE_ENV` is not `production`.
 
 ## Subpath exports

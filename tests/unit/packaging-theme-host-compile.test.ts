@@ -7,7 +7,7 @@
  * This file stages the package the way a host installs it, `dist/styles.css` written by scripts/copy-theme.mjs beside a
  * chunk holding the class strings, and compiles the documented host entry with Tailwind's own PostCSS plugin over it,
  * with the host's folder as the base its automatic detection scans. A second host declares one of the same theme keys
- * itself, before the package's import, and keeps it.
+ * itself, before the package's import, and keeps it. The entry it compiles is the one the documents show, line for line.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -76,7 +76,11 @@ const SHADCN_NAMES = [
 
 const PACKAGE_IMPORT = '@import "./node_modules/@libredb/studio/dist/styles.css";';
 
-/** The host entry docs/EMBEDDING.md shows, importing the staged package by the path a host's install gives it. */
+/** The documents that show the host entry, and the package's stylesheet as they import it. */
+const DOCUMENTS = ["docs/EMBEDDING.md", "docs/ui/theming.md"];
+const DOCUMENTED_IMPORT = '@import "@libredb/studio/styles.css";';
+
+/** The host entry the documents show, importing the staged package by the path a host's install gives it. */
 const HOST_ENTRY = [
   "@layer theme, base, xyflow, components, utilities;",
   '@import "tailwindcss";',
@@ -149,6 +153,23 @@ afterAll(() => {
   if (host) rmSync(host, { recursive: true, force: true });
 });
 
+/** The lines of each `css` fence in the document at `path` that imports the package's stylesheet. */
+function documentedEntries(path: string): string[][] {
+  const entries: string[][] = [];
+  let fence: string[] | null = null;
+  for (const line of readFileSync(join(ROOT, path), "utf8").split("\n")) {
+    if (fence === null) {
+      if (line === "```css") fence = [];
+    } else if (line === "```") {
+      if (fence.includes(DOCUMENTED_IMPORT)) entries.push(fence);
+      fence = null;
+    } else {
+      fence.push(line);
+    }
+  }
+  return entries;
+}
+
 /** The declarations of every rule whose selector is exactly `selector`, as `property: value`. */
 function declarationsOf(selector: string, css: CssRoot = compiled): string[] {
   const found: string[] = [];
@@ -158,6 +179,17 @@ function declarationsOf(selector: string, css: CssRoot = compiled): string[] {
   return found;
 }
 
+describe("the host entry the documents show", () => {
+  const documented = HOST_ENTRY.trimEnd()
+    .split("\n")
+    .map((line) => (line === PACKAGE_IMPORT ? DOCUMENTED_IMPORT : line));
+  for (const path of DOCUMENTS) {
+    test(`${path} shows the entry this file compiles, with the package's specifier`, () => {
+      expect(documentedEntries(path)).toEqual([documented]);
+    });
+  }
+});
+
 describe("a host's Tailwind CSS compile of the package's stylesheet", () => {
   test("generates the studio-token utilities the package's chunks name", () => {
     expect(declarationsOf(".text-fg-muted")).toEqual(["color: var(--studio-fg-muted)"]);
@@ -165,7 +197,7 @@ describe("a host's Tailwind CSS compile of the package's stylesheet", () => {
   });
 
   /**
-   * The workspace follows a `dark` class on an ancestor, and its `dark:` utilities compile against the host's `dark`
+   * The workspace follows a `dark` class on `<html>`, and its `dark:` utilities compile against the host's `dark`
    * variant, which Tailwind ties to the operating system's colour scheme unless the entry declares a class-based one.
    */
   test("compiles a chunk's dark: utility against the documented class-based variant, under no colour-scheme query", () => {
