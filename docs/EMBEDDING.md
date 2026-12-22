@@ -81,8 +81,11 @@ Import the package's stylesheet once, in the stylesheet that imports Tailwind CS
 @layer theme, base, xyflow, components, utilities;
 @import "tailwindcss";
 @import "@libredb/studio/styles.css";
+@custom-variant dark (&:where(.dark, .dark *));
 ```
 
+The workspace follows a `dark` class on an ancestor, and its `dark:` utilities compile against your stylesheet's `dark` variant, which Tailwind CSS ties to the operating system's colour scheme unless you declare a class-based one.
+A shadcn/ui app already declares one; keep it.
 The stylesheet needs Tailwind CSS 4.1 or later, because its `@source not` line is an error in 4.0.
 Never import it from JavaScript: its `@source` lines tell Tailwind CSS which of the package's files hold the workspace's class names, and Tailwind reads them only in a stylesheet it compiles.
 It also carries Studio's tokens, and maps the shadcn/ui colour names that the parts of the workspace rendered outside its own element use to the host's own variables of those names, or to Studio's values where the host defines none.
@@ -160,6 +163,18 @@ Each file a connection names in a field its engine's grant names as a host path 
 Core makes these checks for every role in the package's open context, before the package's `open` is called, and hands the package the absolute paths it admitted (control 3.45 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls)).
 A connection the posture denies file access, on an engine whose grant refuses such a handle (`deniedFileAccessRefusal`), is refused with that grant's sentence before Studio reads any path it names.
 Such a connection needs trusted file access: Studio denies it to non-admin callers and on managed connections shared with non-admin roles, agent and MCP use included, and an embedder grants it with `{ allowExternalFileAccess: true }` in the server-owned execution context.
+
+## What the providers entry reads in your server's process
+
+On its first open the providers entry takes Studio's storage location for the life of the process from `STORAGE_SQLITE_PATH`, by default `./data/libredb-storage.db` resolved against the working directory at that moment.
+It creates no file and takes no lock there: the location only names paths no connection may open.
+That file, its `-wal` and `-shm` sidecars and the other files Studio keeps beside it are refused as a connection's database file.
+So is every path in the state directory an engine's manifest declares, both under its name in the directory that holds that file and under the absolute path in the variable the engine names for it.
+`LIBREDB_PROVIDERS_DIR` and `LIBREDB_BUNDLED_PROVIDERS_DIR` are read only to refuse those directories as connection targets: the library loads the provider packages it carries and reads no providers directory.
+`DB_HTTP_BLOCK_PRIVATE_HOSTS` decides whether the dials Studio guards may reach a private address, as control 0.6 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls) and its [known limits](./SECURITY_CONTROLS.md#known-limits) describe.
+A variable of your own with one of these names changes what Studio refuses or reaches.
+The admission logs each admitted package once at info, and each of these settings is logged once at info when an open first reads it.
+`LOG_LEVEL=warn` keeps those lines out, and the default level is debug when `NODE_ENV` is not `production`.
 
 ## Subpath exports
 

@@ -301,7 +301,7 @@ describe("the bundled providers directory is taken once per process", () => {
       expect([value, bundledProvidersDirectory(), bundledProvidersDirectory()]).toEqual([value, null, null]);
       expect(bundledLines()).toEqual([
         [
-          "No bundled providers directory is set for this process, so no bundled provider package is read",
+          "No bundled providers directory is set for this process, so no provider package is read from one",
           { route: "bundled-providers-directory" },
         ],
       ]);

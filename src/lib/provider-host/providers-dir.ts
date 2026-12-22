@@ -89,7 +89,7 @@ export function bundledProvidersDirectory(): string | null {
   const directory = directoryOf(process.env.LIBREDB_BUNDLED_PROVIDERS_DIR);
   holder[BUNDLED_DIRECTORY_KEY] = Object.freeze({ directory });
   if (directory === null) {
-    logger.info("No bundled providers directory is set for this process, so no bundled provider package is read", {
+    logger.info("No bundled providers directory is set for this process, so no provider package is read from one", {
       route: "bundled-providers-directory",
     });
   } else {

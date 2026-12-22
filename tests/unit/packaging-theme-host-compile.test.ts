@@ -23,7 +23,17 @@ interface Declaration {
 }
 interface CssRoot {
   walkDecls(visit: (decl: Declaration & { parent?: { type: string; name?: string } }) => void): void;
-  walkRules(visit: (rule: { selector: string; walkDecls(visit: (decl: Declaration) => void): void }) => void): void;
+  walkRules(visit: (rule: CssRule) => void): void;
+}
+interface CssNode {
+  type: string;
+  name?: string;
+  params?: string;
+  parent?: CssNode;
+}
+interface CssRule extends CssNode {
+  selector: string;
+  walkDecls(visit: (decl: Declaration) => void): void;
 }
 interface PostCss {
   (plugins: unknown[]): { process(css: string, options: { from: string }): Promise<{ css: string }> };
@@ -71,6 +81,7 @@ const HOST_ENTRY = [
   "@layer theme, base, xyflow, components, utilities;",
   '@import "tailwindcss";',
   PACKAGE_IMPORT,
+  "@custom-variant dark (&:where(.dark, .dark *));",
   "",
 ].join("\n");
 
@@ -124,7 +135,7 @@ beforeAll(async () => {
 
   writeFileSync(
     join(pkg, "dist", "workspace.mjs"),
-    `export const classes = ${JSON.stringify(["text-fg-muted", "bg-canvas", ...SHADCN_NAMES.map((name) => `bg-${name}`)])}.join(" ");\n`,
+    `export const classes = ${JSON.stringify(["text-fg-muted", "bg-canvas", "dark:bg-input/30", ...SHADCN_NAMES.map((name) => `bg-${name}`)])}.join(" ");\n`,
   );
   mkdirSync(join(pkg, "dist", "providers"));
   writeFileSync(join(pkg, "dist", "providers", "index.mjs"), 'export const classes = "bg-sunken";\n');
@@ -151,6 +162,26 @@ describe("a host's Tailwind CSS compile of the package's stylesheet", () => {
   test("generates the studio-token utilities the package's chunks name", () => {
     expect(declarationsOf(".text-fg-muted")).toEqual(["color: var(--studio-fg-muted)"]);
     expect(declarationsOf(".bg-canvas")).toEqual(["background-color: var(--studio-canvas)"]);
+  });
+
+  /**
+   * The workspace follows a `dark` class on an ancestor, and its `dark:` utilities compile against the host's `dark`
+   * variant, which Tailwind ties to the operating system's colour scheme unless the entry declares a class-based one.
+   */
+  test("compiles a chunk's dark: utility against the documented class-based variant, under no colour-scheme query", () => {
+    const rules: { selector: string; within: string[] }[] = [];
+    compiled.walkRules((rule) => {
+      if (!rule.selector.startsWith(".dark\\:bg-input\\/30")) return;
+      const within: string[] = [];
+      for (let node = rule.parent; node; node = node.parent) {
+        if (node.type === "atrule") within.push(`@${node.name} ${node.params}`);
+      }
+      rules.push({ selector: rule.selector, within });
+    });
+    expect(rules.map((rule) => rule.selector)).toEqual([".dark\\:bg-input\\/30:where(.dark, .dark *)"]);
+    expect(
+      rules.flatMap((rule) => rule.within).filter((condition) => condition.includes("prefers-color-scheme")),
+    ).toEqual([]);
   });
 
   test("keeps the provider packages under dist/providers/ out of the scan", () => {
