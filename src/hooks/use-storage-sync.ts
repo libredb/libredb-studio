@@ -38,7 +38,7 @@ const MAX_MESSAGE_LENGTH = 300;
 const STORE_FAILURE_MESSAGE = "The storage server could not save the change. It is retried.";
 /** Shown for a push that got no answer. */
 const UNREACHABLE_MESSAGE = "The storage server could not be reached. The change is retried.";
-/** Added to the message of a push that failed when the browser could not record the change either. */
+/** Added to the message of a push that was refused when the browser could not record the change either. */
 const NOT_RECORDED_MESSAGE =
   "This browser could not record it for the next load: keep this page open until it is saved.";
 /** What a storage route answers instead of a write while it keeps nothing for the caller (src/lib/storage/owner-refusal.ts). */
@@ -148,10 +148,10 @@ export function useStorageSync(): StorageSyncState {
   const pendingCollectionsRef = useRef<Set<string>>(new Set());
   const blockedCollectionsRef = useRef<Map<string, string>>(new Map());
   /**
-   * The collections whose local copy the server has not taken yet and that must survive a reload:
-   * each one a push failed for, and each one a sign-in found kept. Recorded in the browser copy
-   * (`addUnsavedCollections`) so the next mount pushes them before it pulls, and so a pull never
-   * replaces their local copy; a collection leaves the record only when its push lands.
+   * The collections whose local copy the server has not taken yet and that must survive a reload: each one a push was
+   * refused for with no retry, each one changed under a hold or left unsent by a sign-out, and each one a load found
+   * recorded. Recorded in the browser copy (`addUnsavedCollections`) so the next mount pushes them before it pulls, and
+   * so a pull never replaces their local copy; a collection leaves the record only when a push of it lands, from any tab.
    */
   const keptCollectionsRef = useRef<Set<string>>(new Set());
   const retryDelayRef = useRef(ASK_AGAIN_FIRST_MS);
@@ -307,9 +307,10 @@ export function useStorageSync(): StorageSyncState {
           blockedCollectionsRef.current.delete(col);
           // Changed since, in this tab or another: still recorded, until a push of that change lands.
           if (localStorage.getItem(getKey(col)) !== whenSent.get(col)) continue;
-          if (keptCollectionsRef.current.delete(col)) landed.push(col);
+          keptCollectionsRef.current.delete(col);
+          landed.push(col);
         }
-        // Only what this tab recorded: another tab of the account may still hold the others back.
+        // Whichever tab recorded it: the copy is shared, and the server now holds what it holds.
         if (landed.length > 0) removeUnsavedCollections(landed);
 
         const failed = outcomes.filter(([, outcome]) => !outcome.ok);
@@ -323,23 +324,28 @@ export function useStorageSync(): StorageSyncState {
         const retryFailures = failed.filter(([, outcome]) => outcome.retry);
         const blockedFailures = failed.filter(([, outcome]) => !outcome.retry);
 
-        for (const [col, outcome] of blockedFailures) blockedCollectionsRef.current.set(col, outcome.message);
-        const unrecorded = failed.map(([col]) => col).filter((col) => !keptCollectionsRef.current.has(col));
-        for (const [col] of failed) {
-          pendingCollectionsRef.current.add(col);
-          keptCollectionsRef.current.add(col);
-        }
-        const shownFailure = blockedFailures[0] ?? retryFailures[0];
-        setSyncError(shownFailure ? shownFailure[1].message : firstBlockedMessage(blockedCollectionsRef.current));
-        if (unrecorded.length > 0) {
+        for (const [col] of failed) pendingCollectionsRef.current.add(col);
+        let notRecorded = "";
+        if (blockedFailures.length > 0) {
+          // Recorded at each refusal, since another tab can have taken it out meanwhile. A failure that is retried stays
+          // with this page: the next load would send the whole collection before it reads what another computer saved.
+          const refused = blockedFailures.map(([col]) => col);
+          for (const col of refused) keptCollectionsRef.current.add(col);
           try {
-            addUnsavedCollections(unrecorded);
+            addUnsavedCollections(refused);
           } catch (err) {
-            // A full browser storage: the push is still retried below, but only while this page is open.
+            // A full browser storage: only this page knows of the change.
             logger.error("StorageSync could not record the changes to send at the next load", err);
-            setSyncError((message) => `${message} ${NOT_RECORDED_MESSAGE}`);
+            notRecorded = ` ${NOT_RECORDED_MESSAGE}`;
           }
         }
+        const refusals = new Map(blockedFailures.map(([col, { message }]) => [col, `${message}${notRecorded}`]));
+        for (const [col, message] of refusals) blockedCollectionsRef.current.set(col, message);
+        setSyncError(
+          firstBlockedMessage(refusals) ??
+            retryFailures[0]?.[1].message ??
+            firstBlockedMessage(blockedCollectionsRef.current),
+        );
 
         if (retryFailures.length > 0) {
           // Requeued above regardless, so the write is still recoverable if this
@@ -348,7 +354,7 @@ export function useStorageSync(): StorageSyncState {
         } else {
           retryDelayRef.current = ASK_AGAIN_FIRST_MS;
         }
-        return shownFailure === undefined ? null : shownFailure[1].message;
+        return (blockedFailures[0] ?? retryFailures[0])?.[1].message ?? null;
       } finally {
         pushesOutRef.current.delete(collections);
         setIsSyncing(false);
@@ -441,7 +447,8 @@ export function useStorageSync(): StorageSyncState {
    * Each collection of the answer is written only while the copy still belongs to `owner`, checked again before every
    * write: a sign-out, or another tab claiming the copy for a different account, while the pull was out or between two of
    * its writes, keeps the copy as that left it. A collection whose copy may be newer than the answer keeps its local
-   * value: one waiting to be pushed or being pushed when the pull was sent, and one changed since, in any tab.
+   * value: one this tab had waiting or out when the pull was sent, and one changed since, in any tab. A change another
+   * tab had not sent yet at that moment is not known here, and is replaced.
    */
   const pullFromServer = useCallback(async (owner: string): Promise<void> => {
     setIsSyncing(true);
@@ -481,7 +488,7 @@ export function useStorageSync(): StorageSyncState {
       pendingCollectionsRef.current.add(collection);
       keptCollectionsRef.current.add(collection);
     }
-    if (unsaved.length > 0) {
+    if (pendingCollectionsRef.current.size > 0) {
       // Recorded again until each push lands, so a reload before then still keeps them.
       addUnsavedCollections(Array.from(keptCollectionsRef.current));
       if (!signingOutRef.current) await pushPending(true);

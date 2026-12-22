@@ -170,8 +170,9 @@ export const SOURCE_DRAFTS_KEY = `${KEY_PREFIX}source_drafts_v1`;
 export const AGENT_THREAD_KEY = `${KEY_PREFIX}agent_thread`;
 
 /**
- * The collections the server has not taken (`useStorageSync`): a push of them failed, or they changed while the copy was
- * held. Their changes stay in the copy, and the account's next load on this browser sends them.
+ * The collections the server has not taken (`useStorageSync`): a push of them was refused with no retry, a sign-out could
+ * not send them, or they changed while the copy was held. Their changes stay in the copy, and the account's next load on
+ * this browser sends them.
  */
 export const UNSAVED_COLLECTIONS_KEY = `${KEY_PREFIX}unsaved_collections`;
 
