@@ -75,6 +75,49 @@ describe("image builds", () => {
     expect(qemu).toBeDefined();
     expect(qemu?.if).toBeUndefined();
   });
+
+  test("no workflow keeps image layers in the Actions cache", () => {
+    // A build stays green when the gha backend returns, and its layers refill the
+    // budget the test jobs' dependency caches share until GitHub evicts both (#3767).
+    // The steps are read, not the file, so a comment may name the old backend.
+    const offenders = readdirSync(WORKFLOWS)
+      .filter((file) => file.endsWith(".yml"))
+      .filter((file) =>
+        Object.values(workflow(file).jobs)
+          .flatMap((job) => job.steps ?? [])
+          .some((step) => /type=gha\b/.test(`${JSON.stringify(step.with ?? {})}\n${step.run ?? ""}`)),
+      );
+    expect(offenders).toEqual([]);
+  });
+
+  test("each variant's build keeps its layer cache in the main tag it publishes", () => {
+    // A cache line that names a tag nobody pushes misses on every run, and the build
+    // stays green, only slow.
+    const steps = docker.jobs["build-and-push"]?.steps ?? [];
+    const build = steps.find((step) => step.id === "build");
+    const meta = steps.find((step) => step.id === "meta");
+    expect(build?.with?.["cache-to"]).toBe("type=inline");
+    expect(build?.with?.["cache-from"]).toBe(
+      "type=registry,ref=${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:main${{ matrix.suffix }}",
+    );
+    // The tag the cache is read from is one this workflow pushes on every push to main.
+    expect(String(meta?.with?.tags)).toContain(
+      "type=raw,value=main${{ matrix.suffix }},enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
+    );
+    expect(docker.env?.REGISTRY).toBe("ghcr.io");
+  });
+
+  test("the Kind jobs read the default image's cache from the published main tag and write none", () => {
+    // They build the runner's platform alone and push nothing, so a cache they wrote
+    // would have no reader, and a tag nobody pushes would only make them slow.
+    const ci = workflow("ci.yml");
+    for (const job of ["kind-provider-install", "kind-provider-screen"]) {
+      const build = ci.jobs[job]?.steps?.find((step) => step.name === "Build the image from this commit");
+      expect(build?.with?.["cache-from"]).toBe("type=registry,ref=ghcr.io/libredb/libredb-studio:main");
+      expect(build?.with?.["cache-to"]).toBeUndefined();
+      expect(build?.with?.push).toBe(false);
+    }
+  });
 });
 
 /** The literal text of a concurrency group before its first expression. */

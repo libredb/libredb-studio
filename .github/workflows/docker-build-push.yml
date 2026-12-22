@@ -301,11 +301,19 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Scoped per variant: the three builds share almost no layers (glibc
-          # against musl, three different runner bases), so one scope would have
-          # them evicting each other's cache on every run.
-          cache-from: type=gha,scope=${{ matrix.variant }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
+          # The layer cache is the image this job pushes: `type=inline` writes the
+          # cache records into the image's config, and the next build reads them
+          # back from the main tag of its own variant. No image layer goes to the
+          # Actions cache. Its gha backend with mode=max kept 7.9 GiB of layers in
+          # a 10 GiB budget the test jobs' dependency caches share, so GitHub
+          # evicted both: 36 of 79 builds found a cached layer missing, and the
+          # export was a third of the build time (#3767). Inline keeps the final
+          # image's layers only, so a source change builds the deps stage again:
+          # on arm64 that costs more than restoring it, less than the export it
+          # removes, and the net is a prediction until the build times after the
+          # merge. An unchanged context still builds nothing.
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:main${{ matrix.suffix }}
+          cache-to: type=inline
           platforms: ${{ env.PLATFORMS }}
           build-args: |
             JWT_SECRET_BUILD=build-time-placeholder-secret-32ch
