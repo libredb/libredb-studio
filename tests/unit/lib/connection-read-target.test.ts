@@ -3,7 +3,7 @@ import { readTargetKey } from "@/lib/connection-read-target";
 import type { DatabaseConnection } from "@/lib/types";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 
-const catalog = plantedClientCatalog();
+const catalog = plantedClientCatalog(["postgres"]).client;
 const connection = (overrides: Partial<DatabaseConnection> = {}): DatabaseConnection => ({
   id: "conn-1",
   name: "Sales",
