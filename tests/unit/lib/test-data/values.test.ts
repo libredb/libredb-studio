@@ -124,6 +124,16 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     "Nullable(Int32)",
     "LowCardinality(Nullable(UInt8))",
     "NUMBER(10,2)",
+    // A name that holds the word, declared for an integer: a domain, or a free declaration
+    "LONGINT",
+    "UNSIGNED_INT",
+    "positive_int",
+    "posint",
+    "nonneg_integer",
+    "app.positive_bigint",
+    "app.point_count",
+    "interval_minutes",
+    "SimpleAggregateFunction(sum, UInt64)",
   ])("%s is an integer", (type) => {
     expect(byType(type)).toBe("integer");
   });
@@ -143,17 +153,23 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     "linestring",
     "MultiPolygon",
     "geometrycollection",
-    "geo_point",
+    "geomcollection",
+    "postgis.geometry",
+    "extensions.geography",
+    "MDSYS.SDO_GEOMETRY",
+    "ST_POINT",
+    "DB2GSE.ST_GEOMETRY",
     // Spans of time
     "interval",
     "INTERVAL DAY(2) TO SECOND(6)",
-    "IntervalDay",
-    "duration",
     // Ranges
     "int4range",
+    "int8range",
     "int8multirange",
     "numrange",
+    "nummultirange",
     "daterange",
+    "tsrange",
     "tstzrange",
     "RANGE<DATE>",
     // Arrays and other types built of members
@@ -169,11 +185,17 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     "row(a integer)",
     "STRUCT(a INTEGER)",
     "Tuple(Int32, String)",
+    "Nested(a UInt8)",
+    "UNION(num INTEGER, str VARCHAR)",
     "vector",
+    "vector(3)",
+    "extensions.vector",
+    "halfvec",
+    "sparsevec",
     // Network addresses other than an IPv4 one
     "macaddr",
     "macaddr8",
-    "IPv6",
+    "inet6",
     // Bit strings
     "bit",
     "bit varying(8)",
@@ -181,7 +203,7 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     for (const name of ["c", "email", "price", "home_id"]) expect(inferFakerType(name, type).generator).toBe("none");
   });
 
-  test.each(["inet", "cidr", "IPv4"])("%s is given an IPv4 address, whatever the column's name", (type) => {
+  test.each(["inet", "inet4", "cidr", "IPv4"])("%s is given an IPv4 address, whatever the column's name", (type) => {
     expect(byType(type)).toBe("ip");
     expect(inferFakerType("email", type).generator).toBe("ip");
   });
@@ -190,8 +212,26 @@ describe("inferFakerType reads the type's family (#3825)", () => {
     expect(byType("uniqueidentifier")).toBe("uuid");
   });
 
+  // Each took a generated value before #3825, and none is the name of a type that has no generator.
+  test.each([
+    "VARIANT",
+    "price_range",
+    "geo_code",
+    "geometry_note",
+    "duration",
+    "list",
+    "map",
+    "public.path",
+    "orange",
+  ])("%s is free text, which a name rule still reads", (type) => {
+    expect(byType(type)).toBe("text");
+    expect(inferFakerType("email", type).generator).toBe("email");
+  });
+
   test("a word inside a declaration's parentheses is not its type", () => {
     expect(byType("enum('int','point')")).toBe("text");
+    expect(byType("Enum8('int' = 1)")).toBe("text");
+    expect(byType("set('int')")).toBe("text");
     expect(byType("varchar(20)")).toBe("text");
     expect(byType("timestamp(3) without time zone")).toBe("datetime");
   });

@@ -2684,7 +2684,7 @@ describe("TestDataGenerator leaves out a column whose type has no generator (#38
       ]),
     );
     expect(view.getByTestId("test-data-no-generator").textContent).toContain(
-      "The INSERT fails until you add a value for each that is NOT NULL with no default: home.",
+      "The INSERT fails until you add a value for each that is NOT NULL, has no default and is not computed by the engine: home.",
     );
   });
 
@@ -2697,7 +2697,28 @@ describe("TestDataGenerator leaves out a column whose type has no generator (#38
     const view = renderGenerator(places([column("home", "point")]));
     expect(view.container.querySelector("pre")?.textContent).toBe("");
     expect((view.getByText("Execute").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect(view.queryByTestId("test-data-copy")).toBeNull();
     expect(view.getByTestId("test-data-no-generator").textContent).toContain("home (point)");
+  });
+
+  // Some engines read an INSERT that names no column, one row of defaults per empty pair of parentheses.
+  test("a table whose only column is its auto-increment key keeps the statement that names none", () => {
+    const view = renderGenerator(places([column("id", "integer", { isPrimary: true, nullable: false })]));
+    expect(view.container.querySelector("pre")?.textContent).toBe(
+      `INSERT INTO places ()\nVALUES\n  ${Array(10).fill("()").join(",\n  ")};`,
+    );
+    expect((view.getByText("Execute").closest("button") as HTMLButtonElement).disabled).toBe(false);
+    expect(view.getByTestId("test-data-copy")).toBeTruthy();
+  });
+
+  test("an integer domain is written unquoted integers, whatever the column's name", () => {
+    const statement = executed(
+      places([column("phone", "positive_int"), column("hits", "app.point_count")]),
+      postgresCaps,
+    );
+    const rows = statement.split("\n").filter((line) => line.startsWith("  ("));
+    expect(rows).toHaveLength(10);
+    for (const row of rows) expect(row).toMatch(/^ {2}\(\d+, \d+\)[,;]$/);
   });
 
   test("a REAL and a MONEY column are written unquoted numbers, whatever their names", () => {
