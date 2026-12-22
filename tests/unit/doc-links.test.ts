@@ -65,11 +65,11 @@ interface Link {
 
 /**
  * What a prose line holds that is read whole, the first to open winning, as on GitHub: an escaped character, an HTML tag,
- * a code span (`code`) and an HTML comment (`comment`). A comment is one only when a `-->` that no hyphen precedes
+ * a code span and an HTML comment. A comment is one only when a `-->` that no hyphen precedes
  * closes it on the line, and it ends where the browser ends it: at `<!-->`, `<!--->`, or the first `-->` or `--!>`.
  */
 const INLINE_UNIT =
-  /\\[!-/:-@[-`{-~]|<\/?[a-z](?:"[^"]*"|'[^']*'|[^'"<>])*>|(?<code>(?<ticks>`+)(?:.*?[^`])?\k<ticks>(?!`))|(?<comment><!--(?:-?>|(?=-->|.*?[^-]-->).*?--!?>))/gi;
+  /\\[!-/:-@[-`{-~]|<\/?[a-z](?:"[^"]*"|'[^']*'|[^'"<>])*>|(`+)(?:.*?[^`])?\1(?!`)|<!--(?:-?>|(?=-->|.*?[^-]-->).*?--!?>)/gi;
 const INLINE = /!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const NESTED_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const REFERENCE = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g;
@@ -91,10 +91,9 @@ function readLinks(file: string, text: string): Link[] {
       for (const match of blocks.markup[index].matchAll(HTML)) push(match[1]);
       continue;
     }
-    const scanned = lines[index].replace(INLINE_UNIT, (unit, ...rest) => {
-      const { code, comment } = rest.at(-1) as { readonly code?: string; readonly comment?: string };
-      return code === undefined && comment === undefined ? unit : " ".repeat(unit.length);
-    });
+    const scanned = lines[index].replace(INLINE_UNIT, (unit) =>
+      unit.startsWith("`") || unit.startsWith("<!--") ? " ".repeat(unit.length) : unit,
+    );
     for (const match of scanned.matchAll(INLINE)) {
       push(match[2]);
       for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
