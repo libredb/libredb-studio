@@ -1296,11 +1296,12 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
     const sources = [...chosen];
     const held = new Set<string>();
     expect(spawnFindings(sources, await parseSources(sources), held)).toEqual([]);
-    // Without this, a file the selection or the reader missed would pass over nothing: a spawn of a test, and one of
-    // each helper that reaches a test selected only by the import it names.
+    // Without this, a file the selection or the reader missed would pass over nothing: one of node:child_process, one
+    // of Bun, and one of each helper that reaches a test selected only by the import it names.
     expect([...held]).toEqual(
       expect.arrayContaining([
         "tests/unit/check-lib-load.test.ts runs the spawnSync of tests/unit/check-lib-load.test.ts",
+        "tests/unit/schema-diff/migration-order.test.ts runs the spawnSync of tests/unit/schema-diff/migration-order.test.ts",
         "tests/unit/scripts/check-bun-version.test.ts runs the spawnSync of tests/helpers/planted-package.ts",
         "tests/unit/special-files.test.ts runs the spawn of tests/helpers/special-files.ts",
       ]),
