@@ -141,7 +141,7 @@
     "format:fix": "biome format --write .",
     "lint": "bun scripts/check-bun-version.ts && bun lint --no-script && bun lint --no-script -c .oxlintrc.type-aware.json && node scripts/only-check.mjs",
     "only:check": "node scripts/only-check.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun scripts/check-bun-version.ts && bun check --no-script --incremental false",
     "test": "bun tests/run-tests.ts",
     "agent:eval": "bun tests/evals/real-model.ts",
     "test:evals": "bun tests/run-tests.ts tests/evals",
