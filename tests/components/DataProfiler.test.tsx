@@ -832,6 +832,33 @@ describe("DataProfiler", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  test("hands onProfile the columns of the object's schema row", async () => {
+    const onProfile = mock(async () => mockProfileResponse);
+    const { container } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    await waitFor(() => expect(within(container).queryByText("Column Profiles")).not.toBeNull());
+    const handed = (onProfile.mock.calls as unknown[][])[0]?.[0] as { columns: readonly string[] };
+    expect(handed.columns).toEqual(mockUsersTable.columns?.map((column) => column.name));
+  });
+
+  test("with offersAiSummary false draws no AI Analysis and asks no description", async () => {
+    restoreGlobalFetch();
+    const fetchSpy = mockGlobalFetch({
+      "/api/ai/describe-schema": { ok: true, json: {} },
+    });
+    const onProfile = mock(async () => mockProfileResponse);
+    const onDescribeSchema = mock(async () => "never asked");
+    const { container } = render(
+      <DataProfiler {...createDefaultProps({ onProfile, onDescribeSchema, offersAiSummary: false })} />,
+    );
+    const view = within(container);
+    await waitFor(() => expect(view.queryByText("Column Profiles")).not.toBeNull());
+    // A tick past the profile, where the summary would have been asked.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.queryByText("AI Analysis")).toBeNull();
+    expect(onDescribeSchema).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   // ── Average null % in summary ────────────────────────────────────────────
 
   test("displays correct average null percentage in summary", async () => {

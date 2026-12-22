@@ -274,7 +274,7 @@ function StudioWorkspaceView({
    * in flight raises the apply refusal and rejects, so no tab is opened or activated under the
    * dialog: the gesture was taken before the apply began, and only its answer is late (D82).
    */
-  const { requestWriter } = conn;
+  const { requestWriter, profileReader } = conn;
   const requestingConnection = conn.activeConnection;
   const { writeServerRequest, writeServerRowAction, writeTestDataRequest } = useMemo<{
     readonly writeServerRequest?: ServerRequestWriter;
@@ -457,6 +457,8 @@ function StudioWorkspaceView({
    */
   useImperativeHandle(ref, () => ({ catalogChanged }), [catalogChanged]);
   const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
+  /** The object the data profiler is open on, or null while it is closed; it opens only where the host reads profiles. */
+  const [profilerPath, setProfilerPath] = useState<readonly string[] | null>(null);
   /**
    * What the Test Data dialog was opened on: the object's path and the id of the connection open then, undefined where
    * none was; null while it is closed. Its statement runs only on that connection, for the reason `importOpenedOn` gives.
@@ -507,6 +509,7 @@ function StudioWorkspaceView({
   // Bound to the connection the statement was confirmed for: the adapter runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
+  const closeProfiler = useCallback(() => setProfilerPath(null), []);
   const closeTestData = useCallback(() => setTestDataDraft(null), []);
   /**
    * The import dialog's run. While no connection is open, the host's list having closed the one the dialog was opened
@@ -1008,13 +1011,14 @@ function StudioWorkspaceView({
    *
    * - `StudioTabBar` in `src/components/studio/StudioTabBar.tsx`, on `document`: the new-tab shortcut, which is
    *   the one this handler guards. It opens a tab and `addTab` activates it.
-   * - `src/components/DataProfiler.tsx` (its Escape effect), on `document`, and NOT mounted by this shell, which
-   *   offers no profiler: a profile is read through Studio's own `/api/db/profile`, which a host does not serve.
+   * - `src/components/DataProfiler.tsx` (its Escape effect), on `document`, and MOUNTED BY THIS SHELL below only where
+   *   the host declared `readObjectProfile`. It is bound only while the profiler is open, answers an unhandled Escape
+   *   alone, closes only the profiler and moves no tab.
    * - `src/components/CodeGenerator.tsx`, on `document`, and MOUNTED BY THIS SHELL below. It is
    *   bound only while the generator is open, answers an unhandled Escape alone, closes only that
    *   modal and moves no tab (#879).
    * - `ShortcutsDialog` in `src/components/ShortcutsDialog.tsx`, on `document` (#746), mounted by the standalone
-   *   shell (`StudioOverlays.tsx`) and by `DataProfiler.tsx` while it is open, neither of which this shell mounts.
+   *   shell (`StudioOverlays.tsx`) and by `DataProfiler.tsx` while it is open, which this shell mounts only as above.
    *   It answers `?` alone, opens a dialog of shortcut labels, and moves no tab.
    * - `CommandPalette` in `src/components/CommandPalette.tsx`, on `document`, whose table rows call
    *   `handleTableClick` and DO move the active tab. That is the standalone shell's second gesture
@@ -1082,9 +1086,10 @@ function StudioWorkspaceView({
    * this file at all. Each one follows the SAME feature flag as the modal it opens, so a
    * host that turned a feature off is not offered a menu item that opens nothing.
    *
-   * Profile is not offered (#3739): the profiler reads through Studio's own `/api/db/profile`
-   * and describes its summary through `/api/ai/describe-schema`, a host serves neither, and the
-   * published props carry no seam to answer either through the host.
+   * Profile is offered only where the host declared `readObjectProfile` (#3750): without it the
+   * profiler would read through Studio's own `/api/db/profile`, which a host does not serve
+   * (#3739). The profiler asks no AI summary, since a host has no seam yet to answer
+   * `/api/ai/describe-schema` through.
    *
    * Per-table maintenance and creating a table are deliberately absent: this shell mounts
    * neither destination, and passed `onOpenMaintenance={noop}` and
@@ -1121,6 +1126,7 @@ function StudioWorkspaceView({
       tabMgr.handleGenerateCount(object.path);
     },
     onGenerateCode: features.codeGenerator ? (object) => setCodeGenPath(object.path) : undefined,
+    onProfileObject: profileReader === undefined ? undefined : (object) => setProfilerPath(object.path),
     onGenerateTestData: features.testDataGenerator
       ? (object) => setTestDataDraft({ path: object.path, connectionId: conn.activeConnection?.id })
       : undefined,
@@ -1581,6 +1587,19 @@ function StudioWorkspaceView({
         onCloseTestData={closeTestData}
         onExecuteTestData={runTestData}
         writeTestDataRequest={writeTestDataRequest}
+        profiler={
+          profileReader === undefined
+            ? undefined
+            : {
+                path: profilerPath,
+                onClose: closeProfiler,
+                // The masking the shell hands its results grid, so the profiler masks the columns the grid masks.
+                masking: { config: NOOP_MASKING_CONFIG, enabled: false, role: currentUser?.role },
+                onProfile: ({ connectionId, tablePath, columns }) =>
+                  profileReader(connectionId, { path: tablePath, columns }),
+                offersAiSummary: false,
+              }
+        }
       />
 
       {/*

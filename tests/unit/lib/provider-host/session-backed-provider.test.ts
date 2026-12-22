@@ -45,6 +45,7 @@ import {
   getOrCreateProvider,
   getProviderCacheStats,
   isProviderPackageOpenFailure,
+  readObjectProfile,
   removeProvider,
   withOneShotTunnel,
 } from "@/exports/providers";
@@ -2163,6 +2164,19 @@ describe("the published library's cached session-backed provider", () => {
     expect(names(seen)).toEqual(["open", "close", "open", "execute", "close"]);
     expect(provider.isConnected()).toBe(false);
     expect(getProviderCacheStats().connections).not.toContain(connection.id);
+  });
+
+  test("readObjectProfile refuses a readOnly in its execution context in getOrCreateProvider's words, not-sent, before the package is called, since it reads on the cached writable session", async () => {
+    const seen = hooksFor(FULL);
+    for (const readOnly of [true, false]) {
+      const refused = await rejection(() =>
+        readObjectProfile(connectionOf(FULL), { path: ["s1", "thing"], columns: ["id"] }, { readOnly } as never),
+      );
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect((refused as Error).message).toStartWith("getOrCreateProvider takes no readOnly in its execution context");
+      expect(notSent(refused)).toBe(true);
+    }
+    expect(names(seen)).toEqual([]);
   });
 
   test("getOrCreateProvider refuses a readOnly in its execution context for a package engine in the words the factory refuses it for a legacy engine, not-sent, before the package is called; a caller's own wait ends its call with the wait's reason; and queryReadOnly answers the legacy words, since the cache holds writable sessions", async () => {

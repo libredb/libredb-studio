@@ -32,7 +32,7 @@ import { gateRun, type RunGateDecision } from "@/lib/api/run-confirmation";
 import { forgetUsedRunConfirmations, runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import { DatabaseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { UNGRANTED_DENIED_FILE_ACCESS_SENTENCE } from "@/lib/db/claim-grants";
-import { clearProviderCache, getProviderCacheStats, removeProvider } from "@/lib/db/factory";
+import { clearProviderCache, evictIdleProviders, getProviderCacheStats, removeProvider } from "@/lib/db/factory";
 import {
   type EngineConnection,
   type EngineRecord,
@@ -45,6 +45,8 @@ import {
 import { declaresCatalogSessions } from "@/lib/db/object-kinds";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
+import { QUERY_TIMEOUT_REFUSAL } from "@/lib/db/statement-timeout";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { ObjectRequestInput } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
@@ -91,6 +93,13 @@ import {
   serverLevelPackage,
 } from "../../../helpers/server-level-package";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
+import {
+  answerOf,
+  PARITY_COLUMNS,
+  PARITY_PATH,
+  PARITY_PROFILE,
+  parityExecute,
+} from "../../../helpers/profile-parity-fixture";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const scratch = scratchDirectory("libredb-library-admission-test-");
@@ -129,6 +138,29 @@ function composedList(rows: readonly ComposedPackage[]): {
     },
     reads: () => reads,
   };
+}
+
+/**
+ * An engine edit giving the engine Studio's held JSON editor language and a dialect row of its own that offers Profile
+ * and names request functions, a count among them, so its package's entry exports the three, each calling the hook of
+ * its own name; it states no SQL text, SQL writing or migration DDL.
+ */
+function writesDocumentRequests(engine: EditableEngine): void {
+  const held = HELD_EDITOR_LANGUAGES.json;
+  engine.editor = {
+    ...engine.editor,
+    dialect: {
+      name: "acmeprofiledocs",
+      offersColumnProfiling: true,
+      offersCountQuery: true,
+      withholdsSqlExport: true,
+      requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest", count: "countRequest" },
+    },
+    language: { queryLanguage: "json", monacoId: "json", accent: held.accent },
+  };
+  for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
+    delete (engine as Record<string, unknown>)[member];
+  }
 }
 
 describe("the published library's admission", () => {
@@ -1111,6 +1143,309 @@ function gated(record: EngineRecord, on: DatabaseConnection, sql: string): Promi
   );
 }
 
+describe("the library's object profile", () => {
+  /** A connection of `engine` with its own id, the host's file access and a password generated at run time. */
+  const profiled = (engine: string, extra: Partial<DatabaseConnection> = {}) =>
+    connection(engine, { id: `profile-${randomUUID()}`, password: randomUUID(), ...extra });
+  const context = { allowExternalFileAccess: true };
+
+  /** Hooks for `engine`'s package: each open, close and execute counted, its execute `execute`. */
+  const profileHooks = (engine: string, execute: (handle: unknown, request: unknown) => Promise<unknown>) => {
+    const seen = { opens: 0, closes: 0, statements: [] as string[] };
+    setHooks(engine, {
+      open: () => {
+        seen.opens += 1;
+        return Promise.resolve({ handle: {} });
+      },
+      close: () => {
+        seen.closes += 1;
+        return Promise.resolve();
+      },
+      health: () => Promise.resolve({}),
+      execute: (handle: unknown, request: unknown) => {
+        seen.statements.push((request as { statement: string }).statement);
+        return execute(handle, request);
+      },
+    });
+    return seen;
+  };
+
+  /** A library over one package of `engine`, its catalog forgotten first, and how many times it read its list. */
+  const profileLibrary = (engine: string, edit?: (declared: EditableEngine) => void) => {
+    forgetServerCatalog();
+    const list = composedList([
+      composedSessionPackage(scratch, {
+        name: `@acme/provider-${engine}`,
+        engine,
+        ...(edit === undefined ? {} : { edit }),
+      }).row,
+    ]);
+    return { library: libraryAdmission(list.read), reads: list.reads };
+  };
+
+  test.each([
+    ["an input that is no record", [["s1", "items"]], "must be a record holding a path and columns"],
+    ["a missing path", { columns: ["id"] }, '"path" must be a list of one or more texts naming an object'],
+    ["an empty path", { path: [], columns: ["id"] }, '"path" must be a list of one or more texts naming an object'],
+    ["a path holding no text", { path: ["s1", 2], columns: ["id"] }, '"path" must be a list'],
+    ["columns that are no list", { path: ["items"], columns: "id" }, '"columns" must be a list of texts'],
+    ["a column that is no text", { path: ["items"], columns: ["id", null] }, '"columns" must be a list of texts'],
+    ["an unknown member", { path: ["items"], columns: ["id"], catalog: "c" }, 'holds "catalog", a member Studio'],
+  ])("refuses %s before it admits anything, naming the member", async (_label, input, sentence) => {
+    const { library, reads } = profileLibrary("acmeprofileinput");
+    const seen = profileHooks("acmeprofileinput", parityExecute);
+    const refused = await rejection(() =>
+      library.readObjectProfile(profiled("acmeprofileinput"), input as never, context),
+    );
+    expect(refused).toBeInstanceOf(TypeError);
+    expect((refused as Error).message).toStartWith("readObjectProfile's input");
+    expect((refused as Error).message).toContain(sentence);
+    expect([reads(), seen.opens]).toEqual([0, 0]);
+  });
+
+  test("refuses a signal that is no AbortSignal before it admits anything", async () => {
+    const { library, reads } = profileLibrary("acmeprofilesignal");
+    const refused = await rejection(() =>
+      library.readObjectProfile(
+        profiled("acmeprofilesignal"),
+        { path: PARITY_PATH, columns: PARITY_COLUMNS },
+        context,
+        { signal: { aborted: false } as never },
+      ),
+    );
+    expect(refused).toBeInstanceOf(TypeError);
+    expect((refused as Error).message).toBe("readObjectProfile's options.signal must be an AbortSignal.");
+    expect(reads()).toBe(0);
+  });
+
+  test("refuses an engine whose record offers no column profile and a statement timeout the host cannot wait on, and opens nothing", async () => {
+    const { library } = profileLibrary("acmeprofilenone", (engine) => {
+      (engine.editor as Record<string, unknown>).withholdsColumnProfile = true;
+    });
+    const seen = profileHooks("acmeprofilenone", parityExecute);
+    const input = { path: PARITY_PATH, columns: PARITY_COLUMNS };
+    const none = await rejection(() => library.readObjectProfile(profiled("acmeprofilenone"), input, context));
+    expect([(none as DatabaseError).code, (none as DatabaseError).outcome, (none as Error).message]).toEqual([
+      ApiErrorCode.FACET_NOT_OFFERED,
+      "not-sent",
+      "This connection's engine offers no column profile in this LibreDB Studio, so Studio opened nothing.",
+    ]);
+
+    const offered = profileLibrary("acmeprofiletimeout").library;
+    const timed = profileHooks("acmeprofiletimeout", parityExecute);
+    const timeout = await rejection(() =>
+      offered.readObjectProfile(profiled("acmeprofiletimeout", { queryTimeout: -1 }), input, context),
+    );
+    expect((timeout as Error).message).toBe(QUERY_TIMEOUT_REFUSAL);
+    expect([seen.opens, timed.opens]).toEqual([0, 0]);
+  });
+
+  test("answers the profile of an object: its total, each column's figures and the first columns' samples, the parity fixture's", async () => {
+    const { library, reads } = profileLibrary("acmeprofileparity");
+    const seen = profileHooks("acmeprofileparity", parityExecute);
+    const input = Object.freeze({ path: PARITY_PATH, columns: PARITY_COLUMNS });
+    expect(await library.readObjectProfile(profiled("acmeprofileparity"), input, context)).toEqual(PARITY_PROFILE);
+    expect([reads(), seen.opens, seen.statements.length]).toEqual([1, 1, 4]);
+  });
+
+  test("answers the profile of an engine that names a count request function from the documents its select request reads", async () => {
+    const engine = "acmeprofiledocs";
+    const { library } = profileLibrary(engine, writesDocumentRequests);
+    const select = `read ${randomUUID()}`;
+    const count = `count ${randomUUID()}`;
+    const seen = profileHooks(engine, (_handle, request) => {
+      const { statement } = request as { statement: string };
+      if (statement === select) {
+        return answerOf(
+          ["name", "address"],
+          [
+            ["ada", { city: "Oslo" }],
+            [null, { city: "Rome" }],
+          ],
+        );
+      }
+      return answerOf(["n"], [[BigInt(40)]]);
+    });
+    const handed: unknown[][] = [];
+    setHooks(engine, {
+      ...((globalThis as Record<symbol, unknown>)[Symbol.for(`libredb-test.${engine}`)] as Record<string, never>),
+      treeClickRequest: () => null,
+      generateQueryRequest: (...args: unknown[]) => {
+        handed.push(["select", ...args]);
+        return select;
+      },
+      countRequest: (...args: unknown[]) => {
+        handed.push(["count", ...args]);
+        return count;
+      },
+    });
+    const answer = await library.readObjectProfile(
+      profiled(engine),
+      { path: ["shop", "people"], columns: ["name", "address.city"] },
+      context,
+    );
+    expect(answer).toEqual({
+      tableName: "people",
+      totalRows: 40,
+      columns: [
+        {
+          name: "name",
+          type: "string",
+          totalRows: 40,
+          nullCount: 1,
+          nullPercent: 50,
+          distinctCount: 1,
+          sampleValues: ["ada", "NULL"],
+        },
+        {
+          name: "address.city",
+          type: "string",
+          totalRows: 40,
+          nullCount: 0,
+          nullPercent: 0,
+          distinctCount: 2,
+          sampleValues: ["Oslo", "Rome"],
+        },
+      ],
+    });
+    // The read-only mode is the connection's, told to the package's functions.
+    const scope = { namesKey: false, readOnly: false };
+    expect(handed).toEqual([
+      [
+        "select",
+        ["shop", "people"],
+        [
+          { name: "name", type: "" },
+          { name: "address.city", type: "" },
+        ],
+        { ...scope, sampleSize: 1000 },
+      ],
+      ["count", ["shop", "people"], [], scope],
+    ]);
+    expect(seen.statements).toEqual([select, count]);
+  });
+
+  test("names the columns past the limit and profiles none of them", async () => {
+    const { library } = profileLibrary("acmeprofilewide");
+    const seen = profileHooks("acmeprofilewide", (_handle, request) => {
+      const { statement } = request as { statement: string };
+      if (statement.startsWith("SELECT COUNT(*) AS total FROM")) return answerOf(["total"], [[1]]);
+      if (statement.startsWith("SELECT COUNT(*) AS total_count")) {
+        return answerOf(
+          ["total_count", "non_null_count", "distinct_count", "min_value", "max_value"],
+          [[1, 1, 1, 1, 1]],
+        );
+      }
+      return answerOf([], []);
+    });
+    const columns = Array.from({ length: 22 }, (_, at) => `c${at}`);
+    const answer = await library.readObjectProfile(profiled("acmeprofilewide"), { path: ["wide"], columns }, context);
+    expect(answer.columns.map(({ name }) => name)).toEqual(columns.slice(0, 20));
+    expect(answer.omittedColumns).toEqual(["c20", "c21"]);
+    // The count, one statement per profiled column, and one sample.
+    expect(seen.statements).toHaveLength(22);
+    expect(seen.statements.some((statement) => statement.includes('"c20"'))).toBe(false);
+  });
+
+  test("refuses a profile with no column after the open, in the route's sentence, and sends nothing", async () => {
+    const { library } = profileLibrary("acmeprofileempty");
+    const seen = profileHooks("acmeprofileempty", parityExecute);
+    const refused = await rejection(() =>
+      library.readObjectProfile(profiled("acmeprofileempty"), { path: ["items"], columns: [] }, context),
+    );
+    expect((refused as Error).message).toBe("No columns to profile");
+    expect([seen.opens, seen.statements]).toEqual([1, []]);
+  });
+
+  test("reads on the connection's cached session, opened once across two calls, and leaves no read marked on it", async () => {
+    await clearProviderCache();
+    const { library } = profileLibrary("acmeprofilecached");
+    const seen = profileHooks("acmeprofilecached", parityExecute);
+    const held = profiled("acmeprofilecached");
+    const input = { path: PARITY_PATH, columns: PARITY_COLUMNS };
+    await library.readObjectProfile(held, input, context);
+    await library.readObjectProfile(held, input, context);
+    expect([seen.opens, seen.statements.length]).toEqual([1, 8]);
+    expect(getProviderCacheStats().connections).toEqual([held.id]);
+    // No read is left marked running on the entry: the idle sweep closes it.
+    expect(await evictIdleProviders(0)).toBe(1);
+    expect(seen.closes).toBe(1);
+  });
+
+  test("withholds the connection's credentials from a read's failure and from a measure's refusal, and leaves no read marked on the session", async () => {
+    await clearProviderCache();
+    const { library } = profileLibrary("acmeprofileleak");
+    const held = profiled("acmeprofileleak");
+    const password = held.password as string;
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const failing = profileHooks("acmeprofileleak", (handle, request) =>
+        (request as { statement: string }).statement.startsWith('SELECT COUNT(*) AS total_count, COUNT("id")')
+          ? Promise.reject(new Error(`authentication failed for ${password}`))
+          : parityExecute(handle, request),
+      );
+      const answer = await library.readObjectProfile(held, { path: PARITY_PATH, columns: PARITY_COLUMNS }, context);
+      expect(JSON.stringify(answer)).not.toContain(password);
+      expect(answer.columns[0]?.error ?? answer.columns[0]?.warnings).toBeDefined();
+
+      profileHooks("acmeprofileleak", () => Promise.reject(new Error(`authentication failed for ${password}`)));
+      const failed = await rejection(() =>
+        library.readObjectProfile(held, { path: PARITY_PATH, columns: PARITY_COLUMNS }, context),
+      );
+      // A package granted no words: Studio's sentence naming the call, never the package's.
+      expect((failed as Error).message).toBe(
+        "The provider package's execute failed (INTERNAL_ERROR); the server's log holds its words.",
+      );
+      expect(`${(failed as Error).message} ${(failed as Error).stack}`).not.toContain(password);
+      expect(failing.opens).toBe(1);
+      expect(await evictIdleProviders(0)).toBe(1);
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  test("stops when the caller's signal aborts, sends no further read, and leaves no read marked on the session", async () => {
+    await clearProviderCache();
+    const { library } = profileLibrary("acmeprofileabort");
+    const started = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<unknown>();
+    const seen = profileHooks("acmeprofileabort", () => {
+      started.resolve();
+      return answered.promise;
+    });
+    const controller = new AbortController();
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const read = rejection(() =>
+        library.readObjectProfile(
+          profiled("acmeprofileabort"),
+          { path: PARITY_PATH, columns: PARITY_COLUMNS },
+          context,
+          { signal: controller.signal },
+        ),
+      );
+      await started.promise;
+      controller.abort();
+      const stopped = await read;
+      expect([(stopped as DatabaseError).code, (stopped as Error).message]).toEqual([
+        ApiErrorCode.QUERY_CANCELLED,
+        "The query was cancelled.",
+      ]);
+      expect(seen.statements).toHaveLength(1);
+      // The read the stop answered settles; then nothing is marked on the session.
+      answered.resolve(await answerOf(["total"], [[1]]));
+      await answered.promise;
+      await Bun.sleep(0);
+      expect(seen.statements).toHaveLength(1);
+      expect(await evictIdleProviders(0)).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe("the library's statement verdict", () => {
   test("readStatementVerdict answers a planted package's reader's verdict as Studio's run gate answers it, admitting its packages first", async () => {
     forgetServerCatalog();
@@ -1337,6 +1672,25 @@ describe("the providers entry's reach", () => {
     expect(boot.packages).toContain("@libredb/provider-loader");
   });
 
+  test("the providers entry reaches the profile's shared core and none of the route's session, query event, error response or masking modules", () => {
+    const { modules } = valueImportClosure("src/exports/providers.ts");
+    expect(modules).toContain("src/lib/api/object-profile.ts");
+    expect(modules).toContain("src/lib/api/profile-reads.ts");
+    expect(
+      modules.filter(
+        (module) =>
+          module.startsWith("src/lib/query-events/") ||
+          [
+            "src/lib/api/errors.ts",
+            "src/lib/api/editor-provider.ts",
+            "src/lib/api/require-session.ts",
+            "src/lib/data-masking.ts",
+            "src/lib/export/data-profile.ts",
+          ].includes(module),
+      ),
+    ).toEqual([]);
+  });
+
   test("the providers entry exports exactly its published names", async () => {
     const file = path.join(REPOSITORY_ROOT, "src", "exports", "providers.ts");
     const [source] = await parseSources([{ path: file, text: fs.readFileSync(file, "utf8") }]);
@@ -1356,6 +1710,7 @@ describe("the providers entry's reach", () => {
         "getOrCreateProvider",
         "isProviderPackageOpenFailure",
         "LibraryAdmissionSummary",
+        "readObjectProfile",
         "readSchemaObjects",
         "readStatementVerdict",
         "withOneShotTunnel",

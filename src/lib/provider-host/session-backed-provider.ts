@@ -149,6 +149,7 @@ import type { KeyScanRequest } from "@libredb/provider-sdk/calls";
 import { callDeadline } from "@/lib/provider-host/core/call-deadline";
 import { callStudioVersion } from "@/lib/app-version";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
+import { assertObjectProfileOffered, objectProfile } from "@/lib/api/object-profile";
 import { withoutJsonTexts } from "@/lib/api/json-texts";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { objectSource } from "@/lib/api/object-source";
@@ -231,10 +232,12 @@ import type {
   KeyScanOptions,
   KeyScanPage,
   MonitoringOptions,
+  ObjectProfileInput,
   ProviderExecutionContext,
   QueryWarning,
 } from "@/lib/db/types";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
+import type { ProfileData } from "@/lib/export/data-profile";
 import { logger } from "@/lib/logger";
 import type { ObjectsSession } from "./core/objects";
 import { HostDefectError } from "./access";
@@ -494,6 +497,66 @@ export async function cachedSessionBackedProvider(
   const scrub = providerTextScrub(connection, "any");
   const hold = await cachedSessionHold(connection, engine, execution, answeredBy(engine, scrub), wait);
   return providerOver(connection, engine, scrub, hold, false);
+}
+
+/**
+ * The data profile of the object `input` names, read on the editor cache's session of `connection` under `execution`,
+ * as `POST /api/db/profile` reads it (`objectProfile` in src/lib/api/object-profile.ts), for the providers entry's
+ * `readObjectProfile`:
+ * 1. refuses an `execution` that names `readOnly` (`CACHED_READ_ONLY`), as `cachedSessionBackedProvider` does, then a
+ *    statement timeout the host cannot wait on and an engine whose record offers no column profile
+ *    (`assertObjectProfileOffered`), each before anything is opened;
+ * 2. installs the host core from the `library` composition root, as `cachedSessionBackedProvider` does;
+ * 3. acquires the editor cache's session of the connection (`getOrCreateEditorSession`) within the engine's connect
+ *    budget and while `signal` stays, and reads the profile on its console target, each read under `signal`.
+ *
+ * The session is acquired directly, as the profile route's `editorTarget` acquires it, and not through a
+ * `cachedSessionHold`: a hold serves a provider object that outlives the call, with a `connect()` and a `disconnect()`
+ * to overtake, and this read holds the session for the call alone. Nothing is held to release: the cache owns the
+ * session, and each read marks itself running on the entry only while it runs (`markedCall` in
+ * src/lib/api/session-target.ts), so the idle sweep may close the session once the profile ended, refused, failed or
+ * stopped. No query event is recorded: there is no Studio session to record it under, and the host owns its audit.
+ * Every failure leaves with the connection's credentials withheld, the open's and the reads' answered as the routes
+ * answer them, logged under `library/readObjectProfile`.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for an `execution` that names `readOnly`, and when the open check refuses
+ *   the connection.
+ * @throws {HostCoreBootOrderError} When another composition root installed the process's host core.
+ * @throws Every refusal and failure `objectProfile` throws, as it answers it.
+ */
+export async function cachedSessionProfile(
+  connection: DatabaseConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+  input: ObjectProfileInput,
+  signal: AbortSignal = NEVER_ABORTED,
+): Promise<ProfileData> {
+  const scrub = providerTextScrub(connection, "any");
+  try {
+    await buildPhase(async () => {
+      if ((execution as ProviderExecutionContext).readOnly !== undefined) {
+        throw new DatabaseConfigError(CACHED_READ_ONLY, connection.type);
+      }
+    });
+    assertObjectProfileOffered(engine, connection);
+    installHostCoreOf(createHostCore, "library");
+    const answered = answeredBy(engine, scrub);
+    return await objectProfile({
+      engine,
+      connection,
+      path: input.path,
+      columns: input.columns,
+      caller: signal,
+      route: route("readObjectProfile"),
+      scrub,
+      answer: (call, error) => answered(call, error, "readObjectProfile"),
+      open: async (wait) =>
+        entryConsoleTarget(await getOrCreateEditorSession(connection, engine, execution, wait), connection),
+      recorded: (_statement, run) => run(),
+    });
+  } catch (error) {
+    throw withholdProviderError(scrub, error);
+  }
 }
 
 /**

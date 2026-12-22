@@ -63,10 +63,22 @@ interface DataProfilerProps {
   /** The object's database on a server-level connection (#1530), where its profile is read. */
   catalog?: string;
   databaseType?: string;
-  /** Optional API adapter: when provided, bypasses the built-in /api/db/profile fetch. */
-  onProfile?: (params: { connectionId: string; tablePath: readonly string[] }) => Promise<ProfileData>;
+  /**
+   * Optional API adapter: when provided, bypasses the built-in /api/db/profile fetch. It is handed the names of the
+   * columns of the object's schema row, the list the built-in fetch sends.
+   */
+  onProfile?: (params: {
+    connectionId: string;
+    tablePath: readonly string[];
+    columns: readonly string[];
+  }) => Promise<ProfileData>;
   /** Optional API adapter: when provided, bypasses the built-in /api/ai/describe-schema fetch. */
   onDescribeSchema?: (params: { tableName: string; schemaContext: string }) => Promise<string>;
+  /**
+   * Whether a profile is followed by the AI summary, through `onDescribeSchema` or the built-in fetch; true when
+   * absent. False asks no summary and draws no AI Analysis block: a shell that can ask no model says so here.
+   */
+  offersAiSummary?: boolean;
   /**
    * The three masking inputs the results grid takes, with the grid's defaults: the saved
    * configuration when none is given, an absent role read as `user`, and an absent switch
@@ -88,6 +100,7 @@ export function DataProfiler({
   databaseType,
   onProfile,
   onDescribeSchema,
+  offersAiSummary = true,
   maskingConfig,
   maskingEnabled,
   userRole,
@@ -224,13 +237,13 @@ export function DataProfiler({
 
     try {
       let data: ProfileData;
+      const columns = tableSchema.columns?.map((c) => c.name) || [];
 
       if (onProfile) {
         // Platform adapter: use callback instead of fetch
-        data = await onProfile({ connectionId: connection.id, tablePath });
+        data = await onProfile({ connectionId: connection.id, tablePath, columns });
       } else {
         // Default: existing fetch behavior
-        const columns = tableSchema.columns?.map((c) => c.name) || [];
         const response = await appFetch("/api/db/profile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -250,8 +263,8 @@ export function DataProfiler({
 
       setProfile(data);
 
-      // Trigger AI summary
-      void fetchAiSummary(data);
+      // Trigger AI summary, where the shell offers one.
+      if (offersAiSummary) void fetchAiSummary(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {

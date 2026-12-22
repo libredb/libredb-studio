@@ -335,8 +335,10 @@ const AGENT_TOOLS = join("src", "lib", "agent", "tools.ts");
 const TARGET_COMPOSED_READ = "composedRead";
 /** The data profile's read facade, the one caller of a console target's composed read. */
 const PROFILE_READS = join("src", "lib", "api", "profile-reads.ts");
-/** The data profile route, whose reads run through the profile's read facade. */
+/** The data profile route, whose profile is the shared core's. */
 const PROFILE_ROUTE = join("src", "app", "api", "db", "profile", "route.ts");
+/** The data profile's shared core, whose reads run through the profile's read facade. */
+const OBJECT_PROFILE = join("src", "lib", "api", "object-profile.ts");
 /** The provider statement members other than `query`, each held by any read: a read is how a call begins. */
 const PROVIDER_STATEMENT_MEMBERS = [
   "prepareQuery",
@@ -479,7 +481,7 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
     ).toEqual([["paged", true]]);
   });
 
-  test("only the data profile's reads call a console target's composed read, and only the profile route opens them", () => {
+  test("only the data profile's reads call a console target's composed read, and only the profile's shared core opens them", () => {
     // A console target's composed read sends its statement unprepared, so its callers are held here: the profile's
     // `composed` read alone, in the reads `openProfileReads` opens.
     const targetReads = SOURCE_ROOTS.flatMap(sourceFiles)
@@ -491,10 +493,17 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
     expect(
       firstCall(declaredFunction(PROFILE_READS, "openProfileReads"), `target.${TARGET_COMPOSED_READ}`),
     ).toBeGreaterThan(-1);
-    // The data profile's reads are opened by the profile route alone, on the console target it opened under the
-    // editor posture.
+    // The data profile's reads are opened by the profile's shared core alone, on the console target its caller's open
+    // answered, and the core is read by the profile route, under the editor posture, and by the library's cached
+    // session profile.
     const profile = sourceCalls("openProfileReads");
-    expect(profile.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${PROFILE_ROUTE} in POST`]);
+    expect(profile.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${OBJECT_PROFILE} in objectProfile`,
+    ]);
+    const core = sourceCalls("objectProfile");
+    expect(core.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(
+      [`${PROFILE_ROUTE} in POST`, `${SESSION_BACKED_PROVIDER} in cachedSessionProfile`].sort(),
+    );
   }, 60_000);
 
   test("only the agent's statistics read sends a provider package engine's composed statement, on the read-only metadata session's composed statements target", () => {
@@ -515,24 +524,29 @@ describe("control 3.4: the agent's statements and the hand-over replay on the ho
     ).toBeGreaterThan(-1);
   }, 60_000);
 
-  test("the data profile route calls no provider statement member: its reads run through the host core", () => {
-    const source = sourceTree(PROFILE_ROUTE);
-    const reached = [
-      ...queryCalls(PROFILE_ROUTE, source).map((finding) => `query in ${finding.declaration}`),
-      ...PROVIDER_STATEMENT_MEMBERS.flatMap((member) =>
-        memberReads(PROFILE_ROUTE, source, member).map((finding) => `${member} in ${finding.declaration}`),
-      ),
-    ];
-    expect(reached).toEqual([]);
-    // The scan is not vacuous: the route reads its statements through the profile's reads.
-    expect(firstCall(declaredFunction(PROFILE_ROUTE, "POST"), "openProfileReads")).toBeGreaterThan(-1);
+  test("the data profile route and its shared core call no provider statement member: the reads run through the host core", () => {
+    for (const file of [PROFILE_ROUTE, OBJECT_PROFILE]) {
+      const source = sourceTree(file);
+      const reached = [
+        ...queryCalls(file, source).map((finding) => `query in ${finding.declaration}`),
+        ...PROVIDER_STATEMENT_MEMBERS.flatMap((member) =>
+          memberReads(file, source, member).map((finding) => `${member} in ${finding.declaration}`),
+        ),
+      ];
+      expect({ file, reached }).toEqual({ file, reached: [] });
+    }
+    // The scan is not vacuous: the route reads the profile through the shared core, which reads its statements
+    // through the profile's reads.
+    expect(firstCall(declaredFunction(PROFILE_ROUTE, "POST"), "objectProfile")).toBeGreaterThan(-1);
+    expect(firstCall(declaredFunction(OBJECT_PROFILE, "objectProfile"), "openProfileReads")).toBeGreaterThan(-1);
   });
 
-  test("the data profile route opens every engine's editor session through its console target, within the connect budget its record states", () => {
+  test("the data profile route opens every engine's editor session through its console target, and the shared core waits for it within the connect budget its record states", () => {
     const post = declaredFunction(PROFILE_ROUTE, "POST");
     const calls = (names: readonly string[]) => names.filter((name) => firstCall(post, name) > -1);
-    expect(calls(["editorTarget", "openWithinBudget", "packageConnectBudget"])).toEqual([
-      "editorTarget",
+    expect(calls(["editorTarget", "objectProfile"])).toEqual(["editorTarget", "objectProfile"]);
+    const core = declaredFunction(OBJECT_PROFILE, "objectProfile");
+    expect(["openWithinBudget", "packageConnectBudget"].filter((name) => firstCall(core, name) > -1)).toEqual([
       "openWithinBudget",
       "packageConnectBudget",
     ]);

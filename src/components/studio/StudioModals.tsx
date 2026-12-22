@@ -66,15 +66,18 @@ interface StudioModalsProps {
   onAnalyzeSafety?: SafetyAnalyzer;
 
   /**
-   * The data profiler, mounted only where given: the standalone shell passes it, and the embedded one does not, since
-   * the profiler reads through Studio's own `/api/db/profile`, which a host does not serve (#3739). `masking` is what
-   * the profiler masks (#1421): the configuration, switch and role the shell hands its results grid, so the two mask
-   * the same columns.
+   * The data profiler, mounted only where given: the standalone shell passes it, and the embedded one only where its host
+   * declares a profile reader (#3750), since without `onProfile` the profiler reads through Studio's own
+   * `/api/db/profile`, which a host does not serve (#3739). `masking` is what the profiler masks (#1421): the
+   * configuration, switch and role the shell hands its results grid, so the two mask the same columns. `onProfile` and
+   * `offersAiSummary` are handed to the profiler as given (`DataProfiler`).
    */
   profiler?: {
     path: readonly string[] | null;
     onClose: () => void;
     masking: { config: MaskingConfig; enabled: boolean; role: string | undefined };
+    onProfile?: React.ComponentProps<typeof DataProfiler>["onProfile"];
+    offersAiSummary?: boolean;
   };
 
   // Code generator.
@@ -173,6 +176,8 @@ export function StudioModals({
               : catalogOfPath(capabilities, profiler.path)
           }
           databaseType={databaseType}
+          onProfile={profiler.onProfile}
+          offersAiSummary={profiler.offersAiSummary}
           maskingConfig={profiler.masking.config}
           maskingEnabled={profiler.masking.enabled}
           userRole={profiler.masking.role}

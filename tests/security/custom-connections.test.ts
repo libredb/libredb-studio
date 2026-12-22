@@ -118,6 +118,7 @@ const PROVIDER_BUILDERS = [
   "getOrCreateProvider",
   "getOrCreateMetadataProvider",
   "readSchemaObjects",
+  "readObjectProfile",
   "getOrCreateEditorSession",
   "getOrCreateMetadataSession",
   "acquireExecutionProfileProvider",

@@ -106,6 +106,36 @@ describe("StudioModals: the profiler's masking", () => {
     expect(container.textContent).toContain("alice@example.com");
   });
 
+  test("a profiler given onProfile and no AI summary reads through it and sends nothing", async () => {
+    restoreGlobalFetch();
+    const sent = mockGlobalFetch({ "/api/db/profile": { ok: true, json: profile } });
+    const onProfile = mock(async () => profile);
+    const noop = mock(() => {});
+    const { container } = renderModals(
+      { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" },
+      {
+        profiler: {
+          path: ["public", "users"],
+          onClose: noop,
+          masking: { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" },
+          onProfile,
+          offersAiSummary: false,
+        },
+      },
+    );
+    await waitFor(() => {
+      expect(container.textContent).toContain("alice@example.com");
+    });
+    await act(async () => {});
+    expect(onProfile).toHaveBeenCalledTimes(1);
+    expect((onProfile.mock.calls as unknown[][])[0]?.[0]).toMatchObject({
+      connectionId: mockPostgresConnection.id,
+      tablePath: ["public", "users"],
+    });
+    expect(container.textContent).not.toContain("AI Analysis");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   test("a shell that passes no profiler mounts none and sends nothing, with the code generator on (#3739)", async () => {
     restoreGlobalFetch();
     const sent = mockGlobalFetch({ "/api/db/profile": { ok: true, json: profile } });

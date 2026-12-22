@@ -16,12 +16,14 @@ import type {
   DatabaseObject,
   KindCount,
   ObjectDetail,
+  ObjectProfileInput,
   ObjectRequestInput,
   ProviderCapabilities,
   SqlWritingAnswer,
   SqlWritingInput,
 } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
+import type { ProfileData } from "@/lib/export/data-profile";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 
@@ -1732,6 +1734,147 @@ describe("useConnectionAdapter and the object request seam", () => {
     for (const answer of answers) {
       const { error } = await outcome(new HostWritingRequests(async () => answer));
       expect({ answer, message: (error as Error | undefined)?.message }).toEqual({ answer, message: UNREADABLE });
+    }
+  });
+});
+
+describe("useConnectionAdapter and the object profile seam", () => {
+  /**
+   * A host as a CLASS whose `readObjectProfile` reaches its answer through `this`, so a seam that called it with no
+   * receiver gets a TypeError rather than the profile.
+   */
+  class HostProfiling implements WorkspaceObjectReader {
+    public readonly asked: { connectionId: string; input: ObjectProfileInput; receiver: unknown }[] = [];
+    constructor(private readonly answer: () => Promise<unknown>) {}
+    async listContainers(): Promise<readonly Container[]> {
+      return [];
+    }
+    async countObjects(): Promise<Record<string, KindCount>> {
+      return {};
+    }
+    async listObjects(): Promise<readonly DatabaseObject[]> {
+      return [];
+    }
+    readObjectProfile(connectionId: string, input: ObjectProfileInput): Promise<ProfileData> {
+      this.asked.push({ connectionId, input, receiver: this });
+      return this.answer() as Promise<ProfileData>;
+    }
+  }
+
+  function adapterFor(onObjectsFetch: WorkspaceObjectReader) {
+    const connections = [makeWorkspaceConnection({ id: "host-conn-1" })];
+    return renderHook(() => useConnectionAdapter({ connections, onSchemaFetch: async () => [], onObjectsFetch }));
+  }
+
+  /** A profile as a host's server answers it after JSON, every optional member of a column present. */
+  const PROFILE: ProfileData = {
+    tableName: "orders",
+    totalRows: 3,
+    columns: [
+      {
+        name: "id",
+        type: "integer",
+        totalRows: 3,
+        nullCount: 0,
+        nullPercent: 0,
+        distinctCount: 3,
+        minValue: "1",
+        maxValue: "3",
+        sampleValues: ["1", "2", "3"],
+        warnings: ["Min/max: refused"],
+      },
+      { name: "blob", totalRows: 3, error: "Could not profile this column" },
+    ],
+    omittedColumns: ["late"],
+  };
+
+  /** What the seam answered for a profile of `["app", "orders"]` over `columns`, or the error it rejected with. */
+  async function outcome(
+    host: WorkspaceObjectReader,
+    columns: readonly string[] = ["id", "blob"],
+  ): Promise<{ profile?: ProfileData; error?: unknown }> {
+    const { result } = adapterFor(host);
+    const reader = result.current.profileReader;
+    if (reader === undefined) throw new Error("the host declared a profile reader and the seam holds none");
+    try {
+      return { profile: await reader("host-conn-1", { path: ["app", "orders"], columns }) };
+    } catch (error) {
+      return { error };
+    }
+  }
+
+  const UNREADABLE = "This host answered no profile this workspace can draw for this object.";
+  const WITHOUT_SENTENCE = "This host's profile reader failed without a sentence.";
+
+  test("a host that declares no profile reader gives the seam none", () => {
+    expect(adapterFor(noObjectReads).result.current.profileReader).toBeUndefined();
+  });
+
+  test("a profile reaches the host's method, bound, with the connection id and a frozen input, and answers a copy of its figures", async () => {
+    const answered = structuredClone(PROFILE);
+    const host = new HostProfiling(async () => answered);
+    const columns = ["id", "blob"];
+    const { profile } = await outcome(host, columns);
+    expect(profile).toEqual(PROFILE);
+    expect(profile).not.toBe(answered);
+    expect(profile?.columns[0]).not.toBe(answered.columns[0]);
+    expect(host.asked).toHaveLength(1);
+    const [asked] = host.asked;
+    expect(asked?.connectionId).toBe("host-conn-1");
+    expect(asked?.input).toEqual({ path: ["app", "orders"], columns });
+    expect(asked?.input.columns).not.toBe(columns);
+    expect([asked?.input, asked?.input.path, asked?.input.columns].every((value) => Object.isFrozen(value))).toBe(true);
+    expect(asked?.receiver).toBe(host);
+  });
+
+  test("an answer whose optional members are absent or undefined is read as a profile without them", async () => {
+    const answer = { tableName: "t", totalRows: 0, columns: [{ name: "a", totalRows: 0, minValue: undefined }] };
+    expect(await outcome(new HostProfiling(async () => answer))).toEqual({
+      profile: { tableName: "t", totalRows: 0, columns: [{ name: "a", totalRows: 0 }] },
+    });
+  });
+
+  test.each([
+    ["no record", 42],
+    ["null", null],
+    ["a missing total", { tableName: "t", columns: [] }],
+    ["a total that is no finite number", { tableName: "t", totalRows: Number.NaN, columns: [] }],
+    ["a missing table name", { totalRows: 1, columns: [] }],
+    ["columns that are no list", { tableName: "t", totalRows: 1, columns: {} }],
+    ["a column with no name", { tableName: "t", totalRows: 1, columns: [{ totalRows: 1 }] }],
+    ["a column that is no record", { tableName: "t", totalRows: 1, columns: ["id"] }],
+    [
+      "a figure that is no finite number",
+      { tableName: "t", totalRows: 1, columns: [{ name: "a", totalRows: 1, nullCount: "0" }] },
+    ],
+    ["a min that is no text", { tableName: "t", totalRows: 1, columns: [{ name: "a", totalRows: 1, minValue: 1 }] }],
+    [
+      "sample values holding a non-text",
+      { tableName: "t", totalRows: 1, columns: [{ name: "a", totalRows: 1, sampleValues: [1] }] },
+    ],
+    [
+      "omitted columns that are no list of texts",
+      { tableName: "t", totalRows: 1, columns: [], omittedColumns: "late" },
+    ],
+  ])("an answer that is %s is refused in the seam's own sentence", async (_label, answer) => {
+    const { error } = await outcome(new HostProfiling(async () => answer));
+    expect((error as Error | undefined)?.message).toBe(UNREADABLE);
+  });
+
+  test("a host's Error is relayed with its sentence, and any other throw is answered in the seam's own", async () => {
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const withError = await outcome(new HostProfiling(() => Promise.reject(new Error(sentence))));
+    expect((withError.error as Error).message).toBe(sentence);
+    const thrown = await outcome(
+      new HostProfiling(() => {
+        throw new Error(sentence);
+      }),
+    );
+    expect((thrown.error as Error).message).toBe(sentence);
+    for (const reason of ["a string", { sentence }, new Error("")]) {
+      const { error } = await outcome(new HostProfiling(() => Promise.reject(reason)));
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(WITHOUT_SENTENCE);
     }
   });
 });
