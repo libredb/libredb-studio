@@ -56,7 +56,6 @@ const POSTURE = "docs/SECURITY_CONTROLS.md";
 const TEST_RUNNER = "tests/run-tests.ts";
 const PLAYWRIGHT_CONFIG = "playwright.config.ts";
 const SECURITY_TEST_DIR = "tests/security";
-const ENGINE_DECLARATIONS = "src/lib/db/engine-declarations";
 const GRANT_REGISTER = "src/lib/grant-register/register.json";
 
 /** The header that identifies the control table, matched structurally rather than by heading text. */
@@ -209,10 +208,9 @@ export function readEngineLayout(root) {
  * Which rule makes a repository-relative path an engine's own, or null when it is Studio's. The rules,
  * over the layout `readEngineLayout` reads:
  *
- * - an engine declaration: `src/lib/db/engine-declarations`;
  * - an engine's agent overlay: `src/lib/agent/languages/<language>/engines`;
- * - a module of a statement language one engine alone speaks: `src/lib/languages/<language>`,
- *   `src/lib/agent/languages/<language>` or the file `src/lib/db/operations/<language>-admission.ts`;
+ * - a module of a statement language one engine alone speaks: `src/lib/agent/languages/<language>` or the file
+ *   `src/lib/db/operations/<language>-admission.ts`;
  * - a test in an engine's test tree: `tests/unit/db/<name>`, or the file `tests/integration/db/<name>-<rest>`,
  *   where `<name>` is an engine id.
  *
@@ -221,11 +219,9 @@ export function readEngineLayout(root) {
  * Every other path is Studio's, a core file whose name only contains an engine's word included.
  */
 export function engineOwner(target, layout) {
-  const within = (dir) => target === dir || target.startsWith(`${dir}/`);
-  if (within(ENGINE_DECLARATIONS)) return "an engine declaration";
   if (/^src\/lib\/agent\/languages\/[^/]+\/engines(\/|$)/.test(target)) return "an engine's agent overlay";
   const language =
-    /^src\/lib\/(?:agent\/)?languages\/([^/]+)(\/|$)/.exec(target)?.[1] ??
+    /^src\/lib\/agent\/languages\/([^/]+)(\/|$)/.exec(target)?.[1] ??
     /^src\/lib\/db\/operations\/([^/]+)-admission\.ts$/.exec(target)?.[1];
   if (language !== undefined && layout.singleEngineLanguages.has(language)) {
     return "a module of a statement language one engine alone speaks";

@@ -171,18 +171,10 @@ describe("the plan-draft reader stays reachable from a browser", () => {
         else walk.push(resolve(specifier, file));
       }
     }
-    const outside = [...registry].filter(
-      (file) =>
-        !file.startsWith("src/lib/db/sql-grammar/") &&
-        !(file.startsWith("src/lib/db/providers/") && /(?:^|[/-])sql-grammar\.ts$/.test(file)) &&
-        !LEAVES.has(file),
-    );
+    const outside = [...registry].filter((file) => !file.startsWith("src/lib/db/sql-grammar/") && !LEAVES.has(file));
     expect(outside).toEqual([]);
     expect([...sdkEntries].sort()).toEqual([SDK_ABSENT_READINGS, SDK_SQL]);
     expect(nonBrowserSdkSpecifiers(sdkEntries)).toEqual([]);
-    // No engine module: PostgreSQL's completion quoting, the last the grammar registry imported, left with PostgreSQL
-    // for its provider package (#3177).
-    expect([...registry].filter((file) => file.startsWith("src/lib/db/providers/")).sort()).toEqual([]);
     for (const leaf of LEAVES) {
       expect(valueSpecifiers(fs.readFileSync(path.join(ROOT, leaf), "utf8"))).toEqual([]);
     }

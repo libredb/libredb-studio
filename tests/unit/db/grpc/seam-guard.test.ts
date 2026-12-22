@@ -448,7 +448,7 @@ describe("planted violations: each rule fails by name", () => {
     platformTimeoutMs(40_000),
   );
 
-  const COPY = "src/lib/db/providers/keyvalue/third/grpc-client.ts";
+  const COPY = "src/lib/db/planted/grpc-client.ts";
   test(
     "G8: an untracked copy naming the package, in a comment too",
     async () => {

@@ -8,8 +8,6 @@
  */
 
 import { describe, test, expect, mock, spyOn, beforeEach, afterEach, beforeAll, afterAll } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -856,14 +854,6 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
     expect(body.refused).toBe("read-roots-required");
     expect(mockStart).not.toHaveBeenCalled();
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
-  });
-
-  test("the refusal is the registry's engine-neutral sentence: the shared route imports nothing of a provider", () => {
-    const source = readFileSync(
-      join(import.meta.dir, "..", "..", "..", "src", "app", "api", "agent", "runs", "route.ts"),
-      "utf8",
-    );
-    expect(source.includes("@/lib/db/providers/")).toBe(false);
   });
 
   test("plan mode opens on a connection without read roots where the engine record requires them, and roots open the investigation", async () => {

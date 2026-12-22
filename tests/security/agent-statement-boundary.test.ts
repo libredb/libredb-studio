@@ -28,10 +28,8 @@ import type { ProviderCapabilities } from "@/lib/db/types";
  *     the load-bearing assertion (#328): a case that only asserts (a) is not a
  *     security test.
  *
- * This file holds layer (a). Each engine's layer (b) lives in its own suite, per
- * the provider triad rule: PostgreSQL's in
- * tests/integration/db/postgres-provider.test.ts, where the pg driver mock is,
- * and SQLite's in its provider package,
+ * This file holds layer (a). Each engine's layer (b) lives in its provider
+ * package's own suite: SQLite's is
  * libredb-studio-plugins/providers/sqlite/tests/integration/read-only-profile.test.ts (describe
  * "agent statement boundary, layer (b): SQLite refuses the same statements with the
  * pipeline bypassed"), beside its provider-specific plumbing (ATTACH

@@ -3,10 +3,10 @@
  * alone: the generic read descriptor builder (src/lib/db/operations/declared-language-read.ts), the generic descriptor
  * builder of a curated reading and its composed input (src/lib/db/operations/declared-reading.ts), the composer of the
  * language's client, server and MCP facets (src/lib/agent/languages/declared-client.ts, declared-server.ts,
- * declared-mcp.ts) reach, by value import, no module of any statement language and no provider module. The
+ * declared-mcp.ts) reach, by value import, no module of any statement language. The
  * engine-neutral admission of a language's request form is the SDK's (`@libredb/provider-sdk/manifest`), which can
  * import no module of Studio's by the plugins repository's package import rule. A language's module is one under
- * src/lib/languages/<language>/ or src/lib/agent/languages/<language>/, or its admission
+ * src/lib/agent/languages/<language>/, or its admission
  * src/lib/db/operations/<language>-admission.ts; the languages are read from the tree, joined by every language a
  * provider package's manifest states data for (tests/helpers/declared-language-census.ts) and by a crafted one, so the
  * check names each of today's language modules and still holds once a language's modules are gone or its engine has
@@ -58,17 +58,14 @@ function statementLanguages(declared: readonly { name: string }[] = shippedLangu
   ].sort();
 }
 
-/** The modules of `entry`'s value import closure that belong to one of `languages`, or to a provider. */
+/** The modules of `entry`'s value import closure that belong to one of `languages`. */
 function languageModulesReached(entry: string, languages: readonly string[]): string[] {
-  return valueImportClosure(entry).modules.filter(
-    (module) =>
-      module.startsWith("src/lib/db/providers/") ||
-      languages.some(
-        (language) =>
-          module.startsWith(`src/lib/languages/${language}/`) ||
-          module.startsWith(`src/lib/agent/languages/${language}/`) ||
-          module === `src/lib/db/operations/${language}-admission.ts`,
-      ),
+  return valueImportClosure(entry).modules.filter((module) =>
+    languages.some(
+      (language) =>
+        module.startsWith(`src/lib/agent/languages/${language}/`) ||
+        module === `src/lib/db/operations/${language}-admission.ts`,
+    ),
   );
 }
 
