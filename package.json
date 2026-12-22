@@ -121,8 +121,7 @@
   },
   "packageManager": "bun@1.4.5",
   "trustedDependencies": [
-    "esbuild",
-    "ssh2"
+    "esbuild"
   ],
   "overrides": {
     "dompurify": "^3.5.0",
@@ -238,7 +237,7 @@
     "recharts": "^3.11.3",
     "sonner": "^2.0.8",
     "sql-formatter": "^15.10.0",
-    "ssh2": "^1.17.0",
+    "ssh2": "^2.0.0",
     "tailwind-merge": "^3.7.3",
     "vaul": "^1.1.2",
     "yaml": "^2.9.1",

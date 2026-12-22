@@ -68,8 +68,10 @@ These need a check by hand before a bump:
 
 The agent's `ai`, `@ai-sdk/*` and `workflow` pins are held by `tests/unit/agent-dependency-boundary.test.ts`.
 
-`trustedDependencies` lists the only packages allowed to run install scripts, `esbuild` and `ssh2`.
+`trustedDependencies` lists the only packages allowed to run install scripts: `esbuild` alone.
 Without it, bun applies a default list that rebuilds any package shipping a `binding.gyp`, `better-sqlite3` included, although `better-sqlite3` ships prebuilt binaries and its `gypfile: false` asks for no build.
+`ssh2` is left out on purpose (`tests/unit/trusted-dependencies.test.ts`): its install script builds an optional native binding for the OpenSSL of the `node` that runs it, which under bun is bun, reporting OpenSSL 1.1.0, and that binding fails chacha20-poly1305 under Node's OpenSSL 3.
+Without the binding ssh2 uses Node's own crypto.
 
 `overrides` raises two transitive packages above what their parents allow, each for a published advisory:
 
