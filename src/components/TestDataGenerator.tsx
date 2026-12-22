@@ -22,6 +22,7 @@ import {
   randomHex,
   type TestDataRequestWriter,
   uniqueValue,
+  writesUnquotedNumber,
 } from "@/lib/test-data/values";
 
 /**
@@ -143,6 +144,10 @@ function testDataInsert({
     throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
   }
 
+  // Nothing is left to write once a column whose type has no generator is out. A table of only keys the engine fills in
+  // keeps the INSERT that names no column, which some engines run, one row of defaults per empty pair of parentheses.
+  if (cols.length === 0 && columnConfigs.some((c) => c.faker.generator === "none")) return "";
+
   // SQL INSERT
   // A served engine here, or no type and no declaration: a refused value returned first, so no generator reads it.
   /*
@@ -169,25 +174,13 @@ function testDataInsert({
       const val = uniqueColumns.has(col.name)
         ? String(uniqueValue(col.name, col.faker.generator, next, i, runToken, taken))
         : next();
-      // Determine if value should be quoted. The generator is picked by column
-      // NAME and this test reads the column TYPE, so the two can disagree:
-      // `phone BIGINT` yields `+1-555-…`. The value itself decides, not the
+      // Determine if value should be quoted. The value itself decides, not the
       // type alone: a value written unquoted IS statement grammar, so one that
       // does not look like a number is quoted and the engine gets to object
       // (PR #304 review).
       const type = (col.baseType ?? col.type).toLowerCase();
       if (type.includes("bool") && /^(true|false)$/i.test(val)) return val;
-      if (
-        (type.includes("int") ||
-          type.includes("float") ||
-          type.includes("double") ||
-          type.includes("decimal") ||
-          type.includes("numeric") ||
-          type.includes("real") ||
-          type.startsWith("number")) &&
-        /^-?\d+(\.\d+)?$/.test(val)
-      )
-        return val;
+      if (writesUnquotedNumber(type) && /^-?\d+(\.\d+)?$/.test(val)) return val;
       // A date or a timestamp in the engine's own literal where its row states one
       // (#1400: one engine reads quoted ISO text through a session date format and refuses
       // it, and another reads a datetime's through the session's date order, so each
@@ -361,6 +354,10 @@ export function TestDataGenerator({
 
   const foreignKeyNames = columnConfigs.filter((c) => c.faker.generator === "foreignKey").map((c) => c.name);
 
+  // The columns whose type Studio generates no value of (#3825), and those of them an INSERT cannot leave out.
+  const noGenerator = columnConfigs.filter((c) => c.faker.generator === "none");
+  const requiredNames = noGenerator.filter((c) => !c.nullable && c.defaultValue === undefined).map((c) => c.name);
+
   const generatedQuery = useMemo(() => {
     if (typeRefusal !== null || packageWrites || !tableSchema?.columns || columnConfigs.length === 0) return "";
     return testDataInsert({
@@ -514,6 +511,16 @@ export function TestDataGenerator({
                   exist in the table they reference if they are NOT NULL.
                 </p>
               )}
+              {noGenerator.length > 0 && (
+                <p data-testid="test-data-no-generator" className="mt-2 text-xs text-fg-subtle">
+                  {`Left out of the INSERT, because Studio generates no values of their type: ${noGenerator.map((c) => `${c.name} (${c.type})`).join(", ")}.`}
+                  {requiredNames.length > 0 && (
+                    <span className="text-warning">
+                      {` The INSERT fails until you add a value for each that is NOT NULL, has no default and is not computed by the engine: ${requiredNames.join(", ")}.`}
+                    </span>
+                  )}
+                </p>
+              )}
             </div>
           </>
         )}
@@ -565,11 +572,13 @@ export function TestDataGenerator({
             */}
             {readFailure === null && refusalNotice === null && !awaitingRequest && (
               <>
-                <CopyButton
-                  text={shownRequest}
-                  testId="test-data-copy"
-                  className="gap-1.5 px-3 py-1.5 rounded-lg bg-fill text-xs font-medium hover:bg-fill-strong"
-                />
+                {shownRequest.trim() !== "" && (
+                  <CopyButton
+                    text={shownRequest}
+                    testId="test-data-copy"
+                    className="gap-1.5 px-3 py-1.5 rounded-lg bg-fill text-xs font-medium hover:bg-fill-strong"
+                  />
+                )}
                 <button
                   onClick={handleExecute}
                   disabled={isRunning || shownRequest.trim() === ""}
