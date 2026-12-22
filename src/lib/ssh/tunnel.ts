@@ -249,7 +249,8 @@ function fingerprintOf(hostKey: Buffer): string {
  * These five are the only calls of its Channel that send (ssh2 2.0.0, `lib/Channel.js`): `_write` sends data, `_read`
  * of the channel and of its stderr send the window adjust, `eof` runs on 'finish', and `close` ends the channel. ssh2
  * and node reach each of them through the instance, some from a later tick, so a `try` around `pipe` or around an
- * 'end' listener would miss them.
+ * 'end' listener would miss them. Node catches a throw from `_write` or `_read` and destroys the channel instead,
+ * which on a channel that has waited for window credit can defer its close for ever and report nothing.
  *
  * A `_write` that threw never calls back: the channel takes no more data, and `sendFailed` ends its connection.
  */

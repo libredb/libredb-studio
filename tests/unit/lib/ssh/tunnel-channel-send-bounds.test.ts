@@ -65,7 +65,7 @@ async function runCase(deps: Deps, name: string): Promise<Report> {
 
   // The channel and the cipher of the one session, taken where the tunnel asks for its channel.
   type Internals = { _protocol: { _cipher: { encrypt: () => void } } };
-  type ChannelInternals = ClientChannel & { _waitChanDrain: boolean; incoming: { window: number } };
+  type ChannelInternals = ClientChannel & { _chunk?: Buffer; _waitChanDrain: boolean; incoming: { window: number } };
   let session: Internals | null = null;
   let channel: ChannelInternals | null = null;
   const forwardOut = Client.prototype.forwardOut;
@@ -77,8 +77,15 @@ async function runCase(deps: Deps, name: string): Promise<Report> {
     });
   };
 
+  let farEndReceived = 0;
+  let farEndReads: () => void = () => {};
   const farEnd = createServer((socket) => {
     socket.on("error", () => {});
+    farEndReads = () => {
+      socket.on("data", (chunk) => {
+        farEndReceived += chunk.length;
+      });
+    };
     socket.write(name === "window-adjust" ? Buffer.alloc(8 * 1024 * 1024) : "hello");
   });
   const farEndPort = await listen(farEnd);
@@ -122,6 +129,18 @@ async function runCase(deps: Deps, name: string): Promise<Report> {
     loopbackClosed = true;
   });
   await new Promise((resolve) => loopback.once("readable", resolve));
+  // Past the 2 MiB window, so a write of the channel waits for credit. ssh2 keeps the chunk that waited, even after it
+  // was sent, and while it holds one Channel.close() waits for a 'finish'. That never comes while a write is waiting or
+  // after one threw, so the close node makes after a throw in `_write` or `_read` sends nothing and reports nothing.
+  if (name === "data" || name === "window-adjust") {
+    const sent = 32 * 1024 * 1024;
+    loopback.write(Buffer.alloc(sent));
+    if (!(await settles(() => channel!._chunk !== undefined))) throw new Error("the channel never waited for credit");
+    if (name === "data") {
+      farEndReads();
+      if (!(await settles(() => farEndReceived === sent))) throw new Error("the far end did not get the first bytes");
+    }
+  }
   // Long enough, with the client not reading, for the far end's bytes to fill the channel and stall it.
   if (name === "window-adjust") {
     await settles(() => channel!._waitChanDrain && channel!.incoming.window === 0);
