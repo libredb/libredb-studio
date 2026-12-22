@@ -12,7 +12,8 @@ import type { StatementVerdict, TypedConfirmation } from "@/lib/editor/statement
 import { heldStatementVerdict, VERDICT_ELSEWHERE_SENTENCE, VERDICT_READER_FAILED } from "@/workspace/statement-verdict";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
+import { storage } from "@/lib/storage";
+import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
 
 /**
  * The channels a host result carries beyond rows and counts (#285).
@@ -198,6 +199,42 @@ export function useQueryAdapter({
   const { toast } = useToast();
 
   /**
+   * Writes one run the host answered into the browser's query history, which the History tab reads, with the entry
+   * `use-query-execution.ts` writes for a run of the standalone editor: the statement, and a failure's text, through the
+   * history mask of the connection's dialect, and the row count of a run that succeeded. A statement refused before the
+   * host is asked and a page enter none, as in the standalone editor, and neither does a cancelled run or one a newer run
+   * superseded, whose answer this shell drops unread.
+   */
+  const recordRun = useCallback(
+    (
+      connection: DatabaseConnection,
+      tabName: string,
+      statement: string,
+      outcome: { executionTime: number } & ({ rowCount: number } | { errorMessage: string }),
+    ) => {
+      const engine = servedEngine(engineCatalog, connection.type);
+      const failure = "errorMessage" in outcome ? outcome.errorMessage : undefined;
+      storage.addToHistory({
+        id: newLocalId(),
+        connectionId: connection.id,
+        connectionName: connection.name,
+        tabName,
+        query: maskStatementForHistory(statement, historyMaskOf(engine.client.editor.dialect)),
+        executionTime: outcome.executionTime,
+        status: failure === undefined ? "success" : "error",
+        executedAt: new Date(),
+        ...("rowCount" in outcome && { rowCount: outcome.rowCount }),
+        errorMessage:
+          failure === undefined
+            ? undefined
+            : maskStatementForHistory(failure, historyMaskOf(engine.client.editor.dialect)),
+      });
+      setHistoryKey((prev) => prev + 1);
+    },
+    [engineCatalog],
+  );
+
+  /**
    * Shows a statement this connection type's editor refuses on the tab it was run in, and hands the host nothing.
    *
    * It counts as the tab's newest run, so `beginRun` disowns a run still in flight there and that run's late answer
@@ -232,6 +269,12 @@ export function useQueryAdapter({
     async (
       overrideQuery?: string,
       tabId?: string,
+      /**
+       * Not read: this shell offers no Explain. Studio's server builds a plan statement with the engine package's own
+       * function and draws the plan from its rows, and `onQueryExecute` carries no plan request, so `StudioWorkspace`
+       * withholds the Explain tab and hands the editor no `onExplain` (#3741). Kept in place so this function takes the
+       * tab manager's `RunTabStatement` arguments in their order.
+       */
       _isExplain: boolean = false,
       /**
        * Carried to the host verbatim (#816).
@@ -415,13 +458,11 @@ export function useQueryAdapter({
           }),
         );
 
-        setHistoryKey((prev) => prev + 1);
+        recordRun(activeConnection, tabToExec.name, queryToExecute, { executionTime, rowCount: result.rowCount });
 
-        // The embedded workspace runs its queries here rather than through
-        // `useQueryExecution`, so the one-shot star invitation has to be offered
-        // from both paths or it would exist for standalone users only. Last in
-        // the block and unable to throw: the result is already in the tab.
-        maybeInviteToStar();
+        // No star invitation from here: `maybeInviteToStar` is the standalone editor's. A host that mounts a sonner
+        // Toaster shows this package's toasts, and an invitation to star the project inside a host's product is not
+        // the workspace's to make (#3744).
         return true;
       } catch (error) {
         // Skip updates if cancelled, or if a newer run now owns the tab: clearing its
@@ -432,7 +473,7 @@ export function useQueryAdapter({
         // The failure REPLACES the previous result, as it does in `use-query-execution`: the
         // rows on screen were fetched by another statement, and a reader of one must never be
         // handed the other's (#881). This shell mounts no Toaster, so the inline block the
-        // results panel renders for `runError` is the only failure signal a host's user sees.
+        // results panel renders for `runError` is the failure signal every host's user sees.
         setTabs((prev) =>
           prev.map((t) =>
             t.id === targetTabId
@@ -450,6 +491,10 @@ export function useQueryAdapter({
           ),
         );
 
+        recordRun(activeConnection, tabToExec.name, queryToExecute, {
+          executionTime: Date.now() - startTime,
+          errorMessage,
+        });
         toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
         onFailure?.(errorMessage);
         return false;
@@ -467,6 +512,7 @@ export function useQueryAdapter({
       setTabs,
       beginRun,
       refuseRun,
+      recordRun,
     ],
   );
 
@@ -554,8 +600,7 @@ export function useQueryAdapter({
             }),
           );
 
-          setHistoryKey((prev) => prev + 1);
-          maybeInviteToStar();
+          recordRun(activeConnection, currentTab.name, query, { executionTime, rowCount: result.rowCount });
         })
         .catch((error) => {
           if (cancelledRef.current || !ownsTab()) return;
@@ -579,10 +624,22 @@ export function useQueryAdapter({
             ),
           );
 
+          recordRun(activeConnection, currentTab.name, query, { executionTime: Date.now() - startTime, errorMessage });
           toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
         });
     },
-    [activeConnection, engineCatalog, activeTabId, toast, onQueryExecute, setTabs, beginRun, refuseRun],
+    [
+      activeConnection,
+      engineCatalog,
+      activeTabId,
+      currentTab,
+      toast,
+      onQueryExecute,
+      setTabs,
+      beginRun,
+      refuseRun,
+      recordRun,
+    ],
   );
 
   /**

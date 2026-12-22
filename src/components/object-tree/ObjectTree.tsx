@@ -453,8 +453,8 @@ export function ObjectTree({
       // A COLUMN row selects and does nothing else, which is what the flat list's column did
       // (`cursor-default`, no handler). The three alternatives all cost a new handler across the
       // published embedded seam for a gesture nobody asked for: inserting the name at the cursor
-      // needs an editor the embedded shell does not mount, a clipboard write is invisible in the
-      // EMBEDDED shell, which mounts no `<Toaster />` and records why at `StudioWorkspace.tsx`
+      // needs an editor the embedded shell does not mount, a clipboard write is invisible in an
+      // EMBEDDED shell whose host mounts no `<Toaster />`, as `StudioWorkspace.tsx` records
       // (the standalone one does mount it, in `app/layout.tsx`, so this is a two-shell constraint
       // and not a missing surface), and generating a SELECT from one click is a heavier side
       // effect than any other row's activation. Stated as an arm rather than left to the

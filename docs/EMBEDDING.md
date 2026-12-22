@@ -58,6 +58,10 @@ The optional props are `currentUser`, `onStatementVerdict`, `onTestConnection`, 
 Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking`, are not read, so setting them has no effect.
 The type declarations of `StudioWorkspaceProps` describe each callback.
 
+The History tab lists the runs the workspace handed `onQueryExecute`, kept in the browser's local storage.
+The workspace offers no Explain tab, since Studio's server builds and draws a plan and `onQueryExecute` carries no plan request.
+The package depends on `sonner`, so a host that mounts a sonner `<Toaster />` shows the workspace's toasts, such as a failed run's, and a host that mounts none shows none; a failed run is stated in the results panel either way.
+
 The published JavaScript imports no stylesheet.
 Import the package's stylesheet once, in the stylesheet that imports Tailwind CSS, after Tailwind, with the cascade layer order named first:
 

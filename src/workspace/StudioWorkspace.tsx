@@ -902,15 +902,18 @@ function StudioWorkspaceView({
    * `toast({ title: "Applied. Reading the definition again." })`, and `useToast` is a wrapper over
    * `sonner`, whose toasts render only into a mounted `<Toaster />`. That component is mounted in
    * `src/app/layout.tsx`, which belongs to the standalone application; `src/exports/` re-exports no
-   * Toaster and this shell mounts none, so the same call in this file is a line no adopter can see
-   * and no test can assert. MEASURED: added here, it killed zero tests in
+   * Toaster and this shell mounts none. The package depends on `sonner`, though, and a host's own
+   * copy is deduped with it, so a host that mounts a sonner `<Toaster />` shows this shell's toasts
+   * and a host that mounts none shows nothing. A toast is therefore never the only signal here: the
+   * same call in this file would reach only some hosts. MEASURED: added here, it killed zero tests in
    * `tests/components/studio/embedded-source.test.tsx` while deleting the clear killed three and
    * deleting the counter killed one. What announces the re-read here is the pane's own
    * `object-source-loading` region, which is an `output` element carrying an implicit
    * `role="status"`, so a screen reader is told the same thing by the surface that knows it.
-   * A failed query run follows the same rule: `useQueryAdapter` still raises its toast, and what a
-   * host's user actually sees is the results panel's own `run-failure` block, rendered from the
-   * tab's `runError` in place of the previous run's rows.
+   * A failed query run follows the same rule: `useQueryAdapter` still raises its toast, and what
+   * every host's user sees is the results panel's own `run-failure` block, rendered from the
+   * tab's `runError` in place of the previous run's rows. Because a host's Toaster shows what this
+   * shell raises, the adapter raises no invitation to star the project (#3744).
    *
    * The DRAFT is not dropped here either. The pane drops it itself, keyed on the part its plan
    * was built for, which is a key this shell does not hold and must not guess.
@@ -1011,8 +1014,8 @@ function StudioWorkspaceView({
    * keystroke that does nothing and says nothing reads as a broken shortcut. `useToast` wraps
    * `sonner`, whose toasts render only into a mounted `<Toaster />`; this package re-exports none
    * and this shell mounts none, for the reason `handleApplied` above records, so the standalone
-   * shell's toast would be a line no adopter can see. The refusal is therefore rendered by this
-   * shell itself, as a live region, below.
+   * shell's toast would reach only a host that mounts its own. The refusal is therefore rendered by
+   * this shell itself, as a live region, below.
    *
    * WHY REFUSE THE KEYSTROKE RATHER THAN KEEP THE PANE MOUNTED, chosen and not defaulted into, and
    * it is the same choice `src/components/Studio.tsx` made for the same seam: this shell renders
@@ -1469,6 +1472,9 @@ function StudioWorkspaceView({
                         schemaContext={conn.schemaContext}
                         activeConnection={conn.activeConnection}
                         metadata={conn.metadata}
+                        // Withheld, as the editor is handed no `onExplain`: a plan is built and drawn by Studio's
+                        // server, and the host's `onQueryExecute` carries no plan request (#3741).
+                        withholdsExplain
                         historyKey={queryExec.historyKey}
                         savedKey={savedKey}
                         maskingEnabled={false}

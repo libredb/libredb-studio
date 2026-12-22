@@ -33,7 +33,10 @@ const SENDERS: Record<
 > = {
   explain: {
     file: "src/components/VisualExplain.tsx",
-    gate: { file: "src/components/studio/BottomPanel.tsx", text: "metadata?.capabilities.explainFormat ? tabs" },
+    gate: {
+      file: "src/components/studio/BottomPanel.tsx",
+      text: "metadata?.capabilities.explainFormat && !withholdsExplain ? tabs",
+    },
   },
   "query-safety": {
     file: "src/components/QuerySafetyDialog.tsx",

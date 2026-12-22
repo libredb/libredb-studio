@@ -362,8 +362,8 @@ describe("BottomPanel", () => {
   });
 
   /**
-   * A failed run shows its failure where the rows were, and in both shells: the embedded
-   * workspace mounts no Toaster, so this block is the only failure signal a host's user
+   * A failed run shows its failure where the rows were, and in both shells: in a host that
+   * mounts no Toaster this block is the only failure signal the embedded workspace's user
    * gets. It replaces the empty state too, which would otherwise read as "nothing ran".
    */
   test("a failed run renders its error in place of the grid", () => {

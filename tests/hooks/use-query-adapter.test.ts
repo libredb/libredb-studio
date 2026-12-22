@@ -1,7 +1,7 @@
 import "../setup-dom";
 import "../helpers/mock-sonner";
 
-import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
@@ -1354,13 +1354,12 @@ describe("useQueryAdapter", () => {
     expect(onQueryExecute).toHaveBeenCalledWith("conn-1", "SELECT * FROM users", { limit: 50 });
   });
 
-  // ── The one-shot star invitation exists in the embedded mode too ───────────
+  // ── No star invitation in the embedded mode ───────────────────────────────
   //
-  // The embedded workspace does NOT run `useQueryExecution`; it runs this
-  // adapter. Wiring the nudge only into the standalone hook would have made it
-  // structurally unreachable for every platform tenant - and because the prompt
-  // fires on the single run that reaches the threshold, a path that counts
-  // without being able to display would be worse than one that never counts.
+  // The package depends on `sonner`, and a host's own copy is deduped with it, so a host
+  // that mounts a sonner Toaster shows every toast this adapter raises. An invitation to
+  // star the project inside a host's product is not the workspace's to make (#3744), so
+  // neither run path counts a success or invites, at any count.
 
   describe("star prompt", () => {
     const COUNT_KEY = "libredb_star_prompt_query_count";
@@ -1368,12 +1367,15 @@ describe("useQueryAdapter", () => {
 
     beforeEach(() => {
       mockToastDefault.mockClear();
-      localStorage.removeItem(COUNT_KEY);
+      localStorage.setItem(COUNT_KEY, "9");
       localStorage.removeItem(HANDLED_KEY);
     });
 
-    test("executeQuery invites a star on the tenth successful query", async () => {
-      localStorage.setItem(COUNT_KEY, "9");
+    afterEach(() => {
+      localStorage.removeItem(COUNT_KEY);
+    });
+
+    test("executeQuery's tenth successful query invites nothing and counts nothing", async () => {
       const params = makeHookParams();
       const { result } = renderHook(() => useQueryAdapter(params as never));
 
@@ -1381,35 +1383,12 @@ describe("useQueryAdapter", () => {
         await result.current.executeQuery("SELECT 1");
       });
 
-      expect(mockToastDefault).toHaveBeenCalled();
-    });
-
-    test("executeQuery counts quietly before the threshold", async () => {
-      const params = makeHookParams();
-      const { result } = renderHook(() => useQueryAdapter(params as never));
-
-      await act(async () => {
-        await result.current.executeQuery("SELECT 1");
-      });
-
-      expect(mockToastDefault).not.toHaveBeenCalled();
-      expect(localStorage.getItem(COUNT_KEY)).toBe("1");
-    });
-
-    test("a failed query is not a success", async () => {
-      localStorage.setItem(COUNT_KEY, "9");
-      const params = makeHookParams({ onQueryExecute: mock(() => Promise.reject(new Error("boom"))) });
-      const { result } = renderHook(() => useQueryAdapter(params as never));
-
-      await act(async () => {
-        await result.current.executeQuery("SELECT 1");
-      });
-
+      expect(params.onQueryExecute).toHaveBeenCalled();
       expect(mockToastDefault).not.toHaveBeenCalled();
       expect(localStorage.getItem(COUNT_KEY)).toBe("9");
     });
 
-    test("forceExecuteQuery counts the query the safety dialog confirmed", async () => {
+    test("forceExecuteQuery's confirmed query invites nothing and counts nothing", async () => {
       const params = makeHookParams();
       const { result } = renderHook(() => useQueryAdapter(params as never));
 
@@ -1418,31 +1397,7 @@ describe("useQueryAdapter", () => {
         await new Promise((r) => setTimeout(r, 10));
       });
 
-      expect(localStorage.getItem(COUNT_KEY)).toBe("1");
-    });
-
-    test("a load-more page is not a query the user ran", async () => {
-      localStorage.setItem(COUNT_KEY, "9");
-      const tabWithResults = makeTab({
-        result: {
-          rows: [{ id: 1, name: "Alice" }],
-          fields: ["id", "name"],
-          rowCount: 1,
-          executionTime: 1,
-          pagination: { limit: 500, offset: 0, hasMore: true, totalReturned: 1, wasLimited: true },
-        },
-        allRows: [{ id: 1, name: "Alice" }],
-        currentOffset: 1,
-      });
-      const { tabs, setTabs } = createMutableTabs([tabWithResults]);
-      const params = makeHookParams({ tabs, setTabs, currentTab: tabWithResults });
-      const { result } = renderHook(() => useQueryAdapter(params as never));
-
-      await act(async () => {
-        result.current.handleLoadMore();
-        await new Promise((r) => setTimeout(r, 10));
-      });
-
+      expect(params.onQueryExecute).toHaveBeenCalled();
       expect(mockToastDefault).not.toHaveBeenCalled();
       expect(localStorage.getItem(COUNT_KEY)).toBe("9");
     });

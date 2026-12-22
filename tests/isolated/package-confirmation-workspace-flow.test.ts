@@ -28,6 +28,7 @@ import { clearProviderCache } from "@/lib/db/factory";
 import { forgetServerCatalog, servedEngines, unavailableEngines } from "@/lib/db/server-catalog";
 import type { StatementVerdict } from "@/lib/editor/statement-analysis";
 import { libraryAdmission } from "@/lib/provider-host/library-admission";
+import { storage } from "@/lib/storage";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
 import type { WorkspaceQueryResult } from "@/workspace/types";
@@ -301,7 +302,10 @@ describe("the embedded workspace on its host's verdict, over the real library", 
     expect(rejections).toHaveLength(1);
     expect(tabs[0].result).toBeNull();
     expect(tabs[0].runError).toBe((rejections[0] as Error).message);
-    expect(result.current.historyKey).toBe(historyBefore);
+    // The host answered an error, so the run is recorded as a failed one, as every error a host answers is.
+    expect(result.current.historyKey).toBe(historyBefore + 1);
+    expect(storage.getHistory()[0]).toMatchObject({ connectionId: on.id, status: "error" });
+    expect(storage.getHistory()[0].rowCount).toBeUndefined();
   });
 
   test("with no verdict the workspace asks one click about each of the three statements, and the refused one is refused by the package's session after the click", async () => {
