@@ -239,6 +239,11 @@ export function connectionResolutionKey(conn: DatabaseConnection, declared: read
   return JSON.stringify(declared.length === 0 ? core : [...core, fields(conn, declared)]);
 }
 
+/** What rows read on `conn` are bound to (`ResultSource.connection`): its id and `connectionResolutionKey`. */
+export function connectionReadKey(conn: DatabaseConnection, declared: readonly string[]): string {
+  return JSON.stringify([conn.id, connectionResolutionKey(conn, declared)]);
+}
+
 function reachesSameDatabase(
   conn: DatabaseConnection,
   served: ManagedConnectionPayload,
