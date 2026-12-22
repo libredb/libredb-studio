@@ -336,7 +336,7 @@ async function terminateOpenTransaction(
   );
   // The socket's end reaches the client after the statement fails; give it the time to arrive.
   await new Promise((resolve) => setTimeout(resolve, 200));
-  await provider.mergeData(email, { connections: [] });
+  await provider.setCollection(email, "connections", []);
   check((await provider.getAccount(email))?.email === email, "the provider stopped serving after the termination");
   console.log(
     "ok   pg_terminate_backend on the backend of an open storage transaction rejects the transaction and the process keeps serving",

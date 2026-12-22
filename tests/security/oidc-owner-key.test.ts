@@ -11,7 +11,6 @@ import {
   connection,
   decide,
   fileUnder,
-  migrate,
   openBrowser,
   openOidcOwnerStore,
   owners,
@@ -72,7 +71,6 @@ describe("control 1.14: rows an earlier release filed under a claim two accounts
       expect(read.text).not.toContain(secret);
       expect([read.status, read.body.code]).toEqual([409, "STORAGE_OWNER_PENDING"]);
       expect((await saveConnections([])).status).toBe(409);
-      expect((await migrate({ connections: [] })).status).toBe(409);
 
       const firstBrowser = await signIn(first);
       expect((await readStorage()).status).toBe(409);

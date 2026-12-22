@@ -104,7 +104,6 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
   "storage/config": "publicly documents whether server storage is enabled; no session, no provider (GET only)",
   "storage/owner":
     "same storage backend as above: the caller's own earlier storage keys and what became of them (GET, no POST export)",
-  "storage/migrate": "same storage backend as above; its own 401 body differs from guardRoute's on purpose",
 };
 
 export const PROVIDER_ROUTES = ALL_ROUTES.filter(([key]) => !(key in ROUTES_WITHOUT_A_PROVIDER));

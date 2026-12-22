@@ -146,5 +146,4 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/storage/config` | GET | public | Which storage mode the server runs ([STORAGE.md](STORAGE.md)). |
 | `/api/storage` | GET | session | All of the user's stored collections. |
 | `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
-| `/api/storage/migrate` | POST | session | Moves the browser's stored collections to the server. |
 | `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |

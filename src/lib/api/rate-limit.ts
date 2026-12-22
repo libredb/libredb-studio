@@ -159,18 +159,20 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // RE-COUNTED 2026-12-16, when admin/storage-owners and storage/owner joined: two more
   // direct call sites, since admin/storage-owners passes both its methods through one.
   //
-  // FORTY-SEVEN route files today, and there are three ways in, which is why one grep under-counts.
-  // Directly, thirty-four route files that pass bucket: "query" to guardRoute themselves
-  // (grep -rl 'bucket: "query"' src/app/api/ answers thirty-four files; grep -c on the same list
+  // RE-COUNTED 2026-12-22, when storage/migrate was removed (#3802): one direct call site less.
+  //
+  // FORTY-SIX route files today, and there are three ways in, which is why one grep under-counts.
+  // Directly, thirty-three route files that pass bucket: "query" to guardRoute themselves
+  // (grep -rl 'bucket: "query"' src/app/api/ answers thirty-three files; grep -c on the same list
   // finds one call site in each but auth/passkey and auth/totp, which have one per method, two
-  // each, so thirty-six call sites): admin/accounts, admin/accounts/[email], admin/discovery,
+  // each, so thirty-five call sites): admin/accounts, admin/accounts/[email], admin/discovery,
   // admin/fleet-health, admin/governance, admin/providers, admin/providers/catalog,
   // admin/providers/packages/[name], admin/providers/plans, admin/providers/plans/[id]/apply,
   // admin/providers/rollout, admin/seed-sources, admin/storage-owners, auth/passkey, auth/totp, db/cancel,
   // db/disconnect, db/health, db/maintenance, db/maintenance/preview, db/monitoring, db/multi-query,
   // db/pool-stats, db/profile, db/provider-meta, db/query, db/statement/analyze, db/test-connection,
   // db/transaction, mcp/token, and the
-  // four storage routes (storage, storage/[collection], storage/migrate, storage/owner). Note db/health: only its
+  // three storage routes (storage, storage/[collection], storage/owner). Note db/health: only its
   // POST is metered, because the GET is the container health probe and takes no connection. mcp/token
   // runs no query: its POST is metered here because the credential it mints reaches this workload,
   // and its GET reads the channel status with getSession and is charged nothing, as

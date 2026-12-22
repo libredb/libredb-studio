@@ -70,19 +70,12 @@ export class MemoryStorageProvider implements SealableStorageProvider {
     this.putRow(userId, collection, JSON.stringify(data));
   }
 
-  async mergeData(userId: string, data: Partial<StorageData>): Promise<void> {
-    for (const [collection, value] of Object.entries(data)) {
-      if (value !== undefined) this.putRow(userId, collection as StorageCollection, JSON.stringify(value));
-    }
-  }
-
   async mergeOverStoredConnections(
     userId: string,
-    data: Omit<Partial<StorageData>, "connections">,
     connections: (stored: string | null) => DatabaseConnection[],
   ): Promise<void> {
     const written = connections(this.row(userId, "connections") ?? null);
-    await this.mergeData(userId, { ...data, connections: written });
+    this.putRow(userId, "connections", JSON.stringify(written));
   }
 
   async listAccounts(): Promise<StoredAccount[]> {

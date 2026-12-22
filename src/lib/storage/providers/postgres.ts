@@ -76,7 +76,6 @@ import {
   PasskeyRemovalConflict,
   PasskeySignInConflict,
   ProviderSetConflict,
-  STORAGE_COLLECTIONS,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
 import { readSchemaName } from "../schema-name";
@@ -421,24 +420,6 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     );
   }
 
-  async mergeData(userId: string, data: Partial<StorageData>): Promise<void> {
-    this.ensurePool();
-    await this.transaction(async (client) => {
-      for (const collection of STORAGE_COLLECTIONS) {
-        const collectionData = (data as Record<string, unknown>)[collection];
-        if (collectionData !== undefined) {
-          await client.query(
-            `INSERT INTO ${this.tables.userStorage} (user_id, collection, data, updated_at)
-             VALUES ($1, $2, $3, NOW())
-             ON CONFLICT (user_id, collection)
-             DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
-            [userId, collection, JSON.stringify(collectionData)],
-          );
-        }
-      }
-    });
-  }
-
   /**
    * `SealableStorageProvider.mergeOverStoredConnections`: one transaction whose read of the stored connection list takes
    * the row's lock (`FOR UPDATE`), so no other writer writes that row between the read and the commit. A user with no
@@ -446,7 +427,6 @@ export class PostgresStorageProvider implements SealableStorageProvider {
    */
   async mergeOverStoredConnections(
     userId: string,
-    data: Omit<Partial<StorageData>, "connections">,
     connections: (stored: string | null) => DatabaseConnection[],
   ): Promise<void> {
     this.ensurePool();
@@ -456,18 +436,13 @@ export class PostgresStorageProvider implements SealableStorageProvider {
         [userId, "connections"],
       );
       const stored = (rows as { data: string }[])[0];
-      const written: Record<string, unknown> = { ...data, connections: connections(stored ? stored.data : null) };
-      for (const collection of STORAGE_COLLECTIONS) {
-        if (written[collection] === undefined) continue;
-        // oxlint-disable-next-line no-await-in-loop -- one statement at a time on the transaction's client.
-        await client.query(
-          `INSERT INTO ${this.tables.userStorage} (user_id, collection, data, updated_at)
-           VALUES ($1, $2, $3, NOW())
-           ON CONFLICT (user_id, collection)
-           DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
-          [userId, collection, JSON.stringify(written[collection])],
-        );
-      }
+      await client.query(
+        `INSERT INTO ${this.tables.userStorage} (user_id, collection, data, updated_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (user_id, collection)
+         DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`,
+        [userId, "connections", JSON.stringify(connections(stored ? stored.data : null))],
+      );
     });
   }
 

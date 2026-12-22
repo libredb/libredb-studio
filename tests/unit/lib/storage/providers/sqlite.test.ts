@@ -202,64 +202,6 @@ describe("SQLiteStorageProvider", () => {
     expect(mockClose).toHaveBeenCalledTimes(1);
   });
 
-  test("mergeData uses transaction", async () => {
-    // Opened first, so the replies set up below answer the call under test, not initialize.
-    await provider.initialize();
-    const mockRun = mock((..._args: unknown[]) => {});
-    mockPrepare.mockReturnValue({
-      all: mock(() => []),
-      get: mock(() => undefined),
-      run: mockRun,
-    });
-
-    const txFn = transactionMock();
-    mockDbInstance.transaction = txFn;
-
-    await provider.mergeData("admin@test.com", {
-      connections: [
-        { id: "c1", name: "DB", type: "postgres", host: "localhost", port: 5432, createdAt: new Date() },
-      ] as import("@/lib/types").DatabaseConnection[],
-      history: [
-        {
-          id: "h1",
-          connectionId: "c1",
-          query: "SELECT 1",
-          executionTime: 10,
-          status: "success",
-          executedAt: new Date(),
-        },
-      ] as import("@/lib/types").QueryHistoryItem[],
-    });
-
-    // Transaction wrapper was called
-    expect(txFn).toHaveBeenCalledTimes(1);
-    // run was called for each provided collection
-    expect(mockRun.mock.calls.length).toBeGreaterThanOrEqual(2);
-  });
-
-  test("mergeData only writes provided collections", async () => {
-    // Opened first, so the replies set up below answer the call under test, not initialize.
-    await provider.initialize();
-    const mockRun = mock((..._args: unknown[]) => {});
-    mockPrepare.mockReturnValue({
-      all: mock(() => []),
-      get: mock(() => undefined),
-      run: mockRun,
-    });
-    mockDbInstance.transaction = transactionMock();
-
-    await provider.mergeData("admin@test.com", {
-      connections: [
-        { id: "c1", name: "DB", type: "postgres", host: "localhost", port: 5432, createdAt: new Date() },
-      ] as import("@/lib/types").DatabaseConnection[],
-    });
-
-    // Only connections was provided, so only 1 run call for data
-    expect(mockRun).toHaveBeenCalledTimes(1);
-    const args = (mockRun.mock.calls as unknown[][])[0];
-    expect(args[1]).toBe("connections");
-  });
-
   test("mergeOverStoredConnections reads the stored connections row and writes the list it gets in one IMMEDIATE transaction", async () => {
     // Opened first, so the replies set up below answer the call under test, not initialize.
     await provider.initialize();
@@ -286,14 +228,10 @@ describe("SQLiteStorageProvider", () => {
     const written = [{ id: "c1", name: "Written" }] as unknown as import("@/lib/types").DatabaseConnection[];
     const seen: (string | null)[] = [];
 
-    await (provider as SQLiteStorageProvider).mergeOverStoredConnections(
-      "admin@test.com",
-      { dismissed_seeds: ["seed-1"] },
-      (stored) => {
-        seen.push(stored);
-        return written;
-      },
-    );
+    await (provider as SQLiteStorageProvider).mergeOverStoredConnections("admin@test.com", (stored) => {
+      seen.push(stored);
+      return written;
+    });
 
     expect(immediate).toHaveBeenCalledTimes(1);
     expect(seen).toEqual([storedText]);
@@ -301,10 +239,7 @@ describe("SQLiteStorageProvider", () => {
     expect(String(reads[0]?.[0])).toContain("SELECT data FROM user_storage");
     expect(reads[0]?.slice(1)).toEqual(["admin@test.com", "connections"]);
     const runs = (mockRun.mock.calls as unknown[][]).map((call) => [call[1], call[2]]);
-    expect(runs).toEqual([
-      ["connections", JSON.stringify(written)],
-      ["dismissed_seeds", JSON.stringify(["seed-1"])],
-    ]);
+    expect(runs).toEqual([["connections", JSON.stringify(written)]]);
   });
 
   test("mergeOverStoredConnections hands null for no stored row, and writes nothing when the list throws", async () => {
@@ -320,7 +255,7 @@ describe("SQLiteStorageProvider", () => {
     const seen: (string | null)[] = [];
 
     await expect(
-      (provider as SQLiteStorageProvider).mergeOverStoredConnections("admin@test.com", { history: [] }, (stored) => {
+      (provider as SQLiteStorageProvider).mergeOverStoredConnections("admin@test.com", (stored) => {
         seen.push(stored);
         throw refusal;
       }),

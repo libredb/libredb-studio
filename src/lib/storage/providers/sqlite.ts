@@ -78,7 +78,6 @@ import {
   PasskeyRemovalConflict,
   PasskeySignInConflict,
   ProviderSetConflict,
-  STORAGE_COLLECTIONS,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
 import type BetterSqlite3 from "better-sqlite3";
@@ -328,33 +327,12 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     stmt.run(userId, collection, JSON.stringify(data));
   }
 
-  async mergeData(userId: string, data: Partial<StorageData>): Promise<void> {
-    this.ensureDb();
-    const stmt = this.db!.prepare(`
-      INSERT INTO user_storage (user_id, collection, data, updated_at)
-      VALUES (?, ?, ?, datetime('now'))
-      ON CONFLICT (user_id, collection)
-      DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
-    `);
-
-    const tx = this.db!.transaction(() => {
-      for (const collection of STORAGE_COLLECTIONS) {
-        const collectionData = (data as Record<string, unknown>)[collection];
-        if (collectionData !== undefined) {
-          stmt.run(userId, collection, JSON.stringify(collectionData));
-        }
-      }
-    });
-    tx();
-  }
-
   /**
    * `SealableStorageProvider.mergeOverStoredConnections`: one IMMEDIATE transaction, so the write lock is held from the
    * read of the stored connection list to the commit and no other writer, in this process or another, writes between.
    */
   async mergeOverStoredConnections(
     userId: string,
-    data: Omit<Partial<StorageData>, "connections">,
     connections: (stored: string | null) => DatabaseConnection[],
   ): Promise<void> {
     this.ensureDb();
@@ -367,10 +345,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     `);
     const tx = this.db!.transaction(() => {
       const row = read.get(userId, "connections") as { data: string } | undefined;
-      const written: Record<string, unknown> = { ...data, connections: connections(row ? row.data : null) };
-      for (const collection of STORAGE_COLLECTIONS) {
-        if (written[collection] !== undefined) stmt.run(userId, collection, JSON.stringify(written[collection]));
-      }
+      stmt.run(userId, "connections", JSON.stringify(connections(row ? row.data : null)));
     });
     tx.immediate();
   }

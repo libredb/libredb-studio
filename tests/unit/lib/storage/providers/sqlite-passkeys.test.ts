@@ -105,7 +105,7 @@ describe("SQLiteStorageProvider passkeys", () => {
   // writes and the account delete that removes its rows must behave as they did before.
   test("user storage writes and the account delete still work with foreign keys on", async () => {
     await provider.setCollection(account.email, "connections", []);
-    await provider.mergeData(account.email, { history: [], saved_queries: [] });
+    await provider.setCollection(account.email, "history", []);
     expect(await provider.getCollection(account.email, "connections")).toEqual([]);
     expect(await provider.getCollection(account.email, "history")).toEqual([]);
     await provider.insertPasskey(registration());

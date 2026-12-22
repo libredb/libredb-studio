@@ -33,7 +33,6 @@ function stub(overrides: Partial<ServerStorageProvider>): ServerStorageProvider 
     getAllData: async () => ({}),
     getCollection: async () => null,
     setCollection: async () => {},
-    mergeData: async () => {},
     listAccounts: async () => [],
     getAccount: async () => null,
     insertAccount: async () => {},

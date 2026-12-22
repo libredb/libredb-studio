@@ -313,88 +313,6 @@ describe("PostgresStorageProvider", () => {
     expect(mockEnd).toHaveBeenCalledTimes(1);
   });
 
-  test("mergeData uses transaction", async () => {
-    await provider.initialize();
-
-    const mockClientQuery = mock(async (): Promise<{ rows: unknown[] }> => ({ rows: [] }));
-    const client = poolClient({
-      query: mockClientQuery,
-      release: mock(() => {}),
-    });
-    mockPool.connect = mock(async () => client);
-
-    await provider.mergeData("admin@test.com", {
-      connections: [
-        { id: "c1", name: "Test", type: "postgres", createdAt: new Date() } as import("@/lib/types").DatabaseConnection,
-      ],
-    });
-
-    const queries = (mockClientQuery.mock.calls as unknown[][]).map((c) => c[0] as string);
-    expect(queries[0]).toBe("BEGIN");
-    expect(queries[queries.length - 1]).toBe("COMMIT");
-  });
-
-  test("mergeData rolls back on error and releases client", async () => {
-    await provider.initialize();
-
-    let callCount = 0;
-    const mockClientQuery = mock(async (sql: string): Promise<{ rows: unknown[] }> => {
-      callCount++;
-      // Fail on the INSERT (3rd call: BEGIN, then INSERT fails)
-      if (callCount === 2) throw new Error("Insert failed");
-      return { rows: [] };
-    });
-    const mockClientRelease = mock(() => {});
-    const client = poolClient({
-      query: mockClientQuery,
-      release: mockClientRelease,
-    });
-    mockPool.connect = mock(async () => client);
-
-    await expect(
-      provider.mergeData("admin@test.com", {
-        connections: [
-          {
-            id: "c1",
-            name: "Test",
-            type: "postgres",
-            createdAt: new Date(),
-          } as import("@/lib/types").DatabaseConnection,
-        ],
-      }),
-    ).rejects.toThrow("Insert failed");
-
-    // ROLLBACK should have been called
-    const queries = (mockClientQuery.mock.calls as unknown[][]).map((c) => c[0] as string);
-    expect(queries).toContain("ROLLBACK");
-    // Client always released (finally block)
-    expect(mockClientRelease).toHaveBeenCalledTimes(1);
-  });
-
-  test("mergeData only writes provided collections", async () => {
-    await provider.initialize();
-
-    const mockClientQuery = mock(async (): Promise<{ rows: unknown[] }> => ({ rows: [] }));
-    const client = poolClient({
-      query: mockClientQuery,
-      release: mock(() => {}),
-    });
-    mockPool.connect = mock(async () => client);
-
-    await provider.mergeData("admin@test.com", {
-      connections: [
-        { id: "c1", name: "Test", type: "postgres", createdAt: new Date() } as import("@/lib/types").DatabaseConnection,
-      ],
-    });
-
-    const queries = (mockClientQuery.mock.calls as unknown[][]).map((c) => c[0] as string);
-    // BEGIN + 1 INSERT + COMMIT = 3 queries
-    expect(queries.length).toBe(3);
-    expect(queries[0]).toBe("BEGIN");
-    expect(queries[1]).toContain("INSERT INTO user_storage");
-    expect(queries[2]).toBe("COMMIT");
-  });
-
   test("mergeOverStoredConnections reads the stored connections row under a row lock in the transaction it writes in", async () => {
     await provider.initialize();
     const storedText = JSON.stringify([{ id: "c1", name: "Stored" }]);
@@ -406,30 +324,22 @@ describe("PostgresStorageProvider", () => {
     const written = [{ id: "c1", name: "Written" }] as unknown as import("@/lib/types").DatabaseConnection[];
     const seen: (string | null)[] = [];
 
-    await (provider as PostgresStorageProvider).mergeOverStoredConnections(
-      "admin@test.com",
-      { dismissed_seeds: ["seed-1"] },
-      (stored) => {
-        seen.push(stored);
-        return written;
-      },
-    );
+    await (provider as PostgresStorageProvider).mergeOverStoredConnections("admin@test.com", (stored) => {
+      seen.push(stored);
+      return written;
+    });
 
     const calls = mockClientQuery.mock.calls as unknown as [string, unknown[]][];
     expect(calls.map(([sql]) => sql.replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" "))).toEqual([
       "BEGIN",
       "SELECT data FROM",
       "INSERT INTO user_storage",
-      "INSERT INTO user_storage",
       "COMMIT",
     ]);
     expect(calls[1]?.[0]).toContain("WHERE user_id = $1 AND collection = $2 FOR UPDATE");
     expect(calls[1]?.[1]).toEqual(["admin@test.com", "connections"]);
     expect(seen).toEqual([storedText]);
-    expect([calls[2]?.[1], calls[3]?.[1]]).toEqual([
-      ["admin@test.com", "connections", JSON.stringify(written)],
-      ["admin@test.com", "dismissed_seeds", JSON.stringify(["seed-1"])],
-    ]);
+    expect(calls[2]?.[1]).toEqual(["admin@test.com", "connections", JSON.stringify(written)]);
   });
 
   test("mergeOverStoredConnections hands null for no stored row, and rolls back with nothing written when the list throws", async () => {
@@ -443,7 +353,7 @@ describe("PostgresStorageProvider", () => {
     const seen: (string | null)[] = [];
 
     await expect(
-      (provider as PostgresStorageProvider).mergeOverStoredConnections("admin@test.com", { history: [] }, (stored) => {
+      (provider as PostgresStorageProvider).mergeOverStoredConnections("admin@test.com", (stored) => {
         seen.push(stored);
         throw refusal;
       }),
@@ -2296,7 +2206,7 @@ describe("PostgresStorageProvider", () => {
       await qualified.getAllData(ACCOUNT.email);
       await qualified.getCollection(ACCOUNT.email, "connections");
       await qualified.setCollection(ACCOUNT.email, "connections", []);
-      await qualified.mergeData(ACCOUNT.email, { connections: [] });
+      await qualified.mergeOverStoredConnections(ACCOUNT.email, () => []);
       await qualified.listAccounts();
       await qualified.getAccount(ACCOUNT.email);
       await qualified.insertAccount(ACCOUNT);

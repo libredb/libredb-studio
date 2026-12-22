@@ -40,7 +40,7 @@ function stubProvider(overrides: Partial<SealableStorageProvider> = {}) {
   return {
     writtenConnections,
     mergeOverStoredConnections: mock(
-      async (_userId: string, _data: unknown, connections: (stored: string | null) => DatabaseConnection[]) => {
+      async (_userId: string, connections: (stored: string | null) => DatabaseConnection[]) => {
         writtenConnections.push(connections(null));
       },
     ),
@@ -52,7 +52,6 @@ function stubProvider(overrides: Partial<SealableStorageProvider> = {}) {
     getAllData: mock(async () => ({})),
     getCollection: mock(async () => null),
     setCollection: mock(async () => {}),
-    mergeData: mock(async () => {}),
     ...overrides,
   } as unknown as SealableStorageProvider &
     Record<string, ReturnType<typeof mock>> & { writtenConnections: DatabaseConnection[][] };
@@ -160,13 +159,6 @@ describe("delegation", () => {
     const inner = stubProvider({ getAllData: mock(async () => ({ history: [] })) as never });
 
     expect(await (await ready(inner)).getAllData("u")).toEqual({ history: [] });
-  });
-
-  test("mergeData without a connections key is passed straight back", async () => {
-    const inner = stubProvider();
-    await withCredentialEncryption(inner).mergeData("u", { history: [] });
-
-    expect(inner.mergeData).toHaveBeenCalledWith("u", { history: [] });
   });
 });
 
@@ -276,15 +268,12 @@ describe("control 3.1: the classes of each connection's engine", () => {
       expect(store.row("u", "connections")).toBe(before);
 
       // A new plaintext value in a field its engine declares secret, and a new key holding plaintext: refused, nothing
-      // written, through either write.
+      // written.
       const changed = [{ ...read[0], tenantToken: randomUUID() }] as unknown as DatabaseConnection[];
       await expect(provider.setCollection("u", "connections", changed)).rejects.toBeInstanceOf(ConnectionWriteRefused);
       const added = [{ ...read[0], accessToken: randomUUID() }] as unknown as DatabaseConnection[];
-      await expect(provider.mergeData("u", { connections: added, history: [] })).rejects.toBeInstanceOf(
-        ConnectionWriteRefused,
-      );
+      await expect(provider.setCollection("u", "connections", added)).rejects.toBeInstanceOf(ConnectionWriteRefused);
       expect(store.row("u", "connections")).toBe(before);
-      expect(store.row("u", "history")).toBeUndefined();
       expect(overStored).toHaveBeenCalledTimes(3);
     } finally {
       warn.mockRestore();
@@ -540,9 +529,6 @@ describe("control 3.1: the envelope state", () => {
     await expect(provider.setCollection("u", "connections", [connection])).rejects.toThrow(
       "Stored credentials were read or written before initialize",
     );
-    await expect(provider.mergeData("u", { connections: [connection], history: [] })).rejects.toThrow(
-      "Stored credentials were read or written before initialize",
-    );
     expect(inner.mergeOverStoredConnections).not.toHaveBeenCalled();
   });
 
@@ -618,12 +604,12 @@ describe("control 3.1: the binding through the decorator", () => {
     expect(store.row("u", "connections")).toBe(before);
   });
 
-  test("mergeData seals for the owner of the row it writes", async () => {
+  test("a write seals for the owner of the row it writes", async () => {
     const store = new MemoryStorageProvider();
     const provider = await ready(store);
     const secret = randomUUID();
 
-    await provider.mergeData("alice", { connections: [{ ...connection, password: secret }], history: [] });
+    await provider.setCollection("alice", "connections", [{ ...connection, password: secret }]);
 
     const stored = JSON.parse(store.row("alice", "connections") ?? "[]")[0].password;
     expect(stored).toStartWith("v2:");
@@ -674,31 +660,23 @@ describe("control 3.1: the binding through the decorator", () => {
 });
 
 describe("a stored connections row whose text does not parse", () => {
-  test("refuses the write that would replace it, through setCollection and mergeData, and leaves the row as it is", async () => {
+  test("refuses the write that would replace it, and leaves the row as it is", async () => {
     const store = new MemoryStorageProvider();
     const provider = await ready(store);
     // A row cut short, as a torn write or an edit by hand leaves it, still holding a value nobody may read back.
     const held = randomUUID();
     const unparsed = `[{"id":"c1","type":"postgres","password":"${held}`;
     store.putRow("u", "connections", unparsed);
-    const writes = [
-      () => provider.setCollection("u", "connections", [{ ...connection, password: randomUUID() }]),
-      () => provider.mergeData("u", { connections: [{ ...connection, password: randomUUID() }], history: [] }),
-    ];
-    for (const write of writes) {
-      const raised = await write().then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-      expect(raised).toBeInstanceOf(StoredConnectionsUnreadable);
-      expect((raised as StoredConnectionsUnreadable).message).toBe(STORED_CONNECTIONS_UNREADABLE_SENTENCE);
-      expect((raised as StoredConnectionsUnreadable).userId).toBe("u");
-      // The sentence names the row and never what it holds.
-      expect(STORED_CONNECTIONS_UNREADABLE_SENTENCE).not.toContain(held);
-      expect(store.row("u", "connections")).toBe(unparsed);
-    }
-    // Nothing of the refused merge was written beside it.
-    expect(store.row("u", "history")).toBeUndefined();
+    const raised = await provider.setCollection("u", "connections", [{ ...connection, password: randomUUID() }]).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(raised).toBeInstanceOf(StoredConnectionsUnreadable);
+    expect((raised as StoredConnectionsUnreadable).message).toBe(STORED_CONNECTIONS_UNREADABLE_SENTENCE);
+    expect((raised as StoredConnectionsUnreadable).userId).toBe("u");
+    // The sentence names the row and never what it holds.
+    expect(STORED_CONNECTIONS_UNREADABLE_SENTENCE).not.toContain(held);
+    expect(store.row("u", "connections")).toBe(unparsed);
     // Another user's list, with no stored row of its own, is written as before.
     await provider.setCollection("v", "connections", [{ ...connection, password: randomUUID() }]);
     expect(store.row("v", "connections")).toStartWith("[");

@@ -168,11 +168,6 @@ describe("stored local accounts", () => {
     const stored = await provider.getAccount("admin@libredb.org");
     expect(stored?.passwordHash.startsWith("scrypt$")).toBe(true);
     expect(stored?.passwordHash.includes(adminPassword)).toBe(false);
-    // mergeData has to run in this process: it is the one whose coverage map is the
-    // authority for sqlite.ts, and an unexecuted function is reported as a coarse
-    // zero-hit span that includes the SQL template's continuation lines.
-    await provider.mergeData("merge@example.com", { history: [] });
-    expect(await provider.getCollection("merge@example.com", "history")).toEqual([]);
   });
 
   test("create rejects a bad body and a duplicate, then accepts a third account", async () => {
