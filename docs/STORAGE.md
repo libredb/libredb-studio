@@ -105,7 +105,7 @@ That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, t
 A URL of only blanks and line breaks, or one the driver cannot parse, stops the boot too.
 So does a URL that would end in a blank or control character once Studio takes the four keys out, since URL parsing drops what ends a string.
 Studio reads no `PGHOST`, so a URL that names no host stops the boot, as does one that starts with neither a scheme such as `postgresql://` nor `/`, or one that holds only the four keys.
-A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host, and so does the driver's socket form, a string that starts with `/`, such as `/var/run/postgresql studio`.
+A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host, and so does a string that starts with `/`, such as `/var/run/postgresql studio`, which the driver reads as a socket directory and a database, with no keys.
 
 A compose file with its own database:
 

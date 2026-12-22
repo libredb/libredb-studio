@@ -297,14 +297,15 @@ describe("pgConnection", () => {
 
   test("a URL scheme is read as URL parsing reads one: a letter, then letters, digits, +, . or -, then a colon", () => {
     const noHost = `${VARIABLE} names no host, and Studio reads no PGHOST: write the host in the URL, such as postgresql://studio@db.example.com/studio, or a unix socket directory as ?host=/var/run/postgresql`;
-    // A colon after the start of a scheme, or a scheme that starts with a digit, is no scheme: pg reads the string
-    // against a base of its own and dials that base's host.
-    for (const url of ["studio?application_name=a:b", "1db.example.com:5432/studio"]) {
+    // A colon that a character no scheme holds comes before, or a string that starts with a digit, has no scheme: pg
+    // reads the string against a base of its own and dials that base's host.
+    for (const url of ["studio?application_name=a:b", "my_db:5432/studio", "1db.example.com:5432/studio"]) {
       expect({ url, message: refusal(url) }).toEqual({ url, message: noHost });
     }
-    // A scheme in upper case, one with a digit, +, . or - after its first letter, and one that a single slash follows,
-    // are schemes.
+    // A scheme in upper case, one of a single letter, one with a digit, +, . or - after its first letter, and one that a
+    // single slash follows, are schemes.
     expect(pgConnection(VARIABLE, "POSTGRESQL://studio@db.example.com/studio").ssl).toEqual(UNCHECKED);
+    expect(pgConnection(VARIABLE, "x://studio@db.example.com/studio").ssl).toEqual(UNCHECKED);
     expect(pgConnection(VARIABLE, "pg2+tls.v-1://studio@db.example.com/studio").ssl).toEqual(UNCHECKED);
     expect(pgConnection(VARIABLE, "socket:/var/run/postgresql?db=studio").ssl).toBe(OFF);
   });

@@ -22,6 +22,8 @@ const TLS = loadTlsFixtures();
 /** Four copies of this whole file ran in 1.1 to 1.2 s each with coverage on one shared core (taskset -c 0), so 15 s is ample. */
 const CASE_TIMEOUT_MS = 15_000;
 const REACHED = "28000";
+/** The code both runtimes give a certificate that no trusted CA signed. */
+const UNTRUSTED_CERTIFICATE = "UNABLE_TO_VERIFY_LEAF_SIGNATURE";
 const SSL_REQUEST_CODE = 80877103;
 /** The modes that, without sslrootcert, check the certificate against the runtime's roots plus NODE_EXTRA_CA_CERTS. */
 const RUNTIME_TRUST_MODES = ["require", "verify-ca", "verify-full", "verify-system"] as const;
@@ -279,8 +281,9 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
         });
         const outcomes = run.outcomes as Record<string, string>;
         expect({ runtime, modes: Object.keys(outcomes) }).toEqual({ runtime, modes: [...RUNTIME_TRUST_MODES] });
+        // The refusal itself, the same code on Node and Bun: a dial that timed out must not pass as one.
         for (const mode of RUNTIME_TRUST_MODES)
-          expect({ runtime, mode, code: outcomes[mode] }).not.toEqual({ runtime, mode, code: REACHED });
+          expect({ runtime, mode, code: outcomes[mode] }).toEqual({ runtime, mode, code: UNTRUSTED_CERTIFICATE });
       }
     },
     CASE_TIMEOUT_MS,
