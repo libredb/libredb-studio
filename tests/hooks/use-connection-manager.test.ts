@@ -3346,6 +3346,73 @@ describe("the object inventory the explorer reads", () => {
     expect(result.current.schema.map((object) => object.name)).toEqual(["a_table", "a_other"]);
   });
 
+  test("a switch back before the other connection's read lands keeps the first one's objects, and the late answer is dropped", async () => {
+    // One entry per inventory read, in the order the reads were issued: A, B, then A again.
+    const answers: ((names: string[]) => void)[] = [];
+    mockGlobalFetch({
+      "/api/db/provider-meta": providerMeta(),
+      "/api/db/objects/inventory": () =>
+        new Promise((resolve) => {
+          answers.push((names) =>
+            resolve({
+              ok: true,
+              json: { objects: names.map((name) => ({ name, kind: "table", path: ["public", name] })) },
+            }),
+          );
+        }),
+    });
+    const renders: { open: string | undefined; names: string[] }[] = [];
+    const { result } = renderHook(() => {
+      const hook = useConnectionManager(true);
+      renders.push({ open: hook.activeConnection?.id, names: hook.schema.map((object) => object.name) });
+      return hook;
+    });
+    const a = makeConnection({ id: "conn-a" });
+
+    let readA: Promise<void> = Promise.resolve();
+    act(() => {
+      readA = openAndRead(result.current, a);
+    });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => {
+      answers[0](["a_table"]);
+      await readA;
+    });
+
+    // B opens and its read is held; the reader goes back to A, whose reread is held too.
+    let readB: Promise<void> = Promise.resolve();
+    act(() => {
+      readB = openAndRead(result.current, makeConnection({ id: "conn-b", name: "B" }));
+    });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(result.current.schema).toEqual([]);
+    renders.length = 0;
+    act(() => {
+      result.current.setActiveConnection(a);
+    });
+    let reread: Promise<void> = Promise.resolve();
+    act(() => {
+      reread = result.current.fetchSchema(a);
+    });
+    await waitFor(() => expect(answers).toHaveLength(3));
+    await act(async () => {
+      answers[1](["b_table"]);
+      await readB;
+    });
+
+    // Every render since the switch back serves A its own objects, and B's late answer does not end A's reread.
+    expect(renders.length).toBeGreaterThan(0);
+    expect(renders.map((render) => [render.open, render.names])).toEqual(renders.map(() => ["conn-a", ["a_table"]]));
+    expect(result.current.isLoadingSchema).toBe(true);
+
+    await act(async () => {
+      answers[2](["a_table", "a_other"]);
+      await reread;
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["a_table", "a_other"]);
+    expect(result.current.isLoadingSchema).toBe(false);
+  });
+
   test("moving to a deferred connection stops reporting the superseded read as in flight", async () => {
     let releaseFirst: (() => void) | null = null;
     const gate = new Promise<void>((resolve) => {

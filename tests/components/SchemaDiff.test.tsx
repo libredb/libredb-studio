@@ -774,6 +774,8 @@ describe("SchemaDiff", () => {
       restore();
 
       expect(await findByText(/No snapshot was saved: the browser refused to store it/)).toBeTruthy();
+      // The read itself answered, so Current Schema is what it read and nothing says otherwise.
+      expect(queryByText(/explorer's last copy/)).toBeNull();
       expect(queryByText("Reading...")).toBeNull();
       expect(getByText("Save")).toBeTruthy();
     });
@@ -1185,6 +1187,64 @@ describe("SchemaDiff", () => {
       };
       return { pending, flush, settle, restore: () => void (globalThis.fetch = orig) };
     }
+
+    /** The panel with its open read, its target's read and a snapshot's read all out, in that order (0, 1 and 2). */
+    async function snapshotOverHeldReads(q: ReturnType<typeof queuedSchemaReads>) {
+      const view = renderDiff();
+      await q.flush();
+      changeTarget("snap-1");
+      await q.flush();
+      expect(view.getByTestId("schema-diff-reading-current")).toBeTruthy();
+      expect(mockDiffSchemas).not.toHaveBeenCalled();
+
+      fireEvent.click(view.getByText("Snapshot"));
+      fireEvent.click(view.getByText("Save"));
+      await q.flush();
+      expect(q.pending).toHaveLength(3);
+      return view;
+    }
+
+    /** The names on the Current Schema side of the last diff computed. */
+    const lastCurrentNames = () =>
+      ((mockDiffSchemas.mock.calls as unknown[][]).at(-1)![0] as { name: string }[]).map((object) => object.name);
+
+    test("a snapshot whose read fails ends the reading state it took over, and says why (#3752)", async () => {
+      // The snapshot's read supersedes the open connection's pending one, so nothing else will say what Current Schema is.
+      const q = queuedSchemaReads();
+      try {
+        const view = await snapshotOverHeldReads(q);
+        await q.settle(2, { ok: false, error: "the database blinked" });
+
+        expect(view.queryByTestId("schema-diff-reading-current")).toBeNull();
+        expect(view.getByText(/explorer's last copy, which may be out of date: the database blinked/)).toBeTruthy();
+        expect(snapshotBanner(view)).toBe("No snapshot was saved: the database blinked");
+        expect(lastCurrentNames()).toEqual(mockSchema.map((object) => object.name));
+        expect(mockSaveSchemaSnapshot).not.toHaveBeenCalled();
+
+        // The reads it superseded are still superseded: their late answers write nothing.
+        const diffs = mockDiffSchemas.mock.calls.length;
+        await q.settle(0, { ok: true, objects: [{ name: "late_open" }] });
+        await q.settle(1, { ok: true, objects: [{ name: "late_target" }] });
+        expect(mockDiffSchemas.mock.calls.length).toBe(diffs);
+      } finally {
+        q.restore();
+      }
+    });
+
+    test("a snapshot whose read answers ends the reading state it took over with what it read (#3752)", async () => {
+      const q = queuedSchemaReads();
+      try {
+        const view = await snapshotOverHeldReads(q);
+        await q.settle(2, { ok: true, objects: [{ name: "read_for_the_snapshot" }] });
+
+        expect(view.queryByTestId("schema-diff-reading-current")).toBeNull();
+        expect(view.queryByText(/explorer's last copy/)).toBeNull();
+        expect(lastCurrentNames()).toEqual(["read_for_the_snapshot"]);
+        expect(mockSaveSchemaSnapshot).toHaveBeenCalledTimes(1);
+      } finally {
+        q.restore();
+      }
+    });
 
     test("an overtaken snapshot still says so when the newer read settles AFTER it", async () => {
       // The ordinary order, and the one the earlier attempt never ran. The overtaken read
@@ -4919,6 +4979,32 @@ describe("SchemaDiff on a session-scoped engine", () => {
     }
   });
 
+  test("a snapshot whose read is refused leaves Current Schema refused, not the explorer's copy", async () => {
+    freshPanel();
+    const reads = scopedReads(
+      { "[]": noDatabase },
+      { containerLevels: levels, agentWalkScope: scope, schemaDiffScope: "agent-walk" },
+    );
+    try {
+      const view = renderDiff();
+      await act(async () => {});
+      await act(async () => {
+        changeTarget("snap-1");
+      });
+      mockDiffSchemas.mockClear();
+      fireEvent.click(view.getByText("Snapshot"));
+      await act(async () => {
+        fireEvent.click(view.getByText("Save"));
+      });
+      expect(snapshotBanner(view)).toContain(refusal);
+      expect(view.getByTestId("schema-diff-refusal")).toBeTruthy();
+      expect(view.queryByText(/explorer's last copy/)).toBeNull();
+      expect(mockDiffSchemas).not.toHaveBeenCalled();
+    } finally {
+      reads.restore();
+    }
+  });
+
   test("a refused remote connection clears the target, so no earlier comparison stays on screen", async () => {
     freshPanel();
     const orig = globalThis.fetch;
@@ -5190,6 +5276,21 @@ describe("SchemaDiff on a session-container engine", () => {
         fireEvent.click(refreshButton(view)!);
       });
       expect(view.getByText(/inventory refused/)).toBeTruthy();
+      expect(view.getByTestId("select-item-whole")).toBeTruthy();
+    } finally {
+      restore();
+    }
+  });
+
+  test("a snapshot whose read fails keeps the picker", async () => {
+    const { view, state, restore } = await open(() => ({ ok: true, body: [analytics, shop] }));
+    try {
+      state.inventoryFails = true;
+      fireEvent.click(view.getByText("Snapshot"));
+      await act(async () => {
+        fireEvent.click(view.getByText("Save"));
+      });
+      expect(view.getByText(/explorer's last copy, which may be out of date: inventory refused/)).toBeTruthy();
       expect(view.getByTestId("select-item-whole")).toBeTruthy();
     } finally {
       restore();

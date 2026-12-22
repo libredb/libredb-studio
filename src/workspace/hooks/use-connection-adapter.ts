@@ -275,7 +275,9 @@ export function useConnectionAdapter({
   /**
    * The objects the last catalog read that ended wrote, with the id of the connection that read was for, written together,
    * or none (#3762). `schema` below hands them out only while that connection is the open one, and `isLoadingSchema`
-   * reads from it whether the open connection's read has ended yet.
+   * reads from it whether the open connection's read has ended yet. The owner of the objects is the connection id, all a
+   * host's read is addressed by: a connection the host re-points in place keeps its id, and so its objects, until its
+   * next read ends.
    */
   const [schemaRead, setSchemaRead] = useState<SchemaRead>(NO_SCHEMA_READ);
   /** The id of the connection whose catalog read is in flight, or null while none is. */
@@ -495,15 +497,14 @@ export function useConnectionAdapter({
 
   /**
    * Empties the object list when no connection is open, and supersedes any read in flight exactly as `fetchSchema` does
-   * for a deferred connection, so the previous connection's late answer cannot land while nothing is open. A connection
-   * open as it is called counts as read with nothing, so `isLoadingSchema` does not report a read nobody issued.
+   * for a deferred connection, so the previous connection's late answer cannot land while nothing is open.
    */
   const clearSchema = useCallback(() => {
     reads.supersede();
-    setSchemaRead(nothingRead(activeConnection?.id ?? null));
+    setSchemaRead(nothingRead(null));
     setFailedRead(null);
     setReadingFor(null);
-  }, [reads, activeConnection]);
+  }, [reads]);
 
   /** Read what opening this connection would have read, because the user asked. */
   const loadObjects = useCallback(() => {

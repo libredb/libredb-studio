@@ -238,7 +238,8 @@ export function useConnectionManager(storageReady = false) {
    * The objects the last catalog read that ended wrote and the container that read's session resolves a bare name in,
    * with the id of the connection the read was for, written together, or none (#3762). `schema` and `defaultContainer`
    * below hand them out only while that connection is the open one, and `isLoadingSchema` reads from it whether the open
-   * connection's read has ended yet.
+   * connection's read has ended yet. The owner of the objects is the connection id: a connection edited in place to reach
+   * another database keeps its id, and so its previous objects, until the read the edit starts ends.
    */
   const [schemaRead, setSchemaRead] = useState<SchemaRead>(NO_SCHEMA_READ);
   /**

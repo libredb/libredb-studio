@@ -549,7 +549,7 @@ export function SchemaDiffPanel({
    * reached through a helper called straight from an effect is what the React lint rules
    * forbid, and the shape they accept - settle first, then write - is also the honest one,
    * because the two callers want different things from a failure. The panel opening falls
-   * back to the explorer's copy and says so; a snapshot saves nothing at all.
+   * back to the explorer's copy and says so; a snapshot does the same and saves nothing at all.
    */
   const beginRead = useCallback(
     (conn: DatabaseConnection) => {
@@ -809,7 +809,20 @@ export function SchemaDiffPanel({
       // The same read that becomes "Current Schema", so the snapshot and the side it will
       // be compared against are the same instant.
       const { read, isCurrent } = beginRead(connection);
-      const { objects, scopes } = await read;
+      const { objects, scopes } = await read.catch((err) => {
+        // This read superseded whatever read of Current Schema was still out, so its failure has to say what Current
+        // Schema is now, as every other read's does, or the panel would report a read that no longer exists (#3752).
+        // Said here and not in the outer `catch`, which a refused store reaches too, after a read that answered.
+        if (isCurrent())
+          setLiveRead((prev) => ({
+            target: readTarget,
+            objects: null,
+            scopes: prev?.target === readTarget ? prev.scopes : undefined,
+            error: err instanceof Error ? err.message : String(err),
+            refused: err instanceof ScopeRefusal,
+          }));
+        throw err;
+      });
       if (!isCurrent()) {
         // Something asked for a newer read while this one was in flight - choosing a target
         // does, and so does this connection being pointed at another database while the read
