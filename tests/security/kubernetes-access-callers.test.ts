@@ -41,7 +41,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import * as ts from "typescript/ast";
 import { parseSources } from "../../scripts/typescript-syntax.mjs";
-import { NOT_OPENERS, PROVIDER_OPENERS } from "./helpers/provider-openers";
+import { NOT_OPENERS, PROVIDER_OPENERS, ROUTE_HELPER_LOOKUPS, ROUTE_HELPER_OPENERS } from "./helpers/provider-openers";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 const SRC = join(ROOT, "src");
@@ -73,23 +73,12 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "findCachedCatalogEntries",
     "findCachedMetadataEntry",
   ],
+  ...ROUTE_HELPER_OPENERS,
+  ...ROUTE_HELPER_LOOKUPS,
   "src/lib/api/editor-provider.ts": [
-    "editorTarget",
-    "metadataTreeTarget",
-    "metadataMonitoringTarget",
-    "editorMonitoringTarget",
-    "editorCancelTargets",
-    "editorSourceTarget",
-    "editorMaintenanceOpening",
-    "metadataMaintenanceOpening",
-    "readOnlyStatementSession",
-    "readOnlyMetadataSession",
-    "cachedEditorConsoleTarget",
+    ...ROUTE_HELPER_OPENERS["src/lib/api/editor-provider.ts"],
+    ...ROUTE_HELPER_LOOKUPS["src/lib/api/editor-provider.ts"],
   ],
-  "src/lib/api/session-run-controls.ts": ["cachedSessionRunControls"],
-  "src/lib/api/object-route.ts": ["handleObjectRequest"],
-  "src/lib/api/maintenance-route.ts": ["handleMaintenanceRequest"],
-  "src/lib/api/test-connection.ts": ["testConnection"],
 };
 
 /** A route that serves every engine: it opens the request's connection through the dispatcher before anything else. */
@@ -376,6 +365,10 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   cachedEditorConsoleTarget: {
     "src/app/api/db/transaction/route.ts":
       "opens no connection: it finds the editor entry an earlier request of the same transaction opened through editorTarget for a connection resolveServedConnection resolved, or nothing",
+  },
+  openMetadataMonitoringTarget: {
+    "src/app/api/admin/fleet-health/route.ts":
+      "opens no connection: it reads the metadata session cached for the connection this route resolved through resolveServedConnection before, or nothing",
   },
   cachedSessionRunControls: {
     "src/app/api/db/provider-meta/route.ts":

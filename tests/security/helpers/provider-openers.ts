@@ -73,3 +73,37 @@ export const NOT_OPENERS: Readonly<Record<string, Readonly<Record<string, string
     readStatementVerdict: "calls the package's confirmation reader for the connection's type and opens no session",
   },
 };
+
+/**
+ * The src/lib/api helpers that open a session through an opener above for the connection a route hands them, or
+ * resolve the request's own connection and open it, by module. Both censuses read this list too: the Kubernetes one
+ * gates each helper, and the custom connections one counts a route's call of it as a provider build. A new helper that
+ * opens is added here.
+ */
+export const ROUTE_HELPER_OPENERS: Readonly<Record<string, readonly string[]>> = {
+  "src/lib/api/editor-provider.ts": [
+    "editorTarget",
+    "metadataTreeTarget",
+    "metadataMonitoringTarget",
+    "editorMonitoringTarget",
+    "editorCancelTargets",
+    "editorSourceTarget",
+    "editorMaintenanceOpening",
+    "metadataMaintenanceOpening",
+    "readOnlyStatementSession",
+    "readOnlyMetadataSession",
+  ],
+  "src/lib/api/object-route.ts": ["handleObjectRequest"],
+  "src/lib/api/maintenance-route.ts": ["handleMaintenanceRequest"],
+  "src/lib/api/test-connection.ts": ["testConnection"],
+};
+
+/**
+ * The src/lib/api helpers that only look up a session the cache already holds and open nothing. The Kubernetes census
+ * gates them, since they hand a cached session's reads to their caller, and the custom connections census leaves them
+ * out, since a call of one builds no provider.
+ */
+export const ROUTE_HELPER_LOOKUPS: Readonly<Record<string, readonly string[]>> = {
+  "src/lib/api/editor-provider.ts": ["cachedEditorConsoleTarget", "openMetadataMonitoringTarget"],
+  "src/lib/api/session-run-controls.ts": ["cachedSessionRunControls"],
+};
