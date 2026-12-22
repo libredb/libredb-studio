@@ -1709,6 +1709,22 @@ describe("ResultsGrid", () => {
       expect(filteredCount?.textContent).toContain("1 filtered");
     });
 
+    test("opening and closing a filter panel keeps the column header mounted (#3824)", () => {
+      const { container } = render(React.createElement(ResultsGrid, { result: mockResult }));
+      const sortButton = () => findDesktopHeader(container, "name").querySelector('button[title="Sort"]');
+      const mounted = sortButton();
+      expect(mounted).not.toBeNull();
+      const funnel = () => container.querySelectorAll('button[title="Filter column"]')[1];
+
+      fireEvent.click(funnel());
+      expect(container.querySelector('input[placeholder="Filter name..."]')).not.toBeNull();
+      expect(sortButton() === mounted).toBe(true);
+
+      fireEvent.click(funnel());
+      expect(container.querySelector('input[placeholder="Filter name..."]')).toBeNull();
+      expect(sortButton() === mounted).toBe(true);
+    });
+
     test("typing in a column filter keeps its input, its focus and the column header mounted (#3700)", () => {
       // Each keystroke used to build new column definitions, and flexRender mounts a new header
       // function as a new component type, so the filter's input was replaced on every key: in a
