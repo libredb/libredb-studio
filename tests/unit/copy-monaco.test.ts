@@ -6,8 +6,9 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { stageMonacoAssets } from "../../scripts/copy-monaco.mjs";
 
 const tempDirs: string[] = [];
@@ -83,5 +84,18 @@ describe("copy-monaco CLI", () => {
 
     expect(proc.exitCode).toBe(1);
     expect(proc.stderr.toString()).toContain("monaco-editor");
+  });
+});
+
+describe("the host copy script docs/EMBEDDING.md shows", () => {
+  test("resolves monaco-editor to min/vs/index.js, so the directory of that entry is the min/vs tree a host serves", () => {
+    const entry = createRequire(join(import.meta.dir, "..", "..", "package.json")).resolve("monaco-editor");
+
+    // docs/EMBEDDING.md copies path.dirname of this entry as Monaco's min/vs; a monaco-editor that moves its CommonJS
+    // entry makes that script copy another directory, so the document changes with the bump.
+    expect(
+      entry.endsWith(join("min", "vs", "index.js")) && entry.includes(`${sep}monaco-editor${sep}`),
+      `monaco-editor resolves to ${entry}, not its min/vs/index.js; update the copy script in docs/EMBEDDING.md`,
+    ).toBe(true);
   });
 });

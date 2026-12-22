@@ -249,27 +249,35 @@ mock.module("@/components/QueryEditor", () => {
   return { QueryEditor, QueryEditorRef: {} };
 });
 
-// Mock the studio sub-components barrel (same rationale as Studio.test.tsx:
-// StudioWorkspace imports from '@/components/studio/index').
-mock.module("@/components/studio/index", () => {
+// Mock the three studio parts StudioWorkspace imports, each from its own module.
+mock.module("@/components/studio/StudioTabBar", () => {
   // oxlint-disable-next-line typescript/no-require-imports
   const React = require("react");
   return {
-    StudioMobileHeader: () => null,
-    StudioDesktopHeader: () => null,
     StudioTabBar: (props: Record<string, unknown>) => {
       capturedTabBarProps = props;
       return React.createElement("div", { "data-testid": "tab-bar" }, "TabBar");
     },
+  };
+});
+mock.module("@/components/studio/QueryToolbar", () => {
+  // oxlint-disable-next-line typescript/no-require-imports
+  const React = require("react");
+  return {
     QueryToolbar: (props: Record<string, unknown>) => {
       capturedQueryToolbarProps = props;
       return React.createElement("div", { "data-testid": "query-toolbar" }, "QueryToolbar");
     },
+  };
+});
+mock.module("@/components/studio/BottomPanel", () => {
+  // oxlint-disable-next-line typescript/no-require-imports
+  const React = require("react");
+  return {
     BottomPanel: (props: Record<string, unknown>) => {
       capturedBottomPanelProps = props;
       return React.createElement("div", { "data-testid": "bottom-panel" }, "BottomPanel");
     },
-    BottomPanelMode: {},
   };
 });
 

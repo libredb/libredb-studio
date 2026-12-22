@@ -11,7 +11,11 @@ import { type TreeRowActionHandlers } from "@/components/object-tree";
 import { ObjectSourceView, type ObjectSourcePatch } from "@/components/object-source";
 // MobileNav and mobile tab panels excluded in embedded mode — platform provides its own navigation
 import { QueryEditor, QueryEditorRef } from "@/components/QueryEditor";
-import { StudioTabBar, QueryToolbar, BottomPanel } from "@/components/studio/index";
+// Each from its own module, not the `@/components/studio/index` barrel, which also re-exports the standalone
+// headers: they import `next/navigation`, which Node's ESM loader cannot resolve, so the workspace entry would not load.
+import { StudioTabBar } from "@/components/studio/StudioTabBar";
+import { QueryToolbar } from "@/components/studio/QueryToolbar";
+import { BottomPanel } from "@/components/studio/BottomPanel";
 import { StudioModals } from "@/components/studio/StudioModals";
 import type { TestDataRequestWriter } from "@/lib/test-data/values";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";

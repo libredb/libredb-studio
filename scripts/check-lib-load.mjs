@@ -27,8 +27,9 @@
  *    `./<name>.mjs` naming `<name>.d.mts` from a `.d.mts`, with that declaration file in the dist, because no load
  *    reads a declaration and a dangling one would otherwise pass.
  * 3. Only the declared names are linked into the temporary `node_modules`, each to the repository's install, and a
- *    child `node` (scripts/load-lib-closure.mjs) loads every module of the `index` and `providers` closures, ESM by
- *    `import()` and CJS by `require`, dynamic imports included.
+ *    child `node` (scripts/load-lib-closure.mjs) loads every module of the closure of each JavaScript file the packed
+ *    package.json's `exports` map publishes (`publishedEntries`), ESM by `import()` and CJS by `require`, dynamic
+ *    imports included (`publishedLoad`). A refused map, or an entry the packed `dist/` lacks, ends the check there.
  * 4. The composed specifiers: over the dist files outside `dist/providers/`, the literal `./providers/` specifiers of
  *    the `.mjs` files, and of the `.js` files, are exactly `./providers/<name>/<version>/<entry>` of each entry of the
  *    packed lock `dist/providers/providers.lock.json`, `<entry>` its packed manifest's `runtime.entry`: the build
@@ -88,8 +89,14 @@ import * as ts from "typescript/ast";
 import { ADMIT_MODULE_FILE } from "./build-admit-module.mjs";
 import { withSyntaxParser } from "./typescript-syntax.mts";
 
-/** The entries whose closures are loaded: the package root and the providers entry, in both formats. */
-const ENTRIES = ["index.mjs", "index.js", "providers.mjs", "providers.js"];
+/** A JavaScript file a target of the `exports` map names: what a host's `import` or `require` loads. */
+const JAVASCRIPT = /\.[cm]?js$/;
+
+/** The prefix of a target inside the dist, which the load reads entries from. */
+const DIST_TARGET = "./dist/";
+
+/** The segments Node refuses in a package target after its leading `./`, so no host can import a target holding one. */
+const REFUSED_SEGMENTS = [".", "..", "node_modules"];
 
 /** The dist files whose specifiers are read: the JavaScript and the declaration files a consumer installs. */
 const SCANNED = /\.(?:[cm]?js|d\.m?ts)$/;
@@ -307,6 +314,69 @@ export function computedImportFailures(file, computed) {
 }
 
 /**
+ * The JavaScript files the `exports` map of `manifest` publishes, each a file name inside `dist/`, in the map's order
+ * and once each: every target whose extension is `.js`, `.mjs` or `.cjs`, ESM and CJS alike, so neither a declaration
+ * file nor the stylesheet. These are what a host imports, so the load reads them from the map, and a new entry cannot
+ * be left out of it. Refuses, with one sentence naming each cause, a manifest with no `exports` map or none of these
+ * targets, and a JavaScript target the load could not check: one outside `./dist/` or with a `.`, `..` or
+ * `node_modules` segment after it, which Node refuses in a package target, a subpath pattern, which names no one
+ * file, and a `.js` target in a package whose `type` is `"module"`, since scripts/load-lib-closure.mjs requires every
+ * entry but an `.mjs` one as CommonJS.
+ * @param {Record<string, any>} manifest
+ * @returns {{ entries: string[], refusals: string[] }}
+ */
+export function publishedEntries(manifest) {
+  if (manifest.exports === undefined || manifest.exports === null) {
+    return { entries: [], refusals: ["the packed package.json has no exports map, so no entry can be loaded."] };
+  }
+  /** @type {string[]} */
+  const entries = [];
+  /** @type {string[]} */
+  const refusals = [];
+  /** @param {unknown} target */
+  const visit = (target) => {
+    if (typeof target === "string") {
+      if (!JAVASCRIPT.test(target)) return;
+      const segment = target.startsWith(DIST_TARGET)
+        ? target
+            .slice(DIST_TARGET.length)
+            .split("/")
+            .find((part) => REFUSED_SEGMENTS.includes(part))
+        : undefined;
+      if (!target.startsWith(DIST_TARGET)) {
+        refusals.push(
+          `the exports map publishes "${target}", which is not a file of dist/, so its load cannot be checked.`,
+        );
+      } else if (segment !== undefined) {
+        refusals.push(
+          `the exports map publishes "${target}", which holds a ${segment} segment, which Node refuses in a package target, so its load cannot be checked.`,
+        );
+      } else if (target.includes("*")) {
+        refusals.push(
+          `the exports map publishes the pattern "${target}", which names no one file, so its load cannot be checked.`,
+        );
+      } else if (manifest.type === "module" && target.endsWith(".js")) {
+        refusals.push(
+          `the exports map publishes "${target}" in a package whose type is "module", and the load requires a .js file as CommonJS, so its load cannot be checked.`,
+        );
+      } else {
+        const entry = target.slice(DIST_TARGET.length);
+        if (!entries.includes(entry)) entries.push(entry);
+      }
+    } else if (Array.isArray(target)) {
+      for (const fallback of target) visit(fallback);
+    } else if (typeof target === "object" && target !== null) {
+      for (const value of Object.values(target)) visit(value);
+    }
+  };
+  visit(manifest.exports);
+  if (refusals.length === 0 && entries.length === 0) {
+    refusals.push("the packed package.json's exports map publishes no JavaScript file, so no entry can be loaded.");
+  }
+  return { entries, refusals };
+}
+
+/**
  * The nearest ancestor of `directory` (the directory itself excluded) that holds `node_modules`, or null. Asks
  * `exists` once per ancestor, up to and including the filesystem root.
  * @param {string} directory
@@ -434,6 +504,31 @@ export function loadFailures(packageDir, entries, { env, timeoutMs = 120_000 }) 
     };
   }
   return { modules: Number(summary[1]), failures: lines.slice(0, -1) };
+}
+
+/**
+ * Step 3 over the packed package: the entries `publishedEntries` reads from `manifest`'s `exports` map, loaded by
+ * `loadFailures`. Refuses, loading nothing, when the map is refused or names a file the packed `dist/` does not hold,
+ * with one sentence per cause or missing file.
+ * @param {string} packageDir
+ * @param {Record<string, any>} manifest the packed package.json
+ * @param {{ env: Record<string, string | undefined>, timeoutMs?: number }} options
+ * @returns {{ refused: boolean, entries: string[], modules: number, failures: string[] }}
+ */
+export function publishedLoad(packageDir, manifest, options) {
+  const { entries, refusals } = publishedEntries(manifest);
+  if (refusals.length > 0) return { refused: true, entries: [], modules: 0, failures: refusals };
+  const missing = entries.filter((entry) => !fs.existsSync(path.join(packageDir, "dist", entry)));
+  if (missing.length > 0) {
+    return {
+      refused: true,
+      entries: [],
+      modules: 0,
+      failures: missing.map((entry) => `dist/${entry} is not in the packed package, so its closure cannot load.`),
+    };
+  }
+  const { modules, failures } = loadFailures(packageDir, entries, options);
+  return { refused: false, entries, modules, failures };
 }
 
 /**
@@ -705,16 +800,13 @@ async function check(root, temp) {
   fs.mkdirSync(home);
 
   const { packageDir, manifest } = packPackage(root, temp);
-  const missing = ENTRIES.filter((entry) => !fs.existsSync(path.join(packageDir, "dist", entry)));
-  if (missing.length > 0) {
-    return missing.map((entry) => `dist/${entry} is not in the packed package, so its closure cannot load.`);
-  }
+  linkDeclaredDependencies(manifest, path.join(root, "node_modules"), path.join(temp, "node_modules"));
+  const load = publishedLoad(packageDir, manifest, { env: childEnvironment(process.env, home) });
+  if (load.refused) return load.failures;
 
   const failures = [];
   const scan = await undeclaredSpecifiers(path.join(packageDir, "dist"), manifest);
   failures.push(...scan.failures);
-  linkDeclaredDependencies(manifest, path.join(root, "node_modules"), path.join(temp, "node_modules"));
-  const load = loadFailures(packageDir, ENTRIES, { env: childEnvironment(process.env, home) });
   failures.push(...load.failures);
   failures.push(...(await composedSpecifierFailures(path.join(packageDir, "dist"))));
   const admission = admissionFailures(packageDir, { env: childEnvironment(process.env, home) });
@@ -723,7 +815,7 @@ async function check(root, temp) {
   failures.push(...bundled.failures);
   if (failures.length === 0) {
     console.log(
-      `lib:load: ${manifest.name}@${manifest.version} packed, ${scan.files} dist files scanned, ${load.modules} modules of ${ENTRIES.join(", ")} loaded and the ${admission.packages} bundled provider packages admitted and opened, ESM and CJS, under Node ${process.version}, unbundled and by a bundled host with no providers directory`,
+      `lib:load: ${manifest.name}@${manifest.version} packed, ${scan.files} dist files scanned, ${load.modules} modules of ${load.entries.join(", ")} loaded and the ${admission.packages} bundled provider packages admitted and opened, ESM and CJS, under Node ${process.version}, unbundled and by a bundled host with no providers directory`,
     );
   }
   return failures;

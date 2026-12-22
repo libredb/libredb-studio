@@ -98,9 +98,9 @@ import { useAgentRun, type AgentStartRefusalCode } from "./use-agent-run";
  *
  * Rendered only by `src/components/Studio.tsx` and only while the runtime flag says
  * this server runs agents. It is deliberately NOT exported from
- * `src/components/studio/index.ts`: that barrel is imported by the embedded shell,
- * so anything reachable from it is in the published package, and Phase 1 is
- * standalone-only.
+ * `src/components/studio/index.ts`: that barrel is the standalone shell's import
+ * surface, the published workspace imports the parts it shares from their own
+ * modules, and Phase 1 is standalone-only.
  *
  * Two decisions worth stating where a reader would look for them:
  *

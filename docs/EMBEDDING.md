@@ -75,7 +75,37 @@ A key written the shadcn/ui way, `@theme inline { --color-primary: var(--primary
 It sets no unprefixed custom property and gives way to a theme key of the same name the host declares in its own `@theme` block, so the host's own components keep their look.
 [Theming](./ui/theming.md#embedding) explains what the stylesheet carries and why the layer order matters.
 
+The editor loads Monaco from `/monaco/vs` on your app's origin ([`monaco-loader.ts`](../src/lib/editor/monaco-loader.ts)), and the package serves nothing there.
+Serve the `min/vs` directory of the `monaco-editor` package `@libredb/studio` depends on at that path, or the editor stays on its loading spinner.
+A Next.js app can copy it into `public/` with a script that resolves `monaco-editor` from `@libredb/studio`'s own location, so it also finds it where the package manager does not hoist it into the app's `node_modules`:
+
+```js
+// scripts/copy-monaco.mjs
+import { cpSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+// monaco-editor as @libredb/studio resolves it; its CommonJS entry is min/vs/index.js.
+const studio = createRequire(import.meta.url).resolve("@libredb/studio");
+const vs = path.dirname(createRequire(studio).resolve("monaco-editor"));
+rmSync("public/monaco/vs", { recursive: true, force: true });
+cpSync(vs, "public/monaco/vs", { recursive: true });
+```
+
+Run it at the start of the `dev` and `build` scripts themselves, not as `predev` and `prebuild`, which Yarn 2 and later do not run:
+
+```json
+"dev": "node scripts/copy-monaco.mjs && next dev",
+"build": "node scripts/copy-monaco.mjs && next build"
+```
+
+To serve it at another path, set `NEXT_PUBLIC_MONACO_VS_PATH` to that path when you build the app, which writes it into the client code ([Asset loading](./editor/README.md#asset-loading)).
+Served from your own origin, it needs no `monacoVsPath` in the [security headers](#security-headers), since their policy already allows that origin.
+
 ## Answering the workspace on your server
+
+A Next.js app lists `@libredb/studio` in `serverExternalPackages`, as the `next.config.ts` under [Security headers](#security-headers) does.
+The provider packages it carries hold native addons a bundler cannot place in a chunk, and the providers entry imports them, so without it `next build` fails on a route that imports `@libredb/studio/providers`.
 
 `@libredb/studio/providers` opens connections on your server with the provider packages the package carries.
 `getOrCreateProvider(connection, options, context)` answers a cached provider for a `DatabaseConnection`, and its `listContainers`, `countObjects` and `listObjects` take the arguments of the `onObjectsFetch` methods of the same names, without the connection id.
@@ -122,6 +152,7 @@ A driver whose one native package carries every platform works everywhere.
 import { securityHeaders } from "@libredb/studio/security";
 
 export default {
+  serverExternalPackages: ["@libredb/studio"],
   async headers() {
     return [
       {
