@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMockRequest } from "../helpers/mock-next";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
+import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 
 // ─── The closed list of standalone AI routes ────────────────────────────────
 
@@ -106,6 +106,7 @@ mock.module("@/lib/auth", () => ({
 const describeSchemaRoute = await import("@/app/api/ai/describe-schema/route");
 const explainRoute = await import("@/app/api/ai/explain/route");
 const querySafetyRoute = await import("@/app/api/ai/query-safety/route");
+const { describeSchema } = await import("@/exports/providers");
 
 type Messages = { messages: Array<{ role: string; content: string }> };
 
@@ -149,10 +150,28 @@ describe("control 0.11: the standalone AI routes fence database content", () => 
 
     expect(dirs).toEqual([...KNOWN_AI_ROUTES].sort());
 
-    for (const dir of dirs) {
-      const source = readFileSync(join(AI_API_DIR, dir, "route.ts"), "utf8");
-      expect(source, `${dir} must fence its database content`).toMatch(/fenceForPrompt|fenceExplainPlan/);
+    // The route writes no prompt of its own: it calls the module it shares with the library, which fences.
+    const describeRoute = readFileSync(join(AI_API_DIR, "describe-schema", "route.ts"), "utf8");
+    expect(describeRoute).toMatch(/import \{[^}]*\bdescribeSchema\b[^}]*\} from "@\/lib\/ai\/describe-schema"/);
+    expect(describeRoute).not.toContain("createLLMProvider");
+
+    const promptWriters = [
+      join(AI_API_DIR, "..", "..", "..", "lib", "ai", "describe-schema.ts"),
+      ...dirs.filter((dir) => dir !== "describe-schema").map((dir) => join(AI_API_DIR, dir, "route.ts")),
+    ];
+    for (const file of promptWriters) {
+      // A call, not the name alone: an import line names the fence without using it.
+      expect(readFileSync(file, "utf8"), `${file} must fence its database content`).toMatch(
+        /\b(?:fenceForPrompt|fenceExplainPlan)\(/,
+      );
     }
+  });
+
+  test("the library's describeSchema fences the schemaContext in the user message", async () => {
+    await describeSchema({ schemaContext: HOSTILE, databaseType: "postgres" });
+    const user = captured().messages.find((m) => m.role === "user");
+    expect(user?.content).toContain(HOSTILE);
+    expectFencedOnce(captured().messages, HOSTILE);
   });
 
   test("describe-schema fences the schemaContext in the user message", async () => {

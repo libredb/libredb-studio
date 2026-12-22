@@ -48,3 +48,8 @@ export {
 export { isProviderPackageOpenFailure } from "../lib/provider-host/package-open-failures";
 export { removeProvider, clearProviderCache, getProviderCacheStats } from "../lib/db/factory";
 export { createLLMProvider, getDefaultProvider, resetDefaultProvider } from "../lib/llm/factory";
+// `describeSchema` answers, on a host's server, the AI description the embedded workspace asks its host for through
+// `StudioWorkspaceProps.onDescribeSchema` (../workspace/types), as Studio's own description route answers it
+// (../lib/ai/describe-schema): the same checks, prompts and fence, on the model the `LLM_*` variables configure. It opens
+// no connection and admits no package; `SchemaDescriptionOptions` names its last argument.
+export { describeSchema, type SchemaDescriptionOptions } from "../lib/ai/describe-schema";

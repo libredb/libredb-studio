@@ -265,11 +265,13 @@ interface BottomPanelProps {
    */
   withholdsCharts?: boolean;
   /**
-   * Whether the Docs tab offers AI Describe, which posts to Studio's own `/api/ai/describe-schema`: true in the
-   * standalone shell, false in the embedded one, whose host does not serve that route (#3739). Required, so each shell
-   * decides it.
+   * Whether the Docs tab offers AI Describe: true in the standalone shell, whose server serves
+   * `/api/ai/describe-schema`, and in the embedded one only where its host gave a description to ask for through
+   * `onDescribeSchema` (#3739, #3750). Required, so each shell decides it.
    */
   offersAiDescribe: boolean;
+  /** Who AI Describe asks in place of Studio's own route: the embedded shell's host. Absent in the standalone shell. */
+  onDescribeSchema?: React.ComponentProps<typeof DatabaseDocs>["onDescribeSchema"];
   historyKey: number;
   savedKey: number;
   // Masking
@@ -349,6 +351,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   withholdsExplain = false,
   withholdsCharts = false,
   offersAiDescribe,
+  onDescribeSchema,
   historyKey,
   savedKey,
   maskingEnabled,
@@ -730,11 +733,14 @@ export const BottomPanel = React.memo(function BottomPanel({
               />
             ) : mode === "docs" ? (
               <DatabaseDocs
+                // A description, drawn or still awaited, belongs to the connection it was asked for.
+                key={activeConnection?.id}
                 schema={schema}
                 schemaContext={schemaContext}
                 databaseType={activeConnection?.type}
                 capabilities={metadata?.capabilities}
                 offersAiDescribe={offersAiDescribe}
+                onDescribeSchema={onDescribeSchema}
                 schemaError={schemaError}
               />
             ) : mode === "history" ? (

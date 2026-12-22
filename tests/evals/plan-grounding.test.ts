@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { QueryError, RowBudgetRefusal } from "@/lib/db/errors";
 import type { AgentRunEvent } from "@/lib/agent/types";
-import { UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
+import { UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import {
   DEPARTMENTS,
   type EvalDrive,

@@ -12,7 +12,7 @@ import {
 } from "@/lib/agent/schema-stats";
 import { readStatisticsForGrounding } from "@/lib/agent/tools";
 import type { AgentInventory, AgentInventoryObject } from "@/lib/agent/types";
-import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
+import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { QueryError } from "@/lib/db/errors";
 import type { QueryResult } from "@/lib/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";

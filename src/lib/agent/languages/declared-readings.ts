@@ -32,7 +32,7 @@ import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { AgentDeclaredLanguageId } from "../agent-manifest";
 import type { AgentDeclaredShortfall, AgentDeclaredVerifierId } from "../goal-verifier";
 import type { AgentDeclaredCardChange, AgentDeclaredEvidenceKind, AgentRunEvent } from "../types";
-import { nameForPrompt } from "../untrusted-content";
+import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { fillAgentText } from "./declared-words";
 import { composeDeclaredLanguages } from "./declared-registry";

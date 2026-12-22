@@ -180,6 +180,44 @@ describe("DatabaseDocs", () => {
   // AI Documentation generation
   // -----------------------------------------------------------------------
 
+  test("with onDescribeSchema asks it, with the context and the database type, draws its text and posts nothing", async () => {
+    const onDescribeSchema = mock(
+      async (_input: { schemaContext: string; databaseType?: string }) => "## The host's words",
+    );
+    const { getByRole, findByText } = render(
+      <DatabaseDocs
+        offersAiDescribe
+        onDescribeSchema={onDescribeSchema}
+        schema={schema}
+        schemaContext={schemaContextOf(schema)}
+        databaseType="postgres"
+      />,
+    );
+    await userEvent.click(getByRole("button", { name: "AI Describe" }));
+
+    await findByText("The host's words");
+    expect(onDescribeSchema).toHaveBeenCalledTimes(1);
+    const [[asked]] = onDescribeSchema.mock.calls;
+    expect(asked).toEqual({
+      schemaContext: expect.stringContaining("Table: users (100 rows)"),
+      databaseType: "postgres",
+    });
+    expect(getByRole("button", { name: "Regenerate" }).hasAttribute("disabled")).toBe(false);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  test("with onDescribeSchema draws its rejection and posts nothing", async () => {
+    const onDescribeSchema = mock(() => Promise.reject(new Error("the host answers no description")));
+    const { getByRole, findByText } = render(
+      <DatabaseDocs offersAiDescribe onDescribeSchema={onDescribeSchema} schema={schema} schemaContext="[]" />,
+    );
+    await userEvent.click(getByRole("button", { name: "AI Describe" }));
+
+    await findByText("the host answers no description");
+    expect(getByRole("button", { name: "AI Describe" }).hasAttribute("disabled")).toBe(false);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
   test("AI Describe button triggers fetch to /api/ai/describe-schema", async () => {
     const user = userEvent.setup();
     globalThis.fetch = mockFetchStream("## Overview\nThis database has 2 tables.") as unknown as typeof fetch;

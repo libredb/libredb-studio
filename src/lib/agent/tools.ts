@@ -276,7 +276,12 @@ import type {
   AgentRunWorkflowType,
   AgentToolRefusal,
 } from "./types";
-import { fenceProviderText, fenceUntrustedContent, nameForPrompt, quoteIdentifierForPrompt } from "./untrusted-content";
+import {
+  fenceProviderText,
+  fenceUntrustedContent,
+  nameForPrompt,
+  quoteIdentifierForPrompt,
+} from "@/lib/ai/untrusted-content";
 
 /** The tools an agent-mode run may be offered. Nothing else is a tool. */
 export type AgentToolName =

@@ -2,7 +2,7 @@
  * The embedded workspace offers the data profile through its host's `WorkspaceObjectReader.readObjectProfile` (#3750),
  * and sends no request of its own while it does. A host serves none of Studio's routes, so `fetch` answers every request
  * with a 404 page here, as the host measured in #3739 did, and no case may send one: the profiler reads through the
- * host's method alone, and asks no AI summary, since the workspace has no seam for a description yet.
+ * host's method alone, and asks no AI summary, since this host gives no `onDescribeSchema`.
  *
  * The host without the method is embedded-no-studio-request.test.tsx's, whose rows draw no Profile item.
  *

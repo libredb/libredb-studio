@@ -197,7 +197,7 @@ import {
   neutraliseUntrustedMarkers,
   oneLineForPrompt,
   quoteIdentifierForPrompt,
-} from "./untrusted-content";
+} from "@/lib/ai/untrusted-content";
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";

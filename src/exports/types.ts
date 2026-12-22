@@ -72,6 +72,12 @@ export type { DetailedObject, StoredObject } from "../lib/db/detailed-object";
  */
 export type { ColumnProfile, ProfileData } from "../lib/export/data-profile";
 
+/**
+ * What an AI schema description is written from: the input of the embedded workspace's
+ * `StudioWorkspaceProps.onDescribeSchema`, and of `describeSchema` of `@libredb/studio/providers`, which answers it.
+ */
+export type { SchemaDescriptionInput } from "../lib/ai/describe-schema";
+
 // The container-aware object model (#789)
 export type {
   ObjectRole,

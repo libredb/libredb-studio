@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { DATABASE_TOOL_HANDLERS, neutraliseAssistantMessages, profileTable } from "@/lib/agent/investigation";
-import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
+import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { AgentRunService } from "@/lib/agent/run-service";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { Turn } from "../../../isolated/fixtures/agent-scripted-model";

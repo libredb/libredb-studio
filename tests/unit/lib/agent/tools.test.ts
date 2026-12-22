@@ -45,7 +45,7 @@ import {
   UNTRUSTED_CONTENT_END,
   UNTRUSTED_PROVIDER_TEXT_BEGIN,
   UNTRUSTED_PROVIDER_TEXT_END,
-} from "@/lib/agent/untrusted-content";
+} from "@/lib/ai/untrusted-content";
 import {
   AGENT_WORKFLOW_PRESENTS_ANSWER,
   AGENT_WORKFLOW_SENDS_STATEMENTS,
