@@ -2382,6 +2382,95 @@ describe("POST /api/db/schema-migration: one migration at a time, and what an ab
     expect(callLog).not.toContain("tx:rollback");
   });
 
+  /** What was logged of a ROLLBACK sent after the request was gone, once there is any. */
+  async function lateRollbackFailures(errLog: { readonly mock: { readonly calls: unknown[][] } }): Promise<unknown[][]> {
+    const logged = () =>
+      errLog.mock.calls.filter(
+        ([message]) => message === "Studio could not roll back a migration it had stopped waiting for",
+      );
+    for (let turn = 0; turn < 200 && logged().length === 0; turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    return logged();
+  }
+
+  test("after a closed tab, a ROLLBACK the database refuses is logged and the open transaction is left to its owner", async () => {
+    const conn = inlineConnection({ id: "late-refusal" });
+    const errLog = spyOn(logger, "error").mockImplementation(() => {});
+    try {
+      let refuse = true;
+      transactions.mockImplementation(async (req) => {
+        if (req.action === "state") return { sessionState: txSessionState };
+        if (req.action === "rollback" && refuse) throw providerError("query", { message: "rollback refused" });
+        txSessionState = req.action === "begin" ? "in-transaction" : "not-in-transaction";
+        return { sessionState: txSessionState };
+      });
+      const tab = new AbortController();
+      const statement = holdNextStatement();
+      const applying = applyUnder(tab.signal, conn, WRAPPED_DDL);
+      await statement.reached;
+      tab.abort();
+      const { status, correlationId } = await parseResponseJSON<MigrationResponse>(await applying);
+      expect(status).toBe("interrupted");
+
+      statement.release();
+      const [[, error, context], ...more] = await lateRollbackFailures(errLog);
+      expect(more).toEqual([]);
+      expect(error).toMatchObject({ message: "rollback refused" });
+      expect(context).toEqual({ route: "api/db/schema-migration", correlationId });
+
+      expect(await parseResponseJSON<Record<string, unknown>>(await transaction(conn, "status"))).toMatchObject({
+        inTransaction: true,
+        ownedByYou: true,
+      });
+      refuse = false;
+      expect((await transaction(conn, "rollback")).status).toBe(200);
+      expect(transactionOwner(transactionKey("late-refusal"))).toBeNull();
+    } finally {
+      errLog.mockRestore();
+    }
+  });
+
+  test("after a closed tab, a ROLLBACK that does not answer in time holds the connection until it has ended", async () => {
+    const conn = inlineConnection({ id: "late-rollback" });
+    const errLog = spyOn(logger, "error").mockImplementation(() => {});
+    const ended = Promise.withResolvers<void>();
+    try {
+      await withCore(
+        (real) => ({
+          ...real,
+          transactionCall: async (session, request, ctx, ports) =>
+            request.action === "rollback"
+              ? {
+                  kind: "stopped" as const,
+                  reason: new DOMException("The deadline passed.", "TimeoutError"),
+                  settled: ended.promise,
+                }
+              : await real.transactionCall(session, request, ctx, ports),
+        }),
+        async () => {
+          const tab = new AbortController();
+          const statement = holdNextStatement();
+          const applying = applyUnder(tab.signal, conn, WRAPPED_DDL);
+          await statement.reached;
+          tab.abort();
+          expect((await parseResponseJSON<MigrationResponse>(await applying)).status).toBe("interrupted");
+
+          statement.release();
+          expect(await lateRollbackFailures(errLog)).toHaveLength(1);
+          const beside = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
+          expect(beside.applyRes.status).toBe(409);
+
+          txSessionState = "not-in-transaction";
+          ended.resolve();
+          await untilFree(transactionKey("late-rollback"));
+        },
+      );
+    } finally {
+      errLog.mockRestore();
+    }
+  });
+
   test("a tab closed while BEGIN or COMMIT is on its way leaves no transaction open either", async () => {
     for (const stopped of ["begin", "commit"] as const) {
       const id = `closed-at-${stopped}`;

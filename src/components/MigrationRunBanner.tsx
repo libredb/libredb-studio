@@ -8,8 +8,8 @@ import type { MigrationPlace, MigrationRun } from "@/lib/schema-diff/apply-migra
 import type { MigrationStatementError } from "@/lib/schema-diff/migration-execution-types";
 import { cn } from "@/lib/utils";
 
-/** "Database: shop, Schema: dbo": the containers a migration changes, as the confirmation and its end both say them. */
-export function placesText(places: readonly MigrationPlace[]): string {
+/** "Database: shop, Schema: dbo": the containers a migration changes. */
+function placesText(places: readonly MigrationPlace[]): string {
   return places.map(({ label, names }) => `${label}: ${names.join(", ")}`).join(", ");
 }
 
