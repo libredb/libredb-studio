@@ -921,6 +921,12 @@ describe("BottomPanel", () => {
     expect(queryByTestId("schemadiff")).not.toBeNull();
   });
 
+  test("Diff tab hands SchemaDiff the active database (#3811)", () => {
+    const props = createDefaultProps({ mode: "schemadiff", activeCatalog: "shop" });
+    render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+    expect(capturedSchemaDiffProps.activeCatalog).toBe("shop");
+  });
+
   test("Diff tab forwards onOpenMigrationInEditor to SchemaDiff as onOpenInEditor", () => {
     const onOpenMigrationInEditor = mock(() => {});
     const props = createDefaultProps({ mode: "schemadiff", onOpenMigrationInEditor });

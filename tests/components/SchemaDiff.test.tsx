@@ -4757,6 +4757,26 @@ describe("SchemaDiff on a server-level connection", () => {
     mockActiveCatalog = null;
   });
 
+  test("a change of the active database reads Current Schema again, and a rebuilt connection does not (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
+    try {
+      mockActiveCatalog = "analytics";
+      const view = renderDiff({ activeCatalog: "analytics" });
+      await act(async () => {});
+      const rebuilt = { ...mockPostgresConnection };
+      view.rerender(<SchemaDiff schema={mockSchema} connection={rebuilt} activeCatalog="analytics" />);
+      await act(async () => {});
+      expect(inventoryBodies.map((body) => body.containers)).toEqual([[["analytics", "public"]]]);
+
+      mockActiveCatalog = "shop";
+      view.rerender(<SchemaDiff schema={mockSchema} connection={rebuilt} activeCatalog="shop" />);
+      await act(async () => {});
+      expect(inventoryBodies.map((body) => body.containers)).toEqual([[["analytics", "public"]], [["shop", "public"]]]);
+    } finally {
+      restore();
+    }
+  });
+
   test("a snapshot reads the remembered database, else the first, and saves nothing without one", async () => {
     const databases = { ok: true, body: [{ name: "analytics" }, { name: "shop" }] };
     mockActiveCatalog = "shop";
