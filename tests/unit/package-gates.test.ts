@@ -1,7 +1,7 @@
 /**
  * The lint gate runs only on the pinned Bun and holds the rules that guard an XSS sink, an un-awaited async assertion, a
- * focused test and the promise rules on the asynchronous paths, it lists each react-hooks suppression, and the
- * planted-root helper bounds a tool run.
+ * focused test, a non-null assertion before `??` and the promise rules on the asynchronous paths, it lists each
+ * react-hooks suppression, bunfig.toml cannot override its configuration, and the planted-root helper bounds a tool run.
  *
  * Each lint case plants one violation in a throwaway root that carries the repository's own lint configuration, runs
  * `bun lint` there, and asserts the gate reports it, so a Bun upgrade that stops reporting it fails here by name.
@@ -106,6 +106,32 @@ describe("the lint gate", () => {
       findings: [["tests/unit/planted.test.ts", "bun:test(no-focused-tests)", "error", 3]],
     });
   }, 60_000);
+
+  test("bun lint refuses a non-null assertion on the left of ??", () => {
+    // oxlint 1.97 held typescript/no-non-null-asserted-nullish-coalescing at error through the suspicious category;
+    // Bun's copy has the rule but leaves it off by default, so .oxlintrc.json names it.
+    const made = root({
+      copy: [".oxlintrc.json"],
+      files: {
+        "src/lib/planted.ts":
+          'declare const settings: { theme?: string };\nexport const theme = settings.theme! ?? "light";\n',
+      },
+      linkNodeModules: false,
+    });
+
+    expect(lint(made, [])).toEqual({
+      exitCode: 1,
+      findings: [["src/lib/planted.ts", "typescript(no-non-null-asserted-nullish-coalescing)", "error", 2]],
+    });
+  }, 60_000);
+
+  test("bunfig.toml holds no lint table, which would override both .oxlintrc files", () => {
+    // `bun lint` reads a [lint] table of bunfig.toml over the configuration file it is given, so a [lint.rules] line
+    // there would turn a rule off for every run while .oxlintrc.json still names it.
+    const bunfig = Bun.TOML.parse(readFileSync(path.join(REPOSITORY_ROOT, "bunfig.toml"), "utf8")) as object;
+
+    expect(Object.keys(bunfig)).not.toContain("lint");
+  });
 
   test("bun lint lists a react-hooks suppression, inside which the React Compiler rules report nothing", () => {
     // The React Compiler rules skip a whole function that holds a react-hooks disable comment, so the render-time ref
