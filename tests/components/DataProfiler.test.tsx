@@ -59,6 +59,9 @@ const mockProfileResponse = {
   ],
 };
 
+/** The sentence an open profiler draws for an object its connection's schema reading does not hold. */
+const NOT_IN_READING = "This object is not in the connection's schema reading, so Studio cannot profile it.";
+
 function createDefaultProps(overrides: Partial<Parameters<typeof DataProfiler>[0]> = {}) {
   return {
     isOpen: true,
@@ -204,6 +207,7 @@ describe("DataProfiler", () => {
     const allHundreds = view.queryAllByText("100");
     expect(allHundreds.length).toBeGreaterThan(0);
     expect(view.queryByText("Column Profiles")).not.toBeNull();
+    expect(container.textContent).not.toContain(NOT_IN_READING);
   });
 
   // ── Close button fires onClose ────────────────────────────────────────────
@@ -750,13 +754,34 @@ describe("DataProfiler", () => {
 
     const { container } = render(<DataProfiler {...createDefaultProps({ tableSchema: null, onProfile })} />);
 
-    await waitFor(() =>
-      expect(container.textContent).toContain(
-        "This object is not in the connection's schema reading, so Studio cannot profile it.",
-      ),
-    );
+    await waitFor(() => expect(container.textContent).toContain(NOT_IN_READING));
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(onProfile).not.toHaveBeenCalled();
+  });
+
+  test("an object that reaches the schema reading while the profiler is open is read once and drawn", async () => {
+    const onProfile = mock(async () => mockProfileResponse);
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ tableSchema: null, onProfile })} />);
+    await waitFor(() => expect(container.textContent).toContain(NOT_IN_READING));
+
+    rerender(<DataProfiler {...createDefaultProps({ tableSchema: mockUsersTable, onProfile })} />);
+
+    await waitFor(() => expect(within(container).queryByText("Total Rows")).not.toBeNull());
+    expect(onProfile).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain(NOT_IN_READING);
+  });
+
+  test("an object that leaves the schema reading under a drawn profile leaves the sentence alone on the card", async () => {
+    const onProfile = mock(async () => mockProfileResponse);
+    const { container, rerender } = render(<DataProfiler {...createDefaultProps({ onProfile })} />);
+    await waitFor(() => expect(within(container).queryByText("Total Rows")).not.toBeNull());
+
+    rerender(<DataProfiler {...createDefaultProps({ tableSchema: null, onProfile })} />);
+
+    await waitFor(() => expect(container.textContent).toContain(NOT_IN_READING));
+    expect(within(container).queryByText("Total Rows")).toBeNull();
+    expect(within(container).queryByText("Column Profiles")).toBeNull();
+    expect(onProfile).toHaveBeenCalledTimes(1);
   });
 
   // ── Platform adapters bypass fetch ───────────────────────────────────────

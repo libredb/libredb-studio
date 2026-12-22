@@ -4,7 +4,8 @@
  *
  * Two surfaces used to: a relation row's Profile Table or Profile View posted `/api/db/profile`, and the Docs tab's AI
  * Describe posted `/api/ai/describe-schema`. The workspace offers neither, since a host has no seam to serve them, so
- * this file opens every bottom tab and chooses every item a relation row's menu draws, and counts the requests.
+ * this file opens every bottom tab and chooses every item a relation row's menu draws, and counts the requests. The tab
+ * case counts what each view sends when it opens; it presses no control inside a view.
  *
  * The engine is planted (tests/helpers/generator-engine.ts); no engine id of Studio's is named. The query editor and the
  * panel library are replaced as embedded-object-tree.test.tsx replaces them; everything between the published props and
@@ -150,6 +151,21 @@ const ROWS = [
   { row: "order_totals", kind: "view", items: ["Generate Query", "Generate Count Query", "Generate Code"] },
 ] as const;
 
+/**
+ * A text each bottom tab's own view draws once it has mounted. The tab case waits for it before the next click, since
+ * several views load lazily and a tab left before its view mounts would count none of that view's requests.
+ */
+const LANDMARKS: Record<string, string> = {
+  Results: "Ready to query",
+  History: "No history items found",
+  Saved: "No saved queries found",
+  Charts: "No data to visualize",
+  Pivot: "Execute a query to create pivot tables",
+  Docs: "Database Docs",
+  Diff: "Select source and target to compare schemas",
+  Dashboard: "No saved charts yet",
+};
+
 describe("the embedded workspace sends no request of its own", () => {
   test("opening every bottom tab sends nothing, and the Docs tab offers no AI Describe", async () => {
     const sent = installFetch();
@@ -167,10 +183,10 @@ describe("the embedded workspace sends no request of its own", () => {
         fireEvent.click(within(strip).getByRole("button", { name }));
       });
       await settle();
-      if (name === "Docs") {
-        await screen.findByText("Database Docs");
-        expect(screen.queryByText("AI Describe")).toBeNull();
-      }
+      const landmark = LANDMARKS[name];
+      if (landmark === undefined) throw new Error(`no landmark is recorded for the ${name} tab`);
+      await screen.findByText(landmark);
+      if (name === "Docs") expect(screen.queryByText("AI Describe")).toBeNull();
     }
 
     expect(sent).toEqual([]);

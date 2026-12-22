@@ -1255,13 +1255,12 @@ describe("StudioWorkspace", () => {
   });
 
   /*
-    The data profiler, the code generator and the test data generator had their only
-    entry point in the sidebar's flat explorer, which the object tree replaced here
-    (#789). The tree has no row menu in Phase 1, so in THIS shell nothing opens them: the
-    three tests that drove them through `capturedSidebarProps` are gone rather than
-    rewritten, because a test that asserts a surface nobody can reach pins a defect.
-    The modals and their state stay mounted in `StudioWorkspace.tsx` for the consumer
-    task that re-homes them (Task 25).
+    The code generator and the test data generator had their only entry point in the
+    sidebar's flat explorer, which the object tree replaced here (#789). The tree has no
+    row menu in Phase 1, so in THIS shell nothing opens them: the tests that drove them
+    through `capturedSidebarProps` are gone rather than rewritten, because a test that
+    asserts a surface nobody can reach pins a defect. The modals and their state stay
+    mounted in `StudioWorkspace.tsx` for the consumer task that re-homes them (Task 25).
   */
 
   // =========================================================================

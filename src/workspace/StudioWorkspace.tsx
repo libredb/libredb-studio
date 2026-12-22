@@ -991,7 +991,7 @@ function StudioWorkspaceView({
    * leaves the same two open, so the two shells do not disagree.
    *
    * THE KEYDOWN PASS. What the dialog cannot refuse is a global listener, and
-   * `grep -rE 'addEventListener\(\s*"keydown' src` answers SIX, of which exactly one can move
+   * `grep -rE 'addEventListener\(\s*"keydown' src` answers five, of which exactly one can move
    * the active tab here:
    *
    * - `StudioTabBar` in `src/components/studio/StudioTabBar.tsx`, on `document`: the new-tab shortcut, which is
@@ -1001,16 +1001,14 @@ function StudioWorkspaceView({
    * - `src/components/CodeGenerator.tsx`, on `document`, and MOUNTED BY THIS SHELL below. It is
    *   bound only while the generator is open, answers an unhandled Escape alone, closes only that
    *   modal and moves no tab (#879).
-   * - `ShortcutsDialog` in `src/components/ShortcutsDialog.tsx`, on `document` (#746), mounted only by
-   *   `DataProfiler.tsx` while it is open, so not by this shell either. It answers `?` alone,
-   *   opens a dialog of shortcut labels, and moves no tab.
+   * - `ShortcutsDialog` in `src/components/ShortcutsDialog.tsx`, on `document` (#746), mounted by the standalone
+   *   shell (`StudioOverlays.tsx`) and by `DataProfiler.tsx` while it is open, neither of which this shell mounts.
+   *   It answers `?` alone, opens a dialog of shortcut labels, and moves no tab.
    * - `CommandPalette` in `src/components/CommandPalette.tsx`, on `document`, whose table rows call
    *   `handleTableClick` and DO move the active tab. That is the standalone shell's second gesture
    *   in D82, and this shell renders no palette. It is still the reason `onTableClick` above now
    *   carries the same guard: what keeps that door shut here is a covering overlay and a component
    *   this shell happens not to render, and neither is an absence.
-   * - `SidebarProvider` in `src/components/ui/sidebar.tsx`, on `window`, toggling a sidebar. It is an unused shadcn
-   *   primitive with no importer anywhere in `src` (P5), so it is not mounted here or anywhere.
    *
    * REFUSED IS NOT SWALLOWED, and on this shell that costs a surface rather than a toast. A
    * keystroke that does nothing and says nothing reads as a broken shortcut. `useToast` wraps

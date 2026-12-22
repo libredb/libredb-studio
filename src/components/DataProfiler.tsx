@@ -259,6 +259,8 @@ export function DataProfiler({
     }
   };
 
+  // Keyed on whether the object has a schema entry as well: one that arrives while the profiler is open is read then,
+  // and one that leaves clears the drawn profile, so the card never shows the sentence below beside a profile.
   useEffect(() => {
     if (isOpen && tablePath.length > 0 && connection) {
       void fetchProfile();
@@ -270,7 +272,7 @@ export function DataProfiler({
       setError(null);
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, tableKey]);
+  }, [isOpen, tableKey, tableSchema === null]);
 
   /*
     Escape closes the modal.
@@ -313,9 +315,9 @@ export function DataProfiler({
     <>
       {/*
         Mounted only while the profiler is open (#746) - it unmounts, listener and all, the
-        same instant `isOpen` does, matching the Escape effect above. Mounted here rather than in
-        `Studio.tsx` because this component is published in `@libredb/studio/components`, so a
-        caller other than `Studio.tsx` renders it too.
+        same instant `isOpen` does, matching the Escape effect above. Mounted here as well as in
+        the standalone shell because this component is published in `@libredb/studio/components`,
+        so a caller other than `Studio.tsx` renders it too.
       */}
       <ShortcutsDialog />
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">

@@ -809,6 +809,11 @@ describe("Studio", () => {
     expect(panel.textContent).toBe("BottomPanel");
   });
 
+  test("hands the bottom panel offersAiDescribe, so its Docs tab offers AI Describe", () => {
+    render(<Studio />);
+    expect(capturedBottomPanelProps.offersAiDescribe).toBe(true);
+  });
+
   test("shows command palette", () => {
     const { getByTestId } = render(<Studio />);
     const palette = getByTestId("command-palette");

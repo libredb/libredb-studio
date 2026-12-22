@@ -64,9 +64,9 @@ function subscribePrimary(key: object, callback: () => void): () => void {
       const [nextKey] = mountedInstances.keys();
       primaryInstanceKey = nextKey ?? null;
     }
-    // Nothing left to show it to - and in the embedded workspace, DataProfiler's is the
-    // only instance there is, so this is what closes the dialog on the profiler's own
-    // unmount rather than leaving a stale "open" flag for the next time it mounts.
+    // Nothing left to show it to - and a caller that renders the published DataProfiler
+    // without Studio.tsx has only that instance, so this is what closes the dialog on the
+    // profiler's own unmount rather than leaving a stale "open" flag for the next time it mounts.
     if (mountedInstances.size === 0) setSharedOpen(false);
     mountedInstances.forEach((listener) => listener());
   };
@@ -88,9 +88,9 @@ function isTypingTarget(target: EventTarget | null): boolean {
 /**
  * The single place that answers "what shortcuts exist" (#746). Self-contained, following
  * `CommandPalette`'s own Cmd/Ctrl+K effect: every instance owns its own "?" listener, so
- * mounting it in both `Studio.tsx` and `DataProfiler.tsx` — `DataProfiler` is itself mounted
- * by both the standalone shell and the embedded workspace — is what makes the dialog reachable
- * everywhere without either host threading open state through props. What's shared across
+ * mounting it in both `Studio.tsx` and `DataProfiler.tsx` (`DataProfiler` is published and
+ * rendered by callers other than `Studio.tsx`) is what makes the dialog reachable wherever
+ * either is mounted without either host threading open state through props. What's shared across
  * instances (module scope, above) is the open flag itself and which one actually renders.
  *
  * `CommandPalette`'s "Keyboard Shortcuts" entry reaches the standalone shell's instance

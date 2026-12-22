@@ -431,8 +431,7 @@ export interface WorkspaceFeatures {
    * @deprecated Declared but not read: setting it has no effect.
    *
    * The embedded results grid masks nothing: `StudioWorkspace` hard-codes
-   * `maskingEnabled={false}` with a masking configuration that has no rule. The
-   * data profiler (`DataProfiler`) masks the built-in kinds either way.
+   * `maskingEnabled={false}` with a masking configuration that has no rule.
    *
    * Kept rather than removed because this interface is published and implemented
    * outside this repo, so deleting the field would stop a host that sets it from
