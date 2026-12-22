@@ -890,6 +890,29 @@ describe("diffSchemas: objects keyed by their path below the compared roots", ()
     expect(diff.tables.map((t) => [t.action, t.label])).toEqual([["removed", "s2.u"]]);
   });
 
+  test("a reading whose paths start with the database and one whose paths do not are compared below it", () => {
+    // PostgreSQL: a connection that names no database has the one it read in front of every path, and one that names
+    // it has not. A migration between them dropped each table and created it in a schema named after the database.
+    const server = [at(["srv", "public", "customers"], ["id", "old"])];
+    const database = [at(["public", "customers"], ["id", "new"]), at(["public", "orders"], ["id"])];
+    const places = (source: StoredObject[], target: StoredObject[]) =>
+      diffSchemas(source, target).tables.map((table) => [table.action, table.label, table.path]);
+
+    expect(places(server, database)).toEqual([
+      ["added", "orders", ["srv", "public", "orders"]],
+      ["modified", "customers", ["srv", "public", "customers"]],
+    ]);
+    expect(places(database, server)).toEqual([
+      ["removed", "orders", ["public", "orders"]],
+      ["modified", "customers", ["public", "customers"]],
+    ]);
+    // A side that spans schemas keeps the schema in the key, and the database in front of it is still no part of it.
+    const schemas = [at(["srv", "public", "customers"], ["id"]), at(["srv", "sales", "orders"], ["id"])];
+    expect(places(schemas, [at(["public", "customers"], ["id"])])).toEqual([
+      ["removed", "sales.orders", ["srv", "sales", "orders"]],
+    ]);
+  });
+
   test("an empty source places an added object at its path below the target's root, never at the target's own", () => {
     // The migration runs on the source, so the target's database and schema are not where it creates anything.
     const diff = diffSchemas([], [at(["DB2", "D_DIFF", "T1"], ["a"]), at(["DB2", "D_DIFF", "T2"], ["a"])]);

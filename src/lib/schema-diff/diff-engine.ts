@@ -317,11 +317,20 @@ interface Keyed {
   readonly relative?: readonly string[];
 }
 
-/** How many leading container segments every object of a reading shares; `undefined` for an empty reading. */
-function sharedContainerDepth(objects: readonly StoredObject[]): number | undefined {
+/** How many segments a reading's paths have, and how many leading container segments every object of it shares. */
+interface ReadingDepth {
+  readonly path: number;
+  readonly shared: number;
+}
+
+/** The depth of a reading whose objects all carry a path; `undefined` for an empty reading. */
+function readingDepth(objects: readonly StoredObject[]): ReadingDepth | undefined {
+  let longest = 0;
   let shared: readonly string[] | undefined;
   for (const object of objects) {
-    const container = (object.path as readonly string[]).slice(0, -1);
+    const path = object.path as readonly string[];
+    longest = Math.max(longest, path.length);
+    const container = path.slice(0, -1);
     if (shared === undefined) {
       shared = container;
       continue;
@@ -330,17 +339,19 @@ function sharedContainerDepth(objects: readonly StoredObject[]): number | undefi
     while (depth < shared.length && depth < container.length && shared[depth] === container[depth]) depth++;
     shared = shared.slice(0, depth);
   }
-  return shared?.length;
+  return shared === undefined ? undefined : { path: longest, shared: shared.length };
 }
 
 /**
  * Each reading's objects by the identity the comparison uses (#789, SF-047).
  *
  * BY PATH below the readings' roots when every object on both sides carries a path. The root of a reading is the
- * container prefix all of its objects share, and both sides drop the SAME number of leading segments, the smaller of
- * the two, so a connection to `STUDIO_DEMO.PROBE` compares against one to `STUDIO_DEMO2.D_DIFF` table by table,
- * while two readings that span schemas keep the schema in the key and `b2a.t1` and `b2b.t1` stay two objects. Keying
- * by name made those two collide and the diff showed whichever `new Map()` kept last.
+ * container prefix all of its objects share, and both sides keep the SAME number of trailing segments, the larger of
+ * what the two need, so a connection to `STUDIO_DEMO.PROBE` compares against one to `STUDIO_DEMO2.D_DIFF` table by
+ * table, while two readings that span schemas keep the schema in the key and `b2a.t1` and `b2b.t1` stay two objects.
+ * Keying by name made those two collide and the diff showed whichever `new Map()` kept last. Counted from the end,
+ * because one engine's paths may start at two levels: a PostgreSQL connection that names no database has the one it
+ * read in front of every path, and one that names it has not.
  *
  * BY NAME when either side has an object with no path. That is a snapshot written before the object model, and keying
  * it by path would report every object as removed and re-added, a diff that invents every change there is. Nothing
@@ -356,20 +367,25 @@ function keyedReadings(
     const byName = (object: StoredObject): Keyed => ({ key: object.name, label: object.name, object });
     return { source: source.map(byName), target: target.map(byName) };
   }
-  const depths = [sharedContainerDepth(source), sharedContainerDepth(target)].filter(
-    (depth): depth is number => depth !== undefined,
-  );
-  const drop = depths.length === 0 ? 0 : Math.min(...depths);
-  const byPath = (object: StoredObject): Keyed => {
-    const relative = (object.path as readonly string[]).slice(drop);
-    return { key: pathKey(relative), label: objectPathLabel(relative), object, relative };
-  };
-  const emptyRoot = readIn?.length === drop ? readIn : undefined;
-  const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, drop) : emptyRoot;
-  const targetRoot = target.length > 0 ? (target[0].path as readonly string[]).slice(0, drop) : undefined;
+  const sourceDepth = readingDepth(source);
+  const targetDepth = readingDepth(target);
+  const needed = (depth?: ReadingDepth) => (depth === undefined ? 0 : depth.path - depth.shared);
+  const kept = Math.max(needed(sourceDepth), needed(targetDepth));
+  const dropOf = (depth?: ReadingDepth) => (depth === undefined ? 0 : depth.path - kept);
+  const byPath =
+    (drop: number) =>
+    (object: StoredObject): Keyed => {
+      const relative = (object.path as readonly string[]).slice(drop);
+      return { key: pathKey(relative), label: objectPathLabel(relative), object, relative };
+    };
+  const sourceDrop = dropOf(sourceDepth);
+  const targetDrop = dropOf(targetDepth);
+  const emptyRoot = readIn?.length === targetDrop ? readIn : undefined;
+  const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, sourceDrop) : emptyRoot;
+  const targetRoot = target.length > 0 ? (target[0].path as readonly string[]).slice(0, targetDrop) : undefined;
   return {
-    source: source.map((object) => byPath(object)),
-    target: target.map((object) => byPath(object)),
+    source: source.map(byPath(sourceDrop)),
+    target: target.map(byPath(targetDrop)),
     root,
     targetRoot,
   };
