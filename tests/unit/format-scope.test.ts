@@ -7,13 +7,20 @@
  * fails here by name, and they show that a CSS, JSON, Markdown or YAML file never fails the check.
  * They also hold `embeddedLanguageFormatting = "off"`, which keeps a template of an embedded language as written, and
  * the built-in rule that skips a minified JavaScript file, and they show that the scripts' `--no-config` keeps a
- * Prettier configuration in the tree or above it from deciding the verdict.
+ * Prettier configuration in the tree or above it from deciding the verdict, and that no other caller of bun fmt lacks it.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../helpers/planted-package";
+import { fmtCallersWithoutNoConfig } from "../helpers/bun-fmt-callers";
+import {
+  plantedGitEnvironment,
+  plantedRoot,
+  REPOSITORY_ROOT,
+  removePlantedRoot,
+  trackPlantedFiles,
+} from "../helpers/planted-package";
 
 /** The directories whose JavaScript and TypeScript files are formatted, at any depth. */
 const ROOTS = ["src", "tests", "e2e", "scripts", "bin", "vscode-extension"];
@@ -175,7 +182,7 @@ describe("the formatter's scope over planted files", () => {
   }, 60_000);
 
   /**
-   * One badly spaced template of each kind bun fmt formats as an embedded language by default, one file each, whose
+   * One badly spaced template of ten kinds bun fmt formats as an embedded language by default, one file each, whose
    * JavaScript is otherwise formatted, so a file fails the check only if its template's contents would be rewritten.
    */
   const EMBEDDED = {
@@ -244,6 +251,110 @@ describe("the format scripts", () => {
     expect(manifest.scripts.format).toBe("bun scripts/check-bun-version.ts && bun fmt --no-script --no-config --check");
     expect(manifest.scripts["format:fix"]).toBe("bun scripts/check-bun-version.ts && bun fmt --no-script --no-config");
   });
+});
+
+describe("the callers of bun fmt", () => {
+  const roots: string[] = [];
+
+  afterEach(() => {
+    for (const made of roots.splice(0)) removePlantedRoot(made);
+  });
+
+  /** `runFmt` above, which runs bun fmt without the flag on purpose to show the difference. */
+  const EXCEPT = { file: "tests/unit/format-scope.test.ts", name: "runFmt" };
+
+  /** The callers without the flag in a repository that tracks `files`. */
+  function callersIn(files: Readonly<Record<string, string>>): Promise<string[]> {
+    const made = plantedRoot({ copy: [], files, linkNodeModules: false });
+    roots.push(made);
+    trackPlantedFiles(made);
+    return fmtCallersWithoutNoConfig(made, { except: EXCEPT, env: plantedGitEnvironment() });
+  }
+
+  test("every one in this repository passes --no-config", async () => {
+    expect(await fmtCallersWithoutNoConfig(REPOSITORY_ROOT, { except: EXCEPT })).toEqual([]);
+  }, 60_000);
+
+  /** One caller of each kind and the line it is reported at, each of which passes no flag but --no-script. */
+  const CALLERS = [
+    {
+      file: "vscode-extension/package.json",
+      line: 3,
+      text: '{\n  "scripts": {\n    "fix": "tsc && bun fmt --no-script"\n  }\n}\n',
+    },
+    {
+      file: ".github/workflows/ci.yml",
+      line: 6,
+      text: "jobs:\n  lint:\n    steps:\n      - run: |\n          bun install\n          bun fmt --no-script --check\n",
+    },
+    {
+      file: ".github/workflows/one-line.yml",
+      line: 4,
+      text: "jobs:\n  lint:\n    steps:\n      - run: bun fmt --no-script --check\n",
+    },
+    { file: ".github/actions/format/action.yml", line: 3, text: "runs:\n  steps:\n    - run: bun fmt --no-script\n" },
+    { file: "scripts/format.sh", line: 3, text: "#!/usr/bin/env bash\necho '# not a comment'\nbun fmt --no-script\n" },
+    { file: "scripts/spawn.mjs", line: 1, text: 'spawnSync("bun", ["fmt", "--no-script"]);\n' },
+    {
+      file: "tests/unit/planted.test.ts",
+      line: 2,
+      text: 'const run = () =>\n  spawnSync(process.execPath, ["fmt", "--no-script", "--list-files"]);\n',
+    },
+    {
+      file: "tests/unit/whole.test.ts",
+      line: 1,
+      text: 'Bun.spawn({ cmd: [process.execPath, "fmt", "--no-script"] });\n',
+    },
+    { file: "tests/unit/text.test.ts", line: 1, text: 'execSync("bun fmt --no-script");\n' },
+    { file: "tests/unit/tag.test.ts", line: 1, text: "await Bun.$`bun fmt ${flags}`;\n" },
+    {
+      file: "tests/unit/runner.test.ts",
+      line: 2,
+      text: 'function runFmt() {\n  return spawnSync("bun", ["fmt", "--no-script"]);\n}\n',
+    },
+  ];
+
+  test("one of each kind without --no-config is reported by file and line", async () => {
+    const found = await callersIn(Object.fromEntries(CALLERS.map(({ file, text }) => [file, text])));
+
+    expect(found.toSorted()).toEqual(CALLERS.map(({ file, line }) => `${file}:${line}`).toSorted());
+  }, 60_000);
+
+  test("the same callers with --no-config are not reported", async () => {
+    const flagged = Object.fromEntries(
+      CALLERS.map(({ file, text }) => [
+        file,
+        text
+          .replace('"--no-script"', '"--no-script", "--no-config"')
+          .replace(/fmt (--no-script|\$\{flags\})/, "fmt $1 --no-config"),
+      ]),
+    );
+
+    expect(await callersIn(flagged)).toEqual([]);
+  }, 60_000);
+
+  test("a comment, a test's title, an error's message, a Map's row and the excepted helper are not callers", async () => {
+    const files = {
+      ".github/workflows/ci.yml":
+        "# bun fmt --check\njobs:\n  lint:\n    steps:\n      - run: |\n          # bun fmt\n          ls\n",
+      "scripts/format.sh": "# bun fmt --check\nls # bun fmt\n",
+      "scripts/format.mjs": '// spawnSync("bun", ["fmt"]);\n/* bun fmt */\nthrow new Error("bun fmt failed");\n',
+      "tests/unit/a.test.ts": 'test("bun fmt lists a file", () => {\n  new Map([["fmt", fmt]]);\n});\n',
+      [EXCEPT.file]: 'function runFmt(args) {\n  return spawnSync(process.execPath, ["fmt", ...args]);\n}\n',
+    };
+
+    expect(await callersIn(files)).toEqual([]);
+  }, 60_000);
+
+  test("a flag in a comment or in the next command does not count", async () => {
+    expect(
+      await callersIn({
+        "scripts/a.sh": "bun fmt --check # --no-config\n",
+        "scripts/b.sh": "bun fmt --check && other --no-config\n",
+        "scripts/continued.sh": "bun fmt --check \\\n  --no-config\n",
+      }),
+    ).toEqual(["scripts/a.sh:1", "scripts/b.sh:1"]);
+  }, 60_000);
 });
 
 describe("a Prettier configuration under the format scripts", () => {

@@ -12,16 +12,17 @@ Its output is Prettier-compatible.
 It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a print width of 120; the width and `embeddedLanguageFormatting` are the only options set, the rest are bun fmt's defaults.
 `embeddedLanguageFormatting = "off"` keeps the contents of a template of an embedded language as written, since bun fmt would otherwise format one tagged `css`, `gql`, `html` or `md`, among others, as that language and change its runtime value.
 A `test.each` or `describe.each` table template is still realigned into columns.
-Both scripts pass `--no-config`, so no Prettier configuration in the repository or in a directory above it, such as a `.prettierrc` in any of its forms, a `prettier.config.*`, a `prettier` key of `package.json` or an `.oxfmtrc.json`, decides the verdict, and `[fmt]` is the whole configuration.
+Both scripts pass `--no-config`, so no Prettier or oxfmt configuration in the repository or in a directory above it, such as a `.prettierrc` in any of its forms, a `prettier.config.*`, a `prettier` key of `package.json` or an `.oxfmtrc.json`, decides the verdict, and `[fmt]` is the whole configuration.
 Under `--no-config` bun fmt still reads every `.gitignore` of the repository, its `.git/info/exclude` and a `.prettierignore` at its root, each of which narrows the scope; a `.prettierignore` anywhere else, a `.gitignore` above the repository, `core.excludesFile` and `~/.config/git/ignore` are not read.
 `--no-config` also skips [`.editorconfig`](../.editorconfig), whose indentation and line ending equal bun fmt's defaults, so an edit there changes what an editor writes and not what `bun run format` accepts.
 CSS, JSON, Markdown and YAML are not formatted.
 bun fmt formats every language it knows and has no switch per language, so the scope is an allowlist written as `.gitignore` lines in `ignorePatterns`: ignore everything, then un-ignore one root and one extension per line.
 The roots are `src`, `tests`, `e2e`, `scripts`, `bin` and the VS Code extension, plus the TypeScript and ESM files at the repository root; the generated YAML parser entry is left out.
 A line takes no brace group, so `*.{ts,tsx}` matches nothing and each extension has a line of its own.
-bun fmt also reads every `.gitignore` of the repository, which keeps built files and the extension's `dist/` and `node_modules/` out.
+Built files and the extension's `dist/` and `node_modules/` stay out through the `.gitignore` files.
 It also skips every `*.min.js`, `*.min.mjs` and `*.min.cjs` file by a built-in rule, so the test below leaves them out of the files it expects listed.
 [`tests/unit/format-scope.test.ts`](../tests/unit/format-scope.test.ts) holds the list to a table of roots and extensions and shows that a CSS, JSON, Markdown or YAML file never fails the check, so a new root is one row in the test and one block of lines in `bunfig.toml`.
+It also finds every caller of `bun fmt` in the package scripts, the workflows, `scripts/` and `tests/`, and fails on one without `--no-config`.
 `--no-script` runs the formatter itself even if a `fmt` script is ever added to `package.json`.
 
 ## Linting (bun lint)
