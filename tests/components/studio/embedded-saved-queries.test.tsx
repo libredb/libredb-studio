@@ -1,0 +1,224 @@
+/**
+ * The published embedded workspace's Saved tab lists the host's saved queries (#3742): with `onLoadSavedQueries` it
+ * lists what the host answers and reads it again after a save through `onSaveQuery`, and it offers no import or delete,
+ * which would write the browser's store, a store the host never reads. Only a host that passes neither save prop gets
+ * the browser's store, as before; a host that saves and lists nothing is told so rather than shown that store.
+ *
+ * The engine is planted (tests/helpers/planted-sql-engine.ts), no engine id of Studio's. The query editor and the panel
+ * library are replaced as embedded-dialog-statement.test.tsx replaces them; everything between the published props and
+ * the Saved tab is real. Every wait is on a signal the page or the host gives, never on a timer.
+ */
+import "../../setup-dom";
+import "../../helpers/mock-navigation";
+
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setupFramerMotionMock, setupMonacoMock } from "../../helpers/mock-monaco";
+import { publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
+
+setupMonacoMock();
+setupFramerMotionMock();
+
+mock.module("@/components/QueryEditor", () => {
+  // oxlint-disable-next-line typescript/no-require-imports
+  const React = require("react");
+  return { QueryEditor: () => React.createElement("div", { "data-testid": "query-editor" }) };
+});
+mock.module("@/components/ui/resizable", () => {
+  // oxlint-disable-next-line typescript/no-require-imports
+  const React = require("react");
+  return {
+    ResizablePanelGroup: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),
+    ResizablePanel: ({ children }: Record<string, unknown>) => React.createElement("div", null, children),
+    ResizableHandle: () => React.createElement("div", null),
+  };
+});
+
+const PLANTED = plantedSqlEngine();
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze([...publishedLibraryPackageEngines(), PLANTED.engine]),
+}));
+const { StudioWorkspace } = await import("@/exports/workspace");
+const { HOST_LIST_FAILED_SENTENCE, HOST_LISTS_NO_SAVED_QUERIES_SENTENCE } = await import("@/components/SavedQueries");
+import type { SavedQueryInput, StudioWorkspaceProps, WorkspaceConnection } from "@/exports/workspace";
+import type { SavedQuery } from "@/lib/types";
+import { storage } from "@/lib/storage";
+
+const CONNECTION: WorkspaceConnection = {
+  id: "p1",
+  name: "DB One",
+  type: PLANTED.engine.id,
+  capabilities: PLANTED.capabilities,
+};
+
+/** A saved query of the planted engine named `name`, as a host's list holds it. */
+function savedQuery(id: string, name: string): SavedQuery {
+  return {
+    id,
+    name,
+    query: `SELECT '${name}'`,
+    connectionType: PLANTED.engine.id,
+    createdAt: new Date("2026-01-15T10:00:00Z"),
+    updatedAt: new Date("2026-01-15T10:00:00Z"),
+  };
+}
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+/** The workspace over the one planted connection, with the host's save props as given. */
+async function renderWorkspace(saveProps: Pick<StudioWorkspaceProps, "onSaveQuery" | "onLoadSavedQueries">) {
+  await act(async () => {
+    render(
+      <StudioWorkspace
+        connections={[CONNECTION]}
+        onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
+        onSchemaFetch={async () => []}
+        onObjectsFetch={{
+          listContainers: async () => [],
+          countObjects: async () => ({}),
+          listObjects: async () => [],
+        }}
+        {...saveProps}
+      />,
+    );
+  });
+  await screen.findByText("Connected");
+}
+
+/** Opens the bottom panel's Saved tab and answers the panel. */
+async function openSaved(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name: /^Saved$/ }));
+  const heading = await screen.findByText("Saved Queries");
+  const panel = heading.closest("div.h-full");
+  if (!(panel instanceof HTMLElement)) throw new Error("the Saved tab draws no panel");
+  return panel;
+}
+
+/** A host that keeps its saved queries in a list, records each read and each save, and answers the list. */
+function listingHost(initial: SavedQuery[]) {
+  const held = [...initial];
+  const reads: number[] = [];
+  const saves: SavedQueryInput[] = [];
+  return {
+    reads,
+    saves,
+    onLoadSavedQueries: async () => {
+      reads.push(held.length);
+      return [...held];
+    },
+    onSaveQuery: async (input: SavedQueryInput) => {
+      saves.push(input);
+      held.push({ ...savedQuery(`h${held.length + 1}`, input.name), query: input.query });
+    },
+  };
+}
+
+describe("the embedded workspace's Saved tab", () => {
+  test("lists the host's saved queries and reads them again after a save through onSaveQuery", async () => {
+    const host = listingHost([savedQuery("h1", "Host query")]);
+    await renderWorkspace({ onSaveQuery: host.onSaveQuery, onLoadSavedQueries: host.onLoadSavedQueries });
+
+    const panel = await openSaved();
+    await within(panel).findByText("Host query");
+    expect(host.reads).toEqual([1]);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Saved here" } });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save Query" }));
+    });
+
+    await within(panel).findByText("Saved here");
+    expect(host.saves.map((save) => save.name)).toEqual(["Saved here"]);
+    expect(host.reads).toEqual([1, 2]);
+    expect(within(panel).getByText("Host query")).toBeDefined();
+  });
+
+  test("offers no import and no delete over the host's list, which would write the browser's store", async () => {
+    const host = listingHost([savedQuery("h1", "Host query")]);
+    await renderWorkspace({ onLoadSavedQueries: host.onLoadSavedQueries });
+
+    const panel = await openSaved();
+    await within(panel).findByText("Host query");
+
+    expect(within(panel).queryByRole("button", { name: /Import JSON/ })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Delete Host query" })).toBeNull();
+    // Export all writes what is listed, the host's queries, into a file the user keeps.
+    expect(within(panel).getByRole("button", { name: "Export all saved queries as JSON" })).toBeDefined();
+  });
+
+  test("lists none of the browser's store for a host that saves and lists nothing, and says why", async () => {
+    storage.saveQuery(savedQuery("b1", "Browser query"));
+    const host = listingHost([]);
+    await renderWorkspace({ onSaveQuery: host.onSaveQuery });
+
+    const panel = await openSaved();
+
+    await within(panel).findByText(HOST_LISTS_NO_SAVED_QUERIES_SENTENCE);
+    expect(within(panel).queryByText("Browser query")).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /Import JSON/ })).toBeNull();
+  });
+
+  test("draws the host's failure to list its saved queries in the panel", async () => {
+    await renderWorkspace({
+      onLoadSavedQueries: async () => {
+        throw new Error("The host's list is unreachable.");
+      },
+    });
+
+    const panel = await openSaved();
+
+    await within(panel).findByText(/The host's list is unreachable\./);
+    expect(within(panel).queryByText("No saved queries found")).toBeNull();
+  });
+
+  test("draws its own sentence for a failure that carries no message", async () => {
+    await renderWorkspace({ onLoadSavedQueries: () => Promise.reject("unreachable") });
+
+    const panel = await openSaved();
+
+    await within(panel).findByText(HOST_LIST_FAILED_SENTENCE);
+  });
+
+  test("control: a host that passes neither save prop gets the browser's store, with import and delete", async () => {
+    storage.saveQuery(savedQuery("b1", "Browser query"));
+    await renderWorkspace({});
+
+    const panel = await openSaved();
+
+    await within(panel).findByText("Browser query");
+    expect(within(panel).getByRole("button", { name: /Import JSON/ })).toBeDefined();
+    expect(within(panel).getByRole("button", { name: "Delete Browser query" })).toBeDefined();
+  });
+
+  test("asks the host nothing again when it re-renders with fresh callbacks", async () => {
+    const host = listingHost([savedQuery("h1", "Host query")]);
+    const props = (load: () => Promise<SavedQuery[]>) => (
+      <StudioWorkspace
+        connections={[CONNECTION]}
+        onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
+        onSchemaFetch={async () => []}
+        onObjectsFetch={{ listContainers: async () => [], countObjects: async () => ({}), listObjects: async () => [] }}
+        onLoadSavedQueries={load}
+      />
+    );
+    let view: ReturnType<typeof render> | undefined;
+    await act(async () => {
+      view = render(props(() => host.onLoadSavedQueries()));
+    });
+    const panel = await openSaved();
+    await within(panel).findByText("Host query");
+
+    await act(async () => {
+      view?.rerender(props(() => host.onLoadSavedQueries()));
+    });
+    await act(async () => {});
+
+    await waitFor(() => expect(host.reads).toEqual([1]));
+  });
+});

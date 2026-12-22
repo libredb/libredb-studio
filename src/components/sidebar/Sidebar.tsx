@@ -76,7 +76,8 @@ interface SidebarProps {
   connections: DatabaseConnection[];
   activeConnection: DatabaseConnection | null;
   onSelectConnection: (connection: DatabaseConnection) => void;
-  onDeleteConnection: (id: string) => void;
+  /** Absent means the shell deletes no connection, and no row draws Delete connection. */
+  onDeleteConnection?: (id: string) => void;
   onEditConnection?: (conn: DatabaseConnection) => void;
   onDuplicateConnection?: (conn: DatabaseConnection) => void;
   /** Connection ids the user has starred. Renders as a "Favorites" group above the rest. */
@@ -106,6 +107,7 @@ interface SidebarProps {
   unavailableSamples?: readonly UnavailableSample[];
   /** A row the reader activated, handed over whole: path, kind and the fields the tree loaded. */
   onObjectClick?: (object: DatabaseObject) => void;
+  /** Opens the schema diagram. Absent means the shell mounts no diagram, and Show ERD Diagram is not drawn. */
   onShowDiagram?: () => void;
   /**
    * What the provider declares about this connection. The object tree is DRIVEN by the
@@ -442,8 +444,10 @@ export const Sidebar = React.memo(function Sidebar({
               <RefreshCw strokeWidth={1.5} aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           )}
-          {/* Not for an engine whose catalog entry withholds the diagram, nor where the session offers no tree. */}
-          {activeConnection &&
+          {/* Not where the shell mounts no diagram, nor for an engine whose catalog entry withholds it, nor where the
+              session offers no tree. */}
+          {onShowDiagram &&
+            activeConnection &&
             offersSchemaDiagram(
               metadata?.capabilities,
               servedEngine(engineCatalog, activeConnection.type).client.editor,

@@ -20,7 +20,7 @@ interface ConnectionsListProps {
   connections: DatabaseConnection[];
   activeConnection: DatabaseConnection | null;
   onSelectConnection: (conn: DatabaseConnection) => void;
-  onDeleteConnection: (id: string) => void;
+  onDeleteConnection?: (id: string) => void;
   onEditConnection?: (conn: DatabaseConnection) => void;
   onDuplicateConnection?: (conn: DatabaseConnection) => void;
   /** Connection ids the user has starred. Renders as a "Favorites" group above the rest. */

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { storage } from "@/lib/storage";
 import { SavedQuery } from "@/lib/types";
 import { Bookmark, Search, Trash2, PenLine, Tag, Calendar, Download, Upload, TriangleAlert } from "lucide-react";
@@ -15,15 +15,39 @@ import { engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { toast } from "sonner";
 
+/**
+ * A host's saved queries, which the embedded workspace lists in place of the browser's store (#3742). `load` answers
+ * them; the panel reads it on mount and again each time `refreshTrigger` changes. Where it is undefined the host saves
+ * queries and lists none, so the panel lists nothing and says so.
+ */
+export interface SavedQueriesSource {
+  readonly load: (() => Promise<SavedQuery[]>) | undefined;
+}
+
+/** What the Saved tab says where the host's list failed with no message of its own. */
+export const HOST_LIST_FAILED_SENTENCE = "The host could not list its saved queries.";
+
+/** What the Saved tab says where its host saves queries and lists none. */
+export const HOST_LISTS_NO_SAVED_QUERIES_SENTENCE =
+  "This workspace's host saves queries without listing them here, so none are shown.";
+
 interface SavedQueriesProps {
   onSelectQuery: (query: string) => void;
   connectionType?: string;
   refreshTrigger?: number;
+  /**
+   * Where the list comes from. Absent, the browser's store, which the panel also imports into and deletes from. Given,
+   * the host's, over which the panel offers no import and no delete: both would write the browser's store, which the
+   * host never reads.
+   */
+  source?: SavedQueriesSource;
 }
 
-export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger }: SavedQueriesProps) {
+export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, source }: SavedQueriesProps) {
   const engineCatalog = useEngineCatalog();
-  const [queries, setQueries] = useState<SavedQuery[]>(() => storage.getSavedQueries());
+  const [queries, setQueries] = useState<SavedQuery[]>(() => (source === undefined ? storage.getSavedQueries() : []));
+  // Why the host's last read listed nothing: its rejection's message, drawn in place of the list.
+  const [readFailure, setReadFailure] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   // The last import's report of the entries it left out, drawn in this panel until dismissed, replaced by the next
@@ -36,10 +60,41 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger }: 
   // render is React's prescribed replacement for a setState-in-effect, and unlike a `key`
   // re-mount it leaves the search box the user is typing in alone.
   const [loadedTrigger, setLoadedTrigger] = useState(refreshTrigger);
-  if (loadedTrigger !== refreshTrigger) {
+  if (source === undefined && loadedTrigger !== refreshTrigger) {
     setLoadedTrigger(refreshTrigger);
     setQueries(storage.getSavedQueries());
   }
+
+  // The host's list, read on mount and on each `refreshTrigger`, through the host's latest `load`: a host that rebuilds
+  // its callback on each render starts no new read. An answer that lands after a later read started is dropped, so the
+  // list is always the last read's.
+  const load = source?.load;
+  const latestLoad = useRef(load);
+  useLayoutEffect(() => {
+    latestLoad.current = load;
+  });
+  // Whether there is a host list to read at all: the effect's key, beside the trigger, in place of `load`'s identity.
+  const listsHostQueries = load !== undefined;
+  useEffect(() => {
+    const read = latestLoad.current;
+    if (read === undefined) return;
+    let current = true;
+    read().then(
+      (answer) => {
+        if (!current) return;
+        setQueries(answer);
+        setReadFailure(null);
+      },
+      (error: unknown) => {
+        if (!current) return;
+        setQueries([]);
+        setReadFailure(error instanceof Error ? error.message : HOST_LIST_FAILED_SENTENCE);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [listsHostQueries, refreshTrigger]);
 
   const filteredQueries = queries.filter((q) => {
     const matchesSearch =
@@ -106,24 +161,28 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger }: 
           >
             <Download className="w-3 h-3" /> Export all
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 text-xs gap-2"
-            disabled={isImporting}
-            onClick={() => fileInput.current?.click()}
-          >
-            <Upload className="w-3 h-3" /> Import JSON
-          </Button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="application/json,.json"
-            aria-label="Import saved queries JSON"
-            className="hidden"
-            disabled={isImporting}
-            onChange={handleImport}
-          />
+          {source === undefined && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs gap-2"
+                disabled={isImporting}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Upload className="w-3 h-3" /> Import JSON
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="application/json,.json"
+                aria-label="Import saved queries JSON"
+                className="hidden"
+                disabled={isImporting}
+                onChange={handleImport}
+              />
+            </>
+          )}
         </div>
 
         {importRefusals !== null && (
@@ -153,10 +212,20 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger }: 
       </div>
 
       <div className="flex-1 overflow-y-auto custom-scrollbar">
-        {filteredQueries.length === 0 && (
+        {readFailure !== null && (
+          <p role="alert" className="flex items-start gap-2 p-4 text-xs text-danger break-words">
+            <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+            {readFailure}
+          </p>
+        )}
+        {readFailure === null && filteredQueries.length === 0 && (
           <div className="h-full flex flex-col items-center justify-center opacity-20 p-8 text-center">
             <Bookmark strokeWidth={1.5} className="w-12 h-12 mb-4" />
-            <p className="text-xs italic">No saved queries found</p>
+            <p className="text-xs italic">
+              {source !== undefined && source.load === undefined
+                ? HOST_LISTS_NO_SAVED_QUERIES_SENTENCE
+                : "No saved queries found"}
+            </p>
           </div>
         )}
         {filteredQueries.length > 0 && (
@@ -201,15 +270,17 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger }: 
                           <PenLine strokeWidth={1.5} className="w-3 h-3" />
                         </Button>
                       )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Delete ${q.name}`}
-                        className="h-6 w-6 text-fg-muted hover:text-danger"
-                        onClick={(e) => handleDelete(q.id, e)}
-                      >
-                        <Trash2 strokeWidth={1.5} className="w-3 h-3" />
-                      </Button>
+                      {source === undefined && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Delete ${q.name}`}
+                          className="h-6 w-6 text-fg-muted hover:text-danger"
+                          onClick={(e) => handleDelete(q.id, e)}
+                        >
+                          <Trash2 strokeWidth={1.5} className="w-3 h-3" />
+                        </Button>
+                      )}
                     </div>
                   </div>
 

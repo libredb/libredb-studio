@@ -420,7 +420,7 @@ export interface WorkspaceFeatures {
    * @deprecated Declared but not read: setting it has no effect.
    *
    * The connections are the host's `connections` prop: `StudioWorkspace` passes
-   * no-op add, edit and delete callbacks to the sidebar whether it is set or not.
+   * the sidebar no add, edit or delete callback whether it is set or not.
    *
    * Kept rather than removed because this interface is published and implemented
    * outside this repo, so deleting the field would stop a host that sets it from
@@ -623,6 +623,15 @@ export interface StudioWorkspaceProps {
    */
   onObjectsFetch: WorkspaceObjectReader;
 
+  /**
+   * @deprecated Declared but not read: passing it has no effect.
+   *
+   * The embedded workspace draws no connection dialog: the connections are the host's `connections` prop, so nothing
+   * here tests one.
+   *
+   * Kept rather than removed because this interface is published and implemented outside this repo, so deleting the
+   * prop would stop a host that passes it from compiling. It goes away in the next major (#3702).
+   */
   onTestConnection?: (config: {
     type: string;
     host: string;
@@ -632,7 +641,20 @@ export interface StudioWorkspaceProps {
     password: string;
     sslEnabled?: boolean;
   }) => Promise<{ success: boolean; message: string }>;
+  /**
+   * Saves a query the user named in the Save Query dialog. Where it is missing the query toolbar draws no Save button.
+   *
+   * With this prop or `onLoadSavedQueries` the Saved tab lists the host's saved queries and never the browser's store,
+   * which a save through this prop does not reach.
+   */
   onSaveQuery?: (query: SavedQueryInput) => Promise<void>;
+  /**
+   * The host's saved queries, which the Saved tab lists: read when the tab opens and again after each save through
+   * `onSaveQuery`. The tab lists those of the open connection's type, and offers no import and no delete over them.
+   *
+   * A rejection is drawn in the tab with its `Error` message. Where it is missing and `onSaveQuery` is given, the tab
+   * lists nothing and says the host lists none; where both are missing, the tab lists the browser's own store.
+   */
   onLoadSavedQueries?: () => Promise<SavedQuery[]>;
 
   features?: WorkspaceFeatures;
