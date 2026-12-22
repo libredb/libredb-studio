@@ -7,6 +7,7 @@ import { useStorageSync } from "@/hooks/use-storage-sync";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import { storageHoldSentence } from "@/lib/storage/hold-sentences";
 import { storage } from "@/lib/storage";
+import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import type { MockFetchResponse } from "../helpers/mock-fetch";
 import {
   approve,
@@ -357,10 +358,19 @@ describe("a sign-out before the first pull", () => {
     });
     await waitFor(() => expect(server.requests).toHaveLength(4));
 
-    expect(await signOut(500)).toMatchObject({ signedOut: false });
+    let refuse = () => {};
+    const refused = new Promise<Response>((resolve) => (refuse = () => resolve(new Response("{}", { status: 500 }))));
+    const signingOut = releaseAccountWorkspace(() => refused);
+    await wait(50);
     server.pullAnswer = null;
     await pull.release();
     await act(() => asked);
+    expect(result.current.hold?.reason).toBe("unread");
+
+    await act(async () => {
+      refuse();
+      expect(await signingOut).toMatchObject({ signedOut: false });
+    });
 
     await untilRetried(() => expect(result.current.hold?.reason).toBe("ready"));
     expect(puts()).toEqual([]);

@@ -80,11 +80,10 @@ const JOINS: Readonly<Record<StorageCollection, Join>> = {
     if (joined === stored) return stored;
     const listed = (stored ?? []) as ConnectionGroup[];
     const filed = new Set(listed.flatMap(({ connectionIds }) => connectionIds));
-    return (joined as ConnectionGroup[]).map((group, index) =>
-      index < listed.length
-        ? group
-        : { ...group, connectionIds: group.connectionIds.filter((connectionId) => !filed.has(connectionId)) },
-    );
+    for (const group of (joined as ConnectionGroup[]).slice(listed.length)) {
+      group.connectionIds = group.connectionIds.filter((connectionId) => !filed.has(connectionId));
+    }
+    return joined;
   },
 };
 
