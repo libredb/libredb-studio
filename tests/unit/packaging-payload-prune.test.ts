@@ -103,7 +103,6 @@ const EXTRA_DIRS = [
 const EXTRA_FILES = [
   ...EXTRA_DIRS.map((dir) => `${dir}/example-file`),
   "artifacthub-repo.yml",
-  "biome.json",
   "bun.lock",
   "bunfig.toml",
   "CLAUDE.md",

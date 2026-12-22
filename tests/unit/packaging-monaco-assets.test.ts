@@ -9,8 +9,10 @@
  * is e2e/offline-editor.spec.ts.
  */
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { plantedRoot, removePlantedRoot } from "../helpers/planted-package";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const STAGE_STEP = "scripts/copy-monaco.mjs";
@@ -48,8 +50,26 @@ describe("Monaco asset staging wiring", () => {
   });
 
   test("the formatter only scans first-party trees, never public/", () => {
-    const biome = JSON.parse(readRepoFile("biome.json")) as { files: { includes: string[] } };
+    // A root with the repository's bunfig.toml and no .gitignore line for the staged copy, so only the formatter's
+    // own scope keeps the vendor file out; the file under src/ shows the run lists what it formats.
+    const root = plantedRoot({
+      copy: ["bunfig.toml"],
+      files: { "public/monaco/vs/loader.js": "var a = 1\n", "src/a.ts": "export const a = 1;\n" },
+      linkNodeModules: false,
+    });
+    try {
+      const run = spawnSync(process.execPath, ["fmt", "--no-script", "--list-files"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 30_000,
+      });
+      if (run.error) throw run.error;
 
-    expect(biome.files.includes.some((glob) => glob.startsWith("public"))).toBe(false);
-  });
+      expect(run.status).toBe(0);
+      // bun fmt may print a Windows path with backslashes; the listing is compared with `/` as the separator.
+      expect(run.stdout.replaceAll("\\", "/")).toBe("src/a.ts\n");
+    } finally {
+      removePlantedRoot(root);
+    }
+  }, 60_000);
 });

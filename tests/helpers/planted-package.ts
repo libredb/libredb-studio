@@ -2,15 +2,15 @@
  * A throwaway root that mirrors the repository's configuration around planted files, so a test can run a tool or a
  * guard over a tree it controls.
  *
- * The root holds copies of the named repository files, a root package.json, the planted files, a `.gitignore` of
- * node_modules and a git repository, because Biome reads the ignore file through git. With `linkNodeModules`,
- * its node_modules is a link to the repository's (a junction on Windows, which needs no
+ * The root holds copies of the named repository files, a root package.json, the planted files and a `.gitignore` of
+ * node_modules; it is not a git repository, because no tool run here needs one to read the ignore file. With
+ * `linkNodeModules`, its node_modules is a link to the repository's (a junction on Windows, which needs no
  * privilege), so each tool runs from the repository's install; without it the root has no
  * node_modules, for a test that runs `bun install` there and must not write into the
  * repository's. Tools run by their JavaScript entry under node, and a command of Bun itself
  * by the running Bun's executable, so no `.bin` shim and no shell is involved.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -47,7 +47,6 @@ export function plantedRoot(options: PlantedRootOptions): string {
   if (options.linkNodeModules) {
     symlinkSync(path.join(REPOSITORY_ROOT, "node_modules"), path.join(root, "node_modules"), "junction");
   }
-  execFileSync("git", ["init", "-q"], { cwd: root });
   return root;
 }
 

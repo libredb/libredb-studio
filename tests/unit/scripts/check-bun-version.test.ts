@@ -1,7 +1,9 @@
 /**
  * scripts/check-bun-version.ts holds the running Bun to package.json's `packageManager` pin. It is the first step of
- * the `lint` script because on a Bun before 1.5 `bun lint --no-script` is not a built-in and runs the `lint` script
- * again, without end; the check stops that chain at its first level with one sentence.
+ * the `format`, `format:fix`, `lint` and `typecheck` scripts. For `lint`, because on a Bun before 1.5
+ * `bun lint --no-script` is not a built-in and runs the `lint` script again, without end; the check stops that chain
+ * at its first level with one sentence. For the others, because a Bun before 1.5 has a `bun fmt` and a `bun check` of
+ * its own (Bun 1.4.5 checks this tree with TypeScript 7.0.2), which must not decide the verdict.
  */
 import path from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";

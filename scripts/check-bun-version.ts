@@ -1,11 +1,14 @@
 #!/usr/bin/env bun
 /**
  * Whether the running Bun is the one the `packageManager` pin of the current directory's package.json names:
- * `bun scripts/check-bun-version.ts`, the first step of the `lint` script (docs/TOOLCHAIN.md, "Linting (bun lint)").
+ * `bun scripts/check-bun-version.ts`, the first step of the `format`, `format:fix`, `lint` and `typecheck` scripts
+ * (docs/TOOLCHAIN.md, "Linting (bun lint)").
  *
  * On a Bun before 1.5 `bun lint --no-script` is not a built-in, so it runs the `lint` script again, without end; this
- * check runs as a plain file on any Bun and stops that chain at its first level. On a match it prints nothing and
- * exits 0; on a mismatch, a missing pin or one that is not `bun@<x.y.z>` it prints one sentence on stderr and exits 1.
+ * check runs as a plain file on any Bun and stops that chain at its first level. A Bun before 1.5 has a `bun fmt` and
+ * a `bun check` of its own (Bun 1.4.5 checks this tree with TypeScript 7.0.2), which must not decide the verdict of
+ * `format`, `format:fix` or `typecheck`. On a match it prints nothing and exits 0; on a mismatch, a missing pin or one
+ * that is not `bun@<x.y.z>` it prints one sentence on stderr and exits 1.
  * scripts/ci-install.sh holds the same pin in CI.
  */
 import { readFileSync } from "node:fs";

@@ -1,3 +1,66 @@
 [test]
 preload = ["./tests/setup-dom.ts", "./tests/helpers/strict-to-be-null.ts", "./tests/setup.ts", "./tests/helpers/mock-sonner.ts", "./tests/helpers/mock-navigation.ts"]
 root = "tests"
+
+# bun run format: bun fmt formats every language it knows and has no per-language switch, so the scope is an
+# allowlist of .gitignore lines: ignore everything, then un-ignore the JavaScript and TypeScript files under the
+# first-party roots and at the root. CSS, JSON, Markdown and YAML stay unformatted.
+# tests/unit/format-scope.test.ts holds this list to its table of roots and extensions; docs/TOOLCHAIN.md explains it.
+[fmt]
+printWidth = 120
+ignorePatterns = [
+  "*",
+  "!*/",
+  "!/src/**/*.ts",
+  "!/src/**/*.tsx",
+  "!/src/**/*.mts",
+  "!/src/**/*.cts",
+  "!/src/**/*.js",
+  "!/src/**/*.jsx",
+  "!/src/**/*.mjs",
+  "!/src/**/*.cjs",
+  "!/tests/**/*.ts",
+  "!/tests/**/*.tsx",
+  "!/tests/**/*.mts",
+  "!/tests/**/*.cts",
+  "!/tests/**/*.js",
+  "!/tests/**/*.jsx",
+  "!/tests/**/*.mjs",
+  "!/tests/**/*.cjs",
+  "!/e2e/**/*.ts",
+  "!/e2e/**/*.tsx",
+  "!/e2e/**/*.mts",
+  "!/e2e/**/*.cts",
+  "!/e2e/**/*.js",
+  "!/e2e/**/*.jsx",
+  "!/e2e/**/*.mjs",
+  "!/e2e/**/*.cjs",
+  "!/scripts/**/*.ts",
+  "!/scripts/**/*.tsx",
+  "!/scripts/**/*.mts",
+  "!/scripts/**/*.cts",
+  "!/scripts/**/*.js",
+  "!/scripts/**/*.jsx",
+  "!/scripts/**/*.mjs",
+  "!/scripts/**/*.cjs",
+  "!/bin/**/*.ts",
+  "!/bin/**/*.tsx",
+  "!/bin/**/*.mts",
+  "!/bin/**/*.cts",
+  "!/bin/**/*.js",
+  "!/bin/**/*.jsx",
+  "!/bin/**/*.mjs",
+  "!/bin/**/*.cjs",
+  "!/vscode-extension/**/*.ts",
+  "!/vscode-extension/**/*.tsx",
+  "!/vscode-extension/**/*.mts",
+  "!/vscode-extension/**/*.cts",
+  "!/vscode-extension/**/*.js",
+  "!/vscode-extension/**/*.jsx",
+  "!/vscode-extension/**/*.mjs",
+  "!/vscode-extension/**/*.cjs",
+  "!/*.ts",
+  "!/*.mts",
+  "!/*.mjs",
+  "/src/lib/yaml/yaml-entry.generated.mjs",
+]

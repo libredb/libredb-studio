@@ -4,13 +4,20 @@ Why each tool in this repository is configured the way it is.
 The configuration files are the authority; this page says what they hold and why, so a change to one starts from the reason.
 The required CI checks are in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
-## Formatting (Biome)
+## Formatting (bun fmt)
 
-`bun run format` checks and `bun run format:fix` writes, with Biome ([`biome.json`](../biome.json)).
-Biome is the formatter only: its linter and its assist are off, so it never disagrees with `bun lint` about a rule.
-It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a line width of 120.
-CSS, JSON, Markdown and YAML are not formatted by it.
-It reads `.gitignore`, and its `files.includes` names the directories it formats, the VS Code extension among them, and leaves out generated and built files.
+`bun run format` checks and `bun run format:fix` writes, with Bun's built-in formatter, `bun fmt`, configured in the `[fmt]` section of [`bunfig.toml`](../bunfig.toml).
+Both run the Bun version check of [Linting (bun lint)](#linting-bun-lint) first, since a Bun before 1.5 has a formatter of its own under the same name.
+Its output is Prettier-compatible.
+It formats JavaScript and TypeScript with two-space indentation, double quotes, semicolons and a print width of 120; the width is the only option set, the rest are bun fmt's defaults.
+bun fmt also reads [`.editorconfig`](../.editorconfig), whose indentation, line ending and final newline equal those defaults, so an edit there changes what `bun run format` accepts.
+CSS, JSON, Markdown and YAML are not formatted.
+bun fmt formats every language it knows and has no switch per language, so the scope is an allowlist written as `.gitignore` lines in `ignorePatterns`: ignore everything, then un-ignore one root and one extension per line.
+The roots are `src`, `tests`, `e2e`, `scripts`, `bin` and the VS Code extension, plus the TypeScript and ESM files at the repository root; the generated YAML parser entry is left out.
+A line takes no brace group, so `*.{ts,tsx}` matches nothing and each extension has a line of its own.
+bun fmt also reads every `.gitignore` of the repository, which keeps built files and the extension's `dist/` and `node_modules/` out.
+[`tests/unit/format-scope.test.ts`](../tests/unit/format-scope.test.ts) holds the list to a table of roots and extensions and shows that a CSS, JSON, Markdown or YAML file never fails the check, so a new root is one row in the test and one block of lines in `bunfig.toml`.
+`--no-script` runs the formatter itself even if a `fmt` script is ever added to `package.json`.
 
 ## Linting (bun lint)
 
@@ -56,8 +63,9 @@ The rule reads a focus written as a bracket lookup, `test["only"](`, or with a c
 ## Type checking
 
 `bun run typecheck` runs the Bun version check of [Linting (bun lint)](#linting-bun-lint), then `bun check`, Bun's built-in port of TypeScript 7.1, in strict mode over the whole tree that `tsconfig.json` names.
-It reads the TypeScript library files from inside Bun rather than from the `typescript` package, and with `--incremental false` it writes no build-info file, since the whole check takes well under a second.
-`next build` runs the `tsc` of the pinned `typescript` package, a native program, for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
+The version check comes first because a Bun before 1.5 has a `bun check` of its own, which must not decide the verdict, and `--no-script` keeps a `check` script, should one be added, from running in the checker's place.
+`bun check` reads the TypeScript library files from inside Bun rather than from the `typescript` package, and with `--incremental false` it writes no build-info file, since the whole check takes about 0.3 s on 12 CPUs and 0.85 s on 4.
+`next build` runs the `tsc` of the `typescript` package (7.1.2 in `bun.lock`), a native program, for its own type check (Next.js's `experimental.useTypeScriptCli`, on by default).
 So two checkers read the tree, and they can disagree after a Bun or a TypeScript upgrade; both run in the same required CI job, so a disagreement fails a pull request rather than a release.
 TypeScript 7.1 ships an API of its own under `typescript/sync`, `typescript/async` and other subpaths, not the compiler API of TypeScript 6, and its synchronous client does not start under Bun (measured on Bun 1.5.0).
 So the scripts and tests that read source as a syntax tree parse it through the asynchronous client, which runs `tsc --api` as a child process, with [`scripts/typescript-syntax.mts`](../scripts/typescript-syntax.mts), whose doc comment names the shapes of TypeScript 7's trees that catch a walker out.
