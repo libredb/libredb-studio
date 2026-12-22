@@ -22,18 +22,21 @@ export type TestDataRequestWriter = (
 ) => Promise<string>;
 
 /**
- * The name generators each type family accepts (#3748): a name picks the generator only where its values are of the
- * column type's kind, so `price_cents INTEGER` is written integers rather than the price generator's `701.28`, and
- * `phone BIGINT` a number rather than `+1-555-…`. A family absent here, free text, accepts every name generator.
+ * The name generators each type family accepts besides its own (#3748): a name picks the generator only where its
+ * values are of the column type's kind, so `price_cents INTEGER` is written integers rather than the price generator's
+ * `701.28`, and `phone BIGINT` a number rather than `+1-555-…`. A family with an empty set accepts no name generator,
+ * and one absent here, free text, accepts every one.
  */
 const FAMILY_ACCEPTS: Readonly<Record<string, ReadonlySet<string>>> = {
-  boolean: new Set(["boolean"]),
-  integer: new Set(["integer", "age", "zipCode"]),
-  decimal: new Set(["decimal", "price", "integer", "age", "zipCode"]),
-  date: new Set(["date"]),
-  datetime: new Set(["datetime"]),
-  uuid: new Set(["uuid"]),
-  json: new Set(["json"]),
+  boolean: new Set(),
+  integer: new Set(["age", "zipCode"]),
+  decimal: new Set(["price", "age", "zipCode"]),
+  date: new Set(),
+  datetime: new Set(),
+  uuid: new Set(),
+  json: new Set(),
+  ip: new Set(),
+  none: new Set(),
 };
 
 /**
@@ -89,36 +92,102 @@ function nameGenerator(name: string): { generator: string; example: string } | n
   return null;
 }
 
-/** The generator a column's type family picks: the kind of value the column holds, free text where none is known. */
-function typeGenerator(type: string): { generator: string; example: string } {
+/** A type wrapped in one that says only whether it holds null or how it is stored. */
+const WRAPPED_TYPE = /^(?:nullable|lowcardinality)\((.*)\)$/s;
+
+/**
+ * The name of a type as the family rules read it: lowercased, out of a wrapper (`WRAPPED_TYPE`),
+ * and without what a declaration puts in parentheses, so `enum('int','point')` is an `enum` and not a number.
+ */
+function typeName(declared: string): string {
+  let type = declared.toLowerCase().trim();
+  let wrapped = WRAPPED_TYPE.exec(type);
+  while (wrapped !== null) {
+    type = wrapped[1];
+    wrapped = WRAPPED_TYPE.exec(type);
+  }
+  return type.replace(/\(.*\)/s, "");
+}
+
+/** The answer for a column whose type Studio generates no value of: the INSERT leaves it out. */
+const NO_GENERATOR = { generator: "none", example: "no generated value" };
+
+/**
+ * The first word of a type Studio generates no value of (#3825): neither a number nor free text is a point, an
+ * interval, a range, an array, a MAC address or a bit string, so an engine refuses either.
+ */
+const NO_GENERATOR_TYPE = new RegExp(
+  `^(?:${[
+    // Geometric and geographic
+    "(?:multi)?(?:point|linestring|polygon)|line|lseg|box|path|circle|ring|geometry\\w*|geography|geo_\\w+",
+    // Spans of time, under every unit spelled into the name
+    "interval\\w*|duration",
+    // Ranges
+    "\\w*range",
+    // Types built of members
+    "array|list|map|struct|row|tuple|nested|union|variant|vector|halfvec|sparsevec",
+    // Network addresses with no generator, and bit strings
+    "macaddr8?|ipv6|bit|varbit",
+  ].join("|")})$`,
+);
+
+/** An integer type's word: `int`, `integer`, `tinyint`, `bigint`, `int8`, `uint64`, and not `point` or `interval`. */
+const INTEGER_WORD = /^u?(?:tiny|small|medium|big|huge|var|byte)?int(?:eger)?\d*$/;
+
+/** A decimal type's word that holds none of the names `typeGenerator` finds inside a longer one. */
+const DECIMAL_WORD = /^(?:real|dec|(?:small)?money)$/;
+
+/**
+ * The generator a column's type family picks: the kind of value the column holds, `none` where Studio generates no value
+ * of that kind, and free text where the type is of no family known here.
+ */
+function typeGenerator(declared: string): { generator: string; example: string } {
+  const type = typeName(declared);
+  const words = type.split(/[^a-z0-9_]+/);
+  // `integer[]` and `array<int>` are arrays of integers, whatever their first word.
+  if (/[[<]/.test(type) || NO_GENERATOR_TYPE.test(words[0])) return NO_GENERATOR;
   if (type.includes("bool")) return { generator: "boolean", example: "true" };
-  if (type.includes("int")) return { generator: "integer", example: "42" };
-  if (type.includes("float") || type.includes("double") || type.includes("decimal") || type.includes("numeric"))
+  if (words.some((word) => INTEGER_WORD.test(word))) return { generator: "integer", example: "42" };
+  if (
+    type.includes("float") ||
+    type.includes("double") ||
+    type.includes("decimal") ||
+    type.includes("numeric") ||
+    words.some((word) => DECIMAL_WORD.test(word))
+  )
     return { generator: "decimal", example: "3.14" };
-  // A one-word numeric family (#1400). `NUMBER(10,2)` reaches here as its `baseType`, `NUMBER`,
-  // so precision and scale are not in view. An integer avoids a fraction that a scale of 0 would
-  // round away, but it is not bounded by the precision: the generator draws up to 9999, which a
-  // narrow column such as `NUMBER(1)` or `NUMBER(5,2)` refuses as out of range. Without this arm
+  // A one-word numeric family (#1400). `NUMBER(10,2)` reaches here without its precision and scale.
+  // An integer avoids a fraction that a scale of 0 would round away, but it is not bounded by the
+  // precision: the generator draws up to 9999, which a narrow column such as `NUMBER(1)` or `NUMBER(5,2)` refuses as out of range. Without this arm
   // the column got `Sample text`.
   if (type.startsWith("number")) return { generator: "integer", example: "42" };
   if (type.includes("date") && !type.includes("time")) return { generator: "date", example: "2024-03-15" };
   if (type.includes("time")) return { generator: "datetime", example: "2024-03-15 14:30:00" };
-  if (type.includes("uuid")) return { generator: "uuid", example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" };
+  if (type.includes("uuid") || type === "uniqueidentifier")
+    return { generator: "uuid", example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" };
   if (type.includes("json")) return { generator: "json", example: "{}" };
+  if (/^(?:inet|cidr|ipv4)$/.test(type)) return { generator: "ip", example: "192.168.1.1" };
   return { generator: "text", example: "Lorem ipsum" };
+}
+
+/** Whether a value of the type is a number, which a statement writes unquoted. */
+export function isNumericType(type: string): boolean {
+  const { generator } = typeGenerator(type);
+  return generator === "integer" || generator === "decimal";
 }
 
 export function inferFakerType(colName: string, colType: string): { generator: string; example: string } {
   const name = colName.toLowerCase();
-  const type = colType.toLowerCase();
+  const byName = nameGenerator(name);
+  const byType = typeGenerator(colType);
+  // No name gives a type a generator it has none of, a key's name included.
+  if (byType === NO_GENERATOR) return byType;
 
   // A name generator where the type's family accepts its values (#3748).
-  const byName = nameGenerator(name);
-  const byType = typeGenerator(type);
   if (byName !== null && (FAMILY_ACCEPTS[byType.generator]?.has(byName.generator) ?? true)) return byName;
 
   // An auto-increment key by its type or its name, and otherwise the type's family.
-  if (type.includes("serial") || name === "id" || name.endsWith("_id"))
+  if (colType.toLowerCase().includes("serial") || name === "id" || name.endsWith("_id"))
     return { generator: "autoIncrement", example: "1" };
   return byType;
 }
@@ -128,10 +197,10 @@ const NUMERIC_GENERATORS: ReadonlySet<string> = new Set(["price", "age", "intege
 
 /**
  * The generators whose column is left out of the INSERT: the engine fills in an auto-increment key,
- * and a foreign key needs a value that exists in the table it points at, which the generator cannot
- * know (#1400).
+ * a foreign key needs a value that exists in the table it points at, which the generator cannot
+ * know (#1400), and a type with no generator (`none`) has no value to write (#3825).
  */
-export const LEFT_OUT_GENERATORS: ReadonlySet<string> = new Set(["autoIncrement", "foreignKey"]);
+export const LEFT_OUT_GENERATORS: ReadonlySet<string> = new Set(["autoIncrement", "foreignKey", "none"]);
 
 export const FOREIGN_KEY_FAKER = { generator: "foreignKey", example: "an existing id" };
 

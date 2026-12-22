@@ -1037,7 +1037,7 @@ describe("TestDataGenerator value typing (#1468)", () => {
       { name: "born", type: "DATE", nullable: true, isPrimary: false },
       { name: "created_at", type: "TIMESTAMP", nullable: true, isPrimary: false },
       { name: "ref", type: "UUID", nullable: true, isPrimary: false },
-      { name: "tags", type: "TEXT[]", nullable: true, isPrimary: false },
+      { name: "tags", type: "TEXT", nullable: true, isPrimary: false },
       { name: "meta", type: "JSONB", nullable: true, isPrimary: false },
     ],
   };

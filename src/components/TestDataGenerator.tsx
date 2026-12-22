@@ -18,6 +18,7 @@ import {
   FAKE,
   FOREIGN_KEY_FAKER,
   inferFakerType,
+  isNumericType,
   LEFT_OUT_GENERATORS,
   randomHex,
   type TestDataRequestWriter,
@@ -125,7 +126,6 @@ function testDataInsert({
 
   // Filter out the columns the engine or the user fills in
   const cols = columnConfigs.filter((c) => !LEFT_OUT_GENERATORS.has(c.faker.generator));
-
   // The columns under a unique constraint: the primary key and every column of a unique index.
   const uniqueColumns = new Set([
     ...cols.filter((c) => c.isPrimary).map((c) => c.name),
@@ -142,6 +142,9 @@ function testDataInsert({
     // A JSON language's insert is a request of the engine's own, which no SQL writing row writes.
     throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
   }
+
+  // Every column is left out: an INSERT that names none is no statement most engines read.
+  if (cols.length === 0) return "";
 
   // SQL INSERT
   // A served engine here, or no type and no declaration: a refused value returned first, so no generator reads it.
@@ -169,25 +172,13 @@ function testDataInsert({
       const val = uniqueColumns.has(col.name)
         ? String(uniqueValue(col.name, col.faker.generator, next, i, runToken, taken))
         : next();
-      // Determine if value should be quoted. The generator is picked by column
-      // NAME and this test reads the column TYPE, so the two can disagree:
-      // `phone BIGINT` yields `+1-555-…`. The value itself decides, not the
+      // Determine if value should be quoted. The value itself decides, not the
       // type alone: a value written unquoted IS statement grammar, so one that
       // does not look like a number is quoted and the engine gets to object
       // (PR #304 review).
       const type = (col.baseType ?? col.type).toLowerCase();
       if (type.includes("bool") && /^(true|false)$/i.test(val)) return val;
-      if (
-        (type.includes("int") ||
-          type.includes("float") ||
-          type.includes("double") ||
-          type.includes("decimal") ||
-          type.includes("numeric") ||
-          type.includes("real") ||
-          type.startsWith("number")) &&
-        /^-?\d+(\.\d+)?$/.test(val)
-      )
-        return val;
+      if (isNumericType(type) && /^-?\d+(\.\d+)?$/.test(val)) return val;
       // A date or a timestamp in the engine's own literal where its row states one
       // (#1400: one engine reads quoted ISO text through a session date format and refuses
       // it, and another reads a datetime's through the session's date order, so each
@@ -361,6 +352,10 @@ export function TestDataGenerator({
 
   const foreignKeyNames = columnConfigs.filter((c) => c.faker.generator === "foreignKey").map((c) => c.name);
 
+  // The columns whose type Studio generates no value of (#3825), and those of them an INSERT cannot leave out.
+  const noGenerator = columnConfigs.filter((c) => c.faker.generator === "none");
+  const requiredNames = noGenerator.filter((c) => !c.nullable && c.defaultValue === undefined).map((c) => c.name);
+
   const generatedQuery = useMemo(() => {
     if (typeRefusal !== null || packageWrites || !tableSchema?.columns || columnConfigs.length === 0) return "";
     return testDataInsert({
@@ -512,6 +507,16 @@ export function TestDataGenerator({
                 <p className="mt-2 text-xs text-fg-subtle">
                   Foreign key columns are left out of the INSERT ({foreignKeyNames.join(", ")}). Fill them with ids that
                   exist in the table they reference if they are NOT NULL.
+                </p>
+              )}
+              {noGenerator.length > 0 && (
+                <p data-testid="test-data-no-generator" className="mt-2 text-xs text-fg-subtle">
+                  {`Left out of the INSERT, because Studio generates no values of their type: ${noGenerator.map((c) => `${c.name} (${c.type})`).join(", ")}.`}
+                  {requiredNames.length > 0 && (
+                    <span className="text-warning">
+                      {` The INSERT fails until you add a value for each that is NOT NULL with no default: ${requiredNames.join(", ")}.`}
+                    </span>
+                  )}
                 </p>
               )}
             </div>
