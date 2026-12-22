@@ -902,10 +902,11 @@ function StudioWorkspaceView({
    * `toast({ title: "Applied. Reading the definition again." })`, and `useToast` is a wrapper over
    * `sonner`, whose toasts render only into a mounted `<Toaster />`. That component is mounted in
    * `src/app/layout.tsx`, which belongs to the standalone application; `src/exports/` re-exports no
-   * Toaster and this shell mounts none. The package depends on `sonner`, though, and a host's own
-   * copy is deduped with it, so a host that mounts a sonner `<Toaster />` shows this shell's toasts
-   * and a host that mounts none shows nothing. A toast is therefore never the only signal here: the
-   * same call in this file would reach only some hosts. MEASURED: added here, it killed zero tests in
+   * Toaster and this shell mounts none. The package depends on `sonner` `^2`, though, so a host that
+   * mounts a sonner `<Toaster />` shows this shell's toasts when its `sonner` resolves to the same
+   * copy as the package's (sonner keeps its toasts in one module-level state, so two copies are two
+   * states), and a host that mounts none shows nothing. A toast is therefore never the only signal
+   * here: the same call in this file would reach only some hosts. MEASURED: added here, it killed zero tests in
    * `tests/components/studio/embedded-source.test.tsx` while deleting the clear killed three and
    * deleting the counter killed one. What announces the re-read here is the pane's own
    * `object-source-loading` region, which is an `output` element carrying an implicit

@@ -1,7 +1,7 @@
 /**
- * What the published embedded workspace records and offers around a run (#3741, #3744): every run it hands its host,
- * run or confirmed, succeeded or failed, enters the browser's query history with the entry the standalone editor writes,
- * so the History tab lists it; the Explain tab is not drawn, since a plan is asked of Studio's server and the host's
+ * What the published embedded workspace records and offers around a run (#3741, #3744): each run whose answer it
+ * showed, run or confirmed, succeeded or failed, enters the browser's query history with the entry the standalone editor
+ * writes, so the History tab lists it; the Explain tab is not drawn, since a plan is asked of Studio's server and the host's
  * `onQueryExecute` carries no plan request; and no run invites the user to star the project, since a host that mounts
  * its own sonner Toaster would show that invitation inside its product.
  *

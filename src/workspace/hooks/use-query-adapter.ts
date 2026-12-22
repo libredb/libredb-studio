@@ -491,12 +491,13 @@ export function useQueryAdapter({
           ),
         );
 
+        toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
+        onFailure?.(errorMessage);
+        // After the failure's signals, so a history store that throws cannot swallow them.
         recordRun(activeConnection, tabToExec.name, queryToExecute, {
           executionTime: Date.now() - startTime,
           errorMessage,
         });
-        toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
-        onFailure?.(errorMessage);
         return false;
       }
     },
@@ -624,8 +625,9 @@ export function useQueryAdapter({
             ),
           );
 
-          recordRun(activeConnection, currentTab.name, query, { executionTime: Date.now() - startTime, errorMessage });
           toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
+          // After the toast, for the reason the catch in `executeQuery` states.
+          recordRun(activeConnection, currentTab.name, query, { executionTime: Date.now() - startTime, errorMessage });
         });
     },
     [
