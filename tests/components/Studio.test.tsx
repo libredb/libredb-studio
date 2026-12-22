@@ -585,7 +585,7 @@ const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } =
 const { SQL_EXPORT_REFUSED_SENTENCE } = await import("@/lib/export/result-export");
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
-import type { MigrationControl } from "@/hooks/use-studio-migration";
+import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
 import { migrationPlan, migrationResult } from "../fixtures/migrations";
 import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { CreateTableNames } from "@/components/CreateTableModal";

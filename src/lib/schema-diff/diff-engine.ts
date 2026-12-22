@@ -350,8 +350,8 @@ function readingDepth(objects: readonly StoredObject[]): ReadingDepth | undefine
  * what the two need, so a connection to `STUDIO_DEMO.PROBE` compares against one to `STUDIO_DEMO2.D_DIFF` table by
  * table, while two readings that span schemas keep the schema in the key and `b2a.t1` and `b2b.t1` stay two objects.
  * Keying by name made those two collide and the diff showed whichever `new Map()` kept last. Counted from the end,
- * because one engine's paths may start at two levels: a PostgreSQL connection that names no database has the one it
- * read in front of every path, and one that names it has not.
+ * because one engine's paths may start at two levels: where one session serves one database, a connection that names
+ * none has the one it read in front of every path, and a connection that names it has not.
  *
  * BY NAME when either side has an object with no path. That is a snapshot written before the object model, and keying
  * it by path would report every object as removed and re-added, a diff that invents every change there is. Nothing

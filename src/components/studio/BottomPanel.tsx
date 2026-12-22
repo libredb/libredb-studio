@@ -7,7 +7,7 @@ import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { MigrationControl } from "@/hooks/use-studio-migration";
+import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
 import type { MaskingConfig } from "@/lib/data-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";

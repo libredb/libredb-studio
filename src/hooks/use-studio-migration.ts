@@ -4,24 +4,15 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { readOwner } from "@/lib/connection-read-target";
-import { mayHaveChangedSchema, type MigrationOutcome, type MigrationPlan } from "@/lib/schema-diff/apply-migration";
+import {
+  mayHaveChangedSchema,
+  type MigrationControl,
+  type MigrationOutcome,
+  type MigrationPlan,
+  type MigrationRun,
+} from "@/lib/schema-diff/apply-migration";
 import { applySchemaMigrationRequest } from "@/lib/schema-diff/apply-migration-request";
 import type { DatabaseConnection } from "@/lib/types";
-
-/** A migration that was confirmed on a connection, and how it ended: null while it runs. */
-export interface MigrationRun {
-  readonly plan: MigrationPlan;
-  readonly outcome: MigrationOutcome | null;
-}
-
-/** What Schema Diff applies a migration through, and what it shows of the last one, for the open connection. */
-export interface MigrationControl {
-  readonly run: MigrationRun | null;
-  /** How many migrations may have changed this connection's schema: a new number means what was read of it is old. */
-  readonly changes: number;
-  readonly apply: (plan: MigrationPlan, typedConfirmation?: string) => void;
-  readonly dismiss: () => void;
-}
 
 type ConnectionMigrations = Pick<MigrationControl, "run" | "changes">;
 

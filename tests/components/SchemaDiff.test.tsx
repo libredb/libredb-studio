@@ -257,7 +257,7 @@ import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import type { MigrationControl } from "@/hooks/use-studio-migration";
+import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
 import type { DatabaseConnection } from "@/lib/types";
 import { migrationPlan, migrationResult } from "../fixtures/migrations";
 import { committedPackageEngine } from "../helpers/committed-package-catalog";

@@ -49,6 +49,26 @@ export type MigrationOutcome =
   /** The answer was lost, so it may have run. */
   | { readonly kind: "unknown"; readonly message: string };
 
+/** A migration that was confirmed on a connection, and how it ended: null while it runs. */
+export interface MigrationRun {
+  readonly plan: MigrationPlan;
+  readonly outcome: MigrationOutcome | null;
+}
+
+/**
+ * What Schema Diff applies a migration through, and what it shows of the last one, for the open connection.
+ *
+ * Stated here and not beside the hook that makes it (`src/hooks/use-studio-migration.ts`), because the published
+ * package's panel takes it as a prop and that hook's request leads to the server's modules.
+ */
+export interface MigrationControl {
+  readonly run: MigrationRun | null;
+  /** How many migrations may have changed this connection's schema: a new number means what was read of it is old. */
+  readonly changes: number;
+  readonly apply: (plan: MigrationPlan, typedConfirmation?: string) => void;
+  readonly dismiss: () => void;
+}
+
 /** Whether the database may hold another schema than before `outcome`, so that what was read of it is out of date. */
 export function mayHaveChangedSchema(outcome: MigrationOutcome): boolean {
   return outcome.kind === "unknown" || (outcome.kind === "result" && outcome.result.schemaRefreshRecommended);
@@ -59,7 +79,7 @@ export function mayHaveChangedSchema(outcome: MigrationOutcome): boolean {
  * what the connection opens with only where they name none.
  *
  * Never the connection's database alone. A connection can read, and so change, more databases than the one it opens
- * with: an ordinary SQL Server connection to `master` reads every database of its server.
+ * with: where one session reaches a whole server, a connection to its administrative database reads every other one.
  */
 function placesOf(
   connection: DatabaseConnection,

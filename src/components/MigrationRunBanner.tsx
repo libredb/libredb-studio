@@ -4,8 +4,7 @@ import React from "react";
 import { CheckCircle2, LoaderCircle, TriangleAlert } from "lucide-react";
 import { BoundedMessage } from "@/components/BoundedMessage";
 import { Button } from "@/components/ui/button";
-import type { MigrationRun } from "@/hooks/use-studio-migration";
-import type { MigrationPlace } from "@/lib/schema-diff/apply-migration";
+import type { MigrationPlace, MigrationRun } from "@/lib/schema-diff/apply-migration";
 import type { MigrationStatementError } from "@/lib/schema-diff/migration-execution-types";
 import { cn } from "@/lib/utils";
 
