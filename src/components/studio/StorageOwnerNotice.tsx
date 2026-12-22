@@ -49,7 +49,7 @@ export function StorageOwnerNotice({
           disabled={checking}
           onClick={() => void check()}
         >
-          {hold.reason === "moved" ? "Reload" : "Check again"}
+          {hold.reason === "moved" || hold.reason === "failed" ? "Reload" : "Check again"}
         </Button>
       </div>
     );

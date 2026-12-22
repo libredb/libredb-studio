@@ -5,18 +5,17 @@
 import type { OwnerRefusalReason } from "./local-storage";
 
 /** A hold as the sync hook reports it (`StorageHold`), typed here so this module imports no hook and no UI. */
-interface HeldCopy {
-  readonly reason: OwnerRefusalReason | "unread";
-  readonly legacyKeys: readonly string[];
-}
+type HeldCopy =
+  | { readonly reason: OwnerRefusalReason | "unread"; readonly legacyKeys: readonly string[] }
+  | { readonly reason: "failed"; readonly error: string };
 
 /** What each hold says: a title, why, and what happens to the changes made meanwhile. */
-export function holdText({ reason, legacyKeys }: HeldCopy): { title: string; text: string } {
-  switch (reason) {
+export function holdText(hold: HeldCopy): { title: string; text: string } {
+  switch (hold.reason) {
     case "pending":
       return {
         title: "Your saved work waits for confirmation.",
-        text: `Saved work from before the upgrade is filed under ${legacyKeys.join(", ") || "an earlier name"}. An administrator has to confirm it belongs to this account. Until then, changes you make stay in this browser only. They are replaced once the saved work is confirmed, and signing out removes them.`,
+        text: `Saved work from before the upgrade is filed under ${hold.legacyKeys.join(", ") || "an earlier name"}. An administrator has to confirm it belongs to this account. Until then, changes you make stay in this browser only. They are replaced once the saved work is confirmed, and signing out removes them.`,
       };
     case "issuer":
       return {
@@ -32,6 +31,11 @@ export function holdText({ reason, legacyKeys }: HeldCopy): { title: string; tex
       return {
         title: "Your saved work is ready.",
         text: "Saved work from before the upgrade came back to this account. Reload the page to use it. It replaces the changes you made in this browser, and signing out removes them.",
+      };
+    case "failed":
+      return {
+        title: "This browser's saved work could not be opened.",
+        text: `The browser reported "${hold.error}". Nothing is sent to the server from this page, and a change made here may not be kept. Reload the page to try again.`,
       };
   }
 }

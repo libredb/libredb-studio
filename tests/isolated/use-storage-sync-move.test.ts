@@ -2,6 +2,7 @@ import "../setup-dom";
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
 import { useStorageSync } from "@/hooks/use-storage-sync";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import {
@@ -77,7 +78,7 @@ describe("a user whose rows moved before", () => {
     server.ownerAnswer = () => new Promise(() => {});
     cleanup();
     holdWorkspaceOwner(null);
-    const { result } = renderHook(() => useStorageSync());
+    const { result } = renderHook(() => useStorageSync(), { wrapper: WorkspaceOwnerGate });
     await waitFor(() => expect(result.current.isServerMode).toBe(true));
     save("edit");
 

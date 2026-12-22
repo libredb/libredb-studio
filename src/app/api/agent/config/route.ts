@@ -10,7 +10,7 @@ import { getSession } from "@/lib/auth";
  *
  * The rail is a client component and everything that decides the answer is
  * server-side only, so visibility is discovered at runtime the way the storage mode
- * already is (`src/hooks/use-storage-sync.ts` reads `/api/storage/config`). Reading
+ * already is (`readStorageMode` in `src/lib/storage/workspace-owner.ts` reads `/api/storage/config`). Reading
  * it at build time instead would answer for the build: the standalone pages are
  * statically prerendered, and the operator sets these variables on the container.
  *
