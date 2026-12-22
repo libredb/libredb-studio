@@ -644,7 +644,7 @@ It is listed, and opened by any route, only for a session the review allows to `
   So a Secret readable only through those groups is denied in Studio although Rancher allows it.
 - Every error, timeout, answer that is not 2xx, malformed answer, or answer that does not echo the asked attributes denies; a session without a subject or a groups record is denied without a request.
 - A denied connection answers exactly as an unknown id, `404 CONNECTION_NOT_FOUND`, and so does a seed the caller's role may not see; each miss is audited as `permission_denied` on `kubernetes-access/connection`.
-  Only the timing differs: an open of an existing reviewed id that the review is asked about, with no answer cached from a list or an earlier open, waits one review round trip, which an unknown id never does.
+  Only the timing differs: an open of an existing reviewed id that a review is sent for, with no answer cached from a list or an earlier open, takes at least one review round trip longer than an open of an unknown id.
 - An answer is kept for `KUBERNETES_ACCESS_REVIEW_CACHE_SECONDS`, 30 by default and at most 60, per subject, groups and Secret, so a removed binding reaches the next list or open within that time.
 - One list runs at most 16 reviews at a time.
 
@@ -745,7 +745,7 @@ The server also refuses to boot in this mode when `KUBERNETES_ACCESS_REVIEW` is 
 Known limits:
 
 - Within the cache lifetime a removed right still answers from the cache.
-- An open of an existing reviewed id that the review is asked about, with no answer cached from a list or an earlier open, waits one review round trip, which an unknown id never does.
+- An open of an existing reviewed id that a review is sent for, with no answer cached from a list or an earlier open, takes at least one review round trip longer than an open of an unknown id.
 - An outage of the cluster's OAuth API makes the API server answer 401 for every token, so every session signs in again after it recovers.
 - API server load grows with people times reviewed connections over the cache lifetime; Studio keeps at most 10,000 answers.
 - Token records and answers live in one process, so this mode runs one replica.
