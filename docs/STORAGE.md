@@ -104,8 +104,8 @@ Studio refuses to start on any other TLS setting in the URL, and names the varia
 That covers `sslmode=allow`, `sslmode=prefer`, a value in another letter case, the `ssl` key, any other key starting with `ssl` in any letter case, `uselibpqcompat` and `requiressl` in any letter case, one of the four keys given twice, a file key without `sslmode`, `sslcert` without `sslkey` or the reverse, `sslrootcert` with `disable`, `no-verify` or `verify-system`, `sslcert` with `disable`, an empty file value, and a file that cannot be read, holds no PEM certificate or key, holds a certificate under the legacy `X509 CERTIFICATE` label, or leaves a certificate block unclosed.
 A URL of only blanks and line breaks, or one the driver cannot parse, stops the boot too.
 So does a URL that would end in a blank or control character once Studio takes the four keys out, since URL parsing drops what ends a string.
-Studio reads no `PGHOST`, so a URL that names no host stops the boot, as does one without a scheme such as `postgresql://` or one that holds only the four keys.
-A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host.
+Studio reads no `PGHOST`, so a URL that names no host stops the boot, as does one that starts with neither a scheme such as `postgresql://` nor `/`, or one that holds only the four keys.
+A unix socket directory in `host=`, such as `?host=/var/run/postgresql`, names a host, and so does the driver's socket form, a string that starts with `/`, such as `/var/run/postgresql studio`.
 
 A compose file with its own database:
 

@@ -30,8 +30,9 @@ const CHILD_DEADLINE_MS = 5_000;
 
 /**
  * The child that dials the fake once per mode in RUNTIME_TRUST_MODES with the Pool pgConnection builds, and prints the
- * error code each first query ended with. NODE_EXTRA_CA_CERTS is read once, when a runtime starts, so only a child
- * started with it set shows what it does.
+ * runtime that ran it and the error code each first query ended with. NODE_EXTRA_CA_CERTS is read once, when a runtime
+ * starts, so only a child started with it set shows what it does. Each dial gives up after 1 s, so against a server
+ * that never answers the four end inside CHILD_DEADLINE_MS and the child prints each mode's own code.
  */
 const CHILD_SOURCE = `
 import { Pool } from ${JSON.stringify(require.resolve("pg"))};
@@ -40,7 +41,7 @@ const port = Number(process.argv[2]);
 const outcomes = {};
 for (const mode of ${JSON.stringify(RUNTIME_TRUST_MODES)}) {
   const url = \`postgresql://studio:pw@127.0.0.1:\${port}/app?sslmode=\${mode}\`;
-  const pool = new Pool({ ...pgConnection("STORAGE_POSTGRES_URL", url), max: 1, connectionTimeoutMillis: 5000 });
+  const pool = new Pool({ ...pgConnection("STORAGE_POSTGRES_URL", url), max: 1, connectionTimeoutMillis: 1000 });
   pool.on("error", () => {});
   try {
     await pool.query("select 1");
@@ -51,7 +52,8 @@ for (const mode of ${JSON.stringify(RUNTIME_TRUST_MODES)}) {
     await pool.end();
   }
 }
-process.stdout.write(JSON.stringify(outcomes) + "\\n");
+const runtime = typeof Bun === "undefined" ? "node" : "bun";
+process.stdout.write(JSON.stringify({ runtime, outcomes }) + "\\n");
 `;
 
 /** The runtimes production and the tests run on: the node on PATH, and this Bun. */
@@ -185,7 +187,7 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
     binary: string,
     fake: FakePostgres,
     env: Record<string, string>,
-  ): Promise<{ exitCode: number | null; outcomes: unknown; seen: Seen; stderr: string }> {
+  ): Promise<{ exitCode: number | null; ran: unknown; outcomes: unknown; seen: Seen; stderr: string }> {
     fake.seen = { sslRequest: false, startupOverTls: false, plaintextStartup: false };
     const child = Bun.spawn([binary, join(childDir, "child.js"), String(fake.port)], {
       cwd: childDir,
@@ -200,8 +202,14 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
       new Response(child.stderr).text(),
       child.exited,
     ]);
-    const outcomes = exitCode === 0 ? JSON.parse(stdout) : undefined;
-    return { exitCode, outcomes, seen: fake.seen, stderr: exitCode === 0 ? "" : stderr.slice(-2000) };
+    const printed = exitCode === 0 ? (JSON.parse(stdout) as { runtime: unknown; outcomes: unknown }) : undefined;
+    return {
+      exitCode,
+      ran: printed?.runtime,
+      outcomes: printed?.outcomes,
+      seen: fake.seen,
+      stderr: exitCode === 0 ? "" : stderr.slice(-2000),
+    };
   }
 
   const url = (fake: FakePostgres, host: string, query: string): string =>
@@ -247,6 +255,7 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
         expect({ runtime, ...run }).toEqual({
           runtime,
           exitCode: 0,
+          ran: runtime,
           outcomes: Object.fromEntries(RUNTIME_TRUST_MODES.map((mode) => [mode, REACHED])),
           seen: { sslRequest: true, startupOverTls: true, plaintextStartup: false },
           stderr: "",
@@ -262,9 +271,10 @@ describe("the TLS a pg Pool gets from pgConnection, against a server on loopback
       for (const [runtime, binary] of runtimes()) {
         // oxlint-disable-next-line no-await-in-loop -- one fake records one child at a time.
         const run = await childAttempts(binary, trusted, {});
-        expect({ runtime, exitCode: run.exitCode, seen: run.seen }).toEqual({
+        expect({ runtime, exitCode: run.exitCode, ran: run.ran, seen: run.seen }).toEqual({
           runtime,
           exitCode: 0,
+          ran: runtime,
           seen: { sslRequest: true, startupOverTls: false, plaintextStartup: false },
         });
         const outcomes = run.outcomes as Record<string, string>;

@@ -9,8 +9,9 @@
  * would end in a blank or control character once those four keys are out, which URL parsing drops, is refused.
  *
  * Studio reads no `PGHOST`, which pg reads for a string that names no host, and pg reads a string with no scheme
- * against a base of its own. So a string that names no host, has no scheme or holds only those four keys is refused; a
- * unix socket directory in `host=` names a host.
+ * against a base of its own. So a string that names no host, starts with neither a scheme such as `postgresql://` nor
+ * `/`, or holds only those four keys is refused; a unix socket directory in `host=` names a host, and so does pg's
+ * socket form, a string that starts with `/`, such as `/var/run/postgresql studio`.
  *
  * Without `sslmode`, the host pg connects to decides, read with pg's own parser from the string pg gets: a local host
  * gets no TLS, any other host TLS without checks. `127.` makes a host local only in an IPv4 address written in full.
