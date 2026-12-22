@@ -1230,6 +1230,35 @@ describe("DataImportModal target filtering", () => {
       .filter((text) => text !== "-- Select a table --");
   }
 
+  test("a failed schema read is stated under the table list it leaves empty, and only then (#3749)", () => {
+    for (const schemaError of ["permission denied", null]) {
+      const { baseElement } = render(
+        <DataImportModal
+          isOpen
+          onClose={noop}
+          onImport={noop}
+          tables={[]}
+          capabilities={capabilities}
+          schemaError={schemaError}
+        />,
+      );
+      act(() => {
+        simulateFileUpload(baseElement, "name,age\nAlice,30", "data.csv");
+      });
+      act(() => {
+        fireEvent.click(within(baseElement).getByText("Configure Import"));
+      });
+      const stated = within(baseElement).queryByTestId("import-schema-error");
+      if (schemaError === null) {
+        expect(stated).toBeNull();
+      } else {
+        expect(stated?.textContent).toContain("The schema could not be read");
+        expect(within(baseElement).getByTitle(schemaError).className).toContain("line-clamp-3");
+      }
+      cleanup();
+    }
+  });
+
   test("a view has columns and is a relation, and is still not an import target", () => {
     expect(targetNames(capabilities)).toEqual(["orders"]);
   });

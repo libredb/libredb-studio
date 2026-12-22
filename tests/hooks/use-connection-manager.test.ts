@@ -370,7 +370,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schemaError).toBe("Connection refused");
@@ -447,7 +447,7 @@ describe("useConnectionManager", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection());
+      await openAndRead(result.current, makeConnection());
     });
 
     expect(result.current.schema).toEqual([]);
@@ -2585,12 +2585,12 @@ describe("deferring the object scan", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-a" }));
+      await openAndRead(result.current, makeConnection({ id: "conn-a" }));
     });
     expect(result.current.schemaError).toBe("'(' expected");
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ id: "conn-b", skipObjectScan: true }));
+      await openAndRead(result.current, makeConnection({ id: "conn-b", skipObjectScan: true }));
     });
 
     expect(result.current.schemaError).toBeNull();
@@ -4382,6 +4382,113 @@ describe("the loading state of the connection the shell opens (#3762)", () => {
       expect(result.current.schemaError).toBe(ending.error);
     });
   }
+
+  test("no render that opens another connection states the failure of the one it left", async () => {
+    mockGlobalFetch({
+      "/api/db/provider-meta": { ok: true, json: { capabilities: SCHEMA_CAPABILITIES, labels: {} } },
+      "/api/db/objects/inventory": { ok: false, status: 500, json: { error: "refused for A" } },
+    });
+    const renders: { open: string | undefined; error: string | null }[] = [];
+    const { result } = renderHook(() => {
+      const manager = useConnectionManager(true);
+      renders.push({ open: manager.activeConnection?.id, error: manager.schemaError });
+      return manager;
+    });
+    await act(async () => {
+      result.current.setActiveConnection(A);
+    });
+    await act(async () => {
+      await result.current.fetchSchema(A);
+    });
+    expect(result.current.schemaError).toBe("refused for A");
+    renders.length = 0;
+
+    await act(async () => {
+      result.current.setActiveConnection(makeConnection({ id: "conn-b", name: "B" }));
+    });
+    expect(renders.length).toBeGreaterThan(0);
+    expect(renders).toEqual(renders.map(() => ({ open: "conn-b", error: null })));
+
+    renders.length = 0;
+    await act(async () => {
+      result.current.setActiveConnection(null);
+    });
+    expect(renders.length).toBeGreaterThan(0);
+    expect(renders).toEqual(renders.map(() => ({ open: undefined, error: null })));
+  });
+
+  // The message goes with the last read that ended, as the objects do: back on A before B's read ends, that is still
+  // A's failure, and once B's has ended nothing is known of A until A is read again.
+  test("coming back to a connection whose read failed states its message again only while no other read has ended", async () => {
+    let releaseB = () => {};
+    const gateB = new Promise<void>((resolve) => {
+      releaseB = resolve;
+    });
+    mockGlobalFetch({
+      "/api/db/provider-meta": { ok: true, json: { capabilities: SCHEMA_CAPABILITIES, labels: {} } },
+      "/api/db/objects/inventory": async (req: Request) => {
+        if (await ofA(req)) return { ok: false, status: 500, json: { error: "refused for A" } };
+        await gateB;
+        return inventoryRoute(OBJECTS)(req);
+      },
+    });
+    const { result } = renderHook(() => useConnectionManager(true));
+    const b = makeConnection({ id: "conn-b", name: "B" });
+    await act(async () => {
+      await openAndRead(result.current, A);
+    });
+    expect(result.current.schemaError).toBe("refused for A");
+
+    let readOfB = Promise.resolve();
+    await act(async () => {
+      readOfB = openAndRead(result.current, b);
+    });
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schemaError).toBeNull();
+    await act(async () => {
+      result.current.setActiveConnection(A);
+    });
+    expect(result.current.schemaError).toBe("refused for A");
+
+    await act(async () => {
+      result.current.setActiveConnection(b);
+    });
+    await act(async () => {
+      releaseB();
+      await readOfB;
+    });
+    expect(result.current.schema.map((object) => object.name)).toEqual(["users", "orders"]);
+    await act(async () => {
+      result.current.setActiveConnection(A);
+    });
+    expect(result.current.schemaError).toBeNull();
+    expect(result.current.isLoadingSchema).toBe(true);
+    await act(async () => {
+      await result.current.fetchSchema(A);
+    });
+    expect(result.current.schemaError).toBe("refused for A");
+  });
+
+  test("a retry of the same connection that answers withdraws its failure and draws its objects", async () => {
+    let refuse = true;
+    mockGlobalFetch({
+      "/api/db/provider-meta": { ok: true, json: { capabilities: SCHEMA_CAPABILITIES, labels: {} } },
+      "/api/db/objects/inventory": async (req: Request) =>
+        refuse ? { ok: false, status: 500, json: { error: "refused for A" } } : inventoryRoute(OBJECTS)(req),
+    });
+    const { result } = renderHook(() => useConnectionManager(true));
+    await act(async () => {
+      await openAndRead(result.current, A);
+    });
+    expect(result.current.schemaError).toBe("refused for A");
+
+    refuse = false;
+    await act(async () => {
+      await result.current.fetchSchema(A);
+    });
+    expect(result.current.schemaError).toBeNull();
+    expect(result.current.schema.map((object) => object.name)).toEqual(["users", "orders"]);
+  });
 
   test("says it reads from the render the page opens a connection whose reads resume billed compute, until its read is held", async () => {
     install({ capabilities: { ...SCHEMA_CAPABILITIES, resumesBilledCompute: true }, names: [], error: null });

@@ -3072,6 +3072,15 @@ describe("Studio", () => {
     expect(mockFetchSchema).toHaveBeenCalledWith(pgConn);
   });
 
+  test("the panel's Docs tab, the Import dialog and the generators are handed the catalog read's error (#3749)", () => {
+    connMgrOverride = { activeConnection: pgConn, schemaError: "database is locked", isLoadingSchema: false };
+    render(<Studio />);
+    expect(capturedBottomPanelProps.schemaError).toBe("database is locked");
+    expect(capturedDataImportProps.schemaError).toBe("database is locked");
+    expect(capturedCodeGenProps.schemaError).toBe("database is locked");
+    expect(capturedTestDataProps.schemaError).toBe("database is locked");
+  });
+
   test("with no connection active, the diagram's retry reads nothing", async () => {
     connMgrOverride = { schemaError: "database is locked" };
     render(<Studio />);

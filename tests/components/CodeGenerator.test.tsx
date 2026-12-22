@@ -71,6 +71,23 @@ describe("CodeGenerator", () => {
     expect(container.textContent).toBe("");
   });
 
+  test("a failed schema read is stated in place of the code, with nothing to copy (#3749)", () => {
+    const { container, getByTestId, getByTitle, queryByTestId } = render(
+      <CodeGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={["app", "users"]}
+        tableSchema={null}
+        schemaError="permission denied"
+      />,
+    );
+    expect(getByTestId("code-generator-schema-error").textContent).toContain("The schema could not be read");
+    expect(getByTitle("permission denied").className).toContain("line-clamp-3");
+    expect(container.textContent).not.toContain("No schema available");
+    expect(container.textContent).not.toContain("0 columns");
+    expect(queryByTestId("code-generator-copy")).toBeNull();
+  });
+
   test("renders TypeScript interface by default", () => {
     const { queryByText, container } = render(
       <CodeGenerator isOpen onClose={mock(() => {})} tablePath={["app", "users"]} tableSchema={schema} />,

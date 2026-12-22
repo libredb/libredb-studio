@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { LoaderCircle, Play, RefreshCw, TriangleAlert, WandSparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
+import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { sqlWritingOf } from "@/lib/db/sql-writing";
 import { connectionEngineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
@@ -72,6 +73,12 @@ export interface TestDataGeneratorProps {
    */
   writeTestDataRequest?: TestDataRequestWriter;
   /**
+   * Why the schema read that would hold the object failed, or null. With no `tableSchema`, the dialog says so in place
+   * of the statement and its columns, asks no provider package for one and offers no row count, Regenerate, Copy or
+   * Execute.
+   */
+  schemaError?: string | null;
+  /**
    * Runs the statement the dialog hands over, and says how it went (#3316). The contract is the Import dialog's
    * (#1396): `onFailure` beside the statement, and `false` together with a message handed to it keeps this dialog open
    * with the statement, the row count and the message shown; anything else closes it, a host that reports no outcome
@@ -90,6 +97,7 @@ export function TestDataGenerator({
   databaseType,
   capabilities,
   writeTestDataRequest,
+  schemaError = null,
   onExecuteQuery,
 }: TestDataGeneratorProps) {
   const queryLanguage = capabilities?.queryLanguage;
@@ -147,6 +155,9 @@ export function TestDataGenerator({
   // This dialog takes no connection name, so the notice names "This connection".
   const typeNotice = typeRefusal === null ? null : unavailableConnectionNotice({}, typeRefusal.sentence);
 
+  // The failed read that left the object's columns unknown: no statement is written from it, and none is asked for.
+  const readFailure = typeNotice === null && tableSchema === null ? schemaError : null;
+
   // An engine whose provider package writes Generate Test Data's whole request on a server (its dialect row names that
   // function): the dialog asks the shell for it and shows the answer as written, whatever the engine's language.
   const packageWrites = engine !== undefined && testDataFunctionNamed(engine);
@@ -159,7 +170,7 @@ export function TestDataGenerator({
     readonly sentence?: string;
   } | null>(null);
   useEffect(() => {
-    if (!isOpen || !packageWrites || writeTestDataRequest === undefined) return undefined;
+    if (!isOpen || !packageWrites || writeTestDataRequest === undefined || readFailure !== null) return undefined;
     let current = true;
     const columns = (tableSchema?.columns ?? []).map(({ name, type }) => ({ name, type }));
     const names = new Set(columns.map(({ name }) => name));
@@ -189,7 +200,7 @@ export function TestDataGenerator({
     };
     // `tablePath` is read through `askKey`, and the row count too.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, packageWrites, writeTestDataRequest, askKey, tableSchema]);
+  }, [isOpen, packageWrites, writeTestDataRequest, askKey, tableSchema, readFailure]);
   // The answer for this ask, or undefined while it is asked for.
   const answered = packageWrites && packageAnswer?.key === askKey ? packageAnswer : undefined;
   const packageSentence = !packageWrites
@@ -390,73 +401,82 @@ export function TestDataGenerator({
           </button>
         </div>
 
-        {/* Controls */}
-        <div className="px-5 py-3 border-b border-hairline bg-surface flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-fg-muted font-medium">Rows:</span>
-            <div className="flex items-center gap-1">
-              {[5, 10, 25, 50, 100].map((n) => (
-                <button
-                  key={n}
-                  onClick={() => setRowCount(n)}
-                  className={cn(
-                    "px-2 py-0.5 rounded text-xs font-medium transition-colors",
-                    rowCount === n
-                      ? "bg-hue-amber-tint/20 text-hue-amber border border-hue-amber-tint/20"
-                      : "text-fg-muted hover:text-fg-secondary hover:bg-fill",
-                  )}
-                >
-                  {n}
-                </button>
-              ))}
+        {/* A failed read leaves nothing to write, so it draws neither the controls nor the columns. */}
+        {readFailure === null && (
+          <>
+            {/* Controls */}
+            <div className="px-5 py-3 border-b border-hairline bg-surface flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-fg-muted font-medium">Rows:</span>
+                <div className="flex items-center gap-1">
+                  {[5, 10, 25, 50, 100].map((n) => (
+                    <button
+                      key={n}
+                      onClick={() => setRowCount(n)}
+                      className={cn(
+                        "px-2 py-0.5 rounded text-xs font-medium transition-colors",
+                        rowCount === n
+                          ? "bg-hue-amber-tint/20 text-hue-amber border border-hue-amber-tint/20"
+                          : "text-fg-muted hover:text-fg-secondary hover:bg-fill",
+                      )}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button
+                onClick={() => setRefreshKey((k) => k + 1)}
+                className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-fg-muted hover:text-fg-secondary hover:bg-fill transition-colors"
+                title="Regenerate random data"
+              >
+                <RefreshCw strokeWidth={1.5} className="w-3 h-3" /> Regenerate
+              </button>
             </div>
-          </div>
-          <button
-            onClick={() => setRefreshKey((k) => k + 1)}
-            className="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-fg-muted hover:text-fg-secondary hover:bg-fill transition-colors"
-            title="Regenerate random data"
-          >
-            <RefreshCw strokeWidth={1.5} className="w-3 h-3" /> Regenerate
-          </button>
-        </div>
 
-        {/* Column mapping preview */}
-        <div className="px-5 py-2 border-b border-hairline bg-surface">
-          <div className="flex flex-wrap gap-1.5">
-            {columnConfigs.map((col) => (
-              <span
-                key={col.name}
-                className={cn(
-                  "text-xs px-1.5 py-0.5 rounded font-mono",
-                  LEFT_OUT_GENERATORS.has(col.faker.generator)
-                    ? "bg-overlay text-fg-subtle line-through"
-                    : "bg-hue-amber-tint/10 text-hue-amber/80",
-                )}
-                title={`${col.name} → ${col.faker.generator} (e.g., ${col.faker.example})`}
-              >
-                {col.name}: {col.faker.generator}
-              </span>
-            ))}
-            {packageColumns.map((col) => (
-              <span
-                key={col.name}
-                className="text-xs px-1.5 py-0.5 rounded font-mono bg-hue-amber-tint/10 text-hue-amber/80"
-              >
-                {col.name}: {col.type}
-              </span>
-            ))}
-          </div>
-          {foreignKeyNames.length > 0 && (
-            <p className="mt-2 text-xs text-fg-subtle">
-              Foreign key columns are left out of the INSERT ({foreignKeyNames.join(", ")}). Fill them with ids that
-              exist in the table they reference if they are NOT NULL.
-            </p>
-          )}
-        </div>
+            {/* Column mapping preview */}
+            <div data-testid="test-data-columns" className="px-5 py-2 border-b border-hairline bg-surface">
+              <div className="flex flex-wrap gap-1.5">
+                {columnConfigs.map((col) => (
+                  <span
+                    key={col.name}
+                    className={cn(
+                      "text-xs px-1.5 py-0.5 rounded font-mono",
+                      LEFT_OUT_GENERATORS.has(col.faker.generator)
+                        ? "bg-overlay text-fg-subtle line-through"
+                        : "bg-hue-amber-tint/10 text-hue-amber/80",
+                    )}
+                    title={`${col.name} → ${col.faker.generator} (e.g., ${col.faker.example})`}
+                  >
+                    {col.name}: {col.faker.generator}
+                  </span>
+                ))}
+                {packageColumns.map((col) => (
+                  <span
+                    key={col.name}
+                    className="text-xs px-1.5 py-0.5 rounded font-mono bg-hue-amber-tint/10 text-hue-amber/80"
+                  >
+                    {col.name}: {col.type}
+                  </span>
+                ))}
+              </div>
+              {foreignKeyNames.length > 0 && (
+                <p className="mt-2 text-xs text-fg-subtle">
+                  Foreign key columns are left out of the INSERT ({foreignKeyNames.join(", ")}). Fill them with ids that
+                  exist in the table they reference if they are NOT NULL.
+                </p>
+              )}
+            </div>
+          </>
+        )}
 
         {/* Preview */}
         <div className="flex-1 overflow-auto relative">
-          {refusalNotice === null ? (
+          {readFailure !== null ? (
+            <div data-testid="test-data-schema-error" className="flex items-start gap-2 p-5 text-warning">
+              <SchemaReadFailure message={readFailure} />
+            </div>
+          ) : refusalNotice === null ? (
             <pre className="p-5 text-xs font-mono text-hue-blue-alt whitespace-pre-wrap leading-relaxed">
               {shownRequest}
             </pre>
@@ -486,7 +506,7 @@ export function TestDataGenerator({
         {/* Actions */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-hairline bg-surface">
           <p className="text-xs text-fg-subtle">
-            {columnCount} columns • {rowCount} rows
+            {readFailure === null && `${columnCount} columns • ${rowCount} rows`}
           </p>
           <div className="flex items-center gap-2">
             {/*
@@ -495,7 +515,7 @@ export function TestDataGenerator({
               clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
               which several distribution channels are. A refused type offers neither: there is no statement.
             */}
-            {refusalNotice === null && !awaitingRequest && (
+            {readFailure === null && refusalNotice === null && !awaitingRequest && (
               <>
                 <CopyButton
                   text={shownRequest}
