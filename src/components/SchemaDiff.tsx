@@ -41,6 +41,7 @@ import {
 } from "@/lib/schema-diff/migration-safety";
 import { migrationWrittenOnServer } from "@/lib/db/migration-ddl";
 import { httpSqlWriter } from "@/hooks/server-request";
+import { SQL_WRITER_UNAVAILABLE_SENTENCE, type ServerSqlWriter } from "@/lib/export/sql-export-chunks";
 import type { SchemaDiff as SchemaDiffType, TableDiff } from "@/lib/schema-diff/types";
 import { SnapshotTimeline } from "@/components/SnapshotTimeline";
 import { UnavailableTypeMarker } from "@/components/connection-type-label";
@@ -179,7 +180,7 @@ async function sessionScopedContainers(
  * Which container a read of one connection is narrowed to (#1791): a name, or null for the whole connection.
  * Absent: the engine's own default, which is the container the server says the session is in.
  */
-interface DiffScope {
+export interface DiffScope {
   readonly container: string | null;
 }
 
@@ -191,7 +192,7 @@ const WHOLE_CONNECTION = "whole";
 const DATABASE_PREFIX = "db:";
 
 /** What a read of one connection answered, and the scopes it could have been narrowed to (#1791). */
-interface LiveRead {
+export interface LiveRead {
   readonly objects: DetailedObject[];
   /** Present only on an engine that declares `schemaDiffScope: "session-container"`; `selected` null is the whole connection. */
   readonly scopes?: { readonly names: readonly string[]; readonly selected: string | null };
@@ -295,8 +296,42 @@ async function readLiveSchema(
   return { objects: [...detailedObjects(data.objects ?? [], data.details ?? [])], scopes };
 }
 
-export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffProps) {
+/**
+ * Where the panel reads a connection's objects for Current Schema and a compared connection, which connections it
+ * offers to compare against, and who writes a migration Studio's server writes (`migrationWrittenOnServer`).
+ *
+ * Standalone Studio reads through its own routes (`readLiveSchema`), lists every connection the browser and the server
+ * hold (`useAllConnections`) and posts a migration to its route (`httpSqlWriter`); the embedded workspace reads through
+ * its host's `onSchemaFetch`, lists the host's connections and asks the host's `writeEngineSql`, because a host serves
+ * none of Studio's routes. The panel's reads key on `read` and its migration on `sqlWriter`, never on this object, so
+ * a source rebuilt with a new list of connections starts no read.
+ */
+export interface SchemaDiffSource {
+  readonly connections: readonly DatabaseConnection[];
+  readonly read: (conn: DatabaseConnection, catalog: ClientCatalog, requested?: DiffScope) => Promise<LiveRead>;
+  /** The writer of `connection`'s migration, or undefined where the shell has none: the migration is then refused. */
+  readonly sqlWriter: (connection: DatabaseConnection) => ServerSqlWriter | undefined;
+}
+
+/** The panel in standalone Studio, reading through Studio's own routes. */
+export function SchemaDiff(props: SchemaDiffProps) {
+  const { connections } = useAllConnections();
+  const source = useMemo<SchemaDiffSource>(
+    () => ({ connections, read: readLiveSchema, sqlWriter: httpSqlWriter }),
+    [connections],
+  );
+  return <SchemaDiffPanel {...props} source={source} />;
+}
+
+/** The panel over the `SchemaDiffSource` its shell supplies. */
+export function SchemaDiffPanel({
+  schema,
+  connection,
+  onOpenInEditor,
+  source,
+}: SchemaDiffProps & { readonly source: SchemaDiffSource }) {
   const engineCatalog = useEngineCatalog();
+  const { read: readSchema, sqlWriter } = source;
   const [snapshots, setSnapshots] = useState<SchemaSnapshot[]>(() => storage.getSchemaSnapshots());
   const [sourceId, setSourceId] = useState<string>("current");
   const [targetId, setTargetId] = useState<string>("");
@@ -514,11 +549,11 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
       // A pick made on another connection narrows nothing here.
       const pick = pickRef.current?.target === readTargetKey(conn, engineCatalog) ? pickRef.current : null;
       return {
-        read: readLiveSchema(conn, engineCatalog, pick === null ? undefined : { container: pick.container }),
+        read: readSchema(conn, engineCatalog, pick === null ? undefined : { container: pick.container }),
         isCurrent: reads.begin(),
       };
     },
-    [reads, engineCatalog],
+    [reads, engineCatalog, readSchema],
   );
 
   // Keyed on `readTarget`, not on the connection object. A host that rebuilds the object
@@ -915,28 +950,31 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
     return !hasChanges || type === undefined ? undefined : servedEngine(engineCatalog, type);
   }, [hasChanges, connection, engineCatalog]);
   // An engine whose provider package names its own migration function has its migration written by Studio's server
-  // (`migrationWrittenOnServer`): the panel posts the diff to POST /api/db/sql-writing (`httpSqlWriter`) and shows the
-  // text it answered for that diff, or its refusal as one comment line, and writes nothing of it in the browser.
+  // (`migrationWrittenOnServer`): the panel hands the diff to its source's writer (`httpSqlWriter` standalone, the host's
+  // `writeEngineSql` embedded) and shows the text it answered for that diff, or its refusal as one comment line, and
+  // writes nothing of it in the browser. A shell with no writer refuses it with `SQL_WRITER_UNAVAILABLE_SENTENCE`.
   const serverWritesMigration = migrationWrittenOnServer(migrationEngine);
   const [serverMigration, setServerMigration] = useState<{ diff: SchemaDiffType; text: string } | null>(null);
   useEffect(() => {
     if (!serverWritesMigration || connection === null || !diff || !diff.hasChanges) return;
     let current = true;
-    httpSqlWriter(connection)
-      .write({ form: "migration", diff })
-      .then(
-        (answer) => {
-          if (current) setServerMigration({ diff, text: answer.text });
-        },
-        (error: unknown) => {
-          const sentence = error instanceof Error ? error.message : String(error);
-          if (current) setServerMigration({ diff, text: `-- ${sentence.replace(/[\r\n\u2028\u2029]+/g, " ")}` });
-        },
-      );
+    const writer = sqlWriter(connection);
+    (writer === undefined
+      ? Promise.reject(new Error(SQL_WRITER_UNAVAILABLE_SENTENCE))
+      : writer.write({ form: "migration", diff })
+    ).then(
+      (answer) => {
+        if (current) setServerMigration({ diff, text: answer.text });
+      },
+      (error: unknown) => {
+        const sentence = error instanceof Error ? error.message : String(error);
+        if (current) setServerMigration({ diff, text: `-- ${sentence.replace(/[\r\n\u2028\u2029]+/g, " ")}` });
+      },
+    );
     return () => {
       current = false;
     };
-  }, [serverWritesMigration, connection, diff]);
+  }, [serverWritesMigration, connection, diff, sqlWriter]);
 
   // Generate migration SQL
   const migrationSQL = useMemo(() => {
@@ -962,8 +1000,8 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
   // The migration changes the source side, and an editor tab runs on the active connection (#3592).
   const sourceIsCurrent = sourceId === "current";
 
-  // Get all connections for cross-connection comparison
-  const { connections: allConnections } = useAllConnections();
+  // The connections a comparison can target, as the source lists them.
+  const allConnections = source.connections;
   const [fetchingRemote, setFetchingRemote] = useState(false);
   /**
    * Why the last remote fetch brought nothing back, and which database was asked.
@@ -1009,7 +1047,7 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
       // fetch that works leaves nothing of the one that failed behind it.
       setRemoteFailure(null);
       try {
-        const { objects, scopes } = await readLiveSchema(conn, engineCatalog);
+        const { objects, scopes } = await readSchema(conn, engineCatalog);
         // A superseded fetch writes NOTHING: not the snapshot, which would litter the list
         // with a database the user turned away from, and above all not the target.
         if (!isCurrent()) return;
@@ -1055,7 +1093,7 @@ export function SchemaDiff({ schema, connection, onOpenInEditor }: SchemaDiffPro
         if (isCurrent()) setFetchingRemote(false);
       }
     },
-    [allConnections, remoteReads, engineCatalog],
+    [allConnections, remoteReads, engineCatalog, readSchema],
   );
 
   /**
