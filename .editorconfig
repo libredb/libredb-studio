@@ -1,5 +1,5 @@
-# EditorConfig (https://editorconfig.org) - matches the formatter's settings
-# (bunfig.toml [fmt]), which bun fmt also reads, so editors agree before it runs.
+# EditorConfig (https://editorconfig.org) - matches bun fmt's defaults, so editors
+# agree with bun run format; the format scripts pass --no-config, so bun fmt does not read it.
 root = true
 
 [*]

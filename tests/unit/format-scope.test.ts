@@ -5,10 +5,13 @@
  * holds the scope as an allowlist of ignore lines: ignore everything, then un-ignore one root and one extension per
  * line. These cases hold that list to the table below, so a root or an extension added to one and not the other
  * fails here by name, and they show that a CSS, JSON, Markdown or YAML file never fails the check.
+ * They also hold `embeddedLanguageFormatting = "off"`, which keeps a template of an embedded language as written, and
+ * the built-in rule that skips a minified JavaScript file, and they show that the scripts' `--no-config` keeps a
+ * Prettier configuration in the tree or above it from deciding the verdict.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../helpers/planted-package";
 
@@ -41,15 +44,23 @@ interface FormatRun {
   readonly output: string;
 }
 
-/** Runs `bun fmt --no-script` with the given flags in `cwd`, bounded so a hung run fails instead of hanging. */
-function bunFmt(cwd: string, args: readonly string[]): FormatRun {
-  const result = spawnSync(process.execPath, ["fmt", "--no-script", ...args], {
+/** Runs `bun fmt` with exactly `args` in `cwd`, bounded so a hung run fails instead of hanging. */
+function runFmt(cwd: string, args: readonly string[]): FormatRun {
+  const result = spawnSync(process.execPath, ["fmt", ...args], {
     cwd,
     encoding: "utf8",
     timeout: RUN_TIMEOUT_MS,
   });
   if (result.error) throw result.error;
   return { exitCode: result.status, stdout: result.stdout, output: `${result.stdout}${result.stderr}` };
+}
+
+/**
+ * Runs `bun fmt --no-script --no-config` with the given flags, as the format scripts do, so a Prettier configuration
+ * above a planted root in the system's temporary directory cannot change a case's result.
+ */
+function bunFmt(cwd: string, args: readonly string[]): FormatRun {
+  return runFmt(cwd, ["--no-script", "--no-config", ...args]);
 }
 
 /** The non-empty lines of a `bun fmt` or `git` listing, with `/` as the separator on every platform. */
@@ -73,11 +84,10 @@ describe("the formatter's scope in this repository", () => {
     const { fmt } = Bun.TOML.parse(readFileSync(path.join(REPOSITORY_ROOT, "bunfig.toml"), "utf8")) as {
       fmt: Record<string, unknown>;
     };
-    const { ignorePatterns: _ignorePatterns, ...options } = fmt;
 
     // A tagged template's contents are a runtime value, so bun fmt must not rewrite them as embedded CSS, GraphQL,
     // HTML or Markdown.
-    expect(options).toEqual({ printWidth: 120, embeddedLanguageFormatting: "off" });
+    expect(fmt).toEqual({ printWidth: 120, embeddedLanguageFormatting: "off", ignorePatterns: expect.any(Array) });
   });
 
   test("bunfig.toml's ignorePatterns are the lines the table generates, in order", () => {
@@ -158,26 +168,43 @@ describe("the formatter's scope over planted files", () => {
     expect(lines(run.stdout)).toEqual(["src/a.ts"]);
   }, 60_000);
 
+  /**
+   * One badly spaced template of each kind bun fmt formats as an embedded language by default, in a file whose
+   * JavaScript is otherwise formatted, so the check fails only if a template's contents would be rewritten.
+   */
+  const EMBEDDED = [
+    "const a = gql`query   {  a  {b}  }`;",
+    "const b = graphql`query   {  a  {b}  }`;",
+    "const c = graphql(`query   {  a  {b}  }`);",
+    "const d = /* GraphQL */ `query   {  a  {b}  }`;",
+    "const e = css`a{color:red}`;",
+    "const f = styled.div`color:red;`;",
+    "const g = html`<div><p>x</p>   </div>`;",
+    "const h = /* HTML */ `<div><p>x</p>   </div>`;",
+    "const i = markdown`#   Title`;",
+    "const j = md`#   Title`;",
+    "",
+  ].join("\n");
+
   test("a template literal of an embedded language keeps its contents as written", () => {
-    // One badly spaced template of each kind bun fmt formats as an embedded language by default, in a file whose
-    // JavaScript is otherwise formatted, so the check fails only if a template's contents would be rewritten.
-    const embedded = [
-      "const a = gql`query   {  a  {b}  }`;",
-      "const b = graphql`query   {  a  {b}  }`;",
-      "const c = graphql(`query   {  a  {b}  }`);",
-      "const d = /* GraphQL */ `query   {  a  {b}  }`;",
-      "const e = css`a{color:red}`;",
-      "const f = styled.div`color:red;`;",
-      "const g = html`<div><p>x</p>   </div>`;",
-      "const h = /* HTML */ `<div><p>x</p>   </div>`;",
-      "const i = markdown`#   Title`;",
-      "const j = md`#   Title`;",
-      "",
-    ].join("\n");
-    const run = bunFmt(planted({ "src/embedded.ts": embedded }, true), ["--check"]);
+    const run = bunFmt(planted({ "src/embedded.ts": EMBEDDED }, true), ["--check"]);
 
     expect(run.output).toBe("1 file is formatted.\n");
     expect(run.exitCode).toBe(0);
+  }, 60_000);
+
+  test("the same file fails the check once the embedded-language option is removed", () => {
+    const made = planted({ "src/embedded.ts": EMBEDDED }, true);
+    const bunfig = path.join(made, "bunfig.toml");
+    const written = readFileSync(bunfig, "utf8").split("\n");
+    const kept = written.filter((line) => !/^embeddedLanguageFormatting\s*=/.test(line));
+    expect(written.length - kept.length).toBe(1);
+    writeFileSync(bunfig, kept.join("\n"));
+
+    const run = bunFmt(made, ["--check"]);
+
+    expect(run.exitCode).toBe(1);
+    expect(lines(run.stdout)).toEqual(["src/embedded.ts"]);
   }, 60_000);
 
   test("a minified JavaScript file under a root is not listed", () => {
@@ -208,7 +235,67 @@ describe("the format scripts", () => {
 
     // A Bun before 1.5 has a `bun fmt` of its own, which must not decide the verdict, so the version check comes first
     // (tests/unit/scripts/check-bun-version.test.ts); `--check` keeps the CI step from rewriting the tree.
-    expect(manifest.scripts.format).toBe("bun scripts/check-bun-version.ts && bun fmt --no-script --check");
-    expect(manifest.scripts["format:fix"]).toBe("bun scripts/check-bun-version.ts && bun fmt --no-script");
+    // `--no-config` keeps a Prettier configuration in the tree or above it out, so `[fmt]` is the whole configuration.
+    expect(manifest.scripts.format).toBe("bun scripts/check-bun-version.ts && bun fmt --no-script --no-config --check");
+    expect(manifest.scripts["format:fix"]).toBe("bun scripts/check-bun-version.ts && bun fmt --no-script --no-config");
   });
+});
+
+describe("a Prettier configuration under the format scripts", () => {
+  const roots: string[] = [];
+
+  afterEach(() => {
+    for (const made of roots.splice(0)) removePlantedRoot(made);
+  });
+
+  /** A formatted file, which a Prettier configuration asking for no semicolons would rewrite. */
+  const FORMATTED = "const a = { b: 1 };\n";
+
+  /** A root holding the repository's bunfig.toml, a formatted file and a `.prettierrc` that turns semicolons off. */
+  function plantedWithPrettierConfiguration(): string {
+    const made = plantedRoot({
+      copy: ["bunfig.toml"],
+      files: { "src/a.ts": FORMATTED, ".prettierrc": '{ "semi": false }\n' },
+      linkNodeModules: false,
+    });
+    roots.push(made);
+    return made;
+  }
+
+  /** The `bun fmt` arguments of a package.json script, which must end in a `bun fmt` command. */
+  function scriptFmtArguments(name: "format" | "format:fix"): string[] {
+    const manifest: { scripts: Record<string, string> } = JSON.parse(
+      readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"),
+    );
+    const command = /(?:^|&& )bun fmt ([^&]*)$/.exec(manifest.scripts[name]);
+    if (!command) throw new Error(`the ${name} script does not end in a bun fmt command`);
+    return command[1].split(" ");
+  }
+
+  /** Runs `bun fmt` with exactly the arguments of a package.json script in `cwd`. */
+  function runScriptFmt(cwd: string, name: "format" | "format:fix"): FormatRun {
+    return runFmt(cwd, scriptFmtArguments(name));
+  }
+
+  test("without --no-config, a root .prettierrc turning semicolons off fails a formatted file", () => {
+    const run = runFmt(plantedWithPrettierConfiguration(), ["--no-script", "--check"]);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.output).toContain("src/a.ts");
+  }, 60_000);
+
+  test("the format script passes the formatted file under that .prettierrc", () => {
+    const run = runScriptFmt(plantedWithPrettierConfiguration(), "format");
+
+    expect(run.output).toBe("1 file is formatted.\n");
+    expect(run.exitCode).toBe(0);
+  }, 60_000);
+
+  test("the format:fix script leaves the formatted file as it is under that .prettierrc", () => {
+    const made = plantedWithPrettierConfiguration();
+    const run = runScriptFmt(made, "format:fix");
+
+    expect(run.exitCode).toBe(0);
+    expect(readFileSync(path.join(made, "src/a.ts"), "utf8")).toBe(FORMATTED);
+  }, 60_000);
 });
