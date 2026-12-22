@@ -42,6 +42,11 @@ import { PROVIDER_OPENERS } from "./helpers/provider-openers";
  * one is added to ROUTE_BUILDS here. The planted cases in the census section plant a route and a
  * src/lib module that call each opener and expect this census to fail on them.
  *
+ * This census matches an opener's name followed by a call in the comment-stripped source, so it
+ * sees a call by that name only. The Kubernetes access caller census reads the import forms, and it
+ * is the one that sees an opener imported under another name, called with type arguments, taken
+ * as a value or re-exported under another name; no form passes both.
+ *
  * The detector is the fake package's own count: the connection is of the engine the fake package
  * provider of tests/helpers/fake-package-provider.ts serves, so every session the factory opens for
  * it is one of the fake's, counted from the start of each case, and the databases those sessions
