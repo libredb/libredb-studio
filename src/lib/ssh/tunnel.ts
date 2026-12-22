@@ -380,7 +380,7 @@ export async function createSSHTunnel(
 
     // The end of a session lost by an error. ssh2 only half-closes its socket then, so the connection and its file
     // descriptor would stay for as long as the peer kept its own side open. ssh2 emits 'error' before that
-    // half-close, and its destroy() does nothing after it, so this has to run inside the 'error' listener.
+    // half-close, and its destroy() does nothing after it, so this has to run before the 'error' listener returns.
     const destroySession = () => {
       sshClient.destroy();
     };

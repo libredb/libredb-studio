@@ -809,6 +809,42 @@ describe("SSH Tunnel", () => {
       }
     });
 
+    // The same against ssh2's real channel, on Node, is tunnel-channel-send-bounds.test.ts.
+    test("a channel send that throws destroys its loopback socket and ends the tunnel once", async () => {
+      const connId = "test-sendthrow-" + Date.now();
+      lastConnectionId = connId;
+      await createSSHTunnel(connId, BASTION, "db.internal", 5432);
+
+      const stream = new MockDuplexStream();
+      stream.eof = () => {
+        throw new Error("cipher failure");
+      };
+      mockSSHInstance.forwardOut = (_bindAddr, _bindPort, _host, _port, cb) => cb(null, stream);
+
+      const warn = spyOn(logger, "warn").mockImplementation(() => {});
+      try {
+        const mockSocket = new MockDuplexStream();
+        let destroyed = false;
+        (mockSocket as unknown as { destroy: () => void }).destroy = () => {
+          destroyed = true;
+        };
+        mockServerInstance.connectionHandler!(mockSocket);
+
+        expect(() => stream.eof()).not.toThrow();
+        expect(destroyed).toBe(true);
+        expect(hasTunnel(connId)).toBe(false);
+        expect(mockServerInstance.closed).toBe(true);
+        expect(mockSSHInstance.destroyed).toBe(true);
+        stream.eof();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0][0])).toContain(
+          `SSH tunnel for ${connId} to db.internal:5432 closed: the SSH session can no longer send: cipher failure`,
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     test("a loopback socket that fails while its channel open is pending is handled on that socket", async () => {
       const connId = "test-pending-" + Date.now();
       lastConnectionId = connId;

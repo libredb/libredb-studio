@@ -208,28 +208,32 @@ beforeAll(() => child.build());
 afterAll(() => child.remove());
 
 describe("a forwarded connection whose channel can no longer send", () => {
-  test.each([
+  for (const [name, when] of [
     ["eof", "the loopback client ends"],
     ["close", "the loopback client resets"],
     ["data", "the loopback client writes"],
     ["window-adjust", "a stalled loopback client reads again"],
     ["stderr-window-adjust", "node reads the stderr of a stalled channel"],
-  ])(
-    "closes that connection and the tunnel, and not the process, on %s: %s",
-    async (name) => {
-      const report = await child.run<Report>(name);
+  ]) {
+    test(
+      `closes that connection and the tunnel, and not the process, on ${name}: ${when}`,
+      async () => {
+        const report = await child.run<Report>(name);
 
-      expect(report).toEqual({
-        loopbackClosed: true,
-        sessionClosed: true,
-        pooled: false,
-        redial: "ECONNREFUSED",
-        warnings: [
-          expect.stringMatching(/^SSH tunnel for channel-send to 127\.0\.0\.1:\d+ closed: .*injected cipher failure$/),
-        ],
-        errors: [],
-      });
-    },
-    CHILD_START_ALLOWANCE_MS + CASE_BUDGET_MS + 2_000,
-  );
+        expect(report).toEqual({
+          loopbackClosed: true,
+          sessionClosed: true,
+          pooled: false,
+          redial: "ECONNREFUSED",
+          warnings: [
+            expect.stringMatching(
+              /^SSH tunnel for channel-send to 127\.0\.0\.1:\d+ closed: .*injected cipher failure$/,
+            ),
+          ],
+          errors: [],
+        });
+      },
+      CHILD_START_ALLOWANCE_MS + CASE_BUDGET_MS + 2_000,
+    );
+  }
 });
