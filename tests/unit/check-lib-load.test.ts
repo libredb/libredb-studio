@@ -575,6 +575,35 @@ describe("loadFailures", () => {
     });
   });
 
+  /** A chunk cycle that throws only when the entry is imported first: chunk-a reads chunk-b's `late` at top level. */
+  const plantedCycle = {
+    "dist/chunk-a.mjs": 'import { late } from "./chunk-b.mjs";\nexport const early = late + 1;\n',
+    "dist/chunk-b.mjs":
+      'import { early } from "./chunk-a.mjs";\nexport const late = 1;\nexport const both = () => early;\n',
+    "dist/workspace.mjs": 'export { both } from "./chunk-b.mjs";\n',
+  };
+  const cycleError = "ReferenceError: Cannot access 'late' before initialization";
+
+  test("names an entry whose chunk cycle throws when a host imports the entry, though each chunk loads first on its own", () => {
+    const { packageDir, env } = plantedInstall(plantedCycle);
+
+    expect(loadFailures(packageDir, ["workspace.mjs"], { env, timeoutMs: 60_000 }).failures).toContain(
+      `dist/workspace.mjs (esm): ${cycleError}`,
+    );
+  });
+
+  test("loads each entry in a child of its own, so an earlier entry that evaluates the cycle in its safe order hides nothing", () => {
+    const { packageDir, env } = plantedInstall({
+      ...plantedCycle,
+      "dist/index.mjs": 'export { early } from "./chunk-a.mjs";\n',
+    });
+
+    const { failures } = loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: 60_000 });
+
+    expect(failures).toContain(`dist/workspace.mjs (esm): ${cycleError}`);
+    expect(failures.filter((line) => line.startsWith("dist/index.mjs "))).toEqual([]);
+  });
+
   test("names a load whose child exits 1 after its summary with no failing module, as a CJS top-level unhandled rejection does", () => {
     const { packageDir, env } = plantedInstall({
       "dist/index.js": 'Promise.reject(new Error("planted rejection at load"));\n',
@@ -583,7 +612,9 @@ describe("loadFailures", () => {
     expect(loadFailures(packageDir, ["index.js"], { env, timeoutMs: 60_000 })).toEqual({
       modules: 0,
       failures: [
-        expect.stringMatching(/^the load child exited 1: checked 1 modules\n[\s\S]*planted rejection at load/),
+        expect.stringMatching(
+          /^the load child of index\.js exited 1: checked 1 modules\n[\s\S]*planted rejection at load/,
+        ),
       ],
     });
   });

@@ -26,10 +26,11 @@
  *    specifier must be one of the two forms the build writes, `./<name>.js` naming `<name>.d.ts` from a `.d.ts` or
  *    `./<name>.mjs` naming `<name>.d.mts` from a `.d.mts`, with that declaration file in the dist, because no load
  *    reads a declaration and a dangling one would otherwise pass.
- * 3. Only the declared names are linked into the temporary `node_modules`, each to the repository's install, and a
- *    child `node` (scripts/load-lib-closure.mjs) loads every module of the closure of each JavaScript file the packed
- *    package.json's `exports` map publishes (`publishedEntries`), ESM by `import()` and CJS by `require`, dynamic
- *    imports included (`publishedLoad`). A refused map, or an entry the packed `dist/` lacks, ends the check there.
+ * 3. Only the declared names are linked into the temporary `node_modules`, each to the repository's install, and for
+ *    each JavaScript file the packed package.json's `exports` map publishes (`publishedEntries`), a child `node` of its
+ *    own (scripts/load-lib-closure.mjs) loads that entry first, as a host does, then every other module of its
+ *    closure, ESM by `import()` and CJS by `require`, dynamic imports included (`publishedLoad`). A refused map, or an
+ *    entry the packed `dist/` lacks, ends the check there.
  * 4. The composed specifiers: over the dist files outside `dist/providers/`, the literal `./providers/` specifiers of
  *    the `.mjs` files, and of the `.js` files, are exactly `./providers/<name>/<version>/<entry>` of each entry of the
  *    packed lock `dist/providers/providers.lock.json`, `<entry>` its packed manifest's `runtime.entry`: the build
@@ -466,25 +467,45 @@ export function packPackage(root, temp, tar = "tar") {
 }
 
 /**
- * Loads each entry's closure from `<packageDir>/dist` in a child `node` (scripts/load-lib-closure.mjs) with a 1 GB
- * heap, and returns how many modules it checked and one sentence per failing module, or one naming the timeout, or one
- * naming the child's exit status and output when that status does not match its failure lines.
+ * Loads each entry's closure from `<packageDir>/dist`, the entry first, in a child `node` of its own per entry
+ * (scripts/load-lib-closure.mjs) with a 1 GB heap, as a host loads it, and returns how many module loads the children
+ * checked, summed over the entries, and one sentence per failing module, or one naming an entry's timeout, or one
+ * naming a child's exit status and output when that status does not match its failure lines.
  * @param {string} packageDir
  * @param {string[]} entries
  * @param {{ env: Record<string, string | undefined>, timeoutMs?: number }} options
  * @returns {{ modules: number, failures: string[] }}
  */
-export function loadFailures(packageDir, entries, { env, timeoutMs = 120_000 }) {
+export function loadFailures(packageDir, entries, options) {
+  let modules = 0;
+  const failures = [];
+  for (const entry of entries) {
+    const load = entryLoadFailures(packageDir, entry, options);
+    modules += load.modules;
+    failures.push(...load.failures);
+  }
+  return { modules, failures };
+}
+
+/**
+ * One entry's load for `loadFailures`, in its own child `node`, so no earlier entry's load has evaluated a module it
+ * reaches.
+ * @param {string} packageDir
+ * @param {string} entry
+ * @param {{ env: Record<string, string | undefined>, timeoutMs?: number }} options
+ * @returns {{ modules: number, failures: string[] }}
+ */
+function entryLoadFailures(packageDir, entry, { env, timeoutMs = 120_000 }) {
   const result = spawnSync(
     "node",
-    ["--max-old-space-size=1024", LOAD_LIB_CLOSURE, path.join(packageDir, "dist"), ...entries],
+    ["--max-old-space-size=1024", LOAD_LIB_CLOSURE, path.join(packageDir, "dist"), entry],
     { cwd: packageDir, env, encoding: "utf8", timeout: timeoutMs },
   );
   if (result.error?.code === "ETIMEDOUT") {
     return {
       modules: 0,
       failures: [
-        `the load of ${entries.join(", ")} did not finish within ${timeoutMs / 1000} s: a module's top-level code hangs or keeps the process open.`,
+        `the load of ${entry} did not finish within ${timeoutMs / 1000} s: a module's top-level code hangs or keeps the process open.`,
       ],
     };
   }
@@ -499,7 +520,7 @@ export function loadFailures(packageDir, entries, { env, timeoutMs = 120_000 }) 
     return {
       modules: 0,
       failures: [
-        `the load child exited ${result.status ?? result.signal}: ${`${result.stdout}${result.stderr}`.trim()}`,
+        `the load child of ${entry} exited ${result.status ?? result.signal}: ${`${result.stdout}${result.stderr}`.trim()}`,
       ],
     };
   }
@@ -815,7 +836,7 @@ async function check(root, temp) {
   failures.push(...bundled.failures);
   if (failures.length === 0) {
     console.log(
-      `lib:load: ${manifest.name}@${manifest.version} packed, ${scan.files} dist files scanned, ${load.modules} modules of ${load.entries.join(", ")} loaded and the ${admission.packages} bundled provider packages admitted and opened, ESM and CJS, under Node ${process.version}, unbundled and by a bundled host with no providers directory`,
+      `lib:load: ${manifest.name}@${manifest.version} packed, ${scan.files} dist files scanned, ${load.modules} modules loaded from ${load.entries.join(", ")}, each entry first in a child of its own, and the ${admission.packages} bundled provider packages admitted and opened, ESM and CJS, under Node ${process.version}, unbundled and by a bundled host with no providers directory`,
     );
   }
   return failures;
