@@ -72,7 +72,7 @@ A host that signs users out removes that key.
 The workspace offers no Explain tab, since Studio's server builds and draws a plan and `onQueryExecute` carries no plan request.
 The package depends on `sonner` `^2`, so a host that mounts a sonner `<Toaster />` shows the workspace's toasts, such as a failed run's, when its `sonner` resolves to the same copy as the package's.
 A host that mounts none shows none, and a failed run is stated in the results panel either way.
-A rejected `onSchemaFetch` is stated on a line above the tabs with the rejection's message, toaster or not.
+A rejected `onSchemaFetch` of the open connection's schema is stated on a line above the tabs with its `Error` message, toaster or not, and the Diff tab states a rejected read of its own.
 
 The published JavaScript imports no stylesheet.
 Import the package's stylesheet once, in the stylesheet that imports Tailwind CSS, after Tailwind, with the cascade layer order named first:

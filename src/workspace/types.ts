@@ -611,10 +611,11 @@ export interface StudioWorkspaceProps {
    * engine's catalog reports as a value reaches the migration unquoted.
    * `readSchemaObjects` from `@libredb/studio/providers` answers this read on the host's server, default SQL included.
    *
-   * A rejection of the open connection's read empties the schema, and its `Error` message is drawn to the user, so a
-   * host relays the server's sentence: on a line in the workspace body, at every width, and in the ER diagram, whose Try
-   * again calls `onSchemaFetch` again. Any other rejection is drawn as "Unknown error". The line goes when the next read
-   * of that connection starts or another connection is opened.
+   * A rejection of the read the workspace issues for the open connection empties the schema, and its `Error` message is
+   * drawn to the user, so a host relays the server's sentence: on a line in the workspace body, at every width, and in
+   * the ER diagram, whose Try again calls `onSchemaFetch` again. Any other rejection is drawn as "Unknown error". The
+   * line goes when the next read of that connection starts or another connection is opened. A rejected read of the Diff
+   * tab is stated in that tab.
    */
   onSchemaFetch: (connectionId: string) => Promise<readonly DetailedObject[]>;
   /**

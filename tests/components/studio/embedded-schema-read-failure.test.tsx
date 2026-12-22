@@ -1,8 +1,9 @@
 /**
  * The published embedded workspace states a rejected `onSchemaFetch` (#3749) where standalone Studio states a failed
- * catalog read: the ER diagram draws the rejection's own message, with Try again, rather than an empty schema that
- * reads the same as a database with no objects. A read the reader has moved on from states nothing, and a later read of
- * the current connection that answers withdraws the message.
+ * catalog read: the ER diagram draws the rejection's own message, with Try again, and the shell states it on a line
+ * above the tabs at every width, rather than an empty schema that reads the same as a database with no objects. A read
+ * the reader has moved on from states nothing, and a later read of the current connection that answers withdraws the
+ * message.
  *
  * The engine is planted (tests/helpers/planted-sql-engine.ts); no engine id of Studio's is named. The query editor and
  * the panel library are replaced as embedded-schema-diff.test.tsx replaces them; everything between the published props
