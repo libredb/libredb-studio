@@ -17,7 +17,7 @@ import { firstWord, unwrappedType } from "@/lib/db/sql-writing/shared";
 import { generatedFieldNames } from "@/components/results-grid/utils";
 import { declaredFieldNames, servedEngine } from "@/lib/catalog/client-catalog";
 import { otherConnectionRefusal, reachSource, sameSource } from "@/lib/results/result-source";
-import { keyColumnOf, sameEditedRow } from "@/lib/results/same-row";
+import { keyColumnOf, sameEditedRow, sameKeyedRow } from "@/lib/results/same-row";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 
@@ -614,8 +614,9 @@ export function useInlineEditing({
     const row = made.row ?? currentTab.result?.rows[made.rowIndex];
     const change: CellChange = { ...made, row };
     const edit: PendingEdit = { change, statement: statementOf(currentTab), source: currentTab.resultSource };
-    // The cell this one edits again. Another row or another table at the same place is another cell, so an edit made
-    // there stays beside this one and is refused by name when the edits are applied.
+    // The cell this one edits again, whatever value another writer gave it since. Another row or another table at the
+    // same place is another cell, so an edit made there stays beside this one and is refused by name when the edits are
+    // applied.
     const sameEditedCell = (other: PendingEdit) =>
       other.change.rowIndex === change.rowIndex &&
       other.change.columnId === change.columnId &&
@@ -623,7 +624,7 @@ export function useInlineEditing({
       sameSource(other.source, edit.source) &&
       (other.change.row === undefined || row === undefined
         ? other.change.row === row
-        : sameEditedRow(other.change.row, row, change.columnId, currentTab.result?.fields ?? []));
+        : sameKeyedRow(other.change.row, row, currentTab.result?.fields ?? []));
     const reverted = String(change.originalValue ?? "") === change.newValue;
     setPendingEdits((prev) => {
       const existing = prev.findIndex(sameEditedCell);
