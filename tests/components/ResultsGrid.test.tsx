@@ -2218,6 +2218,44 @@ describe("ResultsGrid", () => {
       expect(change.newValue).toBe("Charlize");
     });
 
+    test("an edit opened by the keyboard under a filter is addressed to its place in the result", () => {
+      const onCellChange = mock(() => {});
+      const rows = [
+        { id: 1, name: "Zoe" },
+        { id: 2, name: "Bob" },
+        { id: 3, name: "Rob" },
+        { id: 4, name: "Robin" },
+      ];
+      const { container } = render(
+        React.createElement(ResultsGrid, {
+          result: { rows, fields: ["id", "name"], rowCount: 4, executionTime: 1 },
+          editingEnabled: true,
+          onCellChange,
+          pendingChanges: [],
+        }),
+      );
+      const grid = container.querySelector("[data-desktop-grid]") as HTMLElement;
+      fireEvent.click(grid.querySelectorAll('button[title="Filter column"]')[1]);
+      // Hides Zoe, so every row left is drawn one place above its place in the result.
+      fireEvent.change(grid.querySelector("input")!, { target: { value: "ob" } });
+
+      const cell = Array.from(grid.querySelectorAll('[role="gridcell"]')).find((c) => c.textContent === "Robin")!;
+      fireEvent.mouseDown(cell, { button: 0 });
+      fireEvent.mouseUp(document);
+      fireEvent.keyDown(grid, { key: "F2" });
+      const editor = findEditInput(container)!;
+      expect(editor.value).toBe("Robin");
+      fireEvent.change(editor, { target: { value: "Robin Hood" } });
+      fireEvent.keyDown(findEditInput(container)!, { key: "Enter" });
+
+      expect(onCellChange).toHaveBeenCalledTimes(1);
+      expect((onCellChange.mock.calls as unknown[][])[0][0]).toMatchObject({
+        rowIndex: 3,
+        originalValue: "Robin",
+        newValue: "Robin Hood",
+      });
+    });
+
     test("blur commits a desktop-table edit when value changed", () => {
       const onCellChange = mock(() => {});
       const { container, getByTestId } = render(
