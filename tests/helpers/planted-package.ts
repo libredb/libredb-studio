@@ -3,16 +3,17 @@
  * guard over a tree it controls.
  *
  * The root holds copies of the named repository files, a root package.json, the planted files and a `.gitignore` of
- * node_modules; it is not a git repository, because no tool run here needs one to read the ignore file. With
+ * node_modules; it is not a git repository until `trackPlantedFiles` makes it one, for a guard that reads the tracked
+ * files, because no tool run here needs one to read the ignore file. With
  * `linkNodeModules`, its node_modules is a link to the repository's (a junction on Windows, which needs no
  * privilege), so each tool runs from the repository's install; without it the root has no
  * node_modules, for a test that runs `bun install` there and must not write into the
  * repository's. Tools run by their JavaScript entry under node, and a command of Bun itself
  * by the running Bun's executable, so no `.bin` shim and no shell is involved.
  */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 
 export const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
@@ -53,6 +54,25 @@ export function plantedRoot(options: PlantedRootOptions): string {
 /** Removes a root plantedRoot made, without following its node_modules link. */
 export function removePlantedRoot(root: string): void {
   rmSync(root, { recursive: true, force: true });
+}
+
+/**
+ * The environment for a git command in a planted root: this process's without its `GIT_` variables, which can name
+ * another repository, and with no global or system configuration, so no developer's setting or hook reaches the root.
+ */
+export function plantedGitEnvironment(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (name.toUpperCase().startsWith("GIT_")) delete env[name];
+  env.GIT_CONFIG_GLOBAL = devNull;
+  env.GIT_CONFIG_NOSYSTEM = "1";
+  return env;
+}
+
+/** Makes the root a git repository that tracks every file it holds, one an ignore file names included. */
+export function trackPlantedFiles(root: string): void {
+  const options = { cwd: root, env: plantedGitEnvironment() };
+  execFileSync("git", ["init", "-q", "--template="], options);
+  execFileSync("git", ["add", "--all", "--force"], options);
 }
 
 export interface ToolRunOptions {
