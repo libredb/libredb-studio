@@ -662,36 +662,31 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
       new Map(Object.entries(files).map(([file, source]) => [join(ROOT, "src", "components", file), source])),
     ).unread.map(({ file, line, expression }) => `${basename(file)}:${line} ${expression}`);
 
-  test.each<[string, Record<string, string>]>([
+  test.each<[string, string, string, Record<string, string>]>([
     [
       "export * in an index file",
-      { "c.tsx": `import { Field } from "./group";`, "group/index.ts": `export * from "../a";` },
+      "Field",
+      `import { Field } from "./group";`,
+      { "group/index.ts": `export * from "../a";` },
     ],
-    ["a file the scan does not read", { "c.tsx": `import { Field } from "./fields";` }],
-    ["a .js extension", { "c.tsx": `import { Field } from "./a.js";` }],
-    ["React.lazy", { "c.tsx": `const Field = lazy(() => import("./a").then((m) => ({ default: m.Field })));` }],
-    [
-      "a default export through memo",
-      { "c.tsx": `import Field from "./d";`, "d.tsx": `import { Field } from "./a"; export default memo(Field);` },
-    ],
-    ["no import and no declaration", { "c.tsx": "" }],
-  ])("a use by a forwarding component's name that cannot be resolved is reported: %s", (_case, files) => {
-    const page = `${files["c.tsx"]}\nexport const Page = () => <Field className="bg-red-500" />;`;
-    const read = { "a.tsx": TWO_FIELDS["a.tsx"], ...files, "c.tsx": page };
+    ["a file the scan does not read", "Field", `import { Field } from "./fields";`, {}],
+    ["a .js extension", "Field", `import { Field } from "./a.js";`, {}],
+    ["another name", "Row", `import { Field as Row } from "./fields";`, {}],
+    ["React.lazy", "Row", `const Row = lazy(() => import("./a").then((m) => ({ default: m.Field })));`, {}],
+    ["memo", "Row", `import { Field } from "./a"; const Row = memo(Field);`, {}],
+    ["a default export through memo", "Row", `import Row from "./d";`, { "d.tsx": `export default memo(Field);` }],
+    ["a namespace", "All.Field", `import * as All from "./a";`, {}],
+    ["a member of an object", "Form.Field", `import { Field } from "./a"; const Form = { Field };`, {}],
+    ["a member of a component", "Own.Field", `import { Own } from "./a";`, {}],
+  ])("a use whose component cannot be told is reported, beside one that can: %s", (_case, tag, head, files) => {
+    const page = `${head}\nexport const Page = () => <${tag} className="bg-red-500" />;`;
 
-    expect(plantedUnread(read)).toEqual(["c.tsx:2 Field (component not resolved)"]);
+    expect(plantedUnread({ "a.tsx": TWO_FIELDS["a.tsx"], ...files, "c.tsx": page })).toEqual([
+      `c.tsx:2 ${tag} (component not resolved)`,
+    ]);
   });
 
-  test("a member tag with a forwarding component's name is reported", () => {
-    expect(
-      plantedUnread({
-        "a.tsx": TWO_FIELDS["a.tsx"],
-        "c.tsx": `import * as Fields from "./a"; export const Page = () => <Fields.Field className="bg-red-500" />;`,
-      }),
-    ).toEqual(["c.tsx:1 Fields.Field (component not resolved)"]);
-  });
-
-  test("a component of a package or of ui/ with a forwarding component's name is not reported", () => {
+  test("a tag of a package, of ui/, of HTML or of a parameter is not reported", () => {
     const uses = `export const Page = () => <Field className="bg-red-500" />;`;
 
     expect(
@@ -699,15 +694,18 @@ describe("a call site's class is not outranked by its primitive's dark: rule", (
         "a.tsx": TWO_FIELDS["a.tsx"],
         "c.tsx": `import { Field } from "some-package"; ${uses}`,
         "d.tsx": `import { Field } from "@/components/ui/field"; ${uses}`,
+        "e.tsx": `import * as Kit from "some-package"; export const Page = () => <Kit.Field className="bg-red-500" />;`,
+        "f.tsx": `const label = "x"; export const Page = () => <label className="bg-red-500">{label}</label>;`,
+        "g.tsx": `export const Page = ({ Icon, row }) => <><Icon className="h-7" /><row.icon className="h-7" /></>;`,
       }),
     ).toEqual([]);
   });
 
   test.each<[string, string]>([
     [
-      "under another name",
+      "as a value",
       `const Field = ({ className }) => <Input className={className} />;
-      const Row = memo(Field); export const Page = () => <Row className="bg-red-500" />;`,
+      export const Page = () => render(Field, "bg-red-500");`,
     ],
     [
       "inside another component",

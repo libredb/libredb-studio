@@ -204,6 +204,8 @@ const name = (node: unknown): string | undefined =>
     ? ((node as Node).name as string)
     : undefined;
 
+const FUNCTIONS = ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"];
+
 /** What one source file declares, as the scan needs it. */
 interface Module {
   file: string;
@@ -215,15 +217,15 @@ interface Module {
   constants: Map<string, Node>;
   /** Every object-literal property value in the file, by property name. */
   properties: Map<string, Node[]>;
-  /** Local name to where it comes from, for the named and default imports. */
+  /** Local name to where it comes from, for each import. */
   imports: Map<string, Origin>;
-  /** The names of the module-level functions, classes and variables. */
+  /** The names of the module-level functions and classes, and of the constants that hold a function. */
   declarations: Set<string>;
   /** Exported name to a local name, or to where a re-export comes from. */
   exports: Map<string, string | Origin>;
 }
 
-/** An export of another module: the specifier it is imported by, and its export name there. */
+/** An export of another module: the specifier it is imported by, and its export name there, `*` for all of them. */
 interface Origin {
   specifier: string;
   exported: string;
@@ -240,8 +242,8 @@ function readNames(unit: Module, statement: Node): void {
   const specifier = (statement.source as Node | null | undefined)?.value as string | undefined;
   if (statement.type === "ImportDeclaration") {
     for (const imported of statement.specifiers as Node[]) {
-      if (imported.type === "ImportNamespaceSpecifier") continue;
-      const exported = imported.type === "ImportSpecifier" ? (name(imported.imported) as string) : "default";
+      const whole = imported.type === "ImportNamespaceSpecifier" ? "*" : "default";
+      const exported = imported.type === "ImportSpecifier" ? (name(imported.imported) as string) : whole;
       unit.imports.set(name(imported.local) as string, { specifier: specifier as string, exported });
     }
     return;
@@ -258,42 +260,46 @@ function readNames(unit: Module, statement: Node): void {
   const exporting = statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration";
   const declaration = exporting ? (statement.declaration as Node | null) : statement;
   if (declaration === null) return;
-  const names =
-    declaration.type === "VariableDeclaration"
-      ? (declaration.declarations as Node[]).map((declarator) => name(declarator.id))
-      : ["FunctionDeclaration", "ClassDeclaration"].includes(declaration.type)
-        ? [name(declaration.id)]
-        : [];
-  for (const declared of names) {
+  const variables = declaration.type === "VariableDeclaration" ? (declaration.declarations as Node[]) : [];
+  const components = ["FunctionDeclaration", "ClassDeclaration"].includes(declaration.type)
+    ? [declaration]
+    : variables.filter(({ init }) => FUNCTIONS.includes((init as Node | null)?.type ?? ""));
+  for (const component of components) {
+    const declared = name(component.id);
     if (declared === undefined) continue;
     unit.declarations.add(declared);
     if (statement.type === "ExportNamedDeclaration") unit.exports.set(declared, declared);
   }
   if (statement.type === "ExportDefaultDeclaration") {
-    const local = name(declaration) ?? names[0];
+    const local = name(declaration) ?? name(declaration.id);
     if (local !== undefined) unit.exports.set("default", local);
   }
 }
+
+/** Whether `specifier`, imported from `file`, names a package or a primitive: no component the scan reads. */
+const importsOther = (file: string, specifier: string) =>
+  !/^(@\/|\.)/.test(specifier) || importsPrimitive(file, specifier);
 
 /** The module `specifier` names when `unit` imports it, or undefined for one outside `modules`. */
 function importedModule(modules: Map<string, Module>, unit: Module, specifier: string): Module | undefined {
   const base = specifier.startsWith("@/")
     ? join(ROOT, "src", specifier.slice(2))
-    : specifier.startsWith(".")
-      ? resolve(dirname(unit.file), specifier)
-      : undefined;
-  if (base === undefined) return undefined;
+    : resolve(dirname(unit.file), specifier);
   const file = [base, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")].find((path) => modules.has(path));
   return file === undefined ? undefined : modules.get(file);
 }
 
-/** The file and name of the module-level component `local` names in `unit`, through its imports and any re-export. */
+/**
+ * The file and name of the module-level component `local` names in `unit`, through its imports and named re-exports;
+ * the specifier, for a component of a package or of ui/; undefined for one the scan cannot tell.
+ */
 function declarationOf(modules: Map<string, Module>, unit: Module, local: string): string | undefined {
   if (unit.declarations.has(local)) return componentKey(unit, local);
   let origin = unit.imports.get(local);
   let importer = unit;
   const passed = new Set<Module>();
   while (origin !== undefined) {
+    if (importsOther(importer.file, origin.specifier)) return origin.specifier;
     const from = importedModule(modules, importer, origin.specifier);
     if (from === undefined || passed.has(from)) return undefined;
     passed.add(from);
@@ -370,8 +376,11 @@ interface Read {
 
 const NOTHING: Alternative[] = [{ arms: new Map(), classes: [] }];
 const EMPTY: Read = { alternatives: NOTHING, parameters: [], unread: [] };
-/** More class lists than this at one use is an expression to split, not one to enumerate. */
-const MOST_ALTERNATIVES = 1024;
+/**
+ * The most nodes read and class lists joined for one expression, eleven independent conditions being too many: more is
+ * an expression to split. It bounds the work, which bounds the lists.
+ */
+const MOST_STEPS = 4096;
 
 /** The two joined, or undefined when they need different arms of one choice. */
 function joined(first: Alternative, second: Alternative): Alternative | undefined {
@@ -383,22 +392,10 @@ function joined(first: Alternative, second: Alternative): Alternative | undefine
   return { arms, classes: [...first.classes, ...second.classes] };
 }
 
-/** Every class list of parts that are all given, in order. */
-function together(parts: Alternative[][]): Alternative[] {
-  return parts.reduce((before, part) => {
-    const next = before
-      .flatMap((first) => part.map((second) => joined(first, second)))
-      .filter((alternative) => alternative !== undefined);
-    if (next.length > MOST_ALTERNATIVES)
-      throw new Error(`a class expression has over ${MOST_ALTERNATIVES} class lists`);
-    return next;
-  }, NOTHING);
-}
-
-/** Every class list of parts of which one is given: `choice` names what decides, and each part its arm. */
-function oneOf(choice: string, parts: [arm: string, part: Alternative[]][]): Alternative[] {
-  return parts.flatMap(([arm, part]) => together([[{ arms: new Map([[choice, arm]]), classes: [] }], part]));
-}
+const at = (unit: Module, node: Node) => ({
+  file: relative(ROOT, unit.file).split(sep).join("/"),
+  line: unit.source.slice(0, node.start).split("\n").length,
+});
 
 /** What an expression is read with: its file, the nodes around it, and what a use passes for the component's parameters. */
 interface Scope {
@@ -412,20 +409,44 @@ interface Scope {
  * Reads a `className` (or `variant`) expression. A string contributes its classes; `cn(...)`, a template and an array
  * contribute what all their value positions hold; a conditional, `&&`, `||`, `??` and a `cn` object key contribute one
  * arm at a time, never their conditions. Two choices on the same condition text take the same arm, and choices on
- * different texts are independent of each other. An identifier is a module-level constant of the same file, or, failing
- * that, any one property of that name in the file's object literals (a lookup table's rows, or the rows an identifier
- * was destructured from); a member access `row.x` is any one property named `x` likewise, and `TABLE[key]` any one value
- * of the constant TABLE. An identifier that is none of these and is a parameter of an enclosing function is passed on:
- * the component forwards it. Anything else is unread.
+ * different texts are independent of each other; a lookup's row and a condition on that lookup are two choices. An
+ * identifier is a module-level constant of the same file, or, failing that, any one property of that name in the file's
+ * object literals (a lookup table's rows, or the rows an identifier was destructured from); a member access `row.x` is
+ * any one property named `x` likewise, and `TABLE[key]` any one value of the constant TABLE. An identifier that is none
+ * of these and is a parameter of an enclosing function is passed on: the component forwards it. Anything else is unread.
+ * An expression that takes over MOST_STEPS, or that ends with no class list at all, throws.
  */
 function read({ unit, enclosing, passed }: Scope, expression: Node | null | undefined): Read {
   const parameters: string[] = [];
   const unread: Node[] = [];
-  const open = new Set<Node>();
+  const open = new Set<Node | Node[]>();
   const text = (node: Node) => unit.source.slice(node.start, node.end);
-  // Choices are named by component, so a forwarder's condition and its use's never pass for one.
-  const component = enclosing.find((node) => FUNCTIONS.includes(node.type));
-  const choice = (label: string) => `${unit.file}:${component?.start} ${label}`;
+  const refuse = (why: string): never => {
+    const { file, line } = at(unit, expression ?? unit.program);
+    throw new Error(`${file}:${line}: ${why}`);
+  };
+  let steps = 0;
+  const step = () => {
+    if (++steps > MOST_STEPS) refuse(`a class expression takes over ${MOST_STEPS} steps to read, so split it`);
+  };
+  /** Every class list of parts that are all given, in order. */
+  const together = (parts: Alternative[][]): Alternative[] =>
+    parts.reduce(
+      (before, part) =>
+        before.flatMap((first) =>
+          part.flatMap((second) => {
+            step();
+            return joined(first, second) ?? [];
+          }),
+        ),
+      NOTHING,
+    );
+  /** Every class list of parts of which one is given: `label` names what decides, and each part its arm. */
+  const oneOf = (label: string, parts: [arm: string, part: Alternative[]][]): Alternative[] => {
+    // What a use passes is read without `passed`, so its choices never pass for the forwarding component's.
+    const choice = `${passed === undefined ? "own" : "forwarding"} ${label}`;
+    return parts.flatMap(([arm, part]) => together([[{ arms: new Map([[choice, arm]]), classes: [] }], part]));
+  };
   const words = (value: string): Alternative[] => [{ arms: new Map(), classes: value.split(/\s+/).filter(Boolean) }];
   const skip = (node: Node): Alternative[] => {
     unread.push(node);
@@ -435,18 +456,18 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
   const decided = (test: Node, whenTrue: Alternative[], whenFalse: Alternative[]): Alternative[] =>
     test.type === "UnaryExpression" && test.operator === "!"
       ? decided(test.argument as Node, whenFalse, whenTrue)
-      : oneOf(choice(text(test)), [
+      : oneOf(text(test), [
           ["true", whenTrue],
           ["false", whenFalse],
         ]);
-  /** Any one of `rows`, by the text that looks them up. */
-  const row = (lookup: Node, rows: Node[]) =>
-    rows.length === 0
-      ? NOTHING
-      : oneOf(
-          choice(text(lookup)),
-          rows.map((node) => [String(node.start), visit(node)]),
-        );
+  /** Any one of `rows`, by what looks them up. Rows met again inside one of themselves name themselves. */
+  const row = (lookup: string | number, rows: Node[]): Alternative[] => {
+    if (rows.length === 0 || open.has(rows)) return NOTHING;
+    open.add(rows);
+    const parts = rows.map((node): [string, Alternative[]] => [String(node.start), visit(node)]);
+    open.delete(rows);
+    return oneOf(`${lookup} row`, parts);
+  };
   const propertyValues = (object: Node): Node[] =>
     (object.properties as Node[]).flatMap((property) => {
       if (property.type === "Property") return [property.value as Node];
@@ -461,6 +482,7 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
     return table.type === "ArrayExpression" ? (table.elements as Node[]) : undefined;
   };
   const visit = (node: Node | null | undefined): Alternative[] => {
+    step();
     // A node met again inside itself is a constant that names itself.
     if (node === null || node === undefined || open.has(node)) return NOTHING;
     open.add(node);
@@ -494,7 +516,7 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
         const right = visit(node.right as Node);
         if (node.operator === "&&") return decided(left, right, NOTHING);
         if (node.operator === "||") return decided(left, visit(left), right);
-        return oneOf(choice(`${text(left)} ??`), [
+        return oneOf(`${text(left)} ??`, [
           ["left", visit(left)],
           ["right", right],
         ]);
@@ -502,7 +524,7 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
       case "ArrayExpression":
         return together((node.elements as Node[]).map(visit));
       case "ObjectExpression":
-        return row(node, propertyValues(node));
+        return row(node.start, propertyValues(node));
       case "CallExpression": {
         const callee = name(node.callee);
         if (callee !== "cn" && callee !== "clsx" && callee !== "twMerge") return skip(node);
@@ -524,7 +546,7 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
         const constant = unit.constants.get(id);
         if (constant !== undefined) return visit(constant);
         const rows = unit.properties.get(id);
-        if (rows !== undefined) return row(node, rows);
+        if (rows !== undefined) return row(text(node), rows);
         if (!enclosing.some((scope) => parameterNames(scope).includes(id))) return skip(node);
         parameters.push(id);
         return passed?.get(id) ?? NOTHING;
@@ -535,16 +557,17 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
           const constant = table === undefined ? undefined : unit.constants.get(table);
           if (constant === undefined) return skip(node);
           const rows = tableRows(constant);
-          return rows === undefined ? visit(constant) : row(node, rows);
+          return rows === undefined ? visit(constant) : row(text(node), rows);
         }
         const rows = unit.properties.get(name(node.property) as string);
-        return rows === undefined ? skip(node) : row(node, rows);
+        return rows === undefined ? skip(node) : row(text(node), rows);
       }
       default:
         return skip(node);
     }
   };
   const alternatives = visit(expression);
+  if (alternatives.length === 0) refuse("a class expression reads as no class list");
   // An expression read in both arms of a choice is one source.
   return { alternatives, parameters: [...new Set(parameters)], unread: [...new Set(unread)] };
 }
@@ -553,8 +576,6 @@ function read({ unit, enclosing, passed }: Scope, expression: Node | null | unde
 function classLists(alternatives: Alternative[]): string[][] {
   return [...new Map(alternatives.map(({ classes }) => [classes.join(" "), classes])).values()];
 }
-
-const FUNCTIONS = ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"];
 
 /** The names a function's parameters bind, destructured ones included. */
 function parameterNames(scope: Node): string[] {
@@ -594,6 +615,7 @@ function sourceTexts(): Map<string, string> {
 
 /** One place where a component outside ui/ hands parameters of its own to a primitive's `className`. */
 interface Forwarder {
+  component: string;
   primitive: string;
   variants: (string | undefined)[];
   className: Node;
@@ -605,7 +627,10 @@ interface Forwarder {
  * Every use of a table primitive in `sources` (by default src/ outside ui/), with the class lists its call site can
  * give it, and each class source the scan could not read. A component that forwards a parameter to a primitive's
  * `className` counts at each of its own uses, with what that use passes. A use is matched to the component its own file
- * declares or imports by that name, never to one of the same name in another file.
+ * declares or imports by that name, never to one of the same name in another file. What cannot be followed is reported
+ * as unread: a tag imported from src/ or held by a module-level constant whose component the scan cannot tell, when it is
+ * given a parameter that some component forwards, and a forwarding component that no use resolves to. A tag held by a
+ * local variable or a parameter, as an icon is, names no component and is not reported.
  */
 export function primitiveUses(sources: Map<string, string> = sourceTexts()): {
   uses: PrimitiveUse[];
@@ -616,10 +641,6 @@ export function primitiveUses(sources: Map<string, string> = sourceTexts()): {
   const unread: Unread[] = [];
   /** By the component's file and name: see {@link componentKey}. */
   const forwarders = new Map<string, Forwarder[]>();
-  const at = (unit: Module, node: Node) => ({
-    file: relative(ROOT, unit.file).split(sep).join("/"),
-    line: unit.source.slice(0, node.start).split("\n").length,
-  });
   const attribute = (element: Node, wanted: string): Node | undefined =>
     (element.attributes as Node[]).find((node) => node.type === "JSXAttribute" && name(node.name) === wanted)?.value as
       Node | undefined;
@@ -659,16 +680,29 @@ export function primitiveUses(sources: Map<string, string> = sourceTexts()): {
         const { parameters } = className;
         forwarders.set(key, [
           ...(forwarders.get(key) ?? []),
-          { primitive: exported, variants, className: classNode, scope, parameters },
+          { component, primitive: exported, variants, className: classNode, scope, parameters },
         ]);
       }
     });
   }
+  const forwarded = new Set([...forwarders.values()].flat().flatMap(({ parameters }) => parameters));
+  const resolved = new Set<string>();
   for (const unit of modules.values()) {
     walk(unit.program, (node, ancestors) => {
       if (node.type !== "JSXOpeningElement") return;
-      const local = name(node.name);
-      const key = local === undefined ? undefined : declarationOf(modules, unit, local);
+      const tag = node.name as Node;
+      const written = unit.source.slice(tag.start, tag.end);
+      if (/^[a-z][^.]*$/.test(written)) return;
+      const [local, member] = written.split(".");
+      const found = declarationOf(modules, unit, local);
+      // A member of a component the scan reads is another component.
+      const key = member !== undefined && found?.includes("#") ? undefined : found;
+      if (key !== undefined) resolved.add(key);
+      else if (
+        [unit.imports, unit.constants, unit.declarations].some((names) => names.has(local)) &&
+        [...forwarded].some((parameter) => attribute(node, parameter) !== undefined)
+      )
+        unread.push({ ...at(unit, node), expression: `${written} (component not resolved)` });
       for (const forwarder of (key === undefined ? undefined : forwarders.get(key)) ?? []) {
         const passed = new Map<string, Alternative[]>();
         for (const parameter of forwarder.parameters) {
@@ -688,6 +722,9 @@ export function primitiveUses(sources: Map<string, string> = sourceTexts()): {
         uses.push({ ...at(unit, node), primitive, variants, classLists: classLists(alternatives) });
       }
     });
+  }
+  for (const [key, [{ component, scope, className }]] of forwarders) {
+    if (!resolved.has(key)) unread.push({ ...at(scope.unit, className), expression: `${component} (no use resolved)` });
   }
   return { uses, unread };
 }
