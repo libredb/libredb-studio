@@ -4809,7 +4809,7 @@ describe("SchemaDiff on a server-level connection", () => {
     }
   });
 
-  test("a database chosen before the opening read ends is read when that read reached another (#3811)", async () => {
+  test("a first active database other than the one the opening read reached is read (#3811)", async () => {
     const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
     try {
       const view = renderDiff();

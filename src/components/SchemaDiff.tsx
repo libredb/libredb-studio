@@ -176,6 +176,7 @@ export interface LiveRead {
  * A connection whose engine `catalog` does not serve is refused first, before any request, as the server refuses it
  * (`servedEngine`), so a pick of it in the target list fails by name on the panel's own failure line.
  *
+ * @returns The objects, and on a server-level connection the `database` they were read from.
  * @throws {UnknownProviderError} When `conn.type` is absent, not text, or names no engine the catalog serves or names
  * unavailable.
  * @throws {ProviderUnavailableError} When `conn.type` is an engine only refused provider packages name.
@@ -184,7 +185,7 @@ async function readLiveSchema(
   conn: DatabaseConnection,
   catalog: ClientCatalog,
   requested?: DiffScope,
-): Promise<LiveRead> {
+): Promise<LiveRead & { readonly database?: string }> {
   servedEngine(catalog, conn.type);
   const payload = buildConnectionPayload(conn);
   const post = (path: string, body: unknown) =>
@@ -204,6 +205,7 @@ async function readLiveSchema(
   // first it lists, since a read of every database on the server is refused.
   let scope: { containers?: readonly (readonly string[])[] } = {};
   let scopes: LiveRead["scopes"];
+  let database: string | undefined;
   const capabilities = meta.capabilities as ProviderCapabilities;
   if (declaresCatalogSessions(capabilities)) {
     const listRes = await post("/api/db/objects/containers", payload);
@@ -211,9 +213,9 @@ async function readLiveSchema(
     if (!listRes.ok) throw new Error(listed.error);
     const names = (listed as { name: string }[]).map((container) => container.name);
     const stored = storage.getActiveCatalog(conn.id);
-    const catalog = stored !== null && names.includes(stored) ? stored : names[0];
-    if (catalog === undefined) throw new Error(`${conn.name} lists no database this role can open`);
-    const schemasRes = await post("/api/db/objects/containers", { ...payload, parent: [catalog] });
+    database = stored !== null && names.includes(stored) ? stored : names[0];
+    if (database === undefined) throw new Error(`${conn.name} lists no database this role can open`);
+    const schemasRes = await post("/api/db/objects/containers", { ...payload, parent: [database] });
     const schemas = await schemasRes.json();
     if (!schemasRes.ok) throw new Error(schemas.error);
     scope = { containers: (schemas as { path: string[] }[]).map((schema) => schema.path) };
@@ -266,7 +268,7 @@ async function readLiveSchema(
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
 
-  return { objects: [...detailedObjects(data.objects ?? [], data.details ?? [])], scopes };
+  return { objects: [...detailedObjects(data.objects ?? [], data.details ?? [])], scopes, database };
 }
 
 /**
@@ -296,14 +298,40 @@ export interface SchemaDiffSource {
 /** The panel in standalone Studio, reading through Studio's own routes. */
 export function SchemaDiff({ activeCatalog, ...props }: StandaloneSchemaDiffProps) {
   const { connections } = useAllConnections();
-  // Apart from `source`, which a new list of connections rebuilds: the panel's reads key on this function's identity.
+  const engineCatalog = useEngineCatalog();
+  const reach = props.connection ? readTargetKey(props.connection, engineCatalog) : "";
+  /**
+   * The database the first read of what is open now reached, unknown until that read ends.
+   *
+   * A server-level connection opens with no active database, and its first read chooses one, as the connection manager's
+   * own read does. The manager reports its choice while that read is in flight, so a key that took it as a move would
+   * read the same database twice and drop a snapshot saved in between. The active database is therefore in the key only
+   * once it differs from this one: a person's choice, or a first read that reached another (#3811).
+   */
+  const [opening, setOpening] = useState<{ readonly reach: string; readonly database?: string }>({ reach });
+  if (opening.reach !== reach) setOpening({ reach });
+  const chosen = opening.database === undefined || opening.database === activeCatalog ? undefined : activeCatalog;
+
+  // Both apart from `source`, which a new list of connections rebuilds: the panel's reads key on their identity.
+  const read = useCallback<SchemaDiffSource["read"]>(async (conn, catalog, requested) => {
+    const live = await readLiveSchema(conn, catalog, requested);
+    const { database } = live;
+    if (database !== undefined) {
+      // A read of a compared connection, or of the one open before, is not the opening's.
+      const reached = readTargetKey(conn, catalog);
+      setOpening((prev) =>
+        prev.reach === reached && prev.database === undefined ? { reach: reached, database } : prev,
+      );
+    }
+    return live;
+  }, []);
   const targetKey = useCallback<SchemaDiffSource["targetKey"]>(
-    (conn, catalog) => readTargetKey(conn, catalog, activeCatalog),
-    [activeCatalog],
+    (conn, catalog) => readTargetKey(conn, catalog, chosen),
+    [chosen],
   );
   const source = useMemo<SchemaDiffSource>(
-    () => ({ connections, read: readLiveSchema, targetKey, sqlWriter: httpSqlWriter }),
-    [connections, targetKey],
+    () => ({ connections, read, targetKey, sqlWriter: httpSqlWriter }),
+    [connections, read, targetKey],
   );
   return <SchemaDiffPanel {...props} source={source} />;
 }
