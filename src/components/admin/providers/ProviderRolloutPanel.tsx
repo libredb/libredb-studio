@@ -41,7 +41,13 @@ export function ProviderRolloutPanel({ state, onRefresh }: { state: Loadable<Rol
       <FailureNotice
         failure={state.failure}
         action={
-          <Button type="button" variant="outline" size="sm" className="border-hairline-strong" onClick={onRefresh}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-hairline-strong dark:border-hairline-strong"
+            onClick={onRefresh}
+          >
             <RotateCw />
             Try again
           </Button>
@@ -73,7 +79,7 @@ export function ProviderRolloutPanel({ state, onRefresh }: { state: Loadable<Rol
           type="button"
           variant="outline"
           size="sm"
-          className="border-hairline-strong"
+          className="border-hairline-strong dark:border-hairline-strong"
           aria-label="Refresh the rollout"
           onClick={onRefresh}
         >

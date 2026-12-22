@@ -160,7 +160,7 @@ export function QueryHistory({ onSelectQuery, activeConnectionId, refreshTrigger
               placeholder="Search by query, connection or tab..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-9 h-9 bg-fill border-hairline-strong text-xs focus:ring-hue-emerald-tint/20 rounded-lg"
+              className="pl-9 h-9 bg-fill dark:bg-fill border-hairline-strong text-xs focus:ring-hue-emerald-tint/20 rounded-lg"
             />
             {search && (
               <button

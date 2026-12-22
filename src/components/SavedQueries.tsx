@@ -264,7 +264,7 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, so
             placeholder="Search saved queries..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-8 h-8 bg-fill border-hairline-strong text-xs focus:ring-brand-tint/20"
+            className="pl-8 h-8 bg-fill dark:bg-fill border-hairline-strong text-xs focus:ring-brand-tint/20"
           />
         </div>
       </div>

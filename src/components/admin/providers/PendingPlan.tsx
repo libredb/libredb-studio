@@ -47,7 +47,13 @@ export function PendingPlan({
           </span>
         </div>
       </div>
-      <Button type="button" variant="outline" size="sm" className="border-hairline-strong" onClick={onCancel}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="border-hairline-strong dark:border-hairline-strong"
+        onClick={onCancel}
+      >
         Cancel the trial
       </Button>
     </div>

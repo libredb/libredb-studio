@@ -79,7 +79,7 @@ export function ProviderInstallStatus({
               type="button"
               variant="outline"
               size="sm"
-              className="border-hairline-strong text-fg"
+              className="border-hairline-strong dark:border-hairline-strong text-fg"
               disabled={busy}
               onClick={() => onRevert(revertTarget)}
             >

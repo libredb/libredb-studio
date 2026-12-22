@@ -99,7 +99,13 @@ export function ProviderPlanDialog({
   }
 
   const replan = (
-    <Button type="button" variant="outline" size="sm" className="border-hairline-strong" onClick={onReplan}>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="border-hairline-strong dark:border-hairline-strong"
+      onClick={onReplan}
+    >
       Plan again
     </Button>
   );
@@ -210,7 +216,12 @@ export function ProviderPlanDialog({
           )}
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" className="border-hairline-strong text-fg-tertiary" onClick={onClose}>
+          <Button
+            type="button"
+            variant="outline"
+            className="border-hairline-strong dark:border-hairline-strong text-fg-tertiary"
+            onClick={onClose}
+          >
             Cancel
           </Button>
           <Button

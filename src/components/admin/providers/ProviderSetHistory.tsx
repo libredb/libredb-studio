@@ -66,7 +66,7 @@ export function ProviderSetHistory({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="border-hairline-strong"
+                    className="border-hairline-strong dark:border-hairline-strong"
                     disabled={busy}
                     onClick={() => onRevert(row.version)}
                   >

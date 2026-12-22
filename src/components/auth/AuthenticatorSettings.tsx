@@ -40,7 +40,7 @@ async function post(body: Record<string, string>): Promise<{ ok: boolean; body: 
   return { ok: res.ok, body: (await res.json()) as TotpResponse };
 }
 
-const INPUT_CLASS = "border-hairline-strong bg-panel";
+const INPUT_CLASS = "border-hairline-strong bg-panel dark:bg-panel";
 
 function Notice({ message }: { message: string | null }) {
   if (!message) return null;
@@ -244,7 +244,7 @@ export function AuthenticatorSettings({ onChange }: { onChange?: () => void } = 
                 variant="outline"
                 size="icon"
                 aria-label="Copy key"
-                className="border-hairline-strong"
+                className="border-hairline-strong dark:border-hairline-strong"
                 onClick={() => void copySecret(secret)}
               >
                 <Copy />
@@ -324,7 +324,7 @@ export function AuthenticatorSettings({ onChange }: { onChange?: () => void } = 
             type="submit"
             variant="outline"
             disabled={busy}
-            className="justify-self-start border-hairline-strong text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger"
+            className="justify-self-start border-hairline-strong dark:border-hairline-strong text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 hover:text-danger"
           >
             {busy ? <Spinner aria-hidden /> : null}
             Turn off authenticator
@@ -348,7 +348,12 @@ export function AuthenticatorSettings({ onChange }: { onChange?: () => void } = 
               className={INPUT_CLASS}
             />
           </Field>
-          <Button type="submit" variant="outline" disabled={busy} className="justify-self-start border-hairline-strong">
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={busy}
+            className="justify-self-start border-hairline-strong dark:border-hairline-strong"
+          >
             {busy ? <Spinner aria-hidden /> : null}
             Set up authenticator
           </Button>
