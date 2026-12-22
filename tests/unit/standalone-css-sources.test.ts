@@ -32,6 +32,7 @@ const { Scanner } = pluginRequire("@tailwindcss/oxide") as {
 const GLOBALS = join(ROOT, "src", "app", "globals.css");
 const THEME = join(ROOT, "src", "styles", "theme.css");
 const SRC = join(ROOT, "src");
+const RESULTS_GRID = join(SRC, "components", "results-grid", "ResultsGridView.tsx");
 
 /**
  * A utility (`tab-size: 913`) whose class name is written only in this file, so source detection finds it here or
@@ -158,6 +159,23 @@ describe("the statement accents a provider manifest may state", () => {
 
       expect(hues.length).toBeGreaterThan(0);
       expect(accentHues(compiler.build([]))).toEqual(hues);
+    },
+    COMPILE_BOUND,
+  );
+});
+
+/** `text-text-muted` was on both icons and names no theme colour, so they silently took the colour around them (#3824). */
+describe("the results grid's masking exemption icons", () => {
+  test(
+    "every text class they carry has a rule",
+    async () => {
+      const { css } = await compiled;
+      const icons = [...readFileSync(RESULTS_GRID, "utf8").matchAll(/<LockOpen\b[^>]*\bclassName="([^"]*)"/g)];
+      const textClasses = icons.map(([, className]) => className.split(" ").filter((name) => name.startsWith("text-")));
+
+      // One in the desktop header and one in the narrow-screen table's, each with its colour.
+      expect(textClasses.map((classes) => classes.length)).toEqual([1, 1]);
+      expect(textClasses.flat().filter((name) => !css.includes(`.${name} {`))).toEqual([]);
     },
     COMPILE_BOUND,
   );

@@ -874,7 +874,7 @@ export function ResultsGridView({
                   answered where the reader already looks for whether it is. */}
               {exemptReason !== undefined && (
                 <span title={exemptReason}>
-                  <LockOpen strokeWidth={1.5} className="w-3 h-3 text-text-muted shrink-0" />
+                  <LockOpen strokeWidth={1.5} className="w-3 h-3 text-fg-muted shrink-0" />
                 </span>
               )}
             </span>
@@ -1510,7 +1510,7 @@ export function ResultsGridView({
                   {isSensitive && <Lock strokeWidth={1.5} className="w-2.5 h-2.5 text-hue-purple" />}
                   {exemptReason !== undefined && (
                     <>
-                      <LockOpen strokeWidth={1.5} className="w-2.5 h-2.5 text-text-muted" />
+                      <LockOpen strokeWidth={1.5} className="w-2.5 h-2.5 text-fg-muted" />
                       <span className="sr-only">, {exemptReason}</span>
                     </>
                   )}
