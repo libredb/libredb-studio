@@ -51,14 +51,15 @@ describe("Monaco asset staging wiring", () => {
 
   test("the formatter only scans first-party trees, never public/", () => {
     // A root with the repository's bunfig.toml and no .gitignore line for the staged copy, so only the formatter's
-    // own scope keeps the vendor file out; the file under src/ shows the run lists what it formats.
+    // own scope keeps the vendor file out; the file under src/ shows the run lists what it formats. `--no-config`, as
+    // the format scripts pass, keeps a Prettier configuration above the system's temporary directory out of the run.
     const root = plantedRoot({
       copy: ["bunfig.toml"],
       files: { "public/monaco/vs/loader.js": "var a = 1\n", "src/a.ts": "export const a = 1;\n" },
       linkNodeModules: false,
     });
     try {
-      const run = spawnSync(process.execPath, ["fmt", "--no-script", "--list-files"], {
+      const run = spawnSync(process.execPath, ["fmt", "--no-script", "--no-config", "--list-files"], {
         cwd: root,
         encoding: "utf8",
         timeout: 30_000,
