@@ -2319,6 +2319,34 @@ describe("TestDataGenerator waits for the run and stays open on a refusal (#3316
     expect(view.queryByText("Test Data Generator")).toBeNull();
   });
 
+  test("Escape during a run drops it: its late failure is neither drawn nor closes the dialog again (#3825)", async () => {
+    const pending = deferred<boolean>();
+    const onClose = mock(() => {});
+    // The host keeps the dialog open, so a run Escape did not drop would draw its failure in it.
+    const view = render(
+      <TestDataGenerator
+        isOpen
+        onClose={onClose}
+        tablePath={["employees"]}
+        tableSchema={schema}
+        onExecuteQuery={() => pending.promise}
+      />,
+    );
+    await clickExecute(view);
+    expect(view.queryByText("Running...")).not.toBeNull();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(view.queryByText("Running...")).toBeNull();
+
+    await act(async () => {
+      pending.reject(new Error("A late rejection."));
+    });
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.queryByText("A late rejection.")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   test("a rejection that arrives after the dialog was closed changes nothing", async () => {
     const pending = deferred<boolean>();
     const onExecuteQuery = mock(() => pending.promise);
@@ -2596,5 +2624,86 @@ describe("TestDataGenerator writes each column a value of its type's kind (#3748
       expect(sku).toMatch(/^'.+'$/);
       expect(zip).toMatch(/^\d+$/);
     }
+  });
+});
+
+// A type Studio generates no value of (#3825): `sample_point POINT` was written an integer, which every engine refuses.
+describe("TestDataGenerator leaves out a column whose type has no generator (#3825)", () => {
+  afterEach(() => cleanup());
+
+  const column = (name: string, type: string, extra: Partial<DetailedObject["columns"][number]> = {}) => ({
+    name,
+    type,
+    nullable: true,
+    isPrimary: false,
+    ...extra,
+  });
+
+  const places = (columns: DetailedObject["columns"]): DetailedObject => ({
+    name: "places",
+    kind: "table",
+    path: ["places"],
+    indexes: [],
+    columns,
+  });
+
+  function renderGenerator(tableSchema: DetailedObject) {
+    return render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={tableSchema.path}
+        tableSchema={tableSchema}
+        databaseType="postgres"
+        capabilities={postgresCaps}
+        onExecuteQuery={mock(() => {})}
+      />,
+    );
+  }
+
+  test("the INSERT leaves the column out, and the dialog names it, its type and why", () => {
+    const view = renderGenerator(
+      places([column("label", "text"), column("home", "point"), column("stay", "interval"), column("tags", "text[]")]),
+    );
+    expect(view.container.querySelector("pre")?.textContent).toContain("INSERT INTO places (label)\n");
+    expect(view.getByTestId("test-data-no-generator").textContent).toBe(
+      "Left out of the INSERT, because Studio generates no values of their type: home (point), stay (interval), tags (text[]).",
+    );
+    const struck = Array.from(view.container.querySelectorAll("span.line-through")).map((s) => s.textContent);
+    expect(struck).toEqual(["home: none", "stay: none", "tags: none"]);
+    expect(view.container.textContent).toContain("1 columns");
+  });
+
+  test("a NOT NULL column with no default is named as one the INSERT fails without", () => {
+    const view = renderGenerator(
+      places([
+        column("label", "text"),
+        column("home", "point", { nullable: false }),
+        column("stay", "interval", { nullable: false, defaultValue: "'1 day'::interval" }),
+        column("tags", "text[]"),
+      ]),
+    );
+    expect(view.getByTestId("test-data-no-generator").textContent).toContain(
+      "The INSERT fails until you add a value for each that is NOT NULL with no default: home.",
+    );
+  });
+
+  test("a table whose every type has a generator shows no such note", () => {
+    const view = renderGenerator(places([column("label", "text"), column("weight", "real")]));
+    expect(view.queryByTestId("test-data-no-generator")).toBeNull();
+  });
+
+  test("a table with no column left to write has no statement to copy or run", () => {
+    const view = renderGenerator(places([column("home", "point")]));
+    expect(view.container.querySelector("pre")?.textContent).toBe("");
+    expect((view.getByText("Execute").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect(view.getByTestId("test-data-no-generator").textContent).toContain("home (point)");
+  });
+
+  test("a REAL and a MONEY column are written unquoted numbers, whatever their names", () => {
+    const statement = executed(places([column("phone", "real"), column("state", "money")]), postgresCaps);
+    const rows = statement.split("\n").filter((line) => line.startsWith("  ("));
+    expect(rows).toHaveLength(10);
+    for (const row of rows) expect(row).toMatch(/^ {2}\(\d+\.\d{2}, \d+\.\d{2}\)[,;]$/);
   });
 });

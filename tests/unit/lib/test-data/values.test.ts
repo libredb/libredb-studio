@@ -1,10 +1,11 @@
 /**
  * Studio's value writer for Generate Test Data's request written by a provider package (`testDataValueWriter`): the
  * text Studio's own generator picks for a name and a type, the rules its SQL INSERT uses, kept distinct within one
- * writer for a column under a unique constraint.
+ * writer for a column under a unique constraint. And the rules themselves: which generator a column's type picks, and
+ * which types have none (`inferFakerType`).
  */
 import { describe, expect, test } from "bun:test";
-import { testDataValueWriter } from "@/lib/test-data/values";
+import { FAKE, inferFakerType, testDataValueWriter } from "@/lib/test-data/values";
 
 describe("testDataValueWriter", () => {
   test("answers the text Studio's rules pick for the name and the type", () => {
@@ -83,5 +84,127 @@ describe("testDataValueWriter", () => {
     const value = testDataValueWriter(new Set(["code"]));
     const codes = Array.from({ length: 20 }, (_, row) => value("code", "code", "uuid", row));
     expect(new Set(codes).size).toBe(20);
+  });
+});
+
+/** The generator the rules pick for a column of a name no rule reads, so its type alone decides. */
+const byType = (type: string) => inferFakerType("c", type).generator;
+
+describe("inferFakerType reads the type's family (#3825)", () => {
+  test("a REAL or a MONEY column is decimal, so a name rule of text is refused", () => {
+    expect(inferFakerType("phone", "REAL").generator).toBe("decimal");
+    expect(inferFakerType("email", "REAL").generator).toBe("decimal");
+    expect(inferFakerType("quantity", "REAL").generator).toBe("decimal");
+    expect(inferFakerType("state", "MONEY").generator).toBe("decimal");
+    expect(inferFakerType("price", "MONEY").generator).toBe("price");
+  });
+
+  test.each(["real", "money", "smallmoney", "dec(10,2)", "double precision", "Float64", "BIGNUMERIC", "binary_double"])(
+    "%s is decimal",
+    (type) => {
+      expect(byType(type)).toBe("decimal");
+    },
+  );
+
+  test.each([
+    "int",
+    "INTEGER",
+    "tinyint",
+    "smallint",
+    "mediumint",
+    "bigint",
+    "int2",
+    "int8",
+    "int unsigned",
+    "bigint(20) unsigned",
+    "UNSIGNED BIG INT",
+    "UInt64",
+    "uhugeint",
+    "varint",
+    "Nullable(Int32)",
+    "LowCardinality(Nullable(UInt8))",
+    "NUMBER(10,2)",
+  ])("%s is an integer", (type) => {
+    expect(byType(type)).toBe("integer");
+  });
+
+  test.each([
+    // Geometric
+    "point",
+    "Nullable(Point)",
+    "line",
+    "lseg",
+    "box",
+    "path",
+    "polygon",
+    "circle",
+    "geometry(Point,4326)",
+    "geography",
+    "linestring",
+    "MultiPolygon",
+    "geometrycollection",
+    "geo_point",
+    // Spans of time
+    "interval",
+    "INTERVAL DAY(2) TO SECOND(6)",
+    "IntervalDay",
+    "duration",
+    // Ranges
+    "int4range",
+    "int8multirange",
+    "numrange",
+    "daterange",
+    "tstzrange",
+    "RANGE<DATE>",
+    // Arrays and other types built of members
+    "integer[]",
+    "text[]",
+    "character varying(20)[]",
+    "INTEGER[3]",
+    "ARRAY",
+    "Array(Int32)",
+    "array<int>",
+    "map<string,int>",
+    "Map(String, UInt64)",
+    "row(a integer)",
+    "STRUCT(a INTEGER)",
+    "Tuple(Int32, String)",
+    "vector",
+    // Network addresses other than an IPv4 one
+    "macaddr",
+    "macaddr8",
+    "IPv6",
+    // Bit strings
+    "bit",
+    "bit varying(8)",
+  ])("%s has no generator, whatever the column's name", (type) => {
+    for (const name of ["c", "email", "price", "home_id"]) expect(inferFakerType(name, type).generator).toBe("none");
+  });
+
+  test.each(["inet", "cidr", "IPv4"])("%s is given an IPv4 address, whatever the column's name", (type) => {
+    expect(byType(type)).toBe("ip");
+    expect(inferFakerType("email", type).generator).toBe("ip");
+  });
+
+  test("a UNIQUEIDENTIFIER is given a UUID", () => {
+    expect(byType("uniqueidentifier")).toBe("uuid");
+  });
+
+  test("a word inside a declaration's parentheses is not its type", () => {
+    expect(byType("enum('int','point')")).toBe("text");
+    expect(byType("varchar(20)")).toBe("text");
+    expect(byType("timestamp(3) without time zone")).toBe("datetime");
+  });
+
+  test("the value writer answers free text for a type with no generator, since the package decides what it leaves out", () => {
+    const value = testDataValueWriter(new Set());
+    expect(["Sample text", "Test data", "Example value", "Test content", "Placeholder"]).toContain(
+      value("home", "home", "point", 0),
+    );
+  });
+
+  test("every other generator the type picks is one that writes a value", () => {
+    for (const type of ["real", "int", "inet", "uniqueidentifier", "date", "time", "json", "text", "boolean"])
+      expect(Object.keys(FAKE)).toContain(byType(type));
   });
 });
