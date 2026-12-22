@@ -129,15 +129,12 @@ async function recordedDownload(
   const answered = Promise.withResolvers<Response>();
   let failed = answered.reject;
   const { session, connection, scrub } = context;
-  runRecorded(
-    { source: "object-content", session, connection, scrub, statement, statementType: "OTHER" },
-    async () => {
-      const { response, ended } = await start();
-      failed = context.brokeOff;
-      answered.resolve(response);
-      await ended;
-    },
-  )
+  runRecorded({ source: "object-content", session, connection, scrub, statement, statementType: "OTHER" }, async () => {
+    const { response, ended } = await start();
+    failed = context.brokeOff;
+    answered.resolve(response);
+    await ended;
+  })
     .catch((error: unknown) => failed(error))
     .finally(() => {
       letGo();

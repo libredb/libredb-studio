@@ -90,6 +90,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Roles:** by default an admin can turn masking off and reveal a masked cell, and a user can do neither; an admin changes what each role may do in the same settings.
 - **Reveal:** a revealed cell shows its value for ten seconds.
 - **Exports:** files and clipboard copies carry the masked values while masking is on, and SQL INSERT is not offered then.
+- **Definitions and files:** an object's Source tab, and an object downloaded as a file, hold what the server stores, unmasked.
 - **Not server enforced:** the API still returns full values to a signed-in user.
 
 ## AI

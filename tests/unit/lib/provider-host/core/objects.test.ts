@@ -1384,9 +1384,7 @@ describe("contentCall", () => {
         ...calls,
         objects: { ...calls.objects, content: options.offered === false ? "not-offered" : "offered" },
       },
-      ...(options.model === false
-        ? {}
-        : { objectModel: composeObjectModel({ ...authoredModelOf(), objectKinds }) }),
+      ...(options.model === false ? {} : { objectModel: composeObjectModel({ ...authoredModelOf(), objectKinds }) }),
       ...(options.bound === false
         ? {}
         : {
@@ -1471,7 +1469,11 @@ describe("contentCall", () => {
     const bytes = Buffer.from("hello");
     const answers: [ContentRequest, unknown, unknown][] = [
       [{ ...STAT }, kept, stated],
-      [{ ...STAT, kind: "archive", version: "v1" }, { unavailable: "It is archived." }, { unavailable: "It is archived." }],
+      [
+        { ...STAT, kind: "archive", version: "v1" },
+        { unavailable: "It is archived." },
+        { unavailable: "It is archived." },
+      ],
       [readOf(), { bytes }, { bytes: new Uint8Array(bytes) }],
       [readOf({ offset: 3, length: 100 }), { bytes: Buffer.from("lo") }, { bytes: new Uint8Array(Buffer.from("lo")) }],
       [readOf(), { changed: true }, { changed: true }],

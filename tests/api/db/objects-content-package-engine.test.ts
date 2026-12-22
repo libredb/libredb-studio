@@ -261,12 +261,16 @@ describe("a download", () => {
   test("cuts a name longer than a file system holds before its extension, between two characters", async () => {
     const long = `${"\u011f".repeat(300)}.parquet`;
     hooksFor(FILES, holding(Buffer.from("x"), long));
-    const stated = (await (await post({ connection: connectionOf(FILES), path: PATH, kind: "file", action: "stat" })).json()) as { fileName: string };
+    const stated = (await (
+      await post({ connection: connectionOf(FILES), path: PATH, kind: "file", action: "stat" })
+    ).json()) as { fileName: string };
     expect(stated.fileName).toBe(`${"\u011f".repeat(123)}.parquet`);
     expect(Buffer.byteLength(stated.fileName)).toBeLessThanOrEqual(255);
     // A last dot far from the end begins no extension worth the room.
     hooksFor(FILES, holding(Buffer.from("x"), `a.${"b".repeat(400)}`));
-    const whole = (await (await post({ connection: connectionOf(FILES), path: PATH, kind: "file", action: "stat" })).json()) as { fileName: string };
+    const whole = (await (
+      await post({ connection: connectionOf(FILES), path: PATH, kind: "file", action: "stat" })
+    ).json()) as { fileName: string };
     expect(whole.fileName).toBe(`a.${"b".repeat(253)}`);
   });
 
@@ -576,7 +580,13 @@ describe("a stat", () => {
   test("answers the file a download would hand over and the limit, records nothing, and keeps the revision", async () => {
     process.env[LIMIT] = "0";
     const calls = hooksFor(FILES, holding(Buffer.from("abc"), "a/b.txt", "text/plain"));
-    const answer = await post({ connection: connectionOf(FILES), path: PATH, kind: "kept", action: "stat", version: " v " });
+    const answer = await post({
+      connection: connectionOf(FILES),
+      path: PATH,
+      kind: "kept",
+      action: "stat",
+      version: " v ",
+    });
     expect(answer.status).toBe(200);
     expect(await answer.json()).toEqual({ size: 3, fileName: "a_b.txt", mediaType: "text/plain", maxBytes: 0 });
     expect(calls.at(-1)?.request).toEqual({ action: "stat", path: PATH, kind: "kept", version: " v " });
