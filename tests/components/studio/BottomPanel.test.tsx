@@ -1038,6 +1038,21 @@ describe("BottomPanel", () => {
       expect(menu.queryByText("Export as DDL (CREATE TABLE)")).not.toBeNull();
     });
 
+    test("says nothing of a column the engine's exemption leaves unmasked", async () => {
+      const exemption = { column: "^email$", reason: "a register name" };
+      const props = maskedProps({
+        maskingEnabled: true,
+        metadata: { capabilities: { maskingExemptColumns: exemption } },
+      });
+      const { getByText } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+
+      await userEvent.click(getByText("Export"));
+      const menu = within(document.body as HTMLElement);
+
+      expect(menu.queryByTestId("export-masked")).toBeNull();
+      expect(menu.queryByText("Export as SQL INSERT")).not.toBeNull();
+    });
+
     test("says nothing while masking is off", async () => {
       const props = maskedProps({ maskingEnabled: false });
       const { getByText } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
@@ -1371,6 +1386,15 @@ describe("BottomPanel", () => {
       executionTime: 4,
     };
 
+    const RESULTS_ARTIFACT = {
+      runId: "arun_1",
+      correlationId: "corr_9",
+      operationId: "sql.query.read",
+      surface: "results",
+      result: ARTIFACT_RESULT,
+      explainPlan: null,
+    };
+
     function hydratedProps(overrides: Record<string, unknown> = {}) {
       return createDefaultProps({
         mode: "results",
@@ -1382,14 +1406,7 @@ describe("BottomPanel", () => {
           isExecuting: false,
           type: "sql" as const,
         },
-        agentArtifact: {
-          runId: "arun_1",
-          correlationId: "corr_9",
-          operationId: "sql.query.read",
-          surface: "results",
-          result: ARTIFACT_RESULT,
-          explainPlan: null,
-        },
+        agentArtifact: RESULTS_ARTIFACT,
         onDismissAgentArtifact: mock(() => {}),
         ...overrides,
       });
@@ -1593,7 +1610,7 @@ describe("BottomPanel", () => {
         const props = hydratedProps({
           mode,
           metadata: { capabilities: { maskingExemptColumns: open } },
-          agentArtifact: { ...(hydratedProps().agentArtifact as object), surface, maskingExemptColumns: exemption },
+          agentArtifact: { ...RESULTS_ARTIFACT, surface, maskingExemptColumns: exemption },
         });
         render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
         const drawn = mode === "charts" ? capturedDataChartsProps : capturedResultsGridProps;

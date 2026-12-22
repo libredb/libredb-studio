@@ -7,7 +7,8 @@ import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import { detectSensitiveColumnsFromConfig, type MaskingConfig } from "@/lib/data-masking";
+import type { MaskingConfig } from "@/lib/data-masking";
+import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import type { SchemaDiffSource } from "@/components/SchemaDiff";
 import { type CellChange, ResultsGridView } from "@/components/results-grid/ResultsGridView";
@@ -454,13 +455,13 @@ export const BottomPanel = React.memo(function BottomPanel({
   // the shortfall the menu states. Derived here so both read the same numbers.
   const exportScope = describeExportScope(displayedResult ?? { rows: [] }, gridPageOffer !== undefined);
   /**
-   * The columns an export writes masked: the same detection the file builder applies, so the
+   * The columns an export writes masked: the same split the file builder applies, exemption included, so the
    * menu says exactly what the file will hold (#1433). Empty when masking is off or no column
    * of this result matches a pattern, and then nothing is claimed.
    */
   const maskedColumns =
     maskingEnabled && displayedResult
-      ? [...detectSensitiveColumnsFromConfig(displayedResult.fields, maskingConfig).keys()]
+      ? [...splitMaskedColumns(displayedResult.fields, maskingConfig, gridExemption).masked.keys()]
       : [];
   // One list for both menus, filtered once, so the file items and the clipboard items cannot disagree (#701).
   // SQL INSERT is withheld while a column is masked: its mask text would be written as the
