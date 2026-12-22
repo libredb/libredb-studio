@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { BoundedMessage } from "@/components/BoundedMessage";
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
 import type { SchemaSnapshot, DatabaseConnection } from "@/lib/types";
@@ -390,7 +391,12 @@ export function SchemaDiffPanel({
    * Schema is fresh; that is `liveRead.error`, a different fact on its own line, and the two
    * never write each other.
    */
-  const [snapshotFailure, setSnapshotFailure] = useState<{ connectionId: string; reason: string } | null>(null);
+  const [snapshotFailure, setSnapshotFailure] = useState<{
+    connectionId: string;
+    reason: string;
+    /** True for a scope refusal's sentence and an overtaken save's; any other reason is bounded (#3832). */
+    drawnWhole: boolean;
+  } | null>(null);
 
   /**
    * Which read is the current one.
@@ -557,7 +563,7 @@ export function SchemaDiffPanel({
    */
   const liveRefusal = readForThisConnection?.refused === true ? liveSchemaError : null;
   const snapshotError =
-    snapshotFailure !== null && snapshotFailure.connectionId === connection?.id ? snapshotFailure.reason : null;
+    snapshotFailure !== null && snapshotFailure.connectionId === connection?.id ? snapshotFailure : null;
 
   /**
    * Begin a read of this connection, and hand back both the promise and the question every
@@ -862,6 +868,7 @@ export function SchemaDiffPanel({
           setSnapshotFailure({
             connectionId: connection.id,
             reason: "the schema was read again before this finished. Press Save again",
+            drawnWhole: true,
           });
         }
         return;
@@ -907,7 +914,8 @@ export function SchemaDiffPanel({
       // below is made either way: a log is a record of what the database said, which is the
       // rule `fetchRemoteSchema` already states, and it is the only trace left of a read
       // that failed for a panel nobody was watching.
-      if (mounted.current) setSnapshotFailure({ connectionId: connection.id, reason });
+      if (mounted.current)
+        setSnapshotFailure({ connectionId: connection.id, reason, drawnWhole: err instanceof ScopeRefusal });
       logger.warn("Nothing was saved for this snapshot", { route: "SchemaDiff", error: reason });
     } finally {
       // In `finally`, not at the end of each branch: a throw between them would otherwise
@@ -1413,10 +1421,13 @@ export function SchemaDiffPanel({
       {liveSchemaError && (
         <div className="flex items-center gap-2 px-3 py-1.5 border-b border-hairline bg-warning-tint/10 text-warning">
           <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0" />
-          <span className="text-xs">
-            {liveRefusal !== null
-              ? liveRefusal
-              : `Current Schema is the explorer's last copy, which may be out of date: ${liveSchemaError}`}
+          <span className="min-w-0 text-xs break-words">
+            {liveRefusal ?? (
+              <>
+                {"Current Schema is the explorer's last copy, which may be out of date: "}
+                <BoundedMessage message={liveSchemaError} />
+              </>
+            )}
           </span>
         </div>
       )}
@@ -1427,7 +1438,10 @@ export function SchemaDiffPanel({
       {snapshotError !== null && (
         <div className="flex items-center gap-2 px-3 py-1.5 border-b border-hairline bg-warning-tint/10 text-warning">
           <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0" />
-          <span className="text-xs">{`No snapshot was saved: ${snapshotError}`}</span>
+          <span className="min-w-0 text-xs break-words">
+            {"No snapshot was saved: "}
+            {snapshotError.drawnWhole ? snapshotError.reason : <BoundedMessage message={snapshotError.reason} />}
+          </span>
           {/* The way out, and it is a button rather than a rule about which reads clear the
               report - a rule is what wiped the message in the first place. Nothing else here
               is an exit a user could rely on: pressing Save again is a retry that can fail
@@ -1456,10 +1470,15 @@ export function SchemaDiffPanel({
       {remoteFailure !== null && (
         <div className="flex items-center gap-2 px-3 py-1.5 border-b border-hairline bg-warning-tint/10 text-warning">
           <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0" />
-          <span className="text-xs">
-            {remoteFailure.refused
-              ? `Nothing was fetched from ${remoteFailure.connectionName}: ${remoteFailure.reason}`
-              : `Nothing was fetched from ${remoteFailure.connectionName}, so the comparison on screen is not that database: ${remoteFailure.reason}`}
+          <span className="min-w-0 text-xs break-words">
+            {remoteFailure.refused ? (
+              `Nothing was fetched from ${remoteFailure.connectionName}: ${remoteFailure.reason}`
+            ) : (
+              <>
+                {`Nothing was fetched from ${remoteFailure.connectionName}, so the comparison on screen is not that database: `}
+                <BoundedMessage message={remoteFailure.reason} />
+              </>
+            )}
           </span>
           <Button
             variant="ghost"
