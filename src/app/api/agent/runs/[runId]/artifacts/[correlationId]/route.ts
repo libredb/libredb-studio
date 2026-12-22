@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readAgentArtifact } from "@/lib/agent/runtime";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { storedPlanOf } from "@/lib/plan/server-plan";
 
@@ -67,7 +67,8 @@ export async function GET(req: Request, { params }: ArtifactParams) {
   const rows = rowsWithNonFiniteWords(held.value.rows);
   const operationId = recorded.artifact.operationId;
   const { engine } = access.report.record;
-  const exemption = engine === undefined ? null : servedEngineRecord(engine).grants.maskingExemptColumns;
+  const exemption =
+    servedClientCatalog().catalog.engines.find((served) => served.id === engine)?.grants.maskingExemptColumns ?? null;
   return NextResponse.json({
     runId,
     correlationId,
