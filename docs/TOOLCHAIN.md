@@ -36,6 +36,7 @@ Three rules that oxlint 1.97 turns on under the categories below are not on in B
 `typescript/no-non-null-asserted-nullish-coalescing` is in it but off by default, so `.oxlintrc.json` names it at error, as oxlint held it.
 `typescript/no-unsafe-enum-assignment` is in it but off by default and needs types, and `typescript/no-unsafe-class-instance-assignment` is not in it; both are type-aware rules, which neither oxlint nor Bun runs over `.oxlintrc.json`, so neither was ever held.
 `bun lint` also reads a `[lint]` table of `bunfig.toml` over the configuration file it is given, so `bunfig.toml` holds none and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) refuses one.
+It also honours a root `oxlint-suppressions.json`, an `.eslintignore` in any directory and a configuration file in a directory below the root, so the tree tracks none and the same test refuses them.
 [`.oxlintrc.json`](../.oxlintrc.json) holds its correctness and suspicious categories at error and its perf category at warning, over the typescript, oxc, react, react-hooks, jsx-a11y, nextjs and import plugins.
 It also names each rule eslint-config-next held under ESLint that those categories leave off, at the severity it had there, and the accessibility rules the project holds at error.
 The React Compiler rules are oxlint's own ports of eslint-plugin-react-hooks' rules.
