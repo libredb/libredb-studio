@@ -1,9 +1,9 @@
 /**
- * Every exported function under src/lib/db and src/lib/provider-host that opens a provider, or a provider package's
- * session, for a connection its caller hands it, by the repository path of the module that exports it: the factory's
- * session openers, its one-shot open and tunnel scopes and its catalog admission, the one open function and the
- * contract session open below it, and the published library's session-backed providers and the entry points over
- * them.
+ * Every exported function under src/lib/db, src/lib/provider-host and src/lib/ssh that opens a provider, a provider
+ * package's session or an SSH tunnel for a connection its caller hands it, by the repository path of the module that
+ * exports it: the factory's session openers, its one-shot open and tunnel scopes and its catalog admission, the one
+ * open function and the contract session open below it, the published library's session-backed providers and the
+ * entry points over them, and the tunnel's own dial.
  *
  * Both caller censuses read this one list: tests/security/kubernetes-access-callers.test.ts (control 3.28) gates
  * each of them, and tests/security/custom-connections.test.ts (control 0.7) counts a call of each as a provider
@@ -39,11 +39,12 @@ export const PROVIDER_OPENERS: Readonly<Record<string, readonly string[]>> = {
     "readSchemaObjects",
     "withOneShotTunnel",
   ],
+  "src/lib/ssh/tunnel.ts": ["createSSHTunnel"],
 };
 
 /**
- * Every other value the modules under src/lib/db and src/lib/provider-host that can reach an open export, by module,
- * each with the reason it opens nothing for a connection its caller hands it.
+ * Every other value the modules under src/lib/db, src/lib/provider-host and src/lib/ssh that can reach an open export,
+ * by module, each with the reason it opens nothing for a connection its caller hands it.
  */
 export const NOT_OPENERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "src/lib/db/factory.ts": {
@@ -72,13 +73,23 @@ export const NOT_OPENERS: Readonly<Record<string, Readonly<Record<string, string
     writeEngineSql: "calls the package's SQL writer for the connection's type and opens no session",
     readStatementVerdict: "calls the package's confirmation reader for the connection's type and opens no session",
   },
+  "src/lib/ssh/tunnel.ts": {
+    tunnelProviderOpened: "counts a tunnel that is already open as serving a provider",
+    releaseUnopenedTunnel: "releases a claim on a tunnel that is already open, and closes it when none is left",
+    closeSSHTunnel: "closes a connection's pooled tunnels",
+    hasTunnel: "answers whether a tunnel is pooled for a connection",
+    getTunnelInfo: "looks up a tunnel the pool already holds, or answers undefined",
+  },
 };
 
 /**
- * The src/lib/api helpers that open a session through an opener above for the connection a route hands them, or
- * resolve the request's own connection and open it, by module. Both censuses read this list too: the Kubernetes one
- * gates each helper, and the custom connections one counts a route's call of it as a provider build. A new helper that
- * opens is added here.
+ * The src/lib/api helpers that open a session through an opener above for the connection their caller hands
+ * them, or resolve the request's own connection and open it, by module. Both censuses read this list too: the
+ * Kubernetes one gates each helper, and the custom connections one counts a route's call of it as a provider build.
+ *
+ * The Kubernetes census holds the three lists of helpers complete: every value a module under src/lib/api that can
+ * reach an open exports is here, in ROUTE_HELPER_LOOKUPS or in ROUTE_HELPER_NOT_OPENERS, and it is here exactly when
+ * its own code uses an opener.
  */
 export const ROUTE_HELPER_OPENERS: Readonly<Record<string, readonly string[]>> = {
   "src/lib/api/editor-provider.ts": [
@@ -100,10 +111,53 @@ export const ROUTE_HELPER_OPENERS: Readonly<Record<string, readonly string[]>> =
 
 /**
  * The src/lib/api helpers that only look up a session the cache already holds and open nothing. The Kubernetes census
- * gates them, since they hand a cached session's reads to their caller, and the custom connections census leaves them
+ * gates them, since they hand a cached session, or what it declares, to their caller, and the custom connections census leaves them
  * out, since a call of one builds no provider.
  */
 export const ROUTE_HELPER_LOOKUPS: Readonly<Record<string, readonly string[]>> = {
   "src/lib/api/editor-provider.ts": ["cachedEditorConsoleTarget", "openMetadataMonitoringTarget"],
   "src/lib/api/session-run-controls.ts": ["cachedSessionRunControls"],
+};
+
+const READS_THE_BODY = "reads or checks a member of the request body and opens nothing";
+const CHECKS_AGAINST_THE_SESSION = "checks a request against what an open session or its object model declares";
+const READ_BOUND = "a number, the bound of one inventory read";
+
+/**
+ * Every other value the modules under src/lib/api that can reach an open export, by module, each with the reason it
+ * neither opens a session nor hands on a cached one.
+ */
+export const ROUTE_HELPER_NOT_OPENERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "src/lib/api/editor-provider.ts": {
+    assertEditorFieldsOffered: "refuses a request field the engine's record does not offer, before any open",
+  },
+  "src/lib/api/object-route.ts": {
+    objectRouteErrorBody: "writes the response body of a refusal",
+    ObjectRouteError: "the error an object route raises for a request it refuses",
+    readObjectRouteBody: READS_THE_BODY,
+    requireStringArray: READS_THE_BODY,
+    optionalStringArray: READS_THE_BODY,
+    requireString: READS_THE_BODY,
+    optionalDatabase: READS_THE_BODY,
+    requireObjectPath: READS_THE_BODY,
+    optionalContainerList: READS_THE_BODY,
+    optionalBoolean: READS_THE_BODY,
+    assertContainerDepth: CHECKS_AGAINST_THE_SESSION,
+    assertContainerAddress: CHECKS_AGAINST_THE_SESSION,
+    resolveKinds: CHECKS_AGAINST_THE_SESSION,
+    requireSourceReader: CHECKS_AGAINST_THE_SESSION,
+    offeredSourceEdits: "answers which parts of a source document already read may be edited",
+    INVENTORY_LIMIT: READ_BOUND,
+    INVENTORY_PAIR_LIMIT: READ_BOUND,
+  },
+  "src/lib/api/test-connection.ts": {
+    TEST_CONNECTION_STATEMENT_TIMEOUT_MS: "a number, the statement timeout of a connection test",
+    packageCautions: "words the cautions the open of a session already open answered",
+    packageCheckCautions: "runs the package's connection check on a session that is already open",
+    studioCautionOnce: "drops a repeated caution from a list of cautions",
+  },
+  "src/lib/api/agent-run-access.ts": {
+    accessAgentRun:
+      "reads a run's status through the agent runtime for its owner, and takes a run id, never a connection",
+  },
 };
