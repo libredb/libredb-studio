@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, sep } from "node:path";
+import { bundledPackages } from "../../scripts/bundled-set.mjs";
+import { platformTimeoutMs } from "../helpers/platform-timeout";
+import { sdkSchemaFile } from "../helpers/sdk-files";
 
 /** The part of `@tailwindcss/node` this file calls. */
 interface Compiler {
@@ -27,25 +30,23 @@ const { Scanner } = pluginRequire("@tailwindcss/oxide") as {
   Scanner: new (options: { sources: { base: string; pattern: string; negated: boolean }[] }) => Scanner;
 };
 const GLOBALS = join(ROOT, "src", "app", "globals.css");
+const THEME = join(ROOT, "src", "styles", "theme.css");
+const SRC = join(ROOT, "src");
 
 /**
- * A utility (`tab-size: 913`) whose class name is written only in this file, so automatic source detection finds it
- * here or nowhere.
+ * A utility (`tab-size: 913`) whose class name is written only in this file, so source detection finds it here or
+ * nowhere.
  */
 const TEST_ONLY_CLASS = "tab-913";
 const TEST_ONLY_SELECTOR = ".tab-913";
 
-/**
- * The folders that hold no markup of standalone Studio and whose class-like words each added rules to its stylesheet:
- * the tests, the end-to-end specs, the documents, the research papers, the database seeds and the VS Code extension,
- * whose webview compiles its own stylesheet.
- */
-const EXCLUDED = ["tests", "e2e", "docs", "research", "docker", "vscode-extension"];
+/** The bound of each test: the compile below scans every file under src/, which the slow CI legs take seconds over. */
+const COMPILE_BOUND = platformTimeoutMs(40_000);
 
 /**
  * Compiles globals.css the way `@tailwindcss/postcss` does in the build, whose base is the repository root (the working
- * directory of `next build`): with no `source()` on the Tailwind import the scanner reads every file under the base
- * that git does not ignore, less the `@source not` folders.
+ * directory of `next build`): the scanner reads the files under the import's `source()` base, or under the repository
+ * root when the import names none, that git does not ignore, plus the `@source` entries.
  */
 async function compileGlobals(): Promise<{ css: string; files: string[]; compiler: Compiler }> {
   const compiler = await compile(readFileSync(GLOBALS, "utf8"), { base: dirname(GLOBALS), onDependency: () => {} });
@@ -60,23 +61,104 @@ async function compileGlobals(): Promise<{ css: string; files: string[]; compile
   return { css, files: scanner.files, compiler };
 }
 
+/** The one compile and scan the tests share. */
+const compiled = compileGlobals();
+
+/** The selector of the border utility `border-hue-<hue>/40`, as Tailwind escapes it. */
+function accentSelector(accent: string): string {
+  return `.${accent.replace("/", "\\/")} {`;
+}
+
+/** The hues whose `border-hue-<hue>/40` rule a compiled stylesheet holds. */
+function accentHues(css: string): string[] {
+  return [...css.matchAll(/^\s*\.border-hue-([a-z-]+)\\\/40 \{/gm)].map((match) => match[1]).sort();
+}
+
+/** Every `editor.language.accent` a bundled provider package's manifest states, each once. */
+function bundledAccents(): string[] {
+  const accents = bundledPackages(ROOT).flatMap(({ manifestFile }) => {
+    const { engines } = JSON.parse(readFileSync(manifestFile, "utf8")) as {
+      engines: { editor?: { language?: { accent?: string } } }[];
+    };
+    return engines.flatMap(({ editor }) => (editor?.language?.accent === undefined ? [] : [editor.language.accent]));
+  });
+  return [...new Set(accents)].sort();
+}
+
+/** The hues of the theme's `--color-hue-*` tokens whose `border-hue-<hue>/40` the SDK's manifest schema admits. */
+function admittedHues(): string[] {
+  const schema = JSON.parse(readFileSync(sdkSchemaFile(ROOT), "utf8")) as {
+    $defs: { editorAccent: { pattern: string; maxLength: number } };
+  };
+  const { pattern, maxLength } = schema.$defs.editorAccent;
+  const admits = new RegExp(pattern);
+  const hues = [...readFileSync(THEME, "utf8").matchAll(/^\s*--color-hue-([a-z-]+):/gm)].map((match) => match[1]);
+  return [...new Set(hues)]
+    .filter((hue) => {
+      const accent = `border-hue-${hue}/40`;
+      return accent.length <= maxLength && admits.test(accent);
+    })
+    .sort();
+}
+
 /**
- * Automatic source detection scans the whole repository, so a class-like word in a test, a document or a seed file
- * added a rule to the stylesheet standalone Studio ships, and a test that lists a class name changed that stylesheet.
+ * Source detection scanned the whole repository, so a class-like word in a test, a document or a seed file added a
+ * rule to the stylesheet standalone Studio ships, and a test that listed a class name changed that stylesheet.
  */
-describe("standalone Studio's stylesheet compiles only from shipped markup", () => {
-  test("a class name written only in a test file is not emitted", async () => {
-    const { css, compiler } = await compileGlobals();
+describe("standalone Studio's stylesheet compiles only from what it ships", () => {
+  test(
+    "a class name written only in a test file is not emitted",
+    async () => {
+      const { css, compiler } = await compiled;
 
-    expect(compiler.build([TEST_ONLY_CLASS])).toContain(`${TEST_ONLY_SELECTOR} {`);
-    expect(css.includes(`${TEST_ONLY_SELECTOR} {`)).toBe(false);
-  });
+      expect(compiler.build([TEST_ONLY_CLASS])).toContain(`${TEST_ONLY_SELECTOR} {`);
+      expect(css.includes(`${TEST_ONLY_SELECTOR} {`)).toBe(false);
+    },
+    COMPILE_BOUND,
+  );
 
-  test("no file under the excluded folders is a source", async () => {
-    const { files } = await compileGlobals();
-    const sources = new Set(files.map((file) => relative(ROOT, file).split(sep)[0]));
+  test(
+    "every file it scans lies under src/",
+    async () => {
+      const { files } = await compiled;
+      const outside = files.filter((file) => relative(SRC, file).startsWith(`..${sep}`));
 
-    expect(sources.has("src")).toBe(true);
-    expect([...sources].filter((folder) => EXCLUDED.includes(folder))).toEqual([]);
-  });
+      expect(files.length).toBeGreaterThan(0);
+      expect(outside.map((file) => relative(ROOT, file))).toEqual([]);
+    },
+    COMPILE_BOUND,
+  );
+});
+
+/**
+ * An agent answer's statement block takes its border class from the served engine's manifest
+ * (`editor.language.accent`), a string no file of Studio spells, so the stylesheet names every class the SDK's schema
+ * admits over the theme's hues itself.
+ */
+describe("the statement accents a provider manifest may state", () => {
+  test(
+    "every accent a bundled provider package states has a rule",
+    async () => {
+      const { css } = await compiled;
+      const accents = bundledAccents();
+
+      expect(accents.length).toBeGreaterThan(0);
+      expect(accents.filter((accent) => !css.includes(accentSelector(accent)))).toEqual([]);
+    },
+    COMPILE_BOUND,
+  );
+
+  test(
+    "the stylesheet names the accent of every theme hue the SDK's schema admits, and no other",
+    async () => {
+      // A compiler of its own, built from no scanned candidate (a build keeps every candidate an earlier build of the
+      // same compiler was given), so the rules come from the stylesheet's own `@source inline`.
+      const compiler = await compile(readFileSync(GLOBALS, "utf8"), { base: dirname(GLOBALS), onDependency: () => {} });
+      const hues = admittedHues();
+
+      expect(hues.length).toBeGreaterThan(0);
+      expect(accentHues(compiler.build([]))).toEqual(hues);
+    },
+    COMPILE_BOUND,
+  );
 });

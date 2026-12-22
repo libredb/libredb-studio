@@ -162,7 +162,7 @@ describe("the ER diagram's stylesheet reaches hosts through styles.css, not the 
       .split("\n")
       .filter(Boolean);
     expect(statements[0]).toBe(LAYER_ORDER);
-    expect(statements[1]).toBe('@import "tailwindcss";');
+    expect(statements[1]).toBe('@import "tailwindcss" source("../");');
   });
 
   test("copy-theme refuses when the ER diagram's stylesheet does not resolve", () => {
