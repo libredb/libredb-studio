@@ -16,6 +16,13 @@
  *
  * Each `run` is held to its own child's timeout: a test that runs a child after other work needs a bound above that
  * work too, which no reading of the text can measure.
+ *
+ * Every other spawn under tests/ that states a `timeout` is held to the same rule, on Linux and on Windows: bun stops a
+ * test at its bound and kills the child it waits for, so a timeout at or above that bound never applies (#3809). Such a
+ * spawn is followed out of the functions around it, by scope and through imports, to every test and hook that runs it.
+ * The bound is the test's or hook's own, or else the file's `setDefaultTimeout`, or else the default. A timeout that is
+ * a parameter is read from each call. What the check cannot read or follow is a finding here too, and a spawn that runs
+ * as its file loads has no such bound.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -371,7 +378,7 @@ function runnerName(callee: ts.Expression): string {
 /** The value the object literal `object` states for `name`, or undefined. */
 function memberOf(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
   for (const property of object.properties) {
-    if (property.name === undefined || !ts.isIdentifier(property.name) || property.name.text !== name) continue;
+    if (ts.isSpreadAssignment(property) || !ts.isIdentifier(property.name) || property.name.text !== name) continue;
     if (ts.isPropertyAssignment(property)) return property.initializer;
     if (ts.isShorthandPropertyAssignment(property)) return property.name;
   }
@@ -451,8 +458,7 @@ function scopeRead(use: ts.Identifier, declared: readonly ts.Identifier[]): ts.N
 }
 
 /** The findings of every spawn of `sources` that states a timeout, followed to each test or hook that runs it. */
-async function spawnFindings(sources: readonly { path: string; text: string }[]): Promise<string[]> {
-  const trees = await parseSources(sources);
+function spawnFindings(sources: readonly { path: string }[], trees: readonly ts.SourceFile[]): string[] {
   const modules = trees.map((tree, index): Module => {
     const nodes = nodesUnder(tree);
     return {
@@ -468,9 +474,9 @@ async function spawnFindings(sources: readonly { path: string; text: string }[])
     module.identifiers.flatMap((node) => {
       const specifier = node.parent;
       if (!ts.isImportSpecifier(specifier) || specifier.name !== node) return [];
-      const from = specifier.parent.parent.parent.moduleSpecifier;
-      if (!ts.isStringLiteral(from)) return [];
-      const target = path.posix.join(path.posix.dirname(module.path), from.text);
+      const declaration = specifier.parent.parent.parent;
+      if (!ts.isImportDeclaration(declaration) || !ts.isStringLiteral(declaration.moduleSpecifier)) return [];
+      const target = path.posix.join(path.posix.dirname(module.path), declaration.moduleSpecifier.text);
       const source = modules.find((other) => other.path.replace(/\.[cm]?tsx?$/, "") === target);
       return source === undefined
         ? []
@@ -840,7 +846,190 @@ describe("the bound of a test that runs a bounded child", () => {
   });
 });
 
+/** A planted helper module, which holds a spawn whose timeout is a parameter, a member of one, or a constant. */
+const HELPER = {
+  path: "tests/helpers/planted.ts",
+  text: [
+    "export const LONG_MS = 20_000;",
+    "export function byDefault(limitMs = LONG_MS) { return Bun.spawnSync([], { timeout: limitMs }); }",
+    "function inner(options) { return Bun.spawnSync([], { timeout: options.timeoutMs }); }",
+    "export const byOption = (options) => inner(options);",
+    "test('uses', () => { byDefault(1); byOption({ timeoutMs: 1 }); });",
+  ].join("\n"),
+};
+
+/** Holds each planted file, read with the planted helper, to its findings, less its path; one parser reads them all. */
+async function expectSpawns(cases: readonly (readonly [readonly string[], readonly string[]])[]): Promise<void> {
+  const planted = cases.map(([lines]) => ({ path: PLANTED, text: lines.join("\n") }));
+  const [helper, ...trees] = await parseSources([HELPER, ...planted]);
+  const found = trees.map((tree) => spawnFindings([HELPER, { path: PLANTED }], [helper, tree]));
+  expect(
+    found.map((findings, index) => [
+      cases[index][0],
+      findings.map((text) => text.replace(`${PLANTED}: `, "").replaceAll(PLANTED, "the file")),
+    ]),
+  ).toEqual(cases.map(([lines, findings]) => [lines, findings]));
+}
+
+/** A spawn with a timeout of 9 s, as written. */
+const SPAWN = "spawnSync('x', [], { timeout: 9_000 })";
+
+/** The finding for `runner` on `line`, which runs the spawn on `spawnLine`, with the bound `bound` states. */
+const low = (line: number, spawnLine: number, bound = "the default bound of 5000 ms", runner = "test"): string =>
+  `line ${line}: ${runner} runs the spawnSync of the file line ${spawnLine}, whose timeout is 9000 ms, with ${bound} on linux`;
+
 describe("the bound of a test that runs a spawn with a timeout", () => {
+  test("a test, an it or a hook whose bound is not above the spawn's timeout is a finding by file and line", async () => {
+    const planted = [{ path: PLANTED, text: `test("t", () => ${SPAWN});` }];
+    expect(spawnFindings(planted, await parseSources(planted))).toEqual([
+      `${PLANTED}: line 1: test runs the spawnSync of ${PLANTED} line 1, whose timeout is 9000 ms, with the default bound of 5000 ms on linux`,
+    ]);
+    await expectSpawns([
+      [[`test("t", () => ${SPAWN}, 9_000);`], [low(1, 1, "a bound of 9000 ms")]],
+      [[`test("t", () => ${SPAWN}, 9_001);`], []],
+      [[`test("t", () => spawnSync("x", [], { timeout: 4_999 }));`], []],
+      [[`test("t", () => spawnSync("x", []));`], []],
+      ...["it", "test.skipIf(a)", "test.each([1])", "testIf"].map(
+        (runner) => [[`${runner}("t", () => ${SPAWN});`], [low(1, 1, undefined, runner.split(".")[0])]] as const,
+      ),
+      [[`test.each([1])("t", () => ${SPAWN}, 10_000);`], []],
+      [[`beforeAll(() => { ${SPAWN}; });`], [low(1, 1, undefined, "beforeAll")]],
+      [[`beforeAll(() => { ${SPAWN}; }, 10_000);`], []],
+    ]);
+  });
+
+  test("the file's default bound counts for what follows it, and a bound of its own before it", async () => {
+    await expectSpawns([
+      [["setDefaultTimeout(10_000);", `test("t", () => ${SPAWN});`], []],
+      [["setDefaultTimeout(8_000);", `test("t", () => ${SPAWN});`], [low(2, 2, "the default bound of 8000 ms")]],
+      [[`test("t", () => ${SPAWN});`, "setDefaultTimeout(10_000);"], [low(1, 1)]],
+      [["setDefaultTimeout(10_000);", `test("t", () => ${SPAWN}, 7_000);`], [low(2, 2, "a bound of 7000 ms")]],
+    ]);
+  });
+
+  test("each platform is held to its own values, so a timeout raised on Windows needs a bound raised there", async () => {
+    const raised = 'test("t", () => spawnSync("x", [], { timeout: platformTimeoutMs(40_000) }), ';
+    await expectSpawns([
+      [[`${raised}platformTimeoutMs(50_000));`], []],
+      [
+        [`${raised}50_000);`],
+        [
+          "line 1: test runs the spawnSync of the file line 1, whose timeout is 80000 ms, with a bound of 50000 ms on win32",
+        ],
+      ],
+    ]);
+  });
+
+  test("every function that starts a child is read, by its own name or as a member", async () => {
+    const calls = [
+      ["spawn", "Bun.spawn(['x'], "],
+      ["spawnSync", "Bun.spawnSync(['x'], "],
+      ["spawnSync", "Bun.spawnSync("],
+      ["spawn", "spawn('x', "],
+      ["spawnSync", "childProcess.spawnSync('x', "],
+      ["execSync", "execSync('x', "],
+      ["execFileSync", "execFileSync('x', [], "],
+    ];
+    await expectSpawns(
+      calls.map(([name, call]) => [
+        [`test("t", () => ${call}{ timeout: 9_000 }));`],
+        [low(1, 1).replace("spawnSync", name)],
+      ]),
+    );
+  });
+
+  test("a spawn in a function is held to each test that runs the function, through other functions and closures", async () => {
+    await expectSpawns([
+      [
+        [`function run() { return ${SPAWN}; }`, 'test("a", () => run());', 'test("b", () => run(), 10_000);'],
+        [low(2, 1)],
+      ],
+      [
+        [`const run = () => ${SPAWN};`, "const twice = () => [run(), run()];", 'test("a", () => twice());'],
+        [low(3, 1)],
+      ],
+      [[`const make = () => ({ run: () => ${SPAWN} });`, 'test("a", () => make().run());'], [low(2, 1)]],
+      [[`const run = () => ${SPAWN};`, 'test("a", () => [1].map(run));'], [low(2, 1)]],
+      [[`const run = () => ${SPAWN};`, 'describe("d", () => { test("a", () => run()); });'], [low(2, 1)]],
+    ]);
+  });
+
+  test("a function is found by scope, so another function of its name is not taken for it", async () => {
+    await expectSpawns([
+      [
+        [
+          `describe("a", () => { const run = () => ${SPAWN}; test("a", () => run(), 10_000); });`,
+          'describe("b", () => { function run() {} test("b", () => run()); });',
+          "const f = (run) => run();",
+        ],
+        [],
+      ],
+      [
+        [
+          `function run() { return ${SPAWN}; }`,
+          'test("a", () => { const run = 1; use(run); });',
+          'test("b", () => run());',
+        ],
+        [low(3, 1)],
+      ],
+    ]);
+  });
+
+  test("a timeout a caller states is read from each call, in this file and in one that imports the helper", async () => {
+    const from = 'import { byDefault, byOption as named, LONG_MS } from "../helpers/planted";';
+    const over = (helperLine: number, ms: number) => [
+      `line 2: test runs the spawnSync of ${HELPER.path} line ${helperLine}, whose timeout is ${ms} ms, with the default bound of 5000 ms on linux`,
+    ];
+    await expectSpawns([
+      [[from, 'test("t", () => byDefault());'], over(2, 20_000)],
+      [[from, 'test("t", () => byDefault(), LONG_MS + 1);'], []],
+      [[from, 'test("t", () => byDefault(6_000));'], over(2, 6_000)],
+      [[from, 'test("t", () => byDefault(4_000));'], []],
+      [[from, 'test("t", () => named({ timeoutMs: 7_000 }));'], over(3, 7_000)],
+      [[from, 'test("t", () => named({ timeoutMs: 4_000 }));'], []],
+    ]);
+  });
+
+  test("a spawn, a timeout or a bound this check cannot read is a finding", async () => {
+    const unread = (why: string) =>
+      `line 2: test runs the spawnSync of the file line 1, whose timeout is not read: ${why}`;
+    const byParameter = "function run(ms) { return spawnSync('x', [], { timeout: ms }); }";
+    const noCall = "the call does not state ms in a way this check reads";
+    const loose = (line: number) =>
+      `line ${line}: the run of the spawnSync of the file line 1 is not in a test or a hook this check reads`;
+    await expectSpawns([
+      [
+        ["const x = 1;", 'test("t", () => spawnSync("x", [], { timeout: limit() }));'],
+        [
+          "line 2: test runs the spawnSync of the file line 2, whose timeout is not read: `limit()` is not a value this check reads",
+        ],
+      ],
+      [
+        [`test("t", () => ${SPAWN}, bound());`],
+        [
+          "line 1: test runs the spawnSync of the file line 1, with a bound that is not read: `bound()` is not a value this check reads",
+        ],
+      ],
+      ...["run()", "run(...all)", "[1].map(run)"].map(
+        (call) => [[byParameter, `test("t", () => ${call});`], [unread(noCall)]] as const,
+      ),
+      [
+        ['test("t", () => spawnSync("x", [], { ...options }));'],
+        ["line 1: the spawn's options hold a spread, so a timeout in it is not read"],
+      ],
+      [
+        [`const run = () => ${SPAWN};`],
+        ["line 1: nothing this check reads runs run, which runs the spawnSync of the file line 1"],
+      ],
+      [[`const run = () => ${SPAWN};`, "const cases = [{ run }];"], [loose(2)]],
+      [[`const run = () => ${SPAWN};`, "const other = run;"], [loose(2)]],
+      [[`const cases = [() => ${SPAWN}];`], [loose(1)]],
+      [[`custom("t", () => ${SPAWN});`], [loose(1)]],
+      // Run as the file loads, where no bound of a test applies.
+      [[`const probe = ${SPAWN};`, `describe("d", () => { ${SPAWN}; });`], []],
+    ]);
+  });
+
   test("every spawn with a timeout under tests/ has one below the bound of each test and hook that runs it", async () => {
     const texts = trackedFiles(REPOSITORY_ROOT)
       .filter((file) => /^tests\/.*\.(ts|tsx|mts|cts)$/.test(file) && !NOT_A_CALLER.has(file))
@@ -852,6 +1041,7 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
       const module = `/${path.posix.basename(file).replace(/\.[cm]?tsx?$/, "")}"`;
       for (const source of texts) if (source.text.includes(module)) chosen.add(source);
     }
-    expect(await spawnFindings([...chosen])).toEqual([]);
-  });
+    const sources = [...chosen];
+    expect(spawnFindings(sources, await parseSources(sources))).toEqual([]);
+  }, 60_000);
 });
