@@ -44,6 +44,9 @@
     "typescript/no-namespace": "error",
     "typescript/no-require-imports": "error",
     "typescript/no-unsafe-function-type": "error",
+    // oxlint 1.97 held this rule at error through the suspicious category above; Bun's copy has it
+    // but leaves it off by default, so it is named (docs/TOOLCHAIN.md, "Linting (bun lint)").
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
     "jsx-a11y/alt-text": ["error", { "img": ["Image"] }],
     // dangerouslySetInnerHTML is an XSS sink: LLM markdown renders through
     // src/components/rich-text.tsx's React-node renderer, and this rule keeps a use of the

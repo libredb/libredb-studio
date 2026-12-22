@@ -21,8 +21,10 @@ The version check runs first because on a Bun before 1.5 `bun lint` is not a bui
 It reads oxlint's configuration files and carries its own copy of oxlint's rules, so a rule changes when a Bun release changes it and not with a package bump.
 Measured against oxlint 1.97 on this tree when oxlint was removed, Bun 1.5.0 reported the same findings except in the React Compiler rules, which behave as oxlint 1.87's.
 It is not the same rule for rule: Bun's `react-hooks/rules-of-hooks` misses a hook called under a condition when the function later has a `try` block that calls a function and returns, with a `finally`; both oxlint versions report it.
-Three rules that oxlint 1.97 turns on under the categories below are not in Bun's copy: `typescript/no-non-null-asserted-nullish-coalescing`, `typescript/no-unsafe-class-instance-assignment` and `typescript/no-unsafe-enum-assignment`.
-None of them reported anything at that point.
+Three rules that oxlint 1.97 turns on under the categories below are not on in Bun's copy.
+`typescript/no-non-null-asserted-nullish-coalescing` is in it but off by default, so `.oxlintrc.json` names it at error, as oxlint held it.
+`typescript/no-unsafe-enum-assignment` is in it but off by default and needs types, and `typescript/no-unsafe-class-instance-assignment` is not in it; both are type-aware rules, which neither oxlint nor Bun runs over `.oxlintrc.json`, so neither was ever held.
+`bun lint` also reads a `[lint]` table of `bunfig.toml` over the configuration file it is given, so `bunfig.toml` holds none and [`tests/unit/package-gates.test.ts`](../tests/unit/package-gates.test.ts) refuses one.
 [`.oxlintrc.json`](../.oxlintrc.json) holds its correctness and suspicious categories at error and its perf category at warning, over the typescript, oxc, react, react-hooks, jsx-a11y, nextjs and import plugins.
 It also names each rule eslint-config-next held under ESLint that those categories leave off, at the severity it had there, and the accessibility rules the project holds at error.
 The React Compiler rules are oxlint's own ports of eslint-plugin-react-hooks' rules.
