@@ -17,6 +17,7 @@ class MockSSHClient extends EventEmitter {
   connectOptions: Record<string, unknown> | null = null;
   forwardOutCalls: Array<{ bindAddr: string; bindPort: number; host: string; port: number }> = [];
   ended = false;
+  destroyed = false;
   /** What the tunnel last passed to `setNoDelay`, or undefined when it never called it. */
   noDelay: boolean | undefined = undefined;
 
@@ -68,9 +69,25 @@ class MockSSHClient extends EventEmitter {
   end() {
     this.ended = true;
   }
+
+  destroy() {
+    this.destroyed = true;
+    return this;
+  }
 }
 
+/** A loopback socket or a channel. The underscored members are what ssh2's Channel sends its packets from. */
 class MockDuplexStream extends EventEmitter {
+  stderr = { _read() {} };
+
+  _write() {}
+
+  _read() {}
+
+  eof() {}
+
+  close() {}
+
   pipe() {
     return this;
   }
@@ -941,6 +958,7 @@ describe("SSH Tunnel", () => {
         expect(mockServerInstance.closed).toBe(true);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(String(warn.mock.calls[0][0])).toContain("read ECONNRESET");
+        expect(mockSSHInstance.destroyed).toBe(true);
       } finally {
         warn.mockRestore();
       }
@@ -952,6 +970,9 @@ describe("SSH Tunnel", () => {
       const warn = spyOn(logger, "warn").mockImplementation(() => {});
       try {
         await tunnel.close();
+        // A close of a working session is graceful: DISCONNECT and a half-close, and the socket is not destroyed.
+        expect(mockSSHInstance.ended).toBe(true);
+        expect(mockSSHInstance.destroyed).toBe(false);
         mockSSHInstance.emit("end");
         mockSSHInstance.emit("close");
 

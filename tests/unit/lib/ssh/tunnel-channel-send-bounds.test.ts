@@ -116,7 +116,7 @@ async function runCase(deps: Deps, name: string): Promise<Report> {
   );
 
   let loopbackClosed = false;
-  const loopback: Socket = connect({ port: tunnel.localPort, host: "127.0.0.1", allowHalfOpen: true });
+  const loopback: Socket = connect(tunnel.localPort, "127.0.0.1");
   loopback.on("error", () => {});
   loopback.on("close", () => {
     loopbackClosed = true;
