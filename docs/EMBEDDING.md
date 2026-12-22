@@ -54,6 +54,8 @@ A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATAB
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
 `onSchemaFetch` also answers the Diff tab, for any listed connection the user compares, so read columns there with `describeObjects` and `{ defaultSql: true }`, or a default an engine's catalog reports as a value reaches the migration unquoted.
 Use `readSchemaObjects`, below, which reads them so.
+`onSchemaFetch` is addressed by the connection's `id` alone, so the workspace takes one `id` for one database and keeps the objects it read for it until the next read of that `id` ends.
+It cannot see that a host pointed an `id` at another database, so give a connection you point elsewhere a new `id`, which the workspace treats as another connection.
 The optional props are `currentUser`, `onStatementVerdict`, `onDescribeSchema`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
 `features` turns five parts of the workspace on and off, all on in `DEFAULT_WORKSPACE_FEATURES`: `codeGenerator`, `testDataGenerator`, `schemaDiagram`, `dataImport` and `charts`.
 `charts` draws the Charts tab of the results panel and the Dashboard tab, which shows the charts saved from it; set to `false`, neither is drawn.

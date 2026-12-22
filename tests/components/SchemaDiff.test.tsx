@@ -191,7 +191,7 @@ const mockGetConnections = mock(() => [
 ]);
 
 // The database a server-level connection's studio chose last (#1530).
-let mockActiveCatalog: string | null = null;
+let mockActiveCatalog: string | null | ((connectionId: string) => string | null) = null;
 
 mock.module("@/lib/storage", () => ({
   storage: {
@@ -199,7 +199,8 @@ mock.module("@/lib/storage", () => ({
     saveSchemaSnapshot: mockSaveSchemaSnapshot,
     deleteSchemaSnapshot: mockDeleteSchemaSnapshot,
     getConnections: mockGetConnections,
-    getActiveCatalog: () => mockActiveCatalog,
+    getActiveCatalog: (connectionId: string) =>
+      typeof mockActiveCatalog === "function" ? mockActiveCatalog(connectionId) : mockActiveCatalog,
   },
 }));
 
@@ -4716,9 +4717,34 @@ describe("SchemaDiff", () => {
 
 /** A server-level connection's schema is one database's, never every database's (#1530). */
 describe("SchemaDiff on a server-level connection", () => {
-  function serverReads(listing: { ok: boolean; body: unknown }) {
+  /** A promise the test settles itself. */
+  function gate() {
+    let release: () => void = () => {};
+    let refuse: (reason: Error) => void = () => {};
+    const settled = new Promise<void>((resolve, reject) => {
+      release = resolve;
+      refuse = reject;
+    });
+    return { settled, release, refuse };
+  }
+
+  /**
+   * Answers a server-level connection's reads; each database holds one table, `<database>_orders`.
+   *
+   * `held.inventories` and `held.listings` hold the answer at the same position until their promise settles; one past
+   * the end is answered at once. The login sees no schema in the database `held.noSchemaIn`.
+   */
+  function serverReads(
+    listing: { ok: boolean; body: unknown },
+    held: {
+      readonly inventories?: readonly Promise<void>[];
+      readonly listings?: readonly Promise<void>[];
+      readonly noSchemaIn?: string;
+    } = {},
+  ) {
     const orig = globalThis.fetch;
     const inventoryBodies: Record<string, unknown>[] = [];
+    let listings = 0;
     globalThis.fetch = mock((url: string, init?: RequestInit) => {
       const answer = (ok: boolean, body: unknown) => Promise.resolve({ ok, json: () => Promise.resolve(body) });
       if (url.includes("provider-meta")) {
@@ -4732,11 +4758,20 @@ describe("SchemaDiff on a server-level connection", () => {
       }
       if (url.includes("objects/containers")) {
         const parent = (JSON.parse(String(init?.body)) as { parent?: string[] }).parent;
-        if (parent === undefined) return answer(listing.ok, listing.body);
-        return answer(true, [{ path: [...parent, "public"], name: "public" }]);
+        if (parent === undefined) {
+          const turn = held.listings?.[listings++] ?? Promise.resolve();
+          return turn.then(() => answer(listing.ok, listing.body));
+        }
+        return answer(true, parent[0] === held.noSchemaIn ? [] : [{ path: [...parent, "public"], name: "public" }]);
       }
-      inventoryBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return answer(true, { objects: [], details: [] });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const [first] = body.containers as string[][];
+      // As the route refuses it.
+      if (first === undefined) return answer(false, { error: '"containers" was given as an empty list' });
+      const name = `${first[0]}_orders`;
+      const turn = held.inventories?.[inventoryBodies.length] ?? Promise.resolve();
+      inventoryBodies.push(body);
+      return turn.then(() => answer(true, { objects: [{ name, kind: "table", path: ["public", name] }], details: [] }));
     }) as unknown as typeof fetch;
     return { inventoryBodies, restore: () => void (globalThis.fetch = orig) };
   }
@@ -4755,6 +4790,256 @@ describe("SchemaDiff on a server-level connection", () => {
   afterEach(() => {
     cleanup();
     mockActiveCatalog = null;
+  });
+
+  test("a change of the active database reads Current Schema again, and a rebuilt connection does not (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
+    try {
+      mockActiveCatalog = "analytics";
+      const view = renderDiff({ activeCatalog: "analytics" });
+      await act(async () => {});
+      const rebuilt = { ...mockPostgresConnection };
+      view.rerender(<SchemaDiff schema={mockSchema} connection={rebuilt} activeCatalog="analytics" />);
+      await act(async () => {});
+      expect(inventoryBodies.map((body) => body.containers)).toEqual([[["analytics", "public"]]]);
+
+      mockActiveCatalog = "shop";
+      view.rerender(<SchemaDiff schema={mockSchema} connection={rebuilt} activeCatalog="shop" />);
+      await act(async () => {});
+      expect(inventoryBodies.map((body) => body.containers)).toEqual([[["analytics", "public"]], [["shop", "public"]]]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("the first active database reported after opening is the one already read, so it reads nothing (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
+    const read = () => inventoryBodies.map((body) => (body.containers as string[][])[0][0]);
+    try {
+      const view = renderDiff();
+      const report = async (activeCatalog?: string) => {
+        view.rerender(
+          <SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog={activeCatalog} />,
+        );
+        await act(async () => {});
+      };
+      // Reported while the opening read is in flight, as the connection manager does.
+      await report("analytics");
+      expect(read()).toEqual(["analytics"]);
+
+      mockActiveCatalog = "shop";
+      await report("shop");
+      expect(read()).toEqual(["analytics", "shop"]);
+      mockActiveCatalog = "analytics";
+      await report("analytics");
+      expect(read()).toEqual(["analytics", "shop", "analytics"]);
+
+      // Edited in place on the active database: an opening of its own, read once.
+      const edited = { ...mockPostgresConnection, host: "moved" };
+      view.rerender(<SchemaDiff schema={mockSchema} connection={edited} activeCatalog="analytics" />);
+      await act(async () => {});
+      expect(read()).toHaveLength(4);
+
+      // Left for another server while on the database chosen last, which that server reports in its turn.
+      mockActiveCatalog = "shop";
+      const other = { ...mockPostgresConnection, id: "other", host: "other" };
+      for (const activeCatalog of [undefined, "shop"]) {
+        view.rerender(<SchemaDiff schema={mockSchema} connection={other} activeCatalog={activeCatalog} />);
+        await act(async () => {});
+      }
+      expect(read().slice(4)).toEqual(["shop"]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a compared connection's read does not stand for the opening read (#3811)", async () => {
+    const opening = gate();
+    const { inventoryBodies, restore } = serverReads(
+      { ok: true, body: [{ name: "analytics" }, { name: "shop" }] },
+      { inventories: [opening.settled] },
+    );
+    // The compared server was left on another database than the open one.
+    mockActiveCatalog = (connectionId) => (connectionId === "remote-1" ? "shop" : null);
+    try {
+      const view = renderDiff();
+      await act(async () => {});
+      await act(async () => {
+        getTargetCallback()?.("conn:remote-1");
+      });
+      // The opening read, the compared connection's, and the one a chosen target takes of the open connection.
+      const read = inventoryBodies.map((body) => (body.containers as string[][])[0][0]);
+      expect(read).toEqual(["analytics", "shop", "analytics"]);
+
+      view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog="analytics" />);
+      await act(async () => opening.release());
+      expect(inventoryBodies).toHaveLength(3);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a first active database other than the one the opening read reached is read (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
+    try {
+      const view = renderDiff();
+      await act(async () => {});
+      expect(inventoryBodies).toHaveLength(1);
+
+      mockActiveCatalog = "shop";
+      view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog="shop" />);
+      await act(async () => {});
+      expect(inventoryBodies.at(-1)?.containers).toEqual([["shop", "public"]]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a database chosen after the opening read failed is read (#3811)", async () => {
+    const opening = gate();
+    const { inventoryBodies, restore } = serverReads(
+      { ok: true, body: [{ name: "analytics" }, { name: "shop" }] },
+      { inventories: [opening.settled] },
+    );
+    try {
+      const view = renderDiff({ activeCatalog: "analytics" });
+      await act(async () => {});
+      await act(async () => opening.refuse(new Error("analytics is refused")));
+      expect(view.container.textContent).toContain("analytics is refused");
+
+      mockActiveCatalog = "shop";
+      view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog="shop" />);
+      await act(async () => {});
+      expect(inventoryBodies.at(-1)?.containers).toEqual([["shop", "public"]]);
+      expect(view.container.textContent).not.toContain("analytics is refused");
+    } finally {
+      restore();
+    }
+  });
+
+  test("a read that chooses its database after the panel is gone writes no state (#3811)", async () => {
+    const listed = gate();
+    const { inventoryBodies, restore } = serverReads(
+      { ok: true, body: [{ name: "analytics" }] },
+      { listings: [listed.settled] },
+    );
+    try {
+      const view = renderDiff();
+      await act(async () => {});
+      view.unmount();
+      const writes = recordStateWrites();
+      await act(async () => listed.release());
+      await waitFor(() => expect(inventoryBodies).toHaveLength(1));
+      await act(async () => {});
+      expect(writes.stop()).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a snapshot saved while the opening read is out, after another database was chosen, is saved (#3811)", async () => {
+    const opening = gate();
+    const later = gate();
+    const { inventoryBodies, restore } = serverReads(
+      { ok: true, body: [{ name: "analytics" }, { name: "shop" }] },
+      { inventories: [opening.settled, later.settled, later.settled] },
+    );
+    mockSaveSchemaSnapshot.mockClear();
+    try {
+      mockActiveCatalog = "analytics";
+      const view = renderDiff({ activeCatalog: "analytics" });
+      await act(async () => {});
+      expect(inventoryBodies).toHaveLength(1);
+
+      mockActiveCatalog = "shop";
+      view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog="shop" />);
+      await act(async () => {});
+      fireEvent.click(view.getByText("Snapshot"));
+      await act(async () => {
+        fireEvent.click(view.getByText("Save"));
+      });
+      // The opening read ends first, then the snapshot's own.
+      await act(async () => opening.release());
+      await act(async () => later.release());
+
+      const saved = mockSaveSchemaSnapshot.mock.calls.map(([snapshot]) =>
+        (snapshot as { schema: { name: string }[] }).schema.map((object) => object.name),
+      );
+      expect(saved).toEqual([["shop_orders"]]);
+      expect(view.container.textContent).not.toContain("Press Save again");
+    } finally {
+      restore();
+    }
+  });
+
+  test("two opening reads around a change of database leave the chosen one's objects (#3811)", async () => {
+    const [firstListing, secondListing, analytics] = [gate(), gate(), gate()];
+    const { inventoryBodies, restore } = serverReads(
+      { ok: true, body: [{ name: "analytics" }, { name: "shop" }] },
+      { listings: [firstListing.settled, secondListing.settled], inventories: [analytics.settled] },
+    );
+    mockGetSchemaSnapshots.mockImplementation(() => [...mockSnapshots]);
+    try {
+      mockActiveCatalog = "analytics";
+      const view = renderDiff({ activeCatalog: "analytics" });
+      // Choosing a target reads the open connection again, so two reads are out and the second is the one shown.
+      await act(async () => {
+        getTargetCallback()?.("snap-1");
+      });
+      await act(async () => secondListing.release());
+      expect(inventoryBodies.map((body) => body.containers)).toEqual([[["analytics", "public"]]]);
+
+      mockActiveCatalog = "shop";
+      view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog="shop" />);
+      await act(async () => firstListing.release());
+      await act(async () => analytics.release());
+      const [current] = mockDiffSchemas.mock.calls.at(-1) as unknown as [{ name: string }[]];
+      expect(current.map((object) => object.name)).toEqual(["shop_orders"]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("another connection to the same server and login is read in its own database (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
+    mockActiveCatalog = (connectionId) => (connectionId === "twin" ? "shop" : "analytics");
+    try {
+      const view = renderDiff({ activeCatalog: "analytics" });
+      await act(async () => {});
+
+      // The connection manager names no active database until its own read of the twin has chosen one.
+      const twin = { ...mockPostgresConnection, id: "twin" };
+      for (const activeCatalog of [undefined, "shop"]) {
+        view.rerender(<SchemaDiff schema={mockSchema} connection={twin} activeCatalog={activeCatalog} />);
+        await act(async () => {});
+        expect(inventoryBodies.map((body) => body.containers)).toEqual([
+          [["analytics", "public"]],
+          [["shop", "public"]],
+        ]);
+      }
+    } finally {
+      restore();
+    }
+  });
+
+  test("a database in which the login sees no schema is read as empty (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads(
+      { ok: true, body: [{ name: "analytics" }] },
+      { noSchemaIn: "analytics" },
+    );
+    mockGetSchemaSnapshots.mockImplementation(() => [...mockSnapshots]);
+    try {
+      const view = renderDiff({ activeCatalog: "analytics" });
+      await act(async () => {
+        getTargetCallback()?.("snap-1");
+      });
+      expect(view.container.textContent).not.toContain("may be out of date");
+      const [current] = mockDiffSchemas.mock.calls.at(-1) as unknown as [{ name: string }[]];
+      expect(current).toEqual([]);
+      expect(inventoryBodies).toEqual([]);
+    } finally {
+      restore();
+    }
   });
 
   test("a snapshot reads the remembered database, else the first, and saves nothing without one", async () => {

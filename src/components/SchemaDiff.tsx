@@ -4,7 +4,8 @@ import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import { appFetch } from "@/lib/config/base-path";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useReadGeneration } from "@/hooks/use-read-generation";
-import { connectionResolutionKey } from "@/hooks/use-connection-payload";
+import { buildConnectionPayload } from "@/hooks/use-connection-payload";
+import { readOwner } from "@/lib/connection-read-target";
 import {
   GitCompare,
   Plus,
@@ -45,7 +46,7 @@ import { SQL_WRITER_UNAVAILABLE_SENTENCE, type ServerSqlWriter } from "@/lib/exp
 import type { SchemaDiff as SchemaDiffType, TableDiff } from "@/lib/schema-diff/types";
 import { SnapshotTimeline } from "@/components/SnapshotTimeline";
 import { UnavailableTypeMarker } from "@/components/connection-type-label";
-import { type ClientCatalog, declaredFieldNames, servedEngine } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 
 interface SchemaDiffProps {
@@ -54,54 +55,9 @@ interface SchemaDiffProps {
   onOpenInEditor?: (sql: string) => void;
 }
 
-/**
- * Read one connection's objects from the database.
- *
- * Two reads of the object surface, where this used to be one call to
- * `POST /api/db/schema-snapshot` (#789). That route read the flat schema, which no longer
- * exists, and the two things it hand-rolled around that read are things `getOrCreateProvider`
- * does for every object route already: it opens the SSH tunnel (#457), and it returns the
- * handle this connection already holds rather than opening a second one, which is what #498
- * needed on an engine that admits only one writer to its file.
- *
- * `provider-meta` decides which kinds are asked for, exactly as the object browser's own read
- * does, and for the same measured reason: a diff is over relations, and asking for every
- * declared kind would list routines and triggers this comparison cannot use.
- *
- * It sits outside the component because BOTH sides of a diff need it. The remote side always
- * called it; the "Current Schema" side read a prop instead, so a diff taken right after a DDL
- * change compared the database against a copy of itself from before the change and reported
- * no differences (#884).
- */
-function readPayload(conn: DatabaseConnection): { connectionId: string } | { connection: DatabaseConnection } {
-  return conn.managed && conn.seedId ? { connectionId: `seed:${conn.seedId}` } : { connection: conn };
-}
-
-/**
- * Which DATABASE a read of this connection would reach, as a string two renders can compare.
- *
- * The connection OBJECT cannot answer this and neither can its id, and they fail in opposite
- * directions. The object is rebuilt per render by the embedded host, so identity says "a
- * different database" about one that never moved. The id SURVIVES being pointed somewhere
- * else - a connection edited in place keeps it - so the id says "the same database" about a
- * different host. Between them sits the only question a read has: what would I be sent, and
- * would it reach the same place.
- *
- * So the key is derived from the payload `readLiveSchema` actually posts, through the same
- * function, which is what keeps the two from drifting: a field that starts or stops
- * addressing a database changes both answers at once.
- *
- * Key ORDER is not normalised. Two objects carrying the same fields in a different insertion
- * order key differently, and the cost of that is one extra read - the safe direction - so it
- * is not worth the recursion; within one panel the object comes from one builder.
- */
-function readTargetKey(conn: DatabaseConnection, catalog: ClientCatalog): string {
-  const payload = readPayload(conn);
-  // A managed connection is read BY ITS SEED: the route resolves the credentials at the
-  // other end and is sent nothing else, so nothing else about the object can change what
-  // comes back - not even a host field a caller has filled in beside it.
-  if (!("connection" in payload)) return payload.connectionId;
-  return connectionResolutionKey(payload.connection, declaredFieldNames(catalog, payload.connection.type));
+interface StandaloneSchemaDiffProps extends SchemaDiffProps {
+  /** The database a server-level connection reads (#1530), which `readLiveSchema` takes from the browser's store. */
+  activeCatalog?: string;
 }
 
 /** A diffed object's identity in the list: two schemas' `t1` are two rows (SF-047). */
@@ -199,10 +155,29 @@ export interface LiveRead {
 }
 
 /**
- * The read the docblock above `readPayload` describes. A connection whose engine `catalog` does not serve is refused
- * first, before any request, as the server refuses it (`servedEngine`), so a pick of it in the target list fails by
- * name on the panel's own failure line.
+ * Read one connection's objects from the database.
  *
+ * Two reads of the object surface, where this used to be one call to
+ * `POST /api/db/schema-snapshot` (#789). That route read the flat schema, which no longer
+ * exists, and the two things it hand-rolled around that read are things `getOrCreateProvider`
+ * does for every object route already: it opens the SSH tunnel (#457), and it returns the
+ * handle this connection already holds rather than opening a second one, which is what #498
+ * needed on an engine that admits only one writer to its file.
+ *
+ * `provider-meta` decides which kinds are asked for, exactly as the object browser's own read
+ * does, and for the same measured reason: a diff is over relations, and asking for every
+ * declared kind would list routines and triggers this comparison cannot use.
+ *
+ * It sits outside the component because BOTH sides of a diff need it. The remote side always
+ * called it; the "Current Schema" side read a prop instead, so a diff taken right after a DDL
+ * change compared the database against a copy of itself from before the change and reported
+ * no differences (#884).
+ *
+ * A connection whose engine `catalog` does not serve is refused first, before any request, as the server refuses it
+ * (`servedEngine`), so a pick of it in the target list fails by name on the panel's own failure line.
+ *
+ * @param onDatabase Told the database a server-level connection is read in as soon as it is chosen, so a read that
+ * then fails still names it.
  * @throws {UnknownProviderError} When `conn.type` is absent, not text, or names no engine the catalog serves or names
  * unavailable.
  * @throws {ProviderUnavailableError} When `conn.type` is an engine only refused provider packages name.
@@ -211,9 +186,10 @@ async function readLiveSchema(
   conn: DatabaseConnection,
   catalog: ClientCatalog,
   requested?: DiffScope,
+  onDatabase?: (database: string) => void,
 ): Promise<LiveRead> {
   servedEngine(catalog, conn.type);
-  const payload = readPayload(conn);
+  const payload = buildConnectionPayload(conn);
   const post = (path: string, body: unknown) =>
     appFetch(path, {
       method: "POST",
@@ -238,11 +214,14 @@ async function readLiveSchema(
     if (!listRes.ok) throw new Error(listed.error);
     const names = (listed as { name: string }[]).map((container) => container.name);
     const stored = storage.getActiveCatalog(conn.id);
-    const catalog = stored !== null && names.includes(stored) ? stored : names[0];
-    if (catalog === undefined) throw new Error(`${conn.name} lists no database this role can open`);
-    const schemasRes = await post("/api/db/objects/containers", { ...payload, parent: [catalog] });
+    const database = stored !== null && names.includes(stored) ? stored : names[0];
+    if (database === undefined) throw new Error(`${conn.name} lists no database this role can open`);
+    onDatabase?.(database);
+    const schemasRes = await post("/api/db/objects/containers", { ...payload, parent: [database] });
     const schemas = await schemasRes.json();
     if (!schemasRes.ok) throw new Error(schemas.error);
+    // A database with no schema reads as empty: the inventory refuses an empty `containers`.
+    if ((schemas as unknown[]).length === 0) return { objects: [] };
     scope = { containers: (schemas as { path: string[] }[]).map((schema) => schema.path) };
   } else if (
     capabilities.schemaDiffScope === "agent-walk" &&
@@ -311,9 +290,9 @@ export interface SchemaDiffSource {
   readonly read: (conn: DatabaseConnection, catalog: ClientCatalog, requested?: DiffScope) => Promise<LiveRead>;
   /**
    * Which database `read` would reach for `conn`, as a string two renders can compare: what every read of the open
-   * connection is keyed on and matched against. Standalone it is `readTargetKey`, over the payload `readLiveSchema`
-   * posts; embedded it is the connection's id, the only thing the host's `onSchemaFetch` is addressed by. Called during
-   * render, so it must be pure and stable.
+   * connection is keyed on and matched against. Standalone it is `readOwner`, over the connection's id, the payload
+   * `readLiveSchema` posts and the active database it reads, so a change of any reads again (#3811); embedded it is the connection's
+   * id, the only thing the host's `onSchemaFetch` is addressed by. Called during render, so it must be pure and stable.
    */
   readonly targetKey: (conn: DatabaseConnection, catalog: ClientCatalog) => string;
   /** The writer of `connection`'s migration, or undefined where the shell has none: the migration is then refused. */
@@ -321,11 +300,50 @@ export interface SchemaDiffSource {
 }
 
 /** The panel in standalone Studio, reading through Studio's own routes. */
-export function SchemaDiff(props: SchemaDiffProps) {
+export function SchemaDiff({ activeCatalog, ...props }: StandaloneSchemaDiffProps) {
   const { connections } = useAllConnections();
+  const engineCatalog = useEngineCatalog();
+  const reach = props.connection ? readOwner(props.connection, engineCatalog) : "";
+  /**
+   * The database the first read of what is open now reached, unknown until that read has chosen it.
+   *
+   * A server-level connection opens with no active database, and its first read chooses one, as the connection manager's
+   * own read does. The manager reports its choice while that read is in flight, so a key that took it as a move would
+   * read the same database twice and drop a snapshot saved in between. The active database is therefore in the key only
+   * once it differs from this one: a person's choice, or a first read that reached another (#3811).
+   */
+  const [opening, setOpening] = useState<{ readonly reach: string; readonly database?: string }>({ reach });
+  if (opening.reach !== reach) setOpening({ reach });
+  const chosen = opening.database === undefined || opening.database === activeCatalog ? undefined : activeCatalog;
+  /** Down once the panel is gone, so a read that ends afterwards writes nothing here either. */
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Both apart from `source`, which a new list of connections rebuilds: the panel's reads key on their identity.
+  const read = useCallback<SchemaDiffSource["read"]>(
+    (conn, catalog, requested) =>
+      readLiveSchema(conn, catalog, requested, (database) => {
+        if (!mounted.current) return;
+        // A read of a compared connection, or of the one open before, is not the opening's.
+        const reached = readOwner(conn, catalog);
+        setOpening((prev) =>
+          prev.reach === reached && prev.database === undefined ? { reach: reached, database } : prev,
+        );
+      }),
+    [],
+  );
+  const targetKey = useCallback<SchemaDiffSource["targetKey"]>(
+    (conn, catalog) => readOwner(conn, catalog, chosen),
+    [chosen],
+  );
   const source = useMemo<SchemaDiffSource>(
-    () => ({ connections, read: readLiveSchema, targetKey: readTargetKey, sqlWriter: httpSqlWriter }),
-    [connections],
+    () => ({ connections, read, targetKey, sqlWriter: httpSqlWriter }),
+    [connections, read, targetKey],
   );
   return <SchemaDiffPanel {...props} source={source} />;
 }
