@@ -4,6 +4,7 @@ import "../helpers/mock-navigation";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
+import { randomUUID } from "node:crypto";
 import { useEffect } from "react";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
@@ -74,8 +75,11 @@ describe("the schema refresh after a statement", () => {
   let statement = held();
   /** Holds the inventory of `new-host`; released unless a test replaces it. */
   let newHostRead = held();
+  /** The one object every host holds, or undefined for one named after the host. */
+  let objectName: string | undefined;
 
   beforeEach(() => {
+    objectName = undefined;
     localStorage.clear();
     reads = [];
     statement = held();
@@ -92,7 +96,7 @@ describe("the schema refresh after a statement", () => {
         const { host } = ((await req.json()) as { connection: { host: string } }).connection;
         reads.push(host);
         if (host === "new-host") await newHostRead.until;
-        const name = `${host}-table`;
+        const name = objectName ?? `${host}-table`;
         return { ok: true, json: { objects: [{ name, kind: "table", path: ["public", name] }] } };
       },
     });
@@ -120,12 +124,13 @@ describe("the schema refresh after a statement", () => {
   }
 
   const moves = [
-    ["switched to another connection", connection({ id: "conn-2", name: "Archive", host: "new-host" })],
-    ["edited the connection to reach another host", connection({ host: "new-host" })],
+    ["switched to another connection", connection({ id: "conn-2", name: "Archive", host: "new-host" }), []],
+    // The refresh of an edited connection reads it as it is now: an edit does not say whether the database moved.
+    ["edited the connection to reach another host", connection({ host: "new-host" }), ["new-host"]],
   ] as const;
 
-  for (const [move, next] of moves) {
-    test(`leaves the objects already read alone when the user ${move}`, async () => {
+  for (const [move, next, refreshed] of moves) {
+    test(`keeps the open connection's objects when the user ${move}`, async () => {
       const { result, endStatement } = await openAndRunStatement();
       newHostRead.release();
       await act(async () => {
@@ -134,13 +139,12 @@ describe("the schema refresh after a statement", () => {
       await waitFor(() => expect(result.current.schema.map((object) => object.name)).toEqual(["new-host-table"]));
 
       await endStatement();
-      await act(async () => {});
+      await waitFor(() => expect(reads).toEqual(["old-host", "new-host", ...refreshed]));
+      await waitFor(() => expect(result.current.isLoadingSchema).toBe(false));
       expect(result.current.schema.map((object) => object.name)).toEqual(["new-host-table"]);
-      expect(result.current.isLoadingSchema).toBe(false);
-      expect(reads).toEqual(["old-host", "new-host"]);
     });
 
-    test(`leaves the read in flight alone when the user ${move}`, async () => {
+    test(`ends the read in flight with the open connection's objects when the user ${move}`, async () => {
       const { result, endStatement } = await openAndRunStatement();
       await act(async () => {
         result.current.setActiveConnection(next);
@@ -154,9 +158,24 @@ describe("the schema refresh after a statement", () => {
       });
       await waitFor(() => expect(result.current.isLoadingSchema).toBe(false));
       expect(result.current.schema.map((object) => object.name)).toEqual(["new-host-table"]);
-      expect(reads).toEqual(["old-host", "new-host"]);
+      expect(reads).toEqual(["old-host", "new-host", ...refreshed]);
     });
   }
+
+  test("reads the new object when only the password was edited while the statement ran", async () => {
+    const { result, endStatement } = await openAndRunStatement();
+    await act(async () => {
+      result.current.setActiveConnection(connection({ password: randomUUID() }));
+    });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await waitFor(() => expect(result.current.isLoadingSchema).toBe(false));
+
+    objectName = "created-table";
+    await endStatement();
+    await waitFor(() => expect(result.current.schema.map((object) => object.name)).toEqual(["created-table"]));
+    expect(result.current.isLoadingSchema).toBe(false);
+    expect(reads).toHaveLength(3);
+  });
 
   test("reads again when the connection was only renamed, or not touched", async () => {
     const { result, endStatement } = await openAndRunStatement();

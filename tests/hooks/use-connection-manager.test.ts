@@ -2579,6 +2579,21 @@ describe("deferring the object scan", () => {
     expect(catalogPaths(fetchMock)).toEqual(FULL_READ);
   });
 
+  test("deferring the open connection drops the objects read before", async () => {
+    installSchemaRoutes();
+    const { result } = renderHook(() => useConnectionManager(true));
+    await act(async () => {
+      await openAndRead(result.current, makeConnection());
+    });
+    expect(result.current.schema).toHaveLength(2);
+
+    await act(async () => {
+      await openAndRead(result.current, makeConnection({ skipObjectScan: true }));
+    });
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.isLoadingSchema).toBe(false);
+  });
+
   test("deferring a connection also drops the PREVIOUS connection's failure", async () => {
     mockGlobalFetch({
       "/api/db/provider-meta": providerMeta(),
@@ -2889,6 +2904,8 @@ describe("a restore of a connection whose requests resume billed compute", () =>
       await result.current.fetchSchema(billed);
     });
 
+    // Opening it already hides the objects; the held read is what ends the loading.
+    expect(result.current.isLoadingSchema).toBe(false);
     expect(result.current.schema).toEqual([]);
     expect(result.current.schemaContext).toBe("[]");
   });
@@ -4185,6 +4202,34 @@ describe("useConnectionManager on a server-level connection (#1530)", () => {
     await waitFor(() => expect(result.current.isLoadingSchema).toBe(false));
     expect(result.current.schema).toHaveLength(2);
     expect(result.current.defaultContainer).toEqual(["shop", "public"]);
+  });
+
+  test("a new active database drops the previous one's failure while it is read (#3811)", async () => {
+    const refused = { ok: false, status: 500, json: { error: "analytics is refused" } };
+    mockGlobalFetch({ ...routes(databases("analytics", "shop")), "/api/db/objects/inventory": refused });
+    const { result } = renderHook(() => useConnectionManager(true));
+    await readSchema(result);
+    expect(result.current.schemaError).toBe("analytics is refused");
+
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inventory = inventoryRoute(OBJECTS);
+    mockGlobalFetch({
+      ...routes(databases("analytics", "shop")),
+      "/api/db/objects/inventory": async (req: Request) => {
+        await gate;
+        return inventory(req);
+      },
+    });
+    act(() => result.current.setActiveCatalog("shop"));
+    await waitFor(() => expect(result.current.activeCatalog).toBe("shop"));
+    expect(result.current.isLoadingSchema).toBe(true);
+    expect(result.current.schemaError).toBeNull();
+
+    act(() => release());
+    await waitFor(() => expect(result.current.schema).toHaveLength(2));
   });
 
   test("a reload that fails before it reaches a database states its error while one is active (#3811)", async () => {

@@ -4777,6 +4777,54 @@ describe("SchemaDiff on a server-level connection", () => {
     }
   });
 
+  test("the first active database reported after opening is the one already read, so it reads nothing (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
+    const read = () => inventoryBodies.map((body) => (body.containers as string[][])[0][0]);
+    try {
+      const view = renderDiff();
+      const report = async (activeCatalog?: string) => {
+        view.rerender(
+          <SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog={activeCatalog} />,
+        );
+        await act(async () => {});
+      };
+      // Reported while the opening read is in flight, as the connection manager does.
+      await report("analytics");
+      expect(read()).toEqual(["analytics"]);
+
+      mockActiveCatalog = "shop";
+      await report("shop");
+      expect(read()).toEqual(["analytics", "shop"]);
+      mockActiveCatalog = "analytics";
+      await report("analytics");
+      expect(read()).toEqual(["analytics", "shop", "analytics"]);
+
+      // Edited in place on the active database: an opening of its own, read once.
+      const edited = { ...mockPostgresConnection, host: "moved" };
+      view.rerender(<SchemaDiff schema={mockSchema} connection={edited} activeCatalog="analytics" />);
+      await act(async () => {});
+      expect(read()).toHaveLength(4);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a database chosen before the opening read ends is read when that read reached another (#3811)", async () => {
+    const { inventoryBodies, restore } = serverReads({ ok: true, body: [{ name: "analytics" }, { name: "shop" }] });
+    try {
+      const view = renderDiff();
+      await act(async () => {});
+      expect(inventoryBodies).toHaveLength(1);
+
+      mockActiveCatalog = "shop";
+      view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} activeCatalog="shop" />);
+      await act(async () => {});
+      expect(inventoryBodies.at(-1)?.containers).toEqual([["shop", "public"]]);
+    } finally {
+      restore();
+    }
+  });
+
   test("a snapshot reads the remembered database, else the first, and saves nothing without one", async () => {
     const databases = { ok: true, body: [{ name: "analytics" }, { name: "shop" }] };
     mockActiveCatalog = "shop";
