@@ -622,9 +622,10 @@ export function useInlineEditing({
       other.change.columnId === change.columnId &&
       readSameTable(other.statement, edit.statement) &&
       sameSource(other.source, edit.source) &&
-      (other.change.row === undefined || row === undefined
-        ? other.change.row === row
-        : sameKeyedRow(other.change.row, row, currentTab.result?.fields ?? []));
+      (other.change.row === row ||
+        (other.change.row !== undefined &&
+          row !== undefined &&
+          sameKeyedRow(other.change.row, row, currentTab.result?.fields ?? [])));
     const reverted = String(change.originalValue ?? "") === change.newValue;
     setPendingEdits((prev) => {
       const existing = prev.findIndex(sameEditedCell);
