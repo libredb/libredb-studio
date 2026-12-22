@@ -366,7 +366,7 @@ export function useConnectionAdapter({
    * or none (#3762). `schema` below hands them out only while that connection is the open one, and `isLoadingSchema`
    * reads from it whether the open connection's read has ended yet. The owner of the objects is the connection id, and
    * by decision not the database a read would reach, as it is in standalone Studio (`readOwner` in
-   * src/hooks/use-connection-manager.ts, #3811): the host's `onSchemaFetch` is addressed by the id alone, and a
+   * src/lib/connection-read-target.ts, #3811): the host's `onSchemaFetch` is addressed by the id alone, and a
    * `WorkspaceConnection` carries no host or database this hook could tell a move by. So a connection the host re-points
    * in place keeps its objects until its next read ends, and a host that re-points one gives it a new id, as
    * docs/EMBEDDING.md says.

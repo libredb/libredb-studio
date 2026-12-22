@@ -23,7 +23,7 @@ import { startManagedListRefresh } from "@/lib/connection-refresh";
 import { type ClientCatalog, engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
-import { readTargetKey } from "@/lib/connection-read-target";
+import { readOwner } from "@/lib/connection-read-target";
 import {
   connectionAllowed,
   connectionsUnderPolicy,
@@ -164,15 +164,6 @@ const NO_SCHEMA_READ: SchemaRead = Object.freeze({ owner: null, objects: NO_OBJE
 
 /** A read of `owner` that ended with no objects: it failed, or nothing of it is read. */
 const nothingRead = (owner: string): SchemaRead => Object.freeze({ owner, objects: NO_OBJECTS });
-
-/**
- * What a catalog read belongs to (#3811): the connection, by id, and the database the read reached, so a connection
- * edited in place to reach another database does not own the previous one's objects, and one only renamed does. A read
- * that ended before it chose a server-level connection's database names none. Compared in memory only, as
- * `readTargetKey` says.
- */
-const readOwner = (conn: DatabaseConnection, catalog: ClientCatalog, activeCatalog?: string): string =>
-  JSON.stringify([conn.id, readTargetKey(conn, catalog, activeCatalog)]);
 
 /** Whether `conn` holds its catalog reads back, given the id of the connection whose read the reader asked for. */
 const scanDeferredUnder = (conn: DatabaseConnection, requestedId: string | null): boolean =>

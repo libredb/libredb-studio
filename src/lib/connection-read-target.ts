@@ -33,3 +33,12 @@ export function readTargetKey(conn: DatabaseConnection, catalog: ClientCatalog, 
       : payload.connectionId;
   return activeCatalog === undefined ? reach : JSON.stringify([reach, activeCatalog]);
 }
+
+/**
+ * What a catalog read belongs to (#3811): the connection, by id, and the database the read reached, so a connection
+ * edited in place to reach another database does not own the previous one's objects, and one only renamed does. A read
+ * that ended before it chose a server-level connection's database names none. Two connections to one server and login
+ * are two owners, since each remembers an active database of its own. Compared in memory only, as `readTargetKey` says.
+ */
+export const readOwner = (conn: DatabaseConnection, catalog: ClientCatalog, activeCatalog?: string): string =>
+  JSON.stringify([conn.id, readTargetKey(conn, catalog, activeCatalog)]);

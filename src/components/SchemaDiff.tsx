@@ -5,7 +5,7 @@ import { appFetch } from "@/lib/config/base-path";
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useReadGeneration } from "@/hooks/use-read-generation";
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
-import { readTargetKey } from "@/lib/connection-read-target";
+import { readOwner } from "@/lib/connection-read-target";
 import {
   GitCompare,
   Plus,
@@ -220,6 +220,8 @@ async function readLiveSchema(
     const schemasRes = await post("/api/db/objects/containers", { ...payload, parent: [database] });
     const schemas = await schemasRes.json();
     if (!schemasRes.ok) throw new Error(schemas.error);
+    // A database with no schema reads as empty: the inventory refuses an empty `containers`.
+    if ((schemas as unknown[]).length === 0) return { objects: [] };
     scope = { containers: (schemas as { path: string[] }[]).map((schema) => schema.path) };
   } else if (
     capabilities.schemaDiffScope === "agent-walk" &&
@@ -288,8 +290,8 @@ export interface SchemaDiffSource {
   readonly read: (conn: DatabaseConnection, catalog: ClientCatalog, requested?: DiffScope) => Promise<LiveRead>;
   /**
    * Which database `read` would reach for `conn`, as a string two renders can compare: what every read of the open
-   * connection is keyed on and matched against. Standalone it is `readTargetKey`, over the payload `readLiveSchema`
-   * posts and the active database it reads, so a change of either reads again (#3811); embedded it is the connection's
+   * connection is keyed on and matched against. Standalone it is `readOwner`, over the connection's id, the payload
+   * `readLiveSchema` posts and the active database it reads, so a change of any reads again (#3811); embedded it is the connection's
    * id, the only thing the host's `onSchemaFetch` is addressed by. Called during render, so it must be pure and stable.
    */
   readonly targetKey: (conn: DatabaseConnection, catalog: ClientCatalog) => string;
@@ -301,7 +303,7 @@ export interface SchemaDiffSource {
 export function SchemaDiff({ activeCatalog, ...props }: StandaloneSchemaDiffProps) {
   const { connections } = useAllConnections();
   const engineCatalog = useEngineCatalog();
-  const reach = props.connection ? readTargetKey(props.connection, engineCatalog) : "";
+  const reach = props.connection ? readOwner(props.connection, engineCatalog) : "";
   /**
    * The database the first read of what is open now reached, unknown until that read has chosen it.
    *
@@ -328,7 +330,7 @@ export function SchemaDiff({ activeCatalog, ...props }: StandaloneSchemaDiffProp
       readLiveSchema(conn, catalog, requested, (database) => {
         if (!mounted.current) return;
         // A read of a compared connection, or of the one open before, is not the opening's.
-        const reached = readTargetKey(conn, catalog);
+        const reached = readOwner(conn, catalog);
         setOpening((prev) =>
           prev.reach === reached && prev.database === undefined ? { reach: reached, database } : prev,
         );
@@ -336,7 +338,7 @@ export function SchemaDiff({ activeCatalog, ...props }: StandaloneSchemaDiffProp
     [],
   );
   const targetKey = useCallback<SchemaDiffSource["targetKey"]>(
-    (conn, catalog) => readTargetKey(conn, catalog, chosen),
+    (conn, catalog) => readOwner(conn, catalog, chosen),
     [chosen],
   );
   const source = useMemo<SchemaDiffSource>(
