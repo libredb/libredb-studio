@@ -18,11 +18,11 @@ import {
   FAKE,
   FOREIGN_KEY_FAKER,
   inferFakerType,
-  isNumericType,
   LEFT_OUT_GENERATORS,
   randomHex,
   type TestDataRequestWriter,
   uniqueValue,
+  writesUnquotedNumber,
 } from "@/lib/test-data/values";
 
 /**
@@ -144,8 +144,9 @@ function testDataInsert({
     throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
   }
 
-  // Every column is left out: an INSERT that names none is no statement most engines read.
-  if (cols.length === 0) return "";
+  // Nothing is left to write once a column whose type has no generator is out. A table of only keys the engine fills in
+  // keeps the INSERT that names no column, which some engines run, one row of defaults per empty pair of parentheses.
+  if (cols.length === 0 && columnConfigs.some((c) => c.faker.generator === "none")) return "";
 
   // SQL INSERT
   // A served engine here, or no type and no declaration: a refused value returned first, so no generator reads it.
@@ -179,7 +180,7 @@ function testDataInsert({
       // (PR #304 review).
       const type = (col.baseType ?? col.type).toLowerCase();
       if (type.includes("bool") && /^(true|false)$/i.test(val)) return val;
-      if (isNumericType(type) && /^-?\d+(\.\d+)?$/.test(val)) return val;
+      if (writesUnquotedNumber(type) && /^-?\d+(\.\d+)?$/.test(val)) return val;
       // A date or a timestamp in the engine's own literal where its row states one
       // (#1400: one engine reads quoted ISO text through a session date format and refuses
       // it, and another reads a datetime's through the session's date order, so each
@@ -515,7 +516,7 @@ export function TestDataGenerator({
                   {`Left out of the INSERT, because Studio generates no values of their type: ${noGenerator.map((c) => `${c.name} (${c.type})`).join(", ")}.`}
                   {requiredNames.length > 0 && (
                     <span className="text-warning">
-                      {` The INSERT fails until you add a value for each that is NOT NULL with no default: ${requiredNames.join(", ")}.`}
+                      {` The INSERT fails until you add a value for each that is NOT NULL, has no default and is not computed by the engine: ${requiredNames.join(", ")}.`}
                     </span>
                   )}
                 </p>
@@ -571,11 +572,13 @@ export function TestDataGenerator({
             */}
             {readFailure === null && refusalNotice === null && !awaitingRequest && (
               <>
-                <CopyButton
-                  text={shownRequest}
-                  testId="test-data-copy"
-                  className="gap-1.5 px-3 py-1.5 rounded-lg bg-fill text-xs font-medium hover:bg-fill-strong"
-                />
+                {shownRequest.trim() !== "" && (
+                  <CopyButton
+                    text={shownRequest}
+                    testId="test-data-copy"
+                    className="gap-1.5 px-3 py-1.5 rounded-lg bg-fill text-xs font-medium hover:bg-fill-strong"
+                  />
+                )}
                 <button
                   onClick={handleExecute}
                   disabled={isRunning || shownRequest.trim() === ""}

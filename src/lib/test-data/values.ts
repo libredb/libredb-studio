@@ -36,7 +36,6 @@ const FAMILY_ACCEPTS: Readonly<Record<string, ReadonlySet<string>>> = {
   uuid: new Set(),
   json: new Set(),
   ip: new Set(),
-  none: new Set(),
 };
 
 /**
@@ -95,44 +94,49 @@ function nameGenerator(name: string): { generator: string; example: string } | n
 /** A type wrapped in one that says only whether it holds null or how it is stored. */
 const WRAPPED_TYPE = /^(?:nullable|lowcardinality)\(([\s\S]*)\)$/;
 
+/** An enumeration's declaration, whose parentheses hold its values and no type. */
+const ENUMERATION = /^(enum\d*|set)\([\s\S]*\)$/;
+
 /**
- * The name of a type as the family rules read it: lowercased, out of a wrapper (`WRAPPED_TYPE`),
- * and without what a declaration puts in parentheses, so `enum('int','point')` is an `enum` and not a number.
+ * The type as the family rules read it: lowercased, out of a wrapper (`WRAPPED_TYPE`), and an enumeration without its
+ * values, so `enum('int','point')` is an `enum` and not a number.
  */
-function typeName(declared: string): string {
+function readType(declared: string): string {
   let type = declared.toLowerCase().trim();
   let wrapped = WRAPPED_TYPE.exec(type);
   while (wrapped !== null) {
     type = wrapped[1];
     wrapped = WRAPPED_TYPE.exec(type);
   }
-  return type.replace(/\([\s\S]*\)/, "");
+  return type.replace(ENUMERATION, "$1");
 }
 
 /** The answer for a column whose type Studio generates no value of: the INSERT leaves it out. */
 const NO_GENERATOR = { generator: "none", example: "no generated value" };
 
 /**
- * The first word of a type Studio generates no value of (#3825): neither a number nor free text is a point, an
- * interval, a range, an array, a MAC address or a bit string, so an engine refuses either.
+ * The types Studio generates no value of (#3825): it has none that every engine takes for a point, an interval, a
+ * range, an array, a MAC address or a bit string. Each is matched by its whole name, because a type of the user's own
+ * can hold the same word (`point_count` over an integer, `price_range` over text) and takes a generated value.
  */
 const NO_GENERATOR_TYPE = new RegExp(
   `^(?:${[
-    // Geometric and geographic
-    "(?:multi)?(?:point|linestring|polygon)|line|lseg|box|path|circle|ring|geometry\\w*|geography|geo_\\w+",
-    // Spans of time, under every unit spelled into the name
-    "interval\\w*|duration",
+    // Types an extension or a system schema adds, which a catalog may report under that schema
+    "(?:.+\\.)?(?:(?:st_|sdo_)?geom(?:etry|collection|etrycollection)|geography|vector|halfvec|sparsevec)",
+    "(?:.+\\.)?st_(?:multi)?(?:point|linestring|polygon)",
+    // Geometric
+    "(?:multi)?(?:point|linestring|polygon)|line|lseg|box|path|circle",
+    // Spans of time, with the units that may follow
+    "interval(?: .*)?",
     // Ranges
-    "\\w*range",
-    // Types built of members
-    "array|list|map|struct|row|tuple|nested|union|variant|vector|halfvec|sparsevec",
-    // Network addresses with no generator, and bit strings
-    "macaddr8?|ipv6|bit|varbit",
-  ].join("|")})$`,
+    "(?:int[48]|num|ts|tstz|date)(?:multi)?range",
+    // An array reported without its element type, network addresses with no generator, and bit strings
+    "array|macaddr8?|inet6|bit(?: varying)?",
+  ].join("|")})(?:\\(.*\\))?$`,
 );
 
-/** An integer type's word: `int`, `integer`, `tinyint`, `bigint`, `int8`, `uint64`, and not `point` or `interval`. */
-const INTEGER_WORD = /^u?(?:tiny|small|medium|big|huge|var|byte)?int(?:eger)?\d*$/;
+/** A type built of members, which its declaration lists: `integer[]`, `array<int>`, `struct(a integer)`. */
+const MEMBERS = /\[\d*\]|<|^(?:array|map|struct|row|tuple|nested|union)\(/;
 
 /** A decimal type's word that holds none of the names `typeGenerator` finds inside a longer one. */
 const DECIMAL_WORD = /^(?:real|dec|(?:small)?money)$/;
@@ -142,36 +146,36 @@ const DECIMAL_WORD = /^(?:real|dec|(?:small)?money)$/;
  * of that kind, and free text where the type is of no family known here.
  */
 function typeGenerator(declared: string): { generator: string; example: string } {
-  const type = typeName(declared);
-  const words = type.split(/[^a-z0-9_]+/);
-  // `integer[]` and `array<int>` are arrays of integers, whatever their first word.
-  if (/[[<]/.test(type) || NO_GENERATOR_TYPE.test(words[0])) return NO_GENERATOR;
+  const type = readType(declared);
+  if (MEMBERS.test(type) || NO_GENERATOR_TYPE.test(type)) return NO_GENERATOR;
   if (type.includes("bool")) return { generator: "boolean", example: "true" };
-  if (words.some((word) => INTEGER_WORD.test(word))) return { generator: "integer", example: "42" };
+  // Anywhere in the name: a domain or a free declaration such as `positive_int` or `LONGINT` is an integer too.
+  if (type.includes("int")) return { generator: "integer", example: "42" };
   if (
     type.includes("float") ||
     type.includes("double") ||
     type.includes("decimal") ||
     type.includes("numeric") ||
-    words.some((word) => DECIMAL_WORD.test(word))
+    type.split(/[^a-z0-9_]+/).some((word) => DECIMAL_WORD.test(word))
   )
     return { generator: "decimal", example: "3.14" };
-  // A one-word numeric family (#1400). `NUMBER(10,2)` reaches here without its precision and scale.
-  // An integer avoids a fraction that a scale of 0 would round away, but it is not bounded by the
-  // precision: the generator draws up to 9999, which a narrow column such as `NUMBER(1)` or
-  // `NUMBER(5,2)` refuses as out of range. Without this arm the column got `Sample text`.
+  // A one-word numeric family (#1400). `NUMBER(10,2)` reaches here as its `baseType`, `NUMBER`,
+  // so precision and scale are not in view. An integer avoids a fraction that a scale of 0 would
+  // round away, but it is not bounded by the precision: the generator draws up to 9999, which a
+  // narrow column such as `NUMBER(1)` or `NUMBER(5,2)` refuses as out of range. Without this arm
+  // the column got `Sample text`.
   if (type.startsWith("number")) return { generator: "integer", example: "42" };
   if (type.includes("date") && !type.includes("time")) return { generator: "date", example: "2024-03-15" };
   if (type.includes("time")) return { generator: "datetime", example: "2024-03-15 14:30:00" };
   if (type.includes("uuid") || type === "uniqueidentifier")
     return { generator: "uuid", example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890" };
   if (type.includes("json")) return { generator: "json", example: "{}" };
-  if (/^(?:inet|cidr|ipv4)$/.test(type)) return { generator: "ip", example: "192.168.1.1" };
+  if (/^(?:inet4?|cidr|ipv4)$/.test(type)) return { generator: "ip", example: "192.168.1.1" };
   return { generator: "text", example: "Lorem ipsum" };
 }
 
 /** Whether a value of the type is a number, which a statement writes unquoted. */
-export function isNumericType(type: string): boolean {
+export function writesUnquotedNumber(type: string): boolean {
   const { generator } = typeGenerator(type);
   return generator === "integer" || generator === "decimal";
 }
