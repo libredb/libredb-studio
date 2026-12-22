@@ -267,6 +267,17 @@ export const ApiErrorCode = {
    */
   STORAGE_OWNER_ISSUER: "STORAGE_OWNER_ISSUER",
 
+  /**
+   * This server hands over no more of an object's bytes (`POST /api/db/objects/content`): downloads are turned off (403),
+   * the object is larger than `OBJECT_DOWNLOAD_MAX_BYTES` (413, with `size` and `limit` beside it), or the account already
+   * runs as many downloads as Studio runs at once (429). The engine is not at fault, and only the last passes by itself.
+   */
+  OBJECT_DOWNLOAD_REFUSED: "OBJECT_DOWNLOAD_REFUSED",
+  /** The object was replaced or deleted before the whole of it was read (409); a new download starts from what it is now. */
+  OBJECT_CHANGED: "OBJECT_CHANGED",
+  /** The object, or what the connection's account may read of it, is why its bytes are not handed over (409). */
+  OBJECT_CONTENT_UNAVAILABLE: "OBJECT_CONTENT_UNAVAILABLE",
+
   // Application rate limiting (distinct from LLM_RATE_LIMIT, which is the provider's limit)
   RATE_LIMITED: "RATE_LIMITED",
 

@@ -169,6 +169,10 @@ function implOf(
         log.push({ name: "edit", self: this === impl.objects, args });
         return Promise.resolve({ current: { text: "", language: "sql" } });
       } as never,
+      content: function (this: unknown, ...args: unknown[]) {
+        log.push({ name: "content", self: this === impl.objects, args });
+        return Promise.resolve({ unavailable: "none" });
+      } as never,
     },
     maintenance: {
       run: record("run", () => impl.maintenance as object) as never,
@@ -609,6 +613,31 @@ describe("a session opened on a provider package", () => {
     const ctx = callContext();
     await offering.keyScan?.(request, ctx);
     expect(log.at(-1)).toEqual({ name: "keyScan", self: true, args: [handle, request, ctx] });
+  });
+
+  test("a session binds content exactly where its calls offer objects.content, and states its declaration's object model for it", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const none = callsOf();
+    const handing: ComposedCalls = { ...none, objects: { ...none.objects, content: OFFERED } };
+    const offering = await sessionOf(
+      implOf(async () => ({ handle }), log),
+      handing,
+    );
+    const withdrawn = await sessionOf(
+      implOf(async () => ({ handle, refine: { calls: { objects: { content: NOT } } } }), log),
+      handing,
+    );
+
+    expect(offering.objectModel).toBe(MODEL);
+    expect(Object.hasOwn(offering, "content")).toBe(true);
+    expect(Object.hasOwn(withdrawn, "content")).toBe(false);
+    expect(Object.hasOwn(withdrawn, "objectModel")).toBe(false);
+
+    const request = { action: "stat", path: ["a"], kind: "item" } as const;
+    const ctx = callContext();
+    await offering.content?.(request, ctx);
+    expect(log.at(-1)).toEqual({ name: "content", self: true, args: [handle, request, ctx] });
   });
 
   test("a session binds edit exactly where its calls offer objects.edit", async () => {

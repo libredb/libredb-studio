@@ -27,7 +27,8 @@
  * A tree request naming a container level or an object kind the session's object model does not state
  * (`request-level-not-stated`, `request-kind-not-stated`), and a source request naming a kind it does
  * not state, a kind whose source it does not state, or a path deeper than it admits (`request-source-not-stated`, `request-path-not-admitted`),
- * on a package's session, is `StudioObjectModelRefusal`, Studio's own, one sentence per refusal in order and never a value of the request,
+ * and a content request naming a kind it states no content for or a version of a kind it states none of
+ * (`request-content-not-stated`, `request-content-version-not-stated`), on a package's session, is `StudioObjectModelRefusal`, Studio's own, one sentence per refusal in order and never a value of the request,
  * answered `not-sent`. A record holding such a refusal beside a rule no row reads is the host defect below, naming
  * every refusal it holds.
  *
@@ -35,9 +36,9 @@
  * of the closes that failed after a refused execute answer, answered 500. A refusal of a call Studio made is a defect
  * of Studio's own code, since the accessor's own calls honour every request field, offer only what the session
  * declares and send a scope only where it offers `console.endScope`. A refusal of what the package answered (an
- * execute answer's member, a cancel, end of scope, tree, source, monitoring, health or maintenance answer, a batch, a
+ * execute answer's member, a cancel, end of scope, tree, source, content, monitoring, health or maintenance answer, a batch, a
  * row, refused by `checkExecuteAnswer`, `checkCancelAnswer`, `checkEndScopeAnswer`, `checkTreeAnswer`,
- * `checkSourceAnswer`, `checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`
+ * `checkSourceAnswer`, `checkContentAnswer`, `checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`
  * or `checkMaintenancePreviewAnswer`) is the package's defect, as is a refinement its open answered, which the one
  * open function raises as a `HostDefectError` carrying those refusals (`openEngine` in ./open-engine.ts); every route
  * reads the package's defect from the refusals (`packageFailureAnswer` in src/lib/api/package-errors.ts).
@@ -169,7 +170,8 @@ function notOfferedError(refusals: readonly CallRefusal[]): Error | undefined {
 }
 
 /**
- * Studio's sentence for each refusal of a tree or source request the session's object model does not state or admit;
+ * Studio's sentence for each refusal of a tree, source or content request the session's object model does not state or
+ * admit;
  * none names a value of the request.
  */
 const MODEL_REFUSAL_SENTENCES: Readonly<Partial<Record<CallRefusal["rule"], string>>> = Object.freeze({
@@ -179,13 +181,17 @@ const MODEL_REFUSAL_SENTENCES: Readonly<Partial<Record<CallRefusal["rule"], stri
     "The request names an object kind this connection's object model does not state, so Studio did not call the provider.",
   "request-source-not-stated":
     "The request names an object kind whose source this connection's object model does not state, so Studio did not call the provider.",
+  "request-content-not-stated":
+    "The request names an object kind this connection's object model states no content for, so Studio did not call the provider.",
+  "request-content-version-not-stated":
+    "The request names a version of an object kind whose versions this connection's object model does not state, so Studio did not call the provider.",
   "request-path-not-admitted":
     "The request names an object path deeper than this connection's object model admits for its kind, so Studio did not call the provider.",
 });
 
 /**
- * The error of a tree or source request naming a level, a kind, a kind's source or a path depth the session's object
- * model does not state or admit, refused before the call and marked not-sent: one of Studio's sentences per such refusal, in order; undefined when the record holds none.
+ * The error of a tree, source or content request naming a level, a kind, a kind's source, content or versions, or a path
+ * depth the session's object model does not state or admit, refused before the call and marked not-sent: one of Studio's sentences per such refusal, in order; undefined when the record holds none.
  * A record holding such a refusal beside any other rule is the host defect of every refusal it holds, so no rule is
  * dropped from the answer.
  */
