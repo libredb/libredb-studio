@@ -1912,6 +1912,7 @@ export default function Studio() {
                         schemaContext={conn.schemaContext}
                         activeConnection={conn.activeConnection}
                         metadata={metadata}
+                        offersAiDescribe
                         historyKey={queryExec.historyKey}
                         savedKey={savedKey}
                         maskingEnabled={effectiveMasking}
@@ -2001,10 +2002,8 @@ export default function Studio() {
         safetyCheckTypedConfirmation={queryExec.safetyCheckTypedConfirmation}
         onCloseSafety={closeSafety}
         onProceedSafety={proceedSafety}
+        profiler={{ path: profilerPath, onClose: closeProfiler, masking: profilerMasking }}
         showCodeGenerator
-        profilerPath={profilerPath}
-        onCloseProfiler={closeProfiler}
-        profilerMasking={profilerMasking}
         codeGenPath={codeGenPath}
         onCloseCodeGen={closeCodeGen}
         showTestDataGenerator

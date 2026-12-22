@@ -741,6 +741,24 @@ describe("DataProfiler", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  test("an open profiler whose object is not in the schema reading says so, and sends nothing (#3739)", async () => {
+    restoreGlobalFetch();
+    const fetchSpy = mockGlobalFetch({
+      "/api/db/profile": { ok: true, json: mockProfileResponse },
+    });
+    const onProfile = mock(async () => mockProfileResponse);
+
+    const { container } = render(<DataProfiler {...createDefaultProps({ tableSchema: null, onProfile })} />);
+
+    await waitFor(() =>
+      expect(container.textContent).toContain(
+        "This object is not in the connection's schema reading, so Studio cannot profile it.",
+      ),
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(onProfile).not.toHaveBeenCalled();
+  });
+
   // ── Platform adapters bypass fetch ───────────────────────────────────────
 
   test("uses onProfile and onDescribeSchema adapters instead of fetch when provided", async () => {

@@ -75,8 +75,9 @@ export interface WorkspaceConnection {
    * object tree and reads nothing until the user presses it; the editor and query
    * execution are unaffected.
    *
-   * Schema Diff reads the connection through `onSchemaFetch` when the user opens the Diff tab on it or picks it as the
-   * target, as standalone Studio's diff does: both are the user's own request for its objects.
+   * Schema Diff reads the connection through `onSchemaFetch` while the Diff tab is open on it (opening the tab, or
+   * selecting the connection with the tab open) or when the user picks it as the target, as standalone Studio's diff
+   * does: each is the user's own request for its objects.
    *
    * Additive and optional, like every field on this published interface. Absent reads
    * exactly as it did before the field existed.
@@ -603,11 +604,12 @@ export interface StudioWorkspaceProps {
    * the host's behalf: the standalone app reads `/api/db/objects/inventory` and this one
    * reads whatever the host returns.
    *
-   * Schema Diff asks it for any listed connection the user compares, on opening the Diff tab, picking a target,
-   * Refresh and Snapshot, and compares the whole answer: it offers no container to narrow a read to and sends nothing
-   * the read could be narrowed by. A migration writes a column's default from its `defaultExpression` where the reading
-   * carries one and from `defaultValue` otherwise, so a host reads columns with `describeObjects`' `{ defaultSql: true }`,
-   * as the standalone diff does, or a default its engine's catalog reports as a value reaches the migration unquoted.
+   * Schema Diff asks it for any listed connection the user compares, on opening the Diff tab, selecting another
+   * connection with the tab open, picking a target, Refresh and Snapshot, and compares the whole answer: it offers no
+   * container to narrow a read to and sends nothing the read could be narrowed by. A migration writes a column's
+   * default from its `defaultExpression` where the reading carries one and from `defaultValue` otherwise, so a host
+   * reads columns with `describeObjects`' `{ defaultSql: true }`, as the standalone diff does, or a default its
+   * engine's catalog reports as a value reaches the migration unquoted.
    * `readSchemaObjects` from `@libredb/studio/providers` answers this read on the host's server, default SQL included.
    */
   onSchemaFetch: (connectionId: string) => Promise<readonly DetailedObject[]>;
@@ -617,7 +619,7 @@ export interface StudioWorkspaceProps {
    * `onSchemaFetch`.
    *
    * `onSchemaFetch` is NOT superseded by it and both are required: this one feeds the tree, and
-   * the flat reading still feeds the ER diagram, the profiler, the code and test-data generators,
+   * the flat reading still feeds the ER diagram, the code and test-data generators,
    * the schema diff, and the schema context the editor completes against.
    */
   onObjectsFetch: WorkspaceObjectReader;

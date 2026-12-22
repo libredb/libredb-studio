@@ -18,7 +18,7 @@ import { QueryToolbar } from "@/components/studio/QueryToolbar";
 import { BottomPanel } from "@/components/studio/BottomPanel";
 import { StudioModals } from "@/components/studio/StudioModals";
 import type { TestDataRequestWriter } from "@/lib/test-data/values";
-import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";
+import type { MaskingConfig } from "@/lib/data-masking";
 import type { DatabaseObject, ObjectRequestInput, SqlWritingInput } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { activationRowActionForKind, findKind, kindHasSource, relationKindIds } from "@/lib/db/object-kinds";
@@ -170,8 +170,8 @@ const REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE =
 
 /**
  * Which database Schema Diff's read of `target` reaches in this shell: the connection's id, because the host's
- * `onSchemaFetch` is addressed by nothing else, and two host connections of one engine differ in nothing else the shell
- * holds. Module-level because the panel calls it during render.
+ * `onSchemaFetch` is addressed by nothing else, and two host connections of one engine differ in nothing else that
+ * addresses a database. Module-level because the panel calls it during render.
  */
 function diffTargetKey(target: DatabaseConnection): string {
   return target.id;
@@ -455,7 +455,6 @@ function StudioWorkspaceView({
    * `useImperativeHandle` with no ref is a no-op, so a host that passes none is unchanged.
    */
   useImperativeHandle(ref, () => ({ catalogChanged }), [catalogChanged]);
-  const [profilerPath, setProfilerPath] = useState<readonly string[] | null>(null);
   const [codeGenPath, setCodeGenPath] = useState<readonly string[] | null>(null);
   /**
    * What the Test Data dialog was opened on: the object's path and the id of the connection open then, undefined where
@@ -495,7 +494,6 @@ function StudioWorkspaceView({
   const closeSafety = useCallback(() => queryExec.setSafetyCheckQuery(null), [queryExec.setSafetyCheckQuery]);
   // Bound to the connection the statement was confirmed for: the adapter runs nothing on another one.
   const proceedSafety = queryExec.proceedSafetyCheck;
-  const closeProfiler = useCallback(() => setProfilerPath(null), []);
   const closeCodeGen = useCallback(() => setCodeGenPath(null), []);
   const closeTestData = useCallback(() => setTestDataDraft(null), []);
   /**
@@ -998,14 +996,13 @@ function StudioWorkspaceView({
    *
    * - `StudioTabBar` in `src/components/studio/StudioTabBar.tsx`, on `document`: the new-tab shortcut, which is
    *   the one this handler guards. It opens a tab and `addTab` activates it.
-   * - `src/components/DataProfiler.tsx` (its Escape effect), on `document`, and MOUNTED BY THIS SHELL below. It is
-   *   bound only while the profiler is open, it answers Escape alone, and all it does is call the
-   *   profiler's `onClose`. It moves no tab, and it cannot unmount this pane.
+   * - `src/components/DataProfiler.tsx` (its Escape effect), on `document`, and NOT mounted by this shell, which
+   *   offers no profiler: a profile is read through Studio's own `/api/db/profile`, which a host does not serve.
    * - `src/components/CodeGenerator.tsx`, on `document`, and MOUNTED BY THIS SHELL below. It is
    *   bound only while the generator is open, answers an unhandled Escape alone, closes only that
    *   modal and moves no tab (#879).
-   * - `ShortcutsDialog` in `src/components/ShortcutsDialog.tsx`, on `document` (#746), and MOUNTED BY THIS SHELL
-   *   indirectly - `DataProfiler.tsx` always renders one while it is open. It answers `?` alone,
+   * - `ShortcutsDialog` in `src/components/ShortcutsDialog.tsx`, on `document` (#746), mounted only by
+   *   `DataProfiler.tsx` while it is open, so not by this shell either. It answers `?` alone,
    *   opens a dialog of shortcut labels, and moves no tab.
    * - `CommandPalette` in `src/components/CommandPalette.tsx`, on `document`, whose table rows call
    *   `handleTableClick` and DO move the active tab. That is the standalone shell's second gesture
@@ -1068,13 +1065,16 @@ function StudioWorkspaceView({
   );
 
   /**
-   * The row menu's actions in THIS shell, which is four of the six (U22, #789).
+   * The row menu's actions in THIS shell (U22, #789).
    *
-   * The three modals below are mounted here and had nothing able to set their table once
+   * The two modals below are mounted here and had nothing able to set their table once
    * the tree replaced the flat explorer, and `handleGenerateSelect` had no caller left in
    * this file at all. Each one follows the SAME feature flag as the modal it opens, so a
-   * host that turned a feature off is not offered a menu item that opens nothing - and the
-   * profiler follows `codeGenerator` because that is the flag its own mount is gated on.
+   * host that turned a feature off is not offered a menu item that opens nothing.
+   *
+   * Profile is not offered (#3739): the profiler reads through Studio's own `/api/db/profile`
+   * and describes its summary through `/api/ai/describe-schema`, a host serves neither, and the
+   * published props carry no seam to answer either through the host.
    *
    * Per-table maintenance and creating a table are deliberately absent: this shell mounts
    * neither destination, and passed `onOpenMaintenance={noop}` and
@@ -1098,7 +1098,7 @@ function StudioWorkspaceView({
      * REFUSED while an apply is in flight, like every other gesture that moves the active tab
      * (D82). `handleGenerateSelect` mints a `Query: <object>` tab and activates it, and this row
      * menu hangs off the SAME tree rows the activation above does, so it is reachable by exactly
-     * the path that one is. The three modal openers below move no tab and are not guarded: they
+     * the path that one is. The two modal openers below move no tab and are not guarded: they
      * set a path this shell renders a modal from, and the Source pane stays mounted behind it.
      */
     onGenerateSelect: (object) => {
@@ -1110,7 +1110,6 @@ function StudioWorkspaceView({
       if (refuseWhileApplying()) return;
       tabMgr.handleGenerateCount(object.path);
     },
-    onProfileObject: features.codeGenerator ? (object) => setProfilerPath(object.path) : undefined,
     onGenerateCode: features.codeGenerator ? (object) => setCodeGenPath(object.path) : undefined,
     onGenerateTestData: features.testDataGenerator
       ? (object) => setTestDataDraft({ path: object.path, connectionId: conn.activeConnection?.id })
@@ -1490,6 +1489,9 @@ function StudioWorkspaceView({
                         onToggleMasking={undefined}
                         userRole={currentUser?.role}
                         maskingConfig={NOOP_MASKING_CONFIG}
+                        // Withheld: a description is written by Studio's `/api/ai/describe-schema`, which a host
+                        // does not serve.
+                        offersAiDescribe={false}
                         editingEnabled={false}
                         pendingChanges={[]}
                         onCellChange={noop as never}
@@ -1537,12 +1539,6 @@ function StudioWorkspaceView({
         onProceedSafety={proceedSafety}
         onAnalyzeSafety={analyzeSafety}
         showCodeGenerator={features.codeGenerator}
-        profilerPath={profilerPath}
-        onCloseProfiler={closeProfiler}
-        // NOT the grid's no-op configuration: this profiler has always masked the built-in kinds,
-        // in the summary it hands a host's onDescribeSchema too, and #1421 keeps that. Parity
-        // with this shell's grid, which masks nothing, is a separate decision.
-        profilerMasking={{ config: DEFAULT_MASKING_CONFIG, enabled: true, role: currentUser?.role }}
         codeGenPath={codeGenPath}
         onCloseCodeGen={closeCodeGen}
         showTestDataGenerator={features.testDataGenerator}
@@ -1568,7 +1564,7 @@ function StudioWorkspaceView({
         `MutationObserver`), so a body child created afterwards - which is exactly when this renders
         - is not marked: portaled, the same measurement answers `[]` and the region IS returned by
         `byRole("status")`. A portal is NOT this shell's house style for a float of its own:
-        `DataProfiler`, mounted above, is an in-place `fixed inset-0 z-50` div, and its Escape
+        `DataProfiler`, which standalone Studio mounts, is an in-place `fixed inset-0 z-50` div, and its Escape
         docblock in `src/components/DataProfiler.tsx` records staying inside the subtree as a
         deliberate choice, while `QuerySafetyDialog`, mounted above too, portals only because it has
         been the Radix alert dialog since #1191, whose `AlertDialogContent` renders through

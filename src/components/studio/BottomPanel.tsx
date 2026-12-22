@@ -241,6 +241,12 @@ interface BottomPanelProps {
    * the embedded workspace, whose host's `onQueryExecute` carries no plan request. Absent in the standalone shell.
    */
   withholdsExplain?: boolean;
+  /**
+   * Whether the Docs tab offers AI Describe, which posts to Studio's own `/api/ai/describe-schema`: true in the
+   * standalone shell, false in the embedded one, whose host does not serve that route (#3739). Required, so each shell
+   * decides it.
+   */
+  offersAiDescribe: boolean;
   historyKey: number;
   savedKey: number;
   // Masking
@@ -311,6 +317,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   activeConnection,
   metadata,
   withholdsExplain = false,
+  offersAiDescribe,
   historyKey,
   savedKey,
   maskingEnabled,
@@ -688,6 +695,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 schemaContext={schemaContext}
                 databaseType={activeConnection?.type}
                 capabilities={metadata?.capabilities}
+                offersAiDescribe={offersAiDescribe}
               />
             ) : mode === "history" ? (
               <QueryHistory

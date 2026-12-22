@@ -461,7 +461,7 @@ describe("the embedded workspace reads an object's source through the host", () 
     renderWorkspace(treeReader());
     await openTree();
     fireEvent.contextMenu(row(/orders/));
-    expect(menuItems()).toEqual(["Generate Query", "Generate Count Query", "Profile Table", "Generate Code"]);
+    expect(menuItems()).toEqual(["Generate Query", "Generate Count Query", "Generate Code"]);
   });
 
   test("a source-bearing routine row draws NO menu at all for a host that implements nothing", async () => {

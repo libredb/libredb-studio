@@ -57,6 +57,8 @@ Use `readSchemaObjects`, below, which reads them so.
 The optional props are `currentUser`, `onStatementVerdict`, `onTestConnection`, `onSaveQuery`, `onLoadSavedQueries`, `features`, `className` and `ref`.
 `features` turns four panels on and off: `codeGenerator`, `testDataGenerator`, `schemaDiagram` and `dataImport`, all on in `DEFAULT_WORKSPACE_FEATURES`.
 Its other members, `charts`, `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking`, are not read, so setting them has no effect.
+The workspace offers no Profile item in an object's menu, because a data profile is read through Studio's own `/api/db/profile` route, which a host does not serve.
+Its Docs tab offers no AI Describe, because a schema description is written through Studio's own `/api/ai/describe-schema` route; a host seam for either would come with [#3750](https://github.com/libredb/libredb-studio/issues/3750).
 The type declarations of `StudioWorkspaceProps` describe each callback.
 
 The History tab lists each run whose answer the workspace showed, a failed one included, kept in the browser's local storage.

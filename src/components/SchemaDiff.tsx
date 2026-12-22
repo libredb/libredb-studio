@@ -493,12 +493,12 @@ export function SchemaDiffPanel({
   const readTarget = connection ? targetKey(connection, engineCatalog) : "";
 
   /**
-   * The connection object itself, for the two effects below that are keyed on `readTarget`.
+   * The connection object itself, for the effects below that are keyed on `readTarget`.
    *
    * They need the object to read with and must not re-run when only its identity changes, and
    * those two cannot both be served by the dependency list. A ref serves the first. It is
    * written in an effect rather than during render - a render-phase write is impure, and this
-   * is declared ABOVE both readers so React has already run it by the time either fires on
+   * is declared ABOVE every reader so React has already run it by the time any fires on
    * the same commit - and it is read rather than captured, so a read always goes out with the
    * host's CURRENT object and never a stale copy of it.
    */
@@ -569,7 +569,8 @@ export function SchemaDiffPanel({
   // user had pressed Save on, which saved nothing and blamed them for a race they did not
   // cause. Keyed on the ID instead it would never re-read a connection edited in place, and
   // the previous database's objects would stand as Current Schema for good rather than for a
-  // moment. The key is what asks neither of those wrong questions.
+  // moment. The key is what asks neither of those wrong questions; the embedded source's key is
+  // the id because its host's `onSchemaFetch` is addressed by nothing else.
   useEffect(() => {
     const conn = latestConnection.current;
     if (!conn) return;
