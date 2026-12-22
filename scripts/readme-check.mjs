@@ -50,6 +50,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pageLines, parseTables } from "./markdown-tables.mjs";
 
 export const CANONICAL = "README.md";
 export const LOCALIZED = [
@@ -74,42 +75,6 @@ const MISSING_WARNING = `no plain-HTTP login warning (expected a blockquote nami
 const LINK_TARGET = /\]\(\s*(?:<([^>]*)>|([^)\s]+))/g;
 
 const MISSING_BANNER = `no translation-lag banner (expected a blockquote above the first heading with a relative link that reaches ${CANONICAL}, ../../${CANONICAL} from docs/i18n/)`;
-
-/** Splits a markdown row into trimmed cells, dropping the leading/trailing empties. */
-function cells(line) {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((c) => c.trim());
-}
-
-/**
- * Returns every markdown table as { header, rows }. A table is a run of
- * consecutive pipe lines whose second line is the delimiter row; anything else
- * that happens to start with a pipe is skipped.
- */
-export function parseTables(markdown) {
-  const tables = [];
-  const lines = markdown.split("\n");
-  let block = [];
-  const flush = () => {
-    if (block.length >= 3 && /^[\s|:-]+$/.test(block[1]) && block[1].includes("-")) {
-      tables.push({ header: cells(block[0]), rows: block.slice(2).map(cells) });
-    }
-    block = [];
-  };
-  for (const line of lines) {
-    if (line.trim().startsWith("|")) {
-      block.push(line);
-    } else {
-      flush();
-    }
-  }
-  flush();
-  return tables;
-}
 
 /** The install table is the one carrying the Docker run command. */
 export function findInstallTable(tables) {
@@ -151,7 +116,7 @@ export function commandSpans(table, columnIndex = 1) {
  * where a reader following the quickstart will actually meet it.
  */
 export function hasPlainHttpWarning(text) {
-  return text.split("\n").some((line) => line.trimStart().startsWith(">") && line.includes(WARNING_VARIABLE));
+  return pageLines(text).some((line) => line.trimStart().startsWith(">") && line.includes(WARNING_VARIABLE));
 }
 
 /**
@@ -164,7 +129,7 @@ export function hasPlainHttpWarning(text) {
  * README.md from the directory of `name`, the translation's repository path.
  */
 export function hasTranslationBanner(text, name) {
-  const lines = text.split("\n");
+  const lines = pageLines(text);
   const firstHeading = lines.findIndex((line) => line.startsWith("## "));
   const head = firstHeading === -1 ? lines : lines.slice(0, firstHeading);
   return head.some((line) => line.trimStart().startsWith(">") && linksToCanonical(line, name));

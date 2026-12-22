@@ -52,6 +52,7 @@ import { fileURLToPath } from "node:url";
 import * as ts from "typescript/ast";
 import { withSyntaxParser } from "./typescript-syntax.mts";
 import { bundledPackages } from "./bundled-set.mjs";
+import { pageLines, parseTables } from "./markdown-tables.mjs";
 
 const POSTURE = "docs/SECURITY_CONTROLS.md";
 const TEST_RUNNER = "tests/run-tests.ts";
@@ -79,7 +80,7 @@ const CONTROL_ID = /^(\d+)\.(\d+)$/;
  * for an address, so `www\.example.com` and `&#119;ww.example.com` are links. The patterns are read with each such
  * backslash removed, and a character reference (`CHARACTER_REFERENCE`) is refused in a cell on its own: a cell writes
  * the character itself, since a code span would show the reference's source. A pipe is written `\|` in a cell, in a code
- * span too, as GitHub reads it (`cells`).
+ * span too, as GitHub reads it (scripts/markdown-tables.mjs).
  *
  * These are the forms measured on GitHub with `gh api markdown -f mode=markdown`, not every way GitHub can be made to
  * link a cell. The patterns are wider than GitHub's rule on purpose, so the check fails closed: they also refuse, for
@@ -309,13 +310,15 @@ function pageLinks(text) {
 
 /**
  * Every relative link of the page outside the control table's rows, as { line, target } (`pageLinks`).
- * A link in a row is refused by TABLE, so a row is skipped here and no link is reported twice.
+ * A link in a row is refused by TABLE, so the lines of `table`'s rows are skipped here and no link is reported twice.
  */
-function proseLinks(markdown) {
+function proseLinks(markdown, table) {
   const links = [];
+  const firstRow = table.line + 2;
   pageLines(markdown).forEach((text, index) => {
-    if (/^\|\s*\d+\.\d+\s*\|/.test(text)) return;
-    for (const target of pageLinks(text)) links.push({ line: index + 1, target });
+    const line = index + 1;
+    if (line >= firstRow && line < firstRow + table.rows.length) return;
+    for (const target of pageLinks(text)) links.push({ line, target });
   });
   return links;
 }
@@ -355,51 +358,6 @@ function discoveredTestFiles(root) {
         .filter(Boolean),
     ),
   };
-}
-
-/**
- * The page's lines as GitHub reads them: a leading byte order mark dropped, and a line ended by a line feed, a carriage
- * return or the two together, so each reader of the page numbers its lines alike.
- */
-function pageLines(markdown) {
-  return markdown.replace(/^\uFEFF/, "").split(/\r\n?|\n/);
-}
-
-/**
- * Splits a markdown row into trimmed cells, dropping the leading and trailing empties. A pipe with a backslash before it
- * is a pipe in its cell, in a code span too, and that backslash is dropped, as GitHub reads a table.
- */
-function cells(line) {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/(?<!\\)\|$/, "")
-    .split(/(?<!\\)\|/)
-    .map((c) => c.replaceAll("\\|", "|").trim());
-}
-
-/**
- * Returns every markdown table as { header, rows }. A table is a run of consecutive pipe lines
- * whose second line is the delimiter row, a header and its delimiter alone being a table with no rows; anything else
- * starting with a pipe is skipped. Same shape as scripts/readme-check.mjs, deliberately - one markdown parser idiom in
- * this repository.
- */
-export function parseTables(markdown) {
-  const tables = [];
-  const lines = pageLines(markdown);
-  let block = [];
-  const flush = () => {
-    if (block.length >= 2 && /^[\s|:-]+$/.test(block[1]) && block[1].includes("-")) {
-      tables.push({ header: cells(block[0]), rows: block.slice(2).map(cells) });
-    }
-    block = [];
-  };
-  for (const line of lines) {
-    if (line.trim().startsWith("|")) block.push(line);
-    else flush();
-  }
-  flush();
-  return tables;
 }
 
 /** The control table is the one whose header is exactly the three expected columns. */
@@ -557,7 +515,7 @@ export function checkPosture({ posture, engineLayout }) {
     violations.push(`${POSTURE}: control id ${id} appears more than once among the rows and the retired ids`);
   }
 
-  for (const { line, target } of proseLinks(posture)) {
+  for (const { line, target } of proseLinks(posture, table)) {
     const rule = engineOwner(target, engineLayout);
     if (rule) {
       violations.push(

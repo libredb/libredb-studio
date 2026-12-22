@@ -11,12 +11,13 @@ import {
   findControlTable,
   formatListing,
   isExecuted,
-  parseTables,
   readDeclarations,
   readEngineLayout,
   runCheck,
   SDK_EVIDENCE,
+  STATUSES,
 } from "../../scripts/security-check.mjs";
+import { parseTables } from "../../scripts/markdown-tables.mjs";
 import { plantedBundledList, plantedInstalledPackage } from "../helpers/planted-bundled-list";
 import { shippedEngineIds } from "../helpers/shipped-engines";
 

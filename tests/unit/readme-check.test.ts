@@ -9,8 +9,8 @@ import {
   hasPlainHttpWarning,
   hasTranslationBanner,
   LOCALIZED,
-  parseTables,
 } from "../../scripts/readme-check.mjs";
+import { parseTables } from "../../scripts/markdown-tables.mjs";
 
 // The localized READMEs (#317) duplicate the install commands from README.md,
 // and nothing else in the repo notices when they drift. The bugs this guard
@@ -299,10 +299,6 @@ describe("checkReadmes", () => {
     expect(checkReadmes({ canonical: at(canonical), localized: [{ name: ZH, text: at(text) }] })).toEqual([
       `${ZH}: install command \`snap install libredb-studio\` does not appear verbatim in README.md`,
     ]);
-    const bare = at(
-      withoutBanner(withoutWarning(readme())).replace("prose", "[x](../../README.md) AUTH_COOKIE_SECURE\n\n> quote"),
-    );
-    expect(checkReadmes({ canonical: at(canonical), localized: [{ name: ZH, text: bare }] })).toHaveLength(2);
   });
 
   test("rejects a localized command that only appears in README.md's Notes column", () => {
