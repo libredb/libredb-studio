@@ -2072,6 +2072,53 @@ describe("ResultsGrid", () => {
       });
     });
 
+    test("an open cell editor closes with the result it was opened in, and keeps its text while a page is appended", () => {
+      const onCellChange = mock(() => {});
+      const gridOf = (result: QueryResult) =>
+        React.createElement(ResultsGrid, { result, editingEnabled: true, onCellChange, pendingChanges: [] });
+      const { container, getByTestId, rerender } = render(gridOf(mockResult));
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.doubleClick(findDesktopCell(container, "Alice")!);
+      fireEvent.change(findEditInput(container)!, { target: { value: "Alicia" } });
+
+      const paged = appendResultPage(mockResult, {
+        ...mockResult,
+        rows: [{ id: 4, total: 7 }],
+        fields: ["id", "total"],
+      });
+      rerender(gridOf(paged));
+      expect(findEditInput(container)?.value).toBe("Alicia");
+      expect(document.activeElement).toBe(findEditInput(container)!);
+
+      rerender(gridOf({ ...mockResult, rows: [{ id: 77, name: "Zoe", email: "zoe@example.com" }], rowCount: 1 }));
+      expect(findEditInput(container)).toBeUndefined();
+      expect(findDesktopCell(container, "Zoe")).toBeDefined();
+      expect(onCellChange).not.toHaveBeenCalled();
+    });
+
+    test("an open cell editor stays on its row when an appended page's columns clear the filter it was opened under", () => {
+      const onCellChange = mock(() => {});
+      const gridOf = (result: QueryResult) =>
+        React.createElement(ResultsGrid, { result, editingEnabled: true, onCellChange, pendingChanges: [] });
+      const { container, rerender } = render(gridOf(mockResult));
+      const desktop = within(container.querySelector<HTMLElement>("[data-desktop-grid]")!);
+      fireEvent.click(findDesktopHeader(container, "name").querySelector('[title="Filter column"]')!);
+      fireEvent.change(desktop.getByPlaceholderText("Filter name..."), { target: { value: "bob" } });
+      fireEvent.doubleClick(findDesktopCell(container, "Bob")!);
+      fireEvent.change(findEditInput(container)!, { target: { value: "Robert" } });
+
+      rerender(gridOf(appendResultPage(mockResult, { ...mockResult, rows: [{ total: 7 }], fields: ["total"] })));
+      expect(findDesktopCell(container, "Alice")).toBeDefined();
+      fireEvent.keyDown(findEditInput(container)!, { key: "Enter" });
+
+      expect((onCellChange.mock.calls as unknown[][])[0][0]).toEqual({
+        rowIndex: 1,
+        columnId: "name",
+        originalValue: "Bob",
+        newValue: "Robert",
+      });
+    });
+
     test("Escape key cancels edit without calling onCellChange", () => {
       const onCellChange = mock(() => {});
       const { container, getByTestId } = render(

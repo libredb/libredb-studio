@@ -381,6 +381,7 @@ export function ResultsGridView({
   onApplyChanges,
 }: ResultsGridViewProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  /** The cell the editor is open on, by its row's place in `result.rows`, which no filter moves. */
   const [editingCell, setEditingCell] = useState<{ rowIndex: number; columnId: string } | null>(null);
   const [editValue, setEditValue] = useState<string>("");
   const [viewMode, setViewMode] = useState<"card" | "table">("card");
@@ -478,13 +479,17 @@ export function ResultsGridView({
    *
    * The open row sheet shows one row of the result under that result's fields and masks, so it ends with the result
    * too, unless the new one only appends to it (Load More), where its row is still on screen under every field it had.
+   * So does the open cell editor, whose text was typed for the row at its place in the old result.
    */
   const [seenResult, setSeenResult] = useState(result);
   if (seenResult !== result) {
     setSeenResult(result);
     setContextCell(null);
     setRevealedCells(new Set());
-    if (!onlyAppendsTo(seenResult, result)) setSelectedRow(null);
+    if (!onlyAppendsTo(seenResult, result)) {
+      setSelectedRow(null);
+      setEditingCell(null);
+    }
   }
 
   // Per-cell reveal with auto-hide
@@ -996,7 +1001,7 @@ export function ResultsGridView({
           <div
             className={cn("w-full cursor-text", valueFlow, pendingChange && "bg-warning-tint/10 rounded px-0.5")}
             onDoubleClick={() => {
-              setEditingCell({ rowIndex: row.index, columnId: column.id });
+              setEditingCell({ rowIndex: sourceIndex, columnId: column.id });
               setEditValue(pendingChange ? pendingChange.newValue : String(val ?? ""));
             }}
           >
@@ -1221,7 +1226,7 @@ export function ResultsGridView({
     if (getDisplayedCellValue(sourceIndex, row.original, field).isMasked) return;
     const pendingChange = getCellChange(sourceIndex, field);
     const value = Object.hasOwn(row.original, field) ? row.original[field] : undefined;
-    setEditingCell({ rowIndex: row.index, columnId: field });
+    setEditingCell({ rowIndex: sourceIndex, columnId: field });
     setEditValue(pendingChange ? pendingChange.newValue : String(value ?? ""));
   };
 
@@ -1759,7 +1764,7 @@ export function ResultsGridView({
                                 {virtualRow.index + 1}
                               </span>
                             )}
-                            {editingCell?.rowIndex === row.index && editingCell.columnId === cell.column.id ? (
+                            {editingCell?.rowIndex === sourceIndex && editingCell.columnId === cell.column.id ? (
                               <CellEditor
                                 value={editValue}
                                 onChange={setEditValue}
