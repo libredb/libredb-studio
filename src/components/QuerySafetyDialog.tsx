@@ -1,6 +1,7 @@
 "use client";
 
 import { appFetch } from "@/lib/config/base-path";
+import { readTextStream } from "@/lib/llm/utils/read-text-stream";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { ShieldAlert, ShieldCheck, TriangleAlert, LoaderCircle, Play, X, Info } from "lucide-react";
@@ -308,18 +309,12 @@ export function QuerySafetyDialog({
         const reader = response.body?.getReader();
         if (!reader) throw new Error("No reader");
 
-        let fullResponse = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          // A run stopped while a chunk was on its way: what it streamed is no longer shown.
-          if (signal.aborted) return;
-          if (done) break;
-          fullResponse += new TextDecoder().decode(value);
-          setRawResponse(fullResponse);
-        }
+        const fullResponse = await readTextStream(reader, setRawResponse, () => !signal.aborted);
+        // A run stopped while its answer was on its way: what it streamed is no longer shown.
+        if (fullResponse === null) return;
 
         const parsed = parseSafetyResponse(fullResponse);
-        if (parsed && !signal.aborted) {
+        if (parsed) {
           setAnalysis(parsed);
         }
       }

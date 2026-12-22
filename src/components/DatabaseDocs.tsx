@@ -11,6 +11,7 @@ import { renderInline } from "@/components/rich-text";
 import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { downloadText } from "@/lib/export/download";
 import { MAX_SCHEMA_CONTEXT_CHARS } from "@/lib/llm/types";
+import { readTextStream } from "@/lib/llm/utils/read-text-stream";
 
 interface DatabaseDocsProps {
   schema: readonly DetailedObject[];
@@ -149,13 +150,7 @@ export function DatabaseDocs({
       const reader = response.body?.getReader();
       if (!reader) throw new Error("No reader");
 
-      let full = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        full += new TextDecoder().decode(value);
-        setAiDocs(full);
-      }
+      await readTextStream(reader, setAiDocs);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
     } finally {

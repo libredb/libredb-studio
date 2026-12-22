@@ -322,6 +322,55 @@ describe("QuerySafetyDialog", () => {
     });
   });
 
+  test("preserves multi-byte characters split inside a streamed JSON safety response", async () => {
+    const payload = JSON.stringify({
+      riskLevel: "high",
+      summary: "müşteri 日本",
+      warnings: [{ type: "drop", severity: "critical", message: "Drops müşteri data", detail: "日本 rows are lost." }],
+      affectedRows: "all",
+      cascadeEffects: "none",
+      recommendation: "Cancel",
+    });
+    const bytes = new TextEncoder().encode(payload);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = mock(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (let i = 0; i < bytes.length; i += 1) {
+                controller.enqueue(bytes.slice(i, i + 1));
+              }
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    ) as unknown as typeof fetch;
+
+    try {
+      render(
+        <QuerySafetyDialog
+          isOpen={true}
+          query="DROP TABLE users;"
+          schemaContext=""
+          databaseType={STAND_IN_TYPE}
+          connectionName="prod"
+          onClose={() => {}}
+          onProceed={() => {}}
+        />,
+        { catalog: standInClientCatalog({ safetyAnalysis: true }) },
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByText("müşteri 日本")).not.toBeNull();
+        expect(screen.queryByText("Drops müşteri data")).not.toBeNull();
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("shows raw response when analysis payload cannot be parsed", async () => {
     globalThis.fetch = mock(async () =>
       createStreamResponse({ chunks: ["Plain text analysis output"] }),

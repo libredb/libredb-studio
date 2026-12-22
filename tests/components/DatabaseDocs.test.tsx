@@ -256,6 +256,34 @@ describe("DatabaseDocs", () => {
     });
   });
 
+  test("preserves multi-byte characters split across streamed AI description chunks", async () => {
+    const aiText = "müşteri 日本";
+    const bytes = new TextEncoder().encode(aiText);
+    globalThis.fetch = mock(() =>
+      Promise.resolve({
+        ok: true,
+        body: new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < bytes.length; i += 2) {
+              controller.enqueue(bytes.slice(i, i + 2));
+            }
+            controller.close();
+          },
+        }),
+      }),
+    ) as unknown as typeof fetch;
+
+    const user = userEvent.setup();
+    const { container, queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={emptySchema} schemaContext="" databaseType="postgres" />,
+    );
+
+    await user.click(queryByText("AI Describe")!);
+    await waitFor(() => {
+      expect(container.textContent).toContain(aiText);
+    });
+  });
+
   test("renders AI documentation containing an HTML payload as text", async () => {
     const payload = '<img src=x onerror="steal()">';
     const user = userEvent.setup();
