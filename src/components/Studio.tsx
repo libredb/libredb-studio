@@ -430,7 +430,7 @@ export default function Studio() {
    * because an unmeasured "nothing else can reach this" is the mistake D82 was filed over. The
    * dialog refuses every exit IT owns: while `applying` it withholds its close button and prevents
    * Escape, a press outside and every other interaction outside. What it cannot refuse is a global
-   * listener, and `grep -rE 'addEventListener\(\s*"keydown' src` answers five, of which TWO can
+   * listener, and `grep -rE 'addEventListener\(\s*"keydown' src` answers six, of which TWO can
    * move the active tab here:
    *
    * - `src/components/studio/StudioTabBar.tsx`, on `document`: the new-tab shortcut (#745).
@@ -447,6 +447,9 @@ export default function Studio() {
    * - `src/components/ShortcutsDialog.tsx`, on `document` (#746), and MOUNTED BY THIS SHELL. It
    *   answers `?` alone (guarded against the editor and every text input), opens a dialog that
    *   reads shortcut labels and closes itself, and moves no tab.
+   * - `src/components/TestDataGenerator.tsx`, on `document`, and MOUNTED BY THIS SHELL. It is bound
+   *   only while the generator is open, answers an unhandled Escape alone, closes only that modal
+   *   and moves no tab (#3748).
    *
    * The palette door was measured item by item, with the real palette rendered over a held apply:
    * Cmd/Ctrl+K opens it, focus moves into its input, and of the ten entries it offered exactly one

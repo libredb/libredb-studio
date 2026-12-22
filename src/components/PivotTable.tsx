@@ -38,6 +38,12 @@ interface PivotTableProps {
    */
   readonly offersGeneratedSql?: boolean;
   /**
+   * The one SELECT or WITH statement that produced `result`, without its terminator, which Generate SQL reads FROM as
+   * a derived table (#3748): the pivot's fields are the statement's, which may be filtered, aliased or computed, so no
+   * table of the database is their source. Absent where the statement is not known, and Generate SQL is then not drawn.
+   */
+  readonly sourceStatement?: string;
+  /**
    * The grid's masking inputs, handed down the same way the graph view takes them
    * (#1939). While masking is in force the pivot's keys and its download show the
    * masked text the grid shows, and a masked column is never offered as a value source.
@@ -92,6 +98,7 @@ export function PivotTable({
   onLoadQuery,
   sqlWriting,
   offersGeneratedSql,
+  sourceStatement,
   maskingEnabled,
   userRole,
   maskingConfig,
@@ -242,10 +249,12 @@ export function PivotTable({
   );
 
   // Generate SQL
-  // The caller hands the writing in: Generate SQL is drawn only where `sqlWriting` is not null, so the type of this
-  // parameter, not a guard here, keeps an engine that states no SQL writing from reaching the statement.
+  // The caller hands the writing and the source in: Generate SQL is drawn only where `sqlWriting` is not null and
+  // `sourceStatement` is known, so the types of these parameters, not a guard here, keep an engine that states no SQL
+  // writing, and rows whose statement is unknown, from reaching the statement. The source stands on lines of its own,
+  // unindented, so a trailing line comment ends before the closing parenthesis and a multi-line literal keeps its text.
   const generateSQL = useCallback(
-    (writing: SqlWritingSpec) => {
+    (writing: SqlWritingSpec, source: string) => {
       if (!rowField) return "";
       // Every name here is arbitrary result data: a field is whatever the query
       // aliased it to, and a pivot key is a value the rows carried. Both are quoted
@@ -275,7 +284,7 @@ export function PivotTable({
         select.push(`${AGG_LABELS[aggFunction]}(${valExpr}) AS ${valueAlias}`);
       }
 
-      return `SELECT\n  ${select.join(",\n  ")}\nFROM your_table\nGROUP BY ${groupBy.join(", ")}\nORDER BY ${groupBy.join(", ")};`;
+      return `SELECT\n  ${select.join(",\n  ")}\nFROM (\n${source}\n) pivot_source\nGROUP BY ${groupBy.join(", ")}\nORDER BY ${groupBy.join(", ")};`;
     },
     [rowField, colField, effectiveValueField, aggFunction, pivotData],
   );
@@ -372,10 +381,14 @@ export function PivotTable({
           rowField &&
           offersGeneratedSql !== false &&
           sqlWriting !== null &&
+          sourceStatement !== undefined &&
           !(colField !== null && sensitiveColumns.has(colField)) && (
             <button
               onClick={() => {
-                const sql = generateSQL(sqlWriting === undefined ? NO_CONNECTION_SQL_WRITING : sqlWriting);
+                const sql = generateSQL(
+                  sqlWriting === undefined ? NO_CONNECTION_SQL_WRITING : sqlWriting,
+                  sourceStatement,
+                );
                 if (sql) onLoadQuery(sql);
               }}
               className="ml-auto flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-fg-muted hover:text-brand hover:bg-brand-tint/10 transition-colors"
