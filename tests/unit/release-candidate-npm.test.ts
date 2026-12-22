@@ -28,6 +28,7 @@ import { runInNewContext } from "node:vm";
 import { parse as parseYaml } from "yaml";
 import { releaseTrack } from "../../scripts/release-track.mjs";
 import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
+import { assertOwnExit } from "../helpers/spawn-outcome";
 
 interface Step {
   name?: string;
@@ -219,6 +220,7 @@ ${body}
       stderr: "pipe",
       timeout: 30_000,
     });
+    assertOwnExit(child, "the step's script");
     const calls = (name: string) => {
       const file = join(root, `${name}-calls.log`);
       return existsSync(file)

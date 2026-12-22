@@ -21,8 +21,14 @@
  * test at its bound and kills the child it waits for, so a timeout at or above that bound never applies (#3809). Such a
  * spawn is followed out of the functions around it, by scope and through imports, to every test and hook that runs it.
  * The bound is the test's or hook's own, or else the file's `setDefaultTimeout`, or else the default. A timeout that is
- * a parameter is read from each call. What the check cannot read or follow is a finding here too, and a spawn that runs
- * as its file loads has no such bound.
+ * a parameter is read from each call.
+ *
+ * A spawn is a call of a function of node:child_process or of Bun by its own name. Its options are an object literal of
+ * plain `key: value` pairs, or a `const` of one that only spawns take. Any other options, any other use of such a
+ * function or of `Bun`, and any other load of its module or of a file that holds such a spawn than a named import are
+ * findings, and so is a timeout, a bound or a `setDefaultTimeout` this check cannot read or follow. A spawn that runs as
+ * its file loads has no such bound. Not seen here are a module loaded by a computed path, and a spawn that a script
+ * outside tests/ makes for a test, also with a timeout the test hands it: that test states its own bound.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -328,6 +334,9 @@ function readFile(file: string, tree: ts.SourceFile): FileRead {
 /** The calls that start a child, by the last name of the callee's chain: node:child_process's and Bun's. */
 const SPAWNS = /^(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)$/;
 
+/** The modules that export those functions. */
+const SPAWN_MODULES = /^(?:(?:node:)?child_process|bun)$/;
+
 /** The functions whose callback bun:test bounds: a test's, testIf of tests/helpers/posix-tools.ts included, or a hook's. */
 const BOUNDED = /^(?:test|it|testIf|beforeAll|beforeEach|afterEach|afterAll)$/;
 
@@ -351,8 +360,10 @@ interface Module {
   readonly tree: ts.SourceFile;
   readonly names: Names;
   readonly identifiers: readonly ts.Identifier[];
-  /** The `setDefaultTimeout` calls of the file. */
+  /** The `setDefaultTimeout` calls of the file that count for every test below them. */
   readonly defaults: readonly ts.CallExpression[];
+  /** Each literal the file loads a module by, and whether a static import of nothing but names holds it. */
+  readonly loads: readonly { readonly from: ts.StringLiteral; readonly named: boolean }[];
 }
 
 /**
@@ -375,14 +386,17 @@ function runnerName(callee: ts.Expression): string {
   return ts.isIdentifier(at) ? at.text : "";
 }
 
-/** The value the object literal `object` states for `name`, or undefined. */
-function memberOf(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
+/** The value the object literal `object` states for `name`, undefined when it states none, or why that is not read. */
+function memberOf(object: ts.ObjectLiteralExpression, name: string): ts.Expression | string | undefined {
+  let stated: ts.Expression | undefined;
   for (const property of object.properties) {
-    if (ts.isSpreadAssignment(property) || !ts.isIdentifier(property.name) || property.name.text !== name) continue;
-    if (ts.isPropertyAssignment(property)) return property.initializer;
-    if (ts.isShorthandPropertyAssignment(property)) return property.name;
+    if (ts.isSpreadAssignment(property)) return "the object holds a spread";
+    if (!ts.isIdentifier(property.name)) return `the key ${property.name.getText()} is not a plain name`;
+    if (property.name.text !== name) continue;
+    if (!ts.isPropertyAssignment(property)) return `${name} is not stated as \`${name}: value\``;
+    stated = property.initializer;
   }
-  return undefined;
+  return stated;
 }
 
 /** The timeout the expression `value` gives a spawn. */
@@ -421,9 +435,9 @@ function timeoutAt(
   }
   if (member === undefined) return timeoutOf(argument, caller);
   const object = inner(argument);
-  if (ts.isObjectLiteralExpression(object) && !object.properties.some(ts.isSpreadAssignment)) {
+  if (ts.isObjectLiteralExpression(object)) {
     const stated = memberOf(object, member);
-    return stated === undefined ? unread : timeoutOf(stated, caller);
+    return stated === undefined || typeof stated === "string" ? unread : timeoutOf(stated, caller);
   }
   const passed = timeoutOf(argument, caller);
   return typeof passed === "object" && "parameter" in passed && passed.member === undefined
@@ -431,21 +445,10 @@ function timeoutAt(
     : unread;
 }
 
-/** The scope that holds what the identifier `name` declares: the nearest block, function, loop or file around it. */
+/** The scope that holds what the identifier `name` declares: the nearest block, function or file around it. */
 function scopeOf(name: ts.Identifier): ts.Node {
-  const { parent } = name;
-  let at = ts.isFunctionDeclaration(parent) || ts.isClassDeclaration(parent) ? parent.parent : parent;
-  while (
-    !ts.isBlock(at) &&
-    !ts.isSourceFile(at) &&
-    !ts.isFunctionLike(at) &&
-    !ts.isCaseBlock(at) &&
-    !ts.isForStatement(at) &&
-    !ts.isForOfStatement(at) &&
-    !ts.isForInStatement(at)
-  ) {
-    at = at.parent;
-  }
+  let at: ts.Node = ts.isFunctionDeclaration(name.parent) ? name.parent.parent : name.parent;
+  while (!ts.isBlock(at) && !ts.isSourceFile(at) && !ts.isFunctionLike(at)) at = at.parent;
   return at;
 }
 
@@ -457,33 +460,138 @@ function scopeRead(use: ts.Identifier, declared: readonly ts.Identifier[]): ts.N
   return at;
 }
 
-/** The findings of every spawn of `sources` that states a timeout, followed to each test or hook that runs it. */
-function spawnFindings(sources: readonly { path: string }[], trees: readonly ts.SourceFile[]): string[] {
+/** The literals `nodes` load a module by. */
+function loadsOf(nodes: readonly ts.Node[]): Module["loads"] {
+  return nodes.filter(ts.isStringLiteral).flatMap((from) => {
+    const { parent } = from;
+    if (ts.isImportDeclaration(parent)) {
+      const clause = parent.importClause;
+      if (clause === undefined) return [];
+      const bindings = clause.namedBindings;
+      return [{ from, named: clause.name === undefined && bindings !== undefined && ts.isNamedImports(bindings) }];
+    }
+    const loader = ts.isCallExpression(parent) ? parent.expression : undefined;
+    const loads =
+      ts.isExportDeclaration(parent) ||
+      loader?.kind === ts.SyntaxKind.ImportKeyword ||
+      (loader !== undefined && ts.isIdentifier(loader) && loader.text === "require");
+    return loads ? [{ from, named: false }] : [];
+  });
+}
+
+/** Whether `node` is `Bun`, or `Bun` as a member of the global object. */
+function isBun(node: ts.Expression): boolean {
+  const at = inner(node);
+  return (ts.isPropertyAccessExpression(at) ? at.name : at).getText() === "Bun";
+}
+
+/** The spawns of `module`, and each use of a spawning function that is not a call of it. */
+function spawnsOf(module: Module): { calls: Map<ts.CallExpression, string>; others: ts.Identifier[] } {
+  const calls = new Map<ts.CallExpression, string>();
+  const others: ts.Identifier[] = [];
+  for (const node of module.identifiers) {
+    const { parent } = node;
+    if (!SPAWNS.test(node.text) || ts.isQualifiedName(parent)) continue;
+    const member = ts.isPropertyAccessExpression(parent) && parent.name === node ? parent : undefined;
+    if (member === undefined ? !isRead(node) : !isBun(member.expression)) continue;
+    // A name the file declares other than by importing it is its own.
+    const own = module.identifiers.filter(
+      (other) => other.text === node.text && isDeclared(other) && !ts.isImportSpecifier(other.parent),
+    );
+    if (member === undefined && !ts.isBindingElement(parent) && scopeRead(node, own) !== undefined) continue;
+    const callee = member ?? node;
+    if (ts.isCallExpression(callee.parent) && callee.parent.expression === callee) calls.set(callee.parent, node.text);
+    else others.push(node);
+  }
+  return { calls, others };
+}
+
+/** The object literal that holds the options of `call`, undefined when it states none, or why they are not read. */
+function optionsOf(
+  call: ts.CallExpression,
+  module: Module,
+  spawns: ReadonlyMap<ts.CallExpression, string>,
+): ts.ObjectLiteralExpression | string | undefined {
+  const last = call.arguments.at(-1);
+  if (last === undefined) return undefined;
+  let at = inner(last);
+  if (ts.isIdentifier(at)) {
+    const { text } = at;
+    const named = module.identifiers.filter((other) => other.text === text);
+    const declared = named.filter(isDeclared);
+    const scope = scopeRead(at, declared);
+    const variable = declared.find((other) => scopeOf(other) === scope)?.parent;
+    const taken = named
+      .filter((use) => isRead(use) && scopeRead(use, declared) === scope)
+      .every(({ parent }) => ts.isCallExpression(parent) && spawns.has(parent));
+    if (
+      taken &&
+      variable !== undefined &&
+      ts.isVariableDeclaration(variable) &&
+      variable.initializer !== undefined &&
+      (variable.parent.flags & ts.NodeFlags.Const) !== 0
+    ) {
+      at = inner(variable.initializer);
+    }
+  }
+  if (ts.isObjectLiteralExpression(at)) return at;
+  // The command or its arguments: no options follow them.
+  if (ts.isArrayLiteralExpression(at) || ts.isStringLiteral(at)) return undefined;
+  return `\`${last.getText()}\` is not an object literal, nor a const of one that only spawns take`;
+}
+
+/**
+ * The findings of every spawn of `sources` that states a timeout, followed to each test or hook that runs it. `held`
+ * takes each file that has such a test or hook with the spawn it runs, less the spawn's line.
+ */
+function spawnFindings(
+  sources: readonly { path: string }[],
+  trees: readonly ts.SourceFile[],
+  held = new Set<string>(),
+): string[] {
   const modules = trees.map((tree, index): Module => {
     const nodes = nodesUnder(tree);
+    const calls = nodes.filter(ts.isCallExpression);
+    const first = calls.find(({ expression }) =>
+      [BOUNDED, GROUPS].some((runners) => runners.test(runnerName(expression))),
+    );
     return {
       path: sources[index].path,
       tree,
       names: namesOf(nodes, tree),
       identifiers: nodes.filter(ts.isIdentifier),
-      defaults: nodes.filter(ts.isCallExpression).filter((call) => chainRoot(call.expression) === "setDefaultTimeout"),
+      defaults: calls.filter(
+        (call) =>
+          runnerName(call.expression) === "setDefaultTimeout" &&
+          ts.isExpressionStatement(call.parent) &&
+          call.parent.parent === tree &&
+          (first === undefined || call.pos < first.pos),
+      ),
+      loads: loadsOf(nodes),
     };
   });
-  // Each import of a file read here, as the file that imports, the name there, and the name and the file it comes from.
-  const imports = modules.flatMap((module) =>
-    module.identifiers.flatMap((node) => {
-      const specifier = node.parent;
-      if (!ts.isImportSpecifier(specifier) || specifier.name !== node) return [];
-      const declaration = specifier.parent.parent.parent;
-      if (!ts.isImportDeclaration(declaration) || !ts.isStringLiteral(declaration.moduleSpecifier)) return [];
-      const target = path.posix.join(path.posix.dirname(module.path), declaration.moduleSpecifier.text);
-      const source = modules.find((other) => other.path.replace(/\.[cm]?tsx?$/, "") === target);
-      return source === undefined
-        ? []
-        : [{ module, local: node.text, name: (specifier.propertyName ?? node).text, source }];
-    }),
-  );
-  for (const { module, local, source } of imports) module.names.imported.set(local, source.names);
+  // Each load of a file read here: a name a static import takes under its own name, or else what is loaded unfollowed,
+  // which is one name when an import renames it.
+  const stem = (file: string): string => file.replace(/\.[cm]?[jt]sx?$/, "").replace(/\/index$/, "");
+  const byStem = new Map(modules.map((module) => [stem(module.path), module]));
+  const imports: { module: Module; name: string; source: Module }[] = [];
+  const unfollowed: { module: Module; node: ts.Node; name?: string; source: Module }[] = [];
+  for (const user of modules) {
+    for (const { from, named } of user.loads) {
+      const source = byStem.get(stem(path.posix.join(path.posix.dirname(user.path), from.text)));
+      if (source === undefined || !from.text.startsWith(".")) continue;
+      if (!named) unfollowed.push({ module: user, node: from, source });
+      for (const specifier of named ? nodesUnder(from.parent).filter(ts.isImportSpecifier) : []) {
+        const name = specifier.name.text;
+        if (specifier.propertyName !== undefined) {
+          unfollowed.push({ module: user, node: from, name: specifier.propertyName.text, source });
+          continue;
+        }
+        imports.push({ module: user, name, source });
+        user.names.imported.set(name, source.names);
+      }
+    }
+  }
 
   const findings = new Set<string>();
   const finding = (module: Module, node: ts.Node, text: string): void => {
@@ -495,6 +603,7 @@ function spawnFindings(sources: readonly { path: string }[], trees: readonly ts.
     const own = call.arguments[call.arguments.findIndex((argument) => argument === callback) + 1];
     const stated = own ?? module.defaults.filter((set) => set.pos < call.pos).at(-1)?.arguments[0];
     const runs = `${runnerName(call.expression)} runs ${spawn}`;
+    held.add(`${module.path} runs ${spawn.replace(/ line \d+$/, "")}`);
     if (typeof timeout === "string") return finding(module, call, `${runs}, whose timeout is not read: ${timeout}`);
     if ("parameter" in timeout) return finding(module, call, `${runs}, whose timeout a parameter no call states holds`);
     for (const [platform, byDefault] of DEFAULT_BOUNDS) {
@@ -542,16 +651,20 @@ function spawnFindings(sources: readonly { path: string }[], trees: readonly ts.
         continue;
       }
       if (through.includes(at)) return;
-      const users = [{ module, local: name.text }];
-      for (const entry of imports) if (entry.source === module && entry.name === name.text) users.push(entry);
-      const uses = users.flatMap(({ module: user, local }) => {
-        const declared = user.identifiers.filter((other) => other.text === local && isDeclared(other));
+      const atTop = scopeOf(name) === module.tree;
+      for (const load of atTop ? unfollowed : []) {
+        if (load.source !== module || (load.name !== undefined && load.name !== name.text)) continue;
+        const text = `${module.path} is loaded in a way this check does not follow, and ${spawn} runs in it`;
+        finding(load.module, load.node, text);
+      }
+      const users = [module];
+      for (const entry of imports)
+        if (atTop && entry.source === module && entry.name === name.text) users.push(entry.module);
+      const uses = users.flatMap((user) => {
+        const named = user.identifiers.filter((other) => other.text === name.text);
+        const declared = named.filter(isDeclared);
         const scope = user === module ? scopeOf(name) : user.tree;
-        return user.identifiers
-          .filter((use) => use.text === local && isRead(use) && scopeRead(use, declared) === scope)
-          .filter(({ parent }) => !ts.isImportSpecifier(parent) && !ts.isExportSpecifier(parent))
-          .filter(({ parent }) => !ts.isTypeQueryNode(parent))
-          .map((use) => ({ user, use }));
+        return named.filter((use) => isRead(use) && scopeRead(use, declared) === scope).map((use) => ({ user, use }));
       });
       if (uses.length === 0) finding(module, name, `nothing this check reads runs ${name.text}, which runs ${spawn}`);
       for (const { user, use } of uses) {
@@ -565,17 +678,32 @@ function spawnFindings(sources: readonly { path: string }[], trees: readonly ts.
   };
 
   for (const file of modules) {
+    const { calls, others } = spawnsOf(file);
+    for (const node of others) {
+      finding(file, node, `${node.text} is used other than by calling it, so what it starts is not read`);
+    }
     for (const node of file.identifiers) {
-      const callee = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node;
-      const call = callee.parent;
-      if (!SPAWNS.test(node.text) || !ts.isCallExpression(call) || call.expression !== callee) continue;
-      const spawn = `the ${node.text} of ${file.path} line ${lineOf(call, file.tree)}`;
-      for (const options of call.arguments.map(inner).filter(ts.isObjectLiteralExpression)) {
-        const timeout = memberOf(options, "timeout");
-        if (timeout !== undefined) follow(file, call, spawn, timeoutOf(timeout, file.names), false, []);
-        else if (options.properties.some(ts.isSpreadAssignment)) {
-          finding(file, call, "the spawn's options hold a spread, so a timeout in it is not read");
-        }
+      if (node.text === "Bun" && isRead(node) && !ts.isQualifiedName(node.parent)) {
+        const member = ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node;
+        if (!member) finding(file, node, "Bun is used other than by naming a member, so its spawns are not read");
+      }
+      if (node.text === "setDefaultTimeout" && (isRead(node) || ts.isPropertyAccessExpression(node.parent))) {
+        if (file.defaults.some((call) => call.expression === node)) continue;
+        const why = "is not a statement at the top of the file above every test, so what it bounds is not read";
+        finding(file, node, `setDefaultTimeout ${why}`);
+      }
+    }
+    for (const { from, named } of file.loads) {
+      if (named || !SPAWN_MODULES.test(from.text)) continue;
+      finding(file, from, `${from.text} is loaded other than by a named import, so its spawns are not read`);
+    }
+    for (const [call, name] of calls) {
+      const options = optionsOf(call, file, calls);
+      const timeout = typeof options === "object" ? memberOf(options, "timeout") : options;
+      if (typeof timeout === "string") finding(file, call, `the options of the ${name} are not read: ${timeout}`);
+      else if (timeout !== undefined) {
+        const spawn = `the ${name} of ${file.path} line ${lineOf(call, file.tree)}`;
+        follow(file, call, spawn, timeoutOf(timeout, file.names), false, []);
       }
     }
   }
@@ -1154,14 +1282,28 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
     const texts = trackedFiles(REPOSITORY_ROOT)
       .filter((file) => /^tests\/.*\.(ts|tsx|mts|cts)$/.test(file) && !NOT_A_CALLER.has(file))
       .map((file) => ({ path: file, text: readFileSync(path.join(REPOSITORY_ROOT, file), "utf8") }));
-    // A file that may hold such a spawn, then each file that names the module of a helper already chosen.
-    const chosen = new Set(texts.filter(({ text }) => /\b(?:spawn|exec|fork)/.test(text) && /\btimeout\b/.test(text)));
+    // Every file that names a spawning function, and each file that names the module of a helper that may state a
+    // timeout, or of a file chosen so.
+    const spawns = texts.filter(({ text }) => /\b(?:(?:spawn|exec|execFile)(?:Sync)?|fork|child_process)\b/.test(text));
+    const chosen = new Set(spawns.filter(({ text }) => /\btimeout\b/.test(text)));
     for (const { path: file } of chosen) {
       if (/\.test\.[cm]?tsx?$/.test(file)) continue;
-      const imported = `/${path.posix.basename(file).replace(/\.[cm]?tsx?$/, "")}"`;
-      for (const source of texts) if (source.text.includes(imported)) chosen.add(source);
+      const stem = path.posix.basename(file.replace(/(?:\/index)?\.[cm]?tsx?$/, "")).replaceAll(".", "\\.");
+      const loads = new RegExp(`/${stem}(?:/index)?(?:\\.[cm]?[jt]sx?)?"`);
+      for (const source of texts) if (loads.test(source.text)) chosen.add(source);
     }
+    for (const source of spawns) chosen.add(source);
     const sources = [...chosen];
-    expect(spawnFindings(sources, await parseSources(sources))).toEqual([]);
+    const held = new Set<string>();
+    expect(spawnFindings(sources, await parseSources(sources), held)).toEqual([]);
+    // Without this, a file the selection or the reader missed would pass over nothing: a spawn of a test, and one of
+    // each helper that reaches a test selected only by the import it names.
+    expect([...held]).toEqual(
+      expect.arrayContaining([
+        "tests/unit/check-lib-load.test.ts runs the spawnSync of tests/unit/check-lib-load.test.ts",
+        "tests/unit/scripts/check-bun-version.test.ts runs the spawnSync of tests/helpers/planted-package.ts",
+        "tests/unit/special-files.test.ts runs the spawn of tests/helpers/special-files.ts",
+      ]),
+    );
   }, 60_000);
 });

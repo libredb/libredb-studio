@@ -20,6 +20,7 @@ import { buildLockModule } from "../../../scripts/build-lock-module.mjs";
 import { USAGE } from "../../../scripts/providers-lock";
 
 import { shippedEngineIds } from "../../helpers/shipped-engines";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const scratch = scratchDirectory("libredb-build-lock-module-");
@@ -194,6 +195,7 @@ describe("the lock command's module", () => {
       encoding: "utf8",
       timeout: 30_000,
     });
+    assertOwnExit(bun, "providers-lock.ts");
     expect([bun.status, bun.stderr]).toEqual([0, ""]);
     expect(fs.readFileSync(lockFile).equals(nodeBytes)).toBe(true);
   }, 60_000);
@@ -229,6 +231,7 @@ describe("the lock command's module", () => {
       encoding: "utf8",
       timeout: 30_000,
     });
+    assertOwnExit(bun, "providers-lock.ts");
     expect([bun.status, bun.stdout, bun.stderr.split(/\r?\n/).filter(Boolean)]).toEqual([1, "", refusals]);
     expect(fs.existsSync(lockFile)).toBe(false);
   }, 60_000);

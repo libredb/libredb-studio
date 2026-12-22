@@ -53,7 +53,7 @@ import { SAMPLE_PATH_VARIABLE_FORM, samplePathVariable } from "@/lib/seed/sample
 import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
 import { type SpawnProbeOptions, spawnProbe, untilPrinted } from "../helpers/launcher-spawn-probe";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
-import { howItFailed } from "../helpers/spawn-outcome";
+import { assertOwnExit, howItFailed } from "../helpers/spawn-outcome";
 import { bundledPackages } from "../../scripts/bundled-set.mjs";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "launcher-utils-test-"));
@@ -1488,6 +1488,7 @@ describe("launcher data location", () => {
         timeout: 30_000,
       },
     );
+    assertOwnExit(run, "the launcher");
     expect(run.exitCode, `launcher stderr: ${run.stderr.toString()}`).toBe(0);
     return run.stdout.toString().split(/\r?\n/).filter(Boolean);
   }
@@ -1896,6 +1897,7 @@ describe("launcher providers lock and providers install", () => {
         stderr: "pipe",
         timeout: 30_000,
       });
+      assertOwnExit(result, "the launcher");
       return {
         code: result.exitCode,
         out: result.stdout.toString().split(/\r?\n/).filter(Boolean),
@@ -1937,6 +1939,7 @@ describe("launcher providers lock and providers install", () => {
       [node, path.join(planted, "bin", "studio.js"), "providers", "catalog", "--report", "/r.json"],
       { env: { ...env, LIBREDB_BUNDLED_PROVIDERS_DIR: "/elsewhere" }, stdout: "pipe", stderr: "pipe", timeout: 30_000 },
     );
+    assertOwnExit(result, "the launcher");
     expect(result.exitCode).toBe(1);
     expect(result.stdout.toString()).toBe("");
     expect(result.stderr.toString().split(/\r?\n/).filter(Boolean)).toEqual([BUNDLED_PROVIDERS_REFUSAL]);
@@ -1949,6 +1952,7 @@ describe("launcher providers lock and providers install", () => {
       [node, path.join(planted, "bin", "studio.js"), "providers", "install", "--set", "/s.json", "--out", "/o"],
       { env: { ...env, LIBREDB_BUNDLED_PROVIDERS_DIR: "/elsewhere" }, stdout: "pipe", stderr: "pipe", timeout: 30_000 },
     );
+    assertOwnExit(result, "the launcher");
     expect(result.exitCode).toBe(1);
     expect(result.stdout.toString()).toBe("");
     expect(result.stderr.toString().split(/\r?\n/).filter(Boolean)).toEqual([BUNDLED_PROVIDERS_REFUSAL]);

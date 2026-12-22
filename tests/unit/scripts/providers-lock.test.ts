@@ -32,6 +32,7 @@ import {
 import { packageRow } from "../../helpers/package-catalog";
 import { describeIf } from "../../helpers/posix-tools";
 import { main, moduleImports, parsedModule, writeLockWithSources } from "../../../scripts/providers-lock";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const USAGE = [
@@ -135,6 +136,7 @@ function runCommand(...args: string[]): { exitCode: number | null; stdout: strin
     stderr: "pipe",
     timeout: 30_000,
   });
+  assertOwnExit(run, "bun run providers:lock");
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
 

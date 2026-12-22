@@ -37,6 +37,7 @@ import {
 } from "../../scripts/check-lib-load.mjs";
 import { platformTimeoutMs } from "../helpers/platform-timeout";
 import { missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
+import { assertOwnExit } from "../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 const CHECK_LIB_LOAD = path.join(REPOSITORY_ROOT, "scripts", "check-lib-load.mjs");
@@ -45,10 +46,12 @@ const LOAD_LIB_CLOSURE_SCRIPT = path.join(REPOSITORY_ROOT, "scripts", "load-lib-
 
 const scratchRoots: string[] = [];
 /**
- * Most tests of this file start a `node` child, directly or through the check, that may run for 30 s, so the file's
- * bound is above that.
+ * How long a `node` child may run. On windows-latest a test that waits for one such child took 35.5 s (CI run
+ * 51096940355), so Windows gives each twice the time.
  */
-setDefaultTimeout(60_000);
+const CHILD_TIMEOUT_MS = platformTimeoutMs(35_000);
+/** Over a third of the tests of this file start such a child, directly or through the check: the bound is above it. */
+setDefaultTimeout(platformTimeoutMs(60_000));
 
 afterAll(() => {
   for (const root of scratchRoots) rmSync(root, { recursive: true, force: true });
@@ -542,7 +545,7 @@ describe("loadFailures", () => {
       "dist/chunk-a.js": "exports.a = 1;\n",
     });
 
-    expect(loadFailures(packageDir, ["index.mjs", "index.js"], { env, timeoutMs: 30_000 })).toEqual({
+    expect(loadFailures(packageDir, ["index.mjs", "index.js"], { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       modules: 5,
       failures: [],
     });
@@ -555,7 +558,7 @@ describe("loadFailures", () => {
       "dist/chunk-u.mjs": 'import "acorn";\n',
     });
 
-    const { failures } = loadFailures(packageDir, ["index.mjs"], { env, timeoutMs: 30_000 });
+    const { failures } = loadFailures(packageDir, ["index.mjs"], { env, timeoutMs: CHILD_TIMEOUT_MS });
 
     expect(failures).toContainEqual(expect.stringMatching(/^dist\/chunk-u\.mjs \(esm\): ERR_MODULE_NOT_FOUND: /));
   });
@@ -566,7 +569,7 @@ describe("loadFailures", () => {
       "dist/chunk-u.js": 'require("acorn");\n',
     });
 
-    const { failures } = loadFailures(packageDir, ["index.js"], { env, timeoutMs: 30_000 });
+    const { failures } = loadFailures(packageDir, ["index.js"], { env, timeoutMs: CHILD_TIMEOUT_MS });
 
     expect(failures).toContainEqual(expect.stringMatching(/^dist\/chunk-u\.js \(cjs\): MODULE_NOT_FOUND: /));
   });
@@ -577,7 +580,7 @@ describe("loadFailures", () => {
       "dist/chunk-t.mjs": 'throw new Error("planted top-level failure");\n',
     });
 
-    expect(loadFailures(packageDir, ["index.mjs"], { env, timeoutMs: 30_000 })).toEqual({
+    expect(loadFailures(packageDir, ["index.mjs"], { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       modules: 2,
       failures: ["dist/chunk-t.mjs (esm): Error: planted top-level failure"],
     });
@@ -595,7 +598,7 @@ describe("loadFailures", () => {
   test("names an entry whose chunk cycle throws when a host imports the entry, though each chunk loads first on its own", () => {
     const { packageDir, env } = plantedInstall(plantedCycle);
 
-    expect(loadFailures(packageDir, ["workspace.mjs"], { env, timeoutMs: 30_000 }).failures).toContain(
+    expect(loadFailures(packageDir, ["workspace.mjs"], { env, timeoutMs: CHILD_TIMEOUT_MS }).failures).toContain(
       `dist/workspace.mjs (esm): ${cycleError}`,
     );
   });
@@ -606,7 +609,7 @@ describe("loadFailures", () => {
       "dist/index.mjs": 'export { early } from "./chunk-a.mjs";\n',
     });
 
-    const { failures } = loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: 30_000 });
+    const { failures } = loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: CHILD_TIMEOUT_MS });
 
     expect(failures).toContain(`dist/workspace.mjs (esm): ${cycleError}`);
     expect(failures.filter((line) => line.startsWith("dist/index.mjs "))).toEqual([]);
@@ -619,7 +622,7 @@ describe("loadFailures", () => {
       "dist/workspace.js": 'module.exports = require("./chunk-b.js");\n',
     });
 
-    expect(loadFailures(packageDir, ["workspace.js"], { env, timeoutMs: 30_000 }).failures).toContain(
+    expect(loadFailures(packageDir, ["workspace.js"], { env, timeoutMs: CHILD_TIMEOUT_MS }).failures).toContain(
       "dist/workspace.js (cjs): TypeError: Cannot read properties of undefined (reading 'length')",
     );
   });
@@ -634,7 +637,7 @@ describe("loadFailures", () => {
 
     const { failures } = loadFailures(packageDir, ["index.mjs", "workspace.mjs", "providers.mjs"], {
       env,
-      timeoutMs: 30_000,
+      timeoutMs: CHILD_TIMEOUT_MS,
     });
 
     expect(failures.filter((line) => line.startsWith("dist/leaf.mjs "))).toEqual([
@@ -650,7 +653,7 @@ describe("loadFailures", () => {
       "dist/workspace.mjs": 'export { shared } from "./chunk-s.mjs";\n',
     });
 
-    expect(loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: 30_000 })).toEqual({
+    expect(loadFailures(packageDir, ["index.mjs", "workspace.mjs"], { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       modules: 4,
       failures: [],
     });
@@ -661,7 +664,7 @@ describe("loadFailures", () => {
       "dist/index.js": 'Promise.reject(new Error("planted rejection at load"));\n',
     });
 
-    expect(loadFailures(packageDir, ["index.js"], { env, timeoutMs: 30_000 })).toEqual({
+    expect(loadFailures(packageDir, ["index.js"], { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       modules: 0,
       failures: [
         expect.stringMatching(
@@ -711,9 +714,10 @@ describe("loadFailures", () => {
   test("the load script refuses any argument count but two with its usage line", () => {
     const run = spawnSync("node", [LOAD_LIB_CLOSURE_SCRIPT, "dist", "index.mjs", "extra.mjs"], {
       encoding: "utf8",
-      timeout: 30_000,
+      timeout: CHILD_TIMEOUT_MS,
     });
 
+    assertOwnExit(run, "load-lib-closure.mjs");
     expect(run.status).toBe(2);
     expect(run.stderr).toBe("Usage: node scripts/load-lib-closure.mjs <distDir> <entry>\n");
   });
@@ -738,7 +742,7 @@ describe("publishedLoad", () => {
       "dist/workspace.js": "exports.w = 1;\n",
     });
 
-    expect(publishedLoad(packageDir, manifest, { env, timeoutMs: 30_000 })).toEqual({
+    expect(publishedLoad(packageDir, manifest, { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       refused: false,
       entries: ["index.mjs", "index.js", "providers.mjs", "workspace.mjs", "workspace.js"],
       modules: 5,
@@ -753,7 +757,7 @@ describe("publishedLoad", () => {
   test("names each published entry missing from the packed package and loads nothing", () => {
     const { packageDir, env } = plantedInstall({ "dist/index.mjs": "export {};\n" });
 
-    expect(publishedLoad(packageDir, manifest, { env, timeoutMs: 30_000 })).toEqual({
+    expect(publishedLoad(packageDir, manifest, { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       refused: true,
       entries: [],
       modules: 0,
@@ -767,7 +771,7 @@ describe("publishedLoad", () => {
     const { packageDir, env } = plantedInstall({ "dist/index.mjs": "export {};\n" });
     const mixed = { name: "planted-lib", exports: { ".": "./dist/index.mjs", "./cli": "./dist/../bin/cli.js" } };
 
-    expect(publishedLoad(packageDir, mixed, { env, timeoutMs: 30_000 })).toEqual({
+    expect(publishedLoad(packageDir, mixed, { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       refused: true,
       entries: [],
       modules: 0,
@@ -887,7 +891,7 @@ describe("the packed library's admission and opens", () => {
       esm: `console.log("a log line the admission prints");\n${providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`)}`,
       cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`),
     });
-    expect(admissionFailures(clean.packageDir, { env: clean.env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(clean.packageDir, { env: clean.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 1,
       failures: [],
     });
@@ -902,7 +906,7 @@ describe("the packed library's admission and opens", () => {
       cjs: providersEntry("cjs", otherDigest, `throw ${REFUSED_CONNECT};`),
     });
     const expected = JSON.stringify([LISTED]);
-    expect(admissionFailures(packageDir, { env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(packageDir, { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 0,
       failures: [
         `the esm admission of the packed library (dist/providers.mjs) admitted [], and the packed lock names ${expected}.`,
@@ -917,7 +921,7 @@ describe("the packed library's admission and opens", () => {
       esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`),
       cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`),
     });
-    expect(bundledHostFailures(clean.packageDir, clean.root, { env: clean.env, timeoutMs: 30_000 })).toEqual({
+    expect(bundledHostFailures(clean.packageDir, clean.root, { env: clean.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 1,
       failures: [],
     });
@@ -938,7 +942,9 @@ describe("the packed library's admission and opens", () => {
         `throw Object.assign(new Error("planted"), { name: "ProviderUnavailableError", code: "PROVIDER_UNAVAILABLE", outcome: "not-sent" });`,
       ),
     });
-    expect(bundledHostFailures(failing.packageDir, failing.root, { env: failing.env, timeoutMs: 30_000 })).toEqual({
+    expect(
+      bundledHostFailures(failing.packageDir, failing.root, { env: failing.env, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
       packages: 0,
       failures: [
         "the esm bundled host of the packed library (bundled-host/esm/host.mjs) opened the engine acmelisted, and its connect() resolved on a refused port.",
@@ -956,7 +962,10 @@ describe("the packed library's admission and opens", () => {
       esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`),
       cjs: `${besideIt}${providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`)}`,
     });
-    const { failures } = bundledHostFailures(needy.packageDir, needy.root, { env: needy.env, timeoutMs: 30_000 });
+    const { failures } = bundledHostFailures(needy.packageDir, needy.root, {
+      env: needy.env,
+      timeoutMs: CHILD_TIMEOUT_MS,
+    });
     expect(failures).toEqual([
       expect.stringMatching(
         /^the cjs bundled host of the packed library \(bundled-host\/cjs\/host\.cjs\) exited 1: [\s\S]*ENOENT/,
@@ -977,7 +986,9 @@ describe("the packed library's admission and opens", () => {
         'module.exports = require("./addon.linux-x64-gnu.node");\n',
       "dist/providers/@acme/provider-listed/1.0.0/dist/addon.linux-x64-gnu.node": "\u0000ELF",
     });
-    expect(bundledHostFailures(planted.packageDir, planted.root, { env: planted.env, timeoutMs: 30_000 })).toEqual({
+    expect(
+      bundledHostFailures(planted.packageDir, planted.root, { env: planted.env, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
       packages: 1,
       failures: [],
     });
@@ -1004,15 +1015,20 @@ describe("the packed library's admission and opens", () => {
     });
     const callerData = scratch("lib-load-caller-data-");
     const env = { ...planted.env, STORAGE_SQLITE_PATH: path.join(callerData, "libredb-storage.db") };
-    expect(admissionFailures(planted.packageDir, { env, timeoutMs: 30_000 })).toEqual({ packages: 1, failures: [] });
-    expect(bundledHostFailures(planted.packageDir, planted.root, { env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(planted.packageDir, { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(planted.packageDir, planted.root, { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 1,
       failures: [],
     });
     expect(readdirSync(callerData)).toEqual([]);
     // Without the caller's variable, the default under the bundled host's directory is not written either.
     const { STORAGE_SQLITE_PATH: _unset, ...unsetEnv } = env;
-    expect(bundledHostFailures(planted.packageDir, planted.root, { env: unsetEnv, timeoutMs: 30_000 })).toEqual({
+    expect(
+      bundledHostFailures(planted.packageDir, planted.root, { env: unsetEnv, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
       packages: 1,
       failures: [],
     });
@@ -1034,11 +1050,13 @@ describe("the packed library's admission and opens", () => {
       cjs: providersEntry("cjs", MATCHING, onADirectory),
     };
     const granted = plantedLibrary([LISTED], files, true);
-    expect(admissionFailures(granted.packageDir, { env: granted.env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(granted.packageDir, { env: granted.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 1,
       failures: [],
     });
-    expect(bundledHostFailures(granted.packageDir, granted.root, { env: granted.env, timeoutMs: 30_000 })).toEqual({
+    expect(
+      bundledHostFailures(granted.packageDir, granted.root, { env: granted.env, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
       packages: 1,
       failures: [],
     });
@@ -1046,7 +1064,7 @@ describe("the packed library's admission and opens", () => {
     // Without the grant the engine is opened on the refused port alone, names no database, and the open check's
     // refusal is not the package's answer.
     const ungranted = plantedLibrary([LISTED], files);
-    expect(admissionFailures(ungranted.packageDir, { env: ungranted.env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(ungranted.packageDir, { env: ungranted.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 0,
       failures: ["esm", "cjs"].map((format) =>
         answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
@@ -1071,11 +1089,13 @@ describe("the packed library's admission and opens", () => {
     // The password's rule leaves its required sentence out, so a blank password passes it (#3252).
     const rules = [{ field: "user", required: "Username is required. Nothing was sent." }, { field: "password" }];
     const required = plantedLibrary([LISTED], files, false, rules);
-    expect(admissionFailures(required.packageDir, { env: required.env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(required.packageDir, { env: required.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 1,
       failures: [],
     });
-    expect(bundledHostFailures(required.packageDir, required.root, { env: required.env, timeoutMs: 30_000 })).toEqual({
+    expect(
+      bundledHostFailures(required.packageDir, required.root, { env: required.env, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
       packages: 1,
       failures: [],
     });
@@ -1086,7 +1106,7 @@ describe("the packed library's admission and opens", () => {
       plantedLibrary([LISTED], files, false, [{ field: "user" }]),
       plantedLibrary([LISTED], files, false),
     ]) {
-      expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: 30_000 })).toEqual({
+      expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
         packages: 0,
         failures: ["esm", "cjs"].map((format) =>
           answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
@@ -1111,11 +1131,13 @@ describe("the packed library's admission and opens", () => {
     };
     const schemes = [{ scheme: "acme.tcp", defaultPort: 4840 }, { scheme: "acme.ssl" }];
     const stated = plantedLibrary([LISTED], files, false, undefined, { schemes });
-    expect(admissionFailures(stated.packageDir, { env: stated.env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(stated.packageDir, { env: stated.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 1,
       failures: [],
     });
-    expect(bundledHostFailures(stated.packageDir, stated.root, { env: stated.env, timeoutMs: 30_000 })).toEqual({
+    expect(
+      bundledHostFailures(stated.packageDir, stated.root, { env: stated.env, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
       packages: 1,
       failures: [],
     });
@@ -1123,7 +1145,7 @@ describe("the packed library's admission and opens", () => {
     // Without the member the engine is opened on a bare host and a port, and the open check's refusal is not the
     // package's.
     const bare = plantedLibrary([LISTED], files);
-    expect(admissionFailures(bare.packageDir, { env: bare.env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(bare.packageDir, { env: bare.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 0,
       failures: ["esm", "cjs"].map((format) =>
         answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
@@ -1134,8 +1156,9 @@ describe("the packed library's admission and opens", () => {
     for (const value of ["acmelisted", "acmelisted:ACME", "acmelisted:acme.tcp:x", ":acme.tcp"]) {
       const run = spawnSync("node", [LOAD_LIB_ADMISSION_SCRIPT, "missing.mjs", "--host-endpoint", value], {
         encoding: "utf8",
-        timeout: 30_000,
+        timeout: CHILD_TIMEOUT_MS,
       });
+      assertOwnExit(run, "load-lib-admission.mjs");
       expect({ value, status: run.status, stderr: run.stderr.trim().startsWith("Usage:") }).toEqual({
         value,
         status: 2,
@@ -1152,11 +1175,11 @@ describe("the packed library's admission and opens", () => {
       cjs: providersEntry("cjs", MATCHING, `throw recorded(${CONFIG_ERROR});`),
     };
     const own = plantedLibrary([LISTED], files);
-    expect(admissionFailures(own.packageDir, { env: own.env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(own.packageDir, { env: own.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 1,
       failures: [],
     });
-    expect(bundledHostFailures(own.packageDir, own.root, { env: own.env, timeoutMs: 30_000 })).toEqual({
+    expect(bundledHostFailures(own.packageDir, own.root, { env: own.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 1,
       failures: [],
     });
@@ -1167,14 +1190,14 @@ describe("the packed library's admission and opens", () => {
       esm: providersEntry("esm", MATCHING, `throw ${CONFIG_ERROR};`),
       cjs: providersEntry("cjs", MATCHING, `throw ${CONNECTION_ERROR};`),
     });
-    expect(admissionFailures(packageDir, { env, timeoutMs: 30_000 })).toEqual({
+    expect(admissionFailures(packageDir, { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 0,
       failures: [
         answeredAsStudios(admissionLabel("esm"), "DatabaseConfigError", "CONFIG_ERROR"),
         answeredAsStudios(admissionLabel("cjs"), "ConnectionError", "CONNECTION_ERROR"),
       ],
     });
-    expect(bundledHostFailures(packageDir, root, { env, timeoutMs: 30_000 })).toEqual({
+    expect(bundledHostFailures(packageDir, root, { env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
       packages: 0,
       failures: [
         answeredAsStudios(
@@ -1196,7 +1219,7 @@ describe("the packed library's admission and opens", () => {
       esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`, "", { reader: false }),
       cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`, "", { reader: false }),
     });
-    const { failures } = admissionFailures(packageDir, { env, timeoutMs: 30_000 });
+    const { failures } = admissionFailures(packageDir, { env, timeoutMs: CHILD_TIMEOUT_MS });
     expect(failures).toEqual(
       ["esm", "cjs"].map((format) =>
         expect.stringMatching(
@@ -1252,8 +1275,9 @@ describe("the repository's lib:load wiring", () => {
   test("the check refuses by name when dist/ is missing", () => {
     const root = scratch("lib-load-nodist-");
 
-    const run = spawnSync("node", [CHECK_LIB_LOAD], { cwd: root, encoding: "utf8", timeout: 30_000 });
+    const run = spawnSync("node", [CHECK_LIB_LOAD], { cwd: root, encoding: "utf8", timeout: CHILD_TIMEOUT_MS });
 
+    assertOwnExit(run, "check-lib-load.mjs");
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("dist/ is missing");
   });
@@ -1278,8 +1302,9 @@ describe("the repository's lib:load wiring", () => {
       const temporary = scratch("lib-load-tmpdir-");
       const env = { ...process.env, TMPDIR: temporary, TEMP: temporary, TMP: temporary };
 
-      const run = spawnSync("node", [CHECK_LIB_LOAD], { cwd: root, encoding: "utf8", timeout: 30_000, env });
+      const run = spawnSync("node", [CHECK_LIB_LOAD], { cwd: root, encoding: "utf8", timeout: CHILD_TIMEOUT_MS, env });
 
+      assertOwnExit(run, "check-lib-load.mjs");
       expect(run.status).toBe(1);
       for (const entry of ["index.js", "providers.mjs", "providers.js", "workspace.mjs", "workspace.js"]) {
         expect(run.stderr).toContain(`dist/${entry} is not in the packed package`);
@@ -1300,8 +1325,9 @@ describe("the repository's lib:load wiring", () => {
       const temporary = scratch("lib-load-tmpdir-");
       const env = { ...process.env, TMPDIR: temporary, TEMP: temporary, TMP: temporary };
 
-      const run = spawnSync("node", [CHECK_LIB_LOAD], { cwd: root, encoding: "utf8", timeout: 30_000, env });
+      const run = spawnSync("node", [CHECK_LIB_LOAD], { cwd: root, encoding: "utf8", timeout: CHILD_TIMEOUT_MS, env });
 
+      assertOwnExit(run, "check-lib-load.mjs");
       expect(run.status).toBe(1);
       expect(run.stderr).toBe("lib:load: the packed package.json has no exports map, so no entry can be loaded.\n");
       expect(run.stdout).toMatch(/^lib:load: 1 failures in \d+\.\d s\n$/);

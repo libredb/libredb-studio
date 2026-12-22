@@ -25,6 +25,7 @@ import {
   systemLookup,
   testIf,
 } from "../helpers/posix-tools";
+import { assertOwnExit } from "../helpers/spawn-outcome";
 
 const GIT_ROOT = "C:/Program Files/Git";
 /** What `git --exec-path` prints on Windows, verbatim shape: forward slashes, three levels deep. */
@@ -266,6 +267,7 @@ test("testIf gives the test it runs the bound a caller states", () => {
       stderr: "pipe",
       timeout: 30_000,
     });
+    assertOwnExit(run, "bun test");
     const report = run.stderr.toString();
     expect(run.exitCode, report).toBe(1);
     expect(report).toContain("this test timed out after 50ms");

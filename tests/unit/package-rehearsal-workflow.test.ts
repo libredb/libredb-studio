@@ -22,6 +22,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { assertOwnExit } from "../helpers/spawn-outcome";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FILE = "package-rehearsal.yml";
@@ -374,6 +375,7 @@ describe("the package rehearsal", () => {
         env: { PATH: process.env.PATH, GITHUB_OUTPUT: output },
         timeout: 30_000,
       });
+      assertOwnExit(ran, "the version step");
       expect(ran.exitCode).toBe(0);
       const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string };
       expect(readFileSync(output, "utf8")).toBe(`version=${version}\n`);
@@ -456,6 +458,7 @@ describe("the package rehearsal", () => {
         env: { PATH: process.env.PATH, IMAGE_TAG: tag },
         timeout: 30_000,
       });
+      assertOwnExit(ran, "the image tag check");
       return { exitCode: ran.exitCode, stderr: ran.stderr.toString(), stdout: ran.stdout.toString() };
     }
 

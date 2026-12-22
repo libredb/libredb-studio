@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const ROOT = join(import.meta.dir, "../../..");
 const SCRIPT = join(ROOT, "scripts/provider-import-memory.mjs");
@@ -66,6 +67,7 @@ function run(flags: readonly string[], args: readonly string[]) {
     stderr: "pipe",
     timeout: 30_000,
   });
+  assertOwnExit(child, "provider-import-memory");
   return {
     exitCode: child.exitCode,
     signal: child.signalCode ?? null,

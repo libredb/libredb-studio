@@ -136,6 +136,7 @@ import {
 import { shippedEngineIds } from "../../helpers/shipped-engines";
 import { checkBuildOutput, hostOf, regularFiles } from "../../../scripts/check-build-output";
 import { moduleSpecifiers } from "../lib/db/provider-imports/scan";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 /** The two npm majors the acceptance reads, at the versions their pack answers were recorded with. */
 const NPM_11: Npm = { version: "11.19.1", major: 11 };
@@ -497,6 +498,7 @@ describe("the out-of-tree acceptance's command line", () => {
       new Response(child.stderr).text(),
       child.exited,
     ]);
+    assertOwnExit(child, "out-of-tree-acceptance.ts");
     expect(exitCode).toBe(2);
     expect(stderr).toContain("Usage: heavy bun scripts/out-of-tree-acceptance.ts [--standalone <dir>]");
     expect(stdout).not.toContain("step 1");
@@ -530,6 +532,7 @@ describe("the out-of-tree acceptance's command line", () => {
           new Response(child.stderr).text(),
           child.exited,
         ]);
+        assertOwnExit(child, "out-of-tree-acceptance.ts");
         expect(exitCode).toBe(1);
         expect(stderr).toContain("refused before step 1");
         expect(stderr).toContain(other);

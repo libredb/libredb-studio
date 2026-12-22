@@ -29,6 +29,7 @@ import * as check from "../../../scripts/check-build-output";
 import { BUNDLED_LOCKFILE, bundledPackages } from "../../../scripts/bundled-set.mjs";
 import { installedDirectory, plantedBundledList } from "../../helpers/planted-bundled-list";
 import { testIf } from "../../helpers/posix-tools";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCRIPT = path.join(ROOT, "scripts", "check-build-output.ts");
@@ -468,6 +469,7 @@ describe("the build output check", () => {
         stderr: "pipe",
         timeout: 30_000,
       });
+      assertOwnExit(child, "check-build-output.ts");
       const split = (text: string) => text.split(/\r?\n/).filter((line) => line !== "");
       return { exitCode: child.exitCode, out: split(child.stdout.toString()), err: split(child.stderr.toString()) };
     };

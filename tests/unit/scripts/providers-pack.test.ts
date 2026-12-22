@@ -29,6 +29,7 @@ import { artifactDirectoryOf, removeScratch, scratchDirectory, writeArtifact } f
 import { sdkSchemaFile } from "../../helpers/sdk-files";
 import { parsedModule, runtimeLoads } from "../../../scripts/providers-lock";
 import { packProviders, type PackResult } from "../../../scripts/providers-pack";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const FIXTURE = path.join(REPOSITORY_ROOT, "tests", "fixtures", "out-of-tree-provider");
@@ -263,6 +264,7 @@ function runBun(script: string, args: readonly string[]): Run {
     stderr: "pipe",
     timeout: 30_000,
   });
+  assertOwnExit(run, path.basename(script));
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
 

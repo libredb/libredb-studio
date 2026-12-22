@@ -51,6 +51,7 @@ import {
   TEST_REGISTRY_KEY,
   tarballUrl,
 } from "../../helpers/provider-install-registry";
+import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const ADMIT_PROGRAM = path.join(REPOSITORY_ROOT, "scripts", "providers-admit.ts");
@@ -265,6 +266,7 @@ describe("the command line", () => {
       stderr: "pipe",
       timeout: 30_000,
     });
+    assertOwnExit(run, "the installer's command line");
     expect([run.exitCode, run.stdout.toString(), run.stderr.toString()]).toEqual([2, "", `${USAGE}\n`]);
   }, 60_000);
 
@@ -1417,6 +1419,7 @@ describe("the catalog command, providers catalog", () => {
       stderr: "pipe",
       timeout: 30_000,
     });
+    assertOwnExit(run, "the installer's command line");
     expect([run.exitCode, run.stdout.toString(), run.stderr.toString()]).toEqual([2, "", `${USAGE}\n`]);
   }, 60_000);
 });

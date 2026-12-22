@@ -66,6 +66,7 @@ import {
 import { valueImportsOf } from "../../../helpers/value-import-closure";
 import { generatedDigest, packageRow } from "../../../helpers/package-catalog";
 import { sdkSchemaFile } from "../../../helpers/sdk-files";
+import { assertOwnExit } from "../../../helpers/spawn-outcome";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -1292,6 +1293,7 @@ describe("no package code runs", () => {
       stderr: "pipe",
       timeout: 30_000,
     });
+    assertOwnExit(written, "bun run providers:lock");
     expect([written.exitCode, written.stderr.toString()]).toEqual([0, ""]);
     expect(outcomes(providers)).toEqual({ "acme-sentinel": "verified" });
     expect(fs.existsSync(marker)).toBe(false);
