@@ -78,6 +78,13 @@ export interface QueryEditorProps {
   /** Called when content changes in real-time. Use sparingly as it triggers on every keystroke. */
   onContentChange?: (val: string) => void;
   onExplain?: () => void;
+  /**
+   * Runs the statement this editor resolves to: the selection, else the statement at the caret, else the whole text.
+   * Called by Cmd/Ctrl+Enter, the "Run Query" context-menu entry and the Run Selected button, after `onChange` has
+   * been handed the current text. Each shell passes its own run, and the key is bound to this editor alone, so with two
+   * editors on one page the key runs only in the one that has focus.
+   */
+  onExecute?: (query: string) => void;
   language?: EditorLanguage;
   /**
    * The connected engine, whose catalog entry's SQL text decides how an SQL tab completes, formats and where its
@@ -170,6 +177,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       onChange,
       onContentChange,
       onExplain,
+      onExecute,
       language = "sql",
       databaseType,
       schemaContext,
@@ -672,8 +680,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
 
       const { query, range } = getEffectiveQuery();
       flashHighlight(range);
-      const event = new CustomEvent("execute-query", { detail: { query } });
-      window.dispatchEvent(event);
+      onExecute?.(query);
     };
 
     /*
@@ -685,12 +692,11 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       once the connection's capabilities are known, so for a tab whose language is not SQL the mounting render was
       the wrong one on every page load: in both, Shift+Alt+F and "Format SQL" ran the SQL
       formatter over a metrics query (`up == 0` became `up = = 0`, and setValue clears Monaco's undo
-      history). The Cmd+Enter half is the standalone shell's alone, because only
-      `use-query-execution.ts` listens for the `execute-query` event handleExecute dispatches and
-      the embedded `StudioWorkspace` registers no listener (backlog U47). There, after a
-      remount under an SQL dialect, Cmd+Enter cut an expression at a `;` inside its `#` comment, and
-      on an SQL tab the same closure held the `monaco === null` of a fresh load, so Cmd+Enter
-      sent the whole buffer rather than the statement at the caret.
+      history). For Cmd+Enter, after a remount under an SQL dialect, it cut an expression at a `;`
+      inside its `#` comment, and on an SQL tab the same closure held the `monaco === null` of a
+      fresh load, so Cmd+Enter sent the whole buffer rather than the statement at the caret. The
+      execute handler reads `onExecute` the same way, so a shell that hands a new run on every
+      render is the one Cmd+Enter calls.
 
       Refreshed after every commit and not during render, like the latest-value refs in
       `use-query-execution.ts`: every reader is a callback that runs after a commit, and the
@@ -822,16 +828,32 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
                 setHasSelection(selection ? !selection.isEmpty() : false);
               });
 
+              // Monaco's `addCommand` binds its key for every editor on the page unless a context names one
+              // editor, and a key press runs the last binding that holds in the focused editor, so without a
+              // context the key in any editor would run the command of the editor mounted last. This context
+              // holds only while this editor has focus, as an action's keybinding does.
+              const thisEditorOnly = `editorId == '${editor.getId()}'`;
+
               // Add custom keyboard shortcut
-              editor.addCommand(monacoKeybinding(SHORTCUTS.executeQuery, monaco), () => {
-                latestHandlersRef.current.execute();
-              });
+              editor.addCommand(
+                monacoKeybinding(SHORTCUTS.executeQuery, monaco),
+                () => {
+                  latestHandlersRef.current.execute();
+                },
+                thisEditorOnly,
+              );
 
               // Add format shortcut. Not gated by the format key: a JSON tab formats through it,
-              // and on a tab with no formatter the current handleFormat returns.
-              editor.addCommand(monacoKeybinding(SHORTCUTS.formatQuery, monaco), () => {
-                latestHandlersRef.current.format();
-              });
+              // and on a tab with no formatter the current handleFormat returns. A command and not
+              // the format action's keybinding alone for that reason: the action's precondition
+              // excludes the tabs this command still formats.
+              editor.addCommand(
+                monacoKeybinding(SHORTCUTS.formatQuery, monaco),
+                () => {
+                  latestHandlersRef.current.format();
+                },
+                thisEditorOnly,
+              );
 
               // Context Menu Actions
               editor.addAction({

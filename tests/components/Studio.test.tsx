@@ -78,6 +78,7 @@ const mockResetTransactionState = mock(() => {});
 const mockSetPlaygroundMode = mock(() => {});
 // Query Execution
 const mockExecuteQuery = mock(() => {});
+const mockRunEditorStatement = mock((_query: string) => {});
 const mockForceExecuteQuery = mock(() => {});
 const mockProceedSafetyCheck = mock(() => {});
 const mockExecuteHandedOverStatement = mock(() => {});
@@ -256,6 +257,7 @@ mock.module("@/hooks/use-query-execution", () => ({
     setBottomPanelMode: mockSetBottomPanelMode,
     historyKey: 0,
     executeQuery: mockExecuteQuery,
+    runEditorStatement: mockRunEditorStatement,
     cancelQuery: mockCancelQuery,
     forceExecuteQuery: mockForceExecuteQuery,
     proceedSafetyCheck: mockProceedSafetyCheck,
@@ -677,6 +679,7 @@ describe("Studio", () => {
     mockHandleTransaction.mockClear();
     mockSetPlaygroundMode.mockClear();
     mockExecuteQuery.mockClear();
+    mockRunEditorStatement.mockClear();
     mockForceExecuteQuery.mockClear();
     mockProceedSafetyCheck.mockClear();
     mockExecuteHandedOverStatement.mockClear();
@@ -3659,6 +3662,14 @@ describe("Studio", () => {
     executeMock.mockImplementationOnce(async () => true);
     const landed = await run("INSERT 1", onFailure);
     expect(landed).toBe(true);
+  });
+
+  test("QueryEditor onExecute is the editor's run, called once per command", () => {
+    render(<Studio />);
+    const fn = capturedQueryEditorProps.onExecute as (query: string) => void;
+    act(() => fn("SELECT 7"));
+    expect(mockRunEditorStatement).toHaveBeenCalledTimes(1);
+    expect(mockRunEditorStatement).toHaveBeenCalledWith("SELECT 7");
   });
 
   test("QueryEditor onExplain executes explain query", () => {

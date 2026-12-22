@@ -1817,6 +1817,7 @@ export default function Studio() {
                                 value={tabMgr.currentTab.query}
                                 documentId={tabMgr.currentTab.id}
                                 onContentChange={(val) => tabMgr.updateTabById(tabMgr.currentTab.id, { query: val })}
+                                onExecute={queryExec.runEditorStatement}
                                 onExplain={
                                   metadata?.capabilities.supportsExplain
                                     ? () => queryExec.executeQuery(undefined, undefined, true)

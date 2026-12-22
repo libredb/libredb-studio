@@ -329,9 +329,8 @@ export function useQueryExecution({
 
   // Latest-value refs. `executeQuery` reads these at call time only, so keeping
   // them out of its dependency list makes the callback identity stable across a
-  // keystroke — which is what stops the `execute-query` listener below from being
-  // torn down and re-attached on every character typed into the editor, and what
-  // lets callers memoize on it.
+  // keystroke, which is what keeps `runEditorStatement` below the same function
+  // on every character typed into the editor, and what lets callers memoize on it.
   const tabsRef = useRef(tabs);
   const currentTabRef = useRef(currentTab);
   const activeTabIdRef = useRef(activeTabId);
@@ -1587,20 +1586,20 @@ export function useQueryExecution({
     });
   }, [currentTab, executeQuery]);
 
-  // Listen for execute-query custom events (from command palette etc.)
-  useEffect(() => {
-    const handleExecuteQueryEvent = (e: Event) => {
-      const customEvent = e as CustomEvent<{ query: string }>;
-      if (customEvent.detail?.query) {
-        executeQuery(customEvent.detail.query);
+  // The editor's run (`QueryEditor`'s `onExecute`): Cmd/Ctrl+Enter, its "Run Query" entry and Run Selected hand it the
+  // statement they resolved, and an empty one runs nothing.
+  const runEditorStatement = useCallback(
+    (query: string) => {
+      if (query) {
+        executeQuery(query);
       }
-    };
-    window.addEventListener("execute-query", handleExecuteQueryEvent);
-    return () => window.removeEventListener("execute-query", handleExecuteQueryEvent);
-  }, [executeQuery]);
+    },
+    [executeQuery],
+  );
 
   return {
     executeQuery,
+    runEditorStatement,
     forceExecuteQuery,
     proceedSafetyCheck,
     executeHandedOverStatement,

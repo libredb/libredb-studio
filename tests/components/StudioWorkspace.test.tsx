@@ -243,7 +243,9 @@ mock.module("@/components/QueryEditor", () => {
   const React = require("react");
   const QueryEditor = React.forwardRef((props: Record<string, unknown>, ref: unknown) => {
     capturedQueryEditorProps = props;
-    return React.createElement("div", { "data-testid": "query-editor", ref }, "QueryEditor");
+    // The editor's run target, which the toolbar's RUN reads through the ref.
+    React.useImperativeHandle(ref, () => ({ getEffectiveQuery: () => "SELECT at the caret" }));
+    return React.createElement("div", { "data-testid": "query-editor" }, "QueryEditor");
   });
   QueryEditor.displayName = "QueryEditor";
   return { QueryEditor, QueryEditorRef: {} };
@@ -1343,10 +1345,11 @@ describe("StudioWorkspace", () => {
   // QueryToolbar callbacks
   // =========================================================================
 
-  test("toolbar onExecuteQuery triggers executeQuery", () => {
+  test("toolbar onExecuteQuery runs the editor's run target", () => {
     renderWorkspace();
     act(() => (capturedQueryToolbarProps.onExecuteQuery as () => void)());
     expect(mockExecuteQuery).toHaveBeenCalledTimes(1);
+    expect(mockExecuteQuery).toHaveBeenCalledWith("SELECT at the caret");
     expect(capturedQueryToolbarProps.onCancelQuery).toBe(mockCancelQuery);
     // Transaction, playground and editing are withheld, not noops, in embedded
     // mode — see "withholds every control the embedded shell cannot serve" (#427).

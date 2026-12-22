@@ -48,6 +48,7 @@ mock.module("@monaco-editor/react", () => ({
     const [text, setText] = React.useState(defaultValue ?? "");
     React.useEffect(() => {
       const editor = {
+        getId: () => "vs.editor.ICodeEditor:1",
         getValue: () => valueRef.current,
         setValue: (next: string) => {
           valueRef.current = next;
