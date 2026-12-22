@@ -804,6 +804,8 @@ describe("SSH Tunnel", () => {
         expect(String(warn.mock.calls[0][0])).toContain("could not open a channel to db.internal:5432: Not connected");
         expect(String(warn.mock.calls[1][0])).toContain(`SSH tunnel for ${connId} to db.internal:5432 closed`);
         expect(String(warn.mock.calls[1][0])).toContain("Not connected");
+        expect(mockSSHInstance.destroyed).toBe(true);
+        expect(mockSSHInstance.ended).toBe(false);
       } finally {
         warn.mockRestore();
       }
