@@ -91,6 +91,14 @@
  * reason the route refuses a BEGIN, a statement, a COMMIT or a ROLLBACK of the owner's while such a call still runs
  * (`stoppedCallRunning`), before it is sent: on a connection that runs one call at a time it would queue behind the
  * stopped call, which may end the transaction first.
+ *
+ * A SCHEMA MIGRATION HOLDS ITS CONNECTION BY THE SAME RECORD (src/app/api/db/schema-migration/route.ts), whether it
+ * runs in one transaction or statement by statement: `claimMigration` claims the free key before anything is sent, and
+ * `finishMigration` ends the claim by what the migration left of its session. While it runs (`migrating`) no read acts
+ * on the record, its lease does not lapse, and the transaction route sends nothing of anybody's, so no other tab can
+ * commit or roll back a migration that is half done, and a second one is refused. A transaction the migration could not
+ * end stays on record as its owner's, who can then roll it back, and a call it stopped waiting for holds the record as
+ * any stopped call of an owner's does, until it has settled and what it left open was rolled back.
  */
 import { randomUUID } from "node:crypto";
 import type { SessionState } from "@libredb/provider-sdk/errors";
@@ -160,6 +168,8 @@ export interface TransactionOwner {
    * any is in flight, or a stopped one still runs (`unsettled`), no read acts on the record (`callsRunning`).
    */
   inFlight: number;
+  /** Whether a schema migration runs under this record (`claimMigration`), until `finishMigration` ends its claim. */
+  migrating: boolean;
   /**
    * Bumped by every change of the record after its claim: a call sent on it and its answer, an answered state that
    * settles it, a stopped call and that call's settle, a resolve, and its end. A state read acts on the record only when the record and its generation are
@@ -313,10 +323,62 @@ export function claimTransaction(
     unresolved: false,
     unsettled: 0,
     inFlight: 0,
+    migrating: false,
     generation: 0,
   };
   owners().set(connectionId, owner);
   return owner;
+}
+
+/** What a request is answered while a schema migration holds the connection it would act on. */
+export const MIGRATION_RUNNING = "A schema migration is running on this connection. Try again once it has finished.";
+
+/**
+ * Claims the record under a key for a schema migration, with the fields of `claimTransaction`, before the migration
+ * sends anything. Called in the same synchronous step as the read that found the key free (`transactionOwner`), so of
+ * two migrations that arrive together one runs, and none starts beside an open transaction.
+ */
+export function claimMigration(...claim: Parameters<typeof claimTransaction>): TransactionOwner {
+  const owner = claimTransaction(...claim);
+  owner.migrating = true;
+  return owner;
+}
+
+/**
+ * Whether the connection was claimed for somebody else since `owner` claimed it, so a transaction open on it now is not
+ * `owner`'s: a BEGIN already on its way when `owner` claimed the key claims it too once it answers.
+ */
+export function claimedByAnother(connectionId: string, owner: TransactionOwner): boolean {
+  const current = owners().get(connectionId);
+  return current !== undefined && current !== owner;
+}
+
+/**
+ * Ends the claim of the migration that ran under `owner`, by the session state it left. A session outside a transaction
+ * releases the record. A transaction the migration could not end stays its owner's, and `unknown` marks it unresolved,
+ * as the state of any call of theirs does (`settleTransaction`), with a lease that starts now. `left` is a promise while
+ * a call the migration stopped waiting for still runs: until it resolves, with the state that call and Studio's rollback
+ * after it left, the record is held as for any stopped call (`awaitStoppedCall`). It never rejects. It records no
+ * transaction event, since the migration's own events say how it ended, and never touches a record that is not `owner`.
+ */
+export function finishMigration(
+  connectionId: string,
+  owner: TransactionOwner,
+  left: SessionState | Promise<SessionState>,
+): void {
+  owner.migrating = false;
+  owner.lastActiveAt = Date.now();
+  if (owners().get(connectionId) !== owner) return;
+  if (typeof left === "string") {
+    settleTransaction(connectionId, left, markTransaction(connectionId));
+    return;
+  }
+  settleTransaction(connectionId, "unknown", markTransaction(connectionId));
+  owner.unsettled += 1;
+  void left.then((state) => {
+    owner.unsettled -= 1;
+    finishMigration(connectionId, owner, state);
+  });
 }
 
 /**
@@ -532,9 +594,12 @@ export function stoppedCallRunning(owner: TransactionOwner): boolean {
   return owner.unsettled > 0;
 }
 
-/** Whether any call of `owner`'s is in flight (`startOwnerCall`) or, stopped, still runs: no read acts on the record. */
+/**
+ * Whether any call of `owner`'s is in flight (`startOwnerCall`) or, stopped, still runs, or a schema migration runs under
+ * the record: no read acts on the record.
+ */
 export function callsRunning(owner: TransactionOwner): boolean {
-  return owner.inFlight > 0 || stoppedCallRunning(owner);
+  return owner.migrating || owner.inFlight > 0 || stoppedCallRunning(owner);
 }
 
 /**

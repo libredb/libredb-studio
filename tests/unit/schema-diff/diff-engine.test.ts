@@ -890,6 +890,84 @@ describe("diffSchemas: objects keyed by their path below the compared roots", ()
     expect(diff.tables.map((t) => [t.action, t.label])).toEqual([["removed", "s2.u"]]);
   });
 
+  test("a reading whose paths start with the database and one whose paths do not are compared below it", () => {
+    // PostgreSQL: a connection that names no database has the one it read in front of every path, and one that names
+    // it has not. A migration between them dropped each table and created it in a schema named after the database.
+    const server = [at(["srv", "public", "customers"], ["id", "old"])];
+    const database = [at(["public", "customers"], ["id", "new"]), at(["public", "orders"], ["id"])];
+    const places = (source: StoredObject[], target: StoredObject[]) =>
+      diffSchemas(source, target).tables.map((table) => [table.action, table.label, table.path]);
+
+    expect(places(server, database)).toEqual([
+      ["added", "orders", ["srv", "public", "orders"]],
+      ["modified", "customers", ["srv", "public", "customers"]],
+    ]);
+    expect(places(database, server)).toEqual([
+      ["removed", "orders", ["public", "orders"]],
+      ["modified", "customers", ["public", "customers"]],
+    ]);
+    // A side that spans schemas keeps the schema in the key, and the database in front of it is still no part of it.
+    const schemas = [at(["srv", "public", "customers"], ["id"]), at(["srv", "sales", "orders"], ["id"])];
+    expect(places(schemas, [at(["public", "customers"], ["id"])])).toEqual([
+      ["removed", "sales.orders", ["srv", "sales", "orders"]],
+    ]);
+  });
+
+  test("paths shorter than what the other side needs are compared whole", () => {
+    // Two engines: one connection reads several databases at three levels, the other's tables have two.
+    const wide = [at(["db1", "main", "a"], ["id"]), at(["db2", "main", "b"], ["id"])];
+    const narrow = [at(["public", "users"], ["id"]), at(["sales", "users"], ["id"])];
+    const places = (source: StoredObject[], target: StoredObject[]) =>
+      diffSchemas(source, target).tables.map((table) => [table.action, table.path]);
+
+    expect(places(wide, narrow)).toEqual([
+      ["added", ["public", "users"]],
+      ["added", ["sales", "users"]],
+      ["removed", ["db1", "main", "a"]],
+      ["removed", ["db2", "main", "b"]],
+    ]);
+    expect(places(narrow, wide)).toEqual([
+      ["added", ["db1", "main", "a"]],
+      ["added", ["db2", "main", "b"]],
+      ["removed", ["public", "users"]],
+      ["removed", ["sales", "users"]],
+    ]);
+  });
+
+  test("a reference is read in the database its own table is in", () => {
+    // The package names the referenced table within its session, and only a table's own path has the database in front.
+    const orders = (path: string[]): StoredObject => ({
+      ...at(path, ["id", "customer_id"]),
+      foreignKeys: [
+        {
+          columnName: "customer_id",
+          referencedTable: "customers",
+          referencedColumn: "id",
+          referencedPath: ["public", "customers"],
+        },
+      ],
+    });
+    const server = [at(["srv", "public", "customers"], ["id"]), orders(["srv", "public", "orders"])];
+    const database = [at(["public", "customers"], ["id"]), orders(["public", "orders"])];
+
+    expect(diffSchemas(server, database).hasChanges).toBe(false);
+    expect(diffSchemas(database, server).hasChanges).toBe(false);
+
+    // An added table's key points at the table beside it, which is what orders their creation.
+    const reference = (source: StoredObject[], target: StoredObject[]) =>
+      diffSchemas(source, target).tables.find((table) => table.tableName === "orders")?.foreignKeys[0]
+        .targetReferencedPath;
+    expect(reference([at(["srv", "public", "kept"], ["id"])], server)).toEqual(["srv", "public", "customers"]);
+    expect(reference([at(["srv", "public", "kept"], ["id"])], database)).toEqual(["srv", "public", "customers"]);
+    expect(reference([at(["public", "kept"], ["id"])], server)).toEqual(["public", "customers"]);
+    // A referenced table the reading does not hold is placed the same way.
+    expect(reference([at(["srv", "public", "kept"], ["id"])], [orders(["srv", "public", "orders"])])).toEqual([
+      "srv",
+      "public",
+      "customers",
+    ]);
+  });
+
   test("an empty source places an added object at its path below the target's root, never at the target's own", () => {
     // The migration runs on the source, so the target's database and schema are not where it creates anything.
     const diff = diffSchemas([], [at(["DB2", "D_DIFF", "T1"], ["a"]), at(["DB2", "D_DIFF", "T2"], ["a"])]);
@@ -899,6 +977,25 @@ describe("diffSchemas: objects keyed by their path below the compared roots", ()
       ["s2", "t"],
     ]);
     expect(diffSchemas([], []).hasChanges).toBe(false);
+  });
+
+  test("an empty source read in one container places an added object there", () => {
+    // MySQL's Scope: the database that was read is where the table is missing, whatever database the session is in.
+    const added = (readIn?: readonly string[]) =>
+      diffSchemas([], [at(["shop", "t"], ["a"])], readIn).tables.map((table) => table.path);
+    expect(added(["shop_next"])).toEqual([["shop_next", "t"]]);
+    expect(added()).toEqual([["t"]]);
+    // A target that spans containers names them itself, and a source that holds a table is placed by it.
+    const both = [at(["s1", "t"], ["a"]), at(["s2", "t"], ["a"])];
+    expect(diffSchemas([], both, ["shop_next"]).tables.map((table) => table.path)).toEqual([
+      ["s1", "t"],
+      ["s2", "t"],
+    ]);
+    const beside = diffSchemas([at(["shop", "u"], ["a"])], [at(["old", "t"], ["a"])], ["elsewhere"]);
+    expect(beside.tables.map((table) => table.path)).toEqual([
+      ["shop", "t"],
+      ["shop", "u"],
+    ]);
   });
 
   test("a pair whose either side is not a table is judged by that kind", () => {

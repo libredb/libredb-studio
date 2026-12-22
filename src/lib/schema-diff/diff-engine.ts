@@ -317,11 +317,20 @@ interface Keyed {
   readonly relative?: readonly string[];
 }
 
-/** How many leading container segments every object of a reading shares; `undefined` for an empty reading. */
-function sharedContainerDepth(objects: readonly StoredObject[]): number | undefined {
+/** How many segments a reading's paths have, and how many leading container segments every object of it shares. */
+interface ReadingDepth {
+  readonly path: number;
+  readonly shared: number;
+}
+
+/** The depth of a reading whose objects all carry a path; `undefined` for an empty reading. */
+function readingDepth(objects: readonly StoredObject[]): ReadingDepth | undefined {
+  let longest = 0;
   let shared: readonly string[] | undefined;
   for (const object of objects) {
-    const container = (object.path as readonly string[]).slice(0, -1);
+    const path = object.path as readonly string[];
+    longest = Math.max(longest, path.length);
+    const container = path.slice(0, -1);
     if (shared === undefined) {
       shared = container;
       continue;
@@ -330,17 +339,19 @@ function sharedContainerDepth(objects: readonly StoredObject[]): number | undefi
     while (depth < shared.length && depth < container.length && shared[depth] === container[depth]) depth++;
     shared = shared.slice(0, depth);
   }
-  return shared?.length;
+  return shared === undefined ? undefined : { path: longest, shared: shared.length };
 }
 
 /**
  * Each reading's objects by the identity the comparison uses (#789, SF-047).
  *
  * BY PATH below the readings' roots when every object on both sides carries a path. The root of a reading is the
- * container prefix all of its objects share, and both sides drop the SAME number of leading segments, the smaller of
- * the two, so a connection to `STUDIO_DEMO.PROBE` compares against one to `STUDIO_DEMO2.D_DIFF` table by table,
- * while two readings that span schemas keep the schema in the key and `b2a.t1` and `b2b.t1` stay two objects. Keying
- * by name made those two collide and the diff showed whichever `new Map()` kept last.
+ * container prefix all of its objects share, and both sides keep the SAME number of trailing segments, the larger of
+ * what the two need, so a connection to `STUDIO_DEMO.PROBE` compares against one to `STUDIO_DEMO2.D_DIFF` table by
+ * table, while two readings that span schemas keep the schema in the key and `b2a.t1` and `b2b.t1` stay two objects.
+ * Keying by name made those two collide and the diff showed whichever `new Map()` kept last. Counted from the end,
+ * because one engine's paths may start at two levels: where one session serves one database, a connection that names
+ * none has the one it read in front of every path, and a connection that names it has not.
  *
  * BY NAME when either side has an object with no path. That is a snapshot written before the object model, and keying
  * it by path would report every object as removed and re-added, a diff that invents every change there is. Nothing
@@ -349,25 +360,33 @@ function sharedContainerDepth(objects: readonly StoredObject[]): number | undefi
 function keyedReadings(
   source: readonly StoredObject[],
   target: readonly StoredObject[],
+  readIn: readonly string[] | undefined,
 ): { source: Keyed[]; target: Keyed[]; root?: readonly string[]; targetRoot?: readonly string[] } {
   const hasPath = (object: StoredObject) => Array.isArray(object.path) && object.path.length > 0;
   if (![...source, ...target].every(hasPath)) {
     const byName = (object: StoredObject): Keyed => ({ key: object.name, label: object.name, object });
     return { source: source.map(byName), target: target.map(byName) };
   }
-  const depths = [sharedContainerDepth(source), sharedContainerDepth(target)].filter(
-    (depth): depth is number => depth !== undefined,
-  );
-  const drop = depths.length === 0 ? 0 : Math.min(...depths);
-  const byPath = (object: StoredObject): Keyed => {
-    const relative = (object.path as readonly string[]).slice(drop);
-    return { key: pathKey(relative), label: objectPathLabel(relative), object, relative };
-  };
-  const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, drop) : undefined;
-  const targetRoot = target.length > 0 ? (target[0].path as readonly string[]).slice(0, drop) : undefined;
+  const sourceDepth = readingDepth(source);
+  const targetDepth = readingDepth(target);
+  const needed = (depth?: ReadingDepth) => (depth === undefined ? 0 : depth.path - depth.shared);
+  const kept = Math.max(needed(sourceDepth), needed(targetDepth));
+  // A side whose paths are shorter than what the other needs is of another engine, and keeps its paths whole.
+  const dropOf = (depth?: ReadingDepth) => (depth === undefined ? 0 : Math.max(0, depth.path - kept));
+  const byPath =
+    (drop: number) =>
+    (object: StoredObject): Keyed => {
+      const relative = (object.path as readonly string[]).slice(drop);
+      return { key: pathKey(relative), label: objectPathLabel(relative), object, relative };
+    };
+  const sourceDrop = dropOf(sourceDepth);
+  const targetDrop = dropOf(targetDepth);
+  const emptyRoot = readIn?.length === targetDrop ? readIn : undefined;
+  const root = source.length > 0 ? (source[0].path as readonly string[]).slice(0, sourceDrop) : emptyRoot;
+  const targetRoot = target.length > 0 ? (target[0].path as readonly string[]).slice(0, targetDrop) : undefined;
   return {
-    source: source.map((object) => byPath(object)),
-    target: target.map((object) => byPath(object)),
+    source: source.map(byPath(sourceDrop)),
+    target: target.map(byPath(targetDrop)),
     root,
     targetRoot,
   };
@@ -404,9 +423,16 @@ function placed(entry: Keyed, path: readonly string[] | undefined, kind: string 
  * The cost, stated rather than left to be discovered: this cannot say that a table became a view. Both sides carry the
  * kind when both are current readings, and the pair's `kind` is whichever is not a table, so the migration leaves such
  * a pair to a human instead of altering a view as a table.
+ *
+ * `readIn` is the container the source was read in, where the read was narrowed to one: its root when it holds no
+ * object to take one from, so what an empty database lacks is created there and not where the session happens to be.
  */
-export function diffSchemas(source: readonly StoredObject[], target: readonly StoredObject[]): SchemaDiff {
-  const readings = keyedReadings(source, target);
+export function diffSchemas(
+  source: readonly StoredObject[],
+  target: readonly StoredObject[],
+  readIn?: readonly string[],
+): SchemaDiff {
+  const readings = keyedReadings(source, target, readIn);
   const sourceMap = new Map(readings.source.map((entry) => [entry.key, entry]));
   const targetMap = new Map(readings.target.map((entry) => [entry.key, entry]));
   // Where an added object goes: the target's path below the roots, under the source's root. An empty source has no
@@ -421,14 +447,23 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
 
   const segments = (entry: Keyed) => entry.object.path as readonly string[];
 
+  // The path the package gave for the table a foreign key of `from` references, at the depth of `from`'s own path. The
+  // package names it within its session, and where a connection reads one database of a server after another, that
+  // database is put in front of the objects' own paths alone (`inCatalog`, src/lib/api/object-tree.ts).
+  const referencedPathOf = (from: Keyed, fk: ForeignKeySchema): readonly string[] | undefined => {
+    const path = fk.referencedPath;
+    return path && [...segments(from).slice(0, Math.max(0, segments(from).length - path.length)), ...path];
+  };
+
   // The object of `reading` a foreign key of `from`, an object of that reading, references: the one at the key's
   // `referencedPath` where the package gave one, else the one its spelling names, a bare spelling resolved in `from`'s
   // own container first (Studio's rule, `resolveObjectAddress`; an engine may resolve it through a search path). A
   // reading without paths, or a reference that names no single object there, finds nothing.
   const referenced = (reading: readonly Keyed[], from: Keyed, fk: ForeignKeySchema): Keyed | undefined => {
     if (from.relative === undefined) return undefined;
-    if (fk.referencedPath !== undefined) {
-      const key = pathKey(fk.referencedPath);
+    const path = referencedPathOf(from, fk);
+    if (path !== undefined) {
+      const key = pathKey(path);
       return reading.find((entry) => pathKey(segments(entry)) === key);
     }
     const resolution = resolveObjectAddress(reading, segments, fk.referencedTable, segments(from).slice(0, -1));
@@ -451,7 +486,8 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
     (fk) => {
       const entry = referenced(readings.target, from, fk);
       if (entry !== undefined) return addedPath(entry);
-      return from.relative !== undefined && fk.referencedPath !== undefined ? absentPath(fk.referencedPath) : undefined;
+      const path = from.relative === undefined ? undefined : referencedPathOf(from, fk);
+      return path && absentPath(path);
     };
 
   // A foreign key's referenced table as the comparison identifies it: the object of `from`'s reading it references,
@@ -463,12 +499,10 @@ export function diffSchemas(source: readonly StoredObject[], target: readonly St
       if (from.relative === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: false };
       const entry = referenced(reading, from, fk);
       if (entry !== undefined) return { id: `object:${entry.key}`, unheld: false };
-      if (fk.referencedPath === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: true };
-      const relative = belowRoot(fk.referencedPath, root);
-      return {
-        id: relative === undefined ? `path:${pathKey(fk.referencedPath)}` : `object:${pathKey(relative)}`,
-        unheld: true,
-      };
+      const path = referencedPathOf(from, fk);
+      if (path === undefined) return { id: `spelling:${fk.referencedTable}`, unheld: true };
+      const relative = belowRoot(path, root);
+      return { id: relative === undefined ? `path:${pathKey(path)}` : `object:${pathKey(relative)}`, unheld: true };
     };
 
   const tables: TableDiff[] = [];

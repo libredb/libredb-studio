@@ -61,7 +61,7 @@ function tableLabel(table: TableDiff): string {
  * Whether the migration writes table DDL for `table`. A view, materialized view or stream is skipped
  * by the generator, so it is not reported among the tables the migration creates, alters or drops.
  */
-function isTableDdlTarget(table: TableDiff): boolean {
+export function isTableDdlTarget(table: TableDiff): boolean {
   return table.kind === undefined || table.kind === "table";
 }
 
@@ -146,4 +146,16 @@ export function migrationSafety(
       warnings: warningsOf(tables),
     },
   };
+}
+
+/** Formats one destructive migration safety warning for UI summaries and confirmation dialogs. */
+export function migrationWarningText(warning: MigrationSafetyWarning): string {
+  switch (warning.kind) {
+    case "dropped-table":
+      return `Dropped table ${warning.table}`;
+    case "dropped-column":
+      return `Dropped column ${warning.table}.${warning.column}`;
+    case "type-change":
+      return `Column ${warning.table}.${warning.column} changes from ${warning.fromType} to ${warning.toType}: this may lose data`;
+  }
 }

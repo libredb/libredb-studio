@@ -172,6 +172,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/profile/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/provider-meta/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/query/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
+    "src/app/api/db/schema-migration/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/statement/analyze/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/test-connection/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/transaction/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
@@ -333,6 +334,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/multi-query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/profile/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
+    "src/app/api/db/schema-migration/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/transaction/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },
   metadataMonitoringTarget: {

@@ -585,6 +585,8 @@ const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } =
 const { SQL_EXPORT_REFUSED_SENTENCE } = await import("@/lib/export/result-export");
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
+import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
+import { migrationPlan, migrationResult } from "../fixtures/migrations";
 import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { CreateTableNames } from "@/components/CreateTableModal";
 
@@ -2983,6 +2985,56 @@ describe("Studio", () => {
     const fn = capturedBottomPanelProps.onLoadQuery as (q: string) => void;
     act(() => fn("SELECT * FROM products"));
     expect(mockUpdateCurrentTab).toHaveBeenCalledWith({ query: "SELECT * FROM products" });
+  });
+
+  describe("Schema Diff's Apply Migration (#3595)", () => {
+    const connection = {
+      id: "pg-studio",
+      name: "Studio PG",
+      type: "postgres",
+      host: "localhost",
+      port: 5432,
+      database: "appdb",
+      createdAt: new Date(0),
+    };
+    const markTransactionOpened = mock(() => {});
+    const origFetch = globalThis.fetch;
+    let answer = migrationResult();
+
+    beforeEach(() => {
+      connMgrOverride = { activeConnection: connection };
+      txnOverride = { markTransactionOpened };
+      markTransactionOpened.mockClear();
+      globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(url).endsWith("/api/db/schema-migration")) return Response.json({ enabled: false });
+        const asks = String(init?.body).includes("ask-as-result");
+        return Response.json(asks ? { outcome: "confirmation-required", confirmation: { token: "t" } } : answer);
+      }) as unknown as typeof fetch;
+    });
+    afterEach(() => {
+      globalThis.fetch = origFetch;
+    });
+
+    const control = () => capturedBottomPanelProps.migration as MigrationControl;
+
+    test("a migration that ended reads the explorer's schema and its open branches again", async () => {
+      answer = migrationResult();
+      render(<Studio />);
+      const before = capturedSidebarProps.objectRefreshToken as number;
+      mockFetchSchema.mockClear();
+      await act(async () => control().apply(migrationPlan()));
+      expect(control().run?.outcome).toEqual({ kind: "result", result: answer });
+      expect(mockFetchSchema.mock.calls as unknown[][]).toEqual([[connection]]);
+      expect(capturedSidebarProps.objectRefreshToken).toBe(before + 1);
+      expect(markTransactionOpened).not.toHaveBeenCalled();
+    });
+
+    test("a transaction it could not roll back is offered to the person, above the editor", async () => {
+      answer = migrationResult({ status: "rollback_failed", appliedStatements: [] });
+      render(<Studio />);
+      await act(async () => control().apply(migrationPlan()));
+      expect(markTransactionOpened).toHaveBeenCalledTimes(1);
+    });
   });
 
   // --- QuerySafetyDialog ---

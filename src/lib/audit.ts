@@ -71,6 +71,12 @@ export type AuditEventType =
    */
   | "provider_set"
   /**
+   * Schema migration applied through Schema Diff (`POST /api/db/schema-migration`): one PLAN decision event before
+   * execution and one outcome event afterwards joined by one correlationId. Never records raw SQL, credentials, or
+   * driver error strings.
+   */
+  | "schema_migration"
+  /**
    * What became of the storage rows an earlier release filed under an OIDC user's email, username or bare subject
    * (src/lib/storage/owner-audit.ts): moved at sign-in, or approved, rejected or deleted by the administrator in `user`.
    * `target` is the earlier key and `owner` the subject's key whose claim was decided.
@@ -365,7 +371,13 @@ export type AuditReason =
   // `POST /api/db/maintenance` when Studio stopped waiting for the run, at its deadline or when its caller left, so
   // whether the engine completed it is not known: the engine's own record holds the answer. Kept apart from a thrown
   // run, which the engine or its driver answered, and from the reasonless row of an engine's own `success: false`.
-  | "maintenance_outcome_unknown";
+  | "maintenance_outcome_unknown"
+  // Guarded schema migration (`POST /api/db/schema-migration`): closed failure reasons paired with `schema_migration`.
+  | "schema_migration_rolled_back"
+  | "schema_migration_rollback_failed"
+  | "schema_migration_partial_failure"
+  | "schema_migration_failed"
+  | "schema_migration_outcome_unknown";
 
 export interface AuditEvent {
   id: string;
@@ -417,9 +429,9 @@ export interface AuditEvent {
    * execution, never a session, a user or a token, so it stays safe to log
    * while remaining the key an operator groups by.
    *
-   * Set by `agent_operation` events, by `object_edit` events, and by `mcp_operation` tool events,
-   * the three paths that emit a decision and an outcome as two records of one action (#789 Phase 3,
-   * #246).
+   * Set by `agent_operation` events, by `object_edit` events, by `schema_migration` events, and by
+   * `mcp_operation` tool events, the four paths that emit a decision and an outcome as two records of
+   * one action (#789 Phase 3, #246, #3595).
    */
   correlationId?: string;
   /** The internal id of the passkey the event concerns, never the WebAuthn credential ID. */

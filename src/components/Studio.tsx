@@ -52,6 +52,7 @@ import { downloadText } from "@/lib/export/download";
 import { writeToClipboard } from "@/components/copy-button";
 import { newLocalId } from "@/lib/ids";
 import { buildConnectionPayload, catalogField, resolveAgentRunConnectionId } from "@/hooks/use-connection-payload";
+import { useStudioMigration } from "@/hooks/use-studio-migration";
 import { isMobileViewport, useIsMobile } from "@/hooks/use-mobile";
 import { useAgentCapability } from "@/hooks/use-agent-capability";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
@@ -525,6 +526,17 @@ export default function Studio() {
     },
     [openQueryTab, applyInFlight, refuseWhileApplying],
   );
+
+  /** Schema Diff's Apply Migration (#3595). */
+  const migration = useStudioMigration({
+    connection: conn.activeConnection,
+    activeCatalog: conn.activeCatalog,
+    onSchemaChanged: (changed) => {
+      void conn.fetchSchema(changed);
+      objectsChanged();
+    },
+    onTransactionLeftOpen: txn.markTransactionOpened,
+  });
 
   // 5. Query Execution
   const queryExec = useQueryExecution({
@@ -1976,6 +1988,7 @@ export default function Studio() {
                         agentArtifact={agentArtifact.artifact}
                         onDismissAgentArtifact={agentArtifact.dismiss}
                         onOpenMigrationInEditor={openMigrationInEditor}
+                        migration={migration}
                       />
                     </ResizablePanel>
                   </ResizablePanelGroup>

@@ -219,17 +219,20 @@ mock.module("@/lib/storage", () => ({
  */
 let stateWrites: string[] | null = null;
 const realUseState = ReactNS.useState;
+/** One wrapper per setter, as React's own setters are stable: a Radix dialog renders forever over one that is not. */
+const watchedSetters = new WeakMap<object, (next: unknown) => void>();
 const watchedReact = {
   ...ReactNS,
   useState: (initial: unknown) => {
     const [value, set] = (realUseState as (i: unknown) => [unknown, (v: unknown) => void])(initial);
-    return [
-      value,
-      (next: unknown) => {
+    const watched =
+      watchedSetters.get(set) ??
+      ((next: unknown) => {
         if (stateWrites) stateWrites.push(typeof next === "function" ? "fn" : String(JSON.stringify(next)));
         return set(next);
-      },
-    ];
+      });
+    watchedSetters.set(set, watched);
+    return [value, watched];
   },
 };
 mock.module("react", () => ({ ...watchedReact, default: watchedReact }));
@@ -254,7 +257,10 @@ import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
 import type { DatabaseConnection } from "@/lib/types";
+import { migrationPlan, migrationResult } from "../fixtures/migrations";
+import { committedPackageEngine } from "../helpers/committed-package-catalog";
 import path from "node:path";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -5735,5 +5741,207 @@ describe("SchemaDiff on a session-container engine", () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe("SchemaDiff: Apply Migration (#3595)", () => {
+  const SQL = 'CREATE TABLE "new_table" ("id" INTEGER);\nDROP TABLE "old_table";';
+  const placed = structuredClone(mockDiffWithChanges);
+  placed.tables = placed.tables.map((table) => ({ ...table, path: ["public", table.tableName] }));
+
+  /** The shell's half, as `useStudioMigration` answers it: what it does with a plan is tests/hooks/use-studio-migration.test.ts. */
+  function control(overrides: Partial<MigrationControl> = {}): MigrationControl {
+    return { run: null, changes: 0, apply: mock(() => {}), dismiss: mock(() => {}), ...overrides };
+  }
+
+  /** The reads of the open connection, which count themselves and answer what `reads` says when they are asked. */
+  const reads = { count: 0, scopes: undefined as string[] | undefined, containers: undefined as unknown, fails: false };
+  let gate: Promise<void> | undefined;
+  const origFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    Object.assign(reads, { count: 0, scopes: undefined, containers: undefined, fails: false });
+    gate = undefined;
+    mockDiffSchemas.mockImplementation(() => structuredClone(placed));
+    mockGenerateMigrationSQL.mockImplementation(() => SQL);
+    const { capabilities } = committedPackageEngine("provider-postgres", "postgres");
+    globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("provider-meta")) {
+        const scoped = reads.scopes && { schemaDiffScope: "session-container" };
+        return Response.json({ capabilities: { ...capabilities, ...scoped } });
+      }
+      if (String(url).includes("containers")) {
+        return Response.json(reads.scopes?.map((name, i) => ({ name, path: [name], isSessionDefault: i === 0 })));
+      }
+      reads.count += 1;
+      reads.containers = (JSON.parse(String(init?.body)) as { containers?: unknown }).containers;
+      await gate;
+      if (reads.fails) return Response.json({ error: "inventory refused" }, { status: 500 });
+      return Response.json({ objects: [], details: [] });
+    }) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    cleanup();
+    globalThis.fetch = origFetch;
+    mockDiffSchemas.mockImplementation(() => structuredClone(mockDiffWithChanges));
+  });
+
+  type Overrides = Partial<Parameters<typeof SchemaDiff>[0]>;
+
+  async function openMigration(overrides: Overrides = { migration: control() }) {
+    selectCallbacks.clear();
+    const view = renderDiff(overrides);
+    await settleRead();
+    changeTarget("snap-1");
+    await settleRead();
+    fireEvent.click(view.getByText("SQL Migration"));
+    const apply = () => view.queryByTestId("schema-diff-migration-apply") as HTMLButtonElement | null;
+    const rerender = async (props: Overrides) => {
+      view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} {...overrides} {...props} />);
+      await settleRead();
+    };
+    return { view, apply, rerender };
+  }
+
+  test("is not offered in an embedded shell, for a text with no statement, or with no connection", async () => {
+    expect((await openMigration({})).apply()).toBeNull();
+    cleanup();
+    expect((await openMigration({ connection: null, migration: control() })).apply()).toBeNull();
+    cleanup();
+    mockGenerateMigrationSQL.mockImplementation(() => "-- Studio's server is writing this migration.");
+    expect((await openMigration()).apply()).toBeNull();
+  });
+
+  test("says why it cannot be pressed", async () => {
+    const connection = mockPostgresConnection;
+    const running = control({ run: { plan: migrationPlan(), outcome: null } });
+    const pathless = () => structuredClone(mockDiffWithChanges);
+    const refusals: [string, Overrides, (() => void)?][] = [
+      ["This connection is read-only", { connection: { ...connection, readOnly: true } }],
+      ["This connection is read-only", { connection: { ...connection, access: "read" } as DatabaseConnection }],
+      [
+        "Set a connection name before applying a migration on a production connection",
+        { connection: { ...connection, name: "", environment: "production" } },
+      ],
+      ["A migration is running on this connection", { migration: running }],
+      [
+        "Current Schema could not be read, so this migration may not fit the database. Refresh before applying it",
+        {},
+        () => (reads.fails = true),
+      ],
+      [
+        "The snapshot does not say which schema its tables are in. Take a new one to apply a migration.",
+        {},
+        () => mockDiffSchemas.mockImplementation(pathless),
+      ],
+      [
+        "A migration cannot contain COMMIT, because Studio decides where its transaction begins and ends.",
+        {},
+        () => mockGenerateMigrationSQL.mockImplementation(() => "DROP TABLE a;\nCOMMIT;"),
+      ],
+    ];
+    for (const [reason, overrides, arrange] of refusals) {
+      arrange?.();
+      const { apply } = await openMigration({ migration: control(), ...overrides });
+      expect({ title: apply()?.title, disabled: apply()?.disabled }).toEqual({ title: reason, disabled: true });
+      cleanup();
+      reads.fails = false;
+      mockDiffSchemas.mockImplementation(() => structuredClone(placed));
+      mockGenerateMigrationSQL.mockImplementation(() => SQL);
+    }
+  });
+
+  test("applies to the source side, so it needs Current Schema there", async () => {
+    const { view, apply } = await openMigration();
+    expect(apply()?.disabled).toBe(false);
+    changeSource("snap-1");
+    changeTarget("current");
+    await settleRead();
+    expect(view.getByTestId("schema-diff-migration-apply").title).toBe(
+      "Switch the source to Current Schema to apply this migration",
+    );
+  });
+
+  test("asks first, and applies only what was confirmed", async () => {
+    const migration = control();
+    const { view, apply, rerender } = await openMigration({ migration });
+    fireEvent.click(apply()!);
+    const details = () => view.getByTestId("migration-confirmation-details").textContent;
+    expect(details()).toContain("Schemapublic");
+    expect(details()).toContain("2 statements");
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    expect(migration.apply).not.toHaveBeenCalled();
+
+    // A read that lands while the person reads makes another text of the comparison, which nobody confirmed.
+    fireEvent.click(apply()!);
+    mockGenerateMigrationSQL.mockImplementation(() => 'DROP TABLE "users";');
+    mockDiffSchemas.mockImplementation(() => ({ ...structuredClone(placed), tables: placed.tables.slice(0, 1) }));
+    await rerender({ schema: [], migration });
+    await act(async () => refreshButton(view)?.click());
+    expect(view.container.textContent).toContain('DROP TABLE "users";');
+    expect(details()).toContain("2 statements");
+    fireEvent.click(view.getByRole("button", { name: "Apply Migration" }));
+    expect((migration.apply as ReturnType<typeof mock>).mock.calls).toEqual([
+      [expect.objectContaining({ sql: SQL, statementCount: 2 }), undefined],
+    ]);
+    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+  });
+
+  test("a production connection's typed name goes with it", async () => {
+    const migration = control();
+    const connection = { ...mockPostgresConnection, name: "Prod", environment: "production" as const };
+    const { view, apply } = await openMigration({ migration, connection });
+    fireEvent.click(apply()!);
+    fireEvent.change(view.getByLabelText("Type Prod to confirm"), { target: { value: "Prod" } });
+    fireEvent.click(view.getByRole("button", { name: "Apply Migration" }));
+    expect((migration.apply as ReturnType<typeof mock>).mock.calls[0][1]).toBe("Prod");
+  });
+
+  test("a confirmation is never answered on a connection that was opened behind it", async () => {
+    const { view, apply, rerender } = await openMigration();
+    fireEvent.click(apply()!);
+    expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
+    await rerender({ connection: mockSecondPostgresConnection });
+    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+  });
+
+  test("a migration that may have changed the schema is followed by a read, in the scope that was picked", async () => {
+    reads.scopes = ["shop", "shop_next"];
+    const { view, apply, rerender } = await openMigration();
+    await act(async () => selectCallbacks.get("db:shop")?.("db:shop_next"));
+    const before = reads.count;
+    let release = () => {};
+    gate = new Promise((resolve) => (release = resolve));
+
+    await rerender({ migration: control({ changes: 1 }) });
+    expect(reads).toMatchObject({ count: before + 1, containers: [["shop_next"]] });
+    // What was read before it is another schema's by now, so nothing is offered over it.
+    expect(view.getByText("Reading Current Schema...")).toBeTruthy();
+    expect(apply()).toBeNull();
+    expect(view.getByTestId("select-db:shop_next")).toBeTruthy();
+
+    await act(async () => release());
+    expect(apply()?.disabled).toBe(false);
+  });
+
+  test("where that read fails the panel says so, keeps the scope picker, and applies nothing more", async () => {
+    reads.scopes = ["shop", "shop_next"];
+    const { view, apply, rerender } = await openMigration();
+    reads.fails = true;
+    await rerender({ migration: control({ changes: 1 }) });
+    expect(view.getByText(/inventory refused/)).toBeTruthy();
+    expect(view.getByTestId("select-db:shop")).toBeTruthy();
+    expect(apply()?.disabled).toBe(true);
+  });
+
+  test("shows how the last migration went until it is dismissed, whatever is compared", async () => {
+    const migration = control({
+      run: { plan: migrationPlan(), outcome: { kind: "result", result: migrationResult() } },
+    });
+    const view = renderDiff({ migration });
+    await settleRead();
+    expect(view.getByTestId("schema-diff-migration-result").textContent).toContain("Migration applied successfully.");
+    fireEvent.click(view.getByRole("button", { name: "Dismiss" }));
+    expect(migration.dismiss).toHaveBeenCalledTimes(1);
   });
 });

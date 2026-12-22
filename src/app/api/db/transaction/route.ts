@@ -63,6 +63,7 @@ import {
   endTransactionEvent,
   finishOwnerCall,
   markTransaction,
+  MIGRATION_RUNNING,
   OWNERSHIP_IDLE_MS,
   type OwnerCall,
   recordChangedSince,
@@ -614,6 +615,16 @@ export async function POST(req: NextRequest) {
     const principal = sessionPrincipal(guard.session);
     const ownedByYou = owner !== null && owner.principal === principal;
     const heldByAnother = owner !== null && !ownedByYou;
+
+    // A schema migration holds the connection while it runs (`claimMigration`), its owner's other tabs included: a
+    // COMMIT or ROLLBACK sent now would end it half done, and a statement would run inside it. The refusals below speak
+    // of a transaction somebody can end, which this is not.
+    if (owner !== null && owner.migrating && action !== "status") {
+      return NextResponse.json(
+        { error: MIGRATION_RUNNING, code: ApiErrorCode.TRANSACTION_CALL_RUNNING },
+        { status: 409 },
+      );
+    }
 
     if (owner !== null && !ownedByYou && action !== "status") {
       // 409, not 403: the caller's credentials are fine, the connection is busy. The body carries

@@ -46,7 +46,13 @@ import { throwing } from "../../../helpers/planted-seed-checks";
 const NOW = Date.UTC(2026, 11, 2, 12, 0, 0);
 const clock = () => NOW;
 
-const ROUTES: readonly RunConfirmationRoute[] = ["query", "multi-query", "transaction", "vscode/query/run"];
+const ROUTES: readonly RunConfirmationRoute[] = [
+  "query",
+  "multi-query",
+  "transaction",
+  "vscode/query/run",
+  "schema-migration",
+];
 
 /** The line a failed confirmation reader is logged under. */
 const FAILURE_LINE =

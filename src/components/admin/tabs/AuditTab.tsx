@@ -251,6 +251,7 @@ function OperationsAudit() {
             <SelectItem value="permission_denied">Permission Denied</SelectItem>
             <SelectItem value="rate_limit_exceeded">Rate Limited</SelectItem>
             <SelectItem value="account">Account</SelectItem>
+            <SelectItem value="schema_migration">Schema Migrations</SelectItem>
             <SelectItem value="storage_owner_claim">Storage Owners</SelectItem>
           </SelectContent>
         </Select>

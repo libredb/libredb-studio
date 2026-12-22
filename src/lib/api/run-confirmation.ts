@@ -121,6 +121,7 @@ const ROUTE_LOG_LABELS: Readonly<Record<RunConfirmationRoute, string>> = {
   "multi-query": "api/db/multi-query",
   transaction: "api/db/transaction",
   "vscode/query/run": "vscode/query/run",
+  "schema-migration": "api/db/schema-migration",
 };
 
 /** The `confirmation` object of a 428 answer: the token to send back and what the gate asks. */
@@ -164,6 +165,11 @@ export interface RunGateRequest {
    * states it neither bills nor runs what it plans (`PlanOffer.background`), which is not classified.
    */
   readonly explain: false | "built" | "by-request" | "by-request-unrun";
+  /**
+   * When true, the gate never spares the request in advisory mode and always requires confirmation even if the
+   * statement classifier would normally allow automatic execution (used for applied schema migrations).
+   */
+  readonly alwaysConfirm?: true;
 }
 
 /**
@@ -277,13 +283,18 @@ async function gate(request: GateRequest, clock: () => number): Promise<RunGateD
   const mode = runConfirmationMode();
   if (request.explain === "built" || request.explain === "by-request-unrun") return { kind: "run", unconfirmed: false };
 
-  const verdict = classify(request);
+  const rawVerdict = classify(request);
   if (request.explain === "by-request") {
-    if (verdict.decision === "run") return { kind: "run", unconfirmed: false };
+    if (rawVerdict.decision === "run") return { kind: "run", unconfirmed: false };
     return { kind: "answer", status: 400, body: { error: PLAN_BY_REQUEST_REFUSAL } };
   }
-  // Advisory mode spares a caller that sent no field, except on a production connection, where nothing skips the ask.
-  const spared = mode === "advisory" && field.kind === "absent" && request.connection.environment !== "production";
+  const verdict = escalateAlwaysConfirm(request, rawVerdict);
+  // Advisory mode spares a caller that sent no field, except on a production connection or when alwaysConfirm holds.
+  const spared =
+    request.alwaysConfirm !== true &&
+    mode === "advisory" &&
+    field.kind === "absent" &&
+    request.connection.environment !== "production";
 
   if (verdict.decision === "refuse") {
     if (spared) return ranUnconfirmed(request);
@@ -334,6 +345,20 @@ async function gate(request: GateRequest, clock: () => number): Promise<RunGateD
       },
     },
   };
+}
+
+/** Promotes a `run` verdict to `confirm` (preserving production typed-name asks) when `alwaysConfirm` is set. */
+function escalateAlwaysConfirm(
+  request: GateRequest,
+  verdict: ReturnType<typeof classify>,
+): ReturnType<typeof classify> {
+  if (request.alwaysConfirm !== true || verdict.decision !== "run") return verdict;
+  const typedConfirmation = resolvedTypedConfirmation(
+    escalatedAsk(undefined, request.connection.environment),
+    request.connection.name,
+  );
+  if (typedConfirmation === undefined) return { decision: "refuse", refusal: TYPED_NAME_MISSING_REFUSAL };
+  return { decision: "confirm", unreadable: false, typedConfirmation, classificationFailed: false };
 }
 
 /** A 400 that names why the confirmation does not confirm the request. */

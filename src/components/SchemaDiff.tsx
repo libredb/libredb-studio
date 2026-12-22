@@ -17,6 +17,7 @@ import {
   ChevronDown,
   Clock,
   Database,
+  Play,
   RefreshCw,
   TriangleAlert,
 } from "lucide-react";
@@ -25,6 +26,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { BoundedMessage } from "@/components/BoundedMessage";
 import { CopyButton } from "@/components/copy-button";
+import { MigrationRunBanner } from "@/components/MigrationRunBanner";
+import { QuerySafetyDialog } from "@/components/QuerySafetyDialog";
 import { cn } from "@/lib/utils";
 import type { SchemaSnapshot, DatabaseConnection } from "@/lib/types";
 import { detailedObjects, type DetailedObject } from "@/lib/db/detailed-object";
@@ -34,13 +37,11 @@ import { storage } from "@/lib/storage";
 import { newLocalId } from "@/lib/ids";
 import { logger } from "@/lib/logger";
 import { useAllConnections } from "@/hooks/use-all-connections";
+import { typedConfirmationFor } from "@/lib/editor/statement-analysis";
+import { type MigrationControl, type MigrationPlan, planMigration } from "@/lib/schema-diff/apply-migration";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
-import {
-  migrationSafety,
-  type MigrationSafetySummary,
-  type MigrationSafetyWarning,
-} from "@/lib/schema-diff/migration-safety";
+import { migrationSafety, migrationWarningText, type MigrationSafetySummary } from "@/lib/schema-diff/migration-safety";
 import { migrationWrittenOnServer } from "@/lib/db/migration-ddl";
 import { httpSqlWriter } from "@/hooks/server-request";
 import { SQL_WRITER_UNAVAILABLE_SENTENCE, type ServerSqlWriter } from "@/lib/export/sql-export-chunks";
@@ -54,6 +55,8 @@ interface SchemaDiffProps {
   schema: readonly DetailedObject[];
   connection: DatabaseConnection | null;
   onOpenInEditor?: (sql: string) => void;
+  /** What the migration is applied through, in standalone Studio alone. Absent, the panel offers no Apply. */
+  migration?: MigrationControl;
 }
 
 interface StandaloneSchemaDiffProps extends SchemaDiffProps {
@@ -151,6 +154,10 @@ const DATABASE_PREFIX = "db:";
 /** What a read of one connection answered, and the scopes it could have been narrowed to (#1791). */
 export interface LiveRead {
   readonly objects: DetailedObject[];
+  /** What the connection's provider answers for it; absent from an embedded host's read, which asks no provider. */
+  readonly capabilities?: ProviderCapabilities;
+  /** The database a server-level connection was read in. */
+  readonly catalog?: string;
   /** Present only on an engine that declares `schemaDiffScope: "session-container"`; `selected` null is the whole connection. */
   readonly scopes?: { readonly names: readonly string[]; readonly selected: string | null };
 }
@@ -208,6 +215,7 @@ async function readLiveSchema(
   // first it lists, since a read of every database on the server is refused.
   let scope: { containers?: readonly (readonly string[])[] } = {};
   let scopes: LiveRead["scopes"];
+  let database: string | undefined;
   const capabilities = meta.capabilities as ProviderCapabilities;
   if (declaresCatalogSessions(capabilities)) {
     const listRes = await post("/api/db/objects/containers", payload);
@@ -215,14 +223,14 @@ async function readLiveSchema(
     if (!listRes.ok) throw new Error(listed.error);
     const names = (listed as { name: string }[]).map((container) => container.name);
     const stored = storage.getActiveCatalog(conn.id);
-    const database = stored !== null && names.includes(stored) ? stored : names[0];
+    database = stored !== null && names.includes(stored) ? stored : names[0];
     if (database === undefined) throw new Error(`${conn.name} lists no database this role can open`);
     onDatabase?.(database);
     const schemasRes = await post("/api/db/objects/containers", { ...payload, parent: [database] });
     const schemas = await schemasRes.json();
     if (!schemasRes.ok) throw new Error(schemas.error);
     // A database with no schema reads as empty: the inventory refuses an empty `containers`.
-    if ((schemas as unknown[]).length === 0) return { objects: [] };
+    if ((schemas as unknown[]).length === 0) return { objects: [], capabilities, catalog: database };
     scope = { containers: (schemas as { path: string[] }[]).map((schema) => schema.path) };
   } else if (
     capabilities.schemaDiffScope === "agent-walk" &&
@@ -273,7 +281,8 @@ async function readLiveSchema(
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
 
-  return { objects: [...detailedObjects(data.objects ?? [], data.details ?? [])], scopes };
+  const objects = [...detailedObjects(data.objects ?? [], data.details ?? [])];
+  return { objects, scopes, capabilities, catalog: database };
 }
 
 /**
@@ -354,6 +363,7 @@ export function SchemaDiffPanel({
   schema,
   connection,
   onOpenInEditor,
+  migration,
   source,
 }: SchemaDiffProps & { readonly source: SchemaDiffSource }) {
   const engineCatalog = useEngineCatalog();
@@ -488,12 +498,22 @@ export function SchemaDiffPanel({
   const [liveRead, setLiveRead] = useState<{
     target: string;
     objects: readonly DetailedObject[] | null;
+    capabilities?: ProviderCapabilities;
+    catalog?: string;
     /** The containers the picker offers and the one this read used (#1791). Kept across a failed read, or the picker would vanish. */
     scopes?: LiveRead["scopes"];
     error: string | null;
     /** The error is a `ScopeRefusal`: nothing was read, and Current Schema is not compared at all. */
     refused?: boolean;
+    /** A migration may have changed the schema since: Current Schema is unknown until the read it starts answers. */
+    outdated?: boolean;
   } | null>(null);
+  const changes = migration?.changes ?? 0;
+  const [readAtChanges, setReadAtChanges] = useState(changes);
+  if (readAtChanges !== changes) {
+    setReadAtChanges(changes);
+    setLiveRead((prev) => (prev === null ? null : { ...prev, outdated: true }));
+  }
 
   /**
    * What every read of this panel's own connection is keyed on, and what every read of it is
@@ -600,9 +620,9 @@ export function SchemaDiffPanel({
     if (!conn) return;
     const { read, isCurrent } = beginRead(conn);
     read
-      .then(({ objects, scopes }) => {
+      .then((answer) => {
         if (!isCurrent()) return;
-        setLiveRead({ target: readTarget, objects, scopes, error: null });
+        setLiveRead({ target: readTarget, ...answer, error: null });
         // The snapshot report is NOT touched here, and that is the whole of this fix. This
         // write says one thing - Current Schema is fresh - and a snapshot that was not
         // written stays not written however many reads land afterwards. Clearing it here put
@@ -629,7 +649,8 @@ export function SchemaDiffPanel({
           error: reason,
         });
       });
-  }, [readTarget, beginRead]);
+    // `changes`, because a migration that may have changed the schema makes what was read before it another schema's.
+  }, [readTarget, beginRead, changes]);
 
   /**
    * A comparison reads the database again.
@@ -649,9 +670,9 @@ export function SchemaDiffPanel({
     if (sourceId !== "current" && targetId !== "current") return;
     const { read, isCurrent } = beginRead(conn);
     read
-      .then(({ objects, scopes }) => {
+      .then((answer) => {
         if (!isCurrent()) return;
-        setLiveRead({ target: readTarget, objects, scopes, error: null });
+        setLiveRead({ target: readTarget, ...answer, error: null });
         // Same rule as the read when the panel opens, and this is the call site that did the
         // damage: choosing a target is the commonest way a snapshot in flight gets overtaken,
         // so this read and the snapshot it superseded are two halves of one gesture. It
@@ -692,8 +713,8 @@ export function SchemaDiffPanel({
       setScopePick(pick);
       const { read, isCurrent } = beginRead(conn);
       read
-        .then(({ objects, scopes }) => {
-          if (isCurrent()) setLiveRead({ target: readTarget, objects, scopes, error: null });
+        .then((answer) => {
+          if (isCurrent()) setLiveRead({ target: readTarget, ...answer, error: null });
         })
         .catch((err) => {
           const reason = err instanceof Error ? err.message : String(err);
@@ -758,8 +779,8 @@ export function SchemaDiffPanel({
     const { read, isCurrent } = beginRead(connection);
     setRefreshing(true);
     read
-      .then(({ objects, scopes }) => {
-        if (isCurrent()) setLiveRead({ target: readTarget, objects, scopes, error: null });
+      .then((answer) => {
+        if (isCurrent()) setLiveRead({ target: readTarget, ...answer, error: null });
       })
       .catch((err) => {
         const reason = err instanceof Error ? err.message : String(err);
@@ -800,7 +821,8 @@ export function SchemaDiffPanel({
    * empty while the explorer's own read is out, and a diff against either offered a migration for objects this
    * connection may not have. A read that failed falls back to the explorer's copy, and the banner says so.
    */
-  const currentSchema = connection !== null && readForThisConnection === null ? null : (liveSchema ?? schema);
+  const unread = readForThisConnection === null || readForThisConnection.outdated === true;
+  const currentSchema = connection !== null && unread ? null : (liveSchema ?? schema);
 
   /**
    * Freeze the schema the database holds AT THIS MOMENT, not the one the panel read when
@@ -833,7 +855,7 @@ export function SchemaDiffPanel({
       // The same read that becomes "Current Schema", so the snapshot and the side it will
       // be compared against are the same instant.
       const { read, isCurrent } = beginRead(connection);
-      const { objects, scopes } = await read.catch((err) => {
+      const answer = await read.catch((err) => {
         // This read superseded whatever read of Current Schema was still out, so its failure has to say what Current
         // Schema is now, as every other read's does, or the panel would report a read that no longer exists (#3752).
         // Said here and not in the outer `catch`, which a refused store reaches too, after a read that answered.
@@ -873,7 +895,8 @@ export function SchemaDiffPanel({
         }
         return;
       }
-      setLiveRead({ target: readTarget, objects, scopes, error: null });
+      const { objects, scopes } = answer;
+      setLiveRead({ target: readTarget, ...answer, error: null });
       const snapshot: SchemaSnapshot = {
         // Random, not the clock. `Date.now()` is the id two snapshots taken in the same
         // millisecond SHARE, and every use of a snapshot id keys on it being one snapshot:
@@ -990,8 +1013,10 @@ export function SchemaDiffPanel({
     // ends the comparison here too, rather than standing an empty array in for a schema.
     if (!sourceSchema || !targetSchema) return null;
 
-    return diffSchemas(sourceSchema, targetSchema);
-  }, [sourceId, targetId, currentSchema, snapshots, missingSnapshotId, liveRefusal]);
+    // A side read in one database is that database's schema even where it holds no table to say so.
+    const readIn = sourceId === "current" ? scopes?.selected : snapshots.find((s) => s.id === sourceId)?.scope;
+    return diffSchemas(sourceSchema, targetSchema, readIn ? [readIn] : undefined);
+  }, [sourceId, targetId, currentSchema, snapshots, missingSnapshotId, liveRefusal, scopes?.selected]);
 
   // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's. Every
   // engine is read from its served entry, and only
@@ -1054,6 +1079,52 @@ export function SchemaDiffPanel({
   const hasMigrationToOpen = migrationSafetyResult !== null && migrationSafetyResult.status !== "none";
   // The migration changes the source side, and an editor tab runs on the active connection (#3592).
   const sourceIsCurrent = sourceId === "current";
+
+  const offersApply = migration !== undefined && connection !== null && hasMigrationToOpen;
+  const liveCapabilities = readForThisConnection?.capabilities;
+  const liveCatalog = readForThisConnection?.catalog;
+  /** The migration on screen as it would be applied, or why it cannot be. */
+  const planned = useMemo(() => {
+    if (!offersApply || !connection || !diff || !migrationEngine || !liveCapabilities) return null;
+    return planMigration({
+      connection,
+      engine: migrationEngine,
+      capabilities: liveCapabilities,
+      catalog: liveCatalog,
+      diff,
+      sql: migrationSQL,
+    });
+  }, [offersApply, connection, diff, migrationEngine, liveCapabilities, liveCatalog, migrationSQL]);
+  const typedConfirmation = typedConfirmationFor(connection?.name, connection?.environment);
+  // Under governance the server lists a connection with the access it was granted, read or write.
+  const grantedReadOnly = connection !== null && "access" in connection && connection.access === "read";
+  /** Why the migration on screen cannot be applied, or null where it can. */
+  const applyRefusal = !sourceIsCurrent
+    ? "Switch the source to Current Schema to apply this migration"
+    : connection?.readOnly === true || grantedReadOnly || migrationEngine?.grants.writeReach === "none"
+      ? "This connection is read-only"
+      : liveSchemaError !== null
+        ? "Current Schema could not be read, so this migration may not fit the database. Refresh before applying it"
+        : typedConfirmation === undefined
+          ? "Set a connection name before applying a migration on a production connection"
+          : migration?.run?.outcome === null
+            ? "A migration is running on this connection"
+            : planned?.ok === false
+              ? planned.error
+              : null;
+  /**
+   * What the person is asked to confirm, and the database it was asked about. The plan as it was when they pressed
+   * Apply is what the dialog shows and what is sent, whatever a read that lands meanwhile makes of the comparison.
+   */
+  const [asked, setAsked] = useState<{
+    readonly target: string;
+    readonly plan: MigrationPlan;
+    readonly summary: MigrationSafetySummary;
+  } | null>(null);
+  const toAsk =
+    applyRefusal === null && planned?.ok === true && migrationSafetyResult?.status === "summary"
+      ? { target: readTarget, plan: planned.plan, summary: migrationSafetyResult.summary }
+      : null;
 
   // The connections a comparison can target, as the source lists them.
   const allConnections = source.connections;
@@ -1491,6 +1562,8 @@ export function SchemaDiffPanel({
         </div>
       )}
 
+      {migration?.run && <MigrationRunBanner run={migration.run} onDismiss={migration.dismiss} />}
+
       {/* Content */}
       <div className="flex-1 overflow-hidden flex">
         {!targetId ? (
@@ -1559,7 +1632,13 @@ export function SchemaDiffPanel({
               </div>
             )}
             <div className="relative">
-              <pre className="text-xs font-mono text-fg-secondary bg-raised border border-hairline-strong rounded-lg p-4 overflow-auto max-h-[50vh] whitespace-pre-wrap">
+              <pre
+                className={cn(
+                  "text-xs font-mono text-fg-secondary bg-raised border border-hairline-strong rounded-lg p-4 overflow-auto max-h-[50vh] whitespace-pre-wrap",
+                  // Three buttons are wider than a narrow panel leaves beside the first lines.
+                  offersApply && "pt-12",
+                )}
+              >
                 {migrationSQL}
               </pre>
               {/*
@@ -1571,6 +1650,22 @@ export function SchemaDiffPanel({
                 scrollable `pre` (#1080) so the buttons do not scroll away with long migrations.
               */}
               <div className="absolute top-3 right-3 flex items-center gap-2">
+                {offersApply && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={toAsk === null}
+                    title={applyRefusal ?? "Apply this migration to the active connection"}
+                    onClick={() => setAsked(toAsk)}
+                    data-testid="schema-diff-migration-apply"
+                    // Pointer events stay on while disabled, or the title that says why would never show.
+                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-brand-solid hover:bg-brand-solid-hover dark:hover:bg-brand-solid-hover text-white text-xs disabled:pointer-events-auto"
+                  >
+                    <Play strokeWidth={1.5} className="w-3.5 h-3.5" />
+                    Apply Migration
+                  </Button>
+                )}
                 {onOpenInEditor && hasMigrationToOpen && (
                   <Button
                     type="button"
@@ -1650,23 +1745,29 @@ export function SchemaDiffPanel({
           </div>
         )}
       </div>
+
+      {migration && connection && asked?.target === readTarget && (
+        <QuerySafetyDialog
+          isOpen
+          query={asked.plan.sql}
+          schemaContext=""
+          databaseType={connection.type}
+          connectionName={connection.name}
+          typedConfirmation={typedConfirmation}
+          migrationConfirmation={asked}
+          onClose={() => setAsked(null)}
+          onProceed={(typed) => {
+            setAsked(null);
+            migration.apply(asked.plan, typed);
+          }}
+        />
+      )}
     </div>
   );
 }
 
 function tableNames(tables: readonly string[]): string {
   return tables.length === 0 ? "none" : tables.join(", ");
-}
-
-function safetyWarningText(warning: MigrationSafetyWarning): string {
-  switch (warning.kind) {
-    case "dropped-table":
-      return `Dropped table ${warning.table}`;
-    case "dropped-column":
-      return `Dropped column ${warning.table}.${warning.column}`;
-    case "type-change":
-      return `Column ${warning.table}.${warning.column} changes from ${warning.fromType} to ${warning.toType}: this may lose data`;
-  }
 }
 
 /** The safety summary drawn above the generated migration's SQL (#3593). */
@@ -1700,7 +1801,7 @@ function MigrationSafetySummaryView({ summary }: { summary: MigrationSafetySumma
               className="flex items-start gap-1.5 text-warning"
             >
               <TriangleAlert strokeWidth={1.5} className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>{safetyWarningText(warning)}</span>
+              <span>{migrationWarningText(warning)}</span>
             </li>
           ))}
         </ul>

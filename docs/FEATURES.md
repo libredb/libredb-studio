@@ -68,6 +68,9 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **ER diagram:** tables and their foreign keys, laid out automatically, with search, a minimap below a few hundred tables, and PNG or SVG export.
 - **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it.
   The DDL is a draft to review before it runs: the diff holds no constraint names, so a foreign key is written and dropped as `fk_<table>_<column>` whatever its real name, and a removed table is dropped before any other change.
+  In standalone Studio, Apply Migration runs it on the active connection, after a confirmation that names the tables it changes and the databases and schemas they are in, as far as the connection says which it opens.
+  Where the engine can run its DDL in one transaction a failure rolls all of it back; elsewhere it runs statement by statement and stops at the first failure, and the statements before that one stay applied.
+  A server that speaks such an engine's protocol but commits DDL by itself keeps what ran, which the comparison shows once it is read again after the run.
 - **Snapshot timeline:** saved snapshots on a timeline; any two are compared.
 
 ## Administration
@@ -76,7 +79,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Monitoring:** Overview, Performance, Queries, Sessions, Tables, Storage and Pool panels, each drawn where the engine reports it and named where it does not.
 - **Trends and thresholds:** live metric charts with healthy, warning and critical colours and a refresh interval from 5 to 60 seconds.
 - **Maintenance:** the maintenance operations the engine declares, each confirmed before it runs.
-- **Audit:** sign-ins, refusals, maintenance, object edits and agent and MCP operations, exported as CSV or JSON ([governance](GOVERNANCE.md)).
+- **Audit:** sign-ins, refusals, maintenance, object edits, schema migrations and agent and MCP operations, exported as CSV or JSON ([governance](GOVERNANCE.md)).
 - **Accounts:** local accounts in the server store are created and disabled, and their second factor and passkeys cleared, from the Accounts tab.
 
 ## Display masking (preview)
