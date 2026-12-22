@@ -263,10 +263,10 @@ describe("the command line", () => {
       cwd: REPOSITORY_ROOT,
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 60_000,
+      timeout: 30_000,
     });
     expect([run.exitCode, run.stdout.toString(), run.stderr.toString()]).toEqual([2, "", `${USAGE}\n`]);
-  });
+  }, 60_000);
 
   test("the usage lists both subcommands of every channel", () => {
     expect(USAGE).toContain("libredb-studio providers lock --dir <absolute directory>");
@@ -1415,8 +1415,8 @@ describe("the catalog command, providers catalog", () => {
       cwd: REPOSITORY_ROOT,
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 60_000,
+      timeout: 30_000,
     });
     expect([run.exitCode, run.stdout.toString(), run.stderr.toString()]).toEqual([2, "", `${USAGE}\n`]);
-  });
+  }, 60_000);
 });

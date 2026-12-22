@@ -8,7 +8,7 @@
  * seconds, never grow inside the test process. The script reaches each entry through `pathToFileURL`, and the output is
  * split on `\r?\n`, so Linux, macOS and Windows reach the same step.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,9 @@ const ROOT = join(import.meta.dir, "../../..");
 const SCRIPT = join(ROOT, "scripts/provider-import-memory.mjs");
 const HEADER = "package\tversion\trss KiB\theap KiB\texternal KiB";
 const roots: string[] = [];
+
+/** Most tests of this file run the script in a child that may run for 30 s, so the file's bound is above that. */
+setDefaultTimeout(60_000);
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -61,7 +64,7 @@ function run(flags: readonly string[], args: readonly string[]) {
   const child = Bun.spawnSync([nodeBinary(), ...flags, "--max-old-space-size=256", SCRIPT, ...args], {
     stdout: "pipe",
     stderr: "pipe",
-    timeout: 60_000,
+    timeout: 30_000,
   });
   return {
     exitCode: child.exitCode,

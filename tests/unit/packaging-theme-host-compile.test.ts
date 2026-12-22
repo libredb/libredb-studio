@@ -147,7 +147,7 @@ beforeAll(async () => {
   stylesheet = readFileSync(join(pkg, "dist", "styles.css"), "utf8");
   compiled = await compile("app.css", HOST_ENTRY);
   compiledOwnKey = await compile("own-key.css", HOST_OWN_KEY_ENTRY);
-});
+}, 60_000);
 
 afterAll(() => {
   if (host) rmSync(host, { recursive: true, force: true });

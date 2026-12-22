@@ -67,7 +67,7 @@ function directory(label: string, packages: readonly (SessionPackage & { extra?:
 function runModule(args: readonly string[]): { status: number | null; err: string } {
   const run = spawnSync("node", ["--max-old-space-size=256", built.outfile, ...args], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: 30_000,
   });
   if (run.error) throw run.error;
   return { status: run.status, err: run.stderr };
@@ -186,5 +186,5 @@ describe("the child admission's module", () => {
     const third = resultPath();
     expect(runModule(["--bundled", bundled, "--result", third])).toEqual({ status: 2, err: `${USAGE}\n` });
     expect(fs.existsSync(third)).toBe(false);
-  });
+  }, 60_000);
 });

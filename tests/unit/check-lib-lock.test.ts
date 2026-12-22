@@ -204,13 +204,13 @@ describe("the lock command check's wiring", () => {
   test("the check refuses by name when the lock module is not built", () => {
     const root = plantedRoot("lib-lock-nomodule-");
 
-    const run = spawnSync(process.execPath, [CHECK_LIB_LOCK], { cwd: root, encoding: "utf8", timeout: 60_000 });
+    const run = spawnSync(process.execPath, [CHECK_LIB_LOCK], { cwd: root, encoding: "utf8", timeout: 30_000 });
 
     expect(run.status).toBe(1);
     expect(run.stderr).toContain(
       `lib:lock: ${path.join(root, "dist", "providers-lock.mjs")} is missing, so there is no lock command to pack. Run bun run build:lib first.`,
     );
-  });
+  }, 60_000);
 
   test("package.json runs the check as lib:lock, and ci.yml runs it in the build job right after lib:load", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));

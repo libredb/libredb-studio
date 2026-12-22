@@ -11,7 +11,7 @@
  * probe runs as `node` on PATH, as the payload, image and Windows callers run it; its standard output is split on CRLF
  * or LF, since Windows ends a child's lines with CRLF. No addon is loaded in this process.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import path from "node:path";
@@ -36,6 +36,9 @@ const USAGE =
 
 const scratch = fs.realpathSync.native(scratchDirectory("libredb-probe-native-addons-test-"));
 let counter = 0;
+
+/** Most tests of this file run the probe, a `node` child that may run for 30 s, so the file's bound is above that. */
+setDefaultTimeout(60_000);
 
 afterAll(() => removeScratch(scratch));
 
@@ -100,7 +103,7 @@ function providers(packages: readonly PlantedPackage[]): string {
 
 /** The probe's exit code and its standard output and error lines, run by `node` on PATH over `argv`. */
 function probe(argv: readonly string[]): { status: number | null; output: string[]; errors: string[] } {
-  const run = spawnSync("node", [PROBE, ...argv], { encoding: "utf8", timeout: 180_000 });
+  const run = spawnSync("node", [PROBE, ...argv], { encoding: "utf8", timeout: 30_000 });
   if (run.error !== undefined) throw run.error;
   const lines = (text: string): string[] => text.split(/\r?\n/).filter((line) => line !== "");
   return { status: run.status, output: lines(run.stdout), errors: lines(run.stderr) };

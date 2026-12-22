@@ -64,7 +64,7 @@ function runScript(script: string, args: readonly string[]): Run {
     cwd: REPOSITORY_ROOT,
     stdout: "pipe",
     stderr: "pipe",
-    timeout: 60_000,
+    timeout: 30_000,
   });
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
@@ -74,9 +74,9 @@ const runKey = (...args: string[]): Run => runScript("providers:key", args);
 /**
  * Every test of this file but one runs the key command, a fresh bun process that packs and hashes a package. On CI's
  * runner a test that runs it twice took 4.1 s, and the test that runs it seven times went past bun's 5 s default, so
- * the file states its own bound.
+ * the file states its own bound, above the 30 s its spawns allow a command.
  */
-setDefaultTimeout(30_000);
+setDefaultTimeout(60_000);
 
 /** The digest the lock command writes for the one package of `providers`. */
 function lockedDigest(providers: string): string {

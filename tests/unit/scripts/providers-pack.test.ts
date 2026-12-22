@@ -261,7 +261,7 @@ function runBun(script: string, args: readonly string[]): Run {
     cwd: REPOSITORY_ROOT,
     stdout: "pipe",
     stderr: "pipe",
-    timeout: 60_000,
+    timeout: 30_000,
   });
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }

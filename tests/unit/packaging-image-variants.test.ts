@@ -453,7 +453,7 @@ describe("published image variants", () => {
       if (bundled !== undefined) env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
       const result = spawnSync("node", ["--max-old-space-size=256", join(directory, "libredb-studio.mjs"), ...args], {
         encoding: "utf8",
-        timeout: 60_000,
+        timeout: 30_000,
         env,
       });
       if (result.error) throw result.error;
@@ -508,7 +508,7 @@ describe("published image variants", () => {
     for (const args of [[], ["start"], ["--help"], ["providers"], ["providers", "key"], ["lock", "providers"]]) {
       expect([args, run(...args)]).toEqual([args, { code: 2, out: [], err: [STUB_USAGE] }]);
     }
-  });
+  }, 60_000);
 
   test("the image wrapper imports only the lock and installer modules beside it", async () => {
     const source = join(ROOT, "docker", "libredb-studio.mjs");

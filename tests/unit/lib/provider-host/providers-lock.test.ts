@@ -1290,12 +1290,12 @@ describe("no package code runs", () => {
       cwd: REPOSITORY_ROOT,
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 60_000,
+      timeout: 30_000,
     });
     expect([written.exitCode, written.stderr.toString()]).toEqual([0, ""]);
     expect(outcomes(providers)).toEqual({ "acme-sentinel": "verified" });
     expect(fs.existsSync(marker)).toBe(false);
-  });
+  }, 60_000);
 });
 
 describe("what a refusal carries", () => {

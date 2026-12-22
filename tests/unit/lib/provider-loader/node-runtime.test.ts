@@ -9,7 +9,7 @@
  *
  * The child prints one JSON line per event: the loader's answer, and each late settle its port receives.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -94,6 +94,9 @@ async function runChild(
     .split("\n")
     .map((line) => JSON.parse(line) as unknown);
 }
+
+/** Every test of this file runs a `node` child that may run for 20 s, so the file's bound is above that. */
+setDefaultTimeout(60_000);
 
 beforeAll(() => {
   dir = mkdtempSync(path.join(tmpdir(), "provider-loader-node-"));

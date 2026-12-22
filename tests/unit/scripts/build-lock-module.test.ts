@@ -49,7 +49,7 @@ afterAll(() => {
 function runNode(source: string): { status: number | null; out: string[]; err: string } {
   const run = spawnSync("node", ["--max-old-space-size=256", "--input-type=module", "-e", source], {
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: 30_000,
   });
   if (run.error) throw run.error;
   return { status: run.status, out: run.stdout.split(/\r?\n/).filter(Boolean), err: run.stderr };
@@ -192,11 +192,11 @@ describe("the lock command's module", () => {
     const bun = spawnSync(process.execPath, ["scripts/providers-lock.ts", "--dir", providers], {
       cwd: REPOSITORY_ROOT,
       encoding: "utf8",
-      timeout: 60_000,
+      timeout: 30_000,
     });
     expect([bun.status, bun.stderr]).toEqual([0, ""]);
     expect(fs.readFileSync(lockFile).equals(nodeBytes)).toBe(true);
-  });
+  }, 60_000);
 
   test("the built module refuses a package that names a runtime load under Node.js", () => {
     const providers = path.join(scratch, "refused-providers");
@@ -227,11 +227,11 @@ describe("the lock command's module", () => {
     const bun = spawnSync(process.execPath, ["scripts/providers-lock.ts", "--dir", providers], {
       cwd: REPOSITORY_ROOT,
       encoding: "utf8",
-      timeout: 60_000,
+      timeout: 30_000,
     });
     expect([bun.status, bun.stdout, bun.stderr.split(/\r?\n/).filter(Boolean)]).toEqual([1, "", refusals]);
     expect(fs.existsSync(lockFile)).toBe(false);
-  });
+  }, 60_000);
 
   test("build:lib writes the lock module after tsup, the declarations and the theme copy, then the installer's two modules", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));

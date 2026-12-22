@@ -222,7 +222,7 @@ describe("a run", () => {
     expect([run.code, run.signal, run.timedOut]).toEqual([0, null, true]);
     // Answered at the deadline, not once the descendant let the output go three seconds in.
     expect(run.elapsedMs).toBeLessThan(2500);
-  });
+  }, 60_000);
 
   test("a run whose request's signal aborts is killed with its process group, its grandchild included, and answered as cancelled", async () => {
     const pidFile = path.join(scratch, "cancel-grandchild.pid");

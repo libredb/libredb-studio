@@ -500,7 +500,7 @@ describe("the out-of-tree acceptance's command line", () => {
     expect(exitCode).toBe(2);
     expect(stderr).toContain("Usage: heavy bun scripts/out-of-tree-acceptance.ts [--standalone <dir>]");
     expect(stdout).not.toContain("step 1");
-  });
+  }, 60_000);
 
   // Windows is refused by `platformProblem` before the payload is read, so the refusal below is reached on Linux and
   // macOS only. The payload is planted under the temporary directory's real path, so macOS's /var link changes nothing.

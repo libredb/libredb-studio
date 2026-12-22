@@ -23,7 +23,7 @@ function run(...args: string[]) {
     cwd: ROOT,
     stdout: "pipe",
     stderr: "pipe",
-    timeout: 60_000,
+    timeout: 30_000,
   });
 }
 
@@ -51,7 +51,7 @@ describe("the installed editor's own languages", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   test("the list is frozen, sorted by code unit, each id once, and its module names the generator first", () => {
     const committed = readFileSync(COMMITTED, "utf8");
