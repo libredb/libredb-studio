@@ -950,6 +950,13 @@ describe("BottomPanel", () => {
     expect(capturedSchemaDiffProps.onOpenInEditor).toBe(onOpenMigrationInEditor);
   });
 
+  test("Diff tab forwards what the shell applies a migration through (#3595)", () => {
+    const migration = { run: null, changes: 0, apply: mock(() => {}), dismiss: mock(() => {}) };
+    const props = createDefaultProps({ mode: "schemadiff", migration });
+    render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+    expect(capturedSchemaDiffProps.migration).toBe(migration);
+  });
+
   test('Explain tab renders VisualExplain when mode="explain" even with result=null (real explain-run shape)', () => {
     const props = createDefaultProps({
       mode: "explain",

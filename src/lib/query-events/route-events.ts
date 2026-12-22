@@ -56,7 +56,7 @@ export function requestedConnectionId(body: unknown): string | undefined {
  * A resolved connection of any engine the server serves as its events name it, its engine by its id: a governed record
  * carries the level of its credential.
  */
-function resolvedConnection(connection: EngineConnection): QueryEventConnection {
+export function resolvedConnection(connection: EngineConnection): QueryEventConnection {
   const { grantLevel } = connection as Partial<Pick<GovernedConnection, "grantLevel">>;
   return { id: connection.id, name: connection.name, engine: connection.type, accessLevel: grantLevel ?? null };
 }

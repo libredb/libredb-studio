@@ -127,6 +127,13 @@ export function useTransactionControl({ activeConnection, catalog }: UseTransact
   // commits implicitly), so there is nothing left for COMMIT or ROLLBACK to act on.
   const markTransactionEnded = useCallback(() => setTransactionActive(false), []);
 
+  // A migration's transaction Studio could not roll back is this user's to end, like one BEGIN opened.
+  const markTransactionOpened = useCallback(() => {
+    begunRef.current += 1;
+    setTransactionActive(true);
+    setStateUnreported(false);
+  }, []);
+
   return {
     transactionActive,
     playgroundMode,
@@ -134,5 +141,6 @@ export function useTransactionControl({ activeConnection, catalog }: UseTransact
     handleTransaction,
     resetTransactionState,
     markTransactionEnded,
+    markTransactionOpened,
   };
 }
