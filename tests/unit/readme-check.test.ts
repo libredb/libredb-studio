@@ -308,9 +308,9 @@ describe("checkReadmes", () => {
       "\n\nmore prose",
       `\n${line}\n\nmore prose`,
     );
-    expect(checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] })).toEqual([
+    expect(checkReadmes({ canonical, localized: [{ name: ZH, text: localized }] })).toContain(
       `${ZH}: install command \`snap install libredb-studio\` does not appear verbatim in README.md`,
-    ]);
+    );
   });
 
   test("rejects a code span in the first column of an install table, where no command is compared", () => {

@@ -16,7 +16,8 @@
  *
  *   1. Every command in a localized install table appears verbatim in
  *      README.md's. Localized files may list fewer channels - they deliberately
- *      drop Chocolatey and the portable zip - but may not paraphrase a command.
+ *      drop Chocolatey and the portable zip - but may not paraphrase a command,
+ *      nor put one in the first column, where none is compared.
  *   2. Every README carries the plain-HTTP login warning as a blockquote. This
  *      one drifted the other way: all five translations warned that a browser
  *      reaching Studio over plain http on a non-loopback host needs
@@ -37,8 +38,8 @@
  *      reader that, and names the file that wins when the two disagree.
  *      README.md is exempt: it is the one the banner points at.
  *
- * The install table is located structurally (the table holding `docker run`)
- * rather than by heading text, because the headings are translated.
+ * The install table is located structurally (the table with `docker run` in its
+ * second column) rather than by heading text, because the headings are translated.
  *
  * The localized READMEs live in docs/i18n/ under BCP 47 names. A file LOCALIZED
  * lists that does not exist is a violation naming it, not a skip: a move or a
@@ -76,9 +77,13 @@ const LINK_TARGET = /\]\(\s*(?:<([^>]*)>|([^)\s]+))/g;
 
 const MISSING_BANNER = `no translation-lag banner (expected a blockquote above the first heading with a relative link that reaches ${CANONICAL}, ../../${CANONICAL} from docs/i18n/)`;
 
-/** The install table is the one carrying the Docker run command. */
-export function findInstallTable(tables) {
-  return tables.find((t) => t.rows.some((r) => r.some((c) => c.includes("docker run")))) ?? null;
+/**
+ * The tables with the Docker run command in their command column, in document order, the install table among them. A
+ * line of text right under a table is a row of it, so another table can hold the command too: a translation is held to
+ * all of them, so none stands in for its install table.
+ */
+export function findInstallTables(tables) {
+  return tables.filter((t) => t.rows.some((r) => r[1]?.includes("docker run")));
 }
 
 /**
@@ -151,7 +156,7 @@ function linksToCanonical(line, name) {
  */
 export function checkReadmes({ canonical, localized }) {
   const violations = [];
-  const canonicalInstallTable = findInstallTable(parseTables(canonical));
+  const [canonicalInstallTable] = findInstallTables(parseTables(canonical));
   if (!canonicalInstallTable) {
     return [`${CANONICAL}: no install table found (expected a table containing 'docker run')`];
   }
@@ -161,8 +166,8 @@ export function checkReadmes({ canonical, localized }) {
   }
 
   for (const { name, text } of localized) {
-    const installTable = findInstallTable(parseTables(text));
-    if (!installTable) {
+    const installTables = findInstallTables(parseTables(text));
+    if (installTables.length === 0) {
       violations.push(`${name}: no install table found (expected a table containing 'docker run')`);
       continue;
     }
@@ -172,7 +177,12 @@ export function checkReadmes({ canonical, localized }) {
     if (!hasTranslationBanner(text, name)) {
       violations.push(`${name}: ${MISSING_BANNER}`);
     }
-    for (const command of commandSpans(installTable)) {
+    for (const span of installTables.flatMap((table) => commandSpans(table, 0))) {
+      violations.push(
+        `${name}: \`${span}\` stands in the first column of the install table, where no command is compared with ${CANONICAL}`,
+      );
+    }
+    for (const command of installTables.flatMap((table) => commandSpans(table))) {
       if (!canonicalCommands.has(command)) {
         violations.push(`${name}: install command \`${command}\` does not appear verbatim in ${CANONICAL}`);
       }

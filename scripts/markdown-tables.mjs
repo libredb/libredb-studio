@@ -37,12 +37,17 @@ const BLOCK_TAGS =
   "title tr track ul";
 
 /**
- * The lines that are never a line of a table, since GitHub starts another block at each, or ends the table: a blank
- * line, a lone pipe, a block quote, a heading, a code fence, a list item, a thematic break, a footnote definition and an
- * HTML block. A line of a single tag that is not block-level (`<span>`) ends a table on GitHub and is read as a row here.
+ * The lines that are never a row of a table, since GitHub starts another block at each, or ends the table: a blank
+ * line, a block quote, a heading, a code fence, a list item, a thematic break, a footnote definition and an HTML block.
+ * None is read as a header either, though GitHub reads `2. A | B`, or `# A | B` indented by four, as one when it follows
+ * a paragraph's line.
+ *
+ * GitHub also ends a table at a lone pipe and at a line of a single tag that is not block-level (`<span>`). Both are
+ * read as a row here and the lines after them too: GitHub shows those lines as text, their links and commands live, so
+ * a guard that stopped there would pass over them.
  */
 const NOT_TABLE_LINES = [
-  /^[ \t]*(?:\|[ \t]*)?$/,
+  /^[ \t]*$/,
   /^[ \t]*>/,
   /^[ \t]*#{1,6}(?:[ \t]|$)/,
   /^[ \t]*(?:`{3,}[^`]*$|~{3})/,

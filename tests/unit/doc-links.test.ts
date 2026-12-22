@@ -18,8 +18,10 @@
  *   or the comment opened on), since it would hide every link after it;
  * - an inline code span and an HTML comment are blanked before a line outside an HTML block is read, whichever opens
  *   first, and a `<!--` in a code span, after a backslash, in a tag's attribute or never closed on its line is text;
- * - a link split over two lines, or a code span or a comment that spans lines, is read per line, and a code span or a
- *   comment is read across the cells of a table row: this is a line reader, not a CommonMark parser;
+ *   a comment that holds a `|` or a `)` it does not open is read as text too, links included, since its `<!--` may
+ *   stand in a link's title or target or in a table cell, where GitHub keeps the links after it live;
+ * - a link split over two lines, or a code span or a comment that spans lines, is read per line, and a code span
+ *   is read across the cells of a table row: this is a line reader, not a CommonMark parser;
  * - a target with a URI scheme (`https:`, `mailto:`), a protocol-relative `//` target and an anchor alone are not
  *   relative; a relative target loses its `#anchor` and `?query` for resolution (its anchor is checked apart, below)
  *   and is percent-decoded, and a malformed escape is refused by file and line.
@@ -64,12 +66,14 @@ interface Link {
 }
 
 /**
- * What a prose line holds that is read whole, the first to open winning, as on GitHub: an escaped character, an HTML tag,
- * a code span and an HTML comment. A comment is one only when a `-->` that no hyphen precedes
- * closes it on the line, and it ends where the browser ends it: at `<!-->`, `<!--->`, or the first `-->` or `--!>`.
+ * What a prose line holds that is read whole, the first to open winning: an escaped character, an HTML tag, which holds
+ * no backtick outside its quoted values, a code span, a run of backticks that no run of its length closes, and an HTML
+ * comment. A comment is one only when a `-->` that no hyphen precedes closes it on the line, and it ends where the
+ * browser ends it: at `<!-->`, `<!--->`, or the first `-->` or `--!>`. One that holds a `|` or a `)` it does not open is
+ * not read as one (the module docblock).
  */
 const INLINE_UNIT =
-  /\\[!-/:-@[-`{-~]|<\/?[a-z](?:"[^"]*"|'[^']*'|[^'"<>])*>|(`+)(?:.*?[^`])?\1(?!`)|<!--(?:-?>|(?=-->|.*?[^-]-->).*?--!?>)/gi;
+  /\\[!-/:-@[-`{-~]|<\/?[a-z](?:"[^"]*"|'[^']*'|[^'"<>`])*>|(`+)(?!`)(?:.*?[^`])?\1(?!`)|`+|<!--(?:-?>|(?=-->|.*?[^-]-->)(?:[^)|]|\([^()|]*\))*?--!?>)/gi;
 const INLINE = /!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const NESTED_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const REFERENCE = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g;
@@ -91,8 +95,8 @@ function readLinks(file: string, text: string): Link[] {
       for (const match of blocks.markup[index].matchAll(HTML)) push(match[1]);
       continue;
     }
-    const scanned = lines[index].replace(INLINE_UNIT, (unit) =>
-      unit.startsWith("`") || unit.startsWith("<!--") ? " ".repeat(unit.length) : unit,
+    const scanned = lines[index].replace(INLINE_UNIT, (unit, ticks?: string) =>
+      ticks !== undefined || unit.startsWith("<!--") ? " ".repeat(unit.length) : unit,
     );
     for (const match of scanned.matchAll(INLINE)) {
       push(match[2]);
