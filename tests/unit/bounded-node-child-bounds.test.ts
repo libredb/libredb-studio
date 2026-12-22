@@ -874,6 +874,10 @@ async function expectSpawns(cases: readonly (readonly [readonly string[], readon
 /** A spawn with a timeout of 9 s, as written. */
 const SPAWN = "spawnSync('x', [], { timeout: 9_000 })";
 
+/** The finding for a `setDefaultTimeout` on line 2 that this check cannot apply to the tests it bounds. */
+const DEFAULT_MISPLACED =
+  "line 2: setDefaultTimeout is not a statement at the top of the file above every test, so what it bounds is not read";
+
 /** The finding for `runner` on `line`, which runs the spawn on `spawnLine`, with the bound `bound` states. */
 const low = (line: number, spawnLine: number, bound = "the default bound of 5000 ms", runner = "test"): string =>
   `line ${line}: ${runner} runs the spawnSync of the file line ${spawnLine}, whose timeout is 9000 ms, with ${bound} on linux`;
@@ -889,6 +893,7 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
       [[`test("t", () => ${SPAWN}, 9_001);`], []],
       [[`test("t", () => spawnSync("x", [], { timeout: 4_999 }));`], []],
       [[`test("t", () => spawnSync("x", []));`], []],
+      [[`test("t", () => spawnSync("x", [], { cwd }));`], []],
       ...["it", "test.skipIf(a)", "test.each([1])", "testIf"].map(
         (runner) => [[`${runner}("t", () => ${SPAWN});`], [low(1, 1, undefined, runner.split(".")[0])]] as const,
       ),
@@ -898,12 +903,20 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
     ]);
   });
 
-  test("the file's default bound counts for what follows it, and a bound of its own before it", async () => {
+  test("the file's default bound counts when it stands above every test, and a bound of its own before it", async () => {
     await expectSpawns([
       [["setDefaultTimeout(10_000);", `test("t", () => ${SPAWN});`], []],
       [["setDefaultTimeout(8_000);", `test("t", () => ${SPAWN});`], [low(2, 2, "the default bound of 8000 ms")]],
-      [[`test("t", () => ${SPAWN});`, "setDefaultTimeout(10_000);"], [low(1, 1)]],
       [["setDefaultTimeout(10_000);", `test("t", () => ${SPAWN}, 7_000);`], [low(2, 2, "a bound of 7000 ms")]],
+      // Bun applies a call below a describe to that describe's tests, and one inside it to no later test at the top.
+      ...[
+        ['describe("d", () => {});', "setDefaultTimeout(10_000);"],
+        ['test("a", () => {});', "setDefaultTimeout(10_000);"],
+        ["const x = 1;", 'describe("d", () => { setDefaultTimeout(10_000); });'],
+        ["const x = 1;", "if (x) setDefaultTimeout(10_000);"],
+        ["const x = 1;", "const set = setDefaultTimeout;"],
+        ["const x = 1;", 'import { setDefaultTimeout as set } from "bun:test";'],
+      ].map((lines) => [lines, [DEFAULT_MISPLACED]] as const),
     ]);
   });
 
@@ -926,7 +939,7 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
       ["spawnSync", "Bun.spawnSync(['x'], "],
       ["spawnSync", "Bun.spawnSync("],
       ["spawn", "spawn('x', "],
-      ["spawnSync", "childProcess.spawnSync('x', "],
+      ["spawnSync", "globalThis.Bun.spawnSync(['x'], "],
       ["execSync", "execSync('x', "],
       ["execFileSync", "execFileSync('x', [], "],
     ];
@@ -951,6 +964,7 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
       [[`const make = () => ({ run: () => ${SPAWN} });`, 'test("a", () => make().run());'], [low(2, 1)]],
       [[`const run = () => ${SPAWN};`, 'test("a", () => [1].map(run));'], [low(2, 1)]],
       [[`const run = () => ${SPAWN};`, 'describe("d", () => { test("a", () => run()); });'], [low(2, 1)]],
+      [[`function run(n) { if (n) run(n - 1); return ${SPAWN}; }`, 'test("a", () => run(2));'], [low(2, 1)]],
     ]);
   });
 
@@ -976,7 +990,7 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
   });
 
   test("a timeout a caller states is read from each call, in this file and in one that imports the helper", async () => {
-    const from = 'import { byDefault, byOption as named, LONG_MS } from "../helpers/planted";';
+    const from = 'import { byDefault, byOption, LONG_MS } from "../helpers/planted";';
     const over = (helperLine: number, ms: number) => [
       `line 2: test runs the spawnSync of ${HELPER.path} line ${helperLine}, whose timeout is ${ms} ms, with the default bound of 5000 ms on linux`,
     ];
@@ -985,8 +999,9 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
       [[from, 'test("t", () => byDefault(), LONG_MS + 1);'], []],
       [[from, 'test("t", () => byDefault(6_000));'], over(2, 6_000)],
       [[from, 'test("t", () => byDefault(4_000));'], []],
-      [[from, 'test("t", () => named({ timeoutMs: 7_000 }));'], over(3, 7_000)],
-      [[from, 'test("t", () => named({ timeoutMs: 4_000 }));'], []],
+      [[from, 'test("t", () => byOption({ timeoutMs: 7_000 }));'], over(3, 7_000)],
+      [[from, 'test("t", () => byOption({ timeoutMs: 4_000 }));'], []],
+      [[from.replace('planted"', 'planted.ts"'), 'test("t", () => byDefault());'], over(2, 20_000)],
     ]);
   });
 
@@ -1015,7 +1030,7 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
       ),
       [
         ['test("t", () => spawnSync("x", [], { ...options }));'],
-        ["line 1: the spawn's options hold a spread, so a timeout in it is not read"],
+        ["line 1: the options of the spawnSync are not read: the object holds a spread"],
       ],
       [
         [`const run = () => ${SPAWN};`],
@@ -1028,6 +1043,110 @@ describe("the bound of a test that runs a spawn with a timeout", () => {
       [[`custom("t", () => ${SPAWN});`], [loose(1)]],
       // Run as the file loads, where no bound of a test applies.
       [[`const probe = ${SPAWN};`, `describe("d", () => { ${SPAWN}; });`], []],
+    ]);
+  });
+
+  test("a spawn whose options or whose timeout key this check cannot read is a finding", async () => {
+    const line = (at: number, why: string) => `line ${at}: the options of the spawnSync are not read: ${why}`;
+    const inTest = (call: string) => `test("t", () => ${call});`;
+    const held = 'const options = { cwd: "x", timeout: 9_000 };';
+    const use = inTest('spawnSync("x", [], options)');
+    const unknown = "`options` is not an object literal, nor a const of one that only spawns take";
+    await expectSpawns([
+      [[held, use], [low(2, 2)]],
+      [["const options = { cwd: 'x' } as const;", use], []],
+      [["const args = ['x'];", inTest('spawnSync("x", args)')], []],
+      [["function other(options) {}", held, 'test("t", () => spawnSync("x", [], options), 10_000);'], []],
+      ...[
+        "let options = { timeout: 9_000 };",
+        "const options = optionsOf();",
+        "const options = a ? { timeout: 9_000 } : {};",
+        "const { options } = other;",
+        'import { options } from "./other";',
+        `${held} options.timeout = 90_000;`,
+        `${held} Object.assign(options, other);`,
+        `${held} export { options };`,
+      ].map((declared) => [[declared, use], [line(2, unknown)]] as const),
+      [["const x = 1;", 'const run = (options) => spawnSync("x", [], options);'], [line(2, unknown)]],
+      ...["optionsOf()", "Object.assign({}, other)", "a ? { timeout: 9_000 } : {}", "...all"].map(
+        (options) =>
+          [
+            [inTest(`spawnSync("x", [], ${options})`)],
+            [line(1, `\`${options}\` is not an object literal, nor a const of one that only spawns take`)],
+          ] as const,
+      ),
+      ...['"timeout": 9_000', '["timeout"]: 9_000', "[key]: 9_000"].map(
+        (key) =>
+          [
+            [inTest(`spawnSync("x", [], { ${key} })`)],
+            [line(1, `the key ${key.split(":")[0]} is not a plain name`)],
+          ] as const,
+      ),
+      ...["timeout", "get timeout() { return 9_000; }", "timeout() {}"].map(
+        (stated) =>
+          [
+            [inTest(`spawnSync("x", [], { ${stated} })`)],
+            [line(1, "timeout is not stated as `timeout: value`")],
+          ] as const,
+      ),
+      [[inTest('spawnSync("x", [], { timeout: 1, ...options })')], [line(1, "the object holds a spread")]],
+    ]);
+  });
+
+  test("a spawn reached by any other way than a call by its own name is a finding", async () => {
+    const other = (name: string) => `line 2: ${name} is used other than by calling it, so what it starts is not read`;
+    const loaded = (from: string) =>
+      `line 2: ${from} is loaded other than by a named import, so its spawns are not read`;
+    const bun = "line 2: Bun is used other than by naming a member, so its spawns are not read";
+    await expectSpawns([
+      ...[
+        ['import { spawnSync as run } from "node:child_process";', other("spawnSync")],
+        ["const run = spawnSync;", other("spawnSync")],
+        ["const run = Bun.spawnSync;", other("spawnSync")],
+        ["const run = promisify(execFile);", other("execFile")],
+        ["const run = Bun.spawn.bind(Bun);", other("spawn"), bun],
+        ["const helpers = { spawn };", other("spawn")],
+        ["start(execSync);", other("execSync")],
+        ["const { spawn: run } = other;", other("spawn")],
+        ["const { spawn } = Bun;", bun],
+        ['const run = Bun["spawn"];', bun],
+        ["const runtime = Bun;", bun],
+        ['import * as cp from "node:child_process";', loaded("node:child_process")],
+        ['import cp from "child_process";', loaded("child_process")],
+        ['export { spawn } from "node:child_process";', other("spawn"), loaded("node:child_process")],
+        ['const { spawn } = await import("node:child_process");', loaded("node:child_process")],
+        ['const { spawn } = require("node:child_process");', loaded("node:child_process")],
+        ['const { spawn } = await import("bun");', loaded("bun")],
+      ].map(([line, ...found]) => [["const x = 1;", line], found] as const),
+      [
+        [
+          'import { spawnSync } from "node:child_process";',
+          "const fork = 1;",
+          "const seen = { exec: fork, held: entry.fork };",
+          "function local(spawn: typeof Bun.spawnSync) { spawn(seen); }",
+        ],
+        [],
+      ],
+    ]);
+  });
+
+  test("a helper that runs a spawn and is loaded other than by a named import is a finding", async () => {
+    const loose = [2, 3].map(
+      (line) =>
+        `line 1: ${HELPER.path} is loaded in a way this check does not follow, and the spawnSync of ${HELPER.path} line ${line} runs in it`,
+    );
+    await expectSpawns([
+      ...[
+        'import * as helper from "../helpers/planted";',
+        'import helper from "../helpers/planted";',
+        'const helper = await import("../helpers/planted");',
+        'const helper = await import("../helpers/planted.ts");',
+        'const helper = require("../helpers/planted");',
+        'export * from "../helpers/planted";',
+        'export { byDefault } from "../helpers/planted";',
+      ].map((line) => [[line], loose] as const),
+      [['import { byDefault as run } from "../helpers/planted";'], loose.slice(0, 1)],
+      [['import { LONG_MS as LIMIT } from "../helpers/planted";', 'import "../helpers/planted";'], []],
     ]);
   });
 
