@@ -55,6 +55,11 @@ interface SchemaDiffProps {
   onOpenInEditor?: (sql: string) => void;
 }
 
+interface StandaloneSchemaDiffProps extends SchemaDiffProps {
+  /** The database a server-level connection reads (#1530), which `readLiveSchema` takes from the browser's store. */
+  activeCatalog?: string;
+}
+
 /** A diffed object's identity in the list: two schemas' `t1` are two rows (SF-047). */
 function diffKey(table: TableDiff): string {
   return table.key ?? table.tableName;
@@ -280,8 +285,8 @@ export interface SchemaDiffSource {
   /**
    * Which database `read` would reach for `conn`, as a string two renders can compare: what every read of the open
    * connection is keyed on and matched against. Standalone it is `readTargetKey`, over the payload `readLiveSchema`
-   * posts; embedded it is the connection's id, the only thing the host's `onSchemaFetch` is addressed by. Called during
-   * render, so it must be pure and stable.
+   * posts and the active database it reads, so a change of either reads again (#3811); embedded it is the connection's
+   * id, the only thing the host's `onSchemaFetch` is addressed by. Called during render, so it must be pure and stable.
    */
   readonly targetKey: (conn: DatabaseConnection, catalog: ClientCatalog) => string;
   /** The writer of `connection`'s migration, or undefined where the shell has none: the migration is then refused. */
@@ -289,11 +294,16 @@ export interface SchemaDiffSource {
 }
 
 /** The panel in standalone Studio, reading through Studio's own routes. */
-export function SchemaDiff(props: SchemaDiffProps) {
+export function SchemaDiff({ activeCatalog, ...props }: StandaloneSchemaDiffProps) {
   const { connections } = useAllConnections();
+  // Apart from `source`, which a new list of connections rebuilds: the panel's reads key on this function's identity.
+  const targetKey = useCallback<SchemaDiffSource["targetKey"]>(
+    (conn, catalog) => readTargetKey(conn, catalog, activeCatalog),
+    [activeCatalog],
+  );
   const source = useMemo<SchemaDiffSource>(
-    () => ({ connections, read: readLiveSchema, targetKey: readTargetKey, sqlWriter: httpSqlWriter }),
-    [connections],
+    () => ({ connections, read: readLiveSchema, targetKey, sqlWriter: httpSqlWriter }),
+    [connections, targetKey],
   );
   return <SchemaDiffPanel {...props} source={source} />;
 }
