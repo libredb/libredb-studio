@@ -1083,7 +1083,9 @@ export default function Studio() {
       // The same split the grid makes, from the same function: a column this engine excused must
       // not arrive starred out in the rows a run is handed, or the grid would draw it open over
       // values that are already asterisks.
-      const { masked: sensitiveColumns } = splitMaskedColumns(fields, maskingConfig, maskingExemptColumns);
+      // A run's rows are read by the exemption of the engine that answered them, not of the open connection's.
+      const exemption = hydrated === null ? maskingExemptColumns : hydrated.maskingExemptColumns;
+      const { masked: sensitiveColumns } = splitMaskedColumns(fields, maskingConfig, exemption);
       const rows = effectiveMasking ? applyMaskingToRows(source.rows, fields, sensitiveColumns) : source.rows;
       return {
         rows,

@@ -425,6 +425,13 @@ export const BottomPanel = React.memo(function BottomPanel({
       (mode === "charts" && hydratedChart !== null));
   const displayedResult = hydratedResult ?? result;
   /**
+   * The columns the masking rules leave alone, per surface: a run's rows by the grant of the engine the run read, the
+   * tab's own by the open connection's.
+   */
+  const tabExemption = metadata?.capabilities.maskingExemptColumns;
+  const gridExemption = hydratedResult === null ? tabExemption : agentArtifact?.maskingExemptColumns;
+  const chartExemption = hydratedChart === null ? tabExemption : agentArtifact?.maskingExemptColumns;
+  /**
    * What an export must be attributed to: the artifact when the run's rows are the
    * ones on screen, null when they are the tab's own. Only the results surface has an
    * export, so this is the grid's artifact and no other's.
@@ -710,7 +717,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingEnabled={maskingEnabled}
                 userRole={userRole}
                 maskingConfig={maskingConfig}
-                maskingExemptColumns={metadata?.capabilities.maskingExemptColumns}
+                maskingExemptColumns={tabExemption}
                 onLoadQuery={(q) => {
                   onLoadQuery(q);
                   onSetMode("results");
@@ -772,7 +779,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingEnabled={maskingEnabled}
                 userRole={userRole}
                 maskingConfig={maskingConfig}
-                maskingExemptColumns={metadata?.capabilities.maskingExemptColumns}
+                maskingExemptColumns={chartExemption}
               />
             ) : mode === "graph" && result ? (
               <GraphView
@@ -798,7 +805,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 maskingEnabled={maskingEnabled}
                 userRole={userRole}
                 maskingConfig={maskingConfig}
-                maskingExemptColumns={metadata?.capabilities.maskingExemptColumns}
+                maskingExemptColumns={tabExemption}
               />
             ) : mode === "explain" ? (
               <VisualExplain
@@ -861,7 +868,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                       maskingConfig={maskingConfig}
                       editingEnabled={hydratedHere ? false : editingEnabled}
                       inlineEditRefusedColumns={metadata?.capabilities.inlineEditRefusedColumns}
-                      maskingExemptColumns={metadata?.capabilities.maskingExemptColumns}
+                      maskingExemptColumns={gridExemption}
                       pendingChanges={pendingChanges}
                       onCellChange={onCellChange}
                       onApplyChanges={onApplyChanges}

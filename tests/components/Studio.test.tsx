@@ -4252,6 +4252,36 @@ describe("Studio", () => {
     expect(mockSetBottomPanelMode).toHaveBeenCalledWith("results");
   });
 
+  // The rows can stay on screen, or be shown, after another connection was opened, whose engine never answered them.
+  test("a run's rows are exported by the exemption of the run's own engine, not of the open connection's", async () => {
+    const exemption = { column: "^id$", reason: "A register's id." };
+    mockShouldMask.mockImplementation(() => true);
+    mockDetectSensitiveColumns.mockImplementation(() => new Map([["id", {}]]));
+    const maskedOf = async (own: typeof exemption | undefined, open: typeof exemption | undefined) => {
+      capabilitiesOverride = { maskingExemptColumns: open };
+      mockAgentArtifactFetch(200, { ...ARTIFACT_BODY, ...(own !== undefined && { maskingExemptColumns: own }) });
+      const { findByTestId, unmount } = render(<Studio />);
+      await findByTestId("agent-rail");
+      await act(async () => {
+        await (
+          capturedAgentRailProps.onShowArtifact as (ref: { runId: string; correlationId: string }) => Promise<void>
+        )({ runId: "arun_1", correlationId: "corr_9" });
+      });
+      mockApplyMaskingToRows.mockClear();
+      act(() =>
+        (capturedBottomPanelProps.onExportResults as (format: string, hydrated: unknown) => void)(
+          "json",
+          capturedBottomPanelProps.agentArtifact,
+        ),
+      );
+      unmount();
+      return [...(mockApplyMaskingToRows.mock.calls[0][2] as Map<string, unknown>).keys()];
+    };
+
+    expect(await maskedOf(undefined, exemption)).toEqual(["id"]);
+    expect(await maskedOf(exemption, undefined)).toEqual([]);
+  });
+
   test("an answer composed as a chart opens the charts surface, carrying the run's own chart", async () => {
     // The rail hands over the presentation the run RECORDED, and the shell switches
     // to the surface the hydration named. Nothing in this path looks at the rows to

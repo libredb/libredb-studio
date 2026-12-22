@@ -1586,6 +1586,30 @@ describe("BottomPanel", () => {
       expect(capturedDataChartsProps.spec).toBeNull();
     });
 
+    test("a run's rows are masked by the exemption of the run's own engine, not of the open connection's", () => {
+      const open = { column: "^id$", reason: "the open connection's key" };
+      const own = { column: "^total$", reason: "the run engine's total" };
+      const shown = (mode: BottomPanelMode, surface: string, exemption: typeof own | undefined) => {
+        const props = hydratedProps({
+          mode,
+          metadata: { capabilities: { maskingExemptColumns: open } },
+          agentArtifact: { ...(hydratedProps().agentArtifact as object), surface, maskingExemptColumns: exemption },
+        });
+        render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+        const drawn = mode === "charts" ? capturedDataChartsProps : capturedResultsGridProps;
+        cleanup();
+        return drawn.maskingExemptColumns;
+      };
+
+      for (const surface of ["results", "charts"] as const) {
+        expect(shown(surface, surface, own)).toEqual(own);
+        expect(shown(surface, surface, undefined)).toBeUndefined();
+      }
+      // The tab's own rows, on the surface the artifact is not on.
+      expect(shown("results", "charts", own)).toEqual(open);
+      expect(shown("charts", "results", own)).toEqual(open);
+    });
+
     test("without an artifact nothing about the panel changes", () => {
       const props = hydratedProps({ agentArtifact: null });
       const { queryByTestId } = render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);

@@ -113,6 +113,23 @@ describe("hydrateAgentArtifact", () => {
     expect(hydrated?.chartSpec).toBeNull();
   });
 
+  test("an artifact carries the masking exemption of the run's engine onto either surface that draws its rows", () => {
+    const maskingExemptColumns = { column: "^total$", reason: "A register's total." };
+    const chart = { type: "bar", x: "id", y: ["total"], caption: "totals" } as const;
+    for (const spec of [undefined, chart]) {
+      expect(hydrateAgentArtifact(payload({ maskingExemptColumns }), spec)?.maskingExemptColumns).toEqual(
+        maskingExemptColumns,
+      );
+      expect(hydrateAgentArtifact(payload(), spec)?.maskingExemptColumns).toBeUndefined();
+    }
+  });
+
+  test("a masking exemption this build cannot read is refused with its artifact", () => {
+    for (const maskingExemptColumns of [null, "^total$", { column: "^total$" }, { column: 1, reason: "r" }]) {
+      expect(hydrateAgentArtifact(payload({ maskingExemptColumns }))).toBeNull();
+    }
+  });
+
   /** The plan the server drew for a plan artifact, its one step labelled `label`. */
   const drawn = (label: string) => ({ root: { label, children: [] }, raw: [{ step: label }] });
 
