@@ -2291,6 +2291,71 @@ describe("ResultsGrid", () => {
       expect(container.textContent).toContain("***");
     });
 
+    /**
+     * What every committed render of a grid drew, read off its DOM at the commit. A test that looks after `act` sees
+     * only the last one, which is where an effect has already corrected the first.
+     */
+    function renderRecordingCommits(props: React.ComponentProps<typeof ResultsGrid>, read: (grid: Element) => boolean) {
+      const commits: boolean[] = [];
+      const frame = (next: typeof props) =>
+        React.createElement(
+          "div",
+          { "data-testid": "frame" },
+          React.createElement(
+            React.Profiler,
+            { id: "grid", onRender: () => commits.push(read(document.querySelector('[data-testid="frame"]')!)) },
+            React.createElement(ResultsGrid, next),
+          ),
+        );
+      const view = render(frame(props));
+      return {
+        container: view.container,
+        /** Hands the grid `next`, and answers what each commit it caused read. */
+        commitsOf: (next: typeof props) => {
+          commits.length = 0;
+          view.rerender(frame(next));
+          return commits;
+        },
+      };
+    }
+
+    const nextResult: QueryResult = {
+      ...mockResult,
+      rows: [{ id: 9, name: "Zoe", email: "zoe@example.com" }],
+      rowCount: 1,
+    };
+
+    test("no committed render of a new result shows a value at a revealed cell's position in clear", () => {
+      setupMasking();
+      const { container, commitsOf } = renderRecordingCommits(
+        maskingProps,
+        (grid) => grid.textContent?.includes("zoe@example.com") === true,
+      );
+      fireEvent.click(container.querySelector('button[title="Reveal value (10s)"]')!);
+      expect(container.textContent).toContain("alice@example.com");
+
+      const shownInClear = commitsOf({ ...maskingProps, result: nextResult });
+
+      expect(shownInClear.length).toBeGreaterThan(0);
+      expect(shownInClear).not.toContain(true);
+      expect(container.textContent).toContain("Zoe");
+    });
+
+    test("no committed render of a new result offers to copy the cell the menu was opened on", () => {
+      const { container, commitsOf } = renderRecordingCommits(
+        { result: mockResult, editingEnabled: true },
+        (grid) => within(grid as HTMLElement).queryByRole("menuitem", { name: "Copy Cell" }) !== null,
+      );
+      fireEvent.contextMenu(findDesktopCell(container, "Alice")!);
+      expect(within(container).getByRole("menuitem", { name: "Copy Cell" })).not.toBeNull();
+
+      const offered = commitsOf({ result: nextResult, editingEnabled: true });
+
+      expect(offered.length).toBeGreaterThan(0);
+      expect(offered).not.toContain(true);
+      expect(within(container).getByRole("menuitem", { name: "Copy Row as JSON" })).not.toBeNull();
+    });
+
     test("desktop-table revealed cell auto-hides after timeout", () => {
       setupMasking();
 
