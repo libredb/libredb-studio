@@ -174,6 +174,10 @@ const nothingRead = (owner: string): SchemaRead => Object.freeze({ owner, object
 const readOwner = (conn: DatabaseConnection, catalog: ClientCatalog, activeCatalog?: string): string =>
   JSON.stringify([conn.id, readTargetKey(conn, catalog, activeCatalog)]);
 
+/** Whether `conn` holds its catalog reads back, given the id of the connection whose read the reader asked for. */
+const scanDeferredUnder = (conn: DatabaseConnection, requestedId: string | null): boolean =>
+  conn.skipObjectScan === true && requestedId !== conn.id;
+
 export function useConnectionManager(storageReady = false) {
   const engineCatalog = useEngineCatalog();
   const [connections, setConnections] = useState<DatabaseConnection[]>([]);
@@ -267,6 +271,8 @@ export function useConnectionManager(storageReady = false) {
    * id. Null means nobody has asked for any, which is where a session starts.
    */
   const [scanRequested, setScanRequested] = useState<string | null>(null);
+  /** The same request, for a `fetchSchema` a caller took before it was made: the statement refresh holds one. */
+  const scanRequestedRef = useRef<string | null>(null);
 
   const { toast } = useToast();
 
@@ -487,7 +493,7 @@ export function useConnectionManager(storageReady = false) {
    * `react/set-state-in-effect`.
    */
   const scanDeferred = useCallback(
-    (conn: DatabaseConnection) => conn.skipObjectScan === true && scanRequested !== conn.id,
+    (conn: DatabaseConnection) => scanDeferredUnder(conn, scanRequested),
     [scanRequested],
   );
 
@@ -503,7 +509,7 @@ export function useConnectionManager(storageReady = false) {
     async (requested: DatabaseConnection) => {
       const conn = activeConnectionRef.current;
       if (conn === null || readOwner(conn, engineCatalog) !== readOwner(requested, engineCatalog)) return;
-      if (scanDeferred(conn)) {
+      if (scanDeferredUnder(conn, scanRequestedRef.current)) {
         // This supersedes any read in flight, exactly as a read does (Minor 8): the reader
         // has moved to a connection that reads NOTHING, so an answer still on its way for the
         // previous one must not land under this connection's name.
@@ -523,7 +529,7 @@ export function useConnectionManager(storageReady = false) {
       }
       await readSchema(conn);
     },
-    [engineCatalog, readSchema, reads, scanDeferred],
+    [engineCatalog, readSchema, reads],
   );
 
   /**
@@ -537,6 +543,7 @@ export function useConnectionManager(storageReady = false) {
     const conn = visibleActive;
     if (conn === null) return;
     markUsed(conn.id);
+    scanRequestedRef.current = conn.id;
     setScanRequested(conn.id);
     void readSchema(conn);
   }, [visibleActive, readSchema, markUsed]);

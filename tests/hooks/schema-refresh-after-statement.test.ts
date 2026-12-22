@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { useQueryExecution } from "@/hooks/use-query-execution";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { storage } from "@/lib/storage";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
@@ -39,9 +40,10 @@ const setTabs = () => {};
 function useShell() {
   const conn = useConnectionManager(true);
   const { activeConnection, fetchSchema } = conn;
+  const startOnConnection = useStableCallback((opened: DatabaseConnection) => void fetchSchema(opened));
   useEffect(() => {
-    if (activeConnection) void fetchSchema(activeConnection);
-  }, [activeConnection, fetchSchema]);
+    if (activeConnection) startOnConnection(activeConnection);
+  }, [activeConnection, startOnConnection]);
   const { executeQuery } = useQueryExecution({
     activeConnection,
     metadata,
@@ -195,5 +197,29 @@ describe("the schema refresh after a statement", () => {
     await waitFor(() => expect(reads).toEqual(["old-host", "old-host"]));
     await waitFor(() => expect(result.current.isLoadingSchema).toBe(false));
     expect(result.current.schema.map((object) => object.name)).toEqual(["old-host-table"]);
+  });
+
+  test("keeps the objects the user loaded on a deferred connection while the statement ran", async () => {
+    storage.saveConnection(connection({ skipObjectScan: true }));
+    const { result } = renderHook(() => useShell());
+    await waitFor(() => expect(result.current.objectScanDeferred).toBe(true));
+    let run: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      run = result.current.executeQuery("CREATE TABLE t (id int)");
+      await Promise.resolve();
+    });
+    await act(async () => {
+      result.current.loadObjects();
+    });
+    await waitFor(() => expect(result.current.schema).toHaveLength(1));
+    expect(reads).toHaveLength(1);
+
+    await act(async () => {
+      statement.release();
+      await run;
+    });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await waitFor(() => expect(result.current.isLoadingSchema).toBe(false));
+    expect(result.current.schema).toHaveLength(1);
   });
 });
